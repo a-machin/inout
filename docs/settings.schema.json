@@ -6,7 +6,7 @@
       "type": "string"
     },
     "agent": {
-      "description": "The agent of every project that has none of its own.",
+      "description": "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
       "type": "string"
     },
     "contextWindows": {
@@ -139,7 +139,8 @@
       "type": "string"
     },
     "model": {
-      "description": "The model of every project that has none of its own.",
+      "default": "",
+      "description": "The model a new session starts on, empty for the agent's own.",
       "type": "string"
     },
     "motion": {
