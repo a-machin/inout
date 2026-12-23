@@ -1977,7 +1977,6 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
-			r.Draft = false                     // what was half typed went with the old program
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
