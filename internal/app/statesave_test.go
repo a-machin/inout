@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // savingWindow is a window that saves as the real program does, this long
@@ -211,6 +212,80 @@ func TestASaveWithNoGoodFileWritesEverything(t *testing.T) {
 	h.m.Left()
 	if st := loadAppState(h.m.appStatePath); !slices.Equal(st.Col1Folded, []string{repoRow("/src/a")}) {
 		t.Errorf("once it could be read, saved %+v", st)
+	}
+}
+
+// A theme picked while a save is being written has its own save after it, and
+// neither what that one was writing nor another window's theme is lost.
+func TestAThemePickedDuringASave(t *testing.T) {
+	h, _ := savingWindow(t, time.Hour)
+	writing, carryOn := make(chan struct{}), make(chan struct{})
+	first := true
+	h.m.saver.write = func(path string, st appState) error {
+		if first {
+			first = false
+			close(writing)
+			<-carryOn
+		}
+		return saveAppState(path, st)
+	}
+	visit(h, "2")
+	h.m.col1Fold(repoRow("/src/a"))
+	saved := make(chan struct{})
+	go func() { h.m.saver.save(); close(saved) }()
+	<-writing
+	h.m.takeTheme(settings.NamedTheme("nord")) // which waits for no file
+	close(carryOn)
+	<-saved
+	other := loadAppState(h.m.appStatePath)
+	other.LastLight = "solarized-light"
+	if err := saveAppState(h.m.appStatePath, other); err != nil {
+		t.Fatal(err)
+	}
+	h.m.Left()
+	st := loadAppState(h.m.appStatePath)
+	if st.LastDark != "nord" || st.LastLight != "solarized-light" {
+		t.Errorf("the last themes saved are %q and %q", st.LastDark, st.LastLight)
+	}
+	if !slices.Equal(st.Col1Folded, []string{repoRow("/src/a")}) || len(st.Recent) == 0 || st.Recent[0] != h.m.focused {
+		t.Errorf("the fold or the visit is lost: %+v", st)
+	}
+}
+
+// The last themes are written again with the rest when the file has gone.
+func TestTheLastThemesOutliveTheFile(t *testing.T) {
+	h, _ := savingWindow(t, time.Hour)
+	h.m.takeTheme(settings.NamedTheme("solarized-light"))
+	h.m.takeTheme(settings.NamedTheme("nord"))
+	h.m.saver.save()
+	if err := os.Remove(h.m.appStatePath); err != nil {
+		t.Fatal(err)
+	}
+	h.m.col1Fold(repoRow("/src/a"))
+	h.m.Left()
+	if st := loadAppState(h.m.appStatePath); st.LastDark != "nord" || st.LastLight != "solarized-light" {
+		t.Errorf("saved %+v", st)
+	}
+}
+
+// A window with a new theme at its start, and nothing else yet, loses nothing
+// when its file turns out to be gone by the first save.
+func TestTheThemeAtTheStartWaitsForTheFirstSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	was := appState{Col1Folded: []string{repoRow("/src/a")}, Recent: []string{"b"}, LastLight: "light"}
+	if err := saveAppState(path, was); err != nil {
+		t.Fatal(err)
+	}
+	m := New(newFake(), Options{Settings: testSettings(t), AppState: path})
+	if st := loadAppState(path); st.LastDark != "" {
+		t.Fatal("it was saved before the window had started")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	m.Left()
+	if st := loadAppState(path); st.LastDark == "" || st.LastLight != "light" || !slices.Equal(st.Col1Folded, was.Col1Folded) || !slices.Equal(st.Recent, was.Recent) {
+		t.Errorf("saved %+v", st)
 	}
 }
 

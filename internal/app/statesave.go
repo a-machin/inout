@@ -7,6 +7,7 @@ package app
 // save a moment later writes everything asked for by then.
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"os"
@@ -33,6 +34,10 @@ type stateSaver struct {
 	read  func(string) (appState, bool, error) // readAppState, or a test's
 	write func(string, appState) error         // saveAppState, or a test's
 
+	// held is while the window starts: what's asked for then waits for the next
+	// save, which may be as it closes.
+	held bool
+
 	mu    sync.Mutex  // for want and timer
 	want  *toSave     // what no save has taken yet, nil for nothing
 	timer *time.Timer // the save on its way, nil for none
@@ -54,6 +59,8 @@ type toSave struct {
 	archived *bool
 
 	everythingSeen int64
+
+	lastDark, lastLight string // the last themes that showed, "" for no change
 
 	// all is everything the window remembers, for when there's no file, or a
 	// broken one: writing only the changes would lose the rest.
@@ -80,6 +87,7 @@ func (w toSave) under(older *toSave) *toSave {
 		w.archived = older.archived
 	}
 	w.everythingSeen = max(w.everythingSeen, older.everythingSeen)
+	w.lastDark, w.lastLight = cmp.Or(w.lastDark, older.lastDark), cmp.Or(w.lastLight, older.lastLight)
 	return &w
 }
 
@@ -104,6 +112,7 @@ func (w *toSave) on(st *appState) {
 		st.ArchivedOpen = *w.archived
 	}
 	st.EverythingSeen = max(st.EverythingSeen, w.everythingSeen)
+	st.LastDark, st.LastLight = cmp.Or(w.lastDark, st.LastDark), cmp.Or(w.lastLight, st.LastLight)
 }
 
 // ask has w saved, soon.
@@ -113,6 +122,10 @@ func (s *stateSaver) ask(w toSave) {
 	}
 	s.mu.Lock()
 	s.want = w.under(s.want)
+	if s.held {
+		s.mu.Unlock()
+		return
+	}
 	if s.after > 0 {
 		if s.timer == nil {
 			s.timer = time.AfterFunc(s.after, s.save)

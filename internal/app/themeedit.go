@@ -243,7 +243,7 @@ func (m *Model) themeSaved(id, said string) tea.Cmd {
 	case ok && m.look.id == id:
 		said += " It's what your windows use now."
 	case ok:
-		said += " It's for when your computer is light."
+		said += " It's for when your computer is " + map[bool]string{true: "light", false: "dark"}[c.Light == id] + "."
 	}
 	m.themesRead(id)
 	p.said = said
