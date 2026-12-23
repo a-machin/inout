@@ -84,7 +84,7 @@ func TestAQuickKeyIsntSlow(t *testing.T) {
 func TestASwitchIsOnScreenOnceItsTabIs(t *testing.T) {
 	r := timedWindowRun(t, 5*time.Millisecond)
 	was := r.open()
-	r.send(key("ctrl+pgdown"))
+	r.send(key("ctrl+shift+n"))
 	if r.open() == was {
 		t.Fatal("no switch")
 	}
@@ -99,10 +99,10 @@ func TestASwitchIsOnScreenOnceItsTabIs(t *testing.T) {
 
 func TestASwitchNobodyWaitsForIsStillSlow(t *testing.T) {
 	r := timedWindowRun(t, 5*time.Millisecond)
-	r.send(key("ctrl+pgdown"))
+	r.send(key("ctrl+shift+n"))
 	r.written(time.Millisecond)
 	r.wait(3 * time.Second)
-	r.send(key("ctrl+pgdown"))
+	r.send(key("ctrl+shift+n"))
 	if list := r.slow(); len(list) != 1 || list[0].What != "switch" || !list[0].Unanswered {
 		t.Errorf("%+v", list)
 	}
@@ -189,6 +189,8 @@ func TestTheWindowsLogNeverHasWhatWasSaid(t *testing.T) {
 	m := r.p.window.model()
 	for _, c := range word {
 		r.send(key(string(c)))
+		r.rows(r.open(), word+string(c))
+		r.written(time.Millisecond)
 	}
 	r.send(tea.PasteMsg{Content: word})
 	r.rows(r.open(), word)
