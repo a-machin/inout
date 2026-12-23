@@ -1,11 +1,7 @@
 package server
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -18,7 +14,9 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/charmbracelet/x/ansi"
@@ -44,7 +42,8 @@ var waitingArgs = []string{"tail", "-f", "/dev/null"}
 // awakeArgv is the program a session waking up runs. A var so tests can run
 // one that isn't Claude.
 var awakeArgv = func(r store.TabRecord) []string {
-	return append([]string{"claude", "--resume", r.ClaudeSession}, r.ClaudeArgs...)
+	argv, _ := resumeCommand(r, roles.Role{}) // a Claude's doesn't fail
+	return argv
 }
 
 var errAsleep = errors.New("that session is asleep and is being woken: try again in half a minute")
@@ -179,7 +178,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	switch {
 	case r.Kind != "claude" || c == nil || r.Asleep || r.Waking || r.Closing:
 		return false
-	case !r.InBar() || r.Role == roles.Harness || r.Key == "main":
+	case !r.InBar() || r.Role == roles.Harness || r.Key == "main" || !resumable(r):
 		return false
 	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false
@@ -498,6 +497,7 @@ func (in *tabInput) untilStarted(s *Server, typed time.Time) bool {
 // so it is if its box doesn't come up. One with text in it is Ash's, and is
 // waited for.
 func (s *Server) watchWaking(id string) {
+	wakeLimit, hookLimit := wakeLimit, hookLimit // a test may put them back while this goes on
 	claimed := false
 	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
 	if !claimed {
@@ -650,23 +650,20 @@ type timerCheck struct {
 	timers bool
 }
 
-// setsTimers reports whether the session in transcript ever set a timer or a
-// watch, which end with its process. A transcript is read again only once
-// it has changed. One that can't be read is taken to have.
+// setsTimers reports whether the session in transcript, or a subagent of its,
+// ever set a timer or a watch, which end with its process. A transcript is read
+// again only once it has changed. One that can't be read is taken to have.
 func (s *Server) setsTimers(transcript string) bool {
-	files := []string{transcript}
-	theirs := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents") // a workflow's in folders of their own
-	filepath.WalkDir(theirs, func(path string, _ os.DirEntry, err error) error {
-		if err == nil && filepath.Ext(path) == ".jsonl" {
-			files = append(files, path)
-		}
-		return nil
-	})
-	return slices.ContainsFunc(files, s.hasTimers)
+	r := readers.Claude(s.tabs.homeOfClaude())
+	theirs, unread, err := r.Subagents(transcript)
+	if err != nil || unread > 0 {
+		return true
+	}
+	return s.hasTimers(r, transcript) || slices.ContainsFunc(theirs, func(a conversation.Source) bool { return s.hasTimers(r, a.Path) })
 }
 
 // hasTimers is setsTimers for one transcript, the session's or a subagent's.
-func (s *Server) hasTimers(transcript string) bool {
+func (s *Server) hasTimers(r conversation.Reader, transcript string) bool {
 	info, err := os.Stat(transcript)
 	if err != nil {
 		return true
@@ -677,13 +674,11 @@ func (s *Server) hasTimers(transcript string) bool {
 	if ok && known.size == info.Size() {
 		return known.timers
 	}
-	f, err := os.Open(transcript)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	timers, err := usedTimers(f)
-	if err != nil {
+	timers := false
+	if _, err := r.Read(transcript, 0, conversation.Calls, func(e *conversation.Entry) bool {
+		timers = slices.ContainsFunc(e.Parts, func(p conversation.Part) bool { return p.Call != nil && p.Call.Kind == conversation.Timer })
+		return !timers
+	}); err != nil {
 		return true
 	}
 	s.wakeMu.Lock()
@@ -693,38 +688,4 @@ func (s *Server) hasTimers(transcript string) bool {
 	s.timerChecks[transcript] = timerCheck{info.Size(), timers}
 	s.wakeMu.Unlock()
 	return timers
-}
-
-// usedTimers reports whether a transcript has a call of a tool that sets a
-// timer or a watch.
-func usedTimers(r io.Reader) (bool, error) {
-	in := bufio.NewReaderSize(r, 1<<20)
-	for {
-		line, err := in.ReadBytes('\n')
-		if bytes.Contains(line, []byte(`"tool_use"`)) {
-			var entry struct {
-				Message struct {
-					Content json.RawMessage `json:"content"`
-				} `json:"message"`
-			}
-			var parts []struct{ Type, Name string }
-			if json.Unmarshal(line, &entry) == nil && json.Unmarshal(entry.Message.Content, &parts) == nil {
-				for _, p := range parts {
-					if p.Type == "tool_use" && setsTimer(p.Name) {
-						return true, nil
-					}
-				}
-			}
-		}
-		if err == io.EOF {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-	}
-}
-
-func setsTimer(tool string) bool {
-	return slices.Contains([]string{"ScheduleWakeup", "CronCreate", "Monitor"}, tool) || strings.HasSuffix(tool, "__watch")
 }

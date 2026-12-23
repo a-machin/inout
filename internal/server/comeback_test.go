@@ -306,3 +306,19 @@ func TestATabWhoseFolderHasGoneLeavesItsRepo(t *testing.T) {
 		t.Errorf("one that has gone became %q in %q", r.Cwd, r.Repo)
 	}
 }
+
+// Another agent that carries on its conversation takes a turn as a Claude
+// does, and one with none to carry on, which comes back as a shell, doesn't.
+func TestAnotherAgentWaitsForItsTurnOnlyWhenItResumes(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	rec := store.TabRecord{ID: "x", Kind: agentKind, Agent: chosen(t, "codex", ""), AgentSession: "conv-1"}
+	run := &restoreRun{}
+	if !ts.startsClaude(run, rec) {
+		t.Error("one that resumes doesn't wait")
+	}
+	rec.AgentSession = ""
+	if ts.startsClaude(run, rec) {
+		t.Error("one that comes back as a shell waits")
+	}
+}

@@ -152,7 +152,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
-		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent,
+		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
 	}
 }
 
@@ -229,7 +229,8 @@ type Reopened struct {
 
 // Reopen takes a closed tab off the list and opens it again: the one whose
 // old id is id, or with id "", the one at index (0 the newest). A Claude
-// tab resumes its conversation as restore does; any other comes back as a
+// tab resumes its conversation as restore does, and so does another agent's
+// whose conversation is known; any other comes back as a
 // fresh shell in its folder. It goes after the tab it sat after, else under
 // its parent, else after tab focused (as a new tab does). The tabs under
 // it, and the tabs it opened, are its again under its new id. A tab whose
@@ -440,7 +441,7 @@ func (ts *Tabs) adopt(was, now string) {
 }
 
 // inSession is the listed tab in the bar (or the tab of a float, or a float's
-// own shell) whose Claude is in conversation session, or nil.
+// own shell) whose agent is in conversation session (see resumes), or nil.
 func (ts *Tabs) inSession(session string) *Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -449,7 +450,7 @@ func (ts *Tabs) inSession(session string) *Tab {
 		if e.hungUp || r.PanelOf != "" {
 			continue
 		}
-		if r.ClaudeSession == session || r.Claude != nil && r.Claude.ID == session {
+		if r.ClaudeSession == session || r.Claude != nil && r.Claude.ID == session || r.Kind == agentKind && resumes(r) == session {
 			owner := e
 			if r.FloatOf != "" {
 				if owner = ts.tabs[r.FloatOf]; owner == nil {

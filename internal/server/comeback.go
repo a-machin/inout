@@ -169,11 +169,12 @@ func (ts *Tabs) nextBack(left *[]store.TabRecord, run *restoreRun, starts map[st
 	return rec, false
 }
 
-// startsClaude reports whether bringing rec back will start a Claude, which
-// waits for its turn: not one that still runs, or whose program has ended.
+// startsClaude reports whether bringing rec back will start a Claude, or
+// another agent on its conversation, which waits for its turn: not one that
+// still runs, or whose program has ended.
 func (ts *Tabs) startsClaude(run *restoreRun, rec store.TabRecord) bool {
 	rec = asClaude(rec)
-	if rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
+	if rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") && agentConversation(rec) == "" {
 		return false
 	}
 	if rec.PanelOf != "" || !ts.reopens(run, rec) || ts.closing(rec.ID) {

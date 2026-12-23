@@ -166,3 +166,24 @@ func TestAskingForASpaceFromUnderAFloat(t *testing.T) {
 		t.Errorf("refused with %v", err)
 	}
 }
+
+// A flag or a plugin's call in a pane in view is told as a question there is:
+// its title shows it, and the desktop only once Ash may be elsewhere.
+func TestAFlagInAPaneInViewIsntToldOnTheDesktop(t *testing.T) {
+	for name, call := range map[string]func(srv *Server, id string){
+		"a flag":          func(srv *Server, id string) { _, _ = srv.look(id, "Which region?", false) },
+		"a plugin's call": func(srv *Server, id string) { srv.waitsNews(id, "fake", "blocked on a decision") },
+	} {
+		for after, want := range map[time.Duration]int{0: 0, 61 * time.Second: 1} {
+			srv, _, n, id, other := notifyServer(t, true)
+			c := pipeClient(t, srv)
+			c.hello()
+			c.showPanes(other, id)
+			srv.setClock(func() time.Time { return time.Now().Add(after) })
+			call(srv, id)
+			if got := n.take(); len(got) != want {
+				t.Errorf("%s %v after Ash last used InOut: notified %q, want %d", name, after, got, want)
+			}
+		}
+	}
+}
