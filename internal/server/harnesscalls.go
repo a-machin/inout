@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -38,7 +39,8 @@ type projectSummary struct {
 	Sessions int    `json:"sessions"`
 	Waiting  int    `json:"waiting"`
 	Archived bool   `json:"archived,omitempty"`
-	Home     string `json:"home,omitempty"` // the repo it is the home of
+	Home     string `json:"home,omitempty"`  // the repo it is the home of
+	About    string `json:"about,omitempty"` // what it's about, from its settings
 }
 
 // projectStatus is what project-status gives: the project and its tabs in
@@ -49,6 +51,7 @@ type projectStatus struct {
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
 	Main   string      `json:"main,omitempty"`
+	About  string      `json:"about,omitempty"`
 	Tabs   []statusTab `json:"tabs"`
 
 	Repo         string          `json:"repo,omitempty"`
@@ -78,7 +81,8 @@ type statusTab struct {
 // is the first session's first prompt; cwd defaults to the project's folder.
 // Project, when set, is an existing project's id to carry on in rather than
 // making one; then name may be empty. New says the work is separate even
-// though project_create would take it for a duplicate (see sameWork).
+// though project_create would take it for a duplicate (see sameWork). About is
+// what the project is about, kept in its settings unless they have one.
 type projectCreateArgs struct {
 	Project string `json:"project"`
 	New     bool   `json:"new"`
@@ -88,6 +92,7 @@ type projectCreateArgs struct {
 	Role    string `json:"role"`
 	Prompt  string `json:"prompt"`
 	Cwd     string `json:"cwd"`
+	About   string `json:"about"`
 }
 
 // projectCreated is project-create's answer.
@@ -140,6 +145,7 @@ func (s *Server) registerHarnessCalls() {
 	}
 	s.calls["project-status"] = s.projectStatusCall
 	s.calls["project-set-repo"] = s.projectSetRepo
+	s.calls["project-settings"] = s.projectSettingsCall
 	s.calls["project-create"] = s.projectCreate
 	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -272,6 +278,7 @@ func (s *Server) projectsList() []projectSummary {
 	list := s.tabs.List()
 	for _, p := range s.work.List() {
 		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived, Home: p.Home}
+		sum.About, _ = s.projectAbout(p.ID)
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() {
@@ -442,6 +449,7 @@ func (s *Server) repoNamed(name string) (string, error) {
 // projectStatus is project p's tabs at now in tree order.
 func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 	st := projectStatus{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Tabs: []statusTab{}}
+	st.About, _ = s.projectAbout(p.ID)
 	byID := map[string]*Tab{}
 	var records []store.TabRecord
 	for _, tab := range s.tabs.List() {
@@ -530,6 +538,10 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
 		}
 	}
+	a.About = strings.TrimSpace(strings.ReplaceAll(a.About, "\r\n", "\n"))
+	if err := settings.CheckAbout(a.About); err != nil {
+		return projectCreated{}, err
+	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}
@@ -537,6 +549,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if err != nil {
 		return projectCreated{}, err
 	}
+	s.setAbout(p.ID, a.About)
 	cwd := a.Cwd
 	if cwd == "" {
 		cwd = paths.ProjectDir(p.ID)
@@ -585,6 +598,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if err := s.restoreProject(p.ID); err != nil {
 		return projectCreated{}, err
 	}
+	s.setAbout(p.ID, a.About)
 	if name == "" {
 		name = p.Name
 	}

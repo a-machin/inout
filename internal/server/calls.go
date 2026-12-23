@@ -717,6 +717,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			if tab := s.tabs.Get(in.id); tab != nil && !tab.Record.Draft && halfTyped(tab) {
 				s.drafting(in.id, true)
 			}
+			s.setWakeFact(in.id, func(f *wakeFacts) { f.Entered = false })
 			s.tabs.leaveDraft(in.id)
 		}
 		if text != "" {
@@ -990,7 +991,7 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 		}
 	}
 	if len(windows) == 0 {
-		return nil, errors.New("no window is showing that tab")
+		return nil, s.notOnTab(tab)
 	}
 	ask := spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
 	if a.Arg != "" {

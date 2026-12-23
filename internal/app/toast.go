@@ -19,6 +19,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -215,8 +216,8 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 			continue
 		}
 		tab := standsFor(&t)
-		if tab == m.Selection().Tab || m.inFloat(t.ID) {
-			continue // A is looking at it, under a float or in one
+		if tab == m.Selection().Tab || m.inFloat(t.ID) || m.paneInView(tab) {
+			continue // A is looking at it, under a float, in one or in another pane
 		}
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
@@ -296,7 +297,7 @@ func (m *Model) shownToast() *toast {
 			return nil
 		}
 	case t.tab != "":
-		if _, known := m.toastTab(t.tab); !known || t.tab == open || m.inFloat(t.tab) {
+		if _, known := m.toastTab(t.tab); !known || t.tab == open || m.inFloat(t.tab) || m.paneInView(t.tab) {
 			return nil
 		}
 	}
@@ -304,6 +305,13 @@ func (m *Model) shownToast() *toast {
 		return nil // no room for it
 	}
 	return t
+}
+
+// paneInView reports whether tab is in a pane without the keys that A can
+// see: its title says it needs A, so no pop-up has to.
+func (m *Model) paneInView(tab string) bool {
+	return m.openTabFloat() == nil && !m.covered() &&
+		slices.ContainsFunc(m.otherPanes(), func(p layout.Pane) bool { return p.Tab == tab })
 }
 
 // inFloat reports whether the open float shows tab id.

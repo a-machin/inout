@@ -88,6 +88,10 @@ type Emulator struct {
 	// str follows UTF-8 in the OSC or DCS string being read (InOut patch,
 	// see strutf8.go).
 	str stringUTF8
+
+	// strRoom is the size of the parser's buffer for strings (InOut patch,
+	// see strbuffer.go).
+	strRoom int
 }
 
 var _ Terminal = (*Emulator)(nil)
@@ -100,27 +104,7 @@ func NewEmulator(w, h int) *Emulator {
 	t.scr = &t.scrs[0]
 	t.scrs[0].cb = &t.cb
 	t.scrs[1].cb = &t.cb
-	t.parser = ansi.NewParser()
-	t.parser.SetParamsSize(parser.MaxParamsSize)
-	t.parser.SetDataSize(1024 * 1024 * 4) // 4MB data buffer
-	t.parser.SetHandler(ansi.Handler{
-		Print:     t.handlePrint,
-		Execute:   t.handleControl,
-		HandleCsi: t.handleCsi,
-		HandleEsc: t.handleEsc,
-		// InOut patch: restoreNines, see strutf8.go.
-		HandleDcs: func(cmd ansi.Cmd, params ansi.Params, data []byte) {
-			t.restoreNines(data)
-			t.handleDcs(cmd, params, data)
-		},
-		HandleOsc: func(cmd int, data []byte) {
-			t.restoreNines(data)
-			t.handleOsc(cmd, data)
-		},
-		HandleApc: t.handleApc,
-		HandlePm:  t.handlePm,
-		HandleSos: t.handleSos,
-	})
+	t.newParser() // InOut patch, see strbuffer.go
 	t.pr, t.pw = io.Pipe()
 	t.resetModes()
 	t.tabstops = uv.DefaultTabStops(w)
@@ -342,6 +326,7 @@ func (e *Emulator) Write(p []byte) (n int, err error) {
 	if len(e.grapheme) > 0 {
 		e.flushGrapheme()
 	}
+	e.dropStrRoom() // InOut patch, see strbuffer.go
 	return len(p), nil
 }
 

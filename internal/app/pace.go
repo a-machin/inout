@@ -19,6 +19,9 @@ import (
 //   - what goes to a program changes little until the program answers, so its
 //     drawing waits up to frame for the answer to be in it: one drawing for a
 //     letter, not two, and the letter isn't kept waiting by the first;
+//   - with the themes pop-up open what Ash does waits for the last drawing's
+//     own time to pass, so holding an arrow draws the themes there's time for
+//     and never falls behind;
 //   - for inputFor after that, what may be more of the answer waits a frame, or
 //     as long as the last drawing took;
 //   - anything else, such as a session printing, waits restEvery, or longer
@@ -59,8 +62,10 @@ type pacedWindow interface {
 
 func (m *Model) model() *Model { return m }
 
-// NewPaced is window, a *Model, with its drawings spaced out.
+// NewPaced is window, a *Model, with its drawings spaced out, and keeping
+// what it has drawn that stays the same.
 func NewPaced(window pacedWindow) *Paced {
+	window.model().kept.on = true
 	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
 }
 
@@ -103,6 +108,9 @@ func (p *Paced) drawFor(msg tea.Msg, passed bool) time.Time {
 		if passed {
 			p.owed = m.inputTab
 			return now.Add(frame)
+		}
+		if m.themes != nil {
+			return soon
 		}
 		return now
 	case tea.WindowSizeMsg:

@@ -107,7 +107,7 @@ func (s *Server) keepRepo(p work.Project, cwd string) {
 	if cwd == "" {
 		return
 	}
-	root, _ := s.tabs.repoRoot(cwd)
+	root, _ := s.tabs.roots.atOnce(cwd)
 	if root == "" || root == homeFolder() {
 		return
 	}

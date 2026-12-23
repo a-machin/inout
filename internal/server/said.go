@@ -368,6 +368,9 @@ func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
 	if changed && said.State == claude.Error && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
 		go s.sayStopped(rec)
 	}
+	if changed && said.State == claude.Working && s.wakeFactsOf(tab).Entered {
+		s.drafting(tab, false) // the enter that may have sent what was typed did
+	}
 	if !settled(said) {
 		s.setWakeFact(tab, func(f *wakeFacts) { f.Starting = false })
 	} else if changed || !was.Since.Equal(said.Since) || was.Background > 0 {

@@ -1090,7 +1090,7 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 		// have seen the window: undock it here, unless that has.
 		s.panelGone(tab.Record.ID)
 	default:
-		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID, Started: true})
 	}
 }
 
