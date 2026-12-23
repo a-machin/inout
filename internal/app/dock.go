@@ -505,18 +505,17 @@ func (m *Model) dockTitle() (title, right string) {
 }
 
 // dockWhose is which pane of split the strip is for: t, as its pane's title
-// has it, with its project in front when the split has another project's tab
-// too and there's room for that beside the rest of the border.
+// has it. Its project goes in front when another project's pane is called the
+// same, as every main agent is, and there's room beside the rest of the border.
 func (m *Model) dockWhose(split layout.Panes, t protocol.TabInfo) string {
 	const rest = 60 // the plugin, the count and the key at the right
-	name := cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t))
-	if !slices.ContainsFunc(split.Tabs(), func(id string) bool {
+	called := func(t protocol.TabInfo) string { return cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t)) }
+	name := called(t)
+	whole := m.projectName(t.ProjectID) + crumbSep + name
+	if ansi.StringWidth(whole)+rest <= m.shellLayout().Term.W && slices.ContainsFunc(split.Tabs(), func(id string) bool {
 		o, ok := m.tabInfo(id)
-		return ok && o.ProjectID != t.ProjectID
+		return ok && o.ProjectID != t.ProjectID && called(o) == name
 	}) {
-		return name
-	}
-	if whole := m.projectName(t.ProjectID) + crumbSep + name; ansi.StringWidth(whole)+rest <= m.shellLayout().Term.W {
 		return whole
 	}
 	return name
