@@ -23,13 +23,21 @@ const termFocusNote = "keys go to the program"
 func (m *Model) frame() string {
 	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
-	e := m.edges(m.frameColour() != m.theme.Border)
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	title, mark, right := m.frameEdge(w)
 	if mark != "" {
 		title += " " + mark
 	}
-	top := line.Render(e.TopLeft) + m.edgeTitle(title, right, w, line) + line.Render(e.TopRight)
+	return m.frameRound(m.edgeTitle(title, right, w, line), w, h, m.frameColour())
+}
+
+// frameRound is a border in colour round w by h empty cells, with top between
+// its top corners. In the border colour it's a block without the keys, drawn as
+// those are (edges) in as much room.
+func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
+	e := m.edges(colour != m.theme.Border)
+	line := lipgloss.NewStyle().Foreground(colour)
+	top = line.Render(e.TopLeft) + top + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {
@@ -112,14 +120,20 @@ func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
 	return tab
 }
 
-// frameTitle is the terminal's title: "<repo> › <project> › <tab>" for a
-// session in a project (the repo left out when there is none), "Top
-// level › <tab>" at the top level, and "Nothing open" with no tab open.
+// frameTitle is the terminal's title: the open tab's, or "Nothing open" with
+// none.
 func (m *Model) frameTitle() string {
 	tab, ok := m.openTab()
 	if !ok {
 		return "Nothing open"
 	}
+	return m.titleOf(tab)
+}
+
+// titleOf is tab's title over its terminal: "<repo> › <project> › <tab>" for a
+// session in a project (the repo left out when there is none), and "Top
+// level › <tab>" at the top level.
+func (m *Model) titleOf(tab protocol.TabInfo) string {
 	name := cleanLine(tab.Name)
 	if tab.Key == "" {
 		name = tabTitle(tab) // the server names it after its role (openSession)
@@ -131,17 +145,20 @@ func (m *Model) frameTitle() string {
 		return topLevelHeading + crumbSep + name
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
-	if repo := repoName(m.inProjectRepo(tab)); repo != "" {
-		parts = append([]string{repo}, parts...)
+	// A repo's own project is called what the repo is, so that's said once.
+	if repo := m.inProjectRepo(tab).Repo; repo != "" && repo != m.projectInfo(tab.ProjectID).Home {
+		parts = append([]string{repoLabel(m.projects, repo)}, parts...)
 	}
 	return strings.Join(parts, crumbSep)
 }
 
 // frameColour is blue while the terminal has focus and the border colour
 // otherwise, as for every other block: only the block the keys go to is lit.
-// The repo's colour here made a session look as if it still had them.
+// The repo's colour here made a session look as if it still had them. In a
+// split a float over the panes has them too.
 func (m *Model) frameColour() color.Color {
-	if m.shell.focus == BlockTerminal && !m.dockLit() {
+	_, split := m.shownSplit()
+	if m.shell.focus == BlockTerminal && !m.dockLit() && !(split && m.shell.float != nil) {
 		return m.theme.Focus
 	}
 	return m.theme.Border

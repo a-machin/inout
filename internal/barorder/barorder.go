@@ -6,6 +6,7 @@
 package barorder
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -61,7 +62,8 @@ func Rows(all []protocol.TabInfo, projects []protocol.ProjectInfo, project strin
 // ProjectRows is the ids of the projects that aren't archived, as column 1
 // lists them: grouped by repo, the repos in the order their first project
 // comes in projects, those in no repo last, and the projects of a repo in
-// the order they came. Column 1 numbers them from 2, after the harness as 1.
+// the order they came, but its home first, as the repo's heading is that.
+// Column 1 numbers them from 2, after the harness as 1.
 func ProjectRows(projects []protocol.ProjectInfo) []string {
 	byRepo := map[string][]string{}
 	var repos []string
@@ -69,10 +71,15 @@ func ProjectRows(projects []protocol.ProjectInfo) []string {
 		if p.Archived {
 			continue
 		}
-		if _, ok := byRepo[p.Repo]; !ok && p.Repo != "" {
-			repos = append(repos, p.Repo)
+		repo := cmp.Or(p.Home, p.Repo)
+		if _, ok := byRepo[repo]; !ok && repo != "" {
+			repos = append(repos, repo)
 		}
-		byRepo[p.Repo] = append(byRepo[p.Repo], p.ID)
+		if p.Home != "" {
+			byRepo[repo] = slices.Insert(byRepo[repo], 0, p.ID)
+		} else {
+			byRepo[repo] = append(byRepo[repo], p.ID)
+		}
 	}
 	var ids []string
 	for _, r := range append(repos, "") {

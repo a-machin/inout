@@ -9,7 +9,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 | Level | Examples | In the main area | In a float |
 |---|---|---|---|
 | Global | main harness, decisions, notifications, global shells | the main harness, from its row in column 1 | the global float, `ctrl+\|` |
-| Repo | the repo's main agent and its board | its row under REPO in column 2, in every project of the repo | the first tabs of the project float |
+| Repo | the repo's main agent and its board | the repo's heading in column 1, and its row under REPO in column 2, in every project of the repo | the first tabs of the project float |
 | Project | the project's harness, forum, notes, project shells (and the board, for a project in no repo) | its row in column 2 | the project float, `ctrl+\` |
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 
@@ -36,7 +36,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. With the project float open, they change its tab instead. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
 10. **The key that opens a float, or the tab it's showing, closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
 11. **Everything that opens can be closed from the keyboard**, whether it was opened by a key or a click. Closing puts the keys back where they were.
-12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings, folded groups and a row that would start something (a repo's offer of a main agent). `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project.
+12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings that open nothing, folded groups and a row that would start something (a repo's offer of a main agent). `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project, a repo's heading being its own project.
 13. **The same letter means the same thing at every level.** `x` closes, `n`/`p` is next and previous, `\` and `|` are the two floats, and space is the main harness.
 14. **`x` asks first** when closing would end something running or lose something. The question names it.
 15. **Every direct key has a prefix key too.** A terminal or macOS can take a direct key before InOut sees it, and the prefix always arrives.
@@ -46,15 +46,21 @@ The rules InOut's window follows, so that something new behaves like what's alre
 16. **A key that acts on what's selected shows in the bottom bar and nowhere else.** Nothing inside a block or on its border repeats it.
 17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab. The most used are buttons in the top bar, which show their key too, and the bottom bar doesn't say again what the top bar has. What waits on A is at the bottom right. The rows under REPO show none.
 18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View and plugins. The repo has no group or keys of its own yet. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
-19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO.
+19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO. A repo's own project is called what the repo is, in every list.
 20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
 21. **Nothing starts a Claude but A asking for it.** A row that offers to waits for enter or a click, and moving onto it does nothing.
 
+## Headings
+
+22. **A repo's heading in column 1 is its own project, not a label over it.** It's bold and in the repo's colour, and the project isn't listed again underneath. In any other list the project comes first in its repo and looks different from the others.
+23. **A heading that opens something folds only from its arrow, or `space`.** Enter and a click anywhere else open it. The arrow lights by itself under the pointer. A heading with nothing to open folds from anywhere on it.
+24. **Folding never hides what waits on A, or the way in to the repo's main agent.** A folded heading's marks add up everything inside. Unfolded, they're its own.
+
 ## What agents can do
 
-22. **Agents can add and A stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves A, or covers what A is typing in.
-23. **What an agent adds is marked as the agent's and A can clear it.**
-24. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
+25. **Agents can add and A stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves A, or covers what A is typing in.
+26. **What an agent adds is marked as the agent's and A can clear it.**
+27. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
 
 ## Themes
 

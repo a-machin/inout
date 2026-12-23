@@ -605,7 +605,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		return r
 	})
 	forgetPrompts(&rec)
-	rec.Draft = false // what was half typed went with the old program
+	rec.Draft, rec.DraftLeft = false, false // what was half typed went with the old program
 	if rec.Kind == "claude" {
 		if claudeStarting != nil {
 			claudeStarting()
@@ -830,7 +830,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 		return
 	}
 	c := *r.Claude
-	c.PID, c.State, c.Since, c.Turn, c.NeedsYou = 0, "", time.Time{}, time.Time{}, ""
+	c.PID, c.State, c.Since, c.Turn, c.TurnEnded, c.NeedsYou = 0, "", time.Time{}, time.Time{}, time.Time{}, ""
 	r.Claude = &c
 }
 

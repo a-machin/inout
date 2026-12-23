@@ -22,6 +22,7 @@ func (m *Model) View() tea.View {
 	}
 	sh := m.shellLayout()
 	split, covered := m.mainSplit(), m.sideCovers()
+	inPanes := m.panes() != nil
 	tabW, tabH := m.sessionArea()
 	ox, oy := m.sessionOrigin()
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
@@ -30,6 +31,7 @@ func (m *Model) View() tea.View {
 	layers := m.columnLayers(sh)
 	if m.framed() && !covered {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
+		layers = m.paneLayers(layers)
 	}
 	switch {
 	case covered:
@@ -45,7 +47,7 @@ func (m *Model) View() tea.View {
 				layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(m.focused, g, tabH)).X(ox).Y(oy))
 			}
 			lines := strings.Join(s.lines[:min(tabH, len(s.lines))], "\n")
-			if m.termID() == m.focused || split.Beside {
+			if m.termID() == m.focused || split.Beside || inPanes {
 				// The float shows the same tab, at its own size, or a side view
 				// has just opened: keep what's under it inside the terminal.
 				lines = boxed(lines, tabW-g, tabH)
@@ -62,9 +64,10 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))
 		}
 		lines := strings.Join(m.tabRows(tabH), "\n")
-		if split.Beside {
+		if split.Beside || inPanes {
 			// The program's last screen is from before the side view opened
-			// until it draws again, and wider than it has room for now.
+			// until it draws again, and wider than it has room for now. In a
+			// split it may also be the size another window shows it at.
 			lines = boxed(lines, tabW-m.gutter, tabH)
 		}
 		layers = append(layers, lipgloss.NewLayer(lines).X(ox+m.gutter).Y(oy))
@@ -204,7 +207,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

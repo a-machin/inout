@@ -145,7 +145,7 @@ func (m *Model) programUnder(x, y int) *overProgram {
 	if m.shell.float == nil && m.dockAt(x, y) {
 		id = m.dock.tab
 		area, _ = m.dockArea()
-		if m.dockLines() == nil {
+		if m.dockLines() == nil || !m.dockHas() {
 			return nil
 		}
 	} else if m.offLive() {

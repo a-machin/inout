@@ -8,24 +8,37 @@ import "github.com/AaronMachin/inout/internal/protocol"
 func (m *Model) Hints() []protocol.TabHint {
 	kind := protocol.TabHint{Key: "tab", Label: "kind (" + kinds[m.kind] + ")", Press: "tab"}
 	if m.writing {
+		back := "back to posts"
+		if m.open != "" {
+			back = "back to the post"
+		}
 		return []protocol.TabHint{{Key: "⏎", Label: "post", Press: "enter"}, kind,
-			{Key: "@1B", Label: "who it affects"}, {Key: "esc", Label: "back to posts", Press: "esc"}}
+			{Key: "@1B", Label: "who it affects"}, {Key: "esc", Label: back, Press: "esc"}}
 	}
-	// Enter starts a post too, but on one that names a decision it opens that.
-	write := protocol.TabHint{Key: "type", Label: "to post", Press: "enter"}
-	var hints []protocol.TabHint
-	if m.cursor < len(m.posts) {
-		if d := decisionLink(m.posts[m.cursor].Text); d != "" {
+	if m.open != "" {
+		var hints []protocol.TabHint
+		reply := protocol.TabHint{Key: "type", Label: "to reply", Press: "enter"}
+		if d := m.decision(); d != "" {
 			hints = append(hints, protocol.TabHint{Key: "⏎", Label: "open " + d, Press: "enter"})
-			write.Press = ""
+			reply.Press = ""
+		}
+		return append(hints, reply, protocol.TabHint{Key: "←/→", Label: "previous/next"},
+			protocol.TabHint{Key: "esc", Label: "back", Press: "esc"})
+	}
+	i := m.cursorRow()
+	if i < 0 {
+		return []protocol.TabHint{{Key: "type", Label: "to post", Press: "enter"}, kind}
+	}
+	enter := protocol.TabHint{Key: "⏎", Label: "open", Press: "enter"}
+	if r := m.laid().rows[i]; r.kind == rowMore {
+		enter.Label = "unfold"
+		if m.unfolded[m.posts[r.post].ID] {
+			enter.Label = "fold"
 		}
 	}
-	hints = append(hints, write, kind)
-	if len(m.posts) > 0 {
-		hints = append(hints, protocol.TabHint{Key: "↑/↓", Label: "move"})
-	}
-	if m.scroll > 0 && m.maxScroll() > 0 {
-		hints = append(hints, protocol.TabHint{Key: "end", Label: "newest", Press: "end"})
+	hints := []protocol.TabHint{enter, {Key: "type", Label: "to post"}, kind, {Key: "↑/↓", Label: "move"}}
+	if m.top > 0 {
+		hints = append(hints, protocol.TabHint{Key: "home", Label: "newest", Press: "home"})
 	}
 	return hints
 }

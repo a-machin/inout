@@ -220,7 +220,7 @@ func TestChangingAColourMakesACopyNamedByYou(t *testing.T) {
 	if h.m.theme == nord || h.m.theme.Focus == nord.Focus || h.m.theme.Open == nord.Open || h.m.theme.Border != nord.Border {
 		t.Error("the accent, and what's made from it, didn't change alone")
 	}
-	if got := files(t, path); len(got) != 2 {
+	if got := files(t, path); len(got) != 1 {
 		t.Errorf("wrote %v before it was saved", got)
 	}
 	h.press("enter")

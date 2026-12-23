@@ -133,6 +133,8 @@ type entry struct {
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
 	readingContext bool            // a read of it is going
+	promptedAt     time.Time       // when its Claude last started on a prompt, one of its own included
+	turnLook       time.Time       // the transcript's mod time when it was last looked at for its turn being over
 	repoCwd        string          // the folder Record.Repo and the colour were worked out for
 	repoBusy       bool            // a repo lookup for this tab is running
 	recordPath     string          // the session record file found for the tab's Claude, "" when none
@@ -1383,10 +1385,19 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 // setDraft keeps in tab id's record whether it holds something A typed and
 // didn't send, or an agent left there. Either way something has been typed in
 // it. Windows aren't sent it, so no event goes with it.
-func (ts *Tabs) setDraft(id string, on bool) {
+func (ts *Tabs) setDraft(id string, on bool) { ts.markDraft(id, on, false) }
+
+// leaveDraft is setDraft for text a session leaves in tab id without Enter.
+// Added to something A typed, it's still A's.
+func (ts *Tabs) leaveDraft(id string) { ts.markDraft(id, true, true) }
+
+func (ts *Tabs) markDraft(id string, on, left bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	changed := e != nil && e.tab.Record.Draft != on
+	if e != nil && left && e.tab.Record.Draft {
+		left = e.tab.Record.DraftLeft
+	}
+	changed := e != nil && (e.tab.Record.Draft != on || e.tab.Record.DraftLeft != left)
 	if e != nil {
 		e.typedIn = true
 		if on {
@@ -1394,7 +1405,7 @@ func (ts *Tabs) setDraft(id string, on bool) {
 		}
 	}
 	if changed {
-		e.tab.Record.Draft = on
+		e.tab.Record.Draft, e.tab.Record.DraftLeft = on, left
 	}
 	ts.mu.Unlock()
 	if changed {
@@ -1903,7 +1914,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
-			r.Draft = false // what was half typed went with the old program
+			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
 		}
