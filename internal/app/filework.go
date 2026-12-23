@@ -7,6 +7,7 @@ package app
 
 import (
 	"errors"
+	"log"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -115,8 +116,12 @@ func (f *fileWorker) changeWaits() bool {
 // server looks at settings.json itself.
 func (f *fileWorker) finish() {
 	for {
-		if _, ok := f.next(func() files { return files{} }); !ok {
+		msg, ok := f.next(func() files { return files{} })
+		if !ok {
 			return
+		}
+		if msg.err != nil {
+			log.Printf("app: saving as the window closed: %v", msg.err)
 		}
 	}
 }
@@ -168,6 +173,9 @@ func (m *Model) workDone(msg fileWorkMsg) tea.Cmd {
 // takeFiles makes f, just read, the window's. When it's what the window has
 // already there's nothing to work out or draw again.
 func (m *Model) takeFiles(f files) {
+	if m.settingsFile == "" {
+		return // it goes by what it started with
+	}
 	if m.filesTaken && f.same(m.files) {
 		m.setOnDisk = m.set
 		return

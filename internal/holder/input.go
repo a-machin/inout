@@ -26,6 +26,7 @@ type inputQueue struct {
 	now    []byte // the one being written
 	size   int    // bytes in frames and now
 	losing bool   // something typed was dropped, and there isn't room again yet
+	paused bool   // a swap is going, which would cut what's being written in half
 	closed bool
 }
 
@@ -85,7 +86,7 @@ func (q *inputQueue) dropMoves() {
 func (q *inputQueue) next() []byte {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for len(q.frames) == 0 && !q.closed {
+	for (len(q.frames) == 0 || q.paused) && !q.closed {
 		q.more.Wait()
 	}
 	if q.closed {
@@ -112,18 +113,28 @@ func (q *inputQueue) close() {
 	q.more.Broadcast()
 }
 
-// typedWithin waits up to d for the program to be given everything typed, and
-// reports whether it was. Moves of the pointer may still wait, but not one it
-// may have been given the start of.
-func (q *inputQueue) typedWithin(d time.Duration) bool {
+// pause waits up to d for the program to be given everything typed, and
+// reports whether it was. If so, next gives out nothing more until resume.
+// Moves of the pointer may still wait, but not one it may have been given the
+// start of.
+func (q *inputQueue) pause(d time.Duration) bool {
 	for deadline := time.Now().Add(d); ; time.Sleep(5 * time.Millisecond) {
 		q.mu.Lock()
 		waits := q.now != nil || slices.ContainsFunc(q.frames, func(p []byte) bool { return !isMove(p) })
+		q.paused = !waits
 		q.mu.Unlock()
 		if !waits || time.Now().After(deadline) {
 			return !waits
 		}
 	}
+}
+
+// resume has next go on after pause, as the swap didn't happen.
+func (q *inputQueue) resume() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.paused = false
+	q.more.Broadcast()
 }
 
 // isMove reports whether p is one mouse report, of a move with or without a

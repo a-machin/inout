@@ -729,6 +729,7 @@ func TestPastingInANameKeepsTheSpaceBeforeIt(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
 // A click that answers nothing takes the question away, so a key pressed after
 // it isn't its answer. The wheel leaves it showing, on the theme it's about.
 func TestAClickTakesTheThemesQuestionAway(t *testing.T) {

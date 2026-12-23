@@ -184,26 +184,82 @@ func TestTypingWaits(t *testing.T) {
 	q := newInputQueue()
 	q.add([]byte("\x1b[<35;10;10M"))
 	q.add([]byte("\x1b[<35;11;10M"))
-	if !q.typedWithin(0) {
+	if !q.pause(0) {
 		t.Fatal("moves count as typing")
 	}
+	q.resume()
 	move := q.next()
-	if q.typedWithin(0) {
+	if q.pause(0) {
 		t.Fatal("a move being written doesn't count")
 	}
 	q.done(move)
 	q.add([]byte("k"))
-	if q.typedWithin(0) {
+	if q.pause(0) {
 		t.Fatal("a key waiting doesn't count")
 	}
 	q = newInputQueue()
 	q.add([]byte("k"))
 	p := q.next()
-	if q.typedWithin(0) {
+	if q.pause(0) {
 		t.Fatal("a key being written doesn't count")
 	}
-	if q.done(p); !q.typedWithin(0) {
+	if q.done(p); !q.pause(0) {
 		t.Fatal("a key written counts")
+	}
+}
+
+// Once a swap has been told that only moves wait, none of them is given to the
+// program: the swap could cut it in half. One that fails lets them go on.
+func TestNothingIsWrittenDuringASwap(t *testing.T) {
+	q := newInputQueue()
+	move := []byte("\x1b[<35;10;10M")
+	q.add(move)
+	if !q.pause(0) {
+		t.Fatal("a move waiting counts as typing")
+	}
+	got := make(chan []byte, 1)
+	go func() { got <- q.next() }()
+	select {
+	case p := <-got:
+		t.Fatalf("%q was given out after the swap was let go ahead", p)
+	case <-time.After(200 * time.Millisecond):
+	}
+	q.add([]byte("k")) // wakes the writer
+	select {
+	case p := <-got:
+		t.Fatalf("%q was given out when a key came", p)
+	case <-time.After(200 * time.Millisecond):
+	}
+	q.resume()
+	select {
+	case p := <-got:
+		if !bytes.Equal(p, move) {
+			t.Fatalf("%q came first", p)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was given out after the swap failed")
+	}
+	q.done(move)
+	if p := q.next(); string(p) != "k" {
+		t.Fatalf("then %q", p)
+	}
+}
+
+// A holder that's told to stop while a swap goes on isn't left waiting.
+func TestCloseDuringASwap(t *testing.T) {
+	q := newInputQueue()
+	q.add([]byte("\x1b[<35;10;10M"))
+	q.pause(0)
+	got := make(chan []byte, 1)
+	go func() { got <- q.next() }()
+	q.close()
+	select {
+	case p := <-got:
+		if p != nil {
+			t.Fatalf("got %q", p)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the writer still waits")
 	}
 }
 

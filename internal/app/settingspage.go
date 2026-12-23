@@ -256,8 +256,13 @@ func (m *Model) openSettings() {
 	m.settingsPage.shown = m.settingsShown
 	m.settingsRead()
 	m.mode, m.popupShown = modeSettings, false
-	m.sayRowless()
-	m.later(fileWork{}) // it may have changed since it was read
+	p := m.settingsPage
+	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { // it may have changed since it was read
+		if m.settingsPage == p {
+			m.sayRowless()
+		}
+		return nil
+	}})
 }
 
 // settingsRead reads settings.json into the page: the window's settings and

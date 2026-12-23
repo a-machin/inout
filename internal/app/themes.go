@@ -495,25 +495,27 @@ func (m *Model) themeForSide() tea.Cmd {
 func (m *Model) themeCopy() {
 	p := m.themes
 	r := p.all[p.sel]
+	say := func(err error) {
+		switch {
+		case err != nil && m.themes != p: // closed since, so in the strip
+			m.notice = "Couldn't copy the theme: " + err.Error()
+			return
+		case err != nil:
+			p.said = "Couldn't copy it: " + sentence(err.Error())
+			p.deleting, p.asked = false, "" // a question it takes the place of
+			return
+		case p.said != "" || p.asked != "" || p.deleting || p.name != nil || p.edit != nil:
+			return // it has something else to say by now
+		}
+		p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
+	}
+	p.said = ""
 	text, err := theme.Share(m.files.themes, r.ID)
 	if err != nil {
-		p.said = "Couldn't copy it: " + sentence(err.Error())
+		say(err)
 		return
 	}
-	put := m.clipboard
-	m.later(fileWork{apart: true, do: func() error { return put(string(text)) }, then: func(m *Model, err error) tea.Cmd {
-		var cmd tea.Cmd
-		if errors.Is(err, clipboard.ErrNoTool) {
-			cmd, err = tea.SetClipboard(string(text)), nil // through the terminal
-		}
-		if m.themes == p && p.edit == nil && p.name == nil && !p.waiting {
-			p.deleting, p.asked = false, "" // a question this takes the place of
-			if p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."; err != nil {
-				p.said = "Couldn't copy it: " + sentence(err.Error())
-			}
-		}
-		return cmd
-	}})
+	m.copyText(string(text), say)
 }
 
 // themeReadClipboard is p: the theme on the clipboard.
@@ -523,10 +525,10 @@ func (m *Model) themeReadClipboard() tea.Cmd {
 	if edit != nil {
 		colour = edit.sel
 	}
-	return func() tea.Msg {
+	return m.afterCopies(func() tea.Msg {
 		text, err := read()
 		return themePastedMsg{text, err, p, edit, colour}
-	}
+	})
 }
 
 func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
