@@ -504,3 +504,74 @@ func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
 		}
 	}
 }
+
+// A click elsewhere is a way out of a text box, so it drops what was typed
+// only the second time, as esc does.
+func TestClickKeepsWhatsTypedUntilTheSecond(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		row     string
+		project bool
+		outside bool
+	}{
+		{"a description, on another row", "About", true, false},
+		{"a description, outside", "About", true, true},
+		{"a name, on another row", "Name", true, false},
+		{"a main setting, outside", "Shell", false, true},
+		{"a main setting, on another row", "Shell", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var h *harness
+			if tt.project {
+				h = projectPage(t)
+			} else {
+				h = start(t, testSettings(t), 120, 40, nil)
+				h.press("ctrl+b", ",")
+			}
+			goToRow(t, h, tt.row)
+			h.press("enter")
+			h.press("x")
+			p := h.m.settingsPage
+			typed, was := p.typed(), p.sel
+			click := func() {
+				_, bx, by := h.m.settingsBox()
+				if tt.outside {
+					h.clicked(bx-1, by+1)
+					return
+				}
+				at := p.sel - p.top + 1
+				if p.sel > p.top {
+					at = p.sel - p.top - 1
+				}
+				h.clicked(bx+3, by+1+at)
+			}
+			click()
+			if h.m.settingsPage != p || p.typed() != typed || p.sel != was {
+				t.Fatalf("one click dropped %q", typed)
+			}
+			if !strings.Contains(h.plain(), "Not saved.") {
+				t.Errorf("it doesn't say it isn't saved:\n%s", h.plain())
+			}
+			h.press("y") // typing again starts over
+			click()
+			if h.m.settingsPage != p || !p.typing() {
+				t.Fatal("a click after more typing dropped it")
+			}
+			click()
+			if h.m.settingsPage != nil && (tt.outside || p.typing()) {
+				t.Errorf("the second click kept it")
+			}
+		})
+	}
+}
+
+func TestClickLeavesAnUntouchedBoxAtOnce(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "About")
+	h.press("enter")
+	_, bx, by := h.m.settingsBox()
+	h.clicked(bx-1, by+1)
+	if h.m.settingsPage != nil {
+		t.Error("the page stayed")
+	}
+}
