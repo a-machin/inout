@@ -34,7 +34,11 @@ type files struct {
 }
 
 func readFiles(settingsFile, themeDir, changesFile string) files {
-	changes, err := settingslog.Changes(changesFile, 0)
+	var changes []settingslog.Change
+	var err error
+	if changesFile != "" {
+		changes, err = settingslog.Changes(changesFile, 0)
+	}
 	if err != nil {
 		log.Printf("app: reading what was changed in the settings: %v", err)
 	}

@@ -4,7 +4,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"log"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
-	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
@@ -57,8 +55,8 @@ type Options struct {
 	// read again with each plugins message, as inout plugin install may have
 	// saved a key to it; nothing is read again when it is "".
 	SettingsFile string
-	// SettingsLog is the list of changes made to settings, "" for the usual
-	// one (paths.SettingChanges()).
+	// SettingsLog is the list of changes made to settings
+	// (paths.SettingChanges()), "" for a window that never changes one.
 	SettingsLog string
 	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
 	Now func() time.Time
@@ -422,7 +420,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, settingsLog: cmp.Or(o.SettingsLog, paths.SettingChanges()), starting: true, shell: newShellState(), light: o.Light,
+		settingsFile: o.SettingsFile, settingsLog: o.SettingsLog, starting: true, shell: newShellState(), light: o.Light,
 	}
 	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)

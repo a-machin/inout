@@ -159,7 +159,7 @@ func runApp() error {
 	if c, ok := conn.(*client.Conn); ok {
 		needsYou, light = c.NeedsYou(), c.Light()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings()})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings(), SettingsLog: paths.SettingChanges()})
 	_, err = tea.NewProgram(app.NewPaced(m), tea.WithFilter(app.Filter)).Run()
 	m.Left()
 	return err
