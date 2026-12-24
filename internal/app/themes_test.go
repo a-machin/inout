@@ -641,6 +641,7 @@ func TestAnotherSettingAsksAboutColours(t *testing.T) {
 	if h.m.themes == nil || h.m.themes.edit == nil || !strings.Contains(h.plain(), "isn't saved") {
 		t.Fatalf("it didn't ask:\n%s", h.plain())
 	}
+	h.m.settingsPage.askedAt = time.Time{} // not a double click
 	clickOn(t, h, "Time format", 2)
 	if h.m.themes != nil || h.m.theme != was {
 		t.Error("it's still there after the second time")
@@ -795,7 +796,7 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	if h.m.themes == nil || h.m.themes.edit == nil {
 		t.Fatal("the change went unasked")
 	}
-	if !strings.Contains(h.plain(), "again leaves without it") {
+	if !strings.Contains(h.plain(), "again to leave without it") {
 		t.Errorf("nothing says so:\n%s", h.plain())
 	}
 	h.resize(200, 50)

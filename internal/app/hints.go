@@ -49,6 +49,9 @@ func (m *Model) escTwice(hs []Hint) []Hint {
 	if field == nil || m.placeShowing() || !field.escStays() {
 		return hs
 	}
+	if m.paletteUp() && m.palette.choosing != nil && field.Value() == "" {
+		return hs // one goes back from a setting's choices, with nothing typed
+	}
 	hs = slices.Clone(hs)
 	for i, h := range hs {
 		if h.Press == "esc" && h.Tab == "" {

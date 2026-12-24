@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -289,6 +290,7 @@ func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
 		t.Fatal("a click on a group lost it")
 	}
 	wantSaid(t, "it", foot(t, h), "isn't saved")
+	h.m.settingsPage.askedAt = time.Time{} // not a double click
 	clickOn(t, h, "Look", 1)
 	if p := h.m.settingsPage; p.input != nil || p.group != "Look" {
 		t.Error("the second click should go")

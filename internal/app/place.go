@@ -84,6 +84,11 @@ type placeStrip interface {
 // a small window, once it has been gone into.
 type placeFills interface{ Fills() bool }
 
+// placeAdds is an editor whose rows can go from the file while their form is
+// being typed in. Add is asked before they do, and what it gives puts what's
+// typed in the form that adds another.
+type placeAdds interface{ Add(m *Model) func(m *Model) }
+
 // placeHover is an editor that says what a click at x, y of its room would act on.
 type placeHover interface {
 	Hover(m *Model, x, y int) hoverSpot
@@ -118,6 +123,8 @@ func (m *Model) openSettings() tea.Cmd {
 	if m.placeShowing() {
 		if p := m.settingsPage; p.group == groupProject && !p.finding() {
 			m.placeGroup("Look")
+			p.aside = false
+			p.justType = true // so that no refused form comes back over it
 			return nil
 		}
 		return m.CloseFloat()
@@ -138,6 +145,7 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 		}
 	}
 	p := m.settingsPage
+	p.aside = false
 	i := slices.IndexFunc(p.rows, func(r settingRow) bool { return r.id() == id })
 	if i < 0 { // one that's listed a row for each thing in it
 		if i = slices.IndexFunc(p.rows, func(r settingRow) bool { return settingRow{project: r.project, key: r.key}.id() == id }); i >= 0 {
@@ -183,6 +191,7 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 			return m.CloseFloat()
 		}
 		m.placeGroup(groupProject)
+		p.justType, p.aside = true, false
 		return nil
 	}
 	cmd := m.OpenScope(GlobalFloat, settingsTab)
@@ -197,7 +206,7 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 			p.drop()
 		}
 		p.here = id
-		p.justType = true
+		p.justType, p.aside = true, false
 		m.placeTook()
 		m.placeGroup(groupProject)
 		m.sayRowless()
@@ -215,6 +224,9 @@ func (settingsPlace) Shown(m *Model) {
 	p := m.settingsPageMade()
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
+	if p.leaving && p.presses != p.closedOn { // what was asked was off the screen meanwhile
+		p.leaving, p.said = false, ""
+	}
 	if _, ok := p.row(); m.unsaved() == "" && !p.beingSaved() && (ok || !p.typing()) {
 		p.drop() // letters find again
 	}
@@ -285,6 +297,12 @@ func (m *Model) placeTook() {
 	if p == nil || p.usually == nil {
 		return
 	}
+	typed := m.unsaved()
+	var add func(m *Model) // puts what's typed in a form in the one that adds another
+	gone := m.rowNow()
+	if e, ok := m.editorNow().(placeAdds); ok && typed != "" {
+		add = e.Add(m)
+	}
 	for _, e := range p.editors {
 		e.Took(m)
 	}
@@ -305,10 +323,35 @@ func (m *Model) placeTook() {
 	p.relist(false)
 	p.stays = ""
 	if p.sel != was {
-		p.drop() // its row has gone, and what was being typed in it
+		p.drop() // its row has gone
 		m.placeGone()
+		if typed != "" && gone.fileKey() != "theme" { // a theme being changed goes where its row does
+			m.placeTypedGone(gone, add)
+		}
 	}
 	m.placeGiveBack()
+}
+
+// placeTypedGone is for what was typed in the setting gone, not saved, when it's
+// not in the list any more. add puts it in the form that adds another. With none
+// it can't be kept, and that's said.
+func (m *Model) placeTypedGone(gone settingRow, add func(m *Model)) {
+	p := m.settingsPage
+	if slices.ContainsFunc(p.rows, func(r settingRow) bool { return r.project == "" && r.key == gone.key+"."+gone.item }) {
+		add = nil // it's still there, as one its plugin says more about now
+	}
+	if add != nil {
+		m.placeGoToItem(gone.key, addItem)
+	}
+	if add == nil || m.rowNow().item != addItem {
+		p.said, p.kept = gone.named()+" isn't in the list as it was, so what you typed for it has gone.", false
+		if !m.placeShowing() {
+			m.notice = p.said
+		}
+		return
+	}
+	add(m)
+	p.inside, p.said, p.kept = true, "The file has just been changed, and this isn't in it as it was. What you typed is still here: Save adds it.", false
 }
 
 // editor is who changes the setting called name of project, made the first
@@ -598,17 +641,24 @@ func (m *Model) holdsText() bool {
 
 // mayLeave reports whether the selected row can be left for what to names. The
 // first time that would lose something it says so instead, and asked for the
-// same again it's let go. Anything else asked for is a first time too.
+// same again, with that still in view, it's let go. Anything else asked for is a
+// first time too.
 func (m *Model) mayLeave(to string) bool {
 	p := m.settingsPage
-	if lost := m.unsaved(); lost != "" && (!p.leaving || p.leavingFor != to) {
-		if r, ok := p.row(); ok && r.project != "" {
-			lost += " for " + m.projectName(r.project)
-		}
-		p.leaving, p.leavingFor, p.said = true, to, upperFirst(lost)+" isn't saved. The same again leaves without it."
-		return false
+	lost := m.unsaved()
+	if lost == "" {
+		return true
 	}
-	return true
+	if r, ok := p.row(); ok && r.project != "" {
+		lost += " for " + m.projectName(r.project)
+	}
+	says := upperFirst(lost) + " isn't saved. Do that again to leave without it."
+	if p.leaving && p.leavingFor == to && p.said == says { // it's still there to read
+		return !p.clicked || m.now().Sub(p.askedAt) >= doubleClick // the second of a double click is no answer
+	}
+	p.leaving, p.leavingFor, p.said, p.kept = true, to, says, false
+	p.askedAt, p.aside = m.now(), false // moved aside, there's nowhere to read it
+	return false
 }
 
 // shutBox closes the open text box, when there is one, as something else is

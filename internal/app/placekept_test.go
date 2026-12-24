@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -330,9 +331,35 @@ func TestAClickOnCancelWarnsFirst(t *testing.T) {
 	if p := h.m.settingsPage; !p.typing() || !strings.Contains(p.said, "isn't saved") {
 		t.Fatalf("one click dropped it, saying %q", p.said)
 	}
+	if clickHint(t, h, "cancel"); !h.m.settingsPage.typing() {
+		t.Error("the second of a double click left")
+	}
+	h.m.settingsPage.askedAt = time.Time{}
 	clickHint(t, h, "cancel")
 	if h.m.settingsPage.typing() {
-		t.Error("the second didn't leave")
+		t.Error("the next didn't leave")
+	}
+}
+
+// A click behind Settings closes it, and one on a project's name opens it again
+// on that project: the second leaves what's typed, as the first said it would.
+func TestAClickBehindSettingsAsksOnce(t *testing.T) {
+	h := projectPage(t, own("about", "Panes."))
+	goToRow(t, h, "What it's for")
+	h.press("enter")
+	typeText(h, "More")
+	p := h.m.settingsPage
+	click := func() {
+		p.pressed(tea.MouseClickMsg{})
+		h.m.CloseFloat()
+		h.m.openProjectSettings("p")
+	}
+	if click(); !p.typing() || !strings.Contains(p.said, "isn't saved") {
+		t.Fatalf("the first didn't ask: %q", p.said)
+	}
+	p.askedAt = time.Time{} // not a double click
+	if click(); p.typing() || p.group != groupProject {
+		t.Errorf("the second is on %s, with %q typed", p.group, p.typed())
 	}
 }
 
@@ -505,5 +532,137 @@ func TestARefusedFormWaitsUnderAQuestion(t *testing.T) {
 	h.press("esc")
 	if h.press("down"); came != 1 {
 		t.Errorf("%d back after it", came)
+	}
+}
+
+// A project taken out of the file while its form is being typed in leaves what
+// was typed as one to add. A plugin's setting does too.
+func TestWhatsTypedStaysWhenItsSettingGoes(t *testing.T) {
+	for _, c := range []struct{ row, typed, setting, was, left, want string }{
+		{"Ops", "2", "standingProjects", `{"standingProjects": [{"name": "Ops"}, {"name": "Shed"}]}`, `{"standingProjects": [{"name": "Shed"}]}`, `[{"name":"Shed"},{"name":"Ops2"}]`},
+		{"ex.tra", "7", "plugins", `{"plugins": {"notes": {"askHours": 6, "ex.tra": 5}}}`, `{"plugins": {"notes": {"askHours": 6}}}`, `{"notes":{"askHours":6,"ex.tra":7}}`},
+		{"ex.tra", "7", "plugins", `{"plugins": {"notes": {"askHours": 6, "ex.tra": "5"}}}`, `{"plugins": {"notes": {"askHours": 6}}}`, `{"notes":{"askHours":6,"ex.tra":"7"}}`},
+	} {
+		seenModels(t)
+		h, path := settingsPageHarness(t, c.was)
+		wide(h)
+		goToRow(t, h, c.row)
+		h.press("enter")
+		typeText(h, c.typed)
+		if err := os.WriteFile(path, []byte(c.left), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.m.reloadSettings(false); err != nil {
+			t.Fatal(err)
+		}
+		h.update(themeSettledMsg{-1})
+		if h.m.rowNow().item != addItem || !h.m.settingsPage.inside || h.m.unsaved() == "" {
+			t.Fatalf("%s: on %s, with %q unsaved", c.row, h.m.settingsPage.sel, h.m.unsaved())
+		}
+		wantSaid(t, c.row, foot(t, h), "What you typed is still here: Save adds it.")
+		h.press("enter")
+		if got := fileValue(t, path, c.setting); got != c.want {
+			t.Errorf("%s: saved, it's %s; %s", c.row, got, foot(t, h))
+		}
+	}
+}
+
+// What was asked counts for only as long as it's there to read.
+func TestAWarningThatHasGoneIsAskedAgain(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false, "standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	typeText(h, "2")
+	p := h.m.settingsPage
+	kept := func(what string) {
+		t.Helper()
+		if h.m.unsaved() == "" || !strings.Contains(p.said, "isn't saved") {
+			t.Fatalf("%s: %q unsaved, and it says %q", what, h.m.unsaved(), p.said)
+		}
+	}
+	h.press("esc")
+	kept("esc")
+	h.press("f5", "esc") // f5 takes the question away, so it's asked again
+	kept("esc after another key")
+	h.m.CloseFloat()
+	h.press("ctrl+b", ",")
+	if p.said != "" {
+		t.Errorf("opened again, it still says %q", p.said)
+	}
+	h.press("esc")
+	kept("esc, once it has been closed")
+	p.aside = true
+	h.m.openNotifySettings()
+	if kept("moved aside"); p.aside {
+		t.Error("it's asked where nobody can read it")
+	}
+	if h.m.openNotifySettings(); p.sel != "/notify/" {
+		t.Errorf("asked again it's on %s", p.sel)
+	}
+}
+
+// The second click of a double click doesn't answer what the first asked.
+func TestADoubleClickIsNoAnswerInSettings(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	typeText(h, "2")
+	p := h.m.settingsPage
+	clickOn(t, h, "Notifications", 1)
+	clickOn(t, h, "Notifications", 1)
+	if h.m.unsaved() == "" || !strings.Contains(p.said, "isn't saved") {
+		t.Fatalf("a double click dropped it, saying %q", p.said)
+	}
+	p.askedAt = p.askedAt.Add(-doubleClick)
+	if clickOn(t, h, "Notifications", 1); h.m.unsaved() != "" || p.group != "Notifications" {
+		t.Errorf("clicked again it's in %s, with %q unsaved", p.group, h.m.unsaved())
+	}
+}
+
+// A form left by the finding line starts again from the file.
+func TestLeavingASettingByTheFindingLineLetsGo(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	typeText(h, "2")
+	in := h.m.openScope().Inner(h.m)
+	h.clicked(in.X+4, in.Y)
+	h.m.settingsPage.askedAt = time.Time{}
+	h.clicked(in.X+4, in.Y)
+	if e := h.m.editor("", "standingProjects"); h.m.settingsPage.inside || e.Unsaved() != "" {
+		t.Errorf("it still has %q", e.Unsaved())
+	}
+}
+
+// No refused form comes back over what was just clicked, whatever it was. One
+// that waits comes back as j moves in the list.
+func TestARefusedSettingWaitsForAnyClick(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": true, "motion": "off"}`)
+	wide(h)
+	p, came := h.m.settingsPage, 0
+	p.formsBack = []refusedForm{{presses: p.presses - 1, back: func(*Model) { came++ }}}
+	clickOn(t, h, "Switch with light and dark mode", 1)
+	clickOn(t, h, "Notifications", 1)
+	if came != 0 {
+		t.Fatal("it came back over what was clicked")
+	}
+	p.moving = true
+	if h.press("j"); came != 1 {
+		t.Errorf("%d back once j had moved", came)
+	}
+}
+
+// Undoing a setup has something to click, though it's worked out only once it's
+// gone into.
+func TestUndoingASetupCanBeClicked(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "Undo the last setup loaded")
+	clickOn(t, h, "See what it would do", 2)
+	if e, _ := h.m.editor("", undoSetupKey).(*setupsEditor); !h.m.settingsPage.inside || !e.asked {
+		t.Errorf("the click did nothing:\n%s", pageText(t, h))
 	}
 }

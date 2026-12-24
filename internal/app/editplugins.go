@@ -207,6 +207,21 @@ func (k valueKind) typed(text string) (json.RawMessage, error) {
 	return raw, nil
 }
 
+func (e *pluginsEditor) Add(m *Model) func(m *Model) {
+	of, _ := e.item()
+	form := e.form
+	if _, installed := m.pluginName(of.id); !installed {
+		return nil // its form takes no plugin that isn't here
+	}
+	return func(m *Model) {
+		text := form.values()[0]
+		if raw, err := settings.Raw(text); err == nil && jsonKind(of.raw).first == `"` && json.Valid([]byte(text)) {
+			text = string(raw) // in quotes, so that it's saved as text
+		}
+		e.form.fill(m, of.id, of.key, text)
+	}
+}
+
 func (e *pluginsEditor) save(m *Model) tea.Cmd {
 	of, ok := e.item()
 	if !ok {

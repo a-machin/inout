@@ -369,7 +369,9 @@ func (p *settingsPage) pressed(msg tea.Msg) {
 	p.presses++
 	k, key := msg.(tea.KeyPressMsg)
 	_, paste := msg.(tea.PasteMsg)
-	p.justType = paste || key && k.String() != "up" && k.String() != "down" && typesInto(k.String(), k.Text)
+	_, p.clicked = msg.(tea.MouseClickMsg)
+	moves := key && (k.String() == "up" || k.String() == "down" || p.moving && !p.inside && (k.String() == "j" || k.String() == "k"))
+	p.justType = paste || key && !moves && typesInto(k.String(), k.Text)
 }
 
 // placeUndo takes back the change id, or the latest for "". While one is being

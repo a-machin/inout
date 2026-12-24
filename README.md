@@ -1171,7 +1171,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 
 ### The Settings page
 
-The prefix then `,` (or `ctrl+shift+,`, ⚙ in the bar along the top, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
+The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. ⚙ in the bar along the top does too. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
 
 Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
 
@@ -1206,7 +1206,7 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 | `space` | For one with choices to pick from, move Settings to a few rows at the bottom to see the window. `left` and `right` go on changing it, `up` and `down` go to another setting, and `space` or `esc` brings Settings back |
 | `esc` | Back to the list. If something's typed and not saved it says so first, and a second `esc` leaves without it. A project's text that's being saved can be left, and if it's refused, it's in its box when you go back. With vim keys on, the first one in a line only stops the typing |
 
-By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it, and one on "3 more" under a list shows the rest. Going anywhere else with something typed asks first, each time it's somewhere new, and closing Settings keeps what's typed. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
+By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it, and one on "3 more" under a list shows more of it. Going anywhere else with something typed asks first, each time it's somewhere new, and closing Settings keeps what's typed. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
 
 `ctrl+z` undoes the last change, then the one before it, whichever group it was in and whether it was one of your own settings or a project's. A wide window has the last change along the bottom with an Undo button, and a small one says it in the bottom bar.
 

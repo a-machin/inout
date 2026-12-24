@@ -942,3 +942,33 @@ func TestANewerSaveDropsTheRefusedForm(t *testing.T) {
 		t.Errorf("waiting: %+v", len(p.formsBack))
 	}
 }
+
+// A form gone into while the file is broken can be saved once it's put right,
+// however the file writes the project.
+func TestAProjectTypedWhileTheFileIsBrokenIsSavedAfter(t *testing.T) {
+	const good = "{\"vim\": false, \"standingProjects\": [\n  {\n    \"name\": \"Ops\",\n    \"prompt\": \"a & b\"\n  }\n]}"
+	h, path := settingsPageHarness(t, good)
+	wide(h)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.m.reloadSettings(false)
+		h.update(themeSettledMsg{-1})
+	}
+	write(good + ",")
+	if h.m.settingsPage.broken == nil {
+		t.Fatal("the file isn't broken")
+	}
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	typeText(h, "2")
+	h.press("enter")
+	wantSaid(t, "while it's broken", foot(t, h), "put right")
+	write(good)
+	h.press("enter")
+	if got, want := fileValue(t, path, "standingProjects"), `"Ops2"`; !strings.Contains(got, want) {
+		t.Errorf("saved after, it's %s; %s", got, foot(t, h))
+	}
+}

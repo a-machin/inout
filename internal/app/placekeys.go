@@ -35,7 +35,7 @@ func (m *Model) editorNow() placeEditor {
 
 func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	p, name := m.settingsPage, k.String()
-	leaving := p.leaving
+	leaving, asked := p.leaving, p.said
 	p.said, p.kept, p.leaving, p.news = "", false, false, ""
 	r, ok := p.row()
 	switch {
@@ -50,13 +50,13 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.settingsBack()
 		return true, nil
 	case p.box != nil:
-		if name == "esc" || name == "tab" || name == "shift+tab" {
-			p.leaving = leaving
+		if leaving && (name == "esc" || name == "tab" || name == "shift+tab") {
+			p.leaving, p.said = true, asked
 		}
 		return true, m.placeBoxKey(r, k)
 	case p.input != nil:
-		if name == "esc" {
-			p.leaving = leaving
+		if leaving && name == "esc" {
+			p.leaving, p.said = true, asked
 		}
 		m.placeInputKey(r, name, k.Text)
 		return true, nil
@@ -66,6 +66,9 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		if took {
 			p.leaving = false
 			return true, cmd
+		}
+		if leaving && p.said == "" {
+			p.said = asked // as it counts for only as long as it can be read
 		}
 		if name == "esc" {
 			if m.mayLeave("esc") {
@@ -220,6 +223,7 @@ func (m *Model) placeEnter() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	p.justType = true // so that no refused form comes back over it
 	switch {
 	case r.key == brokenKey:
 		m.settingsEditFile()
@@ -540,6 +544,7 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
 		cmd := ed.Mouse(m, e)
 		p.entering = false
+		p.justType = p.justType || e.Kind == MousePress // so that no refused form comes back over it
 		return cmd
 	}
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
@@ -547,10 +552,12 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	defer m.placeScroll()
 	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {
-		keep := p.leaving
-		p.said, p.kept, p.news = "", false, ""
-		p.leaving = keep
-		return hit.do(m)
+		if p.kept, p.news = false, ""; !p.leaving {
+			p.said = ""
+		}
+		cmd := hit.do(m)
+		p.justType = true // so that no refused form comes back over what was clicked
+		return cmd
 	}
 	return nil
 }
@@ -589,6 +596,7 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		return placeHit{0, l.w, func(m *Model) tea.Cmd {
 			if p := m.settingsPage; m.mayLeave("find") {
 				p.drop()
+				m.placeGone() // without what wasn't saved
 			}
 			return nil
 		}}, true
@@ -596,7 +604,6 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		if g := m.placeGroupLines(l)[y-l.groups.Y]; g.group != "" {
 			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd {
 				m.placeGroup(g.group)
-				m.settingsPage.justType = true // as for a name in the list
 				return nil
 			}}, true
 		}
@@ -629,7 +636,6 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 				p.drop() // the keys come back to the list
 				m.placeGone()
 			}
-			m.settingsPage.justType = true // so that no refused form comes back over it
 			return nil
 		}}, true
 	case within(l.detail, x, y):
