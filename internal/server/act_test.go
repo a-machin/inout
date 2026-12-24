@@ -305,3 +305,41 @@ func TestActSaysTheWayBackOnlyWhenItWent(t *testing.T) {
 		t.Errorf("%q, %q", said, why)
 	}
 }
+
+// A shell it starts in a float is its own to type in and close. Another
+// project's float, and the global one, are for main agents.
+func TestActStartsAShellInAFloat(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := srv.work.Create("Other", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(ids["one"], func(r *store.TabRecord) bool {
+		r.ProjectID, r.Kind = p.ID, "claude"
+		r.Claude = &claude.Session{ID: "s1", State: claude.Working}
+		return true
+	})
+	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "float-shell"})
+	if why != "" || !strings.Contains(said, "Kitchen timer's float") {
+		t.Fatalf("%q, %q", said, why)
+	}
+	var shell *Tab
+	for _, tab := range ts.List() {
+		if tab.Record.FloatShell {
+			shell = tab
+		}
+	}
+	me := ts.Get(ids["one"]).Record
+	if shell == nil || shell.Record.ProjectID != p.ID || mayTouch("send-tab", me, shell.Record, nil) != nil || mayTouch("close-tab", me, shell.Record, nil) != nil {
+		t.Errorf("the shell is %+v", shell)
+	}
+	for _, on := range []string{other.ID, "top level"} {
+		if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "float-shell", "on": on}); !strings.Contains(why, "main agent") {
+			t.Errorf("on %s: %q, %q", on, said, why)
+		}
+	}
+}

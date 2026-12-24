@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/acts"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -318,5 +319,102 @@ func TestAnAgentGoesFromTheNotificationsToTheSettings(t *testing.T) {
 	}
 	if h.m.placeNow() == from {
 		t.Error("it's the same place")
+	}
+}
+
+// paneOf is tab's pane as its split has it, on screen or not.
+func (h *harness) paneOf(tab string) layout.Pane {
+	h.t.Helper()
+	panes, _ := h.m.splits[h.m.splitWith(tab)].Rects(h.m.splitArea())
+	for _, p := range panes {
+		if p.Tab == tab {
+			return p
+		}
+	}
+	h.t.Fatalf("%s has no pane", tab)
+	return layout.Pane{}
+}
+
+// "Make the tests wider": whichever side of the split it's on, and the undo
+// puts it back.
+func TestAnAgentSizesAPane(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h.m.SelectTab("a")
+	h.done(protocol.Act{Name: "split-pane", Tab: "b", Beside: "a"})
+	for _, tab := range []string{"a", "b"} {
+		was := h.paneOf(tab).W
+		got := h.done(protocol.Act{Name: "resize-pane", Tab: tab, Side: "wider"})
+		if is := h.paneOf(tab).W; is <= was || got.Undo != "resize-pane "+tab+" --side narrower" {
+			t.Errorf("%s was %d wide and is %d, undo %q", tab, was, is, got.Undo)
+		}
+		h.done(protocol.Act{Name: "resize-pane", Tab: tab, Side: "narrower"})
+		if is := h.paneOf(tab).W; is != was {
+			t.Errorf("%s was %d wide, and after the undo %d", tab, was, is)
+		}
+	}
+	if h.m.focused != "a" || h.m.shell.focus != BlockTerminal {
+		t.Errorf("the keys went to %s", h.m.focused)
+	}
+	for why, a := range map[string]protocol.Act{
+		"no pane is beside": {Tab: "a", Side: "taller"},
+		"isn't in a split":  {Tab: "c", Side: "wider"},
+		"give side as":      {Tab: "a", Side: "left"},
+	} {
+		a.Name = "resize-pane"
+		if got := h.acts(a); !strings.Contains(got.Why, why) {
+			t.Errorf("%+v, want %q", got, why)
+		}
+	}
+	for range 20 {
+		h.acts(protocol.Act{Name: "resize-pane", Tab: "a", Side: "wider"})
+	}
+	if got := h.acts(protocol.Act{Name: "resize-pane", Tab: "a", Side: "wider"}); !strings.Contains(got.Why, "can't be any wider") {
+		t.Errorf("%+v", got)
+	}
+	h.done(protocol.Act{Name: "even-panes", Tab: "a"})
+	if a, b := h.paneOf("a").W, h.paneOf("b").W; a-b > 1 || b-a > 1 {
+		t.Errorf("even is %d and %d", a, b)
+	}
+}
+
+func TestAnAgentFillsThePanelWithAPane(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h.m.SelectTab("a")
+	h.done(protocol.Act{Name: "split-pane", Tab: "b", Beside: "a"})
+	if got := h.acts(protocol.Act{Name: "fill-panel", Tab: "b"}); !strings.Contains(got.Why, "another pane") || h.m.filled["b"] {
+		t.Errorf("it would hide the pane Ash is in: %+v", got)
+	}
+	got := h.done(protocol.Act{Name: "fill-panel", Tab: "a"})
+	if _, shown := h.m.shownSplit(); shown || got.Undo != "fill-panel a" {
+		t.Errorf("the split is still up, %+v", got)
+	}
+	h.done(protocol.Act{Name: "fill-panel", Tab: "a"})
+	if _, shown := h.m.shownSplit(); !shown {
+		t.Error("the undo didn't show the panes again")
+	}
+}
+
+func TestAnAgentOpensAndClosesFloats(t *testing.T) {
+	h := stepWindow(t, "a1")
+	if got := h.acts(protocol.Act{Name: "close-float"}); !strings.Contains(got.Why, "no float") {
+		t.Errorf("%+v", got)
+	}
+	for range 2 { // open already is left open
+		h.done(protocol.Act{Name: "float", Project: "pa"})
+		if f := h.m.openScope(); f == nil || f.scope != ProjectFloat || f.project != "pa" {
+			t.Fatalf("float %+v", f)
+		}
+	}
+	if got := h.done(protocol.Act{Name: "close-float"}); h.m.openScope() != nil || got.Undo != "float pa" {
+		t.Errorf("%+v", got)
+	}
+	if got := h.done(protocol.Act{Name: "global-float"}); got.Undo != "close-float" {
+		t.Errorf("%+v", got)
+	}
+	if got := h.done(protocol.Act{Name: "close-float"}); got.Undo != "global-float" {
+		t.Errorf("%+v", got)
+	}
+	if got := h.acts(protocol.Act{Name: "float"}); !strings.Contains(got.Why, "global-float") {
+		t.Errorf("%+v", got)
 	}
 }
