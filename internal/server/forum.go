@@ -50,12 +50,12 @@ type projectForum struct {
 	heldReads int
 }
 
-// tabMarks is the posts one tab has been given, by id, and those held for it
-// with the key it had then, given since or not (see later.go).
+// tabMarks is the posts one tab has been given, by id, and those held for it,
+// given since or not (see later.go).
 type tabMarks struct {
-	Delivered []string          `json:"delivered,omitempty"`
-	Woken     []string          `json:"woken,omitempty"`
-	Held      map[string]string `json:"held,omitempty"`
+	Delivered []string `json:"delivered,omitempty"`
+	Woken     []string `json:"woken,omitempty"`
+	Held      []string `json:"held,omitempty"`
 }
 
 // forumFor is project's forum, opened the first time it is asked for.
@@ -210,7 +210,8 @@ func (s *Server) wake(project string, p work.Post) {
 			continue
 		}
 		if canHold(posts, r, p, newest) {
-			pf.marksOf(r.ID).hold(p.ID, r.Key)
+			m := pf.marksOf(r.ID)
+			m.Held = append(m.Held, p.ID)
 			held = true
 			pf.lookBy(s.dueAt(r, p))
 			continue
@@ -256,10 +257,9 @@ func (s *Server) wakeWaiting(tab string) {
 		return
 	}
 	r := records[i]
-	pf.passOn(records)
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(records, r, p, newest) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
@@ -634,11 +634,10 @@ func (s *Server) unseenPosts(tab string) []work.Post {
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
 	records := projectRecords(s.tabs.List(), rec.ProjectID)
-	pf.passOn(records)
 	newest := newestOnWorkstream(records, rec.Key)
 	var out []work.Post
 	for _, p := range posts {
-		if p.From.Tab != tab && !pf.has(tab, p.ID, false) && pf.isFor(records, rec, p, newest) {
+		if p.From.Tab != tab && !pf.has(tab, p.ID, false) && pf.isFor(rec, p, newest) {
 			out = append(out, p)
 		}
 	}
@@ -757,22 +756,17 @@ func projectRecords(tabs []*Tab, project string) []store.TabRecord {
 }
 
 // isFor reports whether p is one for session r to be given: held for it, or
-// made since it was and naming it, unless p is another's on r's workstream.
-// newest is whether r is the newest there. pf.mu must be held.
-func (pf *projectForum) isFor(records []store.TabRecord, r store.TabRecord, p work.Post, newest bool) bool {
+// made since it was and naming it. newest is whether r is the newest on its
+// workstream now, which it needn't be still for what was held for it. pf.mu
+// must be held.
+func (pf *projectForum) isFor(r store.TabRecord, p work.Post, newest bool) bool {
 	if pf.heldFor(r.ID, p.ID) {
 		return true
 	}
 	if p.At < r.Created {
 		return false
 	}
-	if slices.Contains(p.Affects, "all") {
-		return true
-	}
-	if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
-		return false
-	}
-	return work.Names(p.Affects, r.Key, false) || !pf.anothers(records, r, p.ID)
+	return slices.Contains(p.Affects, "all") || r.Key != "" && work.Names(p.Affects, r.Key, newest)
 }
 
 // newestOnWorkstream is whether key, a session such as "1B2", is the newest

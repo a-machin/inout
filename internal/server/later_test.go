@@ -479,39 +479,9 @@ func hasWaiting(t *testing.T, srv *Server, id, who string, want ...string) {
 	}
 }
 
-// A session closed before it was given a held post leaves it to the next one
-// on its workstream, and to no other once that one has had it.
-func TestAHeldPostPassesToTheNextSession(t *testing.T) {
-	srv, ts, dir := forumServer(t)
-	first, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
-	p := laterPost(t, srv, "One")
-	next := openAt(t, ts, dir, "1B2", p.At+5)
-	hasWaiting(t, srv, next, "1B2, with 1B1 still there")
-	closeTab(t, ts, first)
-	hasWaiting(t, srv, next, "1B2", p.ID)
-	srv.markDelivered(next, []string{p.ID})
-	closeTab(t, ts, next)
-	hasWaiting(t, srv, openAt(t, ts, dir, "1B3", p.At+9), "1B3")
-}
-
-// The same for a main agent another takes over from, whose tab stays open.
-func TestAHeldPostPassesToTheNextMain(t *testing.T) {
-	srv, ts, dir := forumServer(t)
-	was, _ := sessionTab(t, ts, dir, "main", claude.Done)
-	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
-		Affects: []string{"main"}, Later: []string{"main"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts.update(was, func(r *store.TabRecord) bool { r.Key = "0"; return true })
-	next := openAt(t, ts, dir, "main", p.At+5)
-	hasWaiting(t, srv, next, "the new main agent", p.ID)
-	hasWaiting(t, srv, was, "the old one")
-}
-
 // A newer session that was closed when the post was made, and opened again
-// since, doesn't take it from the one it was held for.
-func TestAReopenedSessionTakesNoHeldPost(t *testing.T) {
+// since, leaves it to the one it was held for all the same.
+func TestAHeldPostOutlivesANewerSessionReopened(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	id, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
 	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
@@ -520,9 +490,8 @@ func TestAReopenedSessionTakesNoHeldPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.update(id, func(r *store.TabRecord) bool { r.Created = p.At - 9; return true })
-	reopened := openAt(t, ts, dir, "1B3", p.At-5)
+	openAt(t, ts, dir, "1B3", p.At-5)
 	hasWaiting(t, srv, id, "1B2", p.ID)
-	hasWaiting(t, srv, reopened, "1B3")
 }
 
 // Posts a closed session dealt with don't go back to an older one on its
@@ -541,15 +510,17 @@ func TestAnOlderSessionIsntGivenWhatAnotherHad(t *testing.T) {
 	hasWaiting(t, srv, old, "1B1")
 }
 
-// A held post passed on to another agent than Claude wakes it: its prompts
-// wouldn't bring it.
-func TestAPostPassedToAnotherAgentWakesIt(t *testing.T) {
-	srv, _, _ := forumServer(t)
-	p := work.Post{ID: "p1", At: time.Now().Unix()}
-	if srv.heldStill(store.TabRecord{Kind: agentKind, Key: "1B2"}, p) {
-		t.Fatal("it waits for a prompt that won't bring it")
+// A post that names a session and its workstream, held for the one, still
+// reaches the other.
+func TestAPostHeldForOneReachesItsWorkstream(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	newest, _ := sessionTab(t, ts, dir, "1B2", claude.Working)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
+		Affects: []string{"1B1", "1B"}, Later: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !srv.heldStill(store.TabRecord{Kind: "claude", Key: "1B2"}, p) {
-		t.Fatal("it doesn't wait for a Claude's next prompt")
-	}
+	hasWaiting(t, srv, one, "1B1", p.ID)
+	hasWaiting(t, srv, newest, "1B2", p.ID)
 }

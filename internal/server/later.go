@@ -14,7 +14,8 @@ import (
 // work.Post). It doesn't wake that session: it's held for it, and its next
 // prompt brings it, whatever starts that. Who each post is held for is kept
 // in delivered.json with what each tab has been given, so a restart loses
-// none, and a session that goes before it was given one leaves it to the next.
+// none. A session that goes takes what was held for it along: the one that
+// follows reads the forum as it starts, as it does for every earlier post.
 
 const (
 	// laterWait is how long a held post waits for a turn before it wakes its
@@ -46,81 +47,11 @@ func canHold(posts []work.Post, r store.TabRecord, p work.Post, newest bool) boo
 	return p.CanWait(r.Key, newest, to)
 }
 
-// hold notes that post is held for the tab whose marks m is, which has key.
-func (m *tabMarks) hold(post, key string) {
-	if m.Held == nil {
-		m.Held = map[string]string{}
-	}
-	m.Held[post] = key
-}
-
 // heldFor is whether post was held for tab, given since or not. pf.mu must be
 // held.
 func (pf *projectForum) heldFor(tab, post string) bool {
 	m := pf.marks[tab]
-	return m != nil && m.Held[post] != ""
-}
-
-// anothers is whether post was held for another tab on r's workstream that is
-// still there or has been given it, so it isn't r's as well. pf.mu must be
-// held.
-func (pf *projectForum) anothers(records []store.TabRecord, r store.TabRecord, post string) bool {
-	ws, _, _ := splitSession(r.Key)
-	for tab, m := range pf.marks {
-		if key := m.Held[post]; key != "" && tab != r.ID {
-			if hws, _, ok := splitSession(key); ok && hws == ws && (stillThere(records, tab, key) || pf.has(tab, post, false)) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// stillThere is whether tab is among records with key.
-func stillThere(records []store.TabRecord, tab, key string) bool {
-	return slices.ContainsFunc(records, func(r store.TabRecord) bool { return r.ID == tab && r.Key == key })
-}
-
-// passOn gives each held post whose session closed, or has another key now,
-// before it was given it to the one that follows: the open one with its key
-// (another main agent), or the newest on its workstream if that's a later one.
-// With neither, the post stays where it is for when there is. pf.mu must be
-// held.
-func (pf *projectForum) passOn(records []store.TabRecord) {
-	type move struct{ tab, post, key, to string }
-	var moves []move
-	for tab, m := range pf.marks {
-		for post, key := range m.Held {
-			if stillThere(records, tab, key) || pf.has(tab, post, false) {
-				continue
-			}
-			for _, r := range records {
-				if r.ID != tab && follows(records, r.Key, key) {
-					moves = append(moves, move{tab, post, r.Key, r.ID})
-					break
-				}
-			}
-		}
-	}
-	for _, mv := range moves {
-		delete(pf.marks[mv.tab].Held, mv.post)
-		pf.marksOf(mv.to).hold(mv.post, mv.key)
-	}
-	if len(moves) > 0 {
-		pf.heldNext = time.Time{} // one may be due already
-		pf.save()
-	}
-}
-
-// follows is whether the session called key takes over from one called was
-// that has gone.
-func follows(records []store.TabRecord, key, was string) bool {
-	if key == was {
-		return true
-	}
-	ws, n, ok := splitSession(key)
-	wws, wn, wok := splitSession(was)
-	return ok && wok && ws == wws && n > wn && newestOnWorkstream(records, key)
+	return m != nil && slices.Contains(m.Held, post)
 }
 
 // dueAt is when p, held for r, wakes it.
@@ -135,12 +66,8 @@ func (s *Server) dueAt(r store.TabRecord, p work.Post) time.Time {
 
 // heldStill reports whether p, held for r, still mustn't wake it: it isn't
 // due, r is asleep, or token use is low, when it waits for r's next turn
-// however long that is. One passed on to another agent than Claude never
-// waits, as its prompts don't bring it.
+// however long that is.
 func (s *Server) heldStill(r store.TabRecord, p work.Post) bool {
-	if r.Kind == agentKind {
-		return false
-	}
 	return r.Asleep || s.now().Before(s.dueAt(r, p)) || !s.mayWakeHeld()
 }
 
@@ -165,8 +92,6 @@ func (s *Server) wakeForHeld(project string) {
 		return
 	}
 	records := projectRecords(s.tabs.List(), project)
-	pf.passOn(records)
-	pf.heldNext = now.Add(laterLook) // passOn may have asked for a look: this is it
 	for _, r := range records {
 		due := false
 		for _, p := range posts {

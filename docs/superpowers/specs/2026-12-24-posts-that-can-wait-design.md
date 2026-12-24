@@ -101,11 +101,11 @@ The line in the instructions that would teach it is the user's to add:
 ## Changed after review
 
 - Who a post is held for is saved as it's posted, in `delivered.json` with what
-  each session has been given. Working it out afterwards lost posts: starting 1B2
-  and closing 1B1, which had one waiting, meant neither got it.
-- If the session closes, or stops being the main agent, before it was given the
-  post, the post passes to the next one: the new main agent, or a later session
-  on that workstream. With none open, it waits for one.
+  each session has been given. Working it out afterwards lost posts: when 1B2
+  started while 1B1 had one waiting, neither got it.
+- A held post isn't passed on when its session closes or stops being the main
+  agent. The one that follows reads the forum when it starts, as it does for
+  every earlier post. Passing them on was tried, and gave some posts twice.
 - Posts nobody holds go to the same sessions as before all this.
 - Nothing is held for Codex and other agents: only Claude's prompts bring posts,
   so another agent could have worked on without knowing one was there.
@@ -128,3 +128,5 @@ The line in the instructions that would teach it is the user's to add:
   starts with no prompt gets them after its first tool.
 - A post made in the moment a new session starts can reach both that one and the
   one before it, as it could before.
+- If 1B2 closes with a post held for it and 1B1 is still open, 1B1 has the post
+  with its next prompt, but isn't woken for it until it has had a turn.

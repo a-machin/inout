@@ -636,11 +636,6 @@ func (s *Server) reopened(got Reopened) {
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
 	if m := pf.marks[got.Was]; m != nil {
-		if now := pf.marks[got.Tab.Record.ID]; now != nil {
-			for post, key := range now.Held { // passed on to it as it came back
-				m.hold(post, key)
-			}
-		}
 		pf.marks[got.Tab.Record.ID] = m
 		delete(pf.marks, got.Was)
 		pf.save()
