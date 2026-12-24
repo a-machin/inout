@@ -1166,6 +1166,14 @@ type PluginsInfo struct {
 	Lists      []PluginList      `json:"lists,omitempty"`
 	Selections []PluginSelection `json:"selections,omitempty"`
 	Settings   []PluginSetting   `json:"settings,omitempty"`
+	// Installed is every one of them, with or without anything to set.
+	Installed []PluginName `json:"installed,omitempty"`
+}
+
+// PluginName is a plugin and what it's called.
+type PluginName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // PluginCommand is one plugin command for the palette: When is the contexts
@@ -1281,7 +1289,8 @@ type PluginSelection struct {
 }
 
 // PluginSetting is a row a plugin adds to the settings page, saved under
-// plugins.<Plugin>.<Key>. Type is bool, choice, number or text.
+// plugins.<Plugin>.<Key>. Type is bool, choice, number or text. A text's value
+// is only shown with Shown, and with Runs it's a program the plugin runs.
 type PluginSetting struct {
 	Plugin  string   `json:"plugin"`
 	Key     string   `json:"key"`
@@ -1292,6 +1301,8 @@ type PluginSetting struct {
 	Min     int      `json:"min,omitempty"`
 	Max     int      `json:"max,omitempty"`
 	Default any      `json:"default,omitempty"`
+	Shown   bool     `json:"shown,omitempty"`
+	Runs    bool     `json:"runs,omitempty"`
 }
 
 // PluginPanel is one plugin panel: Width is columns ("48") or a share of

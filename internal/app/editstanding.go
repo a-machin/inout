@@ -1,0 +1,365 @@
+package app
+
+// This file is the editor of standingProjects: the projects InOut makes sure
+// are there, with a session running each, every time it starts.
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+func init() {
+	placeEditors["standingProjects"] = func(*Model, string) placeEditor { return &standingEditor{} }
+	tableMoves["standingProjects"] = standingMove
+}
+
+const (
+	noFolder    = "its own"
+	usualRole   = "the usual one"
+	noMessage   = "nothing"
+	standingUse = "Each time InOut starts, it starts a session for this project unless it has one, and gives it the first message. That uses some of your plan, even on days you don't open it."
+)
+
+// The fields of a standing project's form.
+const (
+	standName = iota
+	standFolder
+	standRole
+	standMessage
+)
+
+type standingEditor struct {
+	list  []json.RawMessage // as the file has them
+	of    []settings.StandingProject
+	items []placeItem
+	name  string          // the selected item: its place in the list
+	was   json.RawMessage // what the form was made from, nil for one that's added
+	form  *placeForm
+}
+
+func (e *standingEditor) Took(m *Model) {
+	p := m.settingsPage
+	raw := m.asWritten("standingProjects")
+	if p.broken != nil {
+		raw, _ = settings.Raw(p.set.StandingProjects)
+	}
+	list, ok := settings.Items(raw)
+	e.list, e.of, e.items = list, nil, nil
+	wrong := m.placeWrong("standingProjects") // in the order of the list
+	set, _ := settings.Named("standingProjects")
+	find := strings.Join([]string{set.Name, set.Label, set.Find}, " ")
+	for i, one := range e.list {
+		var is settings.StandingProject
+		err := json.Unmarshal(one, &is)
+		e.of = append(e.of, is)
+		it := placeItem{Heading: set.Label, Value: cmp.Or(cleanWhole(is.Cwd), "no folder"), Changed: true,
+			Entry: settings.Entry{Name: strconv.Itoa(i), Label: cmp.Or(cleanWhole(is.Name), "One with no name"), About: standingAbout, Find: find}}
+		if err != nil || strings.TrimSpace(is.Name) == "" {
+			it.Value, it.Wrong = "a mistake", "InOut can't use this one."
+			if len(wrong) > 0 {
+				it.Wrong, wrong = wrong[0].Error(), wrong[1:]
+			}
+		}
+		e.items = append(e.items, it)
+	}
+	add := placeItem{Heading: set.Label, Value: "›", Entry: settings.Entry{Name: addItem, Label: "+ Add a project", About: standingAbout, Find: "new " + find}}
+	if !ok && len(wrong) > 0 {
+		add.Wrong = wrong[0].Error()
+	}
+	e.items = append(e.items, add)
+	if e.form == nil || !e.form.changed() {
+		e.Goto(m, e.name)
+	}
+}
+
+const standingAbout = "A project InOut makes sure is there each time it starts, with a session to run it. It's never archived for being quiet."
+
+func (e *standingEditor) Items() []placeItem { return e.items }
+
+func (e *standingEditor) at() int {
+	i, err := strconv.Atoi(e.name)
+	if err != nil || i >= len(e.list) {
+		return -1
+	}
+	return i
+}
+
+func (e *standingEditor) Goto(m *Model, name string) {
+	e.name, e.form, e.was = name, nil, nil
+	var is settings.StandingProject
+	i := e.at()
+	switch {
+	case i >= 0:
+		is, e.was = e.of[i], e.list[i]
+	case name != addItem:
+		return
+	}
+	role := newField(m, "Role", "What its session is told it's for. Yours are in InOut's roles folder.", usualRole, is.Role)
+	role.offers = m.settingsPage.facts.roles
+	e.form = &placeForm{
+		fields: []*formField{
+			newField(m, "Name", "What it's called in the list. A project of that name is used if there is one.", "such as Admin", is.Name),
+			newField(m, "Folder", "Where its session works, such as ~/code/garden. In a git repo, it becomes the project that looks after that repo.", noFolder, is.Cwd),
+			role,
+			newBoxField("First message", "What its session is told when it starts.", noMessage, is.Prompt),
+		},
+		note:    standingUse,
+		buttons: []formButton{{"Save", e.save}},
+	}
+	if i >= 0 {
+		e.form.buttons = append(e.form.buttons, formButton{"Remove it", e.remove})
+		e.form.note += " Removing it here leaves the project itself as it is."
+	}
+}
+
+// save is Save. The folder and the role are looked for first, off the keys.
+func (e *standingEditor) save(m *Model) tea.Cmd {
+	p, form, was, at := m.settingsPage, e.form, e.was, e.at()
+	v := form.values()
+	name, folder, role := v[standName], v[standFolder], v[standRole]
+	switch {
+	case !form.changed() && was != nil:
+		p.said, p.kept = "It's saved as it is.", true
+		return nil
+	case p.broken != nil:
+		m.editorSave(placeChange{})
+		return nil
+	case name == "":
+		p.said, form.on = "It needs a name.", standName
+		return nil
+	case strings.ContainsFunc(name, unicode.IsControl):
+		p.said, form.on = "Its name has to be one line of text.", standName
+		return nil
+	}
+	for i, other := range e.of {
+		if i != at && strings.EqualFold(strings.TrimSpace(other.Name), name) {
+			p.said, form.on = cleanWhole(other.Name)+" is in the list already.", standName
+			return nil
+		}
+	}
+	raw := was
+	for i, key := range []string{"name", "cwd", "role", "prompt"} {
+		if was != nil && form.fields[i].value() == form.fields[i].opened {
+			continue // as it's written, one this can't show included
+		}
+		var value any
+		if v[i] != "" {
+			value = v[i]
+		}
+		var err error
+		if raw, err = settings.WithEntry(raw, key, value); err != nil {
+			p.said = sentence(err.Error())
+			return nil
+		}
+	}
+	var why error
+	field := 0
+	m.later(fileWork{apart: true, do: func() error {
+		if field, why = standFolder, folderWrong(folder); why == nil {
+			field, why = standRole, roleWrong(role)
+		}
+		return nil
+	}, then: func(m *Model, _ error) tea.Cmd {
+		here := m.settingsPage == p && e.form == form
+		if why != nil {
+			if here {
+				p.said, p.kept, form.on = why.Error(), false, field
+			} else {
+				m.notice = name + " wasn't saved. " + why.Error()
+			}
+			return nil
+		}
+		e.put(m, at, was, raw)
+		return nil
+	}})
+	return nil
+}
+
+func (e *standingEditor) remove(m *Model) tea.Cmd {
+	e.put(m, e.at(), e.was, nil)
+	return nil
+}
+
+// put saves the project was, at place at of the list, as to: a nil was adds it
+// and a nil to takes it out.
+func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
+	p := m.settingsPage
+	raw, err := settings.WithItem(m.asWritten("standingProjects"), at, was, to)
+	if err != nil {
+		p.said, p.kept = sentence(err.Error()), false
+		return
+	}
+	form := e.form
+	e.form = nil // so that it's made again from what's saved
+	if !m.editorSave(tableChange("standingProjects", raw)) {
+		e.form = form
+		return
+	}
+	switch {
+	case to == nil:
+		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are, and ^z brings it back here.", true
+	case was == nil:
+		m.placeSelect(settingRow{key: "standingProjects", item: strconv.Itoa(len(e.list) - 1)}.id())
+		m.placeScroll()
+		fallthrough
+	default:
+		p.said, p.kept = "Saved. It takes effect when InOut next starts.", true
+	}
+}
+
+// folderWrong is why a session can't work in folder, or nil. "" is its own.
+func folderWrong(folder string) error {
+	if folder == "" {
+		return nil
+	}
+	full := folder
+	if rest, ok := strings.CutPrefix(folder, "~"); ok && (rest == "" || rest[0] == '/') {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return errors.New("Your home folder can't be found.")
+		}
+		full = home + rest
+	}
+	switch fi, err := os.Stat(full); {
+	case !strings.HasPrefix(full, "/"):
+		return errors.New("Give the whole folder, starting with ~ or /.")
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.New("There's no folder " + cleanWhole(folder) + ".")
+	case err != nil:
+		return errors.New("InOut can't look in " + cleanWhole(folder) + ".")
+	case !fi.IsDir():
+		return errors.New(cleanWhole(folder) + " is a file, not a folder.")
+	}
+	return nil
+}
+
+// roleWrong is why a standing project's session can't start as role, or nil.
+func roleWrong(role string) error {
+	if role == "" {
+		return nil
+	}
+	if role == roles.Harness {
+		return errors.New("Only InOut starts the harness. Pick another role.")
+	}
+	_, err := roles.Load(paths.Roles(), role)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		var names []string
+		all, _ := roles.List(paths.Roles())
+		for _, r := range all {
+			names = append(names, r.Name)
+		}
+		if near := settings.Nearest(role, names); near != "" {
+			return errors.New("There's no role " + cleanWhole(role) + ". Did you mean " + near + "?")
+		}
+		return errors.New("There's no role " + cleanWhole(role) + ".")
+	}
+	return errors.New("The role " + cleanWhole(role) + " can't be used: " + cleanWhole(err.Error()))
+}
+
+func (e *standingEditor) room(m *Model, w, h int) *room {
+	out := &room{w: w}
+	if e.form != nil {
+		e.form.draw(m, out, h)
+	}
+	return out
+}
+
+func (e *standingEditor) View(m *Model, w, h int) string { return e.room(m, w, h).view(h) }
+
+func (e *standingEditor) Hints(m *Model) []Hint {
+	if e.form == nil {
+		return nil
+	}
+	return e.form.hints(m)
+}
+
+func (e *standingEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	if k.String() == "ctrl+z" {
+		m.editorUndo(e.Unsaved())
+		return true, nil
+	}
+	if e.form == nil {
+		return false, nil
+	}
+	return e.form.key(m, k)
+}
+
+func (e *standingEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
+	return m.roomPress(b, func(w, h int) *room { return e.room(m, w, h) })
+}
+
+func (e *standingEditor) Wheel(*Model, int) {}
+
+func (e *standingEditor) Paste(_ *Model, text string) {
+	if e.form != nil {
+		e.form.paste(text)
+	}
+}
+
+func (e *standingEditor) Cursor(m *Model) (int, int, bool) { return m.roomCursor(e.room) }
+
+func (e *standingEditor) Unsaved() string {
+	switch {
+	case e.form == nil || !e.form.changed():
+		return ""
+	case e.was == nil:
+		return "The project you're adding"
+	}
+	return "What you changed"
+}
+
+// standingMove says a change to standingProjects by the one project it was to.
+func standingMove(_ *Model, from, to json.RawMessage) (label, was, is, item string) {
+	before, okB := settings.Items(from)
+	after, okA := settings.Items(to)
+	if !okB || !okA {
+		return "", "", "", ""
+	}
+	at := 0
+	for at < len(before) && at < len(after) && settings.SameValue(before[at], after[at]) {
+		at++
+	}
+	named := func(raw json.RawMessage) (p settings.StandingProject, label string) {
+		_ = json.Unmarshal(raw, &p)
+		return p, "Always there: " + cmp.Or(cleanWhole(p.Name), "one with no name")
+	}
+	same := func(a, b []json.RawMessage) bool { return slices.EqualFunc(a, b, settings.SameValue) }
+	switch {
+	case len(after) == len(before)+1 && same(before[at:], after[at+1:]):
+		_, label = named(after[at])
+		return label, "not listed", "listed", strconv.Itoa(at)
+	case len(before) == len(after)+1 && same(before[at+1:], after[at:]):
+		_, label = named(before[at])
+		return label, "listed", "not listed", addItem
+	case len(before) != len(after) || at == len(before) || !same(before[at+1:], after[at+1:]):
+		return "", "", "", ""
+	}
+	a, _ := named(before[at])
+	b, label := named(after[at])
+	var said [][2]string
+	for _, one := range [][3]string{{a.Name, b.Name, "no name"}, {a.Cwd, b.Cwd, "no folder"}, {a.Role, b.Role, "the usual role"}, {a.Prompt, b.Prompt, "no first message"}} {
+		if one[0] != one[1] {
+			said = append(said, [2]string{cmp.Or(cleanWhole(one[0]), one[2]), cmp.Or(cleanWhole(one[1]), one[2])})
+		}
+	}
+	if len(said) == 1 {
+		return label, said[0][0], said[0][1], strconv.Itoa(at)
+	}
+	return label, "as it was", "changed", strconv.Itoa(at)
+}

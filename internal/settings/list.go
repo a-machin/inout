@@ -109,11 +109,11 @@ func (s Setting) Count(n int) string {
 			unit[i] = strings.TrimSuffix(w, "s")
 		}
 	}
-	return strings.TrimSpace(s.Before + " " + thousands(n) + " " + strings.Join(unit, " "))
+	return strings.TrimSpace(s.Before + " " + Thousands(n) + " " + strings.Join(unit, " "))
 }
 
-// thousands is n with a comma where one helps: 10,000.
-func thousands(n int) string {
+// Thousands is n with a comma where one helps: 10,000.
+func Thousands(n int) string {
 	t := strconv.Itoa(n)
 	for i := len(t) - 3; i > 0; i -= 3 {
 		t = t[:i] + "," + t[i:]

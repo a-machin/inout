@@ -170,7 +170,7 @@ func (m *Model) settingsRows() []settingRow {
 			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
 	}
 	for i := range rows {
-		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
+		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].wrongKey()))
 	}
 	if p.here != "" {
 		rows = append(rows, m.projectPageRows(p.here)...)
@@ -355,6 +355,7 @@ type settingsPage struct {
 
 	rows    []settingRow
 	editors map[string]placeEditor
+	facts   placeFacts
 	finder  *settings.Finder
 	find    *Input // the finding line
 	group   string // the group in the middle when nothing is typed there
@@ -602,6 +603,17 @@ func (m *Model) directKeyOf(k string) string {
 	return a.Label()
 }
 
+// wrongKey is what a mistake with r is called: an editor's row has its own.
+func (r settingRow) wrongKey() string {
+	switch {
+	case r.key == "standingProjects" && r.item != "":
+		return "" // a list's have no name, so its editor says which
+	case r.item != "":
+		return r.key + "." + r.item
+	}
+	return r.key
+}
+
 // numberWords is n as row r says it: "after 30 idle hours", "never".
 func numberWords(r settingRow, n int) string {
 	if r.count == nil { // a plugin's
@@ -629,7 +641,11 @@ func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
 	for _, r := range rows {
 		if r.changed && r.project == "" && r.key != "plugins" && !hides(r, r.value) && !seen[r.fileKey()] {
 			seen[r.fileKey()] = true
-			labels = append(labels, r.label)
+			label := r.label
+			if set, ok := settings.Named(r.key); ok && r.item != "" {
+				label = set.Label // not only the row's
+			}
+			labels = append(labels, label)
 		}
 	}
 	return labels

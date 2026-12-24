@@ -10,7 +10,16 @@ type PluginSetting struct {
 	Type     string // bool, choice, number or text
 	Choices  []string
 	Min, Max int
+	Shown    bool // a text that may be shown
+	Runs     bool // a text that is a program the plugin runs
 }
+
+// looksSecret is whether a text looks like a password, key or token.
+var looksSecret func(name string, value json.RawMessage) bool
+
+// SetLooksSecret gives this package that, which is in one that it can't
+// import. Until then no text is shown.
+func SetLooksSecret(f func(name string, value json.RawMessage) bool) { looksSecret = f }
 
 // PluginSettings is what the plugins here declare, by the setting's name in
 // the main settings: plugins.<id>.<key>.
@@ -19,7 +28,8 @@ type PluginSettings map[string]PluginSetting
 // Shows reports whether value, as JSON, may be shown, printed, kept in the
 // list of changes or saved in a setup, as what the setting called name under
 // plugins has. Only what's known to be safe is: a switch, a number or a choice
-// that the plugin declares and value fits. Any text could be a password. For
+// that the plugin declares and value fits, or a text it says may be, unless that
+// looks like a password all the same. Any other text could be one. For
 // plugins or plugins.<id> it's whether all that's in it may.
 func (d PluginSettings) Shows(name string, value json.RawMessage) bool {
 	if len(value) == 0 || string(value) == "null" {
@@ -48,6 +58,9 @@ func (d PluginSettings) Shows(name string, value json.RawMessage) bool {
 	case "choice":
 		var word string
 		return json.Unmarshal(value, &word) == nil && slices.Contains(set.Choices, word)
+	case "text":
+		var text string
+		return set.Shown && looksSecret != nil && json.Unmarshal(value, &text) == nil && !looksSecret(name, value)
 	}
 	return false
 }

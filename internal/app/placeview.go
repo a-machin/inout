@@ -583,7 +583,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		b, hit := button(ansi.StringWidth(value)+2, label, (*Model).placeType)
 		add(text.Render(value)+"  "+b, hit)
 	}
-	if r.plugin != "" && r.kind == rowText {
+	if r.plugin != "" && r.kind == rowText && (!r.declared.Shown || hides(r, p.now(r))) {
 		wrapped("InOut doesn't keep the old one, so a change to this can't be undone.", muted)
 	}
 	say()
