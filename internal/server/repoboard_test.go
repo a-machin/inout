@@ -575,6 +575,14 @@ func TestReadingAnArchivedProjectsCards(t *testing.T) {
 	if has(map[string]any{"repo": true}) || !has(map[string]any{"repo": true, "archived": true}) {
 		t.Error("the archived lane should show only when asked for")
 	}
+	if !has(map[string]any{"archived": true}) {
+		t.Error("archived by itself doesn't give the archived lane")
+	}
+	for _, with := range []string{"repo", "archived"} {
+		if fail := boardCall(t, srv, "board-list", session, map[string]any{"deleted": true, with: true}, nil); !strings.Contains(fail, "one project at a time") {
+			t.Errorf("deleted with %s: %q", with, fail)
+		}
+	}
 	for op, args := range map[string]map[string]any{"board-update": {"id": "gone/b1", "title": "x"}, "board-delete": {"id": "gone/b1"}, "board-restore": {"id": "gone/b1"}, "board-move": {"id": "gone/b1", "project": "one"}} {
 		if fail := boardCall(t, srv, op, session, args, nil); !strings.Contains(fail, "no open project") {
 			t.Errorf("%s: %q", op, fail)
@@ -626,6 +634,16 @@ func TestAFloatOverAMainAgentIsNotOne(t *testing.T) {
 		}
 		if fail := boardCall(t, srv, "board-update", c.caller, map[string]any{"id": "ab-616/b3", "take": false}, nil); fail == "" {
 			t.Error("a float took somebody else off a card")
+		}
+	}
+	// A float has the cards that the tab it's over added.
+	var own board.Card
+	if fail := boardCall(t, srv, "board-add", main, map[string]any{"title": "main's"}, &own); fail != "" {
+		t.Fatal(fail)
+	}
+	for _, op := range []string{"board-delete", "board-restore"} {
+		if fail := boardCall(t, srv, op, over(main), map[string]any{"id": own.ID}, nil); fail != "" {
+			t.Errorf("%s of a card the tab under it added: %q", op, fail)
 		}
 	}
 	// The main agent itself may do each.

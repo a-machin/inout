@@ -57,7 +57,10 @@ func (b *Board) Restore(id string, may func(Card) error, now time.Time) (Card, e
 		return Card{}, err
 	}
 	f.Deleted = kept(f.Deleted, now)
-	i := slices.IndexFunc(f.Deleted, func(g Gone) bool { return g.ID == id })
+	i := len(f.Deleted) - 1 // the last deleted, should a file have two with one id
+	for i >= 0 && f.Deleted[i].ID != id {
+		i--
+	}
 	if i < 0 {
 		return Card{}, ErrNotDeleted
 	}

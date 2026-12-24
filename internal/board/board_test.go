@@ -687,3 +687,15 @@ func TestRefusedByWhoAsks(t *testing.T) {
 		t.Errorf("restore: %v", err)
 	}
 }
+
+// A file with two deleted cards of one id gives back the last deleted.
+func TestRestoreTakesTheLastDeleted(t *testing.T) {
+	b, dir := open(t)
+	raw := `{"cards":[],"next":3,"deleted":[{"id":"b2","title":"old","column":"todo","deleted":1700000000},{"id":"b2","title":"new","column":"todo","deleted":1700000000}]}`
+	if err := os.WriteFile(filepath.Join(dir, "board.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := b.Restore("b2", nil, time.Unix(1700000000, 0)); err != nil || c.Title != "new" {
+		t.Errorf("%+v %v", c, err)
+	}
+}

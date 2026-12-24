@@ -423,7 +423,10 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	// Which cards a session may change is by who it is, and the board tab may
 	// change any.
 	if changesBoard[m.Op] && m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
-		return errors.New("it didn't come from a program running in that tab, and a board is changed as the tab it's run in")
+		if s.tabs.isReturning(m.Caller) {
+			return errors.New("InOut is still bringing this tab back, so nothing was changed: try again in a moment")
+		}
+		return fmt.Errorf("this call says it's from tab %s, but it didn't come from a program running in that tab, so nothing on the board was changed", s.numberOf(m.Caller))
 	}
 	if !asMainAgent[m.Op] {
 		return nil
