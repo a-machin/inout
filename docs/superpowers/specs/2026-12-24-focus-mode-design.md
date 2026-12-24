@@ -1,0 +1,48 @@
+# Focus mode
+
+Ash's words: "call thsi focus mode! Focus on this project as a command pallet action".
+
+Status: written, not compiled. No test has been run and no reviewer has read it. Stacked on go-to-just-started, which changes the same bottom bar.
+
+## What Ash sees
+
+- **"Focus on this project"** in the palette, for the project he's in. The other projects' rows and counts, their purple, toasts, notifications and desktop notifications all go. This project's sessions show and ask as they do now.
+- **The bottom bar** says "Focus mode: Recipe app · leave from the palette" while it's on.
+- **"Leave focus mode"** in the palette, or a click on that line, turns it off. A list then says which sessions elsewhere asked for him: those still waiting, with for how long and what they asked, then those that asked and no longer wait. Enter goes to one.
+
+Nothing is stopped, answered or lost. Other projects' sessions carry on.
+
+## Our picks
+
+- **No end time.** It lasts until he leaves it.
+- **No `esc esc`.** The idea's text had it as a way out, but Claude Code uses `esc esc` itself, so InOut would be taking it from the session.
+- **It's on for every window**, as the server holds it: that's also why it survives a window reloading. A server restart turns it off.
+- **What he opens on purpose still has every project:** the palette, Find, Overview, Catch me up. Hiding them there would leave no way to go anywhere else.
+- **Going to another project doesn't leave it.** That project's row shows while he's in it.
+- **The top level and the main harness are other projects**, so their rows and news go too.
+- **A session stopped by an error elsewhere is held back**, and is on the leaving list.
+- **A failed sign-in, a usage limit, or InOut asking him something still show**, as they're about every session.
+- **An agent can't turn it on or off.** It hides what others need, so it's his.
+- **The list doesn't say how long a settled question waited**, as InOut doesn't keep when it was settled. It says when it was asked. A session that has closed since is only in Notifications.
+
+## Shape
+
+- `focus-mode` from a window: `project`, or "" for off.
+- `focus: {project, since}` on each tab list, left out when it's off.
+- Two actions, `focus-project` and `leave-focus`, with no keys. No setting, MCP tool or state file.
+
+## Token use
+
+Token use: none, on low or high. It only changes what windows show and which desktop notifications are sent.
+
+## Tests
+
+```sh
+go vet ./internal/app ./internal/server ./internal/keys ./internal/acts
+scripts/test ./internal/app -run '^TestFocusModeHidesTheOtherProjects$' -update
+scripts/test ./internal/app -run '(?i)(focus|opened|toast|palette|strip|bar|hint|waiting|everything|col1|note|help)'
+scripts/test ./internal/server -run '(?i)(focusmode|notif|news)'
+scripts/test ./internal/keys ./internal/acts
+```
+
+Then by hand, in a throwaway InOut with two made-up projects.

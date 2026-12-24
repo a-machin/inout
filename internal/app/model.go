@@ -300,6 +300,7 @@ type Model struct {
 	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows
 	tabHist        *dropList                     // the tab history, while it shows
+	focusOn        *protocol.Focus               // the project focus mode is on, nil for off (focusmode.go)
 	opened         justOpened                    // what agents have just opened
 	plist          *pluginList                   // a plugin's list, while it shows
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them

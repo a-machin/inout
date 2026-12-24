@@ -177,7 +177,7 @@ func (m *Model) everythingStrip() []evRow {
 	working, needsYou, flagged, decisions := m.everythingCounts()
 	c := col1Counts{Working: working, NeedsYou: needsYou, Flagged: flagged}
 	for _, t := range m.allTabs {
-		if t.State == "done" {
+		if t.State == "done" && m.tabInFocus(&t) {
 			c.Done++
 		}
 	}

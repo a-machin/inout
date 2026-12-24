@@ -206,7 +206,7 @@ func (m *Model) findCol1(all bool) []col1Row {
 			}
 		}
 	}
-	return rows
+	return m.focusRows(rows)
 }
 
 // emptyColumn is what stands where the projects would be when there are
@@ -309,6 +309,9 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 	c := col1Counts{Working: m.sessionsWorking()}
 	waits := func(tabs []protocol.TabInfo) {
 		for i := range tabs {
+			if !m.tabInFocus(&tabs[i]) {
+				continue
+			}
 			if tabs[i].State == "needs_you" || tabs[i].State == "error" {
 				c.NeedsYou++
 			}

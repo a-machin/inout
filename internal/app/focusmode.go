@@ -1,0 +1,241 @@
+package app
+
+// This file is focus mode: while it's on, what the window says by itself is
+// about one project. The rows, counts, toasts and notifications of the others
+// are left out, and the server holds their desktop notifications back
+// (internal/server/focusmode.go). Nothing is stopped, answered or lost: leaving
+// lists what waited meanwhile. The server has which project it is, so every
+// window is in it, and one that reloads still is.
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
+)
+
+// focusOff is what the bottom bar says on leaving with nothing to list.
+const focusOff = "Focus mode is off. Nothing in other projects waited for you"
+
+// inFocus reports whether project's news shows: every project's does with
+// focus mode off.
+func (m *Model) inFocus(project string) bool {
+	return m.focusOn == nil || m.focusOn.Project == project
+}
+
+// tabInFocus is inFocus for tab t, a float's being about the tab it's of.
+func (m *Model) tabInFocus(t *protocol.TabInfo) bool {
+	if m.focusOn == nil {
+		return true
+	}
+	if t.ProjectID == "" && t.FloatOf != "" {
+		return m.inFocus(m.projectOf(t.FloatOf))
+	}
+	return m.inFocus(t.ProjectID)
+}
+
+// focusTabs is the tabs of list whose news shows, list itself with focus mode
+// off.
+func (m *Model) focusTabs(list []protocol.TabInfo) []protocol.TabInfo {
+	if m.focusOn == nil {
+		return list
+	}
+	var out []protocol.TabInfo
+	for i := range list {
+		if m.tabInFocus(&list[i]) {
+			out = append(out, list[i])
+		}
+	}
+	return out
+}
+
+// focusNotes is the notifications that show. One about no project and no tab
+// (a sign-in that failed) is about them all.
+func (m *Model) focusNotes(list []protocol.Notification) []protocol.Notification {
+	if m.focusOn == nil {
+		return list
+	}
+	var out []protocol.Notification
+	for _, n := range list {
+		if n.Project == "" && n.Tab == "" || m.inFocus(cmp.Or(n.Project, m.projectOf(n.Tab))) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// focusRows is column 1's rows with only the project focus mode is on, the one
+// the window is in, and the headings they're under.
+func (m *Model) focusRows(rows []col1Row) []col1Row {
+	if m.focusOn == nil {
+		return rows
+	}
+	shows := func(r col1Row) bool {
+		return r.Kind == col1Edit || r.Open || r.isProject() && r.Project == m.focusOn.Project
+	}
+	var out []col1Row
+	for i, r := range rows {
+		if r.Kind == col1Repo && !shows(r) {
+			for _, under := range rows[i+1:] {
+				if !under.Indent {
+					break
+				}
+				if shows(under) {
+					r.Counts = col1Counts{}
+					out = append(out, r)
+					break
+				}
+			}
+			// Folded, it stands for the project under it.
+			if p := m.projectInfo(m.focusOn.Project); r.Folded && r.Repo == repoOf(p) && !slices.ContainsFunc(out, func(o col1Row) bool { return o.ID == r.ID }) {
+				r.Counts = col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done}
+				m.countShells(&r.Counts, p.ID)
+				out = append(out, r)
+			}
+			continue
+		}
+		if shows(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ---- going in and out ----
+
+// canFocus reports whether focus mode can go on the project column 2 lists.
+func (m *Model) canFocus() bool {
+	p := m.projectInfo(m.viewed())
+	return p.ID != "" && !p.Archived && (m.focusOn == nil || m.focusOn.Project != p.ID)
+}
+
+// focusProject turns focus mode on for that project.
+func (m *Model) focusProject() {
+	if !m.canFocus() {
+		m.notice = "Go to a project first, then focus on it"
+		return
+	}
+	m.clearToast() // it may be about another project
+	m.send(protocol.Message{Type: protocol.TypeFocusMode, Project: m.viewed()})
+}
+
+// leaveFocus turns it off and lists what waited in the other projects. That's
+// done here rather than when the server answers, so the list never opens under
+// something typed since.
+func (m *Model) leaveFocus() {
+	if m.focusOn == nil {
+		return
+	}
+	was := *m.focusOn
+	m.focusOn = nil
+	m.send(protocol.Message{Type: protocol.TypeFocusMode})
+	rows, says := m.waitedOutside(was)
+	if len(rows) == 0 {
+		m.notice = focusOff
+		return
+	}
+	title := "While you were on " + m.projectName(was.Project)
+	if was.Since > 0 {
+		title += " · " + ageText(m.now().Sub(time.Unix(was.Since, 0)))
+	}
+	m.openTabList(title, rows, says)
+}
+
+// waitedOutside is the tabs outside was's project that asked for the user
+// while it was on, and what each says: those still waiting first, the longest
+// first, then the ones that no longer are, the latest first. A session that
+// closed meanwhile is only in Notifications.
+func (m *Model) waitedOutside(was protocol.Focus) (rows []string, says map[string]string) {
+	says = map[string]string{}
+	add := func(t protocol.TabInfo, text, what string) {
+		if what = claude.OneLine(what); what != "" {
+			text += " · " + what
+		}
+		rows, says[t.ID] = append(rows, t.ID), cleanLine(m.projectName(t.ProjectID)+" · "+text)
+	}
+	for _, s := range m.findWaitingSessions() {
+		if t := s.tab; t.ProjectID != was.Project && m.isTab(t.ID) {
+			text := "waiting"
+			if s.since > 0 {
+				text += " " + ageText(m.now().Sub(time.Unix(s.since, 0)))
+			}
+			add(t, text, cmp.Or(t.NeedsYou, t.Look, t.Stopped))
+		}
+	}
+	notes := slices.Clone(m.notesAll)
+	slices.SortStableFunc(notes, func(a, b protocol.Notification) int { return cmp.Compare(b.At, a.At) })
+	for _, n := range notes {
+		asked := n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook || n.Kind == protocol.NotifyStopped
+		if t, ok := m.tabInfo(n.Tab); ok && asked && n.At >= was.Since*1000 && t.ProjectID != was.Project && says[t.ID] == "" {
+			add(t, "asked "+timetext.Time(time.UnixMilli(n.At).In(m.now().Location()))+", no longer waiting", n.Text)
+		}
+	}
+	return rows, says
+}
+
+// ---- the line ----
+
+// focusBar is the line that says focus mode is on, as it fits in room columns.
+func (m *Model) focusBar(room int) string {
+	if m.focusOn == nil {
+		return ""
+	}
+	const mode, how = "Focus mode", " · leave from the palette"
+	blue, muted := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Muted)
+	name := ": " + ansi.Truncate(cleanWhole(m.projectName(m.focusOn.Project)), openedNameMax, "…")
+	switch {
+	case ansi.StringWidth(mode+name+how) <= room:
+		return blue.Render(mode+name) + muted.Render(how)
+	case ansi.StringWidth(mode+name) <= room:
+		return blue.Render(mode + name)
+	case ansi.StringWidth(mode) <= room:
+		return blue.Render(mode)
+	}
+	return ""
+}
+
+// withFocus is c, what the bar says is waiting, with that line before it.
+func (m *Model) withFocus(c barCount, room int) barCount {
+	if _, own := m.modeHints(); own || m.barToItself() || m.focusOn == nil {
+		return c
+	}
+	if c.text != "" {
+		room -= ansi.StringWidth(c.text) + 2
+	}
+	return c.after(m.focusBar(room), barSpan{leave: true})
+}
+
+// after is what's waiting, c, put after a button: c with a button reading s before what's there.
+func (c barCount) after(s string, span barSpan) barCount {
+	if s == "" {
+		return c
+	}
+	var out barCount
+	out.add(s, span)
+	if c.text != "" {
+		by := ansi.StringWidth(out.text) + 2
+		out.text += "  " + c.text
+		for _, sp := range c.spans {
+			sp.x += by
+			out.spans = append(out.spans, sp)
+		}
+	}
+	out.atRight = true
+	return out
+}
+
+// focusDecisions is the decisions plugin's topbar text with only the focused
+// project's in it, as the plugin counts them all.
+func (m *Model) focusDecisions() string {
+	if n := decisionCount(m, m.focusTabs(m.allTabs)); n > 0 {
+		return "◆" + strconv.Itoa(n)
+	}
+	return ""
+}

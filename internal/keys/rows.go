@@ -106,6 +106,8 @@ var actionWords = map[Action]words{
 	Overview:      {"Shows every session as a card, full screen.", "all sessions cards dashboard"},
 	CatchUp:       {"Shows what waits for you, what has finished and what is in progress, full screen.", "recap summary away"},
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
+	FocusProject:  {"Hides other projects' rows, counts, toasts and notifications until you leave focus mode.", "quiet mute do not disturb concentrate hide"},
+	LeaveFocus:    {"Shows every project again, and lists what waited meanwhile.", "quiet unmute focus off"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
 	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
 	Palette:       {"Opens the palette, which finds every command, session and project.", "search find run command menu"},

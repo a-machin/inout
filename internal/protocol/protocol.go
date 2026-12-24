@@ -40,12 +40,14 @@ const (
 	// main agent's tab) and a reopen in the same way, before it moves the
 	// window there. One it can't do is answered with an error with that ID.
 	// A server from before this never answers.
-	TypeNew      = "new"
-	TypeClose    = "close"
-	TypeRename   = "rename"
-	TypeMove     = "move"
-	TypeRestart  = "restart"
-	TypeShutdown = "shutdown"
+	TypeNew    = "new"
+	TypeClose  = "close"
+	TypeRename = "rename"
+	// focus-mode, from a window: focus mode goes on Project, or off for "".
+	TypeFocusMode = "focus-mode"
+	TypeMove      = "move"
+	TypeRestart   = "restart"
+	TypeShutdown  = "shutdown"
 	// TypeReload swaps the holder of tab Tab for the build now installed,
 	// keeping its program running; a holder too old to swap has its program
 	// started again. TypeReloadAll does every tab. The window hears how it
@@ -633,6 +635,8 @@ type Message struct {
 	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
+	// Focus is the project focus mode is on, with a tabs message, nil for off.
+	Focus *Focus `json:"focus,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
@@ -1164,6 +1168,12 @@ type Notification struct {
 	// for, as TabInfo.Stopped has it, and Lifts when that limit does.
 	Why   string `json:"why,omitempty"`
 	Lifts int64  `json:"lifts,omitempty"`
+}
+
+// Focus is the project focus mode is on, and since when (unix seconds).
+type Focus struct {
+	Project string `json:"project"`
+	Since   int64  `json:"since"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

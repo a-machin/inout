@@ -1,0 +1,30 @@
+package server
+
+import "testing"
+
+// Focus mode is told to every window, a new one included, and only quiets the
+// other projects.
+func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller")
+	recipe, err := srv.work.Create("Recipe app", "")
+	must(t, err)
+	if srv.outOfFocus("login") || srv.tabsMessage(ts.List()).Focus != nil {
+		t.Fatal("it's on before anyone asked")
+	}
+	srv.setFocus("no-such-project")
+	if srv.focusNow() != nil {
+		t.Fatal("it went on a project that isn't there")
+	}
+	srv.setFocus(recipe.ID)
+	if on := srv.tabsMessage(ts.List()).Focus; on == nil || on.Project != recipe.ID || on.Since == 0 {
+		t.Fatalf("a window is told %+v", on)
+	}
+	if srv.outOfFocus(recipe.ID) || !srv.outOfFocus("login") || !srv.outOfFocus("") {
+		t.Error("it should quiet every session but the project's own")
+	}
+	srv.setFocus("")
+	if srv.outOfFocus("login") {
+		t.Error("it still quiets once it's off")
+	}
+	_ = ids
+}

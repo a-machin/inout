@@ -194,8 +194,10 @@ func (c *barCount) add(s string, span barSpan) {
 }
 
 // barCounts is what the bar says in room columns besides its hints: what an
-// agent has just opened, then what's waiting.
-func (m *Model) barCounts(room int) barCount { return m.withOpened(m.waitingCounts(room), room) }
+// agent has just opened, that focus mode is on, then what's waiting.
+func (m *Model) barCounts(room int) barCount {
+	return m.withOpened(m.withFocus(m.waitingCounts(room), room), room)
+}
 
 // waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
@@ -362,6 +364,8 @@ type barSpan struct {
 	jump bool
 	// opened goes to what an agent has just opened.
 	opened bool
+	// leave ends focus mode.
+	leave bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each

@@ -114,7 +114,9 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
+	"focus-project": "it hides what other projects need, so it's the user's to turn on",
+	"leave-focus":   "only the user turns focus mode off, as they turned it on",
+	"copy-mode":     needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
 	"float": needsHands, "global-float": needsHands,
 
 	// The quick keys for a split.

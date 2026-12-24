@@ -43,8 +43,12 @@ type justOpened struct {
 	// list is the list of them while it shows, and rows its tabs. It keeps the
 	// ones it opened with, so no row moves as another is opened, or goes when
 	// the line does.
-	list *dropList
-	rows []string
+	// title is over it, and says is what's beside each name, by tab: nil for
+	// its project. Leaving focus mode shows its list this way too.
+	list  *dropList
+	rows  []string
+	title string
+	says  map[string]string
 }
 
 // openedGoneMsg comes openedFor after the last tab was opened.
@@ -61,7 +65,7 @@ func (m *Model) openedChanges(old []protocol.TabInfo) {
 	now := m.now()
 	var added []protocol.TabInfo
 	for _, t := range m.allTabs {
-		if t.ByAgent && tabIndex(old, t.ID) < 0 && now.Sub(time.Unix(t.Created, 0)) < openedFor && !m.lookingAt(t) {
+		if t.ByAgent && m.tabInFocus(&t) && tabIndex(old, t.ID) < 0 && now.Sub(time.Unix(t.Created, 0)) < openedFor && !m.lookingAt(t) {
 			added = append(added, t)
 		}
 	}
@@ -135,14 +139,20 @@ func (m *Model) goToOpened() tea.Cmd {
 	case 1:
 		return m.goToWaitingTab(tabs[0].ID)
 	}
+	var rows []string
+	for _, t := range tabs {
+		rows = append(rows, t.ID)
+	}
+	m.openTabList("Just opened", rows, nil)
+	return nil
+}
+
+// openTabList drops a list of tabs to go to one of.
+func (m *Model) openTabList(title string, rows []string, says map[string]string) {
 	m.leaveCopy()
 	l := newDropList(m.set.Vim)
-	m.opened.list, m.opened.rows = &l, nil
-	for _, t := range tabs {
-		m.opened.rows = append(m.opened.rows, t.ID)
-	}
+	m.opened.list, m.opened.rows, m.opened.title, m.opened.says = &l, rows, title, says
 	m.mode, m.popupShown = modeOpened, false
-	return nil
 }
 
 // openedKeyed reports whether the key that goes to what needs the user goes to
@@ -230,21 +240,7 @@ func (m *Model) withOpened(c barCount, room int) barCount {
 		room -= ansi.StringWidth(c.text) + 2
 	}
 	line := m.openedBar(room, m.set.KeyHints)
-	if line == "" {
-		return c
-	}
-	var out barCount
-	out.add(line, barSpan{opened: true})
-	if c.text != "" {
-		by := ansi.StringWidth(out.text) + 2
-		out.text += "  " + c.text
-		for _, sp := range c.spans {
-			sp.x += by
-			out.spans = append(out.spans, sp)
-		}
-	}
-	out.atRight = true
-	return out
+	return c.after(line, barSpan{opened: true})
 }
 
 // ---- the palette's row ----
@@ -296,7 +292,7 @@ func (m *Model) openedClamp() {
 
 // closeOpened takes the list down.
 func (m *Model) closeOpened() {
-	m.opened.list, m.opened.rows = nil, nil
+	m.opened.list, m.opened.rows, m.opened.says = nil, nil, nil
 	if m.mode == modeOpened {
 		m.mode = modeTab
 	}
@@ -345,6 +341,9 @@ func (m *Model) openedBox() (box string, x, y int) {
 		wide = max(wide, ansi.StringWidth(names[i]))
 	}
 	wide = min(wide, inner*2/3)
+	if m.opened.says != nil {
+		wide = min(wide, notesWho)
+	}
 	var rows []string
 	for i := l.top; i < min(l.top+m.dropShown(len(tabs)), len(tabs)); i++ {
 		bg := lipgloss.NewStyle().Background(t.Raised)
@@ -357,8 +356,12 @@ func (m *Model) openedBox() (box string, x, y int) {
 		if shape, coloured := m.symbolColoured(tabs[i].ID, tabs[i].Emoji, bg); shape != "" && strings.HasPrefix(name, shape) {
 			cell = coloured + bg.Foreground(t.Text).Render(strings.TrimPrefix(name, shape))
 		}
-		row := cell + bg.Foreground(t.Muted).Render(cleanLine(m.projectName(tabs[i].ProjectID)))
+		beside := cleanLine(m.projectName(tabs[i].ProjectID))
+		if m.opened.says != nil {
+			beside = m.opened.says[tabs[i].ID]
+		}
+		row := cell + bg.Foreground(t.Muted).Render(beside)
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
-	return m.dropBox(" Just opened ", inner, rows)
+	return m.dropBox(" "+m.opened.title+" ", inner, rows)
 }
