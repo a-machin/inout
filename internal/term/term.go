@@ -272,7 +272,7 @@ func (t *Term) inputSent() { t.emu.InputPipe().Write(nil) }
 // A shell draws its prompt again when its width changes, first going up the
 // rows the last one took at the width it had then. So each part of a replay
 // wraps at its own width, or it would go up too far, over the last of the
-// output. The screen isn't resized for it, as that cuts what's on it. A width
+// output. The screen isn't resized for it, as that cuts the ends of lines. A width
 // greater than the screen's wraps at the screen's edge: that takes more rows
 // than the shell knew of, which leaves an old prompt behind but hides nothing.
 func (t *Term) write(p []byte, widths []holder.Width, then func()) {
