@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,7 +207,7 @@ func (s *Server) setRecord(id, name, text string, clear bool) (settingslog.Chang
 	if name == "repo" {
 		was = p.Repo
 		if clear {
-			text = ""
+			text, was = "", cmp.Or(p.Repo, p.LastRepo) // it forgets the one worked out from its tabs too
 		}
 		_, err = s.setProjectRepo(p, text)
 	} else if clear {
