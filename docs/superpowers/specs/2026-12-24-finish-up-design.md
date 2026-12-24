@@ -26,7 +26,12 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 ```
 
 - **Keys on it:** enter goes to the session, `c` lets them carry on, `a` asks sessions that have started working since, esc closes. All are clickable in the bottom bar.
-- **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything.
+- **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything. That part is on its own branch, `finish-up-agents`, as it uses the way of asking first on `agents-own-tab`. Without it an agent is refused and told why.
+
+## What it costs
+
+- **Tokens:** each session is told once, in 782 characters, about 195 tokens at four characters each. A main agent gets 195 characters more. Carrying on is 116 characters, or the words "carry on". The tool list doesn't grow.
+- **Time:** with nobody asked, one check of a lock on each hook. Nothing runs on a timer. git runs once as each session stops and once each when the page opens. To measure once it compiles: a hook with nobody asked should take no longer than before, to within 0.1 ms.
 
 ## Who is asked
 

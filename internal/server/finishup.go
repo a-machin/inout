@@ -73,6 +73,8 @@ type finishRow struct {
 	Asked, Told, Stopped             time.Time
 	Does, Git, Mid                   string
 	Files                            int
+
+	sent protocol.FinishRow // what the windows were last sent
 }
 
 // waiting reports whether r is a note that nothing has given yet.
@@ -272,7 +274,6 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {
 		r.Held = false
 	}
-	told := !r.Told.IsZero() && r.Told.Equal(now)
 	stopped := r.Does == protocol.FinishStopped
 	news, look := r.goes(finishDoes(rec, r.Held), now)
 	switch other := currentSession(rec); {
@@ -282,11 +283,12 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 		f.drop(func(o *finishRow) bool { return o == r })
 		news, look = true, false
 	}
+	news = news || r.sent != r.info() // it was told, say
 	f.mu.Unlock()
 	if look {
 		go s.finishLook(tab)
 	}
-	if news || told {
+	if news {
 		s.finishNews()
 	}
 }
@@ -479,7 +481,8 @@ func (s *Server) finishMessage() protocol.Message {
 		if m.Finish == nil {
 			m.Finish = &protocol.Finish{}
 		}
-		m.Finish.Rows = append(m.Finish.Rows, r.info())
+		r.sent = r.info()
+		m.Finish.Rows = append(m.Finish.Rows, r.sent)
 	}
 	return m
 }
