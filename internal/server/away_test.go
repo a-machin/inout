@@ -258,11 +258,30 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 	delete(ts.pending, "t2")
 	delete(ts.returning, "t1")
 	delete(ts.returning, "t2")
+	ts.heldAside["t5"] = store.TabRecord{ID: "t5", Name: "t5", Kind: "claude", ProjectID: p.ID, Claude: &claude.Session{ID: "st5", State: claude.NeedsYou, NeedsYou: "Which font"}}
 	ts.heldAside["t4"] = store.TabRecord{ID: "t4", Name: "t4", Kind: "claude", ProjectID: p.ID, Claude: &claude.Session{ID: "st4", State: claude.Working}}
 	ts.mu.Unlock()
-	for _, pr := range srv.awayPage().Projects {
-		if pr.ID == p.ID && (pr.Finished || len(pr.Left) != 0) {
-			t.Fatalf("one still on its way, and one held aside that nobody has heard from: %+v", pr)
+	if err := os.MkdirAll(filepath.Join(decisionsDir(), "shop"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(decisionsDir(), "shop", "session-st5.json"), []byte(`{"summary":"The font is half done"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, _, unheard := srv.awayTabs()
+	for _, s := range srv.awaySessions(list, unheard, nil) {
+		if s.ID == "t5" && s.Summary != "The font is half done" {
+			t.Fatalf("its agent's summary isn't there: %+v", s)
+		}
+	}
+	page := srv.awayPage()
+	if !strings.Contains(strings.Join(page.Missing, "\n"), "can't reach until it next starts, so what they're doing isn't here: 2.") {
+		t.Fatalf("missing: %q", page.Missing)
+	}
+	for _, pr := range page.Projects {
+		// One is still on its way, and two are held aside: one that was
+		// working, which it may not be now, and one waiting on Ash.
+		if pr.ID == p.ID && (pr.Finished || len(pr.Left) != 0 || len(pr.Questions) != 1) {
+			t.Fatalf("%+v", pr)
 		}
 	}
 }

@@ -70,6 +70,7 @@ type Session struct {
 	Repo, Branch     string // Branch is the last InOut saw it on, "" when it saw none
 	BranchSeen       int64  // when InOut last knew it was there, 0 for never
 	FolderGone       bool
+	Unheard          bool // InOut can't reach it until it next starts, so State is what it last said
 }
 
 // Decision is one of the decisions plugin's records. An id is only its own
@@ -220,9 +221,13 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 				written += "\nWritten " + when(s.SummaryAt)
 			}
 		}
+		source := "The session is waiting on you now. It last changed " + when(s.Since)
+		if s.Unheard {
+			source = "The session was waiting on you, since " + when(s.Since) + ", when InOut last heard from it"
+		}
 		if s.Open && (s.State == "needs_you" || s.Waiting && (s.Asks != "" || !asked[s.ID])) {
 			p.Questions = append(p.Questions, protocol.AwayItem{Kind: "asks", Text: s.Name + ": " + cmp.Or(s.Asks, "waiting on you"),
-				At: s.Since, Tab: s.ID, Source: "The session is waiting on you now. It last changed " + when(s.Since)})
+				At: s.Since, Tab: s.ID, Source: source})
 		}
 		switch {
 		case !s.Open:
@@ -230,6 +235,7 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 				p.Facts = append(p.Facts, protocol.AwayItem{Kind: Closed, Text: says, At: s.ClosedAt,
 					Source: "Closed " + when(s.ClosedAt) + ": " + cmp.Or(s.Why, "InOut has no reason on record") + "\n" + written})
 			}
+		case s.Unheard && s.State == "working": // it may have ended since
 		case s.State == "working":
 			item.Kind, item.Text = "working", says
 			item.Source = "Working since " + when(s.Since) + "\n" + written
@@ -414,7 +420,7 @@ func (in Input) settled(d Decision, s Session) string {
 		return "the session was closed on " + onDay(s.ClosedAt)
 	}
 	repo, read := in.Repos[s.Repo]
-	if !read || s.Branch == "" || s.Branch == repo.Main || s.Waiting || s.State == "working" || s.State == "needs_you" {
+	if !read || s.Branch == "" || s.Branch == repo.Main || s.Waiting || s.Unheard || s.State == "working" || s.State == "needs_you" {
 		return ""
 	}
 	tip, there := repo.Tips[s.Branch]

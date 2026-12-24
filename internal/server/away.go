@@ -282,7 +282,10 @@ func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 	branches := s.away.branches()
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
 	var missing []string
-	list, coming := s.awayTabs()
+	list, coming, unheard := s.awayTabs()
+	if n := len(unheard); n > 0 {
+		missing = append(missing, fmt.Sprintf("Sessions InOut can't reach until it next starts, so what they're doing isn't here: %d.", n))
+	}
 	in.Projects = append(in.Projects, away.Project{Name: "Top level", About: "Sessions in no project", Stays: true})
 	for _, p := range s.projects() {
 		if p.Archived && (p.ArchivedAt < from || p.ArchivedAt > to) {
@@ -314,7 +317,7 @@ func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 		}
 		in.Projects = append(in.Projects, ap)
 	}
-	in.Sessions = s.awaySessions(list, branches)
+	in.Sessions = s.awaySessions(list, unheard, branches)
 	if closed := s.tabs.ClosedTabs(); len(closed) >= closedKept && closed[len(closed)-1].At/1000 > from {
 		missing = append(missing, fmt.Sprintf("InOut lists the last %d closed tabs, so sessions closed before %s aren't here.",
 			closedKept, time.UnixMilli(closed[len(closed)-1].At).Format("2 Jan")))
@@ -337,11 +340,11 @@ func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 
 // awayTabs is every open tab, those the server is still bringing back after a
 // start included, as their records left them. A page opened in a window's first
-// moments would otherwise miss most of them. One held aside is there too, but
-// not what it was doing, as nobody has heard from it since. coming is the
-// projects with either, which can't be said to have nothing left.
-func (s *Server) awayTabs() (list []*Tab, coming map[string]bool) {
-	list, coming = s.tabs.Listed(), map[string]bool{}
+// moments would otherwise miss most of them. Those held aside
+// are there too, and in unheard by id. coming is the projects with either,
+// which can't be said to have nothing left.
+func (s *Server) awayTabs() (list []*Tab, coming, unheard map[string]bool) {
+	list, coming, unheard = s.tabs.Listed(), map[string]bool{}, map[string]bool{}
 	here := map[string]bool{}
 	for _, t := range list {
 		here[t.Record.ID] = true
@@ -350,20 +353,17 @@ func (s *Server) awayTabs() (list []*Tab, coming map[string]bool) {
 		}
 	}
 	for _, t := range s.tabs.asideTabs() {
-		r := &t.Record
+		r := t.Record
 		if here[r.ID] || r.Closing {
 			continue
 		}
-		if r.Claude != nil {
-			r.Claude = &claude.Session{ID: r.Claude.ID}
-		}
-		if r.Said != nil {
-			r.Said = &store.Said{}
-		}
 		list = append(list, t)
 		coming[r.ProjectID] = true
+		if isSession(r) {
+			unheard[r.ID] = true
+		}
 	}
-	return list, coming
+	return list, coming, unheard
 }
 
 // asideTabs is the tabs held aside until the next start.
@@ -371,7 +371,7 @@ func (ts *Tabs) asideTabs() (out []*Tab) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for _, r := range ts.heldAside {
-		t := &Tab{Record: r}
+		t := &Tab{Record: r, Returning: true}
 		ts.savedRepoLocked(t)
 		out = append(out, t)
 	}
@@ -400,18 +400,39 @@ func awayLine(s string) string {
 func awayLines(s string) string { return claude.Lines(ansi.Strip(s), awayText) }
 
 // awaySessions is every session InOut has a record of: those open, and those
-// closed lately. branches is the branch each was last seen on.
-func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []away.Session {
+// closed lately. unheard is the open ones InOut can't reach, branches the branch
+// each was last seen on.
+func (s *Server) awaySessions(list []*Tab, unheard map[string]bool, branches map[string]awayBranch) []away.Session {
 	called := s.calledFor()
 	closed := s.tabs.ClosedTabs() // after list: one that closed meanwhile is only in here
 	ended := map[string]bool{}
 	for _, c := range closed {
 		ended[c.Record.ID] = true
 	}
-	// saved is the summary on disk, for a tab that isn't running here.
+	// saved is the summary on disk, the one its agent wrote first, for a tab
+	// that isn't running here. The folders are listed once for all of them.
+	written := map[string]string{}
+	if dir := decisionsDir(); dir != "" {
+		files, _ := filepath.Glob(filepath.Join(dir, "*", "session-*.json"))
+		for _, f := range files {
+			id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "session-"), ".json")
+			if written[id] == "" {
+				written[id] = f
+			}
+		}
+	}
 	saved := func(r store.TabRecord) *protocol.SessionRecord {
+		id := r.ClaudeSession
+		if r.Claude != nil && r.Claude.ID != "" {
+			id = r.Claude.ID
+		}
+		if path := written[id]; path != "" {
+			if got, err := readRecord(path); err == nil && got.Summary != "" {
+				return got
+			}
+		}
 		if path := s.tabs.autoPath(r); path != "" {
-			if got, session, err := readAuto(path); err == nil && (session == "" || session == r.ClaudeSession) {
+			if got, session, err := readAuto(path); err == nil && (session == "" || session == id) {
 				return got
 			}
 		}
@@ -435,14 +456,14 @@ func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []awa
 			continue
 		}
 		rec := t.Auto
-		if rec == nil {
-			rec = saved(t.Record) // not read yet, as it's still coming back
+		if t.Returning {
+			rec = saved(t.Record)
 		}
 		if t.Session != nil && t.Session.Summary != "" {
 			rec = t.Session // the one its agent wrote
 		}
 		a := add(t.Record, rec)
-		a.Open = true
+		a.Open, a.Unheard = true, unheard[t.Record.ID]
 		if t.Branch != "" && !shortCommit(t.Branch) && t.Branch != a.Branch {
 			a.Branch, a.BranchSeen = t.Branch, 0
 		}

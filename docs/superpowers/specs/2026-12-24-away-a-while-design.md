@@ -82,21 +82,15 @@ It's folded only when one of these is on record. Anything else stays in the list
 - A few sentences of story written by a model. If this reads too thin, that's a separate piece with its cost posted first.
 - A branch renamed, and its folder moved, after a question was asked reads as deleted.
 - A shell where another agent was typed and has since ended shows the last thing that agent said it was doing.
+- A session InOut can't reach until it next starts shows what it last asked, and nothing if it was working. The page says how many there are.
 - A repo that has gone is said only when it's a project's, not when only a session was in it.
 
-## Tests, for our turn to compile
-
-Once each, in this order:
+## Tests
 
 ```
-gofmt -l internal
-scripts/test ./internal/away
-scripts/test ./internal/server -run '(?i)(TestAway|TestWindowTypes)'
-scripts/test ./internal/app -run '(TestAway|TestCatchUp|TestTopBar|TestNextAndPrevious|TestHelp)' -update
-scripts/test ./internal/keys ./internal/acts ./internal/protocol
-go test ./internal/server -run '^$' -bench BenchmarkAwayDigest -benchtime 20x
+scripts/test ./internal/server -run '(?i)(TestAway|TestWindowTypes|Decisions)' -bench BenchmarkAwayDigest -benchtime 20x
+scripts/test ./internal/away ./internal/keys ./internal/acts ./internal/protocol
+scripts/test ./internal/app -run '(TestAway|TestCatchUp|TestTopBar|TestNextAndPrevious|TestHelp|Bar|README|Readme)'
 ```
 
-`-update` writes the two golden screens (`away-200x50`, `away-100x30`): read them both, and `git diff` any other golden it touched.
-
-Then by hand, in a throwaway InOut with made-up projects: `away.json` with `last` set 15 days back, once with a new window and once with one already open.
+Two golden screens show the page: `away-200x50` and `away-100x30`.
