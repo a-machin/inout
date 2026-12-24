@@ -107,6 +107,12 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	go func() {
+		<-restored // so a budget reached meanwhile finds its sessions
+		if !tabs.isClosed() {
+			srv.checkBudgets()
+		}
+	}()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -706,7 +712,6 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSplits()
 	s.loadFinish()
 	s.loadUsage()
-	go s.checkBudgets()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerSideCalls()

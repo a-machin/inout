@@ -31,12 +31,12 @@ It's built on Finish up and stop (`finish-up-and-stop`), which does the graceful
 
 "At once" leaves no file and no commit, and the setting says so. A session with a question up is left alone, as `esc` would answer it.
 
-**Close to it:** with "finish up first", sessions are asked 2 points before the budget, so a step in progress ends near it and not after. The reason then says "The week is at 83%, close to your budget of 85%." With a budget of 2% or less it's at the budget itself.
+**Close to it:** with "finish up first", sessions are asked 2 points before the budget, so a step in progress ends near it and not after. The reason then says "The week is at 83%. Stopping for your budget of 85%." With a budget of 2% or less it's at the budget itself.
 
 ## Carrying on
 
 - `c` on Finish up and stop's page lets them carry on, and the budget doesn't stop them again that week.
-- Raising the budget lets them carry on too, and the new figure counts.
+- Raising the budget lets them carry on too, and the new figure counts. That starts only those the budget stopped, not any Ash stopped himself, and changing how it stops starts none. With "finish up first", raising it by a point or two may still leave it reached, as it stops 2 points early.
 - When the week resets nothing starts by itself. The page stays until he lets them carry on.
 
 ## Who is asked first
@@ -63,7 +63,21 @@ Budgets in money or tokens, one per session, one across projects, forecasts, the
 - Golden screens of the Session block and the palette's question.
 - By hand in a throwaway InOut with a made-up figure piped into `inout usage`.
 
+## Our picks
+
+Ash can change any of these later.
+
+- `inout usage`, called by a status line script, over InOut starting Claude with its own status line or reading another program's file. It changes nothing of his. The one line in his script is a task for him, and until it's there everything else works and InOut says "InOut can't see your usage yet".
+- Asked 2 points before the budget, with no setting for it.
+- Stopped once a week, so a session he starts himself afterwards goes on.
+- Raising a budget or taking it away asks him first. Setting or lowering one doesn't.
+- No key.
+
 ## Known limits
+
+- An agent that can write files could raise the budget in the project's `settings.json` itself, as with InOut's other settings. The question guards against a mistake.
+- "At once" leaves a session with a question up, and doesn't come back to it once it's answered.
+- Within a week the figure only goes up, as idle sessions send old ones. If the week is reset early, or he signs in to another account whose week ends sooner, InOut keeps the old figure until its week ends.
 
 - A project is stopped once a week. A session Ash starts himself after that goes on.
 - With "at once", a session's work in the background isn't stopped.

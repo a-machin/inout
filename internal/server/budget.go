@@ -102,7 +102,9 @@ func (s *Server) checkBudgets() {
 				changed, stop = true, reached
 			case stopped && st.Lifted:
 				stop = reached && n != st.Budget // set anew since
-			case stopped && !reached:
+			case stopped && !reached && n > st.Budget:
+				// Raised. Only that starts them: a change to how it stops
+				// doesn't.
 				on = true
 				delete(b.stops, p.ID)
 			default:
@@ -198,7 +200,7 @@ func (s *Server) pressEsc(id string) {
 	for range 2 {
 		working := func() bool {
 			t := s.tabs.Get(id)
-			return t != nil && s.up(id) && finishDoes(t.Record, false) == protocol.FinishWorking
+			return t != nil && s.up(id) && finishDoes(t.Record, false) == protocol.FinishWorking && !asking(t)
 		}
 		if !working() {
 			return
@@ -230,7 +232,8 @@ func (s *Server) askBudget(ask asker, p work.Project, to int) error {
 		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until your usage runs out.", was)}
 	}
-	if s.budgetStopped(p.ID) {
+	how, _ := s.projectSettings(p.ID).OwnText(budgetHow)
+	if u, unseen := s.usageNow(); s.budgetStopped(p.ID) && (to == 0 || unseen == "" && u.Week < budgetAt(to, how != "now")) {
 		q.Body += " Those it has stopped carry on."
 	}
 	switch answer, err := ask(q); {
@@ -267,7 +270,8 @@ func budgetTo(text *string, raw json.RawMessage) (n int, ok bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return 0, true
 	}
-	return n, json.Unmarshal(raw, &n) == nil
+	err := json.Unmarshal(raw, &n)
+	return n, err == nil
 }
 
 // ofProject is in for a tab's record, every one when in is nil.

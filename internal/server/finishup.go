@@ -69,6 +69,7 @@ type finishing struct {
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
 	Main, Quiet, Held, CutOff, Left  bool
+	Budget                           bool // a project's budget asked it, not A by hand
 	Asked, Told, Stopped             time.Time
 	Does, Git, Mid                   string
 	Files                            int
@@ -180,12 +181,23 @@ func (s *Server) finishUp() int { return len(s.finishAsk(nil, false)) }
 // left out.
 func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	now := s.now()
+	var tabs []*Tab
+	if atOnce { // those told to finish up already too
+		tabs = slices.DeleteFunc(s.tabsWhere(func(r store.TabRecord) bool {
+			return ofProject(in, r) && finishBusy(r) && finishDoes(r, false) == protocol.FinishWorking
+		}), asking)
+	}
 	f := &s.finish
 	f.mu.Lock()
 	f.sweep(now)
-	tabs := slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool {
-		return !ofProject(in, t.Record) || atOnce && finishDoes(t.Record, false) != protocol.FinishWorking
-	})
+	if !atOnce {
+		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
+	}
+	if in == nil { // by hand, so a raised budget no longer starts them
+		for _, r := range f.rows {
+			r.Budget = false
+		}
+	}
 	if len(tabs) == 0 {
 		f.mu.Unlock()
 		return nil
@@ -196,7 +208,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	ask := func(r store.TabRecord, quiet bool) {
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
-			Main: mainAgent(r, s.mainOf), Quiet: quiet, Asked: now, Does: finishDoes(r, false)})
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
 	var ids []string
@@ -405,15 +417,15 @@ func (s *Server) finishAgain() {
 // hook. One that was never told isn't now.
 func (s *Server) finishUndo() string { return s.finishLet(nil) }
 
-// finishLet is finishUndo for the projects that in is true of, nil for every
-// session.
+// finishLet is finishUndo for the sessions that a budget asked in the projects
+// that in is true of. nil is every session, whoever asked it.
 func (s *Server) finishLet(in func(project string) bool) string {
 	s.liftBudgets(in)
 	f := &s.finish
 	f.mu.Lock()
 	var rows, others []*finishRow
 	for _, r := range f.rows {
-		if in == nil || r.Project != "" && in(r.Project) {
+		if in == nil || r.Budget && in(r.Project) {
 			rows = append(rows, r)
 		} else {
 			others = append(others, r)

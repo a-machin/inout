@@ -200,3 +200,40 @@ func TestABudgetIsOneProjects(t *testing.T) {
 		t.Errorf("these say why: %v", says)
 	}
 }
+
+// Only raising it starts them: changing how it stops doesn't, and nor does
+// raising it start one the user asked to stop by hand.
+func TestWhatABudgetDoesntStart(t *testing.T) {
+	srv, ts, project, one, out := budgetServer(t, "85", "finish")
+	resets := time.Now().Add(48 * time.Hour)
+	stop := func() {
+		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	}
+	week(t, srv, 84, resets)
+	stop()
+	setBudget(t, srv, project, budgetHow, "now")
+	if _, asked := finishRowOf(srv, one); !asked || !srv.budgetStopped(project) {
+		t.Error("changing how it stops let it carry on")
+	}
+	srv.finishUp() // asks nobody new, but now it's by hand
+	setBudget(t, srv, project, budgetName, "95")
+	if _, asked := finishRowOf(srv, one); !asked || typed(out) != "" {
+		t.Errorf("raising it started one stopped by hand: %q", typed(out))
+	}
+}
+
+// Undoing a lower budget raises it, so that asks too.
+func TestUndoingALowerBudgetAsks(t *testing.T) {
+	srv, _, project, one, _ := budgetServer(t, "85", "finish")
+	c, err := srv.setForProjectAs(project, budgetName, "60", false, by{"Sam", ""})
+	must(t, err)
+	var asked []questionArgs
+	_, err = srv.settingsCall(one, json.RawMessage(`{"undo":"`+c.ID+`"}`), func(q questionArgs) (string, error) {
+		asked = append(asked, q)
+		return askNo, nil
+	})
+	if n, _ := srv.projectSettings(project).OwnNumber(budgetName); err == nil || n != 60 || len(asked) != 1 || !strings.Contains(asked[0].Title, "85%") {
+		t.Errorf("a no gave %v, a budget of %d, asked %+v", err, n, asked)
+	}
+}
