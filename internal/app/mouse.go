@@ -26,6 +26,14 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}()
 	}
 	c, press := msg.(tea.MouseClickMsg)
+	if e := m.waitingEditor(); press && e != nil {
+		waits := e.waits
+		defer func() {
+			if e.step == keyWait && e.waits == waits {
+				e.back() // a click anywhere stops it, unless it asked for another key
+			}
+		}()
+	}
 	if press {
 		// The last press's release never came: this is a new press.
 		m.endDrag()

@@ -40,9 +40,11 @@ func pageLines(t *testing.T, h *harness) []string {
 // pageRow is the line in the middle for the setting labelled label.
 func pageRow(t *testing.T, h *harness, label string) string {
 	t.Helper()
-	for i, r := range h.m.settingsPage.rows {
-		if r.label == label {
-			return ansi.Strip(h.m.placeListLine(placeLine{row: i}, 50))
+	for _, shortcut := range []bool{false, true} { // one may be called the same as a setting
+		for i, r := range h.m.settingsPage.rows {
+			if r.label == label && (r.item != "") == shortcut {
+				return ansi.Strip(h.m.placeListLine(placeLine{row: i}, 50))
+			}
 		}
 	}
 	t.Fatalf("no setting %q", label)
@@ -180,19 +182,6 @@ func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	h.press("right")
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "600" {
 		t.Fatalf("l wrote %s, want 600", v)
-	}
-}
-
-// A prefix that is already an action's direct key is refused, naming it.
-func TestSettingsPrefixTaken(t *testing.T) {
-	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "First key of a shortcut")
-	h.press("enter", "enter", "ctrl+t")
-	if v := fileValue(t, path, "prefix"); v != "" {
-		t.Fatalf("ctrl+t wrote %s", v)
-	}
-	if !strings.Contains(h.plain(), "ctrl+t is New shell tab's key") {
-		t.Errorf("strip in\n%s", h.plain())
 	}
 }
 

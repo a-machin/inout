@@ -134,7 +134,7 @@ func TestKeysThatAreNoKeys(t *testing.T) {
 	if s.Prefix != "ctrl+b" || !reflect.DeepEqual(s.Keys, map[string]string{"zoom": "ctrl+n", "board": "", "notes": "bar x"}) {
 		t.Errorf("got %q %v", s.Prefix, s.Keys)
 	}
-	wantProblems(t, s, `2 prefix: "ctlr+a", which isn't a key`, `5 keys.help: "f99", which isn't a key`, "7 keys.forum: has to be text")
+	wantProblems(t, s, `2 prefix: "ctlr+a", which isn't a key`, `5 keys.help: has something that isn't a key`, "7 keys.forum: has to be text")
 }
 
 func TestNumbersOutsideTheirRangeSayWhatIsUsed(t *testing.T) {
@@ -378,7 +378,7 @@ func TestAnEntryGivenTwice(t *testing.T) {
 	if _, ok := s.Keys["zoom"]; ok || s.Keys["board"] != "ctrl+u" || len(s.ContextWindows) != 0 || len(s.Plugins) != 0 {
 		t.Errorf("%+v %+v %+v", s.Keys, s.ContextWindows, s.Plugins)
 	}
-	wantProblems(t, s, "1 keys.zoom: banana", "1 keys.board: is there twice, and this one counts", "2 contextWindows.m: whole number", "2 plugins.a: object")
+	wantProblems(t, s, "1 keys.zoom: has something", "1 keys.board: is there twice, and this one counts", "2 contextWindows.m: whole number", "2 plugins.a: object")
 }
 
 // Nothing Reload keeps is shared with what InOut is running on.

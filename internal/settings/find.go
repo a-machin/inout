@@ -15,6 +15,7 @@ type Entry struct {
 	Name, Label, About string
 	Find               string   // more words for it, never shown
 	Choices            []string // as they're shown
+	Last               bool     // of two found as well, the other is first
 }
 
 // Entry is s as typing finds it.
@@ -33,6 +34,7 @@ func (s Setting) Entry() Entry {
 type Finder struct {
 	entries []findWords
 	names   []string // as in the file, in lower case
+	last    []bool
 }
 
 // findWords is an entry's words in the order they count for, best first.
@@ -50,7 +52,7 @@ const (
 func NewFinder(entries []Entry) *Finder {
 	f := &Finder{}
 	for _, e := range entries {
-		f.names = append(f.names, strings.ToLower(e.Name))
+		f.names, f.last = append(f.names, strings.ToLower(e.Name)), append(f.last, e.Last)
 		f.entries = append(f.entries, findWords{
 			inLabel:   findSplit(e.Label),
 			inFind:    findSplit(e.Find),
@@ -112,7 +114,15 @@ func (f *Finder) having(words []string, n int, like func(word, typed string) boo
 			out = append(out, found{i, cost})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b found) int { return cmp.Compare(a.cost, b.cost) })
+	slices.SortStableFunc(out, func(a, b found) int {
+		if c := cmp.Compare(a.cost, b.cost); c != 0 || f.last[a.at] == f.last[b.at] {
+			return c
+		}
+		if f.last[a.at] {
+			return 1
+		}
+		return -1
+	})
 	var at []int
 	for _, o := range out {
 		at = append(at, o.at)

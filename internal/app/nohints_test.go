@@ -366,6 +366,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		switch s.name {
 		case "question":
 			st.but = []string{"y reload n / esc keep it"} // its answers
+		case "settings, a new prefix, waiting":
+			st.but = []string{"or esc, which"} // what the key can't be
 		case "offer":
 			st.but = []string{"v View", "e Edit"} // its choices
 		case "no pins":
