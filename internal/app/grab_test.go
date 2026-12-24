@@ -336,3 +336,15 @@ func BenchmarkGrab(b *testing.B) {
 		m.leaveGrab()
 	}
 }
+
+// When the bar says already what took the letters away, it goes on saying it.
+func TestTheLettersGoWithAReason(t *testing.T) {
+	h := grabHarness(t, grabScreen...)
+	h.m.leaveGrab()
+	h.m.stopTyping("The window went to Login page")
+	h.m.stopped.tab = h.m.focused
+	h.m.grabGone(reconnectedMsg{})
+	if h.m.stopped.tab != "" || !strings.Contains(h.m.notice, "Login page") {
+		t.Fatalf("held for %q, and the bar says %q", h.m.stopped.tab, h.m.notice)
+	}
+}

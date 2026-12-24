@@ -136,7 +136,7 @@ func (s Screen) joinCommand(l *line, i int) int {
 		last, first := ansi.StringWidth(words[len(words)-1]), ansi.StringWidth(after[0])
 		fits := ansi.StringWidth(row)+1+first <= s.Cols
 		// A word too long for a row is broken inside, with no space to put back.
-		inside := ansi.StringWidth(row) >= s.Cols-agentMargin && last+first > s.Cols-indent
+		inside := ansi.StringWidth(row) >= s.Cols-agentMargin && last+first > s.Cols-agentMargin-indent
 		if fits || inside {
 			l.unsure = true
 			break
@@ -243,7 +243,8 @@ func (f *finder) startsAt(n int, joins string) bool {
 // rootAt reports whether a full path can start at byte n. After anything else
 // it's the end of a longer one: src/*/form.ts, app/[id]/page.tsx.
 func (f *finder) rootAt(n int) bool {
-	return n == 0 || strings.ContainsAny(f.text[n-1:n], " \"'`([{=,;|")
+	r, _ := utf8.DecodeLastRuneInString(f.text[:n])
+	return n == 0 || strings.ContainsRune(" \"'`“‘([{<=,;|", r)
 }
 
 // endsAt reports the same of what's after byte n, for a thing to end there. A

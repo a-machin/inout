@@ -47,9 +47,14 @@ var (
 func (s Screen) commands(lines []line) []span {
 	out := make([]span, len(lines))
 	for i, l := range lines {
-		if !l.unsure {
-			out[i] = s.prompted(l.text)
+		if l.unsure {
+			continue
 		}
+		c := s.prompted(l.text)
+		if !(s.Agent && toolRow.MatchString(l.text)) && (goesOver(l.text[c.start:c.end]) || s.Agent && i+1 < len(lines) && s.mayWrap(lines[i:i+2])) {
+			continue
+		}
+		out[i] = c
 	}
 	if !s.Agent {
 		return out
@@ -77,6 +82,9 @@ func (s Screen) commands(lines []line) []span {
 // its first word wouldn't have fitted there.
 func (s Screen) mayWrap(block []line) bool {
 	for i := 1; i < len(block); i++ {
+		if strings.TrimSpace(block[i].text) == "" {
+			continue
+		}
 		segs := block[i-1].segs
 		above := s.Rows[segs[len(segs)-1].row].Text
 		if ansi.StringWidth(above)+1+ansi.StringWidth(strings.Fields(block[i].text)[0]) > s.Cols-agentMargin {
@@ -84,6 +92,11 @@ func (s Screen) mayWrap(block []line) bool {
 		}
 	}
 	return false
+}
+
+// goesOver reports whether a command goes on over the next line.
+func goesOver(text string) bool {
+	return strings.HasSuffix(text, "&&") || strings.HasSuffix(text, "|") || strings.HasSuffix(text, `\`)
 }
 
 // prompted is the command after text's prompt mark.
@@ -144,8 +157,8 @@ func reads(text string) bool {
 	if text == "" {
 		return false
 	}
-	if strings.HasSuffix(text, "&&") || strings.HasSuffix(text, "|") {
-		return false // it goes on
+	if goesOver(text) {
+		return false
 	}
 	folder := strings.HasSuffix(text, " .") || strings.HasSuffix(text, "/...") || strings.HasSuffix(text, "$?")
 	if strings.ContainsAny(text[len(text)-1:], `.,:;?!\`) && !folder {
