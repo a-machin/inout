@@ -108,6 +108,19 @@ timing_first() {
 	[ "$(date +%s)" -lt "$INOUT_TEST_TIMING_UNTIL" ]
 }
 
+# Go's build cache is trimmed once a day, by a run that finds nothing else
+# going. Off until it's agreed that a test run may delete from it.
+trim=${INOUT_TEST_TRIM:-off}
+trimmed=${INOUT_TEST_TRIMMED:-/tmp/inout-cache-trimmed}
+if [ "$trim" = on ] && [ -z "${INOUT_TEST_HOLDS:-}" ] && [ -z "$(find "$trimmed" -mmin -1440 2>/dev/null)" ]; then
+	scripts/trim-cache 24
+	if [ $? -ne 75 ]; then
+		touch "$trimmed" # also when it refused, which it says once a day
+	elif [ -n "$(find "$trimmed" -mmin +2880 2>/dev/null)" ]; then
+		echo "Go's build cache hasn't been trimmed for over two days, as something is always building."
+	fi
+fi
+
 # Which lock this run needs, if any.
 lock=
 if [ $# -eq 0 ]; then
