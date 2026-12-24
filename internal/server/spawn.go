@@ -1,15 +1,21 @@
 package server
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/holderbin"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/starting"
 )
@@ -21,8 +27,9 @@ const spawnWait = 10 * time.Second
 
 // SpawnHolder starts a holder for tab id running argv in cwd, detached from
 // the server (its own session, stdin /dev/null, output to the tab's holder
-// log), and returns once its socket is there. The binary is INOUT_BIN when
-// set, otherwise this executable.
+// log), and returns once its socket is there. The holder is the small one this
+// build carries when that's ready, or else inout itself: INOUT_BIN when set,
+// otherwise this executable.
 func SpawnHolder(id string, argv []string, cwd string, cols, rows int) error {
 	_, err := spawnHolder(id, argv, cwd, cols, rows, nil, starting.Watch{})
 	return err
@@ -45,22 +52,60 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	os.Remove(socket)
 	os.Remove(paths.HolderExit(id))
 
-	bin := os.Getenv("INOUT_BIN")
+	self, err := os.Executable()
+	bin := cmp.Or(os.Getenv("INOUT_BIN"), self)
 	if bin == "" {
-		var err error
-		if bin, err = os.Executable(); err != nil {
-			return 0, err
-		}
+		return 0, err
 	}
 	logPath := paths.HolderLog(id)
 	args := []string{"hold", "--id", id, "--cols", strconv.Itoa(cols), "--rows", strconv.Itoa(rows),
 		"--cwd", cwd, "--server-socket", paths.Socket(), "--"}
-	args = append([]string{bin}, append(args, argv...)...)
+	args = append(args, argv...)
+	if small := smallHolder(bin, self); small != "" {
+		from := append(slices.Clone(env), holderbin.FromEnv+"="+bin)
+		pid, err := startHolder(id, logPath, append([]string{small}, args...), from, w)
+		if err == nil || !errors.Is(err, errHolderStopped) || exists(paths.HolderExit(id)) {
+			return pid, err
+		}
+		// It ended before it had a socket, which comes before the program.
+		log.Printf("server: the small holder didn't run for tab %s, so inout holds it itself: %v", id, err)
+	}
+	return startHolder(id, logPath, append([]string{bin}, args...), env, w)
+}
+
+// smallHolder is the small holder to start for a tab that inout bin would
+// hold, "" for none. INOUT_BIN can be another build than this one, self, whose
+// holder is then not the one to use. Swapped by tests.
+var smallHolder = func(bin, self string) string {
+	if bin != self {
+		return ""
+	}
+	return holderbin.Path()
+}
+
+// installSmallHolder writes and tries the small holder this build carries,
+// away from the server's start. Tabs opened before it's ready are held by
+// inout itself.
+func installSmallHolder() {
+	go func() {
+		if err := holderbin.Install(context.Background()); err != nil {
+			log.Printf("server: tabs are held by inout itself, which takes more memory: %v", err)
+		}
+	}()
+}
+
+// errHolderStopped is a holder that ended before it had a socket.
+var errHolderStopped = errors.New("stopped before it was ready")
+
+// startHolder starts argv, a holder for tab id, and returns its pid once its
+// socket is there. env is as in spawnHolder.
+func startHolder(id, logPath string, argv, env []string, w starting.Watch) (int, error) {
+	socket := paths.HolderSocket(id)
 	var all []string // nil for this process's own
 	if len(env) > 0 {
 		all = append(os.Environ(), env...)
 	}
-	run, err := starting.Program(func() (*exec.Cmd, error) { return starting.Detached(logPath, all, args...) }, w)
+	run, err := starting.Program(func() (*exec.Cmd, error) { return starting.Detached(logPath, all, argv...) }, w)
 	if err != nil {
 		return 0, err
 	}
@@ -72,7 +117,7 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	for !exists(socket) {
 		select {
 		case <-run.Exited:
-			return 0, fmt.Errorf("the holder for tab %s stopped before it was ready (see %s)", id, logPath)
+			return 0, fmt.Errorf("the holder for tab %s %w (see %s)", id, errHolderStopped, logPath)
 		case <-time.After(20 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {

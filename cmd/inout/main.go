@@ -3,12 +3,10 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -23,7 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/forumview"
-	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/holdcmd"
 	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -73,7 +71,7 @@ func main() {
 	case "server":
 		err = serve()
 	case "hold":
-		err = hold(os.Args[2:])
+		err = holdcmd.Run(os.Args[2:])
 	case "hook":
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
 	case "edit-draft":
@@ -218,42 +216,4 @@ func serveMCP() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return mcp.Run(ctx, os.Getenv)
-}
-
-// hold runs one tab's holder. It detaches from whatever started it so the tab
-// outlives the server.
-func hold(args []string) error {
-	fs := flag.NewFlagSet("hold", flag.ContinueOnError)
-	id := fs.String("id", "", "tab id")
-	cols := fs.Int("cols", 80, "columns")
-	rows := fs.Int("rows", 24, "rows")
-	cwd := fs.String("cwd", "", "working folder")
-	serverSocket := fs.String("server-socket", paths.Socket(), "server socket, given to the program as INOUT_SOCKET")
-	canResume := fs.Bool("can-resume", false, "say whether this build can take over a running holder, and exit")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *canResume {
-		return nil // it can: a build from before reloading doesn't know the flag
-	}
-	// Set when a holder swapped itself for this build: carry on its tab.
-	carried := os.Getenv(holder.CarryEnv)
-	os.Unsetenv(holder.CarryEnv)
-	if *id == "" || fs.NArg() == 0 {
-		return fmt.Errorf("hold needs --id and a program after --")
-	}
-	syscall.Setsid() // fails harmlessly if already a session leader
-	// Catch SIGHUP rather than ignore it: an ignored signal stays ignored in the
-	// program after exec, and Close relies on SIGHUP reaching it.
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
-	socket := paths.HolderSocket(*id)
-	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
-		return err
-	}
-	return holder.Run(holder.Options{
-		ID: *id, Argv: fs.Args(), Cwd: *cwd, Env: os.Environ(),
-		Cols: *cols, Rows: *rows,
-		Socket: socket, ServerSocket: *serverSocket, ExitFile: paths.HolderExit(*id),
-		Carried: carried,
-	})
 }

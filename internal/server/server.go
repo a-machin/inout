@@ -80,6 +80,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
 		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
 	}
+	installSmallHolder()
 	ws, records, err := loadState(time.Now())
 	if err != nil {
 		return err

@@ -33,4 +33,11 @@ pkg=github.com/AaronMachin/inout/internal/version
 # Without -buildvcs=false go takes a minute or more in a worktree: it doesn't
 # take a .git file for a repo, finds the one in the home folder instead, and
 # runs git status over all of it.
-go build -buildvcs=false -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout
+#
+# The small program that holds a tab is built first and goes inside inout (see
+# internal/holderbin). -overlay has go build find it there without a file being
+# written among the source.
+mkdir -p bin
+go build -buildvcs=false -trimpath -ldflags "-s -w -X $pkg.Version=$version" -o bin/inout-hold ./cmd/inout-hold
+printf '{"Replace": {"%s": "%s"}}\n' "$repo/internal/holderbin/built/inout-hold" "$repo/bin/inout-hold" >bin/overlay.json
+go build -buildvcs=false -overlay bin/overlay.json -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout
