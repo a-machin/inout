@@ -96,21 +96,24 @@ async function inout($: Engine, args: string[], done: (code: number | null) => b
   return undefined
 }
 
+/** What InOut has for Claude, claimed. */
+type Claimed = { text: string; changed: boolean }
+
 /**
  * Asks InOut for the delivery just before Claude is given it: the text to give, or undefined when it
  * isn't to go any more. With no clear answer it doesn't go either, as it may have been taken back, and
  * is handed back, so its plugin can send it again. InOut answers a claim made again under its `token`
- * the same.
+ * the same. `changed` says Claude had another text under its id last.
  */
-async function claim($: Engine, session: string, d: Delivery, token: string): Promise<string | undefined> {
+async function claim($: Engine, session: string, d: Delivery, token: string): Promise<Claimed | undefined> {
   const answer = await inout($, ['claim', '--session', session, '--plugin', d.plugin, '--token', token, d.id], code => code === 0 || code === EXIT_NOT_CLAIMED)
   if (answer?.exitCode === EXIT_NOT_CLAIMED) {
     return undefined
   }
   try {
-    const { text } = JSON.parse(answer?.stdout ?? '')
+    const { text, changed } = JSON.parse(answer?.stdout ?? '')
     if (typeof text === 'string') {
-      return text
+      return { text, changed: changed === true }
     }
   } catch {
     // no answer
@@ -125,9 +128,9 @@ async function ack($: Engine, d: Delivery, outcome: 'went' | 'back', token: stri
 }
 
 /**
- * The last text submitted for a delivery's id, until InOut has taken its ack. InOut forgets its claims when it restarts, and its
- * plugin then sends the same again: that is claimed under a new `token`, which this one's ack takes on
- * instead of its being submitted twice. `went` says it has gone in, and only the ack is wanting.
+ * The last text submitted for a delivery's id, until InOut has taken its ack. InOut forgets
+ * its claims when it restarts, and its plugin then sends the same again: that is claimed under a new
+ * `token`, which this one's ack takes on instead of its being submitted twice. `went` says it has gone in, and only the ack is wanting.
  */
 type Submitted = { text: string; token: string; went: boolean }
 
@@ -148,10 +151,10 @@ type Held = {
  * waits for the submit to settle (d150). A draft in the prompt box is no reason to hold off (d151).
  * A drop or a refusal hands it back, and it can then be sent again at once.
  */
-async function submit($: Engine, d: Delivery, text: string, token: string, submitted: Held['submitted']): Promise<void> {
+async function submit($: Engine, d: Delivery, { text, changed }: Claimed, token: string, submitted: Held['submitted']): Promise<void> {
   const key = `${d.plugin}/${d.id}`
   const before = submitted.get(key)
-  if (before?.text === text) {
+  if (before?.text === text && !changed) {
     before.token = token
     if (before.went) {
       await settle($, d, before, key, submitted)
@@ -184,6 +187,15 @@ async function settle($: Engine, d: Delivery, one: Submitted, key: string, submi
   }
 }
 
+/** Claims at once one that went in already, for InOut to know: its claim was lost in a restart. */
+async function giveAgain($: Engine, session: string, held: Held, d: Delivery): Promise<void> {
+  const token = `${held.run}-${++held.claims}`
+  const got = await claim($, session, d, token)
+  if (got !== undefined) {
+    await submit($, d, got, token, held.submitted)
+  }
+}
+
 /** Once no turn runs, claims every delivery held and submits them in the order they came, until none is left. */
 async function give($: Engine, session: string, held: Held, turn: Turn, signal: AbortSignal): Promise<void> {
   if (held.going) {
@@ -196,17 +208,17 @@ async function give($: Engine, session: string, held: Held, turn: Turn, signal: 
       break
     }
     const batch = held.waiting.splice(0).map(d => ({ d, token: `${held.run}-${++held.claims}` }))
-    const texts = await Promise.all(batch.map(({ d, token }) => claim($, session, d, token).catch(() => undefined)))
+    const claimed = await Promise.all(batch.map(({ d, token }) => claim($, session, d, token).catch(() => undefined)))
     batch.forEach(({ d, token }, i) => {
-      const text = texts[i]
-      if (text === undefined) {
+      const got = claimed[i]
+      if (got === undefined) {
         return
       }
       if (signal.aborted) {
         void ack($, d, 'back', token)
         return
       }
-      void submit($, d, text, token, held.submitted)
+      void submit($, d, got, token, held.submitted)
     })
   }
   held.going = false
@@ -285,6 +297,10 @@ async function runOnce($: Engine, session: string, turn: Turn, signal: AbortSign
           continue
         }
         delivered = true
+        if (held.submitted.get(`${d.plugin}/${d.id}`)?.text === d.text) {
+          void giveAgain($, session, held, d).catch(() => undefined)
+          continue
+        }
         held.waiting.push(d)
         void give($, session, held, turn, signal)
       }

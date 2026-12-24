@@ -67,7 +67,7 @@ var deliveriesClaimFlags = []flagDoc{
 }
 
 var deliveriesClaimUsage = usage{
-	what:     "Asks for a delivery that watch printed, just before giving it to Claude. Prints {\"claimed\":true,\"text\"} with the text to give. Exits 3 when it isn't to be given any more, as when it was taken back.",
+	what:     "Asks for a delivery that watch printed, just before giving it to Claude. Prints {\"claimed\":true,\"text\"} with the text to give, and \"changed\":true when Claude had another text under that id last. Exits 3 when it isn't to be given any more, as when it was taken back.",
 	forms:    []string{"inout deliveries claim --session <id> --plugin <name> --token <token> <id>"},
 	flags:    deliveriesClaimFlags,
 	examples: []string{"inout deliveries claim --session 0f3c1a2e --plugin decisions --token 7c1 d12"},
@@ -228,6 +228,7 @@ func deliveriesClaim(args []string, stdout, stderr io.Writer, env func(string) s
 	var out struct {
 		Claimed bool   `json:"claimed"`
 		Text    string `json:"text"`
+		Changed bool   `json:"changed,omitempty"`
 	}
 	if err := ask("deliveries-claim", tab, a, &out); err != nil {
 		return fail(err.Error())

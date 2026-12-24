@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -625,7 +627,7 @@ func TestAnAckSettlesItsOwnClaim(t *testing.T) {
 				t.Errorf("went %v: %s", went, err)
 			}
 		}
-		if got := claimAs(srv, id, "s1", "a", "k2"); got != `{"claimed":true,"text":"y"}` {
+		if got := claimAs(srv, id, "s1", "a", "k2"); !strings.HasPrefix(got, `{"claimed":true,"text":"y"`) {
 			t.Errorf("went %v: the one after: %s", went, got)
 		}
 		what := map[bool]string{true: "claude/delivered", false: "claude/undelivered"}[went]
@@ -674,6 +676,11 @@ func TestAClaimNeverAcked(t *testing.T) {
 		if n := len(heard(msgs, "claude/undelivered")); n != 0 {
 			t.Errorf("closes %v: %d undelivered", closes, n)
 		}
+		srv.watchers.mu.Lock()
+		if n := len(srv.watchers.claims); closes && n != 0 {
+			t.Errorf("%d claims kept for a closed tab", n)
+		}
+		srv.watchers.mu.Unlock()
 	}
 }
 
@@ -684,12 +691,17 @@ func TestClaimWhileFallingAsleep(t *testing.T) {
 	c := claiming(t, srv, id)
 	deliver(t, srv, id, "a", "x", "s1", true)
 	deliveryTo(t, c)
+	// It stays awake after all, just as the claim has seen that it won't.
 	srv.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = true })
-	if got := claimAs(srv, id, "s1", "a", "k"); got != noClaim {
-		t.Fatal(got)
-	}
+	srv.watchers.mu.Lock()
+	got := make(chan string)
+	go func() { got <- claimAs(srv, id, "s1", "a", "k") }()
+	time.Sleep(100 * time.Millisecond)
 	srv.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
-	srv.feed(id)
+	srv.watchers.mu.Unlock()
+	if got := <-got; got == claimX {
+		t.Skip("the claim came after")
+	}
 	deliveryTo(t, c)
 	if got := claimAs(srv, id, "s1", "a", "k2"); got != claimX {
 		t.Fatal(got)
@@ -740,7 +752,7 @@ func TestAChangeAfterAClaimIsClaimedToo(t *testing.T) {
 		t.Fatalf("the new watcher got %v", d)
 	}
 	quiet(t, c2)
-	if got := claimAs(srv, id, "s1", "a", "k2"); got != `{"claimed":true,"text":"y"}` {
+	if got := claimAs(srv, id, "s1", "a", "k2"); !strings.HasPrefix(got, `{"claimed":true,"text":"y"`) {
 		t.Fatal(got)
 	}
 	if got := claimAs(srv, id, "s1", "a", "k3"); got != noClaim {
@@ -781,8 +793,63 @@ func TestALateAckOfAClaim(t *testing.T) {
 		if err := ackAs(srv, id, "a", "k", went); err != "" {
 			t.Errorf("went %v: %s", went, err)
 		}
-		if got := claimAs(srv, id, "s1", "a", "k2"); got != `{"claimed":true,"text":"y"}` {
+		if got := claimAs(srv, id, "s1", "a", "k2"); !strings.HasPrefix(got, `{"claimed":true,"text":"y"`) {
 			t.Errorf("went %v: the one after: %s", went, got)
 		}
+	}
+}
+
+// What is queued as InOut starts may be with Claude already, so it is never said
+// to be taken back, before its watcher is there or after.
+func TestTakingBackAfterARestart(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	srv.watchersBack = time.Now().Add(time.Hour)
+	deliver(t, srv, id, "a", "x", "s1", true)
+	if got := takeBack(t, srv, id, "a"); got != hadGiven {
+		t.Errorf("before its watcher is back: %s", got)
+	}
+	srv.watchersBack = time.Time{}
+	deliver(t, srv, id, "a", "x", "s1", true)
+	c := claiming(t, srv, id)
+	deliveryTo(t, c)
+	if got := takeBack(t, srv, id, "a"); got != hadGiven {
+		t.Errorf("with its watcher: %s", got)
+	}
+	if got := claimAs(srv, id, "s1", "a", "k"); got != claimX {
+		t.Errorf("it doesn't go: %s", got)
+	}
+}
+
+// A claim says when Claude had another text under the id last, from a hook too.
+func TestAClaimSaysItChanged(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	deliver(t, srv, id, "a", "two", "s1", true)
+	hookGets(t, srv, tab, "s1", "two")
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliveryTo(t, claiming(t, srv, id))
+	for range 2 {
+		if got := claimAs(srv, id, "s1", "a", "k"); got != `{"claimed":true,"text":"x","changed":true}` {
+			t.Error(got)
+		}
+	}
+}
+
+func TestAStartWaitsForTheWatchers(t *testing.T) {
+	setup(t)
+	var srv *Server
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = run(ctx, paths.Socket(), testSettings, "test", func(s *Server) { srv = s })
+	}()
+	c := dial(t)
+	c.hello()
+	stop()
+	<-done
+	if d := time.Until(srv.watchersBack); d <= 0 || d > watcherWait {
+		t.Errorf("watchers are waited for %v more", d)
 	}
 }

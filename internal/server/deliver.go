@@ -32,8 +32,11 @@ const (
 type delivery struct {
 	Plugin, ID, Text, Session string
 	Visible, PutBack, MayHave bool
-	SentTo                    string
-	At                        time.Time
+	// AfterRestart says it was queued before the watchers were back from a
+	// restart of InOut, which forgot what they had given Claude by then.
+	AfterRestart bool
+	SentTo       string
+	At           time.Time
 }
 
 // same says o is x queued again: what it is, who it is for and what it says.
@@ -89,6 +92,7 @@ func (d *deliveries) addLocked(tab string, x delivery) error {
 		}
 		if o.same(x) { // its watcher's late ack is still about this one
 			x.PutBack, x.SentTo, x.MayHave = o.PutBack, o.SentTo, o.MayHave
+			x.AfterRestart = x.AfterRestart || o.AfterRestart
 		}
 		return true
 	})
@@ -194,6 +198,7 @@ func (s *Server) queueDelivery(tab string, x delivery) (how queued, g given, err
 		}
 		return withWatcher, g, nil
 	}
+	x.AfterRestart = x.Visible && time.Now().Before(s.watchersBack)
 	if err := d.addLocked(tab, x); err != nil {
 		return queuedNow, given{}, err
 	}
@@ -241,8 +246,12 @@ func (s *Server) takeBack(tab, plugin, id string) (taken, had bool) {
 	d := &s.deliveries
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	taken = s.recallLocked(tab, plugin, id)
 	is := func(o delivery) bool { return o.Plugin == plugin && o.ID == id }
+	unsure := func(o delivery) bool { return is(o) && o.AfterRestart }
+	if slices.ContainsFunc(s.watchers.sent[tab], unsure) || slices.ContainsFunc(d.byTab[tab], unsure) {
+		return false, true // left to go, so that it's true either way
+	}
+	taken = s.recallLocked(tab, plugin, id)
 	had = slices.ContainsFunc(s.watchers.sent[tab], is) || slices.ContainsFunc(d.byTab[tab], is) ||
 		slices.ContainsFunc(d.given[tab], func(g given) bool { return g.plugin == plugin && g.id == id })
 	return taken, had

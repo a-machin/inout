@@ -51,6 +51,8 @@ const watcherWait = 35 * time.Second
 type claim struct {
 	tab, text string
 	ended     bool
+	// changed says Claude was given another text under its id since it last had this one, if it did.
+	changed bool
 }
 
 // watcher is one deliveries-watch connection: from the tab caller (the tab
@@ -283,13 +285,16 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	type reply struct {
 		Claimed bool   `json:"claimed"`
 		Text    string `json:"text,omitempty"`
+		// Changed says the last Claude was given under this id was another
+		// text, so this isn't one the watcher gave it before InOut restarted.
+		Changed bool `json:"changed,omitempty"`
 	}
 	cur := claudeSession(rec)
 	sleeping := s.wakeFactsOf(tab).Sleeping
 	s.watchers.mu.Lock()
 	defer s.watchers.mu.Unlock()
 	if c, ok := s.watchers.claims[a.Token]; ok && !c.ended {
-		return reply{true, c.text}, nil
+		return reply{true, c.text, c.changed}, nil
 	}
 	w := s.watchers.byTab[tab]
 	if w == nil || w.session != a.Session || cur != "" && cur != a.Session {
@@ -308,14 +313,16 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	x := sent[i]
 	s.watchers.sent[tab] = slices.Delete(slices.Clone(sent), i, i+1)
 	s.deliveries.mu.Lock()
+	last, same := s.deliveries.lastGiven(tab, x)
+	changed := last.id != "" && !same
 	s.deliveries.give(tab, x, a.Session, a.Token)
 	s.deliveries.mu.Unlock()
 	if s.watchers.claims == nil {
 		s.watchers.claims = map[string]claim{}
 	}
-	s.watchers.claims[a.Token] = claim{tab: tab, text: x.Text}
+	s.watchers.claims[a.Token] = claim{tab: tab, text: x.Text, changed: changed}
 	time.AfterFunc(claimWait, func() { s.settleClaim(tab, a.Token, true) })
-	return reply{true, x.Text}, nil
+	return reply{true, x.Text, changed}, nil
 }
 
 // settleClaim ends the claim made under token, if it hasn't ended, and tells the

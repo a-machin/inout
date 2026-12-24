@@ -27,7 +27,7 @@ function untoken(argv: string[], tokens: string[]): string[] {
 }
 
 /** `claims` are the claims made, and `texts` what each `plugin/id` is claimed as: absent, it was taken back. */
-type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: (() => void)[]; claims: string[][]; claimTokens: string[]; ackTokens: string[]; texts: Map<string, string> }
+type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: (() => void)[]; claims: string[][]; claimTokens: string[]; ackTokens: string[]; texts: Map<string, string>; changed: Set<string> }
 
 /**
  * A running `inout deliveries watch`: the test writes its lines and exits it; `return()` (the mod
@@ -96,7 +96,7 @@ function fakeChild(
  * prompt.submit with a promise the test settles.
  */
 function engine(on: On, clock: { now: () => number }, options: { failingClaims?: number; exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number; holdAcks?: boolean } = {}): Seen {
-  const seen: Seen = { children: [], submits: [], runs: [], heldAcks: [], claims: [], claimTokens: [], ackTokens: [], texts: new Map() }
+  const seen: Seen = { children: [], submits: [], runs: [], heldAcks: [], claims: [], claimTokens: [], ackTokens: [], texts: new Map(), changed: new Set() }
   // InOut has what it printed, until a test takes it back.
   const written = (text: string) => {
     for (const l of text.split('\n')) {
@@ -144,7 +144,7 @@ function engine(on: On, clock: { now: () => number }, options: { failingClaims?:
       }
       const key = `${argv[6]}/${argv.at(-1)}`
       const text = seen.texts.get(key)
-      return text === undefined ? answer(3) : answer(0, JSON.stringify({ claimed: true, text }))
+      return text === undefined ? answer(3) : answer(0, JSON.stringify({ claimed: true, text, changed: seen.changed.has(key) || undefined }))
     }
     seen.runs.push(untoken(argv, seen.ackTokens))
     if (options.holdAcks) {
@@ -741,3 +741,59 @@ test('an entry set back to a text that went in before the last goes in again', a
   await end($)
   await clock.settle()
 })
+
+test('one that went in already is claimed again at once, though a turn runs', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000)
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one') + line('b', 'two'))
+  await clock.settle()
+  expect(seen.claims).toEqual([claim('a'), claim('a')])
+  expect(seen.runs[3]).toEqual(ack('went', 'a'))
+  expect(seen.submits).toHaveLength(1)
+  await end($)
+  await clock.settle()
+})
+
+test('one InOut says was changed in between goes in again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000)
+  seen.changed.add('decisions/a') // a hook gave another meanwhile
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'one'])
+  await end($)
+  await clock.settle()
+})
+
+for (const dropped of [false, true]) {
+  test(`the one before ${dropped ? 'being refused' : 'going in'} doesn't make the mod forget the one after`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on, clock)
+    await start($)
+    await clock.settle()
+    for (const text of ['one', 'two']) {
+      seen.children[0]!.write(line('a', text))
+      await clock.settle()
+    }
+    seen.submits[0]!.resolve(dropped ? { drop: 'no' } : { text: 'one' })
+    await clock.settle()
+    seen.children[0]!.write(line('a', 'two'))
+    await clock.settle()
+    expect(seen.submits.map(s => s.text)).toEqual(['one', 'two'])
+    await end($)
+    await clock.settle()
+  })
+}

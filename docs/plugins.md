@@ -377,7 +377,7 @@ A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same
 
 With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't (not in the first 35 seconds after InOut starts, while the mod may be on its way back). The mod asks InOut for it just before giving it to Claude.
 
-`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. Both false means InOut knows of none, as after it restarted. A session whose mod is older than this counts what it has as given.
+`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. One queued in the first 35 seconds after InOut starts counts as given, as Claude may have had it before the restart. Both false means InOut knows of none. A session whose mod is older than this counts what it has as given.
 
 ### Claude Code hooks
 

@@ -167,8 +167,9 @@ func TestDeliveriesClaim(t *testing.T) {
 		code int
 		out  string
 	}{
-		`{"claimed":true,"text":"x"}`: {0, `{"claimed":true,"text":"x"}` + "\n"},
-		`{"claimed":false}`:           {3, ""},
+		`{"claimed":true,"text":"x"}`:                {0, `{"claimed":true,"text":"x"}` + "\n"},
+		`{"claimed":true,"text":"x","changed":true}`: {0, `{"claimed":true,"text":"x","changed":true}` + "\n"},
+		`{"claimed":false}`:                          {3, ""},
 	} {
 		calls := answeringJSON(t, reply)
 		var out, errOut bytes.Buffer
