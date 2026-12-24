@@ -169,7 +169,7 @@ func (m *Model) settingsRows() []settingRow {
 			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
 	}
 	for i := range rows {
-		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
+		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].wrongKey()))
 	}
 	if p.here != "" {
 		rows = append(rows, m.projectPageRows(p.here)...)
@@ -363,7 +363,6 @@ type settingsPage struct {
 	nav     *keys.Nav
 
 	input   *Input       // the text box on the selected setting
-	capture bool         // the next key is the new prefix
 	box     *textbox.Box // the text box for one of a few lines
 	asks    []settingAsk // what the server has been asked and hasn't answered, oldest first
 	said    string       // why the last one was refused, or when it counts, until the next key
@@ -576,21 +575,12 @@ func (m *Model) setupTab(sub string) {
 	m.askNewTab(protocol.Message{Kind: "command", Argv: []string{exe, "config", sub, "--wait"}})
 }
 
-// directKeyOf is the name of the action or plugin command whose direct key
-// is k, or "".
-func (m *Model) directKeyOf(k string) string {
-	a, ok := m.keymap.Direct(k)
-	if !ok {
-		return ""
+// wrongKey is what a mistake with r is called: an editor's row has its own.
+func (r settingRow) wrongKey() string {
+	if r.item != "" {
+		return r.key + "." + r.item
 	}
-	if m.keymap.IsPlugin(a) {
-		for _, c := range m.plugins.Commands {
-			if c.ID == string(a) {
-				return c.Title
-			}
-		}
-	}
-	return a.Label()
+	return r.key
 }
 
 // numberWords is n as row r says it: "after 30 idle hours", "never".
@@ -620,7 +610,11 @@ func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
 	for _, r := range rows {
 		if r.changed && r.project == "" && r.key != "plugins" && !seen[r.fileKey()] {
 			seen[r.fileKey()] = true
-			labels = append(labels, r.label)
+			label := r.label
+			if set, ok := settings.Named(r.key); ok && r.item != "" {
+				label = set.Label // not only the row's
+			}
+			labels = append(labels, label)
 		}
 	}
 	return labels

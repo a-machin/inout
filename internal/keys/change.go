@@ -606,6 +606,9 @@ func (km Keymap) keysOf(a Action, kind Kind) []string {
 	return out
 }
 
+// KeysOf is a's keys of that kind that work, each press once.
+func (km Keymap) KeysOf(a Action, kind Kind) []string { return km.keysOf(a, kind) }
+
 // others is ks without any that is the same press as k.
 func others(ks []string, k string) []string {
 	return slices.DeleteFunc(slices.Clone(ks), func(o string) bool { return press(o) == press(k) })

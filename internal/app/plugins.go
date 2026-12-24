@@ -18,13 +18,19 @@ import (
 // rebuildKeymap resolves the settings' keys and adds the plugins' keys, so a
 // change to either keeps the other.
 func (m *Model) rebuildKeymap() {
+	u := m.keySetup()
+	m.keymap = keys.Resolve(u.Settings).WithPlugins(u.Plugins, u.Commands...)
+}
+
+// keySetup is what the keymap is made from.
+func (m *Model) keySetup() keys.Setup {
 	var commands []keys.PluginCommand
 	if m.pluginKeys != nil {
 		for _, c := range m.plugins.Commands {
 			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: pluginLabel(c), Plugin: c.Plugin})
 		}
 	}
-	m.keymap = keys.Resolve(m.set).WithPlugins(m.pluginKeys, commands...)
+	return keys.Setup{Settings: m.set, Plugins: m.pluginKeys, Commands: commands}
 }
 
 // pluginsInfo takes the plugins message: the commands to list, and the keys

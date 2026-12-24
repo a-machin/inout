@@ -160,7 +160,7 @@ func (settingsPlace) Shown(m *Model) {
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
 	if m.unsaved() == "" && !p.typing() {
-		p.inside, p.capture = false, false // letters find again
+		p.inside = false // letters find again
 	}
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
@@ -248,14 +248,14 @@ func (p *settingsPage) finding() bool { return strings.TrimSpace(p.find.Value())
 
 // busy reports whether A is in the middle of something here, which nothing
 // nobody asked for may take the keys from.
-func (p *settingsPage) busy() bool { return p.typing() || p.capture || p.inside || p.finding() }
+func (p *settingsPage) busy() bool { return p.typing() || p.inside || p.finding() }
 
 // field is the one-line text field the keys go to, nil for none.
 func (p *settingsPage) field() *Input {
 	switch {
 	case p.input != nil:
 		return p.input
-	case p.inside || p.box != nil || p.capture || p.moving:
+	case p.inside || p.box != nil || p.moving:
 		return nil
 	}
 	return p.find
@@ -441,6 +441,14 @@ func (m *Model) placeInto() {
 	}
 }
 
+// placeIntoBy goes into the selected setting by k, and tells its editor so.
+func (m *Model) placeIntoBy(k string) {
+	m.placeInto()
+	if e, ok := m.editorNow().(placeEntered); ok {
+		e.Entered(m, k)
+	}
+}
+
 // rowNow is the selected row.
 func (m *Model) rowNow() settingRow {
 	r, _ := m.settingsPage.row()
@@ -449,7 +457,7 @@ func (m *Model) rowNow() settingRow {
 
 // drop lets go of the selected row: out of it, with nothing being typed.
 func (p *settingsPage) drop() {
-	p.inside, p.input, p.box, p.capture = false, nil, nil, false
+	p.inside, p.input, p.box = false, nil, nil
 	p.said, p.leaving = "", false
 }
 

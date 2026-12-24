@@ -5,6 +5,7 @@ package app
 // a setting has been gone into, with enter or a click, letters are keys.
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -19,7 +20,7 @@ import (
 // a key is being chosen, or an editor has the keys.
 func (settingsPlace) Grabs(m *Model) bool {
 	p := m.settingsPage
-	return p.capture || p.inside && m.editorNow() != nil
+	return p.inside && m.editorNow() != nil
 }
 
 // editorNow is the editor of the selected setting, nil for one with none.
@@ -36,14 +37,11 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	p.said, p.kept, p.leaving, p.news = "", false, false, ""
 	r, ok := p.row()
 	switch {
-	case name == "ctrl+z" && !p.capture && !p.typing() && !(p.inside && m.editorNow() != nil):
+	case name == "ctrl+z" && !p.typing() && !(p.inside && m.editorNow() != nil):
 		m.placeUndo("")
 		return true, nil
 	case p.aside:
 		m.placeStripKey(name)
-		return true, nil
-	case p.capture:
-		m.placeCapture(r, name)
 		return true, nil
 	case p.box != nil:
 		if name == "esc" || name == "tab" || name == "shift+tab" {
@@ -110,7 +108,9 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Bottom:
 		m.placeMove(len(p.rows))
 	case keys.Left, keys.Right:
-		if r, ok := p.row(); ok {
+		if _, ok := m.editorNow().(placeEntered); ok && move == keys.Right {
+			m.placeIntoBy("right")
+		} else if r, ok := p.row(); ok {
 			m.placeSide(r, move == keys.Right, count)
 		}
 	}
@@ -161,7 +161,9 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 	case "shift+tab":
 		m.placeStep(-1)
 	case "left", "right":
-		if r, ok := p.row(); ok {
+		if _, ok := m.editorNow().(placeEntered); ok && k == "right" {
+			m.placeIntoBy(k)
+		} else if r, ok := p.row(); ok {
 			m.placeSide(r, k == "right", 1)
 		}
 	default:
@@ -216,7 +218,7 @@ func (m *Model) placeEnter() tea.Cmd {
 		m.placeSelect(settingRow{key: changeKey + p.moves[placeLatest].ID}.id())
 		m.placeScroll()
 	default:
-		m.placeInto()
+		m.placeIntoBy("enter")
 	}
 	return nil
 }
@@ -330,8 +332,6 @@ func (m *Model) placeAct(r settingRow) {
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowLong:
 		p.box = aboutBox(v.(string))
-	case rowKey:
-		p.capture = true
 	case rowShown:
 		m.settingsEditFile()
 	}
@@ -365,21 +365,6 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 		if n := min(max(v.(int)+count*r.step, r.min), r.max); n != v.(int) {
 			m.settingsSave(r, n)
 		}
-	}
-}
-
-// placeCapture is the key chosen for r, or esc for none.
-func (m *Model) placeCapture(r settingRow, k string) {
-	p := m.settingsPage
-	p.capture = false
-	switch other := m.directKeyOf(k); {
-	case k == "esc":
-	case !keys.ValidName(k) || !strings.Contains(k, "ctrl+") && !strings.Contains(k, "alt+"):
-		p.said = "It needs ctrl or alt in it, as ctrl+b does."
-	case other != "":
-		p.said = k + " is " + other + "'s key"
-	default:
-		m.settingsSave(r, k)
 	}
 }
 
@@ -430,7 +415,7 @@ func (settingsPlace) Paste(m *Model, text string) tea.Cmd {
 		}
 	case p.inside && e != nil:
 		e.Paste(m, text)
-	case !p.inside && !p.capture:
+	case !p.inside:
 		one := strings.Join(strings.FieldsFunc(text, unicode.IsControl), " ")
 		m.placeFind(func() { p.find.Insert(one) })
 	}
@@ -453,7 +438,7 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		e.Wheel(m, delta)
 		return
 	}
-	if p.typing() || p.capture || l.list.H == 0 {
+	if p.typing() || l.list.H == 0 {
 		return
 	}
 	top := max(min(p.top+delta, len(p.list)-l.list.H), 0)
@@ -487,7 +472,7 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
 		room := l.editor(m)
 		if e.Kind == MousePress && !p.inside {
-			p.inside = true
+			m.placeIntoBy("")
 		}
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
 		return ed.Mouse(m, e)
@@ -596,6 +581,10 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 	if r.item == "" && (r.kind == rowNumber || r.kind == rowText || r.kind == rowWords || r.kind == rowLong) {
 		return m.placeType()
 	}
+	if r.item != "" { // which of its values it was on isn't known, so it's only gone into
+		m.placeIntoBy("")
+		return nil
+	}
 	return m.placeEnter()
 }
 
@@ -633,14 +622,16 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	switch {
 	case p.aside:
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
-	case p.capture:
-		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
 	case p.mixing(r):
 		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
 	case p.typing():
 		return fieldHints("save")
 	case p.inside && m.editorNow() != nil:
-		return append(m.editorNow().Hints(m), esc)
+		out := m.editorNow().Hints(m)
+		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" }) {
+			out = append(out, esc)
+		}
+		return out
 	case p.inside && r.kind == rowChange:
 		var out []Hint
 		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden && p.canUndo(c) {
@@ -657,8 +648,6 @@ func (settingsPlace) Hints(m *Model) []Hint {
 			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 		case r.kind == rowNumber:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}, {Key: "←/→", Label: "change"}}
-		case r.kind == rowKey:
-			out = []Hint{{Key: "⏎", Label: "set a new key", Press: "enter"}}
 		case r.kind != rowFixed && r.kind != rowShown:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
 		}
@@ -686,9 +675,14 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if ok && r.item == "" && !r.listsThemes() && !p.stuck(r) && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
 	}
-	if ok {
-		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
+	var into []Hint
+	if e, has := m.editorNow().(placeEntered); has {
+		into = e.EnterHints(m)
 	}
+	if ok && into == nil {
+		into = []Hint{{Key: "⏎", Label: "go into it", Press: "enter"}}
+	}
+	out = append(out, into...)
 	out = append(out, undo...)
 	shut := Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings}
 	if narrow && !p.moving && p.find.Value() == "" {

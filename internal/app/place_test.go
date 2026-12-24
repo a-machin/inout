@@ -179,28 +179,6 @@ func TestTypingText(t *testing.T) {
 }
 
 // Choosing the prefix takes the window's own keys too.
-func TestChoosingThePrefix(t *testing.T) {
-	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "First key of a shortcut")
-	h.press("enter", "enter")
-	wantSaid(t, "waiting", foot(t, h), "Press the new key")
-	h.press("x")
-	wantSaid(t, "x", foot(t, h), "ctrl or alt")
-	h.press("enter", "ctrl+t")
-	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New shell tab's key")
-	if v := fileValue(t, path, "prefix"); v != "" {
-		t.Fatalf("it wrote %s", v)
-	}
-	h.press("enter", "ctrl+a")
-	if v := fileValue(t, path, "prefix"); v != `"ctrl+a"` || h.m.keymap.Prefix() != "ctrl+a" {
-		t.Fatalf("ctrl+a wrote %s", v)
-	}
-	h.press("ctrl+a", ",")
-	if h.m.placeShowing() {
-		t.Error("the new prefix then , should close it")
-	}
-}
-
 func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
 	h.press("ctrl+b", ",")
@@ -513,8 +491,9 @@ func (e *itemsEditor) Unsaved() string                { return e.lost }
 // and, once gone into, every key.
 func TestAnEditorsItemsAreRows(t *testing.T) {
 	e := &itemsEditor{}
+	was := placeEditors["keys"]
 	placeEditors["keys"] = func(*Model, string) placeEditor { return e }
-	defer delete(placeEditors, "keys")
+	defer func() { placeEditors["keys"] = was }()
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "close tab")
 	if r := h.m.rowNow(); r.item != "close" || e.on != "close" {
