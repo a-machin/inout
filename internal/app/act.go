@@ -306,6 +306,11 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		return m.openPage(lrOverview), ""
 	case "catch-up":
 		return m.openPage(lrCatchUp), ""
+	case "who-waits":
+		if _, up := m.shell.float.(*whoPage); up {
+			return nil, ""
+		}
+		return m.toggleWhoWaits(), ""
 	case "settings":
 		return m.openSettings(), ""
 	case "project-settings":

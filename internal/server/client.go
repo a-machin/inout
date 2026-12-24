@@ -505,6 +505,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
 	case protocol.TypeClearAgentNotes:
 		c.srv.tabs.ClearAgentNotes(m.Tab)
+	case protocol.TypeEndWaits:
+		c.srv.endedByUser(m.Tab, m.ID)
 	case protocol.TypeImprove:
 		c.improve(m)
 	case protocol.TypeRecord:

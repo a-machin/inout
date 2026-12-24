@@ -96,6 +96,9 @@ const (
 	TypeUnpin = "unpin"
 	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
 	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeEndWaits ends what tab Tab's session waits for: the wait with ID, or
+	// all of them without one. The session is told.
+	TypeEndWaits = "end-waits"
 	// TypeRecord asks for the long parts of tab Tab's record, which the
 	// tabs list leaves out: Message{ID, Tab}. The server answers the window
 	// that asked, and no other, with the same ID and Tab and the Detail
@@ -833,6 +836,8 @@ type TabInfo struct {
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
 	// out), until something else runs in it.
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Waits is what the tab's session waits for with inout wait, oldest first.
+	Waits []Wait `json:"waits,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -1160,6 +1165,21 @@ type Notification struct {
 	// for, as TabInfo.Stopped has it, and Lifts when that limit does.
 	Why   string `json:"why,omitempty"`
 	Lifts int64  `json:"lifts,omitempty"`
+}
+
+// Wait is one thing a session waits for: What ("offline-mode to reach main"),
+// and the tab On or the Branch that's about, when it's about one. Since and
+// Until are unix seconds. Ended is that it's over and the session is still to be
+// told, and Held that this waits until A lets its project carry on.
+type Wait struct {
+	ID     string `json:"id"`
+	What   string `json:"what"`
+	On     string `json:"on,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Since  int64  `json:"since"`
+	Until  int64  `json:"until"`
+	Ended  bool   `json:"ended,omitempty"`
+	Held   bool   `json:"held,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

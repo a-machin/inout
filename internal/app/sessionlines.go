@@ -66,6 +66,7 @@ const (
 	actDecisions
 	actClose
 	actKeep
+	actWaits
 )
 
 // lineSeg is a piece of a line in one style.
@@ -212,6 +213,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 			s += " · " + tool
 		}
 		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Working))}
+	case waitsNow(t):
+		w, _ := openWait(t)
+		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
 	case t.State == "done":
 		at := ""
 		if t.Since != 0 {
@@ -401,6 +405,7 @@ const (
 	nowRows      = 2
 	questionRows = 3
 	noteTextRows = 2
+	waitRows     = 2
 )
 
 // actedName is the fewest cells of whose main agent it was worth showing.
@@ -524,6 +529,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	withActed(f, w, muted, &state, &last)
 	if len(state) > 0 {
 		head = append(head, state)
+	}
+	for _, line := range waitLines(t, f.Now) {
+		for _, l := range plain(line, waitRows, text) {
+			l[0].act = actWaits
+			head = append(head, l)
+		}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)

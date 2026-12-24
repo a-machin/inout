@@ -311,6 +311,10 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		s.waitOver(about, agentFlag)
 		return
 	}
+	if news == newsDone && s.waits.any(id) {
+		s.told.goesOn(about) // it ended its turn to wait, and isn't finished
+		return
+	}
 	if o := s.causeOf(rec); news == newsFailed && o != nil {
 		s.told.goesOn(about)
 		s.stoppedForAll(o, rec)

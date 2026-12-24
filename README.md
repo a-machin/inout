@@ -343,6 +343,23 @@ Each session has two lines while they fit, and one when they don't. One with no 
 
 The arrows move (or `j`/`k` with vim keys on), and `enter` or a click goes there. `space` peeks, `t` shows that session's timeline, `c` shows its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and the lists in column 2.
 
+## Waiting for a thing
+
+A session that needs something to happen first runs `inout wait` and ends its turn. InOut watches, and wakes it with one message. It uses no tokens meanwhile, and a restart of InOut doesn't lose it.
+
+| Command | Wakes it when |
+| --- | --- |
+| `inout wait main offline-mode --for 60m` | the branch, or a commit, is in `main` on this Mac (`--into` names another branch) |
+| `inout wait session 3 --for 2h` | that session finishes or stops part way, or the command in that shell ends |
+| `inout wait check --says MERGED --unless CLOSED --for 4h -- gh pr view 41 --json state` | the answer has that word. It looks once a minute, and only runs `gh` commands that read |
+| `inout wait time 15:00` (or `20m`) | then |
+
+Every wait but a time needs `--for`, so the session is always woken: it happened, the time ran out, or it can't happen any more (the branch was deleted, or the session closed).
+
+The Session block says what it's waiting for and until when. "End this session's wait" in the palette ends it, and the session is told.
+
+"Who is waiting for whom" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
+
 ## Mouse
 
 Whatever a click would act on lights up under the pointer.
@@ -625,6 +642,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `◌4m` | Working, and for how long |
 | `✗` | Stopped part way through: a request failed or it reached a usage limit. The Session block says which (`✗ stopped: usage limit until 9pm`) |
 | `‖` | Paused: you stopped it with `esc` |
+| `◷38m` | Its turn is over and it's waiting for something, which InOut wakes it for (see [Waiting for a thing](#waiting-for-a-thing)) |
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 | `◆` | It's waiting for you to answer a decision |
@@ -876,6 +894,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
+| `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |

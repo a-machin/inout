@@ -323,6 +323,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actWaits:
+		m.unpress()
+		return m.toggleWhoWaits()
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:

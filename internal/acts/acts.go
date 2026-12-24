@@ -81,6 +81,7 @@ var all = []Act{
 	{Name: "notifications", Goes: true, What: "opens the notifications"},
 	{Name: "overview", Goes: true, What: "opens the page of every session"},
 	{Name: "catch-up", Goes: true, What: "opens the page of what waits, finished and is in progress"},
+	{Name: "who-waits", Goes: true, What: "opens the page of which session is waiting for which"},
 	{Name: "settings", Goes: true, What: "opens the settings"},
 	{Name: "help", Goes: true, What: "opens the help"},
 }
@@ -104,6 +105,7 @@ var whyNot = map[string]string{
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
+	"end-wait":          "inout wait end does that for your own, and another session's is the user's to end",
 
 	"toggle-motion": aSetting, "toggle-theme": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 

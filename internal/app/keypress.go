@@ -407,6 +407,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.togglePage(lrOverview)
 	case keys.CatchUp:
 		return m.togglePage(lrCatchUp)
+	case keys.WhoWaits:
+		return m.toggleWhoWaits()
 	case keys.PrevSession:
 		return m.previousSession()
 	case keys.NextPlace:
@@ -433,6 +435,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.renameTab(at)
 	case keys.ClearAgentNotes:
 		return m.clearAgentNotes(m.aboutTab())
+	case keys.EndWait:
+		return m.endWaits(m.aboutTab(), "")
 	case keys.ReloadTab:
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:

@@ -647,6 +647,9 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "◌", "◌" + workingFor(now.Sub(time.Unix(t.Since, 0)))
 	case t.Look != "":
 		return "✦", "✦"
+	case waitsNow(t):
+		w, _ := openWait(t)
+		return waitMark, waitMark + workingFor(now.Sub(time.Unix(w.Since, 0)))
 	case t.State == "done":
 		return "✓", "✓"
 	case t.State == "paused":

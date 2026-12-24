@@ -529,6 +529,12 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	// Claude already, and says so once it is back.
 	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
 	var texts []string
+	// Not as a session starts: that starts no turn, so it would sit with it.
+	if e.Name != "SessionStart" {
+		if ended := s.takeEnded(caller); ended != "" {
+			texts = append(texts, ended)
+		}
+	}
 	for _, x := range now {
 		texts = append(texts, x.Text)
 	}

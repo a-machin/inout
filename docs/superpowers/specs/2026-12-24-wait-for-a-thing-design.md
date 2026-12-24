@@ -1,0 +1,118 @@
+# Wait for a thing, not a number
+
+A session says what it's waiting for and ends its turn. InOut watches, and wakes it with one message when it happens. Its row says it's waiting, and a page shows who is waiting for whom.
+
+Ash's condition: "this needs to be really good and not fall into the same trap as claude code".
+
+Token use: none unasked, but for one sentence. A waiting session uses none. When its wait ends it's given one message of about 40 tokens and takes the turn it asked for, so this works on low too. The sentence is added to what every session is told as it starts, about 60 tokens, on low and high. It's kept on low because without it sessions go back to sleeping in a loop, which costs far more. It goes on the token-use setting's list as "Kept".
+
+## The bars
+
+| His condition, as we read it | The bar | How it's met | Test |
+|---|---|---|---|
+| No paying to find out that nothing has happened | 0 tokens between asking and being woken | InOut looks. Nothing is typed or given to the session until the wait ends | `TestAWaitSaysNothingUntilItEnds` |
+| The wake always comes | Every wait ends in exactly one message: it happened, the time ran out, or it can't happen any more | Tried again every 2 seconds until it's given. A wait with no limit is refused | `TestEveryEndingIsGivenOnce`, `TestAWaitNeedsALimit` |
+| It outlives the process | Lasts through InOut restarting, and the session being reloaded, compacted or put to sleep | InOut keeps it in `waits.json`, by tab | `TestAWaitLastsThroughARestart` |
+| Ash sees it | He can tell a waiting session from a working or finished one, and end it | The row says `◷38m`, and the Session block says for what | `TestARowSaysItWaits`, `TestAshEndsAWait` |
+| It's cheap for the Mac | 20 waits: under 0.5% of one processor, under 1,000 file looks a minute, git only when a branch moved or every 5 minutes | It looks at file times, not git | Measured in a throwaway InOut before hand-over |
+
+The three ways this goes wrong elsewhere:
+
+| The trap | How this avoids it | Test |
+|---|---|---|
+| The wake never comes | Every wait has a limit, and says so when it runs out. An end that couldn't be given is tried again until it is | `TestEveryEndingIsGivenOnce` |
+| The wait dies with the program | It's in `waits.json`, by real clock time, so a restart or a sleeping Mac doesn't lose it | `TestAWaitLastsThroughARestart`, `TestAWaitEndsAfterTheMacSlept` |
+| Paying for turns that find nothing | The session's turn is over. InOut looks | `TestAWaitSaysNothingUntilItEnds` |
+
+If it had happened before the wait was set, the command says so (`TestAWaitForWhatHasHappened`).
+
+## What a session can wait for
+
+| Command | Ends when |
+|---|---|
+| `inout wait main offline-mode --for 60m` | the branch's last commit (or a commit) is in `main`, or in the branch given with `--into` |
+| `inout wait session 3 --for 2h` | that session finishes or stops part way. For a shell, when the command in it ends, or the next one if it's at its prompt |
+| `inout wait check --says MERGED --unless CLOSED --for 4h -- gh pr view 41 --json state` | the answer has the word. `--unless` is the word that means it never will |
+| `inout wait time 15:00`, `inout wait time 20m` | then |
+
+`inout wait list` says what the session waits for, and `inout wait end` stops waiting.
+
+If it's true already, the command says so and nothing is set. `--for` is from a minute to 7 days. A session can have 10 waits. One that would go round in a circle (A waits for B, which waits for A) is refused.
+
+## How it ends
+
+The message starts "InOut: a wait you set at 14:24 has ended." and says what happened, then what to do about it. These are the ones that can't happen any more:
+
+- the branch was deleted and its last commit isn't in main
+- the session closed, or stopped part way (it says why)
+- the check's `--unless` word came up
+- Ash ended it
+
+**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever takes it first, takes it out of the list, so it's given once.
+
+One thing differs from a forum post. A post waits while Ash is looking at the session. A wait doesn't, or one he sits watching would never wake: it only waits until he hasn't pressed a key there for 30 seconds.
+
+**While a project is stopped** (by Finish up and stop, or its budget), an ended wait is held and given once the sessions are let carry on. That joins with the finish-up-and-stop branch at the place marked STOPS NOW.
+
+**At its limit** InOut looks once more before it says the time ran out, as the Mac may have slept through both. For a branch the message says whether main has moved without it.
+
+**What's there already.** InOut wakes a session for a forum post, a board card and its first prompt. Claude Code wakes one for its own background command. Neither knows about a branch, another session or a time, and neither is changed.
+
+## What InOut looks at
+
+- **A branch:** every 10 seconds, whether the few files git keeps the two branches in have changed. git itself runs only when they have, or every 5 minutes.
+- **A session:** every 2 seconds, in memory. One whose turn is over but which is itself waiting, or has work in the background, hasn't finished.
+- **A check:** once a minute. Only `gh pr view`, `pr checks`, `run view`, `issue view` and `release view`, run without a shell, as InOut runs it outside the session's permissions. What it printed is never put in the message, as others can write it.
+
+Nothing is read while the window handles a key.
+
+## What Ash sees
+
+- **The row:** `◷38m` in place of `✓` once the session's turn is over.
+- **The Session block:** `Waiting for offline-mode to reach main · 38m, until 15:24`.
+- **No "finished" notification** for a session that ended its turn to wait.
+- **Catch me up** lists it under In progress.
+- **Who is waiting for whom:** a page from the palette, or a click on the wait line in the Session block. Each thing that holds others up is at the top of its own tree, those that need Ash first, then by how many each frees. Enter goes to the session, `x` ends the wait. It's made of the waits above and nothing else.
+
+```
+● Photo upload   Keep the old photo sizes?      frees 2
+  └ ◷ Merging    Photo upload to finish             55m
+    └ ◷ Offline mode   Merging to finish            22m
+
+offline-mode to reach main                      frees 1
+  └ ◷ Release notes                                  8m
+```
+
+- **Ending one:** "End this session's wait" in the palette, for the open session or the row highlighted in column 2.
+
+## Our picks
+
+- A command, not a tool. A tool's description would be sent to every session, about 150 tokens, and this is typed where a session would have typed `sleep`. It also works for agents other than Claude.
+- A session needing Ash doesn't end the waits on it. It shows on the page instead, at the top.
+- Ending a wait by hand tells the session, or it would sit there for good.
+- After `/clear` the wait is dropped, as the conversation that set it has gone. When the waiting tab closes it's dropped too. Both are written in Notifications.
+- What waits on a branch is shown under the open session that has that branch checked out, if there is one.
+- The page has no key of its own after the prefix, as few are left.
+
+## Limits
+
+- `main` is the one on this Mac. A pull request merged on GitHub shows up there after a fetch: use `check` for those. A squash merge never puts the branch's own commits in main, so it's `check` for those too.
+- A branch with no commits of its own yet is in main already, and the command says that.
+- A shell says that its command ended, not whether it worked. The branch that shows how a shell's command ended will know.
+- An empty Enter at a shell's prompt counts as a command that ended.
+- A session that sleeps or polls anyway isn't stopped, and isn't on the page.
+- After `/clear`, the wait is dropped only if InOut looks before the next prompt, which is within 2 seconds.
+
+## Left for later
+
+A test run ending, a file appearing, and a kind of forum post. "frees 5" beside what waits for Ash in Catch me up.
+
+## Tests to run
+
+Once, when nothing else is compiling:
+
+- `scripts/test ./internal/cli ./internal/keys ./internal/acts ./internal/mcp`
+- `scripts/test ./internal/server -run '^(TestAWait.*|TestEveryEndingIsGivenOnce|TestAshEndsAWait|TestWaitsFor.*|TestPostWakesDoneSession)$'`
+- `scripts/test ./internal/app -run '^(TestARowSaysItWaits|TestWhoWaits.*|TestCatchUp.*|TestEvery.*)$'`
+
+By hand, in a throwaway InOut: two made-up sessions, one waiting for the other, with InOut killed and started again between; a shell where a command is typed for Ash to press Enter on; and 20 waits for ten minutes, to measure.

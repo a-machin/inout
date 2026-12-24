@@ -144,6 +144,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.watchMemory()
 	go srv.watchForums()
+	go srv.watchWaits()
 	go srv.renewOldViews()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -524,6 +525,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// waits is what sessions wait for (waits.go).
+	waits waitList
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
@@ -698,6 +701,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSplits()
 	s.registerClaudeCalls()
 	s.registerReport()
+	s.registerWaits()
+	s.waits.load()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()
@@ -1357,7 +1362,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore, Waits: s.waitsShown(r.ID)}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
