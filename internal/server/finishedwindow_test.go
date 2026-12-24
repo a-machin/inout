@@ -64,3 +64,18 @@ func TestOneThatJustFinishedIsntOffered(t *testing.T) {
 		t.Errorf("offered %+v", got)
 	}
 }
+
+// One used since the list was shown stays open, even with nothing left again.
+func TestOneUsedSinceItWasListedStays(t *testing.T) {
+	srv, ts, id, transcript, _, _ := finisher(t)
+	c := pipeClient(t, srv)
+	helloAs(c, "")
+	c.send(protocol.Message{Type: protocol.TypeFinished})
+	m := c.next("the finished sessions", isType(protocol.TypeFinished))
+	appendTo(t, transcript, saysAt(time.Now(), "Did that as well."))
+	c.send(protocol.Message{Type: protocol.TypeFinished, Finished: m.Finished})
+	m = c.next("it stayed", isType(protocol.TypeFinished))
+	if ts.Get(id) == nil || !strings.Contains(m.Text, "done something since it was listed") {
+		t.Fatalf("said %q", m.Text)
+	}
+}

@@ -5,6 +5,7 @@ package server
 // closed for looking finished.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -112,7 +113,7 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 		if seenAs(t.Record) != before[id] {
 			o.Unsure = append(o.Unsure, "it did something while InOut was looking, so ask again")
 		}
-		o.Holds, o.Unsure = append(o.Holds, l.holds...), append(o.Unsure, l.unsure...)
+		o.Holds, o.Unsure = append(o.Holds, l.holds...), append(o.Unsure, slices.DeleteFunc(slices.Clone(l.unsure), func(why string) bool { return slices.Contains(o.Unsure, why) })...)
 		o.Last = l.last
 		out[id] = o
 	}
@@ -155,7 +156,7 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		unsure = append(unsure, "its screen doesn't show an empty prompt with nothing running")
 	}
 	if c := r.Claude; c != nil && c.ID != "" && !r.Asleep && (!firstConversation(r) || c.PID != 0 && r.SwitchedPID == c.PID) {
-		unsure = append(unsure, "it moved to another conversation, and InOut looks only at the one it's in")
+		unsure = append(unsure, movedOn)
 	}
 	for _, o := range s.tabs.List() {
 		switch or := o.Record; {
@@ -194,6 +195,7 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 const (
 	floatRuns = "something is running in its float"
 	hasUnder  = "a session under it is still open"
+	movedOn   = "it moved to another conversation, and InOut looks only at the one it's in"
 )
 
 // counted is n things: "1 file", "3 files".
@@ -298,7 +300,7 @@ func (s *Server) openDecisions(ctx context.Context, dir string) (out map[string]
 				continue
 			}
 			// live is one the user is talking over with the agent.
-			if d.State == "ready" || (d.State == "open" || d.State == "live" || d.State == "parked") && (d.Section == "" || d.Section == "needs-you") {
+			if d.State == "ready" || d.State == "live" || (d.State == "open" || d.State == "parked") && (d.Section == "" || d.Section == "needs-you") {
 				f.session, f.title, f.parked = d.Session, d.Title, d.State == "parked"
 				if d.Session == "" && d.Tab != "" {
 					f.session = "tab " + d.Tab
@@ -449,6 +451,9 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 		return l
 	}
 	l.last = d.last
+	if d.cleared {
+		l.unsure = append(l.unsure, movedOn)
+	}
 	if d.cutShort && claudeState(r) != claude.Done {
 		l.holds = append(l.holds, "it stopped part way through")
 	}
@@ -522,12 +527,16 @@ type deeds struct {
 	edited      map[string]bool // the files it changed with its edit tools
 	timers      []timer
 	asks        bool            // the last thing it said ends with a question
+	endsAsking  bool            // it ends with the question itself
 	mayAsk      bool            // it has one further up, or waits for a word
 	asked       bool            // an earlier one did, and only programs have written since
 	sat         map[place]bool  // where it was, and the branch that was on
 	went        map[string]bool // the folders its commands used git to change
-	stashed     bool            // it used git stash
-	cutShort    bool            // it ends with something the agent hadn't answered
+	made        map[string]bool // the branches its commands made
+	cleared     bool            // it began with a /clear, so there's a conversation before it
+	entries     int
+	stashed     bool // it used git stash
+	cutShort    bool // it ends with something the agent hadn't answered
 }
 
 // place is a folder a session was in and the branch checked out there then.
@@ -549,7 +558,10 @@ var (
 	changesGit = regexp.MustCompile(`\bgit\b[^\n;|&]*\b(commit|merge|rebase|cherry-pick|revert|am|apply|add|stash|switch|checkout|worktree)\b`)
 	usesStash  = regexp.MustCompile(`\bgit\b[^\n;|&]*\bstash\b`)
 	// goesTo finds the folders a command goes to, or has git work in.
-	goesTo = regexp.MustCompile("(?:\\bcd|\\bpushd|-C|\\bworktree add(?: -[bB] [^\\s;|&]+| -q)*)\\s+[\"']?([~/][^\\s\"';|&)]*)")
+	goesTo = regexp.MustCompile("(?:\\b(cd|pushd)|\\bgit -C|\\bworktree add(?: -[bB] [^\\s;|&]+| -q| --quiet)*)\\s+(?:\"([^\"]+)\"|'([^']+)'|([^\\s\"';|&)]+))")
+	// makesBranch finds the branches one makes.
+	makesBranch = regexp.MustCompile("\\bgit\\b[^\\n;|&]*\\b(?:switch|checkout|worktree add)\\b[^\\n;|&]*?\\s(?:-q?[bBcC]|--create)\\s+([^\\s;|&)]+)")
+	endsAsking  = regexp.MustCompile("\\?[*_)\"'`]*$")
 )
 
 // didIn reads r's conversation and its subagents', only what they have
@@ -578,7 +590,7 @@ func (s *Server) didIn(ctx context.Context, r store.TabRecord) (deeds, error) {
 	}
 	out := all.deeds
 	out.edited, out.sat, out.went = maps.Clone(all.edited), maps.Clone(all.sat), maps.Clone(all.went)
-	out.timers = slices.Clone(all.timers)
+	out.made, out.timers = maps.Clone(all.made), slices.Clone(all.timers)
 	for _, sub := range subs {
 		got, err := readDid(ctx, reader, sub.Path, files)
 		if err != nil {
@@ -587,6 +599,7 @@ func (s *Server) didIn(ctx context.Context, r store.TabRecord) (deeds, error) {
 		maps.Copy(out.edited, got.edited)
 		maps.Copy(out.sat, got.sat)
 		maps.Copy(out.went, got.went)
+		maps.Copy(out.made, got.made)
 		out.stashed = out.stashed || got.stashed
 		out.timers = append(out.timers, got.timers...)
 	}
@@ -597,7 +610,7 @@ func (s *Server) didIn(ctx context.Context, r store.TabRecord) (deeds, error) {
 func readDid(ctx context.Context, reader conversation.Reader, path string, files map[string]*didFile) (*didFile, error) {
 	f := files[path]
 	if f == nil {
-		f = &didFile{deeds: deeds{edited: map[string]bool{}, sat: map[place]bool{}, went: map[string]bool{}}}
+		f = &didFile{deeds: deeds{edited: map[string]bool{}, sat: map[place]bool{}, went: map[string]bool{}, made: map[string]bool{}}}
 	}
 	next, err := reader.Read(path, f.next, conversation.Messages|conversation.Calls|conversation.Results, func(e *conversation.Entry) bool {
 		f.take(e)
@@ -628,6 +641,11 @@ func (d *deeds) take(e *conversation.Entry) {
 		d.last = e.Time
 	}
 	d.cwd = cmp.Or(e.Cwd, d.cwd)
+	// InOut starting again forgets that a session was cleared, but the new
+	// conversation starts with the command.
+	if d.entries++; d.entries <= 20 && e.Role == conversation.RoleUser {
+		d.cleared = d.cleared || bytes.Contains(e.Raw, []byte("<command-name>/clear<"))
+	}
 	if e.Cwd != "" {
 		d.sat[place{e.Cwd, e.Branch}] = true
 	}
@@ -640,9 +658,7 @@ func (d *deeds) take(e *conversation.Entry) {
 			}
 			if c := p.Call.Command; p.Call.Kind == conversation.Shell && changesGit.MatchString(c) {
 				d.stashed = d.stashed || usesStash.MatchString(c)
-				for _, m := range goesTo.FindAllStringSubmatch(c, -1) {
-					d.went[m[1]] = true
-				}
+				d.follow(c)
 			}
 			if p.Call.Kind != conversation.EditFile {
 				continue
@@ -659,13 +675,43 @@ func (d *deeds) take(e *conversation.Entry) {
 			d.cutShort = true
 		case p.Kind == conversation.Message && p.Origin == conversation.Agent && !e.Queued:
 			paragraphs := strings.Split(strings.TrimSpace(p.Text), "\n\n")
+			// One asked before it went on working is easy to lose sight of.
+			d.asked = d.asked || d.endsAsking
+			d.endsAsking = endsAsking.MatchString(strings.TrimSpace(p.Text))
 			d.asks, d.cutShort = asksIn.MatchString(paragraphs[len(paragraphs)-1]), false
 			d.mayAsk = mayAskIn.MatchString(p.Text)
 		case p.Kind == conversation.Message && p.Origin == conversation.Person:
-			d.asks, d.mayAsk, d.asked, d.cutShort = false, false, false, true
+			d.asks, d.mayAsk, d.endsAsking, d.asked, d.cutShort = false, false, false, false, true
 		case p.Kind == conversation.Message && (p.Origin == conversation.InOut || p.Origin == conversation.Session || p.Origin == conversation.TaskNotice):
 			// It isn't the user's answer to what was asked.
-			d.asks, d.mayAsk, d.asked, d.cutShort = false, false, d.asked || d.asks, true
+			d.asks, d.mayAsk, d.endsAsking, d.asked, d.cutShort = false, false, false, d.asked || d.asks || d.mayAsk, true
+		}
+	}
+}
+
+// follow notes the folders command c goes to and the branches it makes.
+func (d *deeds) follow(c string) {
+	at := d.cwd
+	for _, m := range goesTo.FindAllStringSubmatch(c, -1) {
+		dir := cmp.Or(m[2], m[3], m[4])
+		if strings.ContainsAny(dir, "$`") || strings.HasPrefix(dir, "-") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(dir, "~"); ok {
+			home, _ := os.UserHomeDir()
+			dir = filepath.Join(home, rest)
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(at, dir)
+		}
+		if m[1] == "cd" || m[1] == "pushd" {
+			at = dir
+		}
+		d.went[dir] = true
+	}
+	for _, m := range makesBranch.FindAllStringSubmatch(c, -1) {
+		if b := strings.Trim(m[1], `"'`); !strings.ContainsAny(b, "$`") {
+			d.made[b] = true
 		}
 	}
 }

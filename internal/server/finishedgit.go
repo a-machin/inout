@@ -80,9 +80,6 @@ func leftInFolders(ctx context.Context, cwd string, d deeds, known map[string]fo
 		}
 	}
 	for dir := range d.went {
-		if rest, ok := strings.CutPrefix(dir, "~"); ok {
-			dir = filepath.Join(home, rest)
-		}
 		add(dir)
 	}
 	for f := range d.edited {
@@ -148,24 +145,27 @@ func leftInFolders(ctx context.Context, cwd string, d deeds, known map[string]fo
 		branches := maps.Clone(at.branches)
 		if st.unmerged > 0 && (own || len(at.files) > 0) {
 			holds = append(holds, counted(st.unmerged, "commit")+" on "+st.branch+" not in the main branch")
-			delete(branches, st.branch)
 		} else if st.unmerged > 0 {
 			branches[st.branch] = true
-		} else {
-			delete(branches, st.branch)
 		}
 		for b := range lost {
 			branches[b] = true
+		}
+		for b := range d.made {
+			branches[b] = true
+		}
+		if st.unmerged == 0 || len(at.files) > 0 || own {
+			delete(branches, st.branch) // said above
 		}
 		for _, b := range slices.Sorted(maps.Keys(branches)) {
 			ref := "refs/heads/" + b
 			if b == st.branch {
 				ref = "HEAD"
 			} else if _, err := gitSays(ctx, root, "rev-parse", "--verify", "--quiet", ref); err != nil {
-				if ctx.Err() != nil {
-					return holds, unsure
+				if no := (*exec.ExitError)(nil); !errors.As(err, &no) || no.ExitCode() != 1 {
+					maybe("git couldn't say what is merged in " + name)
 				}
-				continue // deleted, which git refuses for one that isn't merged
+				continue // deleted, or of another repo
 			}
 			n, err := commitsOn(ctx, root, ref, st.mains, "--since="+d.first.Format(time.RFC3339), "--until="+d.last.Add(time.Minute).Format(time.RFC3339))
 			if n > 0 && ref != "HEAD" && squashed(ctx, root, ref, st.mains) { // lookAt asked that of HEAD

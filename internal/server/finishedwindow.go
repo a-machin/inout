@@ -87,6 +87,11 @@ func (c *client) closeFinished(picked []protocol.FinishedSession) string {
 			why = cmp.Or(why, holds[0])
 			continue
 		}
+		if l.Last.Unix() != p.Last {
+			kept++
+			why = cmp.Or(why, "it has done something since it was listed")
+			continue
+		}
 		closed, freed = closed+1, freed+l.Memory
 		c.settledIn(p.Tab)
 		going.Go(func() {

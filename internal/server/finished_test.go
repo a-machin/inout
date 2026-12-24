@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -327,6 +328,27 @@ func TestWhatIsLeft(t *testing.T) {
 		{"a question a program wrote after", func(t *testing.T, s setup) {
 			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Shall I merge it?")+wroteAt(ago(time.Hour), "A task ended.", "task-notification")+saysAt(ago(time.Hour), "Noted."))
 		}, "", "nobody typed an answer"},
+		{"a question it worked on after", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Built. Want me to merge this?")+callsAt(ago(time.Hour), "Bash", map[string]any{"command": "ls"})+saysAt(ago(time.Hour), "Listed the folder."))
+		}, "", "nobody typed an answer"},
+		{"a go-ahead waited for when a program wrote", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Say the word and I'll merge it.")+wroteAt(ago(time.Hour), "A task ended.", "task-notification")+saysAt(ago(time.Hour), "Noted."))
+		}, "", "nobody typed an answer"},
+		{"cleared before InOut started again", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, wroteAt(ago(2*time.Hour), "<command-name>/clear</command-name>", "")+saysAt(ago(time.Hour), "Fixed."))
+		}, "", "another conversation"},
+		{"a branch a command made elsewhere and left", func(t *testing.T, s setup) {
+			for _, c := range []string{"switch -qc fix", "commit --allow-empty -qm Two", "switch -q main"} {
+				gitAt(t, s.main, strings.Fields(c)...)
+				appendTo(t, s.transcript, callsAt(time.Now(), "Bash", map[string]any{"command": "cd ../shop && git " + c}))
+			}
+			appendTo(t, filepath.Join(s.main, "b.txt"), "two\n")
+			gitAt(t, s.main, "switch", "-q", "fix")
+			gitAt(t, s.main, "commit", "-qam", "Three")
+			gitAt(t, s.main, "switch", "-q", "main")
+			appendTo(t, s.transcript, saysAt(time.Now(), "Done."))
+		}, "", "2 commits on fix, made while it was going"},
+		{"a settled decision being talked over", write("d1.json", `{"session":"s-1B1","state":"live","section":"already-decided"}`), "1 decision still open", ""},
 		{"a question the user answered", func(t *testing.T, s setup) {
 			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Shall I merge it?")+wroteAt(ago(time.Hour), "yes", "")+saysAt(ago(time.Hour), "Merged."))
 		}, "", ""},
@@ -368,6 +390,24 @@ func postFor(t *testing.T, srv *Server, keys ...string) {
 	}
 	if _, err := pf.forum.Post(work.Post{From: work.From{Key: "main"}, Kind: "note", Text: "Have a look", Affects: keys}, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFollow(t *testing.T) {
+	for command, want := range map[string][2]string{
+		"cd /shop && git commit -m x":              {"/shop", ""},
+		"git -C ../till switch -c fix":             {"/work/till", "fix"},
+		"cd /shop; cd till && git checkout -b 'a'": {"/shop /shop/till", "a"},
+		"git worktree add -b two ../two main":      {"/work/two", "two"},
+		"git worktree add ../two -b two":           {"/work/two", "two"},
+		`git -C "/My Shop" commit -qm x`:           {"/My Shop", ""},
+		"git -C $R commit -m x":                    {"", ""},
+	} {
+		d := deeds{cwd: "/work/here", went: map[string]bool{}, made: map[string]bool{}}
+		d.follow(command)
+		if got := [2]string{strings.Join(slices.Sorted(maps.Keys(d.went)), " "), strings.Join(slices.Sorted(maps.Keys(d.made)), " ")}; got != want {
+			t.Errorf("%s: %q, want %q", command, got, want)
+		}
 	}
 }
 

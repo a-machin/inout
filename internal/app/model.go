@@ -762,6 +762,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
+		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for

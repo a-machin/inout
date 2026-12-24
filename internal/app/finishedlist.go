@@ -42,6 +42,14 @@ func (p *overviewPage) askFinished(m *Model, closes []protocol.FinishedSession) 
 	m.send(protocol.Message{Type: protocol.TypeFinished, ID: p.done.ask, Finished: closes})
 }
 
+// finishedAgain asks a new server, as the old one took any answer with it.
+func (m *Model) finishedAgain() {
+	if p := m.overviewUp(); p != nil {
+		p.done.closing = false
+		p.askFinished(m, nil)
+	}
+}
+
 // finishedCame takes the server's answer, if it's the overview's last.
 func (m *Model) finishedCame(msg protocol.Message) {
 	p := m.overviewUp()
@@ -107,13 +115,13 @@ func (p *overviewPage) openFinished(m *Model) tea.Cmd {
 		return nil
 	}
 	p.askFinished(m, nil) // what's there shows until the answer comes
-	return m.OpenFloatOver(&finishedFloat{page: p, ticked: map[string]bool{}})
+	return m.OpenFloatOver(&finishedFloat{page: p, ticked: map[string]protocol.FinishedSession{}})
 }
 
 // finishedFloat is the list, over the overview.
 type finishedFloat struct {
 	page   *overviewPage
-	ticked map[string]bool
+	ticked map[string]protocol.FinishedSession // as each was when it was ticked
 	list   rowList
 }
 
@@ -141,7 +149,7 @@ func finishedKeys(open []protocol.FinishedSession) []row {
 
 func (f *finishedFloat) picked(m *Model) (out []protocol.FinishedSession, held uint64) {
 	for _, s := range f.rows(m) {
-		if f.ticked[s.Tab] {
+		if f.isTicked(s) {
 			out, held = append(out, s), held+s.Memory
 		}
 	}
@@ -172,7 +180,7 @@ func (f *finishedFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		f.list.move(finishedKeys(rows), map[string]int{"up": -1, "down": 1}[key])
 	case "space":
 		if len(rows) > 0 {
-			f.tick(rows[f.list.cur].Tab)
+			f.tick(rows[f.list.cur])
 		}
 	case "a":
 		f.tickAll(m)
@@ -188,15 +196,32 @@ func (f *finishedFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (f *finishedFloat) tick(tab string) { f.ticked[tab] = !f.ticked[tab] }
+// isTicked reports whether s is ticked and still as it was then: one that has
+// done something since, or that InOut has come to doubt, has to be ticked again.
+func (f *finishedFloat) isTicked(s protocol.FinishedSession) bool {
+	was, ok := f.ticked[s.Tab]
+	return ok && was.Unsure == s.Unsure && was.Last == s.Last
+}
+
+func (f *finishedFloat) tick(s protocol.FinishedSession) {
+	if f.isTicked(s) {
+		delete(f.ticked, s.Tab)
+	} else {
+		f.ticked[s.Tab] = s
+	}
+}
 
 // tickAll ticks every one with nothing left to do, or with those all ticked
 // clears them. One InOut isn't sure of is only ever ticked by itself.
 func (f *finishedFloat) tickAll(m *Model) {
 	sure := slices.DeleteFunc(f.rows(m), func(s protocol.FinishedSession) bool { return s.Unsure != "" })
-	on := slices.ContainsFunc(sure, func(s protocol.FinishedSession) bool { return !f.ticked[s.Tab] })
+	on := slices.ContainsFunc(sure, func(s protocol.FinishedSession) bool { return !f.isTicked(s) })
 	for _, s := range sure {
-		f.ticked[s.Tab] = on
+		if on {
+			f.ticked[s.Tab] = s
+		} else {
+			delete(f.ticked, s.Tab)
+		}
 	}
 }
 
@@ -208,7 +233,7 @@ func (f *finishedFloat) close(m *Model) {
 		m.notice = "Tick the ones to close first"
 	default:
 		f.page.askFinished(m, picked)
-		f.ticked = map[string]bool{}
+		f.ticked = map[string]protocol.FinishedSession{}
 	}
 }
 
@@ -247,7 +272,7 @@ func (f *finishedFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	default:
 		if i, ok := f.rowAt(m, e.X, e.Y); ok {
 			f.list.at(finishedKeys(rows), i)
-			f.tick(rows[i].Tab)
+			f.tick(rows[i])
 		}
 	}
 	return nil
@@ -327,7 +352,7 @@ func (f *finishedFloat) line(m *Model, s protocol.FinishedSession, on bool, w in
 	}
 	t, _ := m.tabInfo(s.Tab)
 	box := "[ ]"
-	if f.ticked[s.Tab] {
+	if f.isTicked(s) {
 		box = "[✓]"
 	}
 	project := "Top level"

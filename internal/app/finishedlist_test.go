@@ -28,8 +28,10 @@ func (h *harness) saysFinished(text string, done ...protocol.FinishedSession) pr
 	return ask
 }
 
+var fiveHoursAgo = time.Now().Add(-5 * time.Hour).Unix()
+
 func someFinished() []protocol.FinishedSession {
-	at := time.Now().Add(-5 * time.Hour).Unix()
+	at := fiveHoursAgo
 	return []protocol.FinishedSession{
 		{Tab: "s1", Memory: 500e6, Last: at}, {Tab: "s2", Memory: 400e6, Last: at},
 		{Tab: "s3", Memory: 200e6, Last: at, Unsure: "there are uncommitted changes in shop that may be its own"},
@@ -127,5 +129,37 @@ func TestOlderServerIsntAskedWhatIsFinished(t *testing.T) {
 		if m.Type == protocol.TypeFinished {
 			t.Fatalf("asked %+v", m)
 		}
+	}
+}
+
+// A tick is for the session as it was shown.
+func TestATickGoesWhenTheSessionChanges(t *testing.T) {
+	h := finishedWindow(t, 160, 50, someFinished()...)
+	h.press("x", "a")
+	if n := strings.Count(h.plain(), "[✓]"); n != 2 {
+		t.Fatalf("ticked %d", n)
+	}
+	now := someFinished()
+	now[0].Unsure = "there are uncommitted changes in shop that may be its own"
+	h.saysFinished("", now...)
+	h.press("x")
+	if ask := h.srv.last(t, protocol.TypeFinished); len(ask.Finished) != 1 || ask.Finished[0].Tab != "s2" {
+		t.Fatalf("asked to close %+v", ask.Finished)
+	}
+}
+
+// A server that goes away while closing never answers, so the next is asked.
+func TestFinishedListAsksANewServer(t *testing.T) {
+	h := finishedWindow(t, 160, 50, someFinished()...)
+	h.press("x", "a", "x")
+	if !strings.Contains(h.plain(), "Checking them again") {
+		t.Fatalf("not closing:\n%s", h.plain())
+	}
+	next := newFake()
+	next.finishes = true
+	h.srv = next
+	h.update(reconnectedMsg{srv: next})
+	if ask := next.last(t, protocol.TypeFinished); len(ask.Finished) != 0 || strings.Contains(h.plain(), "Checking them again") {
+		t.Fatalf("asked %+v:\n%s", ask, h.plain())
 	}
 }
