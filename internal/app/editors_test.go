@@ -267,7 +267,7 @@ func TestAShownTextIsUndone(t *testing.T) {
 	if strings.Contains(foot(t, h), "can't be undone") {
 		t.Error("it can be undone")
 	}
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "~/two")
 	h.press("enter")
 	if got := fileValue(t, path, "plugins.tally.folder"); got != `"~/two"` {
@@ -629,5 +629,38 @@ func TestAMistakeIsWholeInASmallWindow(t *testing.T) {
 	squash := strings.NewReplacer(" ", "", "\n", "")
 	if wrong := h.m.rowNow().wrong; wrong == "" || !strings.Contains(squash.Replace(seen.String()), squash.Replace(wrong)) {
 		t.Errorf("%q isn't whole in:\n%s", wrong, seen.String())
+	}
+}
+
+// A plugin's table that it doesn't declare is never shown, nor the names in
+// it. That a change to it can't be undone is said beforehand, and it stays when
+// everything is put back.
+func TestAPluginsTableItDoesntDeclare(t *testing.T) {
+	seenModels(t)
+	for _, table := range []string{`{}`, `{"made-up-1":{}}`} {
+		h, path := settingsPageHarness(t, `{"motion": "off", "plugins": {"tally": {"accounts": `+table+`}}}`)
+		havePlugins(h)
+		wide(h)
+		wantSaid(t, table, pageRow(t, h, "accounts"), hiddenText)
+		goToRow(t, h, "accounts")
+		h.press("enter")
+		text := pageText(t, h)
+		h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24}) // where the form has the whole width
+		small := pageText(t, h)
+		wantSaid(t, table, strings.Join(strings.Fields(small), " "), "InOut doesn't keep the old one")
+		text += small
+		h.press("esc", "esc")
+		h.m.placeGroup(groupChanged)
+		if text += pageText(t, h); strings.Contains(text, "made-up-1") {
+			t.Errorf("a name in it is shown:\n%s", text)
+		}
+		h.m.placeReset()
+		h.m.startWork()
+		if got := fileValue(t, path, "motion"); got != "" {
+			t.Errorf("motion is still %s", got)
+		}
+		if got := fileValue(t, path, "plugins.tally.accounts"); got != table {
+			t.Errorf("%s became %q", table, got)
+		}
 	}
 }
