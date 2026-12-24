@@ -411,19 +411,22 @@ type settingsPage struct {
 	// entering is whether the click being handled is the one that goes into an
 	// editor, which was drawn as it is from outside.
 	entering bool
-	// giveBack puts back what was typed for a change that wasn't saved.
-	giveBack func(m *Model)
-	finder   *settings.Finder
-	find     *Input // the finding line
-	group    string // the group in the middle when nothing is typed there
-	list     []placeLine
-	sel      string // the selected row's id
-	top      int    // the first line in the middle that's drawn
-	moving   bool   // with vim keys, esc has stopped the typing in the list, so letters move
-	inside   bool   // the keys are in the selected setting, where letters are keys
-	aside    bool   // the settings are out of the way, in a strip under the window
-	on       int    // and on this one of its choices
-	nav      *keys.Nav
+	// giveBack puts back what was typed for changes that weren't saved.
+	giveBack  []func(m *Model)
+	formsBack []refusedForm // forms whose changes weren't saved, to put back
+	presses   int           // how many keys, clicks and pastes have come
+	justType  bool          // the last of them typed something
+	finder    *settings.Finder
+	find      *Input // the finding line
+	group     string // the group in the middle when nothing is typed there
+	list      []placeLine
+	sel       string // the selected row's id
+	top       int    // the first line in the middle that's drawn
+	moving    bool   // with vim keys, esc has stopped the typing in the list, so letters move
+	inside    bool   // the keys are in the selected setting, where letters are keys
+	aside     bool   // the settings are out of the way, in a strip under the window
+	on        int    // and on this one of its choices
+	nav       *keys.Nav
 
 	input       *Input                // the text box on the selected setting
 	box         *textbox.Box          // the text box for one of a few lines
@@ -473,9 +476,20 @@ var errMeanwhile = errors.New("it was changed in the file just before, so look a
 // changeWhole is changeSetting for a table that c changes one entry of: what
 // was put in the file by hand meanwhile isn't written over.
 func (m *Model) changeWhole(c placeChange, next settings.File) error {
+	return m.settingChange(next, nil, m.writeWhole(c), func(m *Model, err error) {
+		if p := m.settingsPage; p != nil && c.Refused != nil && errors.Is(err, errMeanwhile) {
+			p.giveBack = append(p.giveBack, c.Refused)
+		}
+		m.settingSaved(err)
+	})
+}
+
+// writeWhole is what writes c, unless the file has another table by then than
+// the window has now. It doesn't touch the Model.
+func (m *Model) writeWhole(c placeChange) func() error {
 	had := m.files.settings.Raw(c.Name)
 	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
-	return m.settingChange(next, nil, func() error {
+	return func() error {
 		if !settings.SameValue(settings.Read(file).Raw(c.Name), had) {
 			return errMeanwhile
 		}
@@ -483,12 +497,7 @@ func (m *Model) changeWhole(c placeChange, next settings.File) error {
 			return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: c.Name}, Declared: declared})
 		}
 		return makeSetting(file, log, c.Name, c.To, declared)
-	}, func(m *Model, err error) {
-		if p := m.settingsPage; p != nil && errors.Is(err, errMeanwhile) {
-			p.giveBack = c.Refused
-		}
-		m.settingSaved(err)
-	})
+	}
 }
 
 // changeInPlace is the one way the place changes a setting. It shows at once

@@ -51,8 +51,8 @@ type standingEditor struct {
 	name  string          // the selected item (see standingItems)
 	was   json.RawMessage // what the form was made from, nil for one that's added
 	form  *placeForm
-	looks *placeForm // the form whose folder and role are being looked for
-	sure  bool       // Remove it has been pressed once, where it can't be undone
+	looks *endingSave // the save whose folder and role are being looked for
+	sure  bool        // Remove it has been pressed once, where it can't be undone
 }
 
 const savedStanding = "Saved. It takes effect when InOut next starts."
@@ -190,7 +190,7 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 	v := form.values()
 	name, folder, role := v[standName], v[standFolder], v[standRole]
 	switch {
-	case e.looks == form:
+	case e.looks != nil && e.looks.wanted():
 		return nil // a second press, which would add it twice
 	case !form.changed() && was != nil:
 		p.said, p.kept = "It's saved as it is.", true
@@ -226,18 +226,34 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 			return nil
 		}
 	}
+	whole, err := settings.WithItem(m.asWritten("standingProjects"), at, was, raw)
+	if err != nil {
+		p.said = sentence(err.Error())
+		return nil
+	}
+	write := m.writeWhole(tableChange("standingProjects", whole))
 	var why error
 	field := 0
-	e.looks = form
-	m.later(fileWork{apart: true, do: func() error {
+	ending := &endingSave{write: func() error {
+		if why != nil {
+			return why
+		}
+		return write() // Save was pressed, so it's saved though the window went
+	}}
+	ending.wanted = func() bool {
+		return e.looks == ending && m.settingsPage == p && e.form == form && slices.Equal(form.values(), v)
+	}
+	e.looks = ending
+	m.later(fileWork{apart: true, ending: ending, do: func() error {
 		if field, why = standFolder, folderWrong(folder); why == nil {
 			field, why = standRole, roleWrong(role)
 		}
 		return nil
 	}, then: func(m *Model, _ error) tea.Cmd {
-		if e.looks == form {
-			e.looks = nil
+		if e.looks != ending {
+			return nil // it was saved again since
 		}
+		e.looks = nil
 		switch {
 		case m.settingsPage != p || e.form != form:
 			return nil // it was left, which said it isn't saved
@@ -279,7 +295,7 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
 	c := tableChange("standingProjects", raw)
-	c.Refused = formBack("standingProjects", e.name, form, func() {
+	c.Refused = m.formBack("standingProjects", e.name, form, func() {
 		if e.form = form; e.at() < 0 {
 			e.was, form.buttons = nil, form.buttons[:2] // to be added again
 		}

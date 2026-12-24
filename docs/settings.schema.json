@@ -6,7 +6,7 @@
       "type": "string"
     },
     "agent": {
-      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. New Claude tab always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
+      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
       "title": "Agent for new sessions",
       "type": "string"
     },
@@ -292,7 +292,7 @@
     },
     "reopenTabs": {
       "default": true,
-      "description": "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in the tab history, to open again one by one.",
+      "description": "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in \"Closed tabs\", to open again one by one.",
       "title": "Bring tabs back after a restart",
       "type": "boolean"
     },
@@ -355,7 +355,7 @@
     },
     "tabIcons": {
       "default": "emoji",
-      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",
+      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in \"Closed tabs\", the list of tabs you can open again. The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",
       "enum": [
         "emoji",
         "symbols",
