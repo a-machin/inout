@@ -504,9 +504,9 @@ func TestARefusedSaveKeepsWhatWasTyped(t *testing.T) {
 	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Ops"},{"name":"Byhand"}]` {
 		t.Fatalf("the file is %s", got)
 	}
-	wantSaid(t, "refused", foot(t, h), "Not saved", "Garden")
-	if !h.m.settingsPage.inside {
-		t.Error("the keys should be in the form")
+	wantSaid(t, "refused", foot(t, h), "Not saved")
+	if form := h.m.editorNow().(*standingEditor).form; !h.m.settingsPage.inside || form.fields[standName].value() != "Garden" {
+		t.Errorf("inside %v, with %q", h.m.settingsPage.inside, form.fields[standName].value())
 	}
 	h.press("enter")
 	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Ops"},{"name":"Byhand"},{"name":"Garden"}]` {
@@ -604,11 +604,11 @@ func TestANumberTypedOnAModelIsItsSize(t *testing.T) {
 	seenModels(t)
 	h, path := settingsPageHarness(t, `{}`)
 	wide(h)
-	goToRow(t, h, "model-b")
+	goToRow(t, h, "model-a.5")
 	h.press("enter")
 	typeText(h, "400k")
 	h.press("enter")
-	if got := fileValue(t, path, "contextWindows"); got != `{"model-b":400000}` {
+	if got := fileValue(t, path, "contextWindows"); got != `{"model-a.5":400000}` {
 		t.Errorf("it's %s; %s", got, foot(t, h))
 	}
 }

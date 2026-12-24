@@ -26,7 +26,10 @@ func wantWholeRows(t *testing.T, h *harness) {
 		if name, _ := placeCells(r, h.m.placeListValue(r), h.m.placeLayout().list.W); name != r.label && r.project == "" {
 			t.Errorf("%dx%d: %q is cut to %q in the list", h.m.w, h.m.h, r.label, name)
 		}
-		p.inside = true
+		// A form has that room once it's gone into in a small window, so what's
+		// said is read before.
+		f, ok := h.m.editorNow().(placeFills)
+		p.inside = !(ok && f.Fills())
 		l := h.m.placeLayout()
 		text := ""
 		for i, line := range h.m.placeDetail(l).lines {
