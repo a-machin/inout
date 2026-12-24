@@ -118,6 +118,8 @@ func TestCleanSecrets(t *testing.T) {
 		"password: correct horse zebra7", "DB_PASS=zebra7", "passphrase: zebra7", "api key: zebra7", "bot token = zebra7", "STRIPE_KEY=zebra7",
 		"https://sam:zebra7@example.com/soup", "postgres://sam:zebra7@db/soup", "https://hooks.slack.com/" + "services/T0/B0/zebra7",
 		"sk_" + "live_zebra7zebra7", "glpat" + "-zebra7zebra7", "AIza" + long, "hf_" + long, "12345678:" + long,
+		"Password:\nzebra7", "**API key:**\n\n```\nzebra7\n```", "The password for staging is zebra7", "password `zebra7`", "user/pass: zebra7", "pass = zebra7",
+		"| Site | Password |\n|---|---|\n| Soup | zebra7 |\n| Bread | zebra7 |",
 		"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nzebra7", "-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----",
 	} {
 		if got := cleanSecrets("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.") {
@@ -129,7 +131,7 @@ func TestCleanSecrets(t *testing.T) {
 	}
 	for _, text := range []string{
 		"The password reset page works. Next: the photos.", "Token use: none unasked.", "Branch login-page at 6339924a, see internal/server/finishup.go:42.",
-		"- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
+		"All tests pass: 42 of 42. Next: the photos.", "The first pass is done. Next: the photos.", "- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
 	} {
 		if got := cleanSecrets(text); got != text {
 			t.Errorf("%q becomes %q", text, got)

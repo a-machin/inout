@@ -69,6 +69,7 @@ type finishing struct {
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
 	Main, Quiet, Held, CutOff, Left  bool
+	His                              bool // A has started it again himself since it stopped
 	Asked, Told, Stopped             time.Time
 	Does, Git, Mid                   string
 	Files                            int
@@ -276,6 +277,9 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 		cwd := r.Cwd
 		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
 	}
+	if t := s.tabs.Get(tab); e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && t != nil && t.Keyed.After(r.Stopped) {
+		r.His = true // and not a prompt InOut typed, as for a session's report
+	}
 	news, look := r.goes(finishDoes(rec, r.Held), now)
 	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || r.CutOff && !r.info().Over() {
 		f.drop(func(o *finishRow) bool { return o == r })
@@ -387,19 +391,21 @@ func (s *Server) finishAgain() {
 }
 
 // stopsNow reports whether the user has asked project's sessions to stop and
-// they haven't been let carry on, so nothing should wake one by itself. One that
-// has closed, or was started again, no longer holds the others. It reads no
-// file, and takes f.mu.
+// they haven't been let carry on, so nothing should wake one by itself. It reads
+// no file, and takes f.mu.
 func (s *Server) stopsNow(project string) bool {
+	now := s.now()
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project) })
+	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
 }
 
 // holds is stopsNow for one row. Asked by hand, it's every project that stops.
-func (r *finishRow) holds(string) bool {
-	return !r.waiting() && r.Does != protocol.FinishClosed && (r.Stopped.IsZero() || r.info().Over())
+// One that has closed, that A started again himself, or that was never told and
+// now won't be, no longer holds the others.
+func (r *finishRow) holds(_ string, now time.Time) bool {
+	return !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || now.Sub(r.Asked) <= finishReach)
 }
 
 // finishUndo lets every session that was asked carry on, and says how that

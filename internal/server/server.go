@@ -1017,6 +1017,7 @@ func (s *Server) close() {
 		c.drop()
 	}
 	s.wg.Wait()
+	s.finishLeft.Wait()
 	s.history.close()
 	s.tabs.closedTabs.close()
 }
