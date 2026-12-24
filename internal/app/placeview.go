@@ -28,6 +28,11 @@ const (
 	changedMark = "*"
 	// placeLeast is the narrowest room the settings are drawn in.
 	placeLeast = 30
+	// placeFillsLeast is the narrowest room beside the list for an editor that
+	// fills it: the themes' colours fit in it, with what's wrong with one. Under
+	// placeShort lines high it goes without the sentence over it.
+	placeFillsLeast = 44
+	placeShort      = 26
 	// yoursMark is at the left of what's selected.
 	yoursMark = "▎"
 )
@@ -50,6 +55,9 @@ func (m *Model) placeLayout() placeLayout {
 		body.H = max(body.H-2, 1) // the last line, and the rule over it
 		l.groups.H = body.H
 		list := min(53, (in.W-placeGroupsW-2)/2)
+		if e, ok := m.editorNow().(placeFills); ok && e.Fills() && m.settingsPage.inside {
+			list = min(list, in.W-placeGroupsW-2-placeFillsLeast)
+		}
 		l.list = Rect{X: placeGroupsW + 1, Y: body.Y, W: list, H: body.H}
 		x := l.list.X + list + 1
 		l.detail = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H}
@@ -147,6 +155,9 @@ func (settingsPlace) View(m *Model, w, h int) string {
 	if e := m.editorNow(); e != nil {
 		r := l.editor(m)
 		editor = strings.Split(boxed(e.View(m, r.W, r.H), r.W, r.H), "\n")
+		if row, ok := p.row(); ok && !l.stacked {
+			m.rightTip(row, editor, r.W)
+		}
 	}
 	list := func(y int) string {
 		if i := top + y; i < len(p.list) {
@@ -180,11 +191,7 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		case y < l.list.H:
 			row += list(y)
 		case y == l.list.H:
-			more := ""
-			if n := len(p.list) - top - l.list.H; n > 0 {
-				more = " " + strconv.Itoa(n) + " more "
-			}
-			row += line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more)-1, 0))) + line.Foreground(t.Muted).Render(more) + line.Render(t.Edge.Top)
+			row += m.placeUnderList(l)
 		default:
 			row += right(y - l.list.H - 1)
 		}
@@ -192,9 +199,25 @@ func (settingsPlace) View(m *Model, w, h int) string {
 	}
 	if !l.stacked {
 		last, _ := m.placeLastLine(l.w)
-		rows = append(rows, line.Render(strings.Repeat(t.Edge.Top, l.w)), last)
+		rows = append(rows, line.Render(strings.Repeat(t.Edge.Top, l.list.X))+m.placeUnderList(l)+line.Render(strings.Repeat(t.Edge.Top, max(l.w-l.list.X-l.list.W, 0))), last)
 	}
 	return strings.Join(rows, "\n")
+}
+
+// placeMore says how many lines are under those of the list that show, "" for
+// none.
+func (m *Model) placeMore(l placeLayout) string {
+	if n := len(m.settingsPage.list) - m.placeTop(l.list.H) - l.list.H; n > 0 && l.list.H > 0 {
+		return " " + strconv.Itoa(n) + " more "
+	}
+	return ""
+}
+
+// placeUnderList is the rule under the list, with placeMore in it.
+func (m *Model) placeUnderList(l placeLayout) string {
+	t, more := m.theme, m.placeMore(l)
+	line := lipgloss.NewStyle().Foreground(t.Border)
+	return line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more)-1, 0))) + line.Foreground(t.Muted).Render(more) + line.Render(t.Edge.Top)
 }
 
 // placeFindLine is what's typed to find a setting, or what to do there.
@@ -445,8 +468,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			back = "‹ " + g
 		}
 		add(plain.Foreground(t.Focus).Render(back), placeHit{1, ansi.StringWidth(back), func(m *Model) tea.Cmd {
-			if m.mayLeave() {
+			if m.mayLeave("esc") {
 				m.settingsPage.drop()
+				m.placeGone() // without what wasn't saved
 			}
 			return nil
 		}})
@@ -505,7 +529,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		if r.wrong != "" { // first, as a small window can cut what's under it
 			wrapped(r.wrong, red)
 		}
-		if f, ok := e.(placeFills); !ok || !f.Fills() || !l.stacked || !p.inside {
+		if f, ok := e.(placeFills); !ok || !f.Fills() || !p.inside || !l.stacked && l.detail.H >= placeShort {
 			wrapped(r.about, muted)
 		}
 		say()
@@ -513,7 +537,11 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		d.room = len(d.lines)
 		return d
 	}
-	about := strings.Split(ansi.Wrap(r.about, w, ""), "\n")
+	says := r.about
+	if r.key == tokenUseSetting && r.project == "" && m.ownUse != "" {
+		says += " " + m.ownUse
+	}
+	about := strings.Split(ansi.Wrap(says, w, ""), "\n")
 	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {
 		wrapped(why, text.Bold(true))
 	}
@@ -534,6 +562,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		for _, one := range strings.Split(ansi.Strip(p.box.View(w)), "\n") {
 			add(text.Render(one))
 		}
+		if m.tabPutsBack(r) {
+			wrapped("With nothing typed, enter leaves it empty, and tab takes it off, so that an agent can write one.", muted)
+		}
 	case p.input != nil:
 		shown, at := settingsInputView(p.input, w-2)
 		d.x, d.y, d.cursor = at+3, len(d.lines), true
@@ -547,6 +578,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		}
 		if r.usual != "" && p.input.Value() == "" && m.emptyPutsBack(r) {
 			wrapped("With nothing typed, enter puts it back to "+r.usual+".", muted)
+		} else if m.tabPutsBack(r) {
+			wrapped("With nothing typed, enter leaves it to the agent, and tab goes back to "+r.usual+".", muted)
 		}
 		if p.mixing(r) {
 			for i, dial := range p.mix.rows(t, w) {
@@ -557,9 +590,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 				wrapped("Looks like the theme's colour for \""+p.mixLike+"\".", muted)
 			}
 		}
-	case r.listsThemes() && !p.stuck(r):
-		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemesFor(r); return nil })
-		add(text.Render(m.placeValue(r))+"  "+b, hit)
 	case r.picks():
 		columns, cell := choiceCells(r, w)
 		cur := choiceAt(r, v)
@@ -693,8 +723,13 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	// What it's called in the file, on the last line.
 	if at := l.detail.H - 1; at > len(d.lines) && !l.stacked && r.kind != rowOpens && r.key != "name" && r.key != "repo" {
+		spare := at - len(d.lines)
 		for len(d.lines) < at {
 			add("")
+		}
+		if say := rightWay(r); say != "" && spare >= 2 && ansi.StringWidth(say) <= w {
+			d.lines = d.lines[:at-1]
+			add(muted.Render(say))
 		}
 		in := "In settings.json: "
 		if r.project != "" {
@@ -754,6 +789,9 @@ func (m *Model) placeType() tea.Cmd {
 
 // placeStripHit is what's to click at x, y of the strip.
 func (m *Model) placeStripHit(w, x, y int) (placeHit, bool) {
+	if e := m.stripEditor(); e != nil && m.settingsPage.inside {
+		return e.StripHit(m, w, x, y)
+	}
 	if r, ok := m.settingsPage.row(); ok && y == 1 {
 		for _, c := range m.placeStripChoices(r, w) {
 			if x >= c.x && x < c.x+c.w {

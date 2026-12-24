@@ -115,8 +115,16 @@ func (m *Model) dropDrawn() {
 // otherTheme is what "Toggle light and dark" goes to from one theme: the last
 // light one that showed from a dark one, and the other way.
 func (m *Model) otherTheme() (settings.ThemeChoice, error) {
-	id, err := m.lastTheme(!theme.IsLight(m.theme))
+	id, err := m.lastTheme(!theme.IsLight(m.themeUsed()))
 	return settings.NamedTheme(id), err
+}
+
+// themeUsed is the theme in use, whatever the list of themes is showing.
+func (m *Model) themeUsed() theme.Theme {
+	if m.themes != nil {
+		return m.themes.base
+	}
+	return m.theme
 }
 
 // lastTheme is the last light theme that showed, or dark one, or the shipped
