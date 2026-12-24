@@ -52,6 +52,9 @@ type Paced struct {
 	draw bool      // the next View draws
 	due  time.Time // when what isn't drawn yet is to be, zero when all is
 	wake time.Time // when the next tick comes, zero with none on its way
+
+	timing timing // for the log of slow moments
+	hangup bool   // onHangup has been called
 }
 
 // pacedWindow is a *Model, or a type with one embedded, as the benchmarks'.
@@ -76,9 +79,19 @@ func NewPaced(window pacedWindow) *Paced {
 type paceTickMsg struct{ at time.Time }
 
 func (p *Paced) Init() tea.Cmd {
+	p.onHangup()
+	return p.window.Init()
+}
+
+// onHangup has what's waiting saved if the terminal's window is closed. Only
+// the first call does anything.
+func (p *Paced) onHangup() {
+	if p.hangup {
+		return
+	}
+	p.hangup = true
 	m := p.window.model()
 	m.saver.onHangup(func() { m.worker.finish() }) // the server looks at settings.json itself
-	return p.window.Init()
 }
 
 func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -92,9 +105,11 @@ func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return p, p.drawBy(p.due)
 	}
-	sent := p.window.model().inputs
+	m := p.window.model()
+	sent, was, had, from := m.inputs, m.termID(), m.sentShown, p.timing.begin()
 	_, cmd := p.window.Update(msg)
-	by := p.drawFor(msg, p.window.model().inputs > sent)
+	p.timing.updated(m, msg, from, was, had, m.inputs > sent)
+	by := p.drawFor(msg, m.inputs > sent)
 	if !p.due.IsZero() && p.due.Before(by) {
 		by = p.due
 	}
@@ -163,9 +178,11 @@ func (p *Paced) View() tea.View {
 	if !p.draw {
 		return p.last
 	}
+	from := p.timing.drawing()
 	p.began = p.now()
 	p.last = p.window.View()
 	p.ended = p.now()
+	p.timing.drew(from)
 	p.draw, p.due = false, time.Time{}
 	return p.last
 }

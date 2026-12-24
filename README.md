@@ -855,6 +855,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.stopped` | Notify when a session fails | `true` | now |
 | `notifications.sound` | Notification sound | `"off"` | now |
 | `notifications.quiet` | Quiet hours | `"off"` | now |
+| `memoryNotice` | Warn when memory is short | `true` | now |
 | `agent` | Agent for new sessions | `"claude"` | new tabs |
 | `model` | Model for new sessions | `""` | new tabs |
 | `reopenTabs` | Bring tabs back after a restart | `true` | next start |
@@ -946,7 +947,7 @@ What was there before a load is kept in `setups/` in the state folder.
 
 If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/`, `agents/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in columns 1 and 2, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in columns 1 and 2, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ### A project's own settings
 
@@ -973,6 +974,22 @@ Changing the agent takes out the model chosen for the old one. You can edit the 
 ## Commands
 
 `inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout config save`, `load` and `undo` move your setup to another computer (see Moving a setup to another computer), `inout setup` (also `inout install-claude`) sets up Claude Code, or says which other agents it found, and, on Linux, emoji and copying, with `--uninstall` and `--undo-emoji-font` (see Install), `inout update` installs a new release, with `--check` to only look and `--undo` to go back (see Install), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
+
+## When it's slow
+
+`inout perf` says when InOut was slow in the last hour and what it's put down to. For a time, give one: `inout perf 15:00` looks at a quarter of an hour on each side of it, `--for 2h` at more, and `--days 3` at the last three days.
+
+```
+15:02 to 15:05: Keys took up to 180 ms. InOut was kept waiting while the computer was swapping, 41 MB a second in and 12 out.
+```
+
+It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a slow terminal. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.
+
+A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal` or `not known`), a `why`, what InOut used of the processor, and `mac`, with how much was going in and out of swap at the time.
+
+The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
+
+When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
 
 ## What's coming
 

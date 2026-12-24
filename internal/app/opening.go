@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,6 +105,7 @@ func (o *Opening) opening() bool {
 }
 
 func (o *Opening) Init() tea.Cmd {
+	o.window.onHangup() // the terminal can be closed while InOut starts too
 	reach := func() tea.Msg {
 		defer close(o.said)
 		srv, err := o.connect(o.ctx, func(what, more string) {
@@ -325,3 +327,7 @@ func (o *Opening) loading() string {
 	}
 	return strings.Repeat("\n", (o.h-len(lines))/2) + strings.Join(lines, "\n")
 }
+
+// Terminal is the terminal InOut is drawn in, for tea.WithOutput: see
+// Paced.Terminal.
+func (o *Opening) Terminal(file *os.File) *Terminal { return o.window.Terminal(file) }

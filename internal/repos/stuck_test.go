@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // inTime runs Root on dir and fails if it takes as long as a hang.
@@ -75,4 +77,31 @@ func TestRootWhenGitsAnswerIsCutShort(t *testing.T) {
 			t.Errorf("having read %q it's %q, %v; want no answer", out, root, answered)
 		}
 	}
+}
+
+// The slow log has the wait for a git that never starts, though git itself
+// never ends.
+func TestAGitThatNeverStartsIsInTheSlowLog(t *testing.T) {
+	t.Setenv("INOUT_PERF_LOG", "")
+	dir, began := t.TempDir(), time.Now()
+	stop := perflog.Start(dir, "test")
+	defer stop()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	was, wait := output, RootTimeout
+	output = func(*exec.Cmd) ([]byte, error) { <-release; return nil, os.ErrClosed }
+	RootTimeout = time.Second
+	t.Cleanup(func() { output, RootTimeout = was, wait })
+	inTime(t, t.TempDir())
+	stop()
+	entries, err := perflog.Load(dir, began.Add(-time.Minute), time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name == "git" && e.Ms >= 1000 {
+			return
+		}
+	}
+	t.Errorf("the log has %+v, want the wait for git", entries)
 }

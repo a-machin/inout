@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -35,6 +36,7 @@ func Root(dir string) (root string, answered bool) {
 	if dir == "" {
 		return "", true
 	}
+	defer perflog.Ran("git")() // here, as askGit may never end
 	type said struct {
 		root     string
 		answered bool

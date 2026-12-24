@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -41,6 +42,7 @@ var macNotify = func(title, text, sound string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), notifyWait)
 		defer cancel()
+		defer perflog.Ran("osascript")()
 		out, err := exec.CommandContext(ctx, "osascript", "-e", notifyScript(title, text, sound)).CombinedOutput()
 		if err != nil {
 			log.Printf("server: couldn't show a notification: %v: %s", err, strings.TrimSpace(string(out)))

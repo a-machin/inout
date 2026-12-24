@@ -26,6 +26,7 @@ import (
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -112,6 +113,8 @@ func main() {
 		os.Exit(cli.Improve(os.Args[2:], os.Stdout, os.Stderr))
 	case "update":
 		os.Exit(cli.Update(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "perf":
+		os.Exit(cli.Perf(os.Args[2:], os.Stdout, os.Stderr))
 	default:
 		os.Exit(cli.UnknownCommand(cmd, os.Stderr))
 	}
@@ -132,6 +135,8 @@ func runApp() error {
 	}
 	defer logFile.Close()
 	log.SetOutput(logFile)
+	// Before anything that can be slow, so that a slow start is in the log.
+	defer perflog.Start(paths.Perf(), perflog.Window)()
 
 	s, err := settings.Load(paths.Settings())
 	notice := ""
@@ -157,7 +162,7 @@ func runApp() error {
 		defer cancel()
 		return connect(ctx, say)
 	})
-	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter)).Run()
+	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter), tea.WithOutput(m.Terminal(os.Stdout))).Run()
 	m.Left()
 	if m.Err() != nil {
 		log.Printf("app: connecting: %v", m.Err())
@@ -190,6 +195,7 @@ func serve() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer perflog.Start(paths.Perf(), perflog.Server)()
 	return server.Run(ctx, paths.Socket(), s, version.Version)
 }
 
