@@ -136,3 +136,22 @@ func TestScrollingAfterACutAllocatesNothing(t *testing.T) {
 		t.Errorf("%v allocations", n)
 	}
 }
+
+// A cursor put back where a taller or wider screen had it is on this one, so a
+// resize before anything is written doesn't take rows off it.
+func TestARestoredCursorIsOnTheScreen(t *testing.T) {
+	e := newTestTerminal(t, 12, 6)
+	e.WriteString("first long\x1b[6;12H\x1b7\x1b[1;1H")
+	e.Resize(4, 3)
+	e.WriteString("\x1b8")
+	if p := e.CursorPosition(); p.X != 3 || p.Y != 2 {
+		t.Errorf("the cursor is at %v", p)
+	}
+	e.Resize(5, 3)
+	if got := history(e); got != "" {
+		t.Errorf("history %q", got)
+	}
+	if got := rows(e); got != "first" {
+		t.Errorf("rows %q", got)
+	}
+}

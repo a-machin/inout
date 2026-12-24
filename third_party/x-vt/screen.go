@@ -314,6 +314,9 @@ func (s *Screen) SaveCursor() {
 func (s *Screen) RestoreCursor() {
 	old := s.cur.Position
 	s.cur = s.saved
+	// InOut patch, see PATCHES.md: it may be from a taller or wider screen.
+	s.cur.X = ordered.Clamp(s.cur.X, 0, max(s.buf.Width()-1, 0))
+	s.cur.Y = ordered.Clamp(s.cur.Y, 0, max(s.buf.Height()-1, 0))
 
 	if s.cb.CursorPosition != nil && (old.X != s.cur.X || old.Y != s.cur.Y) {
 		s.cb.CursorPosition(old, s.cur.Position)

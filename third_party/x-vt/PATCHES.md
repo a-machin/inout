@@ -165,6 +165,10 @@ cleared: a program that draws again in place would otherwise get the end of its
 old text back after its new. The alternate screen keeps none. Long lines aren't
 wrapped again at the new width, as some terminals do.
 
+`RestoreCursor` puts the cursor on the screen when the one saved was on a
+taller or wider one. Below the screen, it had a resize move rows into the
+scrollback, and the first character written was lost.
+
 The scrollback now notes for each line whether it filled its screen
 (`Scrollback.Full`). A line longer than today's screen used to look like one
 that ran on into the next, and copying joined the two.

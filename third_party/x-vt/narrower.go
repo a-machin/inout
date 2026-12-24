@@ -40,7 +40,7 @@ func (s *Screen) resizeKeeping(width, height int) {
 				n--
 			}
 			if *c = (cutRow{}); n > width {
-				*c = cutRow{whole[width:n:n], full}
+				*c = cutRow{slices.Clone(whole[width:n]), full}
 			}
 		}
 	}
