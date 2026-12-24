@@ -137,7 +137,7 @@ func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 	w := newWorld(t)
 	w.set.Improvements.Enabled = false
 	w.tick()
-	id, err := w.Start(context.Background(), true)
+	id, err := w.Start(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestHowAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 			w := newWorld(t)
 			w.set.Improvements.Enabled = false
 			w.tick()
-			id, err := w.Start(context.Background(), true)
+			id, err := w.Start(context.Background(), true, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -222,7 +222,7 @@ func TestLate(t *testing.T) {
 	if err := l.save(); err != nil || !Late(w.now, off) {
 		t.Error("not late once a try has failed", err)
 	}
-	if _, err := w.Start(context.Background(), true); err != nil {
+	if _, err := w.Start(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}
 	if Late(w.now, off) {

@@ -65,6 +65,7 @@ func (s *Server) ensureStandingOne(e settings.StandingProject) error {
 	if err != nil {
 		return err
 	}
+	e.Prompt = s.firstMessage(e.Prompt)
 	_, err = s.ensureMain(p, e)
 	return err
 }

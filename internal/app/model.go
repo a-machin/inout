@@ -306,6 +306,8 @@ type Model struct {
 	agents         *agentPicker                  // the list of agents, while it shows
 	agentsSeq      int                           // counts the asks for them
 	themes         *themesPop                    // the themes pop-up, while it shows
+	summariesOff   bool                          // token use is low, and that's what stops the summaries
+	ownUse         string                        // what InOut's own calls come to in a day, beside the setting
 	settingsPage   *settingsPage                 // the settings place, from when it first opens
 	settingsShut   time.Time                     // when esc closed it, until another key
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said

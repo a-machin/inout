@@ -513,7 +513,11 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		d.room = len(d.lines)
 		return d
 	}
-	about := strings.Split(ansi.Wrap(r.about, w, ""), "\n")
+	says := r.about
+	if r.key == tokenUseSetting && r.project == "" && m.ownUse != "" {
+		says += " " + m.ownUse
+	}
+	about := strings.Split(ansi.Wrap(says, w, ""), "\n")
 	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {
 		wrapped(why, text.Bold(true))
 	}

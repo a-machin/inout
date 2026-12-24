@@ -54,6 +54,9 @@ type Last struct {
 	Tried time.Time `json:"tried,omitzero"`
 	// Told is the due time the user was last told a run waits on them for.
 	Told time.Time `json:"told,omitzero"`
+	// Skipped is the due time that passed by, or whose run was ended, while
+	// token use was low: it isn't made up for once it's high.
+	Skipped time.Time `json:"skipped,omitzero"`
 	// Project is the id of the project the sessions are in.
 	Project string `json:"project,omitempty"`
 }
@@ -77,6 +80,9 @@ const tryAgain = 24 * time.Hour
 // after it, or within the day before, as when it was started by hand on Sunday
 // night or the time has been moved since.
 func (l Last) covers(slot time.Time) bool {
+	if l.Skipped.Equal(slot) {
+		return true
+	}
 	if l.ID == "" {
 		return !l.At.Before(slot)
 	}

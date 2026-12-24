@@ -181,6 +181,7 @@ func (settingsPlace) Shown(m *Model) {
 	}
 	m.settingsRead()
 	m.placeFactsRead()
+	m.readOwnUse()
 	if p.broken != nil && !p.typing() && !p.finding() && !p.inside { // what puts it right
 		m.placeSelect(settingRow{key: brokenKey}.id())
 		m.placeScroll()

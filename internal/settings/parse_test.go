@@ -75,15 +75,15 @@ func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {
 	sorted("setting", List(), slices.Concat(asksFirst, needntAsk))
 	sorted("project's setting", ProjectList(), projectsNeednt)
 	for _, s := range List() {
-		if want := slices.Contains(asksFirst, s.Name); AsksFirst(s.Name) != want {
+		if want := slices.Contains(asksFirst, s.Name); AsksFirst(s.Name, nil) != want {
 			t.Errorf("%s asks: %v", s.Name, !want)
 		}
-		if s.Runs && !AsksFirst(s.Name) {
+		if s.Runs && !AsksFirst(s.Name, nil) {
 			t.Errorf("%s starts a program and doesn't ask", s.Name)
 		}
 	}
 	for _, name := range []string{"Edit", "STOPPKILL", "plugins.tally.n", "aNewSetting"} {
-		if !AsksFirst(name) {
+		if !AsksFirst(name, nil) {
 			t.Errorf("%s doesn't ask", name)
 		}
 	}

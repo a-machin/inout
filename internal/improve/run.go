@@ -43,7 +43,8 @@ type Run struct {
 	Head     string     `json:"head,omitempty"` // the last commit on the run's branch
 	Session  Session    `json:"session,omitzero"`
 	Verdicts []Verdict  `json:"verdicts,omitempty"`
-	Error    string     `json:"error,omitempty"` // only when State is Failed
+	ByHand   bool       `json:"byHand,omitempty"` // the user started it, so low token use doesn't end it
+	Error    string     `json:"error,omitempty"`  // only when State is Failed
 }
 
 // Session is where the run's Claude session is.
