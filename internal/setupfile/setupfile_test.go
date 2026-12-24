@@ -2,6 +2,7 @@ package setupfile
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -454,5 +455,27 @@ func TestNothingInAFileReachesTheTerminal(t *testing.T) {
 	}
 	for _, x := range p.Runs {
 		check(x.What, x.Does, x.Text)
+	}
+}
+
+// A key taken away goes along, and is said in words.
+func TestKeysTakenAwayGoAlong(t *testing.T) {
+	a := computer(t, "darwin")
+	a.has(t, "settings.json", `{"keys": {"new-tab": "none prefix T", "zoom": "prefix none", "board": "none prefix none", "help": "", "forum": "f1"}}`)
+	data, _ := save(t, a)
+	b := computer(t, "linux")
+	p := load(t, b, data)
+	got := map[string]string{}
+	for _, c := range p.Settings {
+		got[c.What] = c.Now
+	}
+	want := map[string]string{"Shortcut for new-tab": "none at any time, prefix T", "Shortcut for zoom": "none after the prefix", "Shortcut for board": "none",
+		"Shortcut for help": "none at any time", "Shortcut for forum": "f1"}
+	if !maps.Equal(got, want) {
+		t.Errorf("said %v, want %v", got, want)
+	}
+	s, _ := settings.Load(filepath.Join(b.ConfigDir, "settings.json"))
+	if s.Keys["new-tab"] != "none prefix T" || s.Keys["board"] != "none prefix none" {
+		t.Errorf("loaded %v", s.Keys)
 	}
 }
