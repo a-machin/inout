@@ -22,8 +22,9 @@ func (s *Server) finishAsked() string {
 }
 
 func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
+	now := s.now()
 	s.finish.mu.Lock()
-	tabs := s.toFinish()
+	tabs := s.toFinish(now)
 	s.finish.mu.Unlock()
 	if len(tabs) == 0 {
 		return q, errors.New("no session is working that hasn't been asked")
