@@ -684,7 +684,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		id = s.lookTab(id) // where look put it
 	}
 	from, _ := s.tabs.listedRecord(caller)
-	any := mainAgent(from, s.mainOf) // not in the change, which holds the tabs
+	any := mainAgent(from, s.mainOf) || s.hasYes("flag-tab", caller) // not in the change, which holds the tabs
 	said, refused := noFlag, false
 	s.tabs.update(id, func(r *store.TabRecord) bool {
 		c := r.Claude

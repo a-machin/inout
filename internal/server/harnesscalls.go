@@ -210,9 +210,9 @@ func (s *Server) registerHarnessCalls() {
 			return nil, err
 		}
 		r, _ := s.tabs.listedRecord(a.ID)
-		if err := mayTouch("move-tab", from, r, s.mainOf); err != nil {
+		if err := mayTouch("move-tab", from, r, s.mainOf); err != nil && !s.hasYes("move-tab", caller) {
 			if a.ID == "" || errors.Is(err, errNotMain) {
-				return nil, errors.New("only the harness or a main agent can move a tab")
+				return nil, needsYes{error: errors.New("only the harness or a main agent can move a tab")}
 			}
 			return nil, fmt.Errorf("tab %s %w", s.numberOf(a.ID), err)
 		}
@@ -226,7 +226,8 @@ func (s *Server) registerHarnessCalls() {
 		return said, err
 	}
 	s.calls["roles-list"] = func(caller string, _ json.RawMessage) (any, error) {
-		if _, err := s.mainCaller("roles-list", caller, "list roles"); err != nil {
+		// Any session may, as it may ask for a project or a session in one.
+		if _, err := s.callerRecord("roles-list", caller); err != nil {
 			return nil, err
 		}
 		list, err := roles.List(paths.Roles())
@@ -299,8 +300,8 @@ func (s *Server) harnessCaller(op, caller, what string) (store.TabRecord, error)
 	if err != nil {
 		return r, err
 	}
-	if r.Role != roles.Harness {
-		return r, fmt.Errorf("only the harness can %s", what)
+	if r.Role != roles.Harness && !s.hasYes(op, caller) {
+		return r, needsYes{error: fmt.Errorf("only the harness can %s", what)}
 	}
 	return r, nil
 }
@@ -308,8 +309,8 @@ func (s *Server) harnessCaller(op, caller, what string) (store.TabRecord, error)
 // mainCaller is harnessCaller for an op main agents may use too.
 func (s *Server) mainCaller(op, caller, what string) (store.TabRecord, error) {
 	r, err := s.callerRecord(op, caller)
-	if err == nil && !mainAgent(r, s.mainOf) {
-		err = fmt.Errorf("only the harness or a main agent can %s", what)
+	if err == nil && !mainAgent(r, s.mainOf) && !s.hasYes(op, caller) {
+		err = needsYes{error: fmt.Errorf("only the harness or a main agent can %s", what)}
 	}
 	return r, err
 }
@@ -458,8 +459,10 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 		}
 	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
 		a.Project = r.ProjectID
+	case s.hasYes("project-set-repo", caller):
+		a.Project = cmp.Or(a.Project, r.ProjectID)
 	default:
-		return nil, errors.New("only the harness or this project's main agent can set its repo")
+		return nil, needsYes{error: errors.New("only the harness or this project's main agent can set its repo")}
 	}
 	p, err := s.project(a.Project)
 	if err != nil {
@@ -472,6 +475,9 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	was := p.Repo
+	if strings.TrimSpace(a.Repo) == "" {
+		was = cmp.Or(p.Repo, p.LastRepo) // clearing it forgets the one worked out from its tabs too
+	}
 	repo, err := s.setProjectRepo(p, a.Repo)
 	if err != nil {
 		return nil, err
@@ -621,17 +627,8 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	// One at a time, or two asked for the same work at once are both made.
 	s.createMu.Lock()
 	defer s.createMu.Unlock()
-	if a.Project == "" && strings.TrimSpace(a.About) == "" && r.Role != roles.Harness {
-		return nil, errors.New("say what the project is about, in a sentence or two (about)")
-	}
-	if s.work != nil && a.Project == "" && !a.New {
-		if p, ok := sameWork(claude.OneLine(a.Name), claude.OneLine(a.Ticket), s.work.List(), time.Now()); ok {
-			return nil, fmt.Errorf(`%s (%s) looks like the same work: pass project "%s" to carry on in it, or new: true to make a separate project`,
-				p.Name, p.ID, p.ID)
-		}
-	}
-	if a.Project != "" && r.Role != roles.Harness && s.tabs.mainID(a.Project) != "" {
-		return nil, fmt.Errorf("%s has a main agent already: give it the work with send_to_tab, or post it to its forum", a.Project)
+	if err := s.createRefused(r, a); err != nil {
+		return nil, err
 	}
 	noRepo := false
 	if a.Project == "" && a.Cwd == "" && r.Role != roles.Harness {
@@ -656,6 +653,24 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	return made, nil
 }
 
+// createRefused is why the session in r can't make or carry on in the project a
+// asks for, whoever allows it.
+func (s *Server) createRefused(r store.TabRecord, a projectCreateArgs) error {
+	if a.Project == "" && strings.TrimSpace(a.About) == "" && r.Role != roles.Harness {
+		return errors.New("say what the project is about, in a sentence or two (about)")
+	}
+	if s.work != nil && a.Project == "" && !a.New {
+		if p, ok := sameWork(claude.OneLine(a.Name), claude.OneLine(a.Ticket), s.work.List(), time.Now()); ok {
+			return fmt.Errorf(`%s (%s) looks like the same work: pass project "%s" to carry on in it, or new: true to make a separate project`,
+				p.Name, p.ID, p.ID)
+		}
+	}
+	if a.Project != "" && r.Role != roles.Harness && s.tabs.mainID(a.Project) != "" {
+		return fmt.Errorf("%s has a main agent already: give it the work with send_to_tab, or post it to its forum", a.Project)
+	}
+	return nil
+}
+
 // ownRepo is the repo tab r's project is in, for a project r makes, "" when
 // it isn't known for sure. The home folder isn't taken for one (see keepRepo).
 func (s *Server) ownRepo(r store.TabRecord) string {
@@ -673,6 +688,50 @@ func (s *Server) ownRepo(r store.TabRecord) string {
 	return repo
 }
 
+// checkProject checks what a asks for before anything is made, tidying what it's
+// about, and gives its name and its main agent's role.
+func (s *Server) checkProject(a *projectCreateArgs) (string, roles.Role, error) {
+	if s.work == nil {
+		return "", roles.Role{}, errors.New("projects aren't loaded")
+	}
+	name := claude.OneLine(a.Name)
+	roleName := a.Role
+	switch {
+	case name == "" && a.Project == "":
+		return "", roles.Role{}, errors.New("a project needs a name")
+	case a.Shape == "planned" && a.Role != "" && a.Role != plannerRole:
+		return "", roles.Role{}, errors.New("a planned project's main agent is a planner")
+	case a.Shape == "planned":
+		roleName = plannerRole
+	case a.Shape != "single":
+		return "", roles.Role{}, errors.New(`shape is "single" or "planned"`)
+	case a.Role == "":
+		return "", roles.Role{}, errors.New("a single-session project needs a role")
+	}
+	role, err := startableRole(roleName)
+	if err != nil {
+		return "", roles.Role{}, err
+	}
+	if a.Cwd != "" {
+		if fi, err := os.Stat(a.Cwd); err != nil || !fi.IsDir() {
+			return "", roles.Role{}, fmt.Errorf("no folder %s", a.Cwd)
+		}
+	}
+	a.About = strings.TrimSpace(strings.ReplaceAll(a.About, "\r\n", "\n"))
+	if err := settings.CheckAbout(a.About); err != nil {
+		return "", roles.Role{}, err
+	}
+	if a.Agent != "" || a.Model != "" {
+		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
+			return "", roles.Role{}, err
+		}
+	}
+	if err := s.tabs.plainClaude(); err != nil {
+		return "", roles.Role{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
+	}
+	return name, role, nil
+}
+
 // makeProject makes the project a asks for and starts its first session
 // there, at its root with key main, as the project's main agent, opened
 // by tab opener ("" when A makes it from a window: then no tab opened it).
@@ -682,40 +741,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if s.work == nil {
 		return projectCreated{}, errors.New("projects aren't loaded")
 	}
-	name := claude.OneLine(a.Name)
-	roleName := a.Role
-	switch {
-	case name == "" && a.Project == "":
-		return projectCreated{}, errors.New("a project needs a name")
-	case a.Shape == "planned" && a.Role != "" && a.Role != plannerRole:
-		return projectCreated{}, errors.New("a planned project's main agent is a planner")
-	case a.Shape == "planned":
-		roleName = plannerRole
-	case a.Shape != "single":
-		return projectCreated{}, errors.New(`shape is "single" or "planned"`)
-	case a.Role == "":
-		return projectCreated{}, errors.New("a single-session project needs a role")
-	}
-	role, err := startableRole(roleName)
+	name, role, err := s.checkProject(&a)
 	if err != nil {
 		return projectCreated{}, err
-	}
-	if a.Cwd != "" {
-		if fi, err := os.Stat(a.Cwd); err != nil || !fi.IsDir() {
-			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
-		}
-	}
-	a.About = strings.TrimSpace(strings.ReplaceAll(a.About, "\r\n", "\n"))
-	if err := settings.CheckAbout(a.About); err != nil {
-		return projectCreated{}, err
-	}
-	if a.Agent != "" || a.Model != "" {
-		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
-			return projectCreated{}, err
-		}
-	}
-	if err := s.tabs.plainClaude(); err != nil {
-		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
 	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
@@ -913,6 +941,35 @@ func (s *Server) updateListed(id string, change func(*store.TabRecord) bool) {
 	}
 }
 
+// moveRefused is why tab id can't go to project, whoever asks.
+func (s *Server) moveRefused(id, project string) error {
+	r, listed := s.tabs.listedRecord(id) // one still coming back moves too
+	switch {
+	case id == "":
+		return errors.New("no tab id given")
+	case !listed || !r.InBar():
+		return fmt.Errorf("no tab has the id %s", id)
+	case r.Role == roles.Harness:
+		return errors.New("the harness stays at the top level")
+	case r.Kind == "forum":
+		return errors.New("a forum tab stays with its project")
+	case r.Kind == "board":
+		return errors.New("a board tab stays with its project")
+	case r.Kind == "notes":
+		return errors.New("a notes tab stays where it is")
+	}
+	if project != "" {
+		p, err := s.project(project)
+		if err != nil {
+			return err
+		}
+		if p.Archived {
+			return fmt.Errorf("project %s is archived, so no tab can be moved into it", project)
+		}
+	}
+	return nil
+}
+
 // moveTab is move-tab: tab id and the tabs under it go to project ("" is
 // the top level). A project's main agent moved to a project with none
 // becomes its main agent; moved to one that has one it joins as an
@@ -923,29 +980,8 @@ func (s *Server) updateListed(id string, change func(*store.TabRecord) bool) {
 func (s *Server) moveTab(id, project string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
-	r, listed := s.tabs.listedRecord(id) // one still coming back moves too
-	switch {
-	case id == "":
-		return nil, errors.New("no tab id given")
-	case !listed || !r.InBar():
-		return nil, fmt.Errorf("no tab has the id %s", id)
-	case r.Role == roles.Harness:
-		return nil, errors.New("the harness stays at the top level")
-	case r.Kind == "forum":
-		return nil, errors.New("a forum tab stays with its project")
-	case r.Kind == "board":
-		return nil, errors.New("a board tab stays with its project")
-	case r.Kind == "notes":
-		return nil, errors.New("a notes tab stays where it is")
-	}
-	if project != "" {
-		p, err := s.project(project)
-		if err != nil {
-			return nil, err
-		}
-		if p.Archived {
-			return nil, fmt.Errorf("project %s is archived, so no tab can be moved into it", project)
-		}
+	if err := s.moveRefused(id, project); err != nil {
+		return nil, err
 	}
 	// The main agents among the tabs moving, and the projects they leave.
 	list := s.tabs.Listed()
@@ -1112,6 +1148,9 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("%s is archived already", id)
 	}
 	confirmed := quoted(a.Confirmed)
+	if s.hasYes("project-close", caller) {
+		confirmed = yesInWindow
+	}
 	if blocked := s.closeBlocked(id, r.ID, confirmed != ""); len(blocked) > 0 {
 		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
 	}
@@ -1280,7 +1319,15 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 		}
 	}
 	for _, id := range tabs {
-		if id != main {
+		if id == asker && id != main {
+			go func() { // once it has the answer
+				select {
+				case <-s.done:
+				case <-time.After(answerWait):
+				}
+				s.tabs.CloseFor(id, why)
+			}()
+		} else if id != main {
 			// Close writes to the holder, which a stuck tab may not read.
 			go s.tabs.CloseFor(id, why)
 		}

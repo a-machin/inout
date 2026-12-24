@@ -69,7 +69,12 @@ func (c *client) answerLater(m protocol.Message, do func() (any, error)) {
 	c.mu.Lock()
 	c.watching = true // it only waits from here
 	c.mu.Unlock()
+	if !c.srv.begin() {
+		c.conn.Close()
+		return
+	}
 	go func() {
+		defer c.srv.wg.Done()
 		answer, err := do()
 		reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 		if err != nil {
