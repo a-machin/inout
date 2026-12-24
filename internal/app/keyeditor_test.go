@@ -775,7 +775,7 @@ func TestEveryKeyChoiceCanBeClicked(t *testing.T) {
 			if set := fileValue(t, path, "keys") != ""; set != (i < 2) || editorOf(h).step == keyAsk {
 				t.Errorf("at %v, clicking %q: set %v, step %d", size, label, set, editorOf(h).step)
 			}
-			if swapped := strings.Contains(fileValue(t, path, "keys"), "\"prefix F\"") || strings.Contains(fileValue(t, path, "keys"), "\"prefix f\""); swapped != (i == 1) {
+			if swapped := strings.Contains(fileValue(t, path, "keys"), `"prefixf"`); swapped != (i == 1) {
 				t.Errorf("at %v, clicking %q wrote %s", size, label, fileValue(t, path, "keys"))
 			}
 		}
