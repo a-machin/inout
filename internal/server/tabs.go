@@ -203,6 +203,7 @@ type Tabs struct {
 	emojiRand  *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
+	unpinned   []unpinned            // pins agents removed, oldest first (see takePin)
 	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
 	notesMu    sync.Mutex            // held while a notes tab is found or opened
 

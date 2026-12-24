@@ -113,6 +113,12 @@ type (
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Lines int    `json:"lines,omitempty" jsonschema:"how many lines: 50 unless given, at most 500"`
 	}
+	pinsArgs struct {
+		Action string `json:"action,omitempty" jsonschema:"list (unless given; with id, one pin's text), add, open (in its project's float, without moving their window), remove, or restore one removed"`
+		ID     string `json:"id,omitempty" jsonschema:"the pin, from list"`
+		Text   string `json:"text,omitempty" jsonschema:"for add"`
+		Tab    string `json:"tab,omitempty" jsonschema:"another tab's, for the harness and a project's main agent"`
+	}
 	sendArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Text  string `json:"text" jsonschema:"the text to type"`
@@ -282,6 +288,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
+	add(m, s, "pins", "Text the user or a session pinned to this tab to find again: lists, adds, opens, removes and restores pins.",
+		func(a pinsArgs) (string, any) { return "pins", a })
 	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell, and leaves out Enter, saying so, in a tab running an agent other than Claude.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",

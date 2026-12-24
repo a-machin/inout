@@ -414,6 +414,12 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		}
 		return nil
 	}
+	if m.Op == "pins" { // a tab's own pins, by who it says it is
+		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+			return errors.New("it didn't come from a program running in that tab, and pins are used as the tab it's run in")
+		}
+		return nil
+	}
 	if !asMainAgent[m.Op] {
 		return nil
 	}
