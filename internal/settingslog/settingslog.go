@@ -197,6 +197,17 @@ func noted(log string, c Change) (Change, error) {
 	return c, nil
 }
 
+// table reports whether the setting called name holds several separate things,
+// so two quick changes to it aren't steps of one: two shortcuts, two standing
+// projects, or two of a plugin's settings when all it has is saved at once.
+func table(name string) bool {
+	if id, ok := strings.CutPrefix(name, "plugins."); ok {
+		return !strings.Contains(id, ".")
+	}
+	set, ok := settings.Named(name)
+	return ok && set.Kind == settings.Table
+}
+
 // joined is c as one change with the last in the list, when it's the person's
 // next step from there: the earlier one's ID, from what that was from to what c
 // is to. One that comes back to where it started is a change by itself, so
@@ -221,7 +232,7 @@ func joined(log string, c Change) (Change, bool) {
 		return c, false
 	}
 	for i := range is {
-		if was[i].Name != is[i].Name || !settings.SameValue(was[i].To, is[i].From) {
+		if was[i].Name != is[i].Name || table(is[i].Name) || !settings.SameValue(was[i].To, is[i].From) {
 			return c, false
 		}
 		is[i].From = was[i].From

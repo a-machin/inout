@@ -553,3 +553,31 @@ func TestASecretIsntJoined(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 }
+
+// A setting that holds several things is changed one at a time, however
+// quickly: two shortcuts are two changes. A plugin's number is still stepped.
+func TestQuickChangesToATableAreSeparate(t *testing.T) {
+	for name, want := range map[string]bool{"keys": true, "contextWindows": true, "standingProjects": true, "plugins": true, "plugins.tally": true,
+		"plugins.tally.n": false, "wheelLines": false, "theme": false} {
+		if got := table(name); got != want {
+			t.Errorf("%s is a table: %v", name, got)
+		}
+	}
+	home(t)
+	set(t, "keys", map[string]string{"new-tab": "ctrl+n"})
+	set(t, "keys", map[string]string{"new-tab": "ctrl+n", "zoom": "ctrl+g"})
+	all := changes(t)
+	if len(all) != 2 {
+		t.Fatalf("%d in the list", len(all))
+	}
+	if _, err := undo(all[0].ID, "", ""); err != nil || value(t, "keys.new-tab") != `"ctrl+n"` || value(t, "keys.zoom") != "" {
+		t.Errorf("one undo left %s, %v", value(t, "keys"), err)
+	}
+
+	home(t)
+	first := set(t, "plugins.tally.n", 2)
+	set(t, "plugins.tally.n", 3)
+	if c := set(t, "plugins.tally.n", 4); c.ID != first.ID || len(changes(t)) != 1 {
+		t.Errorf("three steps of a plugin's number are %+v", changes(t))
+	}
+}
