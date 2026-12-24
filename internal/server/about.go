@@ -76,7 +76,7 @@ func (s *Server) setAbout(id, about string) {
 	if about == "" {
 		return
 	}
-	err := s.fillProjectSetting(id, "about", about, by{name: "whoever made the project"})
+	_, err := s.fillProjectSetting(id, "about", about, by{name: "whoever made the project"})
 	if err != nil && !errors.Is(err, errSetAlready) && !errors.Is(err, settingslog.ErrNotNoted) {
 		log.Printf("server: can't keep what %s is about: %v", id, err)
 	}

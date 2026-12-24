@@ -26,6 +26,8 @@ type questionArgs struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Yes   string `json:"yes"` // what y does: "install it"
+	// Whole is Body with what it leaves out, which shows once A presses v.
+	Whole string `json:"whole,omitempty"`
 	// Page is the plugin's tab, "<plugin id>/<space id>", where A has said yes
 	// already when the call comes from a program in it.
 	Page string `json:"page,omitempty"`
@@ -48,11 +50,16 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
+	c.answerLater(m, func() (any, error) { return c.srv.ask(m, proc.Peer(c.conn), c.ended) })
+}
+
+// answerLater answers call m with what do gives, which can wait for the user.
+func (c *client) answerLater(m protocol.Message, do func() (any, error)) {
 	c.mu.Lock()
 	c.watching = true // it only waits from here
 	c.mu.Unlock()
 	go func() {
-		answer, err := c.srv.ask(m, proc.Peer(c.conn), c.ended)
+		answer, err := do()
 		reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 		if err != nil {
 			reply.Error = err.Error()
@@ -60,7 +67,9 @@ func (c *client) askUser(m protocol.Message) {
 			reply.Data, _ = json.Marshal(answer)
 		}
 		c.conn.SetWriteDeadline(time.Now().Add(time.Second))
-		c.enc.Send(reply)
+		if err := c.enc.Send(reply); errors.Is(err, protocol.ErrTooLong) {
+			c.enc.Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Error: "the answer to " + m.Op + " was too long to send"})
+		}
 		c.conn.Close()
 	}()
 }
@@ -78,8 +87,12 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	if s.answeredThere(pid, a.Page) {
 		return askYes, nil
 	}
+	by := "\n\nAsked by " + s.whoAsks(pid)
 	q := &asked{answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
-		Text: a.Body + "\n\nAsked by " + s.whoAsks(pid), Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
+		Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
+	if a.Whole != "" {
+		q.msg.Whole = a.Whole + by
+	}
 	s.askMu.Lock()
 	shown := false
 	for _, w := range s.windows() {

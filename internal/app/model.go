@@ -394,6 +394,7 @@ type confirmation struct {
 	title, body       string
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
+	other             string    // the body v puts in place of this one, "" for none
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, for the dead time on its keys
 }

@@ -46,7 +46,7 @@ func set(t *testing.T, name string, to any) Change {
 }
 
 func undo(id, by, tab string) (Change, error) {
-	return Undo(paths.Settings(), paths.SettingChanges(), id, by, tab)
+	return Undo(paths.Settings(), paths.SettingChanges(), Change{ID: id, By: by, Tab: tab, Declared: declared})
 }
 
 func changes(t *testing.T) []Change {
@@ -201,12 +201,12 @@ func TestAProjectsAgentTakesItsModelWithIt(t *testing.T) {
 	if err != nil || model() != "" {
 		t.Fatalf("%v, and the model is %s", err, model())
 	}
-	u, err := Undo(file, log, c.ID, "", "")
+	u, err := Undo(file, log, Change{ID: c.ID})
 	if err != nil || model() != `"opus"` {
 		t.Errorf("%v, and the model is %s", err, model())
 	}
 	os.RemoveAll(paths.ProjectDir("garden"))
-	if _, err := Undo(file, log, u.ID, "", ""); err == nil {
+	if _, err := Undo(file, log, Change{ID: u.ID}); err == nil {
 		t.Error("undone in a project that has gone")
 	}
 	if _, err := os.Stat(paths.ProjectDir("garden")); err == nil {
@@ -331,7 +331,7 @@ func TestAnAgentIsntPutBackUnderAnothersModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	var since *Since
-	if _, err := Undo(file, log, c.ID, "", ""); !errors.As(err, &since) || since.Name != "model" || since.Change == nil || since.Change.By != "Helper" {
+	if _, err := Undo(file, log, Change{ID: c.ID}); !errors.As(err, &since) || since.Name != "model" || since.Change == nil || since.Change.By != "Helper" {
 		t.Errorf("undoing it gave %v", err)
 	}
 }
@@ -516,7 +516,7 @@ func TestAProjectsAgentInStepsIsOneChange(t *testing.T) {
 	if len(all) != 3 {
 		t.Fatalf("%+v", all)
 	}
-	if _, err := Undo(file, log, all[0].ID, "", ""); err != nil {
+	if _, err := Undo(file, log, Change{ID: all[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"agent": `"claude"`, "model": `"large"`} {
@@ -551,6 +551,22 @@ func TestASecretIsntJoined(t *testing.T) {
 	set(t, "shell", "env TOKEN=sk-ant-REDACTED zsh")
 	if all := changes(t); len(all) != 2 || !all[0].Hidden || all[1].Hidden || all[1].ID != first.ID {
 		t.Errorf("%+v", all)
+	}
+}
+
+// An agent's undo of a plugin's number keeps its values, so it can be undone.
+func TestAnAgentsUndoOfAPluginsNumberCanBeUndone(t *testing.T) {
+	home(t)
+	c := set(t, "plugins.tally.n", 3)
+	u, err := undo(c.ID, "Helper", "t1")
+	if err != nil || u.Hidden || u.By != "Helper" || u.Tab != "t1" {
+		t.Fatalf("%+v, %v", u, err)
+	}
+	if _, err := undo(u.ID, "Helper", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := settings.RawValue(paths.Settings(), "plugins.tally.n"); string(raw) != "3" {
+		t.Errorf("it's %s", raw)
 	}
 }
 

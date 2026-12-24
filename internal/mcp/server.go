@@ -175,11 +175,13 @@ type (
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
 	settingsArgs struct {
-		Project string  `json:"project,omitempty" jsonschema:"the project whose settings they are, by id or name, or this for this tab's own"`
-		Name    string  `json:"name,omitempty" jsonschema:"the setting's name, from the list"`
-		Value   *string `json:"value,omitempty" jsonschema:"what to set it to, as text (off, 24, #88c0d0)"`
-		Clear   bool    `json:"clear,omitempty" jsonschema:"true to take it out, so the main settings count again"`
-		IfEmpty bool    `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
+		Project string `json:"project,omitempty" jsonschema:"whose settings, by id or name, or this for this tab's own project; none is InOut's own"`
+		Name    string `json:"name,omitempty" jsonschema:"the setting's name, from the list"`
+		Value   any    `json:"value,omitempty" jsonschema:"what to set it to, as text (off, 24, #88c0d0), or JSON for a list or table, given whole"`
+		Clear   bool   `json:"clear,omitempty" jsonschema:"true to take it out, so its default (or for a project the main setting) counts"`
+		Undo    string `json:"undo,omitempty" jsonschema:"the id of a change to put back"`
+		Changes bool   `json:"changes,omitempty" jsonschema:"true to list the last changes, who made each and its id"`
+		IfEmpty bool   `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
 	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
@@ -315,8 +317,16 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
-	add(m, s, "settings", "A project's settings (name, repo, about, colour, agent, model, notifications and more), each with what it's for and where its value came from, and for the harness or a main agent a way to change one with name and value or clear when the user asks, which says how to undo it.",
-		func(a settingsArgs) (string, any) { return "settings", a })
+	addWithin(m, s, "settings", "InOut's own settings (theme, keys, notifications and quiet hours, sleep and more), or with project a project's (name, repo, about, colour, agent, model and more): lists them, says more of the one named, and when the user asks sets it to value, clears it or undoes a change by its id (yours or theirs, from changes), first asking them in InOut's window for a few, which can take minutes.",
+		settingsWait, func(a settingsArgs) (string, any) {
+			// Any JSON is taken, as refusing one that isn't text would say it
+			// back, and it could be a password.
+			if _, text := a.Value.(string); a.Value != nil && !text {
+				raw, _ := json.Marshal(a.Value) // it came as JSON
+				a.Value = string(raw)
+			}
+			return "settings", a
+		})
 	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
@@ -440,6 +450,15 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 		}
 		return &res, nil
 	}
+}
+
+// settingsWait is how long a settings call gives the server: one that changes
+// something may ask the user first, for 10 minutes at most.
+func settingsWait(a settingsArgs) time.Duration {
+	if a.Value != nil || a.Clear || a.Undo != "" {
+		return 11 * time.Minute
+	}
+	return callWait
 }
 
 // startWait is how long a start_session call gives the server: a worktree

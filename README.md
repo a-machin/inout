@@ -748,7 +748,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
 | `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold control-plane`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
-| `inout settings --project <project> [<name> [<value>]]` | Lists a project's settings, or changes one and says how to undo it, as an agent does when you ask it to: `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out, so yours count again. `--if-empty` leaves one that's there |
+| `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
@@ -761,7 +761,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
-| `settings` | anyone in the project, and any main agent, to read; harness, main agents to change | Lists a project's settings and where each value came from, sets one or puts it back, and says how to undo it (see [A project's own settings](#a-projects-own-settings)) |
+| `settings` | any session for InOut's own and its own project's; harness, main agents for any project's | Lists settings, sets one or takes it out, lists the last changes and undoes one. A few ask you first (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
@@ -966,6 +966,16 @@ Each change is written to `settings.json` straight away, changing only that sett
 
 "Switch with light and dark mode", beside Theme, makes `theme` a pair. Your theme goes on the side it's like, with the last one you used on the other, and each side then has its own row. Off, it's the theme that's showing.
 
+### Asking an agent to change a setting
+
+Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
+
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+
+A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says.
+
+A plugin may keep a password under any name, so an agent only sees a plugin's setting when the plugin says it's a switch, a number or one of a list of choices. Any other is "set, not shown", and changing one can't be undone, as the old text isn't kept. The box says so, and how long the new text is: `v` shows it, there only, and `v` again hides it.
+
 ### Moving a setup to another computer
 
 `inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes and agents, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. The palette has all three, as "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded", each in a tab that asks what it needs.
@@ -1004,7 +1014,7 @@ What's set here is kept in a `settings.json` in the project's own folder (the on
 
 `about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. When a project has none, InOut asks its main agent to write one, once, along with the next prompt it gets. If you've written one by the time it answers, yours stays. Tell an agent to change it and it does. Setting it to `""` keeps it empty, and then nothing asks. A main agent that was already running when you updated InOut hasn't the `settings` tool, and reloading its tab doesn't give it one. It's asked once it has been started again: closed and reopened, or woken after sleeping.
 
-Any main agent can change them for you, in any project, with the `settings` tool or `inout settings`: "make this project's colour green", "stop notifications from the kitchen timer project". The answer says how to put the old value back. Every session in the project can read them. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
+Any session in the project can change them for you with the `settings` tool or `inout settings`, and any main agent can in every project: "make this project's colour green", "stop notifications from the kitchen timer project". The answer has the change's id, which puts the old value back. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
 
 ## Commands
 

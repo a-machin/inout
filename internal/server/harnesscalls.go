@@ -192,7 +192,9 @@ func (s *Server) registerHarnessCalls() {
 	}
 	s.calls["project-status"] = s.projectStatusCall
 	s.calls["project-set-repo"] = s.projectSetRepo
-	s.calls["settings"] = s.settingsCall
+	s.calls["settings"] = func(caller string, raw json.RawMessage) (any, error) {
+		return s.settingsCall(caller, raw, func(questionArgs) (string, error) { return askNobody, nil })
+	}
 	s.calls["project-create"] = s.projectCreate
 	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {

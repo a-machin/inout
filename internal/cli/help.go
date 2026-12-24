@@ -140,7 +140,7 @@ var commands = []command{
 	{"offer", "Show the user a file in a pop-up and print what they picked"},
 	{"tab", "Open a tab (a shell, or a Claude session with a first prompt), or reopen one that closed"},
 	{"act", "Run one of InOut's own actions by name: split tabs, fold, open the board, or list them all"},
-	{"settings", "List a project's settings, or change one and see how to undo it"},
+	{"settings", "List InOut's settings or a project's, change one, or undo a change"},
 	{"goto", "Take the window the user last typed in to a tab"},
 	{"notes-path", "Print the full path of this tab's notes file"},
 	{"plugin", "Install, list, remove or check plugins"},
