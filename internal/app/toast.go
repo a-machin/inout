@@ -139,6 +139,7 @@ func (m *Model) clearToast() {
 // session that has just come on screen has done its job. A note is about
 // the open session, and a plugin's toast shows whatever is open.
 func (m *Model) toastOnSelect(prev, now Selection) {
+	m.openedSeen(now.Tab)
 	t := m.toast
 	if t == nil || now.Tab == prev.Tab || t.tab != now.Tab || t.kind == toastNote || t.kind == toastPlugin {
 		return
@@ -149,6 +150,7 @@ func (m *Model) toastOnSelect(prev, now Selection) {
 // toastSeen takes down the toast when it's about tab id of the floating
 // space, which is about to show: no change of selection says so.
 func (m *Model) toastSeen(id string) {
+	m.openedSeen(id)
 	if t := m.toast; t != nil && t.tab == id && t.kind != toastNote && t.kind != toastPlugin {
 		m.clearToast()
 	}
@@ -336,13 +338,19 @@ func (m *Model) inFloat(id string) bool {
 // showing, which hides the toast) to the top unread row of its NEEDS YOU, else
 // to the next tab waiting on A, longest first, going round from the one A is
 // on: the one the open float shows, else the one the terminal shows. From a tab
-// that isn't waiting it's the one waiting longest. With no other it does
-// nothing.
+// that isn't waiting it's the one waiting longest. With no other it goes to
+// what an agent has just opened, if anything (goToOpened).
 // The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
+	return m.awayFromHere(m.nextNeedsYou)
+}
+
+// awayFromHere runs goes, keeping where A was for going back when it moved
+// them and no run of hops has kept it already.
+func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
-	cmd := m.nextNeedsYou()
+	cmd := goes()
 	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
 	}
@@ -409,7 +417,7 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 			return m.goToWaitingTab(id)
 		}
 	}
-	return nil
+	return m.goToOpened()
 }
 
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the

@@ -39,6 +39,7 @@ const (
 	palSettings                // open a project's settings page
 	palFound                   // a session the server found: go to it, or resume it
 	palTakeOut                 // take a tab out of the split (see splitpick.go)
+	palOpened                  // go to what an agent has just opened, or list it (see opened.go)
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -334,7 +335,13 @@ func (m *Model) paletteResults() []palItem {
 	if q == "" {
 		// Where A was comes first, so the palette and enter go back there.
 		recent, rest := m.paletteRecentRows(sessions)
-		return append(append(append(append(recent, rest...), projects...), actions...), m.typedPaletteItems(q)...)
+		// What an agent has just opened is above that, but never highlighted
+		// first: enter goes where it always does.
+		var top []palItem
+		if !m.palette.command {
+			top = m.openedPalette()
+		}
+		return append(append(append(append(append(top, recent...), rest...), projects...), actions...), m.typedPaletteItems(q)...)
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
@@ -803,9 +810,13 @@ func (m *Model) paletteKeep(held heldRow) {
 }
 
 // paletteBest is the row to highlight: the best score, the earliest row (so
-// a tab) winning a tie.
+// a tab) winning a tie. The row about what was just opened is never it while
+// there's another.
 func (m *Model) paletteBest(res []palItem) int {
 	best := 0
+	if len(res) > 1 && res[0].kind == palOpened {
+		best = 1
+	}
 	for i, it := range res {
 		if it.score > res[best].score {
 			best = i
@@ -1028,6 +1039,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.goToChanges(it.project)
 	case palSettings:
 		return m.openProjectSettings(it.project)
+	case palOpened:
+		return m.awayFromHere(m.goToOpened)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

@@ -107,6 +107,10 @@ type TabRecord struct {
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
+	// ByAgent is set when an agent's session opened the tab, also where
+	// OpenedBy is left empty. A closed tab doesn't keep it, as it's the user
+	// who reopens one.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Hints are the keys the tab's program has sent for the bottom bar. They
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.

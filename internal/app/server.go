@@ -377,6 +377,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)
+	m.openedChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
 	m.followScopes()
