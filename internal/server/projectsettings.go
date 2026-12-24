@@ -272,7 +272,7 @@ func (s *Server) undoForProjectAs(project string, seen settingslog.Change, who b
 			if who == (by{}) {
 				return settingslog.UndoSeen(file, log, seen)
 			}
-			return settingslog.Undo(file, log, id, who.name, who.tab)
+			return settingslog.Undo(file, log, settingslog.Change{ID: id, By: who.name, Tab: who.tab})
 		}
 		back, err := undo(paths.ProjectSettings(p.ID), paths.SettingChanges())
 		if err == nil || errors.Is(err, settingslog.ErrNotNoted) {

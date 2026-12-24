@@ -26,9 +26,13 @@ func js(v any) json.RawMessage {
 
 func move(name string, to any) settings.Move { return settings.Move{Name: name, To: js(to)} }
 
+// declared is what the made-up plugin tally says of its settings.
+var declared = settings.PluginSettings{"plugins.tally.n": {Type: "number", Max: 9}, "plugins.tally.note": {Type: "text"}}
+
 // makes makes c in the main settings.
 func makes(t *testing.T, c Change) Change {
 	t.Helper()
+	c.Declared = declared
 	c, err := Make(paths.Settings(), paths.SettingChanges(), c)
 	if err != nil || c.ID == "" {
 		t.Fatalf("%+v, %v", c, err)
@@ -42,7 +46,7 @@ func set(t *testing.T, name string, to any) Change {
 }
 
 func undo(id, by, tab string) (Change, error) {
-	return Undo(paths.Settings(), paths.SettingChanges(), id, by, tab)
+	return Undo(paths.Settings(), paths.SettingChanges(), Change{ID: id, By: by, Tab: tab, Declared: declared})
 }
 
 func changes(t *testing.T) []Change {
@@ -126,6 +130,38 @@ func TestUndoSaysWhoChangedItSince(t *testing.T) {
 	}
 }
 
+// Any text of a plugin's could be a password, whatever it's called.
+func TestAPluginsTextIsNeverKept(t *testing.T) {
+	home(t)
+	for _, c := range []Change{
+		{Move: move("plugins.tally.note", "made-up")},
+		{Move: move("plugins.tally.note", "made-up again")},
+		{Move: move("plugins.tally.undeclared", "made-up")},
+		{Move: move("plugins.tally.n", "made-up")},
+		{Move: move("vim", false), With: []settings.Move{move("plugins.tally.note", "made-up with it")}},
+		{Move: settings.Move{Name: "plugins.tally.note"}}, // cleared, so it's what was there before
+	} {
+		if made := makes(t, c); !made.Hidden {
+			t.Errorf("%s was kept", c.Name)
+		}
+	}
+	if text, _ := os.ReadFile(paths.SettingChanges()); strings.Contains(string(text), "made-up") {
+		t.Errorf("the file has it: %s", text)
+	}
+}
+
+func TestAPluginsNumberIsKept(t *testing.T) {
+	home(t)
+	c := set(t, "plugins.tally.n", 2)
+	if c.Hidden {
+		t.Fatal("it isn't kept")
+	}
+	u, err := UndoSeen(paths.Settings(), paths.SettingChanges(), c)
+	if err != nil || u.Hidden || value(t, "plugins.tally.n") != "" {
+		t.Errorf("undoing it: %+v, %v", u, err)
+	}
+}
+
 func TestAKeyIsNeverKept(t *testing.T) {
 	home(t)
 	set(t, "plugins.tally.apiKey", "made-up-one")
@@ -165,12 +201,12 @@ func TestAProjectsAgentTakesItsModelWithIt(t *testing.T) {
 	if err != nil || model() != "" {
 		t.Fatalf("%v, and the model is %s", err, model())
 	}
-	u, err := Undo(file, log, c.ID, "", "")
+	u, err := Undo(file, log, Change{ID: c.ID})
 	if err != nil || model() != `"opus"` {
 		t.Errorf("%v, and the model is %s", err, model())
 	}
 	os.RemoveAll(paths.ProjectDir("garden"))
-	if _, err := Undo(file, log, u.ID, "", ""); err == nil {
+	if _, err := Undo(file, log, Change{ID: u.ID}); err == nil {
 		t.Error("undone in a project that has gone")
 	}
 	if _, err := os.Stat(paths.ProjectDir("garden")); err == nil {
@@ -200,7 +236,7 @@ func TestAFailedSaveIsntNoted(t *testing.T) {
 
 func TestAWholeTableIsOneChange(t *testing.T) {
 	home(t)
-	set(t, "keys", map[string]string{"new-tab": "ctrl+t"})
+	makes(t, Change{By: "Helper", Move: move("keys", map[string]string{"new-tab": "ctrl+t"})})
 	c := set(t, "keys", map[string]string{"new-tab": "ctrl+n", "tally.show": "ctrl+t"})
 	if _, err := undo(c.ID, "", ""); err != nil {
 		t.Fatal(err)
@@ -295,7 +331,7 @@ func TestAnAgentIsntPutBackUnderAnothersModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	var since *Since
-	if _, err := Undo(file, log, c.ID, "", ""); !errors.As(err, &since) || since.Name != "model" || since.Change == nil || since.Change.By != "Helper" {
+	if _, err := Undo(file, log, Change{ID: c.ID}); !errors.As(err, &since) || since.Name != "model" || since.Change == nil || since.Change.By != "Helper" {
 		t.Errorf("undoing it gave %v", err)
 	}
 }
@@ -338,7 +374,7 @@ func TestNullTakesTheSettingOut(t *testing.T) {
 
 func TestANameInAnotherCaseIsThatSetting(t *testing.T) {
 	home(t)
-	set(t, "theme", "nord")
+	makes(t, Change{By: "Helper", Move: move("theme", "nord")})
 	if c := set(t, "Theme", "dark"); c.Name != "theme" || string(c.From) != `"nord"` {
 		t.Errorf("noted as %+v", c)
 	}
@@ -480,7 +516,7 @@ func TestAProjectsAgentInStepsIsOneChange(t *testing.T) {
 	if len(all) != 3 {
 		t.Fatalf("%+v", all)
 	}
-	if _, err := Undo(file, log, all[0].ID, "", ""); err != nil {
+	if _, err := Undo(file, log, Change{ID: all[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"agent": `"claude"`, "model": `"large"`} {
@@ -515,5 +551,21 @@ func TestASecretIsntJoined(t *testing.T) {
 	set(t, "shell", "env TOKEN=sk-ant-REDACTED zsh")
 	if all := changes(t); len(all) != 2 || !all[0].Hidden || all[1].Hidden || all[1].ID != first.ID {
 		t.Errorf("%+v", all)
+	}
+}
+
+// An agent's undo of a plugin's number keeps its values, so it can be undone.
+func TestAnAgentsUndoOfAPluginsNumberCanBeUndone(t *testing.T) {
+	home(t)
+	c := set(t, "plugins.tally.n", 3)
+	u, err := undo(c.ID, "Helper", "t1")
+	if err != nil || u.Hidden || u.By != "Helper" || u.Tab != "t1" {
+		t.Fatalf("%+v, %v", u, err)
+	}
+	if _, err := undo(u.ID, "Helper", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := settings.RawValue(paths.Settings(), "plugins.tally.n"); string(raw) != "3" {
+		t.Errorf("it's %s", raw)
 	}
 }

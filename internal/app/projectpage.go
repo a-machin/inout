@@ -200,6 +200,9 @@ func ownText(all []settings.Value, name string) (string, bool) {
 
 // settingWords is value v of row r in words, for a sentence.
 func (m *Model) settingWords(r settingRow, v any) string {
+	if hides(r, v) {
+		return hiddenText
+	}
 	if n, ok := wholeNumber(v); ok {
 		return numberWords(r, n)
 	}

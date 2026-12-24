@@ -275,7 +275,7 @@ func changed(path string, data []byte, err error, edit func([]entry) ([]entry, e
 		return nil, err
 	default:
 		if entries, err = parseObject(data); err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+			return nil, unreadable(path, data, err)
 		}
 	}
 	if entries, err = edit(entries); err != nil {

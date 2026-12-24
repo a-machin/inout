@@ -65,7 +65,6 @@ type Problem struct {
 	Path         string
 	Line, Column int
 	Key, Text    string
-	Near         string // the word there, for a file that isn't JSON
 }
 
 func (p *Problem) Error() string {

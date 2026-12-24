@@ -48,6 +48,42 @@ func ownCall(t *testing.T, srv *Server, caller, says string, args settingsAsked)
 	return got, asked, ""
 }
 
+// withTally gives srv a plugin that declares a setting of each type.
+func withTally(t *testing.T, srv *Server) {
+	t.Helper()
+	installFakeWith(t, "tally", nil, nil, map[string]any{}, `
+[[settings]]
+key = "limit"
+title = "Limit"
+type = "number"
+max = 9
+default = 1
+
+[[settings]]
+key = "loud"
+title = "Loud"
+type = "bool"
+default = false
+
+[[settings]]
+key = "mode"
+title = "Mode"
+type = "choice"
+choices = ["calm", "brisk"]
+default = "calm"
+
+[[settings]]
+key = "note"
+title = "Note"
+type = "text"
+default = ""
+`)
+	srv.loadPlugins()
+	if len(srv.declared()) < 4 {
+		t.Fatalf("it declares %+v", srv.declared())
+	}
+}
+
 func value(text string) *string { return &text }
 
 // inFile is what the settings file has for name.
@@ -224,6 +260,7 @@ func TestSettingsAreChangedAsTheTabTheyreRunIn(t *testing.T) {
 // mustn't hide the command the user is saying yes to.
 func TestTheQuestionShowsWhatTheyAgreeTo(t *testing.T) {
 	srv, _, ids := ownServer(t, `{"plugins": {"tally": {"limit": 3, "token": "made-up-old"}}, "keys": {"forum": "prefix F", "board": "prefix B"}}`, "agent")
+	withTally(t, srv)
 	for _, tc := range []struct {
 		name, value string
 		has, hasnt  []string
@@ -334,6 +371,7 @@ func TestProjectSettingsNotShownOrChanged(t *testing.T) {
 func TestAPluginsTextIsNeverShown(t *testing.T) {
 	const secret = "made-up-word"
 	srv, _, ids := ownServer(t, `{"plugins": {"tally": {"limit": 3, "loud": true, "note": "`+secret+`", "more": {"word": ["`+secret+`"]}}}}`, "agent")
+	withTally(t, srv)
 	for _, name := range []string{"", "plugins", "plugins.tally", "plugins.tally.note", "plugins.tally.more"} {
 		got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: name})
 		out, _ := json.Marshal(got)
@@ -388,5 +426,45 @@ func TestWhatCantBeSeenIsShownAsItsNumber(t *testing.T) {
 		if want := `"a\nb\u001b[8mc\u200bd\u202ee\u00a0f\u007fg\u2028h\ti"`; !strings.Contains(strings.ReplaceAll(text, `\x7f`, `\u007f`), want) {
 			t.Errorf("%s: no %s in %s", name, want, text)
 		}
+	}
+}
+
+// What a plugin says is a switch, a number or one of its choices is shown, and
+// an agent's change to it and its undo can both be undone. A text's can't.
+func TestAPluginsSwitchCanBeUndoneTwice(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"plugins": {"tally": {"limit": 3, "loud": true, "mode": "calm", "note": "made-up-word"}}}`, "agent")
+	withTally(t, srv)
+	call := func(a settingsAsked) (ownSettingsAnswer, string) {
+		t.Helper()
+		got, asked, fail := ownCall(t, srv, ids["agent"], askYes, a)
+		if len(asked) != 1 || strings.Contains(asked[0].Body, "can't be undone") != (a.Name == "plugins.tally.note") {
+			t.Errorf("%+v asked %+v", a, asked)
+		}
+		return got, fail
+	}
+	for name, v := range map[string][3]string{"limit": {"4", "4", "3"}, "loud": {"false", "false", "true"}, "mode": {"brisk", `"brisk"`, `"calm"`}} {
+		name = "plugins.tally." + name
+		got, fail := call(settingsAsked{Name: name, Value: value(v[0])})
+		if raw, _ := json.Marshal(got.Settings); fail != "" || got.Change == "" || !strings.Contains(string(raw), `"value":`+v[1]) {
+			t.Fatalf("%s gave %+v, %q", name, got, fail)
+		}
+		back, fail := call(settingsAsked{Undo: got.Change})
+		if fail != "" || back.Change == "" || inFile(t, srv, name) != v[2] {
+			t.Fatalf("undoing %s gave %+v, %q", name, back, fail)
+		}
+		if again, fail := call(settingsAsked{Undo: back.Change}); fail != "" || again.Change == "" || inFile(t, srv, name) != v[1] {
+			t.Errorf("undoing that gave %+v, %q", again, fail)
+		}
+	}
+	got, fail := call(settingsAsked{Name: "plugins.tally.note", Value: value("another")})
+	if fail != "" || got.Change != "" || !strings.Contains(got.Note, "can't be undone") || got.Settings[0].Value != nil {
+		t.Errorf("the note gave %+v, %q", got, fail)
+	}
+	if log, _ := os.ReadFile(paths.SettingChanges()); strings.Contains(string(log), "made-up-word") || strings.Contains(string(log), "another") {
+		t.Errorf("the list on disk has the text:\n%s", log)
+	}
+	// One that has gone declares nothing, so nothing of its is shown.
+	if safe, _ := showable(nil, "plugins.tally.limit", []byte("3")); safe != nil {
+		t.Errorf("a plugin that isn't here shows %s", safe)
 	}
 }

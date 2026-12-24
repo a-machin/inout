@@ -325,7 +325,11 @@ func (m *Model) placeAct(r settingRow) {
 	case rowNumber:
 		p.input = NewInput(numberTyped(v), m.set.Vim)
 	case rowText:
-		p.input = NewInput(v.(string), m.set.Vim)
+		text := v.(string)
+		if hides(r, v) {
+			text = ""
+		}
+		p.input = NewInput(text, m.set.Vim)
 	case rowWords:
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowLong:
@@ -588,7 +592,7 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 	if id == p.sel && p.typing() || !m.placeSelect(id) {
 		return nil
 	}
-	r := m.placeNow()
+	r := m.rowNow()
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
@@ -643,7 +647,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return append(m.editorNow().Hints(m), esc)
 	case p.inside && r.kind == rowChange:
 		var out []Hint
-		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden {
+		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden && p.canUndo(c) {
 			out = []Hint{{Key: "⏎", Label: "undo this one", Press: "enter"}}
 		}
 		return append(out, Hint{Key: "g", Label: "go to the setting", Press: "g"}, esc)

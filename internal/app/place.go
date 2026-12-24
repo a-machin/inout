@@ -441,8 +441,8 @@ func (m *Model) placeInto() {
 	}
 }
 
-// placeNow is the selected row.
-func (m *Model) placeNow() settingRow {
+// rowNow is the selected row.
+func (m *Model) rowNow() settingRow {
 	r, _ := m.settingsPage.row()
 	return r
 }

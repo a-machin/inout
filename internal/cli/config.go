@@ -79,6 +79,7 @@ func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			_, installed := reg.Plugins[id]
 			return installed || plugin.IsBuiltin(id)
 		},
+		Declared: pluginsDeclared,
 	}}
 	if out, ok := stdout.(*os.File); ok && term.IsTerminal(out.Fd()) && stdinIsTerminal() {
 		in := bufio.NewReader(stdin)
@@ -92,6 +93,32 @@ func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	return c.run(args)
+}
+
+// pluginsDeclared is what the plugins here say their settings can be. One that
+// can't be read declares nothing.
+func pluginsDeclared() settings.PluginSettings {
+	out := settings.PluginSettings{}
+	add := func(id string, m *plugin.Manifest, err error) {
+		if err != nil || m == nil {
+			return
+		}
+		for _, s := range m.Settings {
+			out["plugins."+id+"."+s.Key] = settings.PluginSetting{Type: s.Type, Choices: s.Choices, Min: s.Min, Max: s.Max}
+		}
+	}
+	for _, b := range plugin.Builtins() {
+		m, err := plugin.BuiltinManifest(b)
+		add(b.ID, m, err)
+	}
+	reg, _ := plugin.LoadRegistry(paths.PluginsFile())
+	for id := range reg.Plugins {
+		if !plugin.IsBuiltin(id) {
+			m, err := plugin.ReadManifest(paths.PluginDir(id))
+			add(id, m, err)
+		}
+	}
+	return out
 }
 
 func (c configCmd) run(args []string) int {
@@ -229,6 +256,17 @@ func (c configCmd) save(file string) int {
 	parts, _, _ := settings.Parts(f.Settings)
 	c.say("Saved this setup to %s: %s, %s, %s and %s.", shown, count(len(parts), "setting"),
 		count(len(f.Folders["themes"]), "theme"), count(len(f.Folders["agents"]), "agent"), count(len(f.Folders["roles"]), "role"))
+	var hidden []string
+	left = slices.DeleteFunc(left, func(l setupfile.Left) bool {
+		if l.Why == setupfile.MayBeSecret {
+			hidden = append(hidden, l.What)
+		}
+		return l.Why == setupfile.MayBeSecret
+	})
+	if len(hidden) > 0 {
+		fmt.Fprintln(c.out)
+		c.say("Left out, as they could be passwords: %s. Set them on the other computer, in Settings.", strings.Join(hidden, ", "))
+	}
 	if len(left) > 0 {
 		c.heading("Left out:")
 		for _, l := range left {

@@ -38,10 +38,14 @@ type Change struct {
 	// With is what went with it, in the same step: the model that was chosen
 	// for the agent that changed.
 	With   []settings.Move `json:"with,omitempty"`
-	Hidden bool            `json:"hidden,omitempty"` // a value looked like a key, so it has no values
+	Hidden bool            `json:"hidden,omitempty"` // a value could be a password or key, so it has no values
 	Undoes string          `json:"undoes,omitempty"` // the change this one undid
 
 	Recorded bool `json:"recorded,omitempty"` // it isn't in a settings file (see Record)
+
+	// Declared is what the plugins here declare: a value of a plugin's is only
+	// kept when it says that may be shown.
+	Declared settings.PluginSettings `json:"-"`
 
 	Undone bool `json:"-"` // it has been undone, and that hasn't been undone
 }
@@ -50,7 +54,7 @@ var (
 	// ErrUndone is Undo's error for a change that has been undone already.
 	ErrUndone = errors.New("it has been undone already")
 	// ErrHidden is Undo's error for a change whose values weren't kept.
-	ErrHidden = errors.New("a value in it looked like a password or key, so it wasn't kept to put back")
+	ErrHidden = errors.New("a value in it could be a password or key, so it wasn't kept to put back")
 	// ErrRecorded is Undo's error for a change that isn't in a settings file.
 	ErrRecorded = errors.New("it isn't in the settings, so it can't be put back from here")
 	// ErrStepped is UndoSeen's error for a change that a later step was joined to.
@@ -156,7 +160,7 @@ func Record(log string, c Change) (Change, error) {
 	return c, err
 }
 
-// noted adds c to the list, less its values when one looks like a password or
+// noted adds c to the list, less its values when one could be a password or
 // key. The list must be locked.
 func noted(log string, c Change) (Change, error) {
 	id := make([]byte, 8)
@@ -165,6 +169,9 @@ func noted(log string, c Change) (Change, error) {
 	put := add
 	ms := c.moves()
 	secret := slices.ContainsFunc(ms, func(m settings.Move) bool {
+		if m.Name == "plugins" || strings.HasPrefix(m.Name, "plugins.") {
+			return !c.Declared.Shows(m.Name, m.From) || !c.Declared.Shows(m.Name, m.To)
+		}
 		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
 	})
 	if one, ok := joined(log, c); ok && !secret { // which would lose the values before it
@@ -312,14 +319,15 @@ func ToUndo(newestFirst []Change, skip ...string) (c Change, ok bool) {
 	return Change{}, false
 }
 
-// Undo puts back in the settings file what change id in log changed, for the
-// agent called by in tab, or for the person when both are "". file is the one
-// the change was made in. It does nothing when any of it has been changed
+// Undo puts back in the settings file what the change in log with ask's ID
+// changed, for the agent called ask's By in its Tab, or for the person when
+// both are "". Its Declared is as for Make, so that the undo can be undone. file
+// is the one the change was made in. It does nothing when any of it has been changed
 // since, and says so with a *Since. The undo is a change in the list as any
 // other, and is what it returns.
-func Undo(file, log, id, by, tab string) (undo Change, err error) {
+func Undo(file, log string, ask Change) (undo Change, err error) {
 	err = locked(log, func() error {
-		undo, err = undone(file, log, id, by, tab, time.Time{})
+		undo, err = undone(file, log, Change{ID: ask.ID, By: ask.By, Tab: ask.Tab, Declared: ask.Declared})
 		return err
 	})
 	return undo, err
@@ -329,15 +337,16 @@ func Undo(file, log, id, by, tab string) (undo Change, err error) {
 // joined to it since, which they didn't see, it's ErrStepped.
 func UndoSeen(file, log string, c Change) (undo Change, err error) {
 	err = locked(log, func() error {
-		undo, err = undone(file, log, c.ID, "", "", c.At)
+		undo, err = undone(file, log, Change{ID: c.ID, At: c.At, Declared: c.Declared})
 		return err
 	})
 	return undo, err
 }
 
-// undone is Undo with the list locked, of the change as it was at seen, unless
-// that's zero.
-func undone(file, log, id, by, tab string, seen time.Time) (Change, error) {
+// undone is Undo with the list locked: of the change with ask's ID, as it was
+// at ask's time unless that's zero, for ask's By and Tab.
+func undone(file, log string, ask Change) (Change, error) {
+	id, seen := ask.ID, ask.At
 	changes, err := Changes(log, 0)
 	if err != nil {
 		return Change{}, err
@@ -373,7 +382,7 @@ func undone(file, log, id, by, tab string, seen time.Time) (Change, error) {
 		}
 		return Change{}, err
 	}
-	u := Change{By: by, Tab: tab, Project: c.Project, Undoes: id}
+	u := Change{By: ask.By, Tab: ask.Tab, Project: c.Project, Undoes: id, Declared: ask.Declared}
 	u.setMoves(back)
 	return noted(log, u)
 }

@@ -267,8 +267,8 @@ func TestWhatOpensOverTheTabSaysEscGoesBack(t *testing.T) {
 		if got := h.done(protocol.Act{Name: name}); got.Undo != protocol.ActUndoEsc {
 			t.Errorf("%s: %+v", name, got)
 		}
-		up := h.m.actPlaceNow()
-		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || got.Undo != "" || h.m.actPlaceNow() != up {
+		up := h.m.placeNow()
+		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || got.Undo != "" || h.m.placeNow() != up {
 			t.Errorf("%s again: %+v", name, got)
 		}
 	}
@@ -302,7 +302,21 @@ func TestAnAgentOpensAProjectsSettings(t *testing.T) {
 	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Said != actThere {
 		t.Errorf("again: %+v", got)
 	}
-	if got := h.done(protocol.Act{Name: "settings"}); got.Said == actThere || h.m.settingsPage.group == groupProject {
+	if got := h.acts(protocol.Act{Name: "settings"}); !got.Busy {
 		t.Errorf("the main ones, with pa's up: %+v", got)
+	}
+}
+
+// The settings and the notifications are tabs of one float, so going from one
+// to the other is going somewhere.
+func TestAnAgentGoesFromTheNotificationsToTheSettings(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.done(protocol.Act{Name: "notifications"})
+	from := h.m.placeNow()
+	if cmd, why := h.m.actGo(protocol.Act{Name: "settings"}); why != "" || !h.m.placeShowing() {
+		t.Fatalf("%v %q", cmd, why)
+	}
+	if h.m.placeNow() == from {
+		t.Error("it's the same place")
 	}
 }

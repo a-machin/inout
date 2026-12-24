@@ -48,14 +48,11 @@ const actThere = "that's where the window was already"
 func (m *Model) actOpen(a protocol.Act) bool {
 	switch a.Name {
 	case "settings", "project-settings":
-		if !m.placeShowing() {
+		if !m.placeShowing() || m.settingsPage.finding() {
 			return false
 		}
-		p := m.settingsPage
-		if a.Name == "settings" {
-			return p.group != groupProject
-		}
-		return p.group == groupProject && p.here == a.Project && !p.finding()
+		own := m.settingsPage.group == groupProject
+		return own == (a.Project != "") && (!own || m.settingsPage.here == a.Project)
 	case "help":
 		_, up := m.shell.float.(helpFloat)
 		return up
@@ -74,7 +71,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.placeShowing() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
@@ -223,31 +220,26 @@ func (m *Model) actFold(name string, fold bool) protocol.Act {
 // actPlace is what tells one place in the window from another.
 type actPlace struct {
 	tab, here, asked string
+	on               string // the open float's tab
 	picked           bool
 	float            Float
 	mode             mode
 	scope            Scope
-	settings         string
 	news             int
 }
 
-func (m *Model) actPlaceNow() actPlace {
-	settings := "" // whose are up
-	if m.placeShowing() {
-		if settings = "main"; m.settingsPage.group == groupProject {
-			settings = "project " + m.settingsPage.here
-		}
-	}
-	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, settings, len(m.newAsks)}
+func (m *Model) placeNow() actPlace {
+	_, on, _ := m.ScopeOpen()
+	return actPlace{m.focused, m.here(), m.forumAsked, on, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
 }
 
 // actGoes does an action that goes somewhere. What the bottom bar would say of
 // a key that got nowhere is why it didn't.
 func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
-	from, notice := m.actPlaceNow(), m.notice
+	from, notice := m.placeNow(), m.notice
 	m.notice = ""
 	cmd, why := m.actGo(a)
-	if m.actPlaceNow() == from {
+	if m.placeNow() == from {
 		if why == "" {
 			why = m.notice
 		}
@@ -259,7 +251,7 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	if why != "" {
 		return actWhy(why), cmd
 	}
-	if m.actPlaceNow() == from {
+	if m.placeNow() == from {
 		return protocol.Act{Said: actThere}, cmd
 	}
 	answer := protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
@@ -321,8 +313,8 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 			return nil, "the top level has no settings of its own: settings opens the main ones"
 		}
 		cmd = m.openProjectSettings(a.Project)
-		if m.placeShowing() && m.settingsPage.here != a.Project {
-			return cmd, "something typed in another project's settings isn't saved, so those stayed up"
+		if p := m.settingsPage; m.placeShowing() && p.here != a.Project {
+			return cmd, "the settings have something typed for " + m.projectName(p.here) + " that isn't saved"
 		}
 		return cmd, ""
 	case "help":

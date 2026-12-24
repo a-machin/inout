@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -40,12 +41,12 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 			goToRow(t, h, set.Label)
 			p.find = NewInput("", false)
 			typeText(h, typed)
-			if r := h.m.placeNow(); r.key != set.Name {
+			if r := h.m.rowNow(); r.key != set.Name {
 				t.Errorf("typing %q is on %q", typed, r.label)
 			}
 		}
 		h.press("tab") // to its group
-		if r := h.m.placeNow(); r.key != set.Name || p.group != groupOf(r) || p.finding() {
+		if r := h.m.rowNow(); r.key != set.Name || p.group != groupOf(r) || p.finding() {
 			t.Errorf("tab from %s went to %q in %s", set.Name, r.label, p.group)
 		}
 	}
@@ -59,7 +60,7 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 func TestTypingFindsAndEscGoesBack(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "motoin")
-	if r := h.m.placeNow(); r.label != "Animation" {
+	if r := h.m.rowNow(); r.label != "Animation" {
 		t.Errorf("a slip finds %q", r.label)
 	}
 	h.press("ctrl+u")
@@ -99,7 +100,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	}
 	h.m.placeSelect("/notify/")
 	h.press("enter")
-	r := h.m.placeNow()
+	r := h.m.rowNow()
 	wantSaid(t, "beside it", foot(t, h), "changed", "Default", "Use default")
 	h.press("u")
 	if v := fileValue(t, path, r.key); v != "" {
@@ -204,12 +205,12 @@ func TestChoosingThePrefix(t *testing.T) {
 func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
 	h.press("ctrl+b", ",")
-	if r := h.m.placeNow(); r.key != brokenKey {
+	if r := h.m.rowNow(); r.key != brokenKey {
 		t.Errorf("it opened on %s", r.key)
 	}
 	goToRow(t, h, "Wait before the shortcut list")
 	wantSaid(t, "beside it", foot(t, h), "can't be read", "it stops before its end", "Choose \"Open settings.json\"")
-	if v := h.m.placeListValue(h.m.placeNow()); strings.Contains(v, "‹") || strings.Contains(foot(t, h), "Type it") {
+	if v := h.m.placeListValue(h.m.rowNow()); strings.Contains(v, "‹") || strings.Contains(foot(t, h), "Type it") {
 		t.Errorf("%q still looks as if it can change", v)
 	}
 	h.press("right")
@@ -360,7 +361,7 @@ func TestClickingAValueInTheList(t *testing.T) {
 		t.Errorf("a click on its value wrote %q", v)
 	}
 	goToRow(t, h, "Icons in notifications and history")
-	value := h.m.placeListValue(h.m.placeNow())
+	value := h.m.placeListValue(h.m.rowNow())
 	click(l.list.W - 1 - ansi.StringWidth(value)/2) // not on its arrows, which change it
 	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
 		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
@@ -517,7 +518,7 @@ func TestAnEditorsItemsAreRows(t *testing.T) {
 	defer delete(placeEditors, "keys")
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "close tab")
-	if r := h.m.placeNow(); r.item != "close" || e.on != "close" {
+	if r := h.m.rowNow(); r.item != "close" || e.on != "close" {
 		t.Fatalf("on %+v, and the editor on %q", r, e.on)
 	}
 	wantSaid(t, "its row", pageRow(t, h, "Close tab"), "* Close tab", "no key")
@@ -622,7 +623,7 @@ func TestWhatYoullSee(t *testing.T) {
 		h.m.placeSelect("/" + name + "/")
 		h.m.placeInto()
 		seen := map[string]bool{}
-		for i := range h.m.placeNow().choices {
+		for i := range h.m.rowNow().choices {
 			h.m.settingsPage.on = i
 			l := h.m.placeLayout()
 			text := ""
@@ -657,4 +658,54 @@ func TestTheRowsThatOpenSomething(t *testing.T) {
 	if got := h2.srv.last(t, protocol.TypeNew); got.Argv[len(got.Argv)-1] != path {
 		t.Errorf("enter opened %+v", got)
 	}
+}
+
+// Any text of a plugin's could be a password, so none is on screen or in the
+// list of changes, whatever it's called.
+func TestAPluginsTextIsNotShown(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"note": "Qwerty-1", "model": "large"}}}`)
+	h.m.settingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
+	wide(h)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
+		{Plugin: "tally", Key: "note", Title: "Note", Type: "text"}, {Plugin: "tally", Key: "model", Title: "Model", Type: "choice", Choices: []string{"small", "large"}}}}})
+	never := func(when string) {
+		t.Helper()
+		list, _ := os.ReadFile(h.m.settingsLog)
+		if seen := h.plain() + h.m.notice + string(list); strings.Contains(seen, "Qwerty") {
+			t.Errorf("%s it's in %s", when, seen)
+		}
+	}
+	wantSaid(t, "a choice", pageRow(t, h, "Model"), "large")
+	wantSaid(t, "the text", pageRow(t, h, "Note"), hiddenText)
+	goToRow(t, h, "Note")
+	wantSaid(t, "before it's changed", strings.Join(strings.Fields(pageText(t, h)), " "), "can't be undone")
+	never("at first")
+	h.press("enter", "enter")
+	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "" {
+		t.Fatalf("the box has %+v", p.input)
+	}
+	never("typing")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-1") || h.m.settingsPage.input != nil {
+		t.Errorf("enter on nothing left %s", v)
+	}
+	h.press("enter")
+	typeText(h, "Qwerty-2")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-2") {
+		t.Fatalf("saved %s", v)
+	}
+	never("changed")
+	h.m.placeGroup(groupChanged)
+	never("in Changed")
+	i := slices.IndexFunc(h.m.settingsPage.rows, func(r settingRow) bool { return r.kind == rowReset })
+	if i < 0 || !strings.Contains(h.m.settingsPage.rows[i].about, "Not tally.note: undo") {
+		t.Error("it doesn't say what stays")
+	}
+	h.m.placeReset()
+	h.m.startWork()
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-2") {
+		t.Errorf("putting everything back lost it: %s", v)
+	}
+	never("put back")
 }

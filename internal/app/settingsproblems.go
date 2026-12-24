@@ -192,11 +192,7 @@ func settingsUnreadable(err error) string {
 	var p *settings.Problem
 	if errors.As(err, &p) {
 		text = strings.TrimPrefix(p.Text, settings.NotJSON) + "."
-		switch {
-		case p.Near != "":
-			text = fmt.Sprintf("there's a mistake on line %d, near \"%s\".", p.Line, p.Near)
-		case strings.HasPrefix(text, "it stops"):
-		case p.Line > 0:
+		if p.Line > 0 && strings.HasPrefix(text, "there's a mistake") {
 			text = fmt.Sprintf("there's a mistake on line %d.", p.Line)
 		}
 	}

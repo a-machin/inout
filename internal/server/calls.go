@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
 	"log"
@@ -541,13 +542,17 @@ func addWorktree(repo, branch string) (string, error) {
 	if repo == "" {
 		return "", errors.New("this tab's repo isn't known yet")
 	}
-	if strings.HasPrefix(branch, "-") || exec.Command("git", "-C", repo, "check-ref-format", "refs/heads/"+branch).Run() != nil {
+	checked := perflog.Ran("git")
+	bad := strings.HasPrefix(branch, "-") || exec.Command("git", "-C", repo, "check-ref-format", "refs/heads/"+branch).Run() != nil
+	checked()
+	if bad {
 		return "", fmt.Errorf("%q isn't a name git takes for a branch", branch)
 	}
 	dir := repo + "-" + branch
 	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "add", dir, "-b", branch)
+	defer perflog.Ran("git")()
 	cmd.WaitDelay = time.Second // a child holding git's output open doesn't hold the call
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {

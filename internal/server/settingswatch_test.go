@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,5 +262,42 @@ func TestAFileSavedWhileItIsRead(t *testing.T) {
 	srv.checkSettings()
 	if got := srv.tabs.cfg().Shell; got != "/bin/bash" {
 		t.Errorf("shell %q at the next look", got)
+	}
+}
+
+// What's by a mistake in the file may be a password, so the log and what the
+// windows are told have none of it.
+func TestTheServerLogsNothingFromABrokenFile(t *testing.T) {
+	var logged bytes.Buffer
+	was := log.Writer()
+	t.Cleanup(func() { log.SetOutput(was) })
+	for _, text := range []string{
+		`{"plugins": {"tally": {"token": Qwerty-made-up-1}}}`,
+		`{"plugins": {"tally": {"token": "Qwerty\made-up-1"}}}`,
+		"{\"plugins\": {\"tally\": {\"token\": \"Qwerty-made-up-1\",\noops}}}",
+		"{\"plugins\": {\"tally\": {oops,\n\"token\": \"Qwerty-made-up-1\"}}}",
+		`{"plugins": {"tally": "Qwerty-made-up-1"}}`,
+	} {
+		srv, file, one, _ := watched(t, `{"shell": "/bin/sh"}`)
+		logged.Reset()
+		log.SetOutput(&logged)
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		srv.checkSettings()
+		srv.checkSettings() // the second look is the one that says so
+		log.SetOutput(was)
+		if json.Valid([]byte(text)) == strings.Contains(logged.String(), "reading the settings again") {
+			t.Errorf("logged %q for %s", logged.String(), text)
+		}
+		for _, part := range []string{"Qwerty", "made-up", "oops", "invalid character"} {
+			if strings.Contains(logged.String(), part) {
+				t.Errorf("%s is logged: %s", part, logged.String())
+			}
+		}
+		one.none("a password", 50*time.Millisecond, func(m protocol.Message) bool {
+			data, _ := json.Marshal(m)
+			return strings.Contains(string(data), "Qwerty")
+		})
 	}
 }

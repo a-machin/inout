@@ -148,6 +148,7 @@ var commands = []command{
 	{"config", "Save your settings, themes, agents and roles as one file, or load one from another computer"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
 	{"update", "Build and install the newest release from InOut's own clone"},
+	{"perf", "Say when InOut was slow, and why"},
 	{"install-claude", "Another name for setup"},
 	{"help", "Show this list, or the usage of one command"},
 }
@@ -218,6 +219,7 @@ var usages = map[string]usage{
 	"config load":      configLoadUsage,
 	"config undo":      configUndoUsage,
 	"update":           updateUsage,
+	"perf":             perfUsage,
 	"restart":          restartUsage,
 	"keys":             keysUsage,
 	"version":          versionUsage,

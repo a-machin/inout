@@ -352,6 +352,12 @@ func (m *Model) hintAt(x int) (Hint, bool) {
 	}
 	lead, hints, _ := m.barParts()
 	at := bar.X + ansi.StringWidth(lead)
+	if before, _, ok := strings.Cut(lead, undoTail); ok && m.placeShowing() {
+		undo := Hint{Key: "^z", Label: "undo", Press: "ctrl+z"}
+		if from := bar.X + ansi.StringWidth(before+hintSep); x >= from && x < from+undo.width() {
+			return undo, true
+		}
+	}
 	for _, h := range hints {
 		if x >= at && x < at+h.width() {
 			return h, true

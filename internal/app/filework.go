@@ -298,18 +298,18 @@ func (m *Model) takeFiles(f files) {
 // nothing to show at once, but the file may have been put right since, so it's
 // tried. The error is why it can't be.
 func (m *Model) changeSetting(key string, value any) error {
-	file, log := m.settingsFile, m.settingsLog
+	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
 	next, err := m.files.settings.With(key, value)
-	return m.settingChange(next, err, func() error { return makeSetting(file, log, key, value) }, nil)
+	return m.settingChange(next, err, func() error { return makeSetting(file, log, key, value, declared) }, nil)
 }
 
 // clearSetting is changeSetting that takes the setting out of the file, so
 // it's its default again.
 func (m *Model) clearSetting(key string) error {
-	file, log := m.settingsFile, m.settingsLog
+	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
 	next, err := m.files.settings.Without(key)
 	return m.settingChange(next, err, func() error {
-		return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: key}})
+		return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: key}, Declared: declared})
 	}, nil)
 }
 

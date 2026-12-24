@@ -468,6 +468,9 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	s.projectRecordMu.Lock()
 	defer s.projectRecordMu.Unlock()
 	c := settingslog.Change{Project: p.ID, By: cmp.Or(r.Name, "an agent"), Tab: caller, Move: settings.Move{Name: "repo"}}
+	if p, err = s.project(p.ID); err != nil { // it may have changed while this waited
+		return nil, err
+	}
 	was := p.Repo
 	repo, err := s.setProjectRepo(p, a.Repo)
 	if err != nil {
