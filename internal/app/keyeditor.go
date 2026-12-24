@@ -451,7 +451,7 @@ func (e *keyEditor) take(m *Model, w *keys.Way, others ...keys.Action) {
 			}
 		}
 	}
-	e.changed(m, placeChange{Name: "keys", To: to}, func() []string {
+	e.changed(m, placeChange{Name: "keys", To: to, Whole: true}, func() []string {
 		var out []string
 		for _, one := range append([]keys.Action{a}, others...) {
 			out = append(out, e.name(one)+" is now "+e.bothKeys(e.km, one)+".")
