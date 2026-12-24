@@ -66,7 +66,7 @@ func TestThePictureHasYourKeys(t *testing.T) {
 	h.press("ctrl+a", ",")
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 	goToRow(t, h, "Shortcuts along the bottom")
-	wantSaid(t, "the picture", pageText(t, h), "^a prefix · ^n new shell")
+	wantSaid(t, "the picture", pageText(t, h), "^a more keys · ^n new shell")
 	h, _ = settingsPageHarness(t, `{"keys": {"new-tab": "none prefix t"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 	goToRow(t, h, "Shortcuts along the bottom")
