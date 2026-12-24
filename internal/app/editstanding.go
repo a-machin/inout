@@ -226,10 +226,21 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 			return nil
 		}
 	}
+	whole, err := settings.WithItem(m.asWritten("standingProjects"), at, was, raw)
+	if err != nil {
+		p.said = sentence(err.Error())
+		return nil
+	}
+	write := m.writeWhole(tableChange("standingProjects", whole))
 	var why error
 	field := 0
 	e.looks = form
-	m.later(fileWork{apart: true, do: func() error {
+	m.later(fileWork{apart: true, ending: func() error {
+		if why != nil {
+			return why
+		}
+		return write() // Save was pressed, so it's saved though the window went
+	}, do: func() error {
 		if field, why = standFolder, folderWrong(folder); why == nil {
 			field, why = standRole, roleWrong(role)
 		}

@@ -56,6 +56,10 @@ type fileWork struct {
 	// then is called in Update with what do gave, once the window has taken the
 	// files as they are now. Without one, an error is said.
 	then func(m *Model, err error) tea.Cmd
+	// ending is what then would have gone on to do to the files, for when the
+	// window ends before then is called. The Model may still be in use, so it
+	// mustn't touch it either.
+	ending func() error
 	// apart is for work after which the window takes nothing from the files.
 	apart bool
 }
@@ -163,6 +167,9 @@ func (f *fileWorker) finish() (any bool, failed error) {
 			msg = &one
 		}
 		err := msg.err
+		if err == nil && msg.work.ending != nil {
+			err = msg.work.ending()
+		}
 		msg, any = nil, true
 		if err == nil {
 			continue

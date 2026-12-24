@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -661,6 +662,41 @@ func TestAPluginsTableItDoesntDeclare(t *testing.T) {
 		}
 		if got := fileValue(t, path, "plugins.tally.accounts"); got != table {
 			t.Errorf("%s became %q", table, got)
+		}
+	}
+}
+
+// Save on a project is kept though the window goes while its folder is being
+// looked for, whether that has been done by then or not. One that can't be
+// saved says so.
+func TestAProjectSavedAsTheWindowGoes(t *testing.T) {
+	for _, looked := range []bool{false, true} {
+		for _, c := range []struct{ folder, want string }{
+			{"", `[{"name":"Ops"},{"name":"Garden"}]`},
+			{"/made/up/folder", `[{"name":"Ops"}]`},
+		} {
+			seenModels(t)
+			w := realHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+			w.does(keys.Settings)
+			w.settle()
+			goToRow(t, w.harness, "+ Add a project")
+			w.keys("enter")
+			typeText(w.harness, "Garden")
+			w.keys("tab")
+			typeText(w.harness, c.folder)
+			w.settle()
+			w.keys("enter")
+			if looked {
+				w.held() // and the window never hears of it
+			}
+			var said strings.Builder
+			w.m.finishWork(&said)
+			if got := fileValue(t, w.path, "standingProjects"); got != c.want {
+				t.Errorf("looked %v, in %q: the file has %s", looked, c.folder, got)
+			}
+			if refused := c.folder != ""; strings.Contains(said.String(), "There's no folder /made/up/folder") != refused {
+				t.Errorf("looked %v, in %q: it said %q", looked, c.folder, said.String())
+			}
 		}
 	}
 }

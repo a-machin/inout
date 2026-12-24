@@ -460,9 +460,20 @@ var errMeanwhile = errors.New("it was changed in the file just before, so look a
 // changeWhole is changeSetting for a table that c changes one entry of: what
 // was put in the file by hand meanwhile isn't written over.
 func (m *Model) changeWhole(c placeChange, next settings.File) error {
+	return m.settingChange(next, nil, m.writeWhole(c), func(m *Model, err error) {
+		if p := m.settingsPage; p != nil && errors.Is(err, errMeanwhile) {
+			p.giveBack = c.Refused
+		}
+		m.settingSaved(err)
+	})
+}
+
+// writeWhole is what writes c, unless the file has another table by then than
+// the window has now. It doesn't touch the Model.
+func (m *Model) writeWhole(c placeChange) func() error {
 	had := m.files.settings.Raw(c.Name)
 	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
-	return m.settingChange(next, nil, func() error {
+	return func() error {
 		if !settings.SameValue(settings.Read(file).Raw(c.Name), had) {
 			return errMeanwhile
 		}
@@ -470,12 +481,7 @@ func (m *Model) changeWhole(c placeChange, next settings.File) error {
 			return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: c.Name}, Declared: declared})
 		}
 		return makeSetting(file, log, c.Name, c.To, declared)
-	}, func(m *Model, err error) {
-		if p := m.settingsPage; p != nil && errors.Is(err, errMeanwhile) {
-			p.giveBack = c.Refused
-		}
-		m.settingSaved(err)
-	})
+	}
 }
 
 // changeInPlace is the one way the place changes a setting. It shows at once
