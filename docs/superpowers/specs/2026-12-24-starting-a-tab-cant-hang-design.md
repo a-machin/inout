@@ -23,15 +23,18 @@ No start holds `ts.mu`, so other tabs' programs, screens and windows carried on.
 
 - **A start has 5 s, and a second try 10 s.** The window waits 10 s for a new tab, so a second try normally lands in time. `internal/starting` does this for a tab's holder and for the server.
 - **Only a frozen copy is killed:** a child of this process, that macOS says has never become a program (`P_EXEC`), and that is about as old as the wait. It's paused and looked at again first, so one that starts in between carries on.
-- **It's tried again only when the first is known to be dead,** so there are never two. If the start still hasn't ended 2 s after the kill, or no frozen copy was found, InOut gives up, and ends the program if it ever does start.
-- **After 2 s nothing else waits:** the restore goes on to the next tab, and the window's keys are read. A server that is stopping gives up on the start then, and the tab stays saved for the next one.
-- **The window keeps what's typed for the new tab** until it's there, as it did before. Asking for another meanwhile is refused, or both would come.
-- **It says so:** the window that asked for a tab, and the loading screen, say macOS is slow and InOut is still trying. A tab being brought back that never starts goes to the tab history with the reason, and a toast names it.
+- **It's tried again only when the first is known to be dead,** so there are never two. If the start still hasn't ended 2 s after the kill, or no frozen copy was found, InOut gives up, and ends the program if it ever does start. A copy killed because another start had waited its time doesn't use up one of this start's tries.
+- **After 2 s nothing else waits:** the restore goes on to the next tab, and the window's keys are read. A server that is stopping gives up on the start then, and the tab stays saved for the next one. That goes for a new tab and one being reloaded too, and a held-up tab's float is left running.
+- **The window keeps what's typed for the new tab** until it's there, for up to 10 s, as it did before. Then it says the tab didn't open, and typing goes to the tab it was asked from. Asking for another while one is still starting is refused, or both would come. Opening a file an agent offered works the same way.
+- **It says so:** the window that asked says the new tab is slow to start, and the loading screen says macOS is slow to start InOut's server. Both say InOut is still trying. A tab being brought back that never starts goes to the tab history with the reason, and a toast names it.
 - **The server unlocks its lock file** before closing it.
-- **`git` lookups end** even if something else holds their pipe (`Cmd.WaitDelay`) or `git` itself never starts.
+- **`git` lookups end** even if something else holds their pipe (`Cmd.WaitDelay`) or `git` itself never starts, and its frozen copy is killed. A `git` that was killed, or whose answer was cut short, counts as no answer, so it's asked again.
+- **The slow log has it:** how long a window's keys waited for a new tab, and how long InOut waited for `git`.
 
 The longest ordinary start seen was 1.2 s, at a load of 19 to 30.
 
 ## Not covered
 
-Other programs the server runs (plugins, `ps`, `osascript`, `git worktree add`) can still wait for ever on a stuck start, but only the work that asked for them waits.
+Other programs the server runs (plugins, `ps`, `osascript`, `git worktree add`) can still wait for ever on a stuck start, but only the work that asked for them waits. A frozen copy of one of those stays until a tab, the server or `git` is also held up. If the server crashed meanwhile, that copy could keep the next one out, as it has the lock file open. This is worked out from the code, not tried.
+
+A new tab is only refused in the window that's still waiting for one. A second window, or an agent that asks again after its own 10 s, can end up with two.
