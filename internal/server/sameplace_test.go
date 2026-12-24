@@ -3,8 +3,10 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -233,6 +235,43 @@ func TestSamePlaceGoesOnceMergedFromTheMainCheckout(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "photo-upload")
 	p.hook("main", claude.Event{Name: "PostToolUse", ToolName: "Bash"})
 	marksBecome(t, p, login, photo, "login", nil)
+}
+
+// With two sessions in one folder and the first closed, the other is named.
+func TestSamePlaceNamesTheOneStillOpen(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	second := &Tab{Record: store.TabRecord{ID: "photo2", Name: "Photo sizes", Kind: "claude", Cwd: photo}}
+	var closed atomic.Bool // the reads in the background ask too
+	p.tabs = func() []*Tab {
+		tabs := append(sessionsIn(login, photo), second)
+		if closed.Load() {
+			tabs = slices.Delete(tabs, 1, 2)
+		}
+		return tabs
+	}
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	changeKeys(t, p, "login", login, "b := 2", "b := 20")
+	marksBecome(t, p, login, photo, "login", []protocol.SamePlace{{Tab: "photo", File: "keys.go", Func: "handleKey"}})
+	p.mu.Lock()
+	clear(p.told)
+	p.mu.Unlock()
+	closed.Store(true)
+	if told := changeKeys(t, p, "login", login, "b := 20", "b := 21"); !strings.Contains(told, "Photo sizes") {
+		t.Errorf("it was told %q", told)
+	}
+}
+
+// A file edited in a worktree that has gone doesn't place its session in the
+// checkout the worktree was inside.
+func TestSamePlaceWhenAWorktreeHasGone(t *testing.T) {
+	p, login, _, _ := twoSessions(t)
+	_, repo := sameplace.Find(login)
+	repo = filepath.Dir(repo)
+	p.in["login"] = filepath.Join(repo, "worktrees", "old", "keys.go")
+	if got := p.openIn(p.tabs()); got[0].root != login {
+		t.Errorf("it's placed in %s", got[0].root)
+	}
 }
 
 // Both started from a branch that isn't merged, as sessions building on a batch

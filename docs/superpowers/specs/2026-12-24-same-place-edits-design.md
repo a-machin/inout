@@ -67,12 +67,16 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 - A session started from main, compared with one started from an unmerged batch, sees all the batch's changes as that session's. They are unmerged changes it will meet, but the name can be of a session that didn't make them.
 - A session that takes back one of the batch's changes. It looks the same as main never having had it.
 - A merge done on GitHub shows once the repo has been fetched. A squashed one still shows as unmerged until the branch is brought up to date or its session closed.
+- With two sessions in one folder a mark names the first. If that one closes, the mark goes until the next read. The note to a session names the one still open.
+- A git that fails or takes over 10 seconds leaves that session out, marks and all, until a session in the repo next does something.
+- Two sessions that have each merged the same two unmerged branches. One of those branches' changes can count as each session's own.
+- In a window too short for the block's detail, "Off: token use is low" isn't shown.
 - A branch with more than 3,000 changed files or 16 MB of changes.
 - The marks are on the rows of a project's sessions and the top level's, not in Everything or on a harness's row.
 
 ## Does it spend tokens without being asked?
 
-Token use: on high, one line added to a session as it edits, 211 characters in the example above (about 50 tokens), at most once for each pair of sessions and file, and up to three at once. Nothing on low. No model is called and nothing is typed into a session.
+Token use: on high, one line added to a session as it edits, 211 characters in the example above (about 50 tokens), at most once for each pair of sessions and file until InOut restarts, and up to three at once. Nothing on low. No model is called and nothing is typed into a session.
 
 On low the mark and the Session block's lines stay, as they come from git and cost nothing. The block then says "Off: token use is low", and a click on it opens Settings. A clash that wasn't said on low is said at the next edit there once it's back on high. There's no key to send the note once, as the mark already says what it would.
 

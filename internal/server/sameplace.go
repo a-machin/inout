@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,7 +113,9 @@ func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 		o := openSession{tab: r.ID, name: claude.OneLine(r.Name)}
 		o.root, o.repo = sameplace.Find(r.Cwd)
 		here := false
-		if edited[i] != "" {
+		// One whose folder has gone may have been in a worktree since removed,
+		// inside another checkout.
+		if edited[i] != "" && there(filepath.Dir(edited[i])) {
 			if root, repo := sameplace.Find(edited[i]); root != "" && (o.repo == "" || o.repo == repo) {
 				o.root, o.repo, here = root, repo, true
 			}
@@ -305,6 +308,7 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 	// Main may have moved with none of these stale, when it was merged into
 	// from elsewhere. With no answer each read says for itself.
 	main, _ := sameplace.Main(ctx, roots[0])
+	known.main = main // as it was first: one too big for it is tried again if it moves meanwhile
 	read := func(root string) {
 		t, err := sameplace.Read(ctx, root)
 		if err != nil {
@@ -334,8 +338,6 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 			}
 		}
 	}
-
-	known.main = main
 
 	view := func(root, split string) error {
 		key := [2]string{root, split}
@@ -433,6 +435,12 @@ func marksOf(sessions []openSession, known changesKnown) map[string][]protocol.S
 	return marks
 }
 
+// there is whether path exists.
+func there(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 // oneEach is the first of sessions in each folder.
 func oneEach(sessions []openSession) []openSession {
 	var out []openSession
@@ -510,7 +518,10 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 		edited time.Time
 	}
 	var clashes []clash
-	for _, o := range oneEach(r.sessions) {
+	still := slices.DeleteFunc(slices.Clone(r.sessions), func(o openSession) bool {
+		return !slices.ContainsFunc(open, func(t *Tab) bool { return t.Record.ID == o.tab && comparable(t.Record) })
+	})
+	for _, o := range oneEach(still) {
 		// On low nothing is noted as told either, so it can be once it's high.
 		if low || o.tab == tab || o.root == root || len(clashes) == mostTold {
 			continue
