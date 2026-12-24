@@ -4,7 +4,6 @@
 package points
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,10 +27,10 @@ type List struct {
 }
 
 var (
-	numbered = regexp.MustCompile(`^(\s*)(\d{1,2})[.)]\s+(\S.*)$`)
-	bulleted = regexp.MustCompile(`^(\s*)[-*•]\s+(\S.*)$`)
-	inside   = regexp.MustCompile(`(?:^|\s)\(?(\d{1,2})[.)]\s+`)
-	signOff  = regexp.MustCompile(`(?i)^(thanks|thank you|thx|cheers|ta)( (so much|very much|a lot|again|in advance))?[ .!:)]*$`)
+	numbered = onUse(`^(\s*)(\d{1,2})[.)]\s+(\S.*)$`)
+	bulleted = onUse(`^(\s*)[-*•]\s+(\S.*)$`)
+	inside   = onUse(`(?:^|\s)\(?(\d{1,2})[.)]\s+`)
+	signOff  = onUse(`(?i)^(thanks|thank you|thx|cheers|ta)( (so much|very much|a lot|again|in advance))?[ .!:)]*$`)
 )
 
 // line is one line of a message. In a code block or a quote only its text is
@@ -64,10 +63,10 @@ func linesOf(message string) []line {
 			l.plain = true
 		default:
 			l.indent = len(text) - len(strings.TrimLeft(text, " \t"))
-			if m := numbered.FindStringSubmatch(text); m != nil {
+			if m := numbered().FindStringSubmatch(text); m != nil {
 				l.num, _ = strconv.Atoi(m[2])
 				l.rest = m[3]
-			} else if m := bulleted.FindStringSubmatch(text); m != nil {
+			} else if m := bulleted().FindStringSubmatch(text); m != nil {
 				l.bullet, l.rest = true, m[2]
 			}
 		}
@@ -227,7 +226,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			end()
 			heading, gap = strings.TrimSpace(l.text), false
 		case !gap && i > lastItem && open && !extra && !wrapped && runsOver(i):
-			if text := strings.TrimSpace(l.text); signOff.MatchString(text) {
+			if text := strings.TrimSpace(l.text); signOff().MatchString(text) {
 				intro, signed = append(intro, text), true
 				end()
 			} else {
@@ -253,7 +252,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			text := strings.TrimSpace(l.text)
 			gap = false
 			switch {
-			case signOff.MatchString(text):
+			case signOff().MatchString(text):
 				intro, signed = append(intro, text), true
 				end()
 			default:
@@ -282,7 +281,7 @@ func isName(text string) bool {
 // isSignOff reports whether p is only "thanks", with or without a name under it.
 func isSignOff(p string) bool {
 	thanks, name, _ := strings.Cut(p, "\n")
-	return signOff.MatchString(strings.TrimSpace(thanks)) && !strings.Contains(name, "\n") && isName(name)
+	return signOff().MatchString(strings.TrimSpace(thanks)) && !strings.Contains(name, "\n") && isName(name)
 }
 
 // numberOf is the number l starts with, 0 for a bullet.
@@ -319,7 +318,7 @@ func splitInside(lines []line) (List, int) {
 			plain = true
 			continue
 		}
-		for _, m := range inside.FindAllStringSubmatchIndex(l.text, -1) {
+		for _, m := range inside().FindAllStringSubmatchIndex(l.text, -1) {
 			n, _ := strconv.Atoi(l.text[m[2]:m[3]])
 			if n != len(marks)+1 {
 				return List{}, 0

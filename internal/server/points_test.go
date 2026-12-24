@@ -58,11 +58,11 @@ func TestPointsAreTickedOffByTheReply(t *testing.T) {
 	if len(note) > 400 {
 		t.Errorf("the note is %d characters, over 100 tokens", len(note))
 	}
-	hook(claude.Event{Name: "Stop", Running: 1})
+	hook(claude.Event{Name: "Stop", Running: 1, Reply: "1. Done - it stays put\n2. Disagree - four is the fewest"})
 	if l := lists()[0]; l.Ended || !l.Current || !l.Asked || l.Message != threeThings {
 		t.Fatalf("with work in the background: %+v", l)
 	}
-	hook(itsReply("1. Done - it stays put\n2. Disagree - four is the fewest"))
+	hook(itsReply("All finished."))
 	if l := lists()[0]; !l.Ended || statesOf(l) != "done disagreed -" || l.Points[1].Said != "Disagree - four is the fewest" {
 		t.Fatalf("after the reply: %+v", l)
 	}

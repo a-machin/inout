@@ -1,7 +1,6 @@
 package points
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -30,10 +29,10 @@ type Answer struct {
 }
 
 var (
-	pointLine = regexp.MustCompile(`(?i)^point\s+#?([a-z]?)(\d{1,2})\s*[.):,]?\s+(?:[-–—]\s*)?(\S.*)$`)
-	numLine   = regexp.MustCompile(`^\(?()(\d{1,2})[.)]\s+(?:[-–—:]\s*)?(\S.*)$`)
-	rowLine   = regexp.MustCompile(`^\|\s*()(\d{1,2})\s*\|\s*(\S.*)$`)
-	leadMarks = regexp.MustCompile(`^(?:[#\-*•]+\s+)+`)
+	pointLine = onUse(`(?i)^point\s+#?([a-z]?)(\d{1,2})\s*[.):,]?\s+(?:[-–—]\s*)?(\S.*)$`)
+	numLine   = onUse(`^\(?()(\d{1,2})[.)]\s+(?:[-–—:]\s*)?(\S.*)$`)
+	rowLine   = onUse(`^\|\s*()(\d{1,2})\s*\|\s*(\S.*)$`)
+	leadMarks = onUse(`^(?:[#\-*•]+\s+)+`)
 	emphasis  = strings.NewReplacer("**", "", "__", "", "`", "")
 	ticks     = "✓✔✅☑️ "
 )
@@ -54,17 +53,17 @@ var words = []struct {
 // doubt in what goes with "done" says that some of it isn't, or might not be.
 // It's wide on purpose: a point shown as being done costs the user a look, and
 // one wrongly ticked costs them the point.
-var doubt = regexp.MustCompile(`(?i)\b(but|except|excluding|apart from|other than|aside from|only|just|still|yet|no|not|nothing|none|never|without|minus|less|partly|partially|partial|half|most|mostly|some|part|however|although|though|unless|until|once|if|when|after|before|as soon as|by|tomorrow|tonight|soon|will|would|should|could|might|may|maybe|probably|pending|remaining|remains|rest|left|todo|to do|to follow|untested|unverified|unfinished|incomplete|(?:have|has|had|did|do|does|could|would|should|was|were|is|are|ca|wo)n['’]t|cannot|next|later|waiting|awaiting|in progress|being done|doing|ongoing|working on|under way|underway|coming|to come|halfway|almost|nearly|started|starting|first|so far|blocked|needs?|failed|fails|fail|failing|broken|breaks|reverted|undone|undid|missing|skipped|open|or)\b|\d+ ?(?:of|/|out of) ?\d+|\d ?%|\?|…$`)
+var doubt = onUse(`(?i)\b(but|except|excluding|apart from|other than|aside from|only|just|still|yet|no|not|nothing|none|never|without|minus|less|partly|partially|partial|half|most|mostly|some|part|however|although|though|unless|until|once|if|when|after|before|as soon as|by|tomorrow|tonight|soon|will|would|should|could|might|may|maybe|probably|pending|remaining|remains|rest|left|todo|to do|to follow|untested|unverified|unfinished|incomplete|(?:have|has|had|did|do|does|could|would|should|was|were|is|are|ca|wo)n['’]t|cannot|next|later|waiting|awaiting|in progress|being done|doing|ongoing|working on|under way|underway|coming|to come|halfway|almost|nearly|started|starting|first|so far|blocked|needs?|failed|fails|fail|failing|broken|breaks|reverted|undone|undid|missing|skipped|open|or)\b|\d+ ?(?:of|/|out of) ?\d+|\d ?%|\?|…$`)
 
 // partOf after "done" may say that only some of it is: "done for the login page".
-var partOf = regexp.MustCompile(`(?i)^[\s\-–—:(,.]*(with|for|on|in|up to|as far as)\b`)
+var partOf = onUse(`(?i)^[\s\-–—:(,.]*(with|for|on|in|up to|as far as)\b`)
 
 // inCommit after "done" is where it was: "done in abc1234".
-var inCommit = regexp.MustCompile(`(?i)^ in (commit )?[0-9a-f]{7,40}\b`)
+var inCommit = onUse(`(?i)^ in (commit )?[0-9a-f]{7,40}\b`)
 
 // another is a second number in what is said of a point, so what is said may be
 // of that one.
-var another = regexp.MustCompile(`(?i)(^|\s)\(?\d{1,2}[.):]\s|\bpoints?\s+#?[a-z]?\d`)
+var another = onUse(`(?i)(^|\s)\(?\d{1,2}[.):]\s|\bpoints?\s+#?[a-z]?\d`)
 
 // Answers is what reply says of the points 1 to n. A line counts only when it
 // starts with the point's number and says how it went in one of words, so a
@@ -100,8 +99,8 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 			continue
 		}
 		text := strings.TrimSpace(emphasis.Replace(l.text))
-		bare := leadMarks.ReplaceAllString(text, "")
-		m := pointLine.FindStringSubmatch(bare)
+		bare := leadMarks().ReplaceAllString(text, "")
+		m := pointLine().FindStringSubmatch(bare)
 		if m != nil && !strings.EqualFold(m[1], tag) && (named || m[1] != "") {
 			if after != "" {
 				doubted(about, after)
@@ -110,14 +109,14 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 			continue // another list's
 		}
 		if m == nil && !named {
-			if m = numLine.FindStringSubmatch(bare); m == nil {
-				m = rowLine.FindStringSubmatch(bare)
+			if m = numLine().FindStringSubmatch(bare); m == nil {
+				m = rowLine().FindStringSubmatch(bare)
 			}
 		}
 		// What is under a point's line, further in or straight after it, is
 		// about it too, and can take back its "done".
 		if at > 0 && (l.indent > under || m == nil && (!gap || l.bullet)) {
-			if doubt.MatchString(text) {
+			if doubt().MatchString(text) {
 				doubted(at, text)
 			}
 			continue
@@ -126,7 +125,7 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 			if at > 0 {
 				about = at
 			}
-			if about > 0 && after == "" && doubt.MatchString(text) {
+			if about > 0 && after == "" && doubt().MatchString(text) {
 				after = text
 			}
 			at, gap = 0, false
@@ -154,7 +153,7 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 // jumps - done"). False when it has neither, or it isn't certain.
 func stateOf(text string) (State, bool) {
 	text = strings.TrimLeft(text, ticks)
-	if another.MatchString(text) {
+	if another().MatchString(text) {
 		return "", false
 	}
 	if s, rest, ok := word(text); ok {
@@ -176,7 +175,7 @@ func stateOf(text string) (State, bool) {
 	if !ok || strings.Trim(rest, ".! ") != "" {
 		return "", false
 	}
-	if s == Done && doubt.MatchString(text[:i]) {
+	if s == Done && doubt().MatchString(text[:i]) {
 		return Doing, true
 	}
 	return s, true
@@ -185,16 +184,16 @@ func stateOf(text string) (State, bool) {
 // doneWith is the state of a point said to be done, by what follows the word.
 // Only an end, or a stop of some kind, leaves it certain: "done button" isn't.
 func doneWith(rest string) (State, bool) {
-	where := inCommit.FindString(rest)
+	where := inCommit().FindString(rest)
 	rest = rest[len(where):]
 	switch {
 	case strings.HasPrefix(rest, "?"):
 		return "", false
-	case partOf.MatchString(rest):
+	case partOf().MatchString(rest):
 		return Doing, true
 	}
 	after := strings.TrimLeft(rest, " ")
-	at := doubt.FindStringIndex(after)
+	at := doubt().FindStringIndex(after)
 	switch {
 	case after != "" && !strings.ContainsRune(".,:;!(|-–—", []rune(after)[0]):
 		if at != nil && at[0] == 0 { // "done except the header"
