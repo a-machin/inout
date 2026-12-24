@@ -43,6 +43,12 @@ type hoverState struct {
 // A program under the pointer that wants its moves gets them here, as passing
 // one on changes nothing of the window's own.
 func Filter(model tea.Model, msg tea.Msg) tea.Msg {
+	if o, ok := model.(*Opening); ok {
+		if o.opening() {
+			return msg
+		}
+		model = o.window
+	}
 	if p, ok := model.(*Paced); ok {
 		model = p.window.model()
 	}

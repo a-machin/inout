@@ -15,6 +15,8 @@ Every slow moment carries how much was going in and out of swap in the 2 seconds
 
 **The window.** A key, click, wheel notch or paste, from the window taking it to the terminal taking the drawing with its answer, in five parts: handling it, waiting for the answer, waiting to draw, drawing, writing. A switch is one that changed the open tab, and ends when the new tab's screen is drawn. Keys that come before the first of them has been answered are one wait, from the first (`several`), as the next rows answer that one. Also each update by message type, each drawing, how long the server's messages waited, and stretches where the window did one thing after another with no break, as a key pressed then waits.
 
+**InOut opening.** From the computer making the window's process to the terminal taking the window, in steps, each with the processor time it used: the computer starting the program, the state folder, the settings, app.json and the themes, setting up the terminal, then what the loading screen says it's waiting for. Also how long nothing was on screen. It's slow from 1 second. One Ash gave up on is written down as that.
+
 **The server.** Requests by type, calls (hooks are one) by name, tab events, input to a tab from being queued to being written, a tab's screen from changing to being sent, each send with its size, commands it runs (the program's name only), and locks held.
 
 **Both.** A timer due every 2 seconds, and how late it came: with nothing of InOut's in the way, that is the computer keeping a program waiting.
@@ -56,4 +58,5 @@ The server looks at memory every 10 seconds. After 30 seconds at `critical`, or 
 - The time before the window takes a key, and after the terminal takes the drawing: a slow terminal is seen only when it's slow to take what's written.
 - macOS squeezing memory without swapping. There's no count of it to read without cgo.
 - Whether a program meant to stay quiet: one that ignores a key looks the same as one slow to answer it, once something else shows in its tab.
+- A start held up before the process is made, or stopped before the log has begun. What the computer was doing before InOut's own code ran is only hinted at, by the processor time and what was read from the disk.
 - What another program was doing. It says the computer was busy, not with what.

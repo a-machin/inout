@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -204,6 +205,7 @@ func TestNotesTypedWhileTheyComeBackAreSaved(t *testing.T) {
 	inFloat := func(j *joined) { j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") }) }
 	for name, c := range map[string]struct {
 		open, then func(j *joined)
+		says       string // "Starting" when it's ""
 		lost       bool
 	}{
 		"in the float":                  {open: inFloat, then: func(*joined) {}, lost: true},
@@ -211,7 +213,8 @@ func TestNotesTypedWhileTheyComeBackAreSaved(t *testing.T) {
 		"in the float, then closed":     {open: inFloat, then: func(j *joined) { j.give(tea.KeyPressMsg{Code: tea.KeyEscape}) }, lost: true},
 		"in the main area": {
 			open: func(j *joined) { j.do(func() tea.Cmd { return j.m.GoToFixed("pa", "notes") }) },
-			then: func(j *joined) { j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) }) }, lost: true},
+			then: func(j *joined) { j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) }) },
+			says: "Bringing this tab back", lost: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			j := joinNotes(t)
@@ -223,7 +226,7 @@ func TestNotesTypedWhileTheyComeBackAreSaved(t *testing.T) {
 			bringBack := j.restarted(lost...)
 			c.open(j)
 			j.settle(200 * time.Millisecond)
-			if s := j.drawn(); !strings.Contains(s, "Starting") {
+			if s := j.drawn(); !strings.Contains(s, cmp.Or(c.says, "Starting")) {
 				t.Error("nothing says the notes are starting")
 			}
 			j.typed("milk and eggs")

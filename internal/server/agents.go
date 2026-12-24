@@ -220,6 +220,33 @@ func (ts *Tabs) plainClaude() error {
 	return errors.New(why)
 }
 
+// noClaude is that there's no Claude for a harness (the main one or a
+// project's main agent) to run on. A window is sent it alone (see
+// client.failFor), and it's short, as the bottom bar may have hints or "Pause
+// to type again" beside it.
+type noClaude struct{ why error }
+
+func (e noClaude) Error() string {
+	return "No harness: " + e.why.Error() + ". README: inout setup."
+}
+
+// harnessNeeds is a noClaude when no harness can open, as plainClaude says,
+// else nil.
+func (ts *Tabs) harnessNeeds() error {
+	if why := ts.plainClaude(); why != nil {
+		return noClaude{why}
+	}
+	return nil
+}
+
+// noHarness is why the main harness couldn't be opened (see ensureHarness).
+func (ts *Tabs) noHarness() error {
+	if err := ts.harnessNeeds(); err != nil {
+		return err
+	}
+	return errors.New("the harness couldn't be opened")
+}
+
 // agentChoices is every agent for a window to list: the one a new session in
 // project runs, then the rest that can start, then those that can't, each with
 // why. A default that can't be worked out marks none.
