@@ -583,8 +583,8 @@ func TestAWarningThatHasGoneIsAskedAgain(t *testing.T) {
 	}
 	h.press("esc")
 	kept("esc")
-	h.press("f5")
-	kept("a key it has no use for")
+	h.press("f5", "esc") // f5 takes the question away, so it's asked again
+	kept("esc after another key")
 	h.m.CloseFloat()
 	h.press("ctrl+b", ",")
 	if p.said != "" {
