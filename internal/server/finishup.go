@@ -15,15 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/gitstate"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -567,72 +564,4 @@ func (c *client) finishUp() {
 // finishUndo does it for a window and tells it how that went.
 func (c *client) finishUndo() {
 	c.send(protocol.Message{Type: protocol.TypeInfo, Text: c.srv.finishUndo()})
-}
-
-// actAsks reports whether the act call with args asks the user first.
-func actAsks(args json.RawMessage) bool {
-	var a actRequest
-	if json.Unmarshal(args, &a) != nil {
-		return false
-	}
-	what, _ := acts.Find(strings.TrimSpace(a.Action))
-	return what.Asks
-}
-
-// callAct is the act call from c's program for an action that asks the user
-// first, which can take minutes.
-func (c *client) callAct(m protocol.Message) {
-	c.answerLater(m, func() (any, error) {
-		if err := c.srv.notItsTab(m, c.conn); err != nil {
-			return nil, err
-		}
-		return c.srv.actAsking(m.Caller, m.Args, func(q questionArgs) (string, error) {
-			raw, err := json.Marshal(q)
-			if err != nil {
-				return "", err
-			}
-			return c.srv.ask(protocol.Message{Args: raw}, proc.Peer(c.conn), c.ended)
-		})
-	})
-}
-
-// finishAct is finish-up or finish-up-undo for an agent, once the user has said
-// yes in InOut's window.
-func (s *Server) finishAct(name string, ask asker) (protocol.Act, error) {
-	var got protocol.Act
-	if ask == nil {
-		return got, fmt.Errorf("%s asks the user first, and there's no way to here", name)
-	}
-	s.finish.mu.Lock()
-	toAsk, asked := len(s.toFinish()), len(s.finish.rows)
-	s.finish.mu.Unlock()
-	q := questionArgs{Yes: "ask them"}
-	q.Title, q.Body = acts.FinishQuestion(toAsk)
-	switch {
-	case name == acts.FinishUndo && asked == 0:
-		return got, errors.New("no session has been asked to finish up")
-	case name == acts.FinishUndo:
-		q = questionArgs{Title: "Let the sessions that were asked to finish up carry on?", Yes: "carry on",
-			Body: "\"carry on\" is typed into each one that has stopped, so they all start work again."}
-	case toAsk == 0:
-		return got, errors.New("no session is working that hasn't been asked")
-	}
-	switch answer, err := ask(q); {
-	case err != nil:
-		return got, err
-	case answer == askNobody:
-		return got, errors.New("nothing was done: open InOut's window, as only the user can say yes to this, there")
-	case answer == askLate:
-		return got, errors.New("nothing was done: nobody answered in InOut's window")
-	case answer != askYes:
-		return got, errors.New("nothing was done: the user said no")
-	}
-	if name == acts.FinishUndo {
-		return protocol.Act{Said: s.finishUndo()}, nil
-	}
-	n := s.finishUp()
-	if n == 0 {
-		return got, errors.New("nothing was done: they had all stopped by the time the user said yes")
-	}
-	return protocol.Act{Said: "asked " + plural(n, "session") + " to finish up and stop, you too if you're one. \"Finish up and stop\" in the palette shows the user how it's going", Undo: "act " + acts.FinishUndo}, nil
 }

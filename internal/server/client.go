@@ -335,6 +335,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
 		c.srv.sendAsksTo(c)
+		c.srv.sendFinishTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
@@ -679,6 +680,12 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
 		go c.carryOnStopped()
+	case protocol.TypeFinishUp:
+		go c.finishUp()
+	case protocol.TypeFinishLook:
+		go c.srv.finishAgain()
+	case protocol.TypeFinishUndo:
+		go c.finishUndo()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

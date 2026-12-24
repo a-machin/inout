@@ -305,8 +305,8 @@ func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 // and those left stopped at a limit that has lifted, and says how that went. A
 // asked for it, so it goes into one a window is on too.
 func (s *Server) carryOnStopped() string {
-	now := s.now()
-	tabs := s.tabsWhere(func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, now) })
+	left := func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, s.now()) }
+	tabs := s.tabsWhere(left)
 	if len(tabs) == 0 {
 		return "No session is waiting to be carried on"
 	}
@@ -320,9 +320,14 @@ func (s *Server) carryOnStopped() string {
 	errs := make([]error, len(tabs))
 	var all sync.WaitGroup
 	for i, t := range tabs {
-		all.Go(func() { errs[i] = s.typeCarryOn(t) })
+		all.Go(func() { errs[i] = s.typeCarryOn(t, left) })
 	}
 	all.Wait()
+	return s.saidCarriedOn(tabs, errs)
+}
+
+// saidCarriedOn says how starting tabs again went, errs being why not for each.
+func (s *Server) saidCarriedOn(tabs []*Tab, errs []error) string {
 	started, not := 0, []string{}
 	for i, err := range errs {
 		if err == nil {
@@ -365,16 +370,16 @@ func (s *Server) whichTab(r store.TabRecord) string {
 }
 
 // typeCarryOn types carryOnText into tab and presses Enter, if its Claude is
-// at an empty prompt box. It's looked at on the tab's input goroutine, right
+// at an empty prompt box and stopped is still true of it. It's looked at on the tab's input goroutine, right
 // before typing. An error is why not, to follow "it".
-func (s *Server) typeCarryOn(tab *Tab) error {
+func (s *Server) typeCarryOn(tab *Tab, stopped func(store.TabRecord) bool) error {
 	id := tab.Record.ID
 	// A may have just signed in there.
 	time.Sleep(time.Until(tab.Keyed.Add(drawWait)))
 	try := func(in *tabInput) error {
 		tab := s.tabs.Get(id)
 		switch {
-		case tab == nil || !signedOut(tab.Record) && !leftAtLimit(tab.Record, s.now()):
+		case tab == nil || !stopped(tab.Record):
 			return errors.New("isn't stopped any more")
 		case !s.up(id) || !claudeAtPrompt(tab):
 			return errNoPrompt

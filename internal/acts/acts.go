@@ -34,8 +34,6 @@ const (
 	CloseTab    = "close-tab"
 	ReopenTab   = "reopen-tab"
 	TabHistory  = "tab-history"
-	FinishUp    = "finish-up"
-	FinishUndo  = "finish-up-undo"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -51,9 +49,6 @@ type Act struct {
 	Goes bool
 	// Server is that it needs no window.
 	Server bool
-	// Asks is that InOut asks the user first, in its window, so the answer can
-	// take minutes.
-	Asks bool
 }
 
 var all = []Act{
@@ -69,8 +64,6 @@ var all = []Act{
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
-	{Name: FinishUp, Server: true, Asks: true, What: "asks every working session to finish the step it's on, commit and stop, once the user says yes in InOut's window"},
-	{Name: FinishUndo, Server: true, Asks: true, What: "lets the sessions finish-up asked carry on, once the user says yes there"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
@@ -108,6 +101,7 @@ const (
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
 	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
+	"finish-up":  "it interrupts every working session, so it's the user's to start",
 	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
@@ -136,7 +130,7 @@ var whyNot = map[string]string{
 }
 
 // FinishQuestion is what the user is asked before n sessions are asked to finish
-// up, the same from the palette and for an agent.
+// up.
 func FinishQuestion(n int) (title, body string) {
 	title = "Ask 1 working session to finish up and stop?"
 	if n != 1 {

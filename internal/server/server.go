@@ -530,6 +530,8 @@ type Server struct {
 	// signOut and limit are Claude's sign-in having failed and a usage limit
 	// (see stopsall.go).
 	signOut, limit stopsAll
+	// finish is the sessions asked to finish up and stop (see finishup.go).
+	finish finishing
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -696,6 +698,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	})
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
+	s.loadFinish()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerSideCalls()

@@ -501,8 +501,9 @@ func directs(role string) bool {
 // is told after the answer is built. A hook from inside a subagent gets
 // nothing: the text is for the main conversation's Claude, and a subagent
 // would take it and leave the main Claude never told.
-func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
-	ans := hookAnswer{Taken: true}
+func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
+	ans.Taken = true
+	defer func() { s.finishMoved(caller, e, ans.Block != "") }()
 	if e.AgentID != "" {
 		return ans
 	}
@@ -531,6 +532,9 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	var texts []string
 	for _, x := range now {
 		texts = append(texts, x.Text)
+	}
+	if text := s.finishTell(caller, session, e.Name); text != "" {
+		texts = append(texts, text)
 	}
 	if e.Name == "Stop" {
 		ans.Block = strings.Join(texts, "\n\n")
