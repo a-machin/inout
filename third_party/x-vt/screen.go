@@ -1,8 +1,6 @@
 package vt
 
 import (
-	"slices"
-
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/exp/ordered"
 )
@@ -35,7 +33,9 @@ type Screen struct {
 	// cut is, for each row, what a narrower screen has cut off its end, nil
 	// for nothing, and nil itself when there's none (InOut patch, see
 	// narrower.go).
-	cut []uv.Line
+	cut []cutRow
+	// rotateCuts is scratch space, as rotateUsed is.
+	rotateCuts []cutRow
 }
 
 // NewScreen creates a new screen.
@@ -97,7 +97,7 @@ func (s *Screen) markUsed(y, end int) {
 	if y >= 0 && y < len(s.used) {
 		s.used[y] = max(s.used[y], end)
 		if s.cut != nil {
-			s.cut[y] = nil
+			s.cut[y] = cutRow{}
 		}
 	}
 }
@@ -146,7 +146,7 @@ func (s *Screen) ClearWithScrollback() {
 		// Save all lines that have content before clearing
 		for y := 0; y < s.buf.Height(); y++ {
 			line := s.buf.Line(y)
-			if line != nil && (!s.isLineEmpty(line) || s.cut != nil && s.cut[y] != nil) {
+			if line != nil && (!s.isLineEmpty(line) || s.cutText(y)) {
 				s.pushHistory(y)
 			}
 		}
@@ -444,7 +444,7 @@ func (s *Screen) insertLines(y, n int) {
 		s.buf.InsertLineArea(y, n, s.blankCell(), scroll)
 		if fullWidth := s.fullWidth(); fullWidth && s.cut != nil {
 			s.rotateCut(y, scroll.Max.Y, scroll.Max.Y-y-min(n, scroll.Max.Y-y))
-			s.forget(y, y+n)
+			s.forget(y, min(y+n, scroll.Max.Y))
 		} else {
 			s.forget(y, scroll.Max.Y)
 		}
@@ -527,7 +527,10 @@ func (s *Screen) rotateCut(top, bottom, n int) {
 		return
 	}
 	cut := s.cut[top:bottom]
-	copy(cut, append(slices.Clone(cut[n:]), cut[:n]...))
+	s.rotateCuts = append(s.rotateCuts[:0], cut[:n]...)
+	copy(cut, cut[n:])
+	copy(cut[len(cut)-n:], s.rotateCuts)
+	clear(s.rotateCuts)
 }
 
 // blankLine fills line y with blank cells.

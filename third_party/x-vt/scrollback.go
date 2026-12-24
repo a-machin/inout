@@ -40,12 +40,13 @@ func NewScrollback(maxLines int) *Scrollback {
 //
 // The line is copied, so the caller may reuse it.
 func (s *Scrollback) Push(line uv.Line) {
-	s.pushRow(line, len(line))
+	s.pushRow(line, len(line), fills(line, len(line)))
 }
 
 // pushRow is Push for a line that is known to be blank from column used on,
-// which saves looking at the blank cells to trim them.
-func (s *Scrollback) pushRow(line uv.Line, used int) {
+// which saves looking at the blank cells to trim them. full is whether it
+// filled its screen (InOut patch, see PATCHES.md).
+func (s *Scrollback) pushRow(line uv.Line, used int, full bool) {
 	if s == nil || s.maxLines <= 0 {
 		return
 	}
@@ -58,6 +59,7 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 	}
 
 	packed := s.packer.pack(line[:n])
+	packed.full = full
 	if len(s.lines) < s.maxLines {
 		s.lines = append(s.lines, packed)
 		return
@@ -206,6 +208,14 @@ func (s *Scrollback) ordered() []packedLine {
 	lines := make([]packedLine, 0, len(s.lines))
 	lines = append(lines, s.lines[s.head:]...)
 	return append(lines, s.lines[:s.head]...)
+}
+
+// Full reports whether the line at the given index filled the screen it was on
+// when it was written, as one that ran on into the next did (InOut patch, see
+// PATCHES.md).
+func (s *Scrollback) Full(index int) bool {
+	l, _ := s.packed(index)
+	return l.full
 }
 
 // Clear removes all lines from the scrollback buffer.

@@ -165,4 +165,8 @@ cleared: a program that draws again in place would otherwise get the end of its
 old text back after its new. The alternate screen keeps none. Long lines aren't
 wrapped again at the new width, as some terminals do.
 
+The scrollback now notes for each line whether it filled its screen
+(`Scrollback.Full`). A line longer than today's screen used to look like one
+that ran on into the next, and copying joined the two.
+
 Covered by `narrower_test.go` in this directory.

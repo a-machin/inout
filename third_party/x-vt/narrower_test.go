@@ -42,10 +42,15 @@ func TestANarrowerScreenKeepsTheEndsOfRows(t *testing.T) {
 		{"shorter while it's narrow", []func(*Emulator){say(two + "3\r\n4\r\n5\r\n$ "), narrow, size(4, 5), size(12, 5)}, "first long", "second one\n3\n4\n5\n$"},
 		{"reset", []func(*Emulator){say(two), narrow, say("\x1bc"), wide}, "", ""},
 		{"a wide character at the cut", []func(*Emulator){say("abc世界d"), narrow, wide}, "", "abc世界d"},
+		{"a wide character at the end", []func(*Emulator){say("abcde世"), narrow, wide, say("\x1b[1;9HX")}, "", "abcde世 X"},
+		{"half a wide character at the cut", []func(*Emulator){say("abc世"), narrow, wide, say("\x1b[1;7HX")}, "", "abc世 X"},
+		{"a coloured blank end isn't text to clear", []func(*Emulator){say("one\r\n\x1b[44m\x1b[K\x1b[m\r\ntwo"), narrow, say("\x1b[2J")}, "one/two", ""},
+		{"nor a row to make room for", []func(*Emulator){say("one\r\ntwo\r\n$ \r\n\x1b[44m\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[m\x1b[3;1H"), narrow, size(4, 3)}, "", "one\ntwo\n$"},
+		{"rows put in past the region's end", []func(*Emulator){say(two + "third long\r\nfourth one"), narrow, say("\x1b[1;3r\x1b[2;1H\x1b[9L"), wide}, "", "first long\n\n\nfourth one"},
 		// As Claude and zsh do: up to the first row of their own, clear, draw.
 		{"drawn again in place", []func(*Emulator){say(two + "+--------+\r\n> box here"), narrow, say("\r\x1b[A\x1b[J+--+\r\n> bo"), wide}, "", "first long\nsecond one\n+--+\n> bo"},
 		{"drawn again row by row", []func(*Emulator){say(two + "+--------+\r\n> box here"), narrow, say("\x1b[2K\x1b[A\x1b[2K\r+--+\r\n> bo"), wide}, "", "first long\nsecond one\n+--+\n> bo"},
-		{"a full-screen program's rows don't come back", []func(*Emulator){say(two + "\x1b[?1049h\x1b[Hprogram's row"), narrow, wide}, "", "prog\n\nw"},
+		{"a full-screen program's rows don't come back", []func(*Emulator){say(two + "\x1b[?1049h\x1b[Hprogram's row"), narrow, wide}, "", "prog\nw"},
 		{"those under it do", []func(*Emulator){say(two + "\x1b[?1049h\x1b[Hprogram"), narrow, say("\x1b[2J"), wide, say("\x1b[?1049l")}, "", "first long\nsecond one"},
 	} {
 		for _, reference := range []bool{false, true} {
@@ -70,11 +75,64 @@ func TestNothingIsKeptOfBlankEnds(t *testing.T) {
 	e := newTestTerminal(t, 100, 6)
 	e.WriteString("short\r\n" + strings.Repeat("x", 60))
 	e.Resize(40, 6)
-	if c := e.scrs[0].cut; len(c) != 6 || c[0] != nil || len(c[1]) != 20 {
+	if c := e.scrs[0].cut; len(c) != 6 || c[0].end != nil || len(c[1].end) != 20 {
 		t.Errorf("kept %d rows", len(c))
 	}
 	e.Resize(100, 6)
 	if e.scrs[0].cut != nil {
 		t.Error("something is still kept")
+	}
+}
+
+// A cursor put back where a taller screen had it is below this one. Nothing it
+// does there may touch the rows' ends.
+func TestWritingBelowANarrowerScreen(t *testing.T) {
+	for _, seq := range []string{"X", "é", "\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[X", "\x1b[J", "\x1b[1J", "\x1b[P", "\x1b[@", "\x1b[L", "\x1b[M"} {
+		e := newTestTerminal(t, 12, 6)
+		e.WriteString("first long\x1b[6;1H\x1b7\x1b[1;1H")
+		e.Resize(4, 3)
+		e.WriteString("\x1b8" + seq)
+		e.Resize(12, 3)
+	}
+}
+
+// Whether a row in the history ran on into the next is as it was on the screen
+// it was written on, whatever the width has been since.
+func TestARowInTheHistoryThatFilledItsScreen(t *testing.T) {
+	scroll := "\r\n\r\n\r\n\r\n\r\n\r\n"
+	for _, c := range []struct {
+		name, first string
+		between     int // the width it goes in at
+		want        bool
+	}{
+		{"a short row", "short\r\nnext", 12, false},
+		{"a wrapped one", "twelve wide.next", 12, true},
+		{"cut, with an end past a gap", "ab      end\r\nnext", 4, false},
+		{"cut, and wrapped", "twelve wide.next", 4, true},
+		{"filling only the narrow screen", "abcdefgh\r\nnext", 4, false},
+		{"wrapped at a wide character", "ten wide..世next", 12, true},
+	} {
+		e := newTestTerminal(t, 12, 6)
+		e.WriteString(c.first)
+		e.Resize(c.between, 6)
+		e.WriteString(scroll)
+		for _, w := range []int{4, 12, 20} {
+			e.Resize(w, 6)
+			if got := e.Scrollback().Full(0); got != c.want {
+				t.Errorf("%s, now %d wide: %v", c.name, w, got)
+			}
+		}
+	}
+}
+
+// Scrolling once nothing is cut any more allocates no more than before.
+func TestScrollingAfterACutAllocatesNothing(t *testing.T) {
+	e := newTestTerminal(t, 12, 6)
+	e.WriteString("first long")
+	e.Resize(4, 6)
+	e.WriteString("\x1b[2K")
+	s := e.scrs[0]
+	if n := testing.AllocsPerRun(100, func() { s.rotateCut(0, 6, 1) }); n != 0 {
+		t.Errorf("%v allocations", n)
 	}
 }
