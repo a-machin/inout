@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,13 +37,17 @@ const (
 	statusWait = 6 * time.Second
 	// mostFolders is how many folders a session changed files in are looked at.
 	mostFolders = 12
-	// timerDue is the longest a timer of Claude's can be set for. A cron job
-	// has no limit.
+	// timerDue is the longest a timer of Claude's can be set for.
 	timerDue = time.Hour
+	// cronDue is how long a cron job of Claude's can last, and a day to spare.
+	cronDue = 8 * 24 * time.Hour
 )
 
 // noTime is what isn't known of a session when the time to look ran out.
 const noTime = "InOut ran out of time to check it, so ask again"
+
+// finishedMisses is what InOut can't see of a session it calls finished.
+const finishedMisses = "files a shell command wrote in a folder where the session never used git"
 
 // leftover is what is left to do in a session. With neither Holds nor Unsure
 // there is nothing.
@@ -78,6 +83,7 @@ func (s *Server) closable(r store.TabRecord) bool {
 func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[string]leftover {
 	out := map[string]leftover{}
 	var further []*Tab
+	before := map[string]string{}
 	for _, id := range ids {
 		t := s.tabs.Get(id)
 		if t == nil || !s.closable(t.Record) {
@@ -87,11 +93,22 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 		l.Holds, l.Unsure = s.leftInTab(t)
 		out[id] = l
 		if len(l.Holds) == 0 {
-			further = append(further, t)
+			further, before[id] = append(further, t), seenAs(t.Record)
 		}
 	}
 	for id, l := range s.lookFurther(ctx, further, fresh) {
 		o := out[id]
+		// Looking can take seconds, and it may have been given something
+		// meanwhile.
+		t := s.tabs.Get(id)
+		if t == nil {
+			delete(out, id)
+			continue
+		}
+		o.Holds, o.Unsure = s.leftInTab(t)
+		if seenAs(t.Record) != before[id] {
+			o.Unsure = append(o.Unsure, "it did something while InOut was looking, so ask again")
+		}
 		o.Holds, o.Unsure = append(o.Holds, l.holds...), append(o.Unsure, l.unsure...)
 		o.Last = l.last
 		out[id] = o
@@ -148,11 +165,20 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		}
 	}
 	// A post to all isn't for it in particular, and wakes nobody.
-	posts := slices.DeleteFunc(s.unseenPosts(id), func(p work.Post) bool { return slices.Contains(p.Affects, "all") })
+	unseen, err := s.readUnseen(id)
+	if err != nil {
+		unsure = append(unsure, "its project's forum can't be read")
+	}
+	posts := slices.DeleteFunc(unseen, func(p work.Post) bool { return slices.Contains(p.Affects, "all") })
 	hold(len(posts) > 0, counted(len(posts), "forum post")+" for it that it hasn't been given")
 	hold(s.deliveries.hasVisible(id), "an answer for it that it hasn't been given")
 	for _, path := range recordFiles(decisionsDir(), r.Conversation()) {
-		if rec, err := readRecord(path); err == nil && rec.PlanDone < rec.PlanTotal {
+		rec, err := readRecord(path)
+		if err != nil {
+			unsure = append(unsure, "its own plan can't be read")
+			break
+		}
+		if rec.PlanDone < rec.PlanTotal {
 			hold(true, fmt.Sprintf("its own plan has %d of %d steps not done", rec.PlanTotal-rec.PlanDone, rec.PlanTotal))
 			break
 		}
@@ -179,40 +205,111 @@ type decisionFile struct {
 	at      time.Time
 	size    int64
 	session string // the one it waits in, "" when it doesn't wait
+	title   string
+	from    string // the tab it was raised in, when it has been moved since
+	parked  bool   // put off by the user
 }
 
-// openDecisions is how many decisions wait in each session, for the user to
+// openIn is what's said of the decisions open in the session of a tab. The
+// plugin can move one to another session, so one raised in some other tab may
+// not be this session's to wait for.
+func openIn(open []decisionFile, tab string) (own string, maybe []string) {
+	named := func(of []decisionFile) string {
+		if len(of) == 0 {
+			return ""
+		}
+		title := "\"" + clip(of[0].title, 60) + "\""
+		if len(of) > 1 {
+			title = "the first " + title
+		}
+		return counted(len(of), "decision") + " still open for the user, " + title
+	}
+	var mine, others, parked []decisionFile
+	for _, d := range open {
+		switch {
+		case d.from != "" && d.from != tab:
+			others = append(others, d)
+		case d.parked:
+			parked = append(parked, d)
+		default:
+			mine = append(mine, d)
+		}
+	}
+	if text := named(others); text != "" {
+		maybe = append(maybe, text+", moved here from another session so may not be its own")
+	}
+	if text := named(parked); text != "" {
+		maybe = append(maybe, text+", which they put off")
+	}
+	return named(mine), maybe
+}
+
+func clip(s string, n int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return string(r)
+}
+
+// openDecisions is the decisions that wait in each session, for the user to
 // answer or for their answer to be sent. One the agent took itself, or that
 // was settled already, doesn't. There can be thousands of files, so each is
-// read again only once it has changed. lookFurther has the turn.
-func (s *Server) openDecisions(ctx context.Context, dir string) map[string]int {
-	out := map[string]int{}
+// read again only once it has changed. One raised outside a session goes by
+// its tab. unread is a file that couldn't be read, "" for none. lookFurther
+// has the turn.
+func (s *Server) openDecisions(ctx context.Context, dir string) (out map[string][]decisionFile, unread string) {
+	out = map[string][]decisionFile{}
 	if dir == "" {
-		return out
+		return out, ""
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*", "d*.json"))
 	known := make(map[string]decisionFile, len(files))
 	for _, path := range files {
-		info, err := os.Stat(path)
-		if err != nil || ctx.Err() != nil {
+		f, ok := s.decisionFiles[path]
+		if ctx.Err() != nil {
+			if ok {
+				known[path] = f
+			}
 			continue
 		}
-		f, ok := s.decisionFiles[path]
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			unread = path
+			continue
+		}
 		if !ok || f.size != info.Size() || !f.at.Equal(info.ModTime()) {
 			f = decisionFile{at: info.ModTime(), size: info.Size()}
-			var d struct{ Session, State, Section string }
-			if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &d) == nil &&
-				(d.State == "ready" || d.State == "open" && (d.Section == "" || d.Section == "needs-you")) {
-				f.session = d.Session
+			var d struct{ Session, State, Section, Title, Tab, MovedFrom string }
+			data, err := os.ReadFile(path)
+			if err == nil {
+				err = json.Unmarshal(data, &d)
+			}
+			if err != nil {
+				unread = path // and read again next time
+				continue
+			}
+			// live is one the user is talking over with the agent.
+			if d.State == "ready" || (d.State == "open" || d.State == "live" || d.State == "parked") && (d.Section == "" || d.Section == "needs-you") {
+				f.session, f.title, f.parked = d.Session, d.Title, d.State == "parked"
+				if d.Session == "" && d.Tab != "" {
+					f.session = "tab " + d.Tab
+				}
+				if d.MovedFrom != "" {
+					f.from = d.Tab
+				}
 			}
 		}
 		known[path] = f
 		if f.session != "" {
-			out[f.session]++
+			out[f.session] = append(out[f.session], f)
 		}
 	}
 	s.decisionFiles = known
-	return out
+	return out, unread
 }
 
 // seenAs is what a session's state and conversation were like, to tell that
@@ -229,63 +326,63 @@ func seenAs(r store.TabRecord) string {
 }
 
 // lookFurther is what the processes, conversations and folders of tabs say is
-// left. One caller looks at a time.
+// left. One caller looks at a time, and they take turns by the tab, so a long
+// list for a window doesn't use up another caller's time.
 func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[string]looked {
 	out := map[string]looked{}
 	if len(tabs) == 0 {
 		return out
 	}
-	select {
-	case s.looking <- struct{}{}:
-		defer func() { <-s.looking }()
-	case <-ctx.Done():
-		for _, t := range tabs {
-			out[t.Record.ID] = looked{unsure: []string{noTime}}
-		}
-		return out
-	}
 	now := time.Now()
-	for id, l := range s.lookedAt {
-		if now.Sub(l.at) >= lookedFor {
-			delete(s.lookedAt, id)
-		}
-	}
-	for id := range s.didFiles {
-		if s.tabs.Get(id) == nil {
-			delete(s.didFiles, id)
-		}
-	}
 	var procs []process
 	var procsErr error
-	listed, open := false, map[string]int{}
+	listed, open, unread := false, map[string][]decisionFile{}, ""
 	folders := map[string]folderState{} // two sessions in one folder share a look
-	for _, t := range tabs {
-		id, as := t.Record.ID, seenAs(t.Record)
-		if l, ok := s.lookedAt[id]; ok && !fresh && l.as == as {
-			out[id] = l
-			continue
+	look := func(t *Tab) looked {
+		select {
+		case s.looking <- struct{}{}:
+			defer func() { <-s.looking }()
+		case <-ctx.Done():
+			return looked{unsure: []string{noTime}}
+		}
+		r, id, as := t.Record, t.Record.ID, seenAs(t.Record)
+		if l, ok := s.lookedAt[id]; ok && !fresh && l.as == as && now.Sub(l.at) < lookedFor {
+			return l
 		}
 		if ctx.Err() != nil {
-			out[id] = looked{unsure: []string{noTime}}
-			continue
+			return looked{unsure: []string{noTime}}
 		}
 		if !listed {
+			for id := range s.didFiles {
+				if s.tabs.Get(id) == nil {
+					delete(s.didFiles, id)
+					delete(s.lookedAt, id)
+				}
+			}
 			procs, procsErr = listProcesses()
-			open = s.openDecisions(ctx, decisionsDir())
+			open, unread = s.openDecisions(ctx, decisionsDir())
 			listed = true
 		}
 		var l looked
-		if n := open[t.Record.Conversation()]; n > 0 {
-			l.holds = []string{counted(n, "decision") + " still open for the user"}
+		own, maybe := openIn(append(open[r.Conversation()], open["tab "+id]...), id)
+		if own != "" {
+			l.holds = []string{own}
 		} else {
 			l = s.look1(ctx, t, procs, procsErr, folders)
 		}
+		l.unsure = append(l.unsure, maybe...)
+		if unread != "" {
+			l.unsure = append(l.unsure, "a decision's file can't be read: "+unread)
+		}
 		if ctx.Err() != nil {
-			out[id] = looked{unsure: []string{noTime}}
-			continue
+			return looked{unsure: []string{noTime}}
 		}
 		l.at, l.as = now, as
-		s.lookedAt[id], out[id] = l, l
+		s.lookedAt[id] = l
+		return l
+	}
+	for _, t := range tabs {
+		out[t.Record.ID] = look(t)
 	}
 	return out
 }
@@ -326,12 +423,15 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 	if d.cutShort && claudeState(r) != claude.Done {
 		l.holds = append(l.holds, "it stopped part way through")
 	}
-	if d.asks {
+	switch {
+	case d.asks:
 		l.holds = append(l.holds, "the last thing it said asks something")
+	case d.mayAsk:
+		l.unsure = append(l.unsure, "the last thing it said may ask something")
+	case d.asked:
+		l.unsure = append(l.unsure, "it asked something earlier that nobody typed an answer to")
 	}
-	if !began.IsZero() && slices.ContainsFunc(d.timers, func(t timer) bool {
-		return t.at.After(began) && (t.lasts || time.Since(t.at) < timerDue)
-	}) {
+	if timersLeft(d.timers, began) {
 		l.holds = append(l.holds, "a timer or watch it set may not be over")
 	}
 	if usableDir(r.Cwd) != r.Cwd {
@@ -345,10 +445,38 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 	return l
 }
 
-// timer is a timer or watch a session set. One that lasts has no end.
+// timer is a call that set or ended a timer or watch.
 type timer struct {
-	at    time.Time
-	lasts bool
+	at   time.Time
+	name string // the tool's
+}
+
+// timersLeft reports whether something of timers may still wake a session
+// whose Claude began then, zero for one asleep.
+func timersLeft(timers []timer, began time.Time) bool {
+	crons, watches := 0, 0
+	for _, t := range timers {
+		live := !began.IsZero() && t.at.After(began)
+		switch {
+		case strings.HasPrefix(t.name, "Cron"):
+			// Claude can bring these back as it opens a conversation again.
+			if time.Since(t.at) >= cronDue {
+			} else if t.name == "CronCreate" {
+				crons++
+			} else {
+				crons = max(crons-1, 0)
+			}
+		case strings.HasSuffix(t.name, "__watch"):
+			if live {
+				watches++
+			}
+		case strings.HasSuffix(t.name, "__unwatch"):
+			watches = max(watches-1, 0)
+		case live && time.Since(t.at) < timerDue:
+			return true
+		}
+	}
+	return crons+watches > 0
 }
 
 // deeds is what a conversation shows its session did.
@@ -357,9 +485,17 @@ type deeds struct {
 	cwd         string
 	edited      map[string]bool // the files it changed with its edit tools
 	timers      []timer
-	asks        bool // the last thing it said has a question
-	cutShort    bool // it ends with something the agent hadn't answered
+	asks        bool            // the last thing it said ends with a question
+	mayAsk      bool            // it has one further up, or waits for a word
+	asked       bool            // an earlier one did, and only programs have written since
+	sat         map[place]bool  // where it was, and the branch that was on
+	went        map[string]bool // the folders its commands used git to change
+	stashed     bool            // it used git stash
+	cutShort    bool            // it ends with something the agent hadn't answered
 }
+
+// place is a folder a session was in and the branch checked out there then.
+type place struct{ cwd, branch string }
 
 // didFile is deeds for one file, as far as it has been read.
 type didFile struct {
@@ -367,8 +503,18 @@ type didFile struct {
 	deeds
 }
 
-// asksIn finds a question in the last paragraph an agent wrote.
-var asksIn = regexp.MustCompile("\\?[*_)\"'`]*(\\s|$)")
+var (
+	// asksIn finds a question in the last paragraph an agent wrote.
+	asksIn = regexp.MustCompile("\\?[*_)\"'`]*(\\s|$)")
+	// mayAskIn finds a line further up that ends with one, or words that wait
+	// for the user.
+	mayAskIn = regexp.MustCompile("(?m)\\?[*_)\"'`]*[ \t]*$|(?i:say the word|waiting (for|on) you|your go-ahead|your call\\b|needs? your)")
+	// changesGit finds a command that has git change something.
+	changesGit = regexp.MustCompile(`\bgit\b[^\n;|&]*\b(commit|merge|rebase|cherry-pick|revert|am|apply|add|stash|switch|checkout|worktree)\b`)
+	usesStash  = regexp.MustCompile(`\bgit\b[^\n;|&]*\bstash\b`)
+	// goesTo finds the folders a command goes to, or has git work in.
+	goesTo = regexp.MustCompile("(?:\\bcd|\\bpushd|-C|\\bworktree add(?: -[bB] [^\\s;|&]+| -q)*)\\s+[\"']?([~/][^\\s\"';|&)]*)")
+)
 
 // didIn reads r's conversation and its subagents', only what they have
 // gained since the last time. lookFurther has the turn.
@@ -395,18 +541,17 @@ func (s *Server) didIn(ctx context.Context, r store.TabRecord) (deeds, error) {
 		return deeds{}, err
 	}
 	out := all.deeds
-	out.edited, out.timers = map[string]bool{}, slices.Clone(all.timers)
-	for f := range all.edited {
-		out.edited[f] = true
-	}
+	out.edited, out.sat, out.went = maps.Clone(all.edited), maps.Clone(all.sat), maps.Clone(all.went)
+	out.timers = slices.Clone(all.timers)
 	for _, sub := range subs {
 		got, err := readDid(ctx, reader, sub.Path, files)
 		if err != nil {
 			return deeds{}, err
 		}
-		for f := range got.edited {
-			out.edited[f] = true
-		}
+		maps.Copy(out.edited, got.edited)
+		maps.Copy(out.sat, got.sat)
+		maps.Copy(out.went, got.went)
+		out.stashed = out.stashed || got.stashed
 		out.timers = append(out.timers, got.timers...)
 	}
 	return out, nil
@@ -416,7 +561,7 @@ func (s *Server) didIn(ctx context.Context, r store.TabRecord) (deeds, error) {
 func readDid(ctx context.Context, reader conversation.Reader, path string, files map[string]*didFile) (*didFile, error) {
 	f := files[path]
 	if f == nil {
-		f = &didFile{deeds: deeds{edited: map[string]bool{}}}
+		f = &didFile{deeds: deeds{edited: map[string]bool{}, sat: map[place]bool{}, went: map[string]bool{}}}
 	}
 	next, err := reader.Read(path, f.next, conversation.Messages|conversation.Calls|conversation.Results, func(e *conversation.Entry) bool {
 		f.take(e)
@@ -447,12 +592,21 @@ func (d *deeds) take(e *conversation.Entry) {
 		d.last = e.Time
 	}
 	d.cwd = cmp.Or(e.Cwd, d.cwd)
+	if e.Cwd != "" {
+		d.sat[place{e.Cwd, e.Branch}] = true
+	}
 	for _, p := range e.Parts {
 		switch {
 		case p.Call != nil:
 			d.cutShort = true // until the agent says something after it
-			if p.Call.Kind == conversation.Timer {
-				d.timers = append(d.timers, timer{e.Time, strings.HasPrefix(p.Call.Name, "Cron")})
+			if name := p.Call.Name; p.Call.Kind == conversation.Timer || name == "CronDelete" || strings.HasSuffix(name, "__unwatch") {
+				d.timers = append(d.timers, timer{e.Time, name})
+			}
+			if c := p.Call.Command; p.Call.Kind == conversation.Shell && changesGit.MatchString(c) {
+				d.stashed = d.stashed || usesStash.MatchString(c)
+				for _, m := range goesTo.FindAllStringSubmatch(c, -1) {
+					d.went[m[1]] = true
+				}
 			}
 			if p.Call.Kind != conversation.EditFile {
 				continue
@@ -470,8 +624,12 @@ func (d *deeds) take(e *conversation.Entry) {
 		case p.Kind == conversation.Message && p.Origin == conversation.Agent && !e.Queued:
 			paragraphs := strings.Split(strings.TrimSpace(p.Text), "\n\n")
 			d.asks, d.cutShort = asksIn.MatchString(paragraphs[len(paragraphs)-1]), false
-		case p.Kind == conversation.Message && (p.Origin == conversation.Person || p.Origin == conversation.InOut || p.Origin == conversation.Session || p.Origin == conversation.TaskNotice):
-			d.asks, d.cutShort = false, true
+			d.mayAsk = mayAskIn.MatchString(p.Text)
+		case p.Kind == conversation.Message && p.Origin == conversation.Person:
+			d.asks, d.mayAsk, d.asked, d.cutShort = false, false, false, true
+		case p.Kind == conversation.Message && (p.Origin == conversation.InOut || p.Origin == conversation.Session || p.Origin == conversation.TaskNotice):
+			// It isn't the user's answer to what was asked.
+			d.asks, d.mayAsk, d.asked, d.cutShort = false, false, d.asked || d.asks, true
 		}
 	}
 }

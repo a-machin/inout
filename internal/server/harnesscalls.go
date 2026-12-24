@@ -50,6 +50,9 @@ type projectSummary struct {
 // tree order. For the main agent of a repo's home, Repo is that repo and
 // RepoProjects its other projects.
 type projectStatus struct {
+	// Misses is what a session said to be finished may still have left, ""
+	// with none finished.
+	Misses string      `json:"finishedMisses,omitempty"`
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
@@ -614,6 +617,9 @@ func (s *Server) withLeftovers(st projectStatus) projectStatus {
 		t := &st.Tabs[i]
 		if l, ok := left[t.ID]; ok {
 			t.Finished, t.Left, t.Unsure, t.MemoryMB = l.finished(), l.Holds, l.Unsure, int(l.Memory/1e6)
+			if t.Finished {
+				st.Misses = finishedMisses
+			}
 		}
 	}
 	return st

@@ -562,20 +562,27 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 // unseenPosts is pendingPosts without marking: a post stays on offer until
 // markDelivered says the tab was given it.
 func (s *Server) unseenPosts(tab string) []work.Post {
+	posts, err := s.readUnseen(tab)
+	if err != nil {
+		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
+	}
+	return posts
+}
+
+// readUnseen is unseenPosts, saying when the forum can't be read.
+func (s *Server) readUnseen(tab string) ([]work.Post, error) {
 	t := s.tabs.Get(tab)
 	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" || t.Record.Kind == "board" || t.Record.Kind == "notes" {
-		return nil // the forum tab shows every post itself, and the other two read none
+		return nil, nil // the forum tab shows every post itself, and the other two read none
 	}
 	rec := t.Record
 	pf, err := s.forumFor(rec.ProjectID)
 	if err != nil {
-		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
-		return nil
+		return nil, err
 	}
 	posts, err := pf.forum.Read("", "")
 	if err != nil {
-		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
-		return nil
+		return nil, err
 	}
 	newest := newestOnWorkstream(projectRecords(s.tabs.List(), rec.ProjectID), rec.Key)
 	pf.mu.Lock()
@@ -589,7 +596,7 @@ func (s *Server) unseenPosts(tab string) []work.Post {
 			out = append(out, p)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // markDelivered records that tab was given the posts with ids.

@@ -38,6 +38,20 @@ func satIn(at time.Time, dir string) string {
 	return strings.Replace(saysAt(at, "Here."), "{", `{"cwd":"`+dir+`",`, 1)
 }
 
+// satOn is satIn with the branch checked out there.
+func satOn(at time.Time, dir, branch string) string {
+	return strings.Replace(satIn(at, dir), "{", `{"gitBranch":"`+branch+`",`, 1)
+}
+
+// wroteAt is a message to the agent. One with an origin isn't from a person.
+func wroteAt(at time.Time, text, origin string) string {
+	line := lineAt(at, "user", map[string]any{"type": "text", "text": text})
+	if origin != "" {
+		line = strings.Replace(line, "{", `{"origin":{"kind":"`+origin+`"},`, 1)
+	}
+	return line
+}
+
 func appendTo(t *testing.T, path, text string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
@@ -197,7 +211,8 @@ func TestWhatIsLeft(t *testing.T) {
 		}, "couldn't be opened again", ""},
 		{"its folder gone", record(func(r *store.TabRecord) { r.Cwd = "/gone/for/good" }), "", "folder has gone"},
 		{"cleared", record(func(r *store.TabRecord) { r.Argv = []string{"claude", "--resume", "before"} }), "", "another conversation"},
-		{"an open decision", write("d1.json", `{"session":"s-1B1","state":"open"}`), "1 decision still open", ""},
+		{"an open decision", write("d1.json", `{"session":"s-1B1","state":"open","title":"Which port?"}`), "1 decision still open for the user, \"Which port?\"", ""},
+		{"a decision moved from another tab", write("d1.json", `{"session":"s-1B1","state":"open","title":"Which port?","tab":"other","movedFrom":"s-9"}`), "", "\"Which port?\", moved here from another session"},
 		{"an answered decision", write("d1.json", `{"session":"s-1B1","state":"sent"}`), "", ""},
 		{"an answer not sent yet", write("d1.json", `{"session":"s-1B1","state":"ready","section":"needs-you"}`), "1 decision still open", ""},
 		{"a decision it took itself", write("d1.json", `{"session":"s-1B1","state":"open","section":"claudes-call"}`), "", ""},
@@ -251,6 +266,72 @@ func TestWhatIsLeft(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "", "may be its own"},
+		{"a commit on a branch it left", func(t *testing.T, s setup) {
+			gitAt(t, s.main, "switch", "-qc", "fix")
+			appendTo(t, filepath.Join(s.main, "a.txt"), "two\n")
+			gitAt(t, s.main, "commit", "-qam", "Two")
+			gitAt(t, s.main, "switch", "-q", "main")
+			appendTo(t, s.transcript, satOn(ago(time.Minute), s.main, "fix")+satOn(time.Now(), s.main, "main"))
+		}, "", "1 commit on fix, made while it was going"},
+		{"a commit on the shared checkout's branch", func(t *testing.T, s setup) {
+			gitAt(t, s.main, "switch", "-qc", "fix")
+			appendTo(t, filepath.Join(s.main, "a.txt"), "two\n")
+			gitAt(t, s.main, "commit", "-qam", "Two")
+			appendTo(t, s.transcript, satOn(time.Now(), s.main, "fix"))
+		}, "", "1 commit on fix, made while it was going"},
+		{"a worktree removed before its branch was merged", func(t *testing.T, s setup) {
+			appendTo(t, filepath.Join(s.worktree, "a.txt"), "two\n")
+			gitAt(t, s.worktree, "commit", "-qam", "Two")
+			gitAt(t, s.main, "worktree", "remove", s.worktree)
+			appendTo(t, s.transcript, satOn(ago(time.Minute), s.worktree, "basket")+satOn(time.Now(), s.main, "main"))
+		}, "", "1 commit on basket, made while it was going"},
+		{"a worktree removed and its branch deleted", func(t *testing.T, s setup) {
+			gitAt(t, s.main, "worktree", "remove", s.worktree)
+			gitAt(t, s.main, "branch", "-qd", "basket")
+			appendTo(t, s.transcript, satOn(ago(time.Minute), s.worktree, "basket")+satOn(time.Now(), s.main, "main"))
+		}, "", ""},
+		{"work by command in a worktree it never sat in", func(t *testing.T, s setup) {
+			other := s.main + "-till"
+			gitAt(t, s.main, "worktree", "add", "-q", other, "-b", "till")
+			appendTo(t, filepath.Join(other, "a.txt"), "two\n")
+			gitAt(t, other, "commit", "-qam", "Two")
+			appendTo(t, s.transcript, callsAt(time.Now(), "Bash", map[string]any{"command": "cd " + other + " && git commit -qam Two"})+saysAt(time.Now(), "Done."))
+		}, "", "1 commit on till, made while it was going"},
+		{"a branch squashed into main", func(t *testing.T, s setup) {
+			for _, text := range []string{"two\n", "three\n"} {
+				appendTo(t, filepath.Join(s.worktree, "a.txt"), text)
+				gitAt(t, s.worktree, "commit", "-qam", text)
+			}
+			gitAt(t, s.main, "merge", "-q", "--squash", "basket")
+			gitAt(t, s.main, "commit", "-qm", "Basket")
+		}, "", ""},
+		{"a stash", func(t *testing.T, s setup) {
+			appendTo(t, filepath.Join(s.worktree, "a.txt"), "two\n")
+			gitAt(t, s.worktree, "stash")
+			appendTo(t, s.transcript, callsAt(time.Now(), "Bash", map[string]any{"command": "git stash"})+saysAt(time.Now(), "Done."))
+		}, "", "a git stash in shop"},
+		{"a question over its options", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Which do you want?\n\n1. Red\n2. Blue"))
+		}, "", "may ask something"},
+		{"a go-ahead waited for", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Say the word and I'll push it."))
+		}, "", "may ask something"},
+		{"a question a program wrote after", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Shall I merge it?")+wroteAt(ago(time.Hour), "A task ended.", "task-notification")+saysAt(ago(time.Hour), "Noted."))
+		}, "", "nobody typed an answer"},
+		{"a question the user answered", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "Shall I merge it?")+wroteAt(ago(time.Hour), "yes", "")+saysAt(ago(time.Hour), "Merged."))
+		}, "", ""},
+		{"a cron job", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, callsAt(ago(5*time.Hour), "CronCreate", nil)+saysAt(ago(2*time.Hour), "Set."))
+		}, "a timer or watch", ""},
+		{"a cron job it deleted", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, callsAt(ago(5*time.Hour), "CronCreate", nil)+callsAt(ago(4*time.Hour), "CronDelete", nil)+saysAt(ago(2*time.Hour), "Gone."))
+		}, "", ""},
+		{"a decision being talked over", write("d1.json", `{"session":"s-1B1","state":"live","section":"needs-you"}`), "1 decision still open", ""},
+		{"a decision put off", write("d1.json", `{"session":"s-1B1","state":"parked","section":"needs-you"}`), "", "put off"},
+		{"a decision that can't be read", write("d1.json", `{"session":`), "", "file can't be read"},
+		{"a plan that can't be read", write("session-s-1B1.json", `{`), "", "plan can't be read"},
 		{"no main branch", func(t *testing.T, s setup) { gitAt(t, s.main, "branch", "-m", "main", "trunk") }, "", "no main branch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -279,6 +360,57 @@ func postFor(t *testing.T, srv *Server, key string) {
 	}
 	if _, err := pf.forum.Post(work.Post{From: work.From{Key: "main"}, Kind: "note", Text: "Have a look", Affects: []string{key}}, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTimersLeft(t *testing.T) {
+	now := time.Now()
+	began := now.Add(-5 * time.Hour)
+	at := func(ago time.Duration, name string) timer { return timer{now.Add(-ago), name} }
+	for _, c := range []struct {
+		name   string
+		timers []timer
+		want   bool
+	}{
+		{"none", nil, false},
+		{"a wakeup still due", []timer{at(time.Minute, "ScheduleWakeup")}, true},
+		{"one long past", []timer{at(2*time.Hour, "ScheduleWakeup")}, false},
+		{"a watch from hours ago", []timer{at(4*time.Hour, "mcp__pages__watch")}, true},
+		{"one it ended", []timer{at(4*time.Hour, "mcp__pages__watch"), at(time.Hour, "mcp__pages__unwatch")}, false},
+		{"one from an earlier Claude", []timer{at(9*time.Hour, "mcp__pages__watch")}, false},
+		{"a cron job from an earlier Claude", []timer{at(9*time.Hour, "CronCreate")}, true},
+		{"one that has run out", []timer{at(9*24*time.Hour, "CronCreate")}, false},
+	} {
+		if got := timersLeft(c.timers, began); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A session given something while InOut was looking isn't finished.
+func TestUsedWhileLooking(t *testing.T) {
+	srv, ts, id, _, _, _ := finisher(t)
+	was := listProcesses
+	t.Cleanup(func() { listProcesses = was })
+	listProcesses = func() ([]process, error) {
+		ts.update(id, func(r *store.TabRecord) bool {
+			c := *r.Claude
+			c.State, r.Claude = claude.Working, &c
+			return true
+		})
+		return was()
+	}
+	if l := leftIn(srv, id); !slices.Contains(l.Holds, "it's working") {
+		t.Fatalf("left %q, unsure %q", l.Holds, l.Unsure)
+	}
+}
+
+// Git isn't run in a home folder that's a repo, but a file it keeps there is
+// said.
+func TestTracksAny(t *testing.T) {
+	_, _, _, _, main, _ := finisher(t)
+	if !tracksAny(main, []string{filepath.Join(main, "a.txt")}) || tracksAny(main, []string{filepath.Join(main, "new.txt")}) || tracksAny(main, nil) {
+		t.Error("it doesn't tell the files git keeps")
 	}
 }
 
@@ -344,10 +476,12 @@ func TestProjectStatusSaysWhatIsFinished(t *testing.T) {
 	for _, tab := range []string{id, main} {
 		ts.update(tab, func(r *store.TabRecord) bool { r.ProjectID = p.ID; return true })
 	}
+	misses := ""
 	status := func() (session, agent statusTab) {
 		t.Helper()
 		var got projectStatus
 		opAnswer(t, srv, "project-status", main, nil, &got)
+		misses = got.Misses
 		for _, tab := range got.Tabs {
 			if tab.ID == id {
 				session = tab
@@ -358,7 +492,7 @@ func TestProjectStatusSaysWhatIsFinished(t *testing.T) {
 		return session, agent
 	}
 	got, agent := status()
-	if !got.Finished || got.Left != nil || got.Unsure != nil || got.MemoryMB == 0 {
+	if !got.Finished || got.Left != nil || got.Unsure != nil || got.MemoryMB == 0 || misses == "" {
 		t.Errorf("the finished one: %+v", got)
 	}
 	if agent.Finished || agent.Left != nil || agent.MemoryMB != 0 {
@@ -366,7 +500,7 @@ func TestProjectStatusSaysWhatIsFinished(t *testing.T) {
 	}
 	appendTo(t, filepath.Join(tree, "a.txt"), "two\n")
 	appendTo(t, transcript, saysAt(time.Now(), "More."))
-	if got, _ = status(); got.Finished || len(got.Left) != 1 {
+	if got, _ = status(); got.Finished || len(got.Left) != 1 || misses != "" {
 		t.Errorf("with a file changed: %+v", got)
 	}
 }
