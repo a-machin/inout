@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -541,7 +540,7 @@ type reopenArgs struct {
 
 // registerClosedCalls adds the ops inout tab closed and inout tab reopen use.
 func (s *Server) registerClosedCalls() {
-	s.calls["closed-tabs"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["closed-tabs"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			All bool `json:"all"` // the permanent record's too
 		}
@@ -555,12 +554,12 @@ func (s *Server) registerClosedCalls() {
 			return nil, err
 		}
 		list := []protocol.ClosedTab{}
-		for _, c := range s.closedFor(from, a.All) {
+		for _, c := range s.closedFor(from, pid, a.All) {
 			list = append(list, c.info())
 		}
 		return list, nil
 	}
-	s.calls["reopen-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["reopen-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a reopenArgs
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &a); err != nil {
@@ -571,32 +570,37 @@ func (s *Server) registerClosedCalls() {
 		if err != nil {
 			return nil, err
 		}
-		id, err := s.closedToOpen(from, a)
-		if err != nil {
-			return nil, err
-		}
-		got, err := s.tabs.Reopen(id, 0, s.lookTab(caller))
-		if err != nil {
-			return nil, err
-		}
-		s.reopened(got)
-		out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
-		if got.Moved != "" {
-			out["moved"] = got.Moved
-		}
-		return out, nil
+		return s.reopenFor(from, pid, a)
 	}
 }
 
-// closedFor is the closed tabs session from may know of, newest first, with
+// reopenFor opens again the closed tab that a names, for process pid in from.
+func (s *Server) reopenFor(from store.TabRecord, pid int, a reopenArgs) (map[string]any, error) {
+	id, err := s.closedToOpen(from, pid, a)
+	if err != nil {
+		return nil, err
+	}
+	got, err := s.tabs.Reopen(id, 0, s.lookTab(from.ID))
+	if err != nil {
+		return nil, err
+	}
+	s.reopened(got)
+	out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
+	if got.Moved != "" {
+		out["moved"] = got.Moved
+	}
+	return out, nil
+}
+
+// closedFor is the closed tabs session from may know of when process pid in it asks, newest first, with
 // all the permanent record's too: those it opened or could have read, or every
 // one for a main agent, or for the user in a shell of their own.
-func (s *Server) closedFor(from store.TabRecord, all bool) []closedTab {
+func (s *Server) closedFor(from store.TabRecord, pid int, all bool) []closedTab {
 	list := s.tabs.ClosedTabs()
 	if all {
 		list = s.tabs.everClosedTabs()
 	}
-	if s.seesEveryClosed(from) {
+	if s.seesEveryClosed(from, pid) {
 		return list
 	}
 	var out []closedTab
@@ -608,15 +612,10 @@ func (s *Server) closedFor(from store.TabRecord, all bool) []closedTab {
 	return out
 }
 
-func (s *Server) seesEveryClosed(from store.TabRecord) bool {
-	if mainAgent(from, s.mainOf) {
-		return true
-	}
-	front := 0 // what's typed in the shell now, which may be an agent
-	if tab := s.tabs.Get(from.ID); tab != nil && tab.Term != nil {
-		front = proc.Front(tab.Term.ProgramPID())
-	}
-	return s.usersShell(from.ID, front)
+// seesEveryClosed is for process pid in from, as an agent may run in a shell
+// of the user's.
+func (s *Server) seesEveryClosed(from store.TabRecord, pid int) bool {
+	return mainAgent(from, s.mainOf) || pid > 0 && s.usersShell(from.ID, pid)
 }
 
 func (s *Server) seesClosed(from, r store.TabRecord) bool {
@@ -626,10 +625,10 @@ func (s *Server) seesClosed(from, r store.TabRecord) bool {
 // closedToOpen is the id of the closed tab that a names, when from may open it
 // again. Its Index is its place in the list from is given. One that from may
 // not know of is refused as one there isn't.
-func (s *Server) closedToOpen(from store.TabRecord, a reopenArgs) (string, error) {
+func (s *Server) closedToOpen(from store.TabRecord, pid int, a reopenArgs) (string, error) {
 	id := a.ID
 	if id == "" {
-		switch list := s.closedFor(from, false); {
+		switch list := s.closedFor(from, pid, false); {
 		case len(list) == 0:
 			return "", errNoClosed
 		case a.Index < 0 || a.Index >= len(list):
@@ -638,7 +637,7 @@ func (s *Server) closedToOpen(from store.TabRecord, a reopenArgs) (string, error
 			id = list[a.Index].Record.ID
 		}
 	}
-	if s.seesEveryClosed(from) {
+	if s.seesEveryClosed(from, pid) {
 		return id, nil
 	}
 	var r store.TabRecord

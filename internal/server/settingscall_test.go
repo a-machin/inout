@@ -246,6 +246,7 @@ func TestSettingsListAndWhatIsRefused(t *testing.T) {
 // change a project's settings as it, or put a change under its name.
 func TestSettingsAreChangedAsTheTabTheyreRunIn(t *testing.T) {
 	_, _, ids, dial, _ := askServer(t)
+	callsFrom(t, aProgramApart(t))
 	nc := dial()
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "settings", Caller: ids["agent"],
 		Args: []byte(`{"name": "vim", "value": "on"}`)}); err != nil {

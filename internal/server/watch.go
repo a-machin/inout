@@ -83,11 +83,11 @@ func (c *client) watch(m protocol.Message) bool {
 	if a.Session == "" {
 		return refuse("give a session")
 	}
-	rec, err := s.callerRecord("deliveries-watch", m.Caller)
-	if err != nil {
+	if err := s.notItsTab(m, c.conn); err != nil {
 		return refuse(err.Error())
 	}
-	if err := s.notItsTab(m, c.conn); err != nil {
+	rec, err := s.callerRecord("deliveries-watch", m.Caller)
+	if err != nil {
 		return refuse(err.Error())
 	}
 	// A session that hasn't been recorded yet may watch: the record

@@ -420,6 +420,9 @@ type Server struct {
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
 	calls map[string]callHandler
+	// callsBy are the calls that go by which program made them too, by its pid,
+	// 0 when it isn't known.
+	callsBy map[string]func(caller string, pid int, args json.RawMessage) (any, error)
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
@@ -617,6 +620,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
 		calls:          map[string]callHandler{},
+		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
@@ -700,7 +704,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerFindCalls()
-	s.calls["act"] = s.act
+	s.callsBy["act"] = s.act
 	s.registerAlwaysAsked()
 	s.calls["themes"] = s.themesCall
 	s.registerNotesCalls()
@@ -927,6 +931,9 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 // run does what call m asks, and gives its answer.
 func (s *Server) run(m protocol.Message) (any, error) {
 	h, ok := s.calls[m.Op]
+	if by := s.callsBy[m.Op]; by != nil {
+		h, ok = func(caller string, args json.RawMessage) (any, error) { return by(caller, m.PID, args) }, true
+	}
 	if !ok {
 		return nil, fmt.Errorf("the server doesn't know the call %q", m.Op)
 	}

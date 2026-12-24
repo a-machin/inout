@@ -232,12 +232,14 @@ func (c *client) serve() {
 func (c *client) answer(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	if err := c.srv.notItsTab(m, c.conn); err != nil {
-		if errors.As(err, new(unplaced)) && m.Op == "hook" {
-			reply.Data, _ = json.Marshal(hookRefused(m.Args, err))
+		var why unplaced
+		if errors.As(err, &why) && m.Op == "hook" {
+			reply.Data, _ = json.Marshal(hookRefused(m.Args, why))
 		} else {
 			reply.Error = err.Error()
 		}
 	} else {
+		m.PID = peerPID(c.conn)
 		reply = c.srv.call(m)
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))

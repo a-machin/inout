@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,31 +118,54 @@ func startedAt(pid int) int64 {
 	return at.UnixNano()
 }
 
+// apartFrom is whether process pid is no part of what it started: the system,
+// or tmux's or screen's server, which can have programs from several tabs.
+func apartFrom(pid int) bool {
+	if system(pid) || pid == os.Getpid() {
+		return true
+	}
+	name := proc.Name(pid) // tmux's is "tmux: server" on Linux
+	return name == "SCREEN" || name == "tmux" || strings.HasPrefix(name, "tmux:")
+}
+
+// system is whether process pid is what takes in programs whose parent has
+// ended: the first one, or on Linux the user's systemd.
+func system(pid int) bool { return pid <= 1 || proc.Name(pid) == "systemd" }
+
 // apartTop is the program the user is asked about for pid, 0 when it has
 // gone: the first one of its terminal session, such as the shell in a tmux
-// pane, and not tmux's server, which can have panes from several tabs.
+// pane.
 func apartTop(pid int) int {
-	top, leader, below := 0, 0, 0
-	for ; pid > 1 && pid != os.Getpid(); pid = proc.Parent(pid) {
-		if proc.Parent(pid) > 1 && proc.Session(pid) == pid {
+	top, leader := 0, 0
+	for ; !apartFrom(pid); pid = proc.Parent(pid) {
+		if proc.Session(pid) == pid && !system(proc.Parent(pid)) {
 			leader = pid
-			if below != 0 && proc.Name(pid) == "login" {
-				leader = below // screen has login start the shell
+			if top != 0 && proc.Name(pid) == "login" {
+				leader = top // screen has login start the shell
 			}
 		}
-		top, below = pid, pid
+		top = pid
 	}
 	return cmp.Or(leader, top)
 }
 
 // unplaced is why a call was refused when InOut can't tell which tab it's from.
-type unplaced struct{ error }
+// A hook's Claude is told at the event tell, "" for both a start and a prompt.
+type unplaced struct {
+	error
+	tell string
+}
+
+// anyTab are the calls that only list what InOut has, whoever asks. An MCP
+// server makes them once, as it starts, so a refusal would leave its Claude
+// without the plugins' tools even after a yes.
+var anyTab = []string{"plugin-tools", "plugin-instructions"}
 
 // notItsTab is why call m, which came down conn, isn't taken as from the tab
 // it names, nil when it is. One that names a tab that isn't open is left for
 // the call itself to refuse.
 func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
-	if m.Caller == "" {
+	if m.Caller == "" || slices.Contains(anyTab, m.Op) {
 		return nil
 	}
 	// After a restart its program can call before its tab is back.
@@ -152,9 +176,25 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		if s.tabs.isReturning(m.Caller) {
 			return fmt.Errorf("no tab has the id %s yet, as InOut is still bringing it back", m.Caller)
 		}
+		if m.Op == "hook" { // tmux can outlive the tab it was started in
+			return unplaced{fmt.Errorf("no open tab has the id %s, which this session says it's in, so its tab may have closed", m.Caller), "UserPromptSubmit"}
+		}
 		return nil
 	}
-	return s.placeCaller(peerPID(conn), m.Caller)
+	pid := peerPID(conn)
+	// A reload's new program can call before it's known to be the tab's.
+	for until := time.Now().Add(hookReturnWait); s.tabs.restarting(m.Caller) && s.tabOf(pid) == "" && time.Now().Before(until); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return s.placeCaller(pid, m.Caller)
+}
+
+// restarting is whether tab id's program is being ended to start it again.
+func (ts *Tabs) restarting(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.restart != nil
 }
 
 // runsIn reports whether process pid runs in tab id (see tabOf).
@@ -173,10 +213,14 @@ func (s *Server) placeCaller(pid int, id string) error {
 	top := apartTop(pid)
 	started := startedAt(top)
 	if started == 0 {
-		return unplaced{errors.New("InOut can't see which program this came from, so it can't tell which tab it's in, and nothing was done")}
+		return unplaced{errors.New("InOut can't see which program this came from, so it can't tell which tab it's in, and nothing was done"), ""}
 	}
 	cantTell := fmt.Sprintf("InOut can't tell whether this program is running in tab %s, as it says", s.numberOf(id))
-	asking := unplaced{errors.New(cantTell + ", so it has asked the user in its window. Nothing was done: try again once they've answered")}
+	if top == pid && proc.Name(pid) == "inout" {
+		// It's over as soon as it's answered, so a yes would come too late.
+		return unplaced{errors.New(cantTell + ", as what started it has gone, so nothing was done"), ""}
+	}
+	asking := unplaced{errors.New(cantTell + ", so it has asked the user in its window. Nothing was done: try again once they've answered"), ""}
 	a := s.tabs.apart
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -185,14 +229,14 @@ func (s *Server) placeCaller(pid int, id string) error {
 		case was.Answer == "":
 			return asking
 		case was.Answer == askNo && was.Tab == id:
-			return unplaced{errors.New(cantTell + ", and the user said it isn't, so nothing was done")}
+			return unplaced{errors.New(cantTell + ", and the user said it isn't, so nothing was done"), "SessionStart"}
 		}
 	}
 	if !s.canAsk() {
-		return unplaced{errors.New(cantTell + ", and no InOut window is open to ask the user in. Nothing was done: try again once one is")}
+		return unplaced{errors.New(cantTell + ", and no InOut window is open to ask the user in. Nothing was done: try again once one is"), ""}
 	}
 	if !s.begin() {
-		return unplaced{errStopping}
+		return unplaced{errStopping, ""}
 	}
 	a.said[top] = apartSaid{Tab: id, Started: started}
 	go func() {
@@ -215,7 +259,7 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 			case <-done:
 				return
 			case <-tick.C:
-				if startedAt(top) != started || s.tabs.Get(id) == nil {
+				if startedAt(top) != started || s.tabs.Get(id) == nil || s.tabOf(top) != "" {
 					close(gone)
 					return
 				}
@@ -270,12 +314,16 @@ func (s *Server) canAsk() bool {
 	return false
 }
 
-// hookRefused is what a hook is answered when its Claude can't be placed: at a
-// prompt Claude is told, as nothing else would say so.
-func hookRefused(raw json.RawMessage, why error) hookAnswer {
+// hookRefused is what a hook is answered when its Claude can't be placed: it's
+// told as it starts or at a prompt, as nothing else would say so.
+func hookRefused(raw json.RawMessage, why unplaced) hookAnswer {
 	var a hookArgs
-	if json.Unmarshal(raw, &a) != nil || a.Event.Name != "SessionStart" && a.Event.Name != "UserPromptSubmit" {
+	if json.Unmarshal(raw, &a) != nil {
 		return hookAnswer{}
 	}
-	return hookAnswer{Context: "From InOut: " + why.Error() + ". Until the user says yes there, InOut's tools refuse this session, and the user's answers and forum posts don't reach it. Tell the user so if they're waiting on any of those."}
+	at := a.Event.Name
+	if at != "SessionStart" && at != "UserPromptSubmit" || why.tell != "" && at != why.tell {
+		return hookAnswer{}
+	}
+	return hookAnswer{Context: "From InOut: " + why.Error() + ". InOut's tools refuse this session, and the user's answers and forum posts don't reach it, unless InOut knows which tab it's in. Tell the user so if they're waiting on any of those."}
 }

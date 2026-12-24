@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -38,6 +40,12 @@ func answerApart(t *testing.T, win *testClient, choice string) protocol.Message 
 	return q
 }
 
+func questionsUp(srv *Server) int {
+	srv.askMu.Lock()
+	defer srv.askMu.Unlock()
+	return len(srv.asks)
+}
+
 func TestEveryCallComesFromTheTabItNames(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "agent", "other")
 	in := func(name string) int { return ts.Get(ids[name]).Term.ProgramPID() }
@@ -50,6 +58,12 @@ func TestEveryCallComesFromTheTabItNames(t *testing.T) {
 		callsFrom(t, in("other"))
 		if err := srv.notItsTab(m, nil); err == nil || !strings.Contains(err.Error(), "it came from a program running in tab") {
 			t.Errorf("%s from another tab: %v", op, err)
+		}
+	}
+	// A Claude's MCP server asks for these once, as it starts.
+	for _, op := range anyTab {
+		if err := srv.notItsTab(protocol.Message{Op: op, Caller: ids["agent"]}, nil); err != nil {
+			t.Errorf("%s: %v", op, err)
 		}
 	}
 }
@@ -84,13 +98,16 @@ func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 	if srv.runsIn(pid, id) {
 		t.Fatal("it's in the tab with no yes")
 	}
+	if srv.asksWaiting() {
+		t.Error("the question holds up an update")
+	}
 	q := answerApart(t, win, "y")
 	if q.Name != "Is this program in agent?" || !strings.Contains(q.Text, "sleep") {
 		t.Errorf("asked %q: %s", q.Name, q.Text)
 	}
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })
 	must(t, srv.placeCaller(pid, id))
-	if err := srv.placeCaller(pid, ids["harness"]); err == nil || srv.asksWaiting() {
+	if err := srv.placeCaller(pid, ids["harness"]); err == nil || questionsUp(srv) > 0 {
 		t.Errorf("as another tab: %v", err)
 	}
 	// A restart doesn't ask again.
@@ -111,7 +128,7 @@ func TestANoToAProgramApartHolds(t *testing.T) {
 		err := srv.placeCaller(pid, id)
 		return err != nil && strings.Contains(err.Error(), "the user said it isn't")
 	})
-	if srv.asksWaiting() {
+	if questionsUp(srv) > 0 {
 		t.Error("it asks again")
 	}
 }
@@ -165,11 +182,12 @@ func TestAClaudeApartShowsItsStateAfterAYes(t *testing.T) {
 // An ordinary session sees and opens only the closed tabs it could have read,
 // by their places in its own list. The user in a shell of theirs sees them all.
 func TestClosedTabsAreForWhoCouldReadThem(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "agent", "ours", "theirs", "mine")
+	srv, ts, ids, dir, _ := harnessServer(t, "agent", "ours", "theirs", "mine")
 	a, err := srv.work.Create("Kitchen timer", "", time.Now())
 	must(t, err)
 	b, err := srv.work.Create("Egg cup", "", time.Now())
 	must(t, err)
+	repoKnown(t, ts, ids["agent"], ids["ours"], ids["theirs"], ids["mine"])
 	for name, project := range map[string]string{"agent": a.ID, "ours": a.ID, "theirs": b.ID} {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID, r.Repo = project, ""; return true })
 	}
@@ -213,7 +231,37 @@ func TestClosedTabsAreForWhoCouldReadThem(t *testing.T) {
 	if r := ts.Get(got.ID); r == nil || r.Record.ProjectID != a.ID {
 		t.Errorf("0 opened %+v", r)
 	}
-	if _, err := srv.calls["closed-tabs"]("", nil); err == nil {
+	// An agent a script runs in the user's shell isn't the user.
+	agent := pidScript(t, dir, "codex", "sleep 60; :")
+	must(t, os.Rename(agent, dir+"/codex"))
+	cmd := exec.Command("sh", dir+"/codex")
+	must(t, cmd.Start())
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	scriptPID(t, dir, "codex")
+	if srv.seesEveryClosed(ts.Get(ids["mine"]).Record, cmd.Process.Pid) {
+		t.Error("an agent in the user's shell sees every closed tab")
+	}
+	if _, err := srv.run(protocol.Message{Op: "closed-tabs"}); err == nil {
 		t.Error("a call from no tab was answered")
+	}
+}
+
+// tmux goes on after the tab it was started in has closed.
+func TestAClaudeIsToldItsTabHasClosed(t *testing.T) {
+	srv, _, _, _, _ := harnessServer(t)
+	told := func(event string) string {
+		t.Helper()
+		var why unplaced
+		if err := srv.notItsTab(protocol.Message{Op: "hook", Caller: "gone"}, nil); !errors.As(err, &why) {
+			t.Fatalf("got %v", err)
+		}
+		raw, _ := json.Marshal(hookArgs{Event: claude.Event{Name: event}})
+		return hookRefused(raw, why).Context
+	}
+	if got := told("UserPromptSubmit"); !strings.Contains(got, "no open tab has the id gone") {
+		t.Errorf("at a prompt: %q", got)
+	}
+	if got := told("SessionStart") + told("Stop"); got != "" { // a tab still starting looks the same
+		t.Errorf("otherwise: %q", got)
 	}
 }

@@ -284,6 +284,7 @@ func TestOnlyTheTabItselfHasTheUserAsked(t *testing.T) {
 	_, ts, ids, dial, win := askServer(t)
 	win.greetAsking()
 	raw, _ := json.Marshal(map[string]any{"id": ids["harness"]})
+	callsFrom(t, aProgramApart(t))
 	nc := dial()
 	must(t, protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "close-tab", Caller: ids["agent"], Args: raw}))
 	nc.SetReadDeadline(time.Now().Add(busy))

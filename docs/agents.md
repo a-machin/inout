@@ -142,7 +142,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || inout report --session \"$(jq -r '.session_id // empty')\" 2>&1 >/dev/null || true"
+            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || { id=$(jq -r '.session_id // empty' 2>/dev/null); [ -z \"$id\" ] || inout report --session \"$id\" 2>&1 >/dev/null; } || true"
           }
         ]
       }

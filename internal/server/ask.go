@@ -59,6 +59,7 @@ const (
 
 // asked is a question waiting for A.
 type asked struct {
+	stays  bool // see questionArgs
 	msg    protocol.Message
 	answer chan string // holds one
 }
@@ -117,7 +118,10 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 		return askOwn, nil
 	}
 	by := "\n\nAsked by " + s.whoAsks(pid)
-	q := &asked{answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
+	if a.stays {
+		by = "" // it's about who's asking
+	}
+	q := &asked{stays: a.stays, answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
 		Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
 	if a.Whole != "" {
 		q.msg.Whole = a.Whole + by
@@ -214,11 +218,18 @@ func (s *Server) sendAsksTo(c *client) {
 	}
 }
 
-// asksWaiting reports whether a question is waiting for A.
+// asksWaiting reports whether a question is waiting for A. One with no time
+// limit doesn't count, as it would hold up an update for days: the next server
+// asks it again.
 func (s *Server) asksWaiting() bool {
 	s.askMu.Lock()
 	defer s.askMu.Unlock()
-	return len(s.asks) > 0
+	for _, q := range s.asks {
+		if !q.stays {
+			return true
+		}
+	}
+	return false
 }
 
 // tabOf is the tab process pid runs in, "" for none: the one whose program is
@@ -231,16 +242,19 @@ func (s *Server) tabOf(pid int) string {
 			program[tab.Term.ProgramPID()] = tab.Record.ID
 		}
 	}
-	for p := pid; p > 1 && p != os.Getpid(); p = proc.Parent(p) {
+	for p := pid; p > 1; p = proc.Parent(p) {
 		if tab, ok := program[p]; ok {
 			return tab
+		}
+		if apartFrom(p) {
+			break
 		}
 		if tab := s.tabs.apart.tab(p); tab != "" {
 			return tab
 		}
 	}
 	if first := proc.Session(pid); first > 1 {
-		return program[first]
+		return cmp.Or(program[first], s.tabs.apart.tab(first))
 	}
 	return ""
 }

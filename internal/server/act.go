@@ -64,7 +64,7 @@ type actAsk struct {
 
 // act is the act call: the list of actions with no name, else what was done
 // and how to undo it.
-func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
+func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 	var a actRequest
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -120,9 +120,9 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 	var got protocol.Act
 	if what.Server {
 		if what.Name == acts.TabHistory {
-			return s.actHistory(from), nil
+			return s.actHistory(from, pid), nil
 		}
-		if got, err = s.actHere(from, &ask, a); err == nil {
+		if got, err = s.actHere(from, pid, &ask, a); err == nil {
 			if w := s.lastUsed(); w != nil {
 				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + got.Said})
 			}
@@ -266,7 +266,7 @@ func (s *Server) actProject(from store.TabRecord, named string) (string, error) 
 
 // actHere does what needs no window, for from's session, with the calls agents
 // have for it.
-func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) (protocol.Act, error) {
+func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a actRequest) (protocol.Act, error) {
 	was, _ := s.tabs.listedRecord(ask.Tab)
 	name := claude.OneLine(was.Name)
 	var got protocol.Act
@@ -322,17 +322,16 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		got = protocol.Act{Said: fmt.Sprint(said)}
 	case acts.ReopenTab:
 		id := strings.TrimSpace(a.On)
-		for _, was := range s.closedFor(from, false) {
+		for _, was := range s.closedFor(from, pid, false) {
 			if c := was.info(); id != "" && strings.EqualFold(claude.OneLine(c.Name), id) {
 				id = c.ID
 				break // the newest of that name
 			}
 		}
-		back, err := s.asCall("reopen-tab", from.ID, map[string]string{"id": id})
+		b, err := s.reopenFor(from, pid, reopenArgs{ID: id})
 		if err != nil {
 			return got, err
 		}
-		b := back.(map[string]any)
 		ask.Tab = b["id"].(string)
 		r, _ := s.tabs.listedRecord(ask.Tab)
 		if name = claude.OneLine(r.Name); b["existing"] == true {
@@ -370,8 +369,8 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 }
 
 // actHistory is the tabs that closed lately, one to a line.
-func (s *Server) actHistory(from store.TabRecord) string {
-	closed := s.closedFor(from, false)
+func (s *Server) actHistory(from store.TabRecord, pid int) string {
+	closed := s.closedFor(from, pid, false)
 	if len(closed) == 0 {
 		return "No tabs have closed lately."
 	}

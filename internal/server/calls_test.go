@@ -29,7 +29,7 @@ func opCall(t *testing.T, srv *Server, op, caller string, args any) (string, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, PID: pidIn(srv, caller), Args: raw})
 	if reply.Error != "" {
 		return "", reply.Error
 	}
@@ -488,13 +488,21 @@ func opAnswer(t *testing.T, srv *Server, op, caller string, args, out any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, PID: pidIn(srv, caller), Args: raw})
 	if reply.Error != "" {
 		t.Fatalf("%s failed: %s", op, reply.Error)
 	}
 	if err := json.Unmarshal(reply.Data, out); err != nil {
 		t.Fatalf("the answer to %s %s: %v", op, reply.Data, err)
 	}
+}
+
+// pidIn is the program of tab id, 0 with none.
+func pidIn(srv *Server, id string) int {
+	if tab := srv.tabs.Get(id); tab != nil && tab.Term != nil {
+		return tab.Term.ProgramPID()
+	}
+	return 0
 }
 
 // repoKnown waits until the tabs' repos are worked out (outside git,

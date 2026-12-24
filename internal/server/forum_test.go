@@ -601,7 +601,7 @@ func TestReopenedSessionKeepsItsPosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reopen-tab", Caller: mine.Record.ID, Args: json.RawMessage(`{}`)})
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reopen-tab", Caller: mine.Record.ID, PID: mine.Term.ProgramPID(), Args: json.RawMessage(`{}`)})
 	var got struct {
 		ID string `json:"id"`
 	}
