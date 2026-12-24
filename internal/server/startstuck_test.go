@@ -276,6 +276,31 @@ func within(t *testing.T, what string, f func()) {
 // forEver is limits for a start that only its server stopping ends.
 var forEver = starting.Limits{Held: 50 * time.Millisecond, Try: []time.Duration{time.Hour}, End: 50 * time.Millisecond}
 
+// detachOnce is DetachAll, but with what the closing ended, which ended says,
+// over before anything is let go of or saved. They race in a real restart, and
+// this is the order that loses a tab.
+func detachOnce(t *testing.T, ts *Tabs, ended <-chan struct{}) {
+	t.Helper()
+	ts.mu.Lock()
+	ts.detaching = true
+	ts.mu.Unlock()
+	within(t, "the closing", func() { ts.beginClosing() })
+	within(t, "the stuck start", func() { <-ended })
+	time.Sleep(200 * time.Millisecond) // for a hang-up to end a program
+	ts.save()
+	ts.mu.Lock()
+	entries := ts.ordered()
+	ts.mu.Unlock()
+	for _, e := range entries {
+		close(e.stop)
+		ts.mu.Lock()
+		tm := e.tab.Term
+		ts.mu.Unlock()
+		tm.Detach()
+		<-e.done
+	}
+}
+
 // A restart while a tab is stuck leaves its float running, though the tab
 // isn't listed.
 func TestRestartWhileATabIsStuckLeavesItsFloat(t *testing.T) {
@@ -299,9 +324,7 @@ func TestRestartWhileATabIsStuckLeavesItsFloat(t *testing.T) {
 	go func() { Start(ts, records); close(back) }()
 	<-stuck.held
 	eventually(t, busy, "its float", func() bool { return ts.Get(float.Record.ID) != nil })
-	within(t, "the restart", ts.DetachAll)
-	within(t, "the restore", func() { <-back })
-	time.Sleep(200 * time.Millisecond) // for a hang-up to end it
+	detachOnce(t, ts, back)
 	if !holderRunning(float.Record.ID) {
 		t.Error("its float was ended")
 	}
@@ -337,8 +360,7 @@ func TestRestartDuringAStuckReloadOrNewTabKeepsTheTab(t *testing.T) {
 			case <-time.After(busy):
 				t.Fatal("its start never came")
 			}
-			within(t, "the restart", ts.DetachAll)
-			within(t, "the "+what, func() { <-ended })
+			detachOnce(t, ts, ended)
 			if recs := saved(t); len(recs) != 1 || recs[0].Name != "tab" || len(closedIDs(ts)) != 0 {
 				t.Errorf("saved %v, with %v in the tab history", savedIDs(recs), closedIDs(ts))
 			}
