@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/timetext"
@@ -1031,7 +1032,7 @@ func (s *Server) giveWaits(id string) {
 	t := s.tabs.Get(id)
 	due := func(w wait) bool { return w.Answer != "" && !time.Now().Before(w.giving) }
 	ended := slices.DeleteFunc(s.waits.of(id), func(w wait) bool { return !due(w) })
-	if t == nil || s.waitsHeld(id) || len(ended) == 0 {
+	if t == nil || s.waitsHeld(id) || len(ended) == 0 || !s.spend.MayWake(spend.WaitEnded, true) {
 		return
 	}
 	if slices.ContainsFunc(ended, func(w wait) bool { return w.typed }) {

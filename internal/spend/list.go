@@ -17,6 +17,7 @@ const (
 	AboutAsk      Use = "about-ask"
 	ForumWake     Use = "forum-wake"
 	Stopped       Use = "stopped-part-way"
+	WaitEnded     Use = "wait-ended"
 )
 
 // OnLow is what low does to a Use.
@@ -54,6 +55,8 @@ var list = []Entry{
 		"Posts marked as able to wait are to be held, and the others still wake it. Until holding is built they all do."},
 	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
 		"The work would stay stopped, with nobody told."},
+	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
+		"The session asked for it, and would otherwise use more by looking again and again."},
 }
 
 // List is everything that spends tokens.
