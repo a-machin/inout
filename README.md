@@ -254,6 +254,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `b` | Go to column 2 |
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
+| `h` | Put a letter on each link, file, branch, commit and command on screen, to copy it or type it in |
 | `z` | Hide or show the columns |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 
@@ -614,6 +615,18 @@ In a Claude tab, `[` and `]` go to the previous and next of your own messages, i
 Relative line numbers show beside the terminal only (numbering the shell's lines), in copy mode and when scrolled back, with `›` on the lines where your messages to Claude start. `"lineNumbers": "always"` shows them all the time, `"off"` never.
 
 InOut turns on mouse reporting, so to select text with Warp's own drag-select hold a modifier key. A plain drag inside InOut selects in copy mode instead. A program that tracks the mouse itself (vim with `mouse=a`, say) gets plain clicks and drags, so hold `shift` to select over one. One that asks for every mouse move also gets the pointer's with no button held, with the keys there or not, and one move past its last column and row when the pointer leaves it.
+
+### Taking something by its letter
+
+The prefix then `h` puts a letter on every link, file, branch, commit and command on screen that InOut recognises. The letters are on the frame at the left, on the row each thing is on, and each thing is lit in the colour of its letter. The rest is dimmed, and nothing moves.
+
+| Key | Action |
+| --- | --- |
+| a letter | Copy it |
+| its capital | Type it into this session, without pressing Enter |
+| `esc` or `q` | Leave |
+
+The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
 
 ## Claude in a tab
 

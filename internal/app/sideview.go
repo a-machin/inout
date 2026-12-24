@@ -251,7 +251,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 // come, or holds the mouse in the program. Resizing the session would end
 // the first three and move what's under the pointer in the last.
 func (m *Model) sideHeld() bool {
-	return m.offLive() || m.pendingCopy != nil || m.progPress != nil
+	return m.offLive() || m.grab != nil || m.pendingCopy != nil || m.progPress != nil
 }
 
 // openSide is the open session's view as the window draws it, nil for none.

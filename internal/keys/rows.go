@@ -173,6 +173,7 @@ var actionWords = map[Action]words{
 	FocusUp:      {"Moves the keys to what is above.", "pane column move"},
 	FocusRight:   {"Moves the keys to what is on the right.", "pane column move"},
 	CopyMode:     {"Freezes the tab, to move through what it printed and copy from it.", "scroll select text"},
+	Grab:         {"Puts a letter on each link, file, branch, commit and command on screen. The letter copies it, its capital types it in.", "copy hints pick url path hash labels"},
 	Zoom:         {"Hides the columns so the session fills the window, or brings them back.", "zoom full screen maximise"},
 	ArrangePanes: {"Resizes, swaps or takes out the panes of a split.", "size move"},
 	ToggleMotion: {"Turns animation on or off.", "moving"},

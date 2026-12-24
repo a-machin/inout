@@ -27,18 +27,18 @@
 │ space   main harness      S    project harness   n p  next, previous     b       column 2         │                                                                                                  │
 │ |       global float      e    notes             tab  previous session   arrows  focus a block    │                                                                                                  │
 │ N       notifications     f    forum             1-9  go to session      [       copy mode        │                                                                                                  │
-│ w       overview          B V  board, changes    t    new shell          z       hide columns     │                                                                                                  │
-│ y       catch me up       .    its settings      c    new Claude         v       side view        │                                                                                                  │
-│ g G     needs you, back   \    project float     C    new, pick agent                             │                                                                                                  │
-│ : /     palette           O    all notes         x r  close, rename      SPLIT                    │                                                                                                  │
-│ J K     step projects                            X    clear its notes    s       split with a tab │                                                                                                  │
-│ o ⇧tab  projects, last                           m    move to project    - M     split last, main │                                                                                                  │
-│ ? ,     help, settings                           < >  move up, down      % "     new shell beside │                                                                                                  │
-│ d Q     leave, stop all                          L    reload tab         +       Claude beside    │                                                                                                  │
-│ I       improvements                             H u  closed, reopen     F ! =   fill, out, even  │                                                                                                  │
-│                                                  R Y  record, timeline   ; { }   last pane, swap  │                                                                                                  │
-│                                                  i    its decisions      Z       arrange panes    │                                                                                                  │
-│                                                  W    improve prompt                              │                                                                                                  │
+│ w       overview          B V  board, changes    t    new shell          h       grab by letter   │                                                                                                  │
+│ y       catch me up       .    its settings      c    new Claude         z       hide columns     │                                                                                                  │
+│ g G     needs you, back   \    project float     C    new, pick agent    v       side view        │                                                                                                  │
+│ : /     palette           O    all notes         x r  close, rename                               │                                                                                                  │
+│ J K     step projects                            X    clear its notes    SPLIT                    │                                                                                                  │
+│ o ⇧tab  projects, last                           m    move to project    s       split with a tab │                                                                                                  │
+│ ? ,     help, settings                           < >  move up, down      - M     split last, main │                                                                                                  │
+│ d Q     leave, stop all                          L    reload tab         % "     new shell beside │                                                                                                  │
+│ I       improvements                             H u  closed, reopen     +       Claude beside    │                                                                                                  │
+│                                                  R Y  record, timeline   F ! =   fill, out, even  │                                                                                                  │
+│                                                  i    its decisions      ; { }   last pane, swap  │                                                                                                  │
+│                                                  W    improve prompt     Z       arrange panes    │                                                                                                  │
 │                                                  P    pins                                        │                                                                                                  │
 │                                                  l    links                                       │                                                                                                  │
 │                                                  E    add a note                                  │                                                                                                  │

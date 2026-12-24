@@ -80,6 +80,7 @@ func (m *Model) View() tea.View {
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
+	layers = m.grabLayers(layers)
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -203,7 +204,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

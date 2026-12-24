@@ -35,7 +35,7 @@ sd  The fix is on [fix/login-timeout], commit [4f1c09e].       │
 | the prefix | The same, and starts a shortcut |
 | anything else | Nothing. It never reaches the program |
 
-A click puts the letters away too. A letter that isn't in use says so and leaves them up.
+A click puts the letters away too, and so does the session closing or changing size. What you type next is then held for a moment, as it was meant for a letter and not the program. A side view an agent opens waits until you're done. A letter that isn't in use says so and leaves them up.
 
 ## What it recognises
 

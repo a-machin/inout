@@ -84,6 +84,7 @@ const (
 	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
+	modeGrab                      // letters are on what can be copied (grab.go)
 )
 
 type linkState int
@@ -240,6 +241,7 @@ type Model struct {
 	// tab, those on their live screens left out.
 	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
+	grab       *grabbing  // the letters on what can be copied, while they're up
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
 	sentShrink int        // the columns the last show took off the tab for the gutter
@@ -501,6 +503,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
+	m.syncGrab() // before anything asks what has the keys
 	if work := m.startWork(); work != nil {
 		cmd = tea.Batch(cmd, work)
 	}
@@ -609,7 +612,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeThemes {
 			return m.themesWheel(msg.Button == tea.MouseWheelUp)
 		}
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange || m.mode == modeGrab {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -662,7 +665,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return m.themesPaste(msg.Content)
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			// Only an answer takes it away.

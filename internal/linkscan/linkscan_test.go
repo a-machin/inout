@@ -51,6 +51,19 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// Where a link is takes in a file's line number, and not the punctuation
+// after it.
+func TestSpans(t *testing.T) {
+	in := "(see https://x.y/a). Then `docs/x.md:42:3`, and a/b.go."
+	var got []string
+	for _, s := range Spans(in) {
+		got = append(got, in[s.Start:s.End])
+	}
+	if want := []string{"https://x.y/a", "docs/x.md:42:3", "a/b.go"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestFindURLs(t *testing.T) {
 	got := FindURLs("see a/b.go and https://x.y/z and https://github.com/o/r/pull/1")
 	want := []Link{{"https://x.y/z", Web, 0}, {"https://github.com/o/r/pull/1", PR, 0}}

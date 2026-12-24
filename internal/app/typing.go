@@ -235,7 +235,7 @@ type keysAt struct {
 	project string
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
-	copying bool       // copy mode has them, whose keys end no program
+	copying bool       // copy mode has them, or the letters (grab.go), whose keys end no program
 	strip   string     // the strip's tab, when it has them in place of tab
 	asks    bool       // A's last key was one that asks for what comes next (enterAsks)
 }
@@ -245,8 +245,8 @@ func (m *Model) keysNow() keysAt {
 		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
 	scope := m.openScope()
 	was.program = m.openTabFloat() != nil || scope != nil ||
-		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
-	was.copying = m.mode == modeCopy
+		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy || m.mode == modeGrab)
+	was.copying = m.mode == modeCopy || m.mode == modeGrab
 	was.asks = m.enterAsks()
 	if m.dockKeys() {
 		was.strip = m.dock.tab

@@ -40,7 +40,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 	}
 	after := map[string]Action{
 		"t": NewTab, "c": NewClaudeTab, "n": NextTab, "p": PrevTab, "1": GoToTab(1), "9": GoToTab(9),
-		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode,
+		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode, "h": Grab,
 		":": Palette, "/": Palette, "z": Zoom, "d": Detach, "Q": QuitAll,
 	}
 	for k, want := range after {
