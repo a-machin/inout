@@ -619,7 +619,7 @@ func TestChangingThePrefix(t *testing.T) {
 	h.press("enter")
 	wantFile(t, path, "prefix", "")
 	h.press("enter", "ctrl+t")
-	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Use ^t")
+	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Your sessions get ^b again.", "Use ^t")
 }
 
 // In a small window what a new first key costs, and every choice, are on

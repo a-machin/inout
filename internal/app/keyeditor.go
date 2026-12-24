@@ -568,7 +568,11 @@ func (e *keyEditor) tryingPrefix(k string) (ask keyAsking) {
 		lost += " Pressing " + to + " twice still sends it."
 	}
 	if _, taken := t.Keymap.Direct(e.km.Prefix()); !taken {
-		lost = strings.TrimSpace(lost + " They get " + was + " again.")
+		if lost == "" {
+			lost = "Your sessions get " + was + " again."
+		} else {
+			lost += " They get " + was + " again."
+		}
 	}
 	if lost != "" {
 		ask.costs = append(ask.costs, lost)
