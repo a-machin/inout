@@ -122,6 +122,11 @@ func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
 	switch msg.(type) {
 	case tea.MouseClickMsg:
 		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < doubleClick
+		last := m.pressedAt
+		m.pressedAt = m.now()
+		if m.mode == modeConfirm && m.confirm.asked != "" && !last.IsZero() && !last.After(m.confirm.opened) && m.now().Sub(last) < doubleClick {
+			m.deadPress = true // the second of a double-click that a command's question opened in the middle of
+		}
 		return m.deadPress
 	case tea.MouseReleaseMsg:
 		dead := m.deadPress

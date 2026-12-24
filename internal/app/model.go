@@ -209,6 +209,7 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
+	pressedAt  time.Time // when the mouse's button last went down
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
@@ -398,6 +399,7 @@ type confirmation struct {
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
+	opened            time.Time // when a command's opened, whatever has been typed at it since
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
 }

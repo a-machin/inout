@@ -58,7 +58,7 @@ func (m *Model) syncAsk() {
 		return strings.TrimSpace(strings.Join(lines, "\n"))
 	}
 	m.ask(cleanWhole(q.Name), clean(q.Text), labels["y"], labels["n"], nil)
-	m.confirm.asked, m.confirm.other = q.ID, clean(q.Whole)
+	m.confirm.asked, m.confirm.other, m.confirm.opened = q.ID, clean(q.Whole), m.now()
 }
 
 // pauseToAnswer is what a command's question says until it takes a key.

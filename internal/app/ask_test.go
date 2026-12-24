@@ -253,6 +253,7 @@ func TestAClickAnswersAnAskAtOnce(t *testing.T) {
 		for i, row := range strings.Split(h.plain(), "\n") {
 			if at := strings.Index(row, label); at >= 0 {
 				x, y = ansi.StringWidth(row[:at]), i
+				break // the bar says it too, lower down
 			}
 		}
 		if x < 0 {
@@ -262,5 +263,30 @@ func TestAClickAnswersAnAskAtOnce(t *testing.T) {
 		if a := h.srv.last(t, protocol.TypeAsk); a.Choice != label[:1] {
 			t.Errorf("a click in %s sent %+v", where, a)
 		}
+	}
+}
+
+// The second press of a double-click that it opened in the middle of isn't.
+func TestADoubleClickAsAnAskOpensDoesntAnswerIt(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	x, y := -1, -1
+	for i, row := range strings.Split(h.plain(), "\n") {
+		if at := strings.Index(row, "y install it"); at >= 0 {
+			x, y = ansi.StringWidth(row[:at]), i
+			break
+		}
+	}
+	h.server(askMsg("q1", false))
+	*now = now.Add(time.Minute)
+	h.clicked(x, y)
+	h.server(askMsg("q2", true))
+	*now = now.Add(200 * time.Millisecond)
+	h.clicked(x, y)
+	h.srv.none(t, protocol.TypeAsk)
+	*now = now.Add(doubleClick)
+	h.clicked(x, y)
+	if a := h.srv.last(t, protocol.TypeAsk); a.ID != "q2" || a.Choice != "y" {
+		t.Errorf("a click after it sent %+v", a)
 	}
 }
