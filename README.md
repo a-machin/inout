@@ -990,7 +990,7 @@ Writing a plugin that adds a count there is covered in `docs/plugins.md`, under 
 
 Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them in Settings or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
 
-A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting, a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off in case you had switched it off. A file still being saved is left until it's whole.
+A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, as you may have meant to save tokens), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off in case you had switched it off. A file still being saved is left until it's whole.
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
@@ -1020,6 +1020,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.sound` | Notification sound | `"off"` | now |
 | `notifications.quiet` | Quiet hours | `"off"` | now |
 | `memoryNotice` | Warn when memory is short | `true` | now |
+| `tokenUse` | InOut's token use | `"high"` | now |
 | `agent` | Agent for new sessions | `"claude"` | new tabs |
 | `model` | Model for new sessions | `""` | new tabs |
 | `reopenTabs` | Bring tabs back after a restart | `true` | next start |
@@ -1106,6 +1107,13 @@ What each setting does, by its name in `settings.json`:
 - **`agent`** and **`model`**: what a new session runs when it, its role and its project don't say (see [docs/agents.md](docs/agents.md)).
 - **`reopenTabs`**: whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts. Tabs whose programs still run always come back. With it off, those tabs go to Closed tabs instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped.
 - **`scrollback`**: how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts.
+- **`tokenUse`**: `low` stops what InOut spends of your plan by itself, for when you're near a limit. It's off straight away, and `high` turns it all on again without making up for what was missed. What your own sessions use doesn't change, and that's usually far more. Settings says about how much InOut's own calls come to in a day, once it has counted a full one. On `low`:
+  - No session's summary is written, and no Ask's answer card. The last one stays, with the time it was written. "Off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
+  - A session that asks you something in its reply is flagged only when the reply's last line ends in a question mark, so you can miss one that's put another way.
+  - The weekly improvements don't start by themselves, and one InOut had started ends. `inout improve run` still starts one, and that one carries on.
+  - The harness and your standing projects' main agents open without their first message, and wait for yours. A main agent isn't asked to write what its project is about.
+  - Everything you ask for still goes ahead, such as improving a prompt. So does what keeps your work safe: a main agent is still told when a session under it stops part way.
+  - A plugin is told the setting, and what it spends is up to whoever wrote it.
 - **`sleepAfterHours`**: how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168. 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, needs you, is flagged or showing, holds something half typed or runs something it started. Nor does a project's main agent.
 - **`archiveAfterHours`**: how many hours a project has to be finished and quiet before it archives itself, up to 720. 0 is never. Its tabs stay open, hidden with it, and `u` in Archived brings it back. A repo's own project and standing projects never archive themselves.
 - **`harness.freshAfterMinutes`**: how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440. 0 starts it fresh every time it's opened while idle.

@@ -65,7 +65,6 @@ func (s *Server) ensureStandingOne(e settings.StandingProject) error {
 	if err != nil {
 		return err
 	}
-	e.Prompt = s.firstMessage(e.Prompt)
 	_, err = s.ensureMain(p, e)
 	return err
 }
@@ -152,7 +151,7 @@ func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (s
 		cwd = paths.ProjectDir(p.ID)
 	}
 	s.tidyRepoMemory(p)
-	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: e.Prompt, Key: "main", Title: p.Name,
+	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: s.firstMessage(e.Prompt), Key: "main", Title: p.Name,
 		Project: p.ID, Root: true, Unowned: true})
 	if err != nil {
 		return "", err

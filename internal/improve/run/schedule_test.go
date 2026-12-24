@@ -5,12 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 var weekly = settings.Improvements{Enabled: true, Excerpts: true, Day: "monday", Time: "09:00"}
@@ -227,5 +230,71 @@ func TestLate(t *testing.T) {
 	}
 	if Late(w.now, off) {
 		t.Error("late while this week's is going")
+	}
+}
+
+// On low the weekly run doesn't start by itself, one missed isn't made up for
+// on high, and the user can still start one, which low leaves alone.
+func TestLowStartsNoWeeklyRun(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 || len(w.said) != 0 {
+		t.Fatalf("on low it opened %v and said %q", w.opened, w.said)
+	}
+	w.Spend.Set(spend.High)
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 {
+		t.Fatal("high made up for the run low had skipped")
+	}
+	w.now = at(t, "UTC", "2026-12-28 09:00")
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatalf("the next week's run didn't start: %q", w.said)
+	}
+}
+
+func TestLowEndsTheRunInOutStarted(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.High)
+	var ended []string
+	w.End = func(tab string) { ended = append(ended, tab) }
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatalf("no session: %q", w.said)
+	}
+	w.Spend.Set(spend.Low)
+	w.pass(3 * time.Minute)
+	if r := w.run("2026-W52"); r.State != improve.Failed || !strings.Contains(r.Error, "token use") {
+		t.Fatalf("the run is %s, %q", r.State, r.Error)
+	}
+	if len(ended) != 1 {
+		t.Fatalf("its session was ended %d times", len(ended))
+	}
+	w.Spend.Set(spend.High)
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 1 {
+		t.Fatal("high started it again at once")
+	}
+}
+
+func TestLowLeavesARunTheUserStarted(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.End = func(string) { t.Error("ended the user's own run") }
+	if _, err := w.Start(context.Background(), true, false); !errors.Is(err, spend.ErrLow) {
+		t.Fatalf("an agent's start gave %v", err)
+	}
+	id, err := w.Start(context.Background(), true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.pass(3 * time.Minute)
+	if r := w.run(id); r.State != improve.Analysing {
+		t.Fatalf("the run is %s, %q", r.State, r.Error)
 	}
 }

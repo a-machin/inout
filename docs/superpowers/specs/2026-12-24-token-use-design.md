@@ -74,7 +74,11 @@ What it prints says what was called, to call `Start`, `Asked`, `Text` or `MayWak
 - The agent's own summary still shows on `low`. The session writes it as part of its work.
 - The standing projects' first message is left out rather than typed and not sent, as something half typed stops forum posts reaching the session.
 - An older window ignores the setting and shows "No summary yet". An older server ignores it and goes on spending; the row says a change needs InOut restarted when the server is the older one.
-- A mistake in the setting is handled like any other: the last one that worked stays.
+- A value that isn't understood counts as `low` when InOut starts, as whoever wrote it may have meant to save tokens. While it runs, the last one that worked stays. Any capitals are taken.
+- Nothing that calls a model can be on the list as carrying on: `Start` and `Asked` refuse such an entry. Only text and waking a session can be.
+- An agent that starts the weekly run or anything else on the list is InOut asking, not the user, so it's refused on `low` and told who can.
+- The number beside the setting gives calls as well as tokens, leaves out text the model had read before, and is only for what `low` turns off. There's none until a full day has been counted.
+- A question in a reply still flags the session on `low` when the reply's last line ends in a question mark. That takes no model, and misses one put another way.
 
 ## Left out
 

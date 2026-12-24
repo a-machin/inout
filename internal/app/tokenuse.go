@@ -83,11 +83,11 @@ func ownUse(use spend.Mean) string {
 		over = "one day"
 	}
 	return fmt.Sprintf("On this computer, over %s, that was about %s calls and %s tokens a day, not counting text it had read before.",
-		over, about(use.Calls), about(use.Tokens))
+		over, roughly(use.Calls), roughly(use.Tokens))
 }
 
-// about is n to two figures: 37, 910, 4,200, 1.3 million.
-func about(n int) string {
+// roughly is n to two figures: 37, 910, 4,200, 1.3 million.
+func roughly(n int) string {
 	if n >= 100 {
 		to := int(math.Pow10(int(math.Log10(float64(n))) - 1))
 		n = (n + to/2) / to * to
