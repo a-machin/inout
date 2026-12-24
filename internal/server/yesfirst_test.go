@@ -419,6 +419,8 @@ func TestCarryingOnIsAskedAboutAndTakesInOneThatStopsMeanwhile(t *testing.T) {
 	if _, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); !strings.Contains(fail, "no session is waiting") || len(asked) != 0 {
 		t.Fatalf("with none stopped it gave %q, asked %+v", fail, asked)
 	}
+	withState(ts, ids["bell"], "s-bell", "working")
+	withState(ts, ids["eggs"], "s-eggs", "working")
 	signOut(t, srv, ts, ids["bell"])
 	said, asked, fail := yesCallThen(t, srv, "act", ids["harness"], args, func(questionArgs) string {
 		signOut(t, srv, ts, ids["eggs"])
