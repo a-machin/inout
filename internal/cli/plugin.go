@@ -872,9 +872,27 @@ func (c *pluginCmd) remove(id string, data bool) int {
 		return c.fail("no plugin %q is installed", id)
 	}
 	name := title(id)
-	if !c.yes && !c.confirm("Remove "+name+"? [y/N] ") {
+	kept := "What it has saved is kept."
+	if data {
+		kept = "What it has saved goes too, and can't be got back."
+	}
+	own, yes, err := agreedUnlessOwn(context.Background(), c.env("INOUT_TAB_ID"), question{Title: "Remove the plugin " + name + "?", Body: kept, Yes: "remove it"}, paths.ConfigDir(), paths.StateDir())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	if own {
+		yes = c.yes || c.confirm("Remove "+name+"? [y/N] ")
+	}
+	if !yes {
 		c.say("Nothing changed.")
 		return 0
+	}
+	// The answer can take minutes, and others may have come or gone meanwhile.
+	if reg, err = plugin.LoadRegistry(paths.PluginsFile()); err != nil {
+		return c.fail("%v", err)
+	}
+	if _, ok := reg.Plugins[id]; !ok {
+		return c.fail("no plugin %q is installed", id)
 	}
 	if err := os.RemoveAll(paths.PluginDir(id)); err != nil {
 		return c.fail("%v", err)
@@ -1225,7 +1243,7 @@ func (d *doctorRun) later(id string, a keys.Action) bool {
 	return mine >= 0 && theirs > mine
 }
 
-// holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
+// holderOf says what has key: "InOut's Go to what needs you", or "Aaa's Show
 // panel" for a plugin's command.
 func (d *doctorRun) holderOf(km keys.Keymap, holder func(string) string, key string) string {
 	if a, ok := boundTo(km, key); ok {

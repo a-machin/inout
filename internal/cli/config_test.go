@@ -16,6 +16,7 @@ type configRun struct {
 	t        *testing.T
 	computer setupfile.Computer
 	asked    []string
+	tab      string // it's run in
 }
 
 func newConfigRun(t *testing.T) *configRun {
@@ -37,7 +38,7 @@ func newConfigRun(t *testing.T) *configRun {
 // run is one inout config with answers typed in turn, nil for nobody there.
 func (r *configRun) run(answers []string, args ...string) (int, string) {
 	var out bytes.Buffer
-	c := configCmd{computer: r.computer, out: &out, err: &out, width: 80}
+	c := configCmd{computer: r.computer, out: &out, err: &out, width: 80, tab: r.tab}
 	if answers != nil {
 		c.ask = func(q string) string {
 			r.asked = append(r.asked, q)
@@ -208,6 +209,23 @@ func TestConfigPrintsNothingFromABrokenFile(t *testing.T) {
 				t.Errorf("%s is printed:\n%s\n%s\n%s", part, saved, loaded, badly)
 			}
 		}
+	}
+}
+
+// Nor is a shortcut that isn't nearly one, though the file can be read.
+func TestConfigDoesntPrintWhatIsntAShortcut(t *testing.T) {
+	r := newConfigRun(t)
+	const text = `{"vim": false, "keys": {"zoom": "Qwerty", "help": "ctrl+y"}}`
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), text)
+	bad := r.write(filepath.Join(r.computer.Home, "bad.json"), `{"inoutSetup": 1, "settings": `+text+`}`)
+	_, saved := r.run(nil, "save")
+	_, loaded := r.run([]string{"y"}, "load", bad)
+	if all := saved + loaded; strings.Contains(all, "Qwerty") {
+		t.Errorf("it's printed:\n%s", all)
+	}
+	slip := r.write(filepath.Join(r.computer.Home, "slip.json"), `{"inoutSetup": 1, "settings": {"keys": {"zoom": "ctlr+g"}}}`)
+	if _, out := r.run([]string{"y"}, "load", slip); !strings.Contains(out, "ctlr+g") {
+		t.Errorf("the slip isn't said:\n%s", out)
 	}
 }
 

@@ -73,7 +73,7 @@ func Improve(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		return c.run(ctx, args[1:], stdout, stderr)
 	}
-	return refuse(stderr, "improve", "no subcommand "+args[0], improveUsage())
+	return refuse(stderr, "improve", "don't know "+args[0], improveUsage())
 }
 
 // improveArgs reads args against flags, in any order: the values given for
@@ -88,7 +88,7 @@ func improveArgs(args []string, flags []flagDoc) (given map[string][]string, res
 		}
 		f, ok := findFlag(flags, args[i])
 		if !ok {
-			return nil, nil, fmt.Errorf("unknown flag %s", args[i])
+			return nil, nil, fmt.Errorf("don't know %s", args[i])
 		}
 		value := ""
 		if f.value != "" {

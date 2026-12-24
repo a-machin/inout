@@ -98,7 +98,7 @@ func TestOneSessionWorking(t *testing.T) {
 }
 
 // Everything's lists have each session once, so those at work that wait are
-// under WAITING ON YOU: the count over them is still All projects'.
+// under NEEDS YOU: the count over them is still All projects'.
 func TestEverythingListsHaveEverySessionAtWork(t *testing.T) {
 	h := countWindow(t)
 	h.m.shell.scope = ScopeEverything

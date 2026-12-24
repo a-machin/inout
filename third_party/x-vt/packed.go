@@ -29,6 +29,8 @@ type packedLine struct {
 	// direct is the runs instead when the style changes every few cells, as
 	// in a picture drawn with half blocks.
 	direct []directRun
+	// full is what Scrollback.Full says of it.
+	full bool
 }
 
 // styleRun is a run of cells with the same style and link, from the column

@@ -14,7 +14,7 @@ import (
 // row no wider than the bar.
 func sweep(t *testing.T, h *harness, what string) {
 	t.Helper()
-	for _, notice := range []string{"", "That key is for a session, not a tab of a float"} {
+	for _, notice := range []string{"", "That key works on a session, not in a float"} {
 		for w := 1; w < 200; w++ {
 			h.update(windowSize(w, 30))
 			h.m.notice = notice
@@ -80,11 +80,11 @@ func TestATerminalFloatOverAPageIsLookedAt(t *testing.T) {
 func TestAPageDoesNotHideTheWaitingCount(t *testing.T) {
 	h := decisionWindow(t, "b2")
 	h.m.SelectTab("b2")
-	if h.m.Selection().Tab != "b2" || strings.Contains(shellBarText(h), "go there") {
+	if h.m.Selection().Tab != "b2" || strings.Contains(shellBarText(h), "go to it") {
 		t.Fatalf("on %q, bar %q", h.m.Selection().Tab, shellBarText(h))
 	}
 	h.press("ctrl+b", "w")
-	if got := shellBarText(h); !strings.Contains(got, "go there") {
+	if got := shellBarText(h); !strings.Contains(got, "go to it") {
 		t.Fatalf("bar under the overview %q", got)
 	}
 	h.press("ctrl+shift+g")

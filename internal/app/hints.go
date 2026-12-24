@@ -28,7 +28,7 @@ const hintSep = " · "
 // focus. Those of the program A's keys go to come before the window's own,
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
-	hs := m.ownBarHints()
+	hs := m.escTwice(m.ownBarHints())
 	// The way back from going to what needs A comes first.
 	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
 		return hs
@@ -39,6 +39,23 @@ func (m *Model) barHints() []Hint {
 	}
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
+}
+
+// escTwice is hs saying esc esc for the way out of a text field with vim's
+// keys while A types in it: the first esc only ends the typing. A click on it
+// still does both (pressHint).
+func (m *Model) escTwice(hs []Hint) []Hint {
+	field := m.openField()
+	if field == nil || m.placeShowing() || !field.escStays() {
+		return hs
+	}
+	hs = slices.Clone(hs)
+	for i, h := range hs {
+		if h.Press == "esc" && h.Tab == "" {
+			hs[i].Key = "esc esc"
+		}
+	}
+	return hs
 }
 
 func (m *Model) ownBarHints() []Hint {
@@ -465,9 +482,16 @@ func (m *Model) programHintsChanged(was []Hint) {
 }
 
 // pressHint presses the key called name. With vim on, the first esc in a
-// field only ends its insert mode: a click on "esc cancel" presses it again,
-// so it does what it says.
+// field only ends its insert mode: a click on "esc esc cancel" presses it
+// again, so it does what it says. Copy mode's yy and pp are two presses too.
 func (m *Model) pressHint(name string) tea.Cmd {
+	if m.mode == modeCopy && (name == "yy" || name == "pp") {
+		cmd := m.key(keyPress(name[:1]))
+		if m.mode == modeCopy { // else the second would go to the program
+			cmd = tea.Batch(cmd, m.key(keyPress(name[1:])))
+		}
+		return cmd
+	}
 	field := m.openField()
 	cmd := m.key(keyPress(name))
 	if name == "esc" && field != nil && m.openField() == field {

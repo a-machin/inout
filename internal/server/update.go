@@ -171,7 +171,8 @@ func (s *Server) checkForUpdate() bool {
 		log.Printf("server: update: %v", err)
 	case res.Failed:
 		log.Printf("server: update: %v", err)
-		s.toast(fmt.Sprintf("InOut %s didn't build, see update.log", res.To))
+		home, _ := os.UserHomeDir()
+		s.toast(fmt.Sprintf("InOut %s didn't build, so this one stays. Why is in %s", res.To, tildePath(u.logPath, home)))
 	case err != nil:
 		log.Printf("server: update: %v", err)
 	case res.Installed:

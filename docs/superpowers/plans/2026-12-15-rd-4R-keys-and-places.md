@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- Nothing is built until `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds. Then `git merge redesign` into `rd-places`.
+- Nothing is built until `git -C ~/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds. Then `git merge redesign` into `rd-places`.
 - Only the files in the brief's "What you may change", plus `places.go` (new), `internal/plugin/manifest.go` (groups), `internal/protocol/protocol.go` (own part) and the one server call in Task 8, which waits for main's yes.
-- Never push, install, touch `main`, or run against A's InOut or `~/.claude`. Real runs go through `wt-run.sh 4R /Users/aaronmachin/inout-rd-places`.
+- Never push, install, touch `main`, or run against A's InOut or `~/.claude`. Real runs go through `wt-run.sh 4R ~/inout-rd-places`.
 - UK English, no em-dashes, the user is "A" in comments. Commit style `feat(app): ...`.
 - Every key drawn is read from the keymap, never typed in.
 - With vim off, arrows do what h/j/k/l do.

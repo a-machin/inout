@@ -4,8 +4,8 @@
 │⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ MOVING BETWEEN BLOCKS                                                                            │         │
 │⏺ Read(do│ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
-│  ⎿ Read │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
-│         │ esc / q (in a list)           back to the terminal                                               │         │
+│  ⎿ Read │ h j k l / arrows (in a list)  the same, from inside a list                                       │         │
+│         │ esc / q (in a list)           back to the session                                                │         │
 │         │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │         │
 │         │                                                                                                  │         │
 │         │ HARNESSES                                                                                        │         │
@@ -18,13 +18,13 @@
 │         │ IN COLUMNS 1 AND 2                                                                               │         │
 │         │ j k / arrows                  move (into the next block at the end)                              │         │
 │         │ enter / click                 open                                                               │         │
-│         │ space / za                    fold a repo or group                                               │         │
-│         │ 1-9                           that project or session                                            │         │
+│         │ space / za                    fold a repo or group, or peek at a session                         │         │
+│         │ 1-9                           go to the row with that number                                     │         │
 │         │ /                             search                                                             │         │
-│         │ n                             new project                                                        │         │
-│         │ m a x r                       move, archive, close, rename                                       │         │
-│         │ u                             restore (Archived)                                                 │         │
-│         │ J K                           move a session                                                     │         │
+│         │ n                             new project (column 1)                                             │         │
+│         │ .                             the project's settings                                             │         │
+│         │ r                             rename                                                             │         │
+│         │ x                             close the session (in column 1, the one that's open)               │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 / search · j/k scroll · ^d/u half · esc close                                                                 InOut Term

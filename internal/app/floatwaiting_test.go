@@ -23,12 +23,12 @@ func TestBarCountsAFloatShellWaiting(t *testing.T) {
 	if n, want := h.m.waiting(), len(h.m.waitingOrder()); n != want || want != 3 {
 		t.Errorf("waiting is %d, waitingOrder has %d, want 3", n, want)
 	}
-	if row := shellBarText(h); !strings.Contains(row, "● 3 waiting") {
+	if row := shellBarText(h); !strings.Contains(row, "● 3 need you") {
 		t.Errorf("the bar says %q", row)
 	}
 }
 
-// Everything's list has it too, under WAITING ON YOU, and counts it.
+// Everything's list has it too, under NEEDS YOU, and counts it.
 func TestEverythingListsAFloatShellWaiting(t *testing.T) {
 	h := floatAsks(t)
 	rows := colRows(h)

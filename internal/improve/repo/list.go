@@ -156,7 +156,7 @@ func (l list) refuses(rel string) string {
 	names := strings.Split(rel, "/")
 	lower := strings.Split(strings.ToLower(rel), "/")
 	switch {
-	case slices.Contains(lower, ".git"):
+	case slices.Contains(lower, ".git"), slices.Contains(lower, "instructions.git"), slices.Contains(lower, "hide-key"):
 		return gitFolder
 	case matchNames([]string{".claude", "hooks", "**"}, lower):
 		return hookScript
