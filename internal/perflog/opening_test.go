@@ -42,7 +42,7 @@ func TestASlowStartSaysWhereItWent(t *testing.T) {
 		says  string
 	}{
 		{"before InOut's own code", slowStart(t, true, 3250*ms, StepProgram, 3*s, StepSettings, 100*ms, "Starting InOut", 200*ms), MacOS,
-			"Opening InOut took 3.3 s, with nothing on screen for 3.2 s. It took macOS 3.0 s to start the program, before any of InOut's own code ran."},
+			"Opening InOut took 3.3 s, with nothing on screen for 3.2 s. It took 3.0 s before any of InOut's own code ran: macOS starting the program, or the shell that became it."},
 		{"reading a file", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepSettings, 2*s, "Starting InOut", 200*ms), InOut, "2.0 s went on the settings file, most of it waiting"},
 		{"the terminal", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepTerminal, 2*s, "Starting InOut", 200*ms), Terminal, "2.0 s went on setting up the terminal"},
 		{"the server", slowStart(t, true, 300*ms, StepProgram, 20*ms, "Waiting for the old server", 4*s, "Getting your tabs", 200*ms), TheServer,
@@ -125,8 +125,21 @@ func TestTwoSlowStartsOnABusyComputer(t *testing.T) {
 		mac.Load = 26
 		list[i].From, list[i].Kind, list[i].Mac = Window, KindSlow, mac
 	}
-	const want = "InOut was slow to open 2 times, the slowest 3.0 s, with nothing on screen for 3.0 s. It took macOS 3.0 s to start the program, before any of InOut's own code ran, while the computer was busy, with a load of 26 on 10 cores. Also 2.0 s went on the settings file, most of it waiting, such as for a file, while the computer was busy, with a load of 26 on 10 cores."
+	const want = "InOut was slow to open 2 times, the slowest 3.0 s, with nothing on screen for 3.0 s. It took 3.0 s before any of InOut's own code ran: macOS starting the program, or the shell that became it, while the computer was busy, with a load of 26 on 10 cores. Also 2.0 s went on the settings file, most of it waiting, such as for a file, while the computer was busy, with a load of 26 on 10 cores."
 	if e := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour)).Episodes[0]; e.Cause != MacOS || e.Says != want {
 		t.Errorf("%s: %s", e.Cause, e.Says)
+	}
+}
+
+// A process keeps the time it was made when it becomes another program, so a
+// shell of an hour ago that becomes InOut isn't an hour's start.
+func TestAShellThatBecomesInOutIsNotAnHoursStart(t *testing.T) {
+	at := three
+	now, usage := func() time.Time { return at }, func() (time.Duration, int64) { return 0, 0 }
+	if o := open(at.Add(-time.Hour), now, usage); !o.began.Equal(at) {
+		t.Errorf("made an hour ago, it's timed from %v, want %v", o.began, at)
+	}
+	if made := at.Add(-20 * time.Second); !open(made, now, usage).began.Equal(made) {
+		t.Error("made 20 s ago, it isn't timed from then")
 	}
 }

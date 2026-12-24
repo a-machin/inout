@@ -9,7 +9,7 @@ import (
 // The steps of InOut opening that aren't a wait for its server. Those that are
 // go by what the loading screen says.
 const (
-	StepProgram  = "macOS starting the program" // from the process being made until InOut's own code runs
+	StepProgram  = "macOS starting the program" // from the process being made until InOut's own code runs, so a shell that became InOut too
 	StepFolder   = "the state folder"
 	StepSettings = "the settings file"
 	StepWindow   = "app.json and the themes"
@@ -44,16 +44,20 @@ type Opening struct {
 var begun atomic.Pointer[Opening]
 
 // Open times InOut opening from created, when its process was made, or from
-// now if that isn't known. If the log ends first, that's noted.
+// now if that isn't known or was too long ago to be part of it. If the log ends first, that's noted.
 func Open(created time.Time) *Opening {
 	o := open(created, time.Now, usage)
 	begun.Store(o)
 	return o
 }
 
+// longAgo is how old a process is when it was something else before it was
+// InOut: a shell keeps the time it was made when it becomes a program.
+const longAgo = time.Minute
+
 func open(created time.Time, now func() time.Time, usage func() (time.Duration, int64)) *Opening {
 	o := &Opening{now: now, usage: usage, began: created, name: StepProgram}
-	if at := now(); created.IsZero() || created.After(at) {
+	if at := now(); created.IsZero() || created.After(at) || at.Sub(created) > longAgo {
 		o.began = at
 	}
 	o.from.At = o.began // a new process has used nothing
