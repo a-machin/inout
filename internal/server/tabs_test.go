@@ -54,6 +54,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("INOUT_SOCKET", "")
 	os.Setenv("INOUT_TAB_ID", "")
+	os.Unsetenv("INOUT_RESTARTED") // a session InOut reopened has it, and its tests would pass it on
 	var err error
 	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
