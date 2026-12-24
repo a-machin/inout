@@ -43,8 +43,9 @@ func TestRedact(t *testing.T) {
 	}
 }
 
-// A long command takes about as long for its length as a short one. Looking
-// through the rest of the text again at every name or key took a minute on these.
+// A long command takes about as long for its length as a short one. Names,
+// fine-grained and Slack tokens and JWTs were slow, as the rest of the text was
+// read again at each. The others are here so they don't become slow.
 func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 	const size = 128 << 10
 	for name, piece := range map[string]string{
