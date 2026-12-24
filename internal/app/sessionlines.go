@@ -670,8 +670,8 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return out
 	}
 	// His points: what they come to, then as many rows of them as fit.
-	points := pointLines(th, t)
-	pointCount := max(len(points)-1, 0)
+	pointsHead, points := pointLines(th, t, w)
+	pointCount := len(points)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// build is the block with sum rows of summary, now of Now or the
@@ -681,7 +681,8 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		var mid []styledLine
 		mid = append(mid, summary[:min(sum, len(summary))]...)
 		mid = append(mid, doing[:min(now, len(doing))]...)
-		mid = append(mid, points[:min(1+pointCount, len(points))]...)
+		mid = append(mid, pointsHead...)
+		mid = append(mid, points[:pointCount]...)
 		mid = append(mid, plan...)
 		mid = append(mid, stepRows(stepCount)...)
 		mid = append(mid, notesAt(keep)...)

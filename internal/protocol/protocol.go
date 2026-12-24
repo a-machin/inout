@@ -922,6 +922,9 @@ type PointList struct {
 	Asked bool `json:"asked,omitempty"`
 	// Current is that the user has sent nothing since the session answered it.
 	Current bool `json:"current,omitempty"`
+	// Named is that only an answer that names its point ("Point 2: done")
+	// counts from now on: a list in a later reply may be about anything.
+	Named bool `json:"named,omitempty"`
 	// Ended is that the turn it started has ended.
 	Ended bool `json:"ended,omitempty"`
 }

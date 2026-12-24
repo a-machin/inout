@@ -24,7 +24,7 @@ func pointsTabs(lists ...protocol.PointList) []protocol.TabInfo {
 
 func TestPointsBlock(t *testing.T) {
 	h := sessionWindow(t, "f", pointsTabs(pointsMade()))
-	got := sessionText(h)
+	got := strings.Join(strings.Fields(sessionText(h)), " ") // the counts wrap
 	for _, want := range []string{"You said 3 things", "1 done", "1 disagreed", "? 3 where did search go"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the block hasn't %q:\n%s", want, got)
@@ -61,9 +61,9 @@ func TestPointsAllDoneIsOneLine(t *testing.T) {
 		l.Points[i].State = "done"
 	}
 	h := sessionWindow(t, "f", pointsTabs(l))
-	lines := pointLines(h.m.theme, h.m.allTabs[4])
-	if len(lines) != 1 || lines[0].text() != "You said 3 things · all done" {
-		t.Errorf("%d lines: %q", len(lines), lines[0].text())
+	head, open := pointLines(h.m.theme, h.m.allTabs[4], 33)
+	if len(head) != 1 || len(open) != 0 || head[0].text() != "You said 3 things · all done" {
+		t.Errorf("%d and %d lines: %q", len(head), len(open), head[0].text())
 	}
 }
 
@@ -71,9 +71,9 @@ func TestPointsOnLowSayWhy(t *testing.T) {
 	l := pointsMade()
 	l.Asked = false
 	h := sessionWindow(t, "f", pointsTabs(l))
-	lines := pointLines(h.m.theme, h.m.allTabs[4])
-	if len(lines) != 3 || lines[1].text() != pointsOff || !strings.Contains(lines[0].text(), "1 not matched") {
-		t.Errorf("on low: %q, %q", lines[0].text(), lines[1].text())
+	head, open := pointLines(h.m.theme, h.m.allTabs[4], 80)
+	if len(head) != 1 || len(open) != 2 || open[0].text() != pointsOff || !strings.Contains(head[0].text(), "1 not matched") {
+		t.Errorf("on low: %q, then %d lines", head[0].text(), len(open))
 	}
 }
 

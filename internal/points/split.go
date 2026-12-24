@@ -31,7 +31,7 @@ var (
 	numbered = regexp.MustCompile(`^(\s*)(\d{1,2})[.)]\s+(\S.*)$`)
 	bulleted = regexp.MustCompile(`^(\s*)[-*•]\s+(\S.*)$`)
 	inside   = regexp.MustCompile(`(?:^|\s)\(?(\d{1,2})[.)]\s+`)
-	signOff  = regexp.MustCompile(`(?i)^(thanks|thank you|thx|cheers|ta)\b`)
+	signOff  = regexp.MustCompile(`(?i)^(thanks|thank you|thx|cheers|ta)( (so much|very much|a lot|again|in advance))?[ .!:)]*$`)
 )
 
 // line is one line of a message. In a code block or a quote only its text is
@@ -178,6 +178,22 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			next = numberOf(lines[i])
 		}
 	}
+	// A line straight under the last item is a point of its own, unless the
+	// items before it run over lines too.
+	lastItem := 0
+	for i, l := range lines {
+		if item(l) {
+			lastItem = i
+		}
+	}
+	runsOver := func(i int) bool {
+		l := lines[i]
+		return i > 0 && !l.plain && !l.blank && !l.bullet && l.num == 0 && l.indent <= 1 && !lines[i-1].blank && !lines[i-1].plain
+	}
+	wrapped := false
+	for i := slices.IndexFunc(lines, item) + 1; i < lastItem; i++ {
+		wrapped = wrapped || !item(lines[i]) && runsOver(i)
+	}
 	last, gap := 0, false
 	for i, l := range lines {
 		starts := item(l)
@@ -209,6 +225,10 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 		case !l.plain && l.indent <= 1 && !more[i] && isHeading(l, lines[i+1:], func(l line) bool { return item(l) || gap && l.bullet }):
 			end()
 			heading, gap = strings.TrimSpace(l.text), false
+		case !gap && i > lastItem && open && !extra && !wrapped && runsOver(i):
+			heading = ""
+			start(strings.TrimSpace(l.text))
+			extra = true
 		case !gap || l.plain || l.indent > 1 || numbers && more[i]:
 			gap = false
 			switch {
@@ -225,13 +245,14 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			text := strings.TrimSpace(l.text)
 			gap = false
 			switch {
-			case signOff.MatchString(text) && len(strings.Fields(text)) <= 4:
+			case signOff.MatchString(text):
 				intro = append(intro, text)
 				end()
 			default:
 				if l.bullet {
 					text = l.rest
 				}
+				heading = ""
 				start(text)
 				extra = true
 			}
@@ -300,11 +321,17 @@ func splitInside(lines []line) (List, int) {
 			list.Points = append(list.Points, rest) // a blank line may be the code's
 			continue
 		}
+		// As in splitLines, a line straight under the last is a point of its own.
+		if !slices.ContainsFunc(list.Points, func(p string) bool { return strings.Contains(p, "\n") }) {
+			if first, under, ok := strings.Cut(rest, "\n"); ok && under != "" && !strings.ContainsAny(under[:1], " \t\n-*•") {
+				rest = first + "\n\n" + under
+			}
+		}
 		for j, p := range strings.Split(rest, "\n\n") {
 			p = strings.TrimSpace(p)
 			switch {
 			case p == "":
-			case j > 0 && signOff.MatchString(p) && len(strings.Fields(p)) <= 4:
+			case j > 0 && signOff.MatchString(p):
 				list.Intro = strings.TrimSpace(list.Intro + "\n" + p)
 			default:
 				list.Points = append(list.Points, p)

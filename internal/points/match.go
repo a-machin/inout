@@ -30,8 +30,8 @@ type Answer struct {
 }
 
 var (
-	pointLine = regexp.MustCompile(`(?i)^point\s+#?(\d{1,2})\s*[.):,]?\s*[-–—]?\s*(\S.*)$`)
-	numLine   = regexp.MustCompile(`^\(?(\d{1,2})[.)]\s*[-–—:]?\s*(\S.*)$`)
+	pointLine = regexp.MustCompile(`(?i)^point\s+#?(\d{1,2})\s*[.):,]?\s+(?:[-–—]\s*)?(\S.*)$`)
+	numLine   = regexp.MustCompile(`^\(?(\d{1,2})[.)]\s+(?:[-–—:]\s*)?(\S.*)$`)
 	rowLine   = regexp.MustCompile(`^\|\s*(\d{1,2})\s*\|\s*(\S.*)$`)
 	leadMarks = regexp.MustCompile(`^(?:[#\-*•]+\s+)+`)
 	emphasis  = strings.NewReplacer("**", "", "__", "", "`", "")
@@ -51,11 +51,20 @@ var words = []struct {
 	{"done", Done}, {"answered", Done},
 }
 
-// butWords after "done" say that some of it isn't.
-var butWords = regexp.MustCompile(`(?i)\b(but|except|apart from|other than|aside from|only|still|not yet|partly|partially|half|however|although|though|unless|until|once|if|when|will|would|should|could|might|pending|remaining|remains|rest of|left|todo|to do|to follow|untested|unfinished|(?:have|has|had|did|do|does|could|was|were|is|are|ca|wo)n['’]t|cannot|next|later|waiting|blocked|needs?|failed|fails|broken)\b`)
+// doubt in what goes with "done" says that some of it isn't, or might not be.
+// It's wide on purpose: a point shown as being done costs the user a look, and
+// one wrongly ticked costs them the point.
+var doubt = regexp.MustCompile(`(?i)\b(but|except|excluding|apart from|other than|aside from|only|just|still|yet|no|not|nothing|none|never|without|minus|less|partly|partially|partial|half|most|mostly|some|part|however|although|though|unless|until|once|if|when|after|before|as soon as|by|tomorrow|tonight|soon|will|would|should|could|might|may|maybe|probably|pending|remaining|remains|rest|left|todo|to do|to follow|untested|unverified|unfinished|incomplete|(?:have|has|had|did|do|does|could|would|should|was|were|is|are|ca|wo)n['’]t|cannot|next|later|waiting|blocked|needs?|failed|fails|fail|failing|broken|breaks|reverted|undone|undid|missing|skipped|open|or)\b|\?|…$`)
 
 // partOf after "done" may say that only some of it is: "done for the login page".
-var partOf = regexp.MustCompile(`(?i)^ (with|for|on|up to|as far as)\b`)
+var partOf = regexp.MustCompile(`(?i)^[\s\-–—:(,.]*(with|for|on|in|up to|as far as)\b`)
+
+// inCommit after "done" is where it was: "done in abc1234".
+var inCommit = regexp.MustCompile(`(?i)^ in (commit )?[0-9a-f]{7,40}\b`)
+
+// another is a second number in what is said of a point, so what is said may be
+// of that one.
+var another = regexp.MustCompile(`(?i)(^|\s)\(?\d{1,2}[.):]\s|\bpoints?\s+#?\d`)
 
 // Answers is what reply says of the points 1 to n. A line counts only when it
 // starts with the point's number and says how it went in one of words, so a
@@ -63,8 +72,8 @@ var partOf = regexp.MustCompile(`(?i)^ (with|for|on|up to|as far as)\b`)
 // only "Point 2: done" counts, for a reply to a later message.
 func Answers(reply string, n int, named bool) map[int]Answer {
 	out := map[int]Answer{}
-	var at int // the point the line before was about, 0 for none
-	var said State
+	at, under := 0, 0 // the point the lines before are about, 0 for none, and how far in its line was
+	gap := false      // there was a blank line since
 	put := func(point int, state State, text string) {
 		if had, ok := out[point]; ok && less[had.State] <= less[state] {
 			return
@@ -72,11 +81,14 @@ func Answers(reply string, n int, named bool) map[int]Answer {
 		out[point] = Answer{state, text}
 	}
 	for _, l := range linesOf(reply) {
-		text := strings.TrimSpace(emphasis.Replace(l.text))
-		if l.plain || l.blank {
-			at = 0
+		if l.blank {
+			gap = true
 			continue
 		}
+		if l.plain {
+			continue
+		}
+		text := strings.TrimSpace(emphasis.Replace(l.text))
 		bare := leadMarks.ReplaceAllString(text, "")
 		m := pointLine.FindStringSubmatch(bare)
 		if m == nil && !named {
@@ -84,25 +96,26 @@ func Answers(reply string, n int, named bool) map[int]Answer {
 				m = rowLine.FindStringSubmatch(bare)
 			}
 		}
-		if m == nil {
-			// The rest of a line about a point can take back its "done".
-			if at > 0 && said == Done && butWords.MatchString(text) {
-				a := out[at]
+		// What is under a point's line, further in or straight after it, is
+		// about it too, and can take back its "done".
+		if at > 0 && (l.indent > under || m == nil && (!gap || l.bullet)) {
+			if a := out[at]; a.State == Done && doubt.MatchString(text) {
 				out[at] = Answer{Doing, a.Said + " " + text}
-				said = Doing
 			}
 			continue
 		}
-		at = 0
-		point, _ := strconv.Atoi(m[1])
-		rest := strings.TrimSpace(strings.Trim(m[2], "| "))
-		state, ok := stateOf(rest)
-		if point < 1 || point > n || !ok {
+		at, gap = 0, false
+		if m == nil {
 			continue
 		}
-		put(point, state, rest)
-		if out[point].State == state {
-			at, said = point, state
+		point, _ := strconv.Atoi(m[1])
+		if point < 1 || point > n {
+			continue
+		}
+		rest := strings.TrimSpace(strings.Trim(m[2], "| "))
+		if state, ok := stateOf(rest); ok {
+			put(point, state, rest)
+			at, under = point, l.indent
 		}
 	}
 	return out
@@ -110,20 +123,17 @@ func Answers(reply string, n int, named bool) map[int]Answer {
 
 // stateOf is what text, a line less its number, says of its point: by the word
 // it starts with, or the one alone after its last dash or colon ("the map
-// jumps - done"). False when it has neither.
+// jumps - done"). False when it has neither, or it isn't certain.
 func stateOf(text string) (State, bool) {
 	text = strings.TrimLeft(text, ticks)
+	if another.MatchString(text) {
+		return "", false
+	}
 	if s, rest, ok := word(text); ok {
 		if s != Done {
 			return s, true
 		}
-		if strings.HasPrefix(rest, "?") {
-			return "", false
-		}
-		if butWords.MatchString(rest) || partOf.MatchString(rest) {
-			return Doing, true
-		}
-		return Done, true
+		return doneWith(rest)
 	}
 	i, size := -1, 0
 	for _, by := range []string{" - ", " – ", " — ", ": ", " | "} {
@@ -138,10 +148,35 @@ func stateOf(text string) (State, bool) {
 	if !ok || strings.Trim(rest, ".! ") != "" {
 		return "", false
 	}
-	if s == Done && butWords.MatchString(text[:i]) {
+	if s == Done && doubt.MatchString(text[:i]) {
 		return Doing, true
 	}
 	return s, true
+}
+
+// doneWith is the state of a point said to be done, by what follows the word.
+// Only an end, or a stop of some kind, leaves it certain: "done button" isn't.
+func doneWith(rest string) (State, bool) {
+	where := inCommit.FindString(rest)
+	rest = rest[len(where):]
+	switch {
+	case strings.HasPrefix(rest, "?"):
+		return "", false
+	case partOf.MatchString(rest):
+		return Doing, true
+	}
+	after := strings.TrimLeft(rest, " ")
+	at := doubt.FindStringIndex(after)
+	switch {
+	case after != "" && !strings.ContainsRune(".,:;!(|-–—", []rune(after)[0]):
+		if at != nil && at[0] == 0 { // "done except the header"
+			return Doing, true
+		}
+		return "", false
+	case at != nil:
+		return Doing, true
+	}
+	return Done, true
 }
 
 // word is the state text starts with, and what follows it.

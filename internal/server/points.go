@@ -40,6 +40,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	switch e.Name {
 	case "UserPromptSubmit":
 		if !s.tabs.isHis(tab, e.Prompt) {
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false) })
 			return ""
 		}
 		now := s.clock()
@@ -55,11 +56,22 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 			made.Points = append(made.Points, protocol.Point{Text: record.Redact(p)})
 		}
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList {
+			// The session may still be answering the list before by its
+			// numbers, so this one's have to be told from them.
+			if n := len(lists); n > 0 {
+				made.Named = lists[n-1].Current && !lists[n-1].Named
+			}
 			lists = append(nextMessage(lists, true), made)
 			return lists[max(len(lists)-pointListsKept, 0):]
 		})
 		if asked {
-			return pointsNote(list)
+			return pointsNote(list, made.Named)
+		}
+	case "StopFailure", "Interrupt":
+		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false) })
+	case "SessionStart":
+		if e.Source != "compact" { // which happens part way through a turn
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true) })
 		}
 	case "Stop":
 		ended := !blocked && e.Running == 0
@@ -74,12 +86,23 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 func nextMessage(lists []protocol.PointList, listed bool) []protocol.PointList {
 	var out []protocol.PointList
 	for _, l := range lists {
-		if l.Current && (l.Ended || listed) {
-			l.Current, l.Ended = false, true
+		if l.Current && (l.Ended || l.Named || listed) {
+			l.Current, l.Named = false, true
 		}
 		if l.Current || unsettled(l) {
 			out = append(out, l)
 		}
+	}
+	return out
+}
+
+// onlyNamed is lists once a reply may be about something else than his last
+// message: from then on an answer has to name its point. ended is that no turn
+// is going either.
+func onlyNamed(lists []protocol.PointList, ended bool) []protocol.PointList {
+	out := slices.Clone(lists)
+	for i := range out {
+		out[i].Named, out[i].Ended = true, out[i].Ended || ended
 	}
 	return out
 }
@@ -89,20 +112,20 @@ func unsettled(l protocol.PointList) bool {
 	return slices.ContainsFunc(l.Points, func(p protocol.Point) bool { return !p.Gone && !points.State(p.State).Settled() })
 }
 
-// replied is lists with what reply says of the newest. ended is that the turn
-// is over.
+// replied is lists with what reply says of the newest. Its bare numbers count
+// in the first reply after the message and no other. ended is that the turn is
+// over.
 func replied(lists []protocol.PointList, reply string, ended bool) []protocol.PointList {
 	if len(lists) == 0 {
 		return nil
 	}
 	l := lists[len(lists)-1]
 	l.Points = slices.Clone(l.Points) // windows are sent the old ones
-	for n, a := range points.Answers(reply, len(l.Points), !l.Current) {
+	for n, a := range points.Answers(reply, len(l.Points), l.Named) {
 		p := &l.Points[n-1]
-		p.State, p.Said = string(a.State), record.Redact(cutText(a.Said, pointSaid))
+		p.State, p.Said = string(a.State), cutText(record.Redact(a.Said), pointSaid)
 	}
-	l.Ended = l.Ended || ended
-	out := append(slices.Clone(lists[:len(lists)-1]), l)
+	out := onlyNamed(append(slices.Clone(lists[:len(lists)-1]), l), ended)
 	if !l.Current && !unsettled(l) {
 		out = out[:len(out)-1]
 	}
@@ -110,8 +133,9 @@ func replied(lists []protocol.PointList, reply string, ended bool) []protocol.Po
 }
 
 // pointsNote is what a session is told with a message that is list. The points
-// are only said again when the numbers aren't the message's own.
-func pointsNote(list points.List) string {
+// are only said again when the numbers aren't the message's own. named is that
+// it has to name each point.
+func pointsNote(list points.List, named bool) string {
 	var b strings.Builder
 	b.WriteString("InOut ticks off the " + strconv.Itoa(len(list.Points)) + " points in this message for the user. ")
 	if list.Own {
@@ -122,6 +146,10 @@ func pointsNote(list points.List) string {
 			b.WriteString("\n" + strconv.Itoa(i+1) + ". " + cutText(strings.Join(strings.Fields(p), " "), pointNoted))
 		}
 		b.WriteString("\n")
+	}
+	if named {
+		b.WriteString(` In your reply give each a line such as "Point 2: done - why", with done, answered, doing, not done or disagree. Say done only when all of it is.`)
+		return b.String()
 	}
 	b.WriteString(` In your reply give each a line that starts with its number and done, answered, doing, not done or disagree, such as "2. Done - why". Say done only when all of it is. For one you finish in a later reply, write "Point 2: done".`)
 	return b.String()
@@ -136,8 +164,8 @@ func cutText(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// startsOf is lists as the tab list has them: the start of each text.
-func startsOf(lists []protocol.PointList) []protocol.PointList {
+// pointStarts is lists as the tab list has them: the start of each text.
+func pointStarts(lists []protocol.PointList) []protocol.PointList {
 	if len(lists) == 0 {
 		return nil
 	}
@@ -195,8 +223,8 @@ func (ts *Tabs) dismissPoint(tab, id string, n int) {
 // points answers a window's ask for a tab's lists in full.
 func (c *client) points(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypePoints, ID: m.ID, Tab: m.Tab}
-	if t := c.srv.tabs.Get(m.Tab); t != nil {
-		reply.Points = t.Record.Points
+	if r, ok := c.srv.tabs.listedRecord(m.Tab); ok { // one still to come back after a restart included
+		reply.Points = r.Points
 	}
 	c.send(reply)
 }
@@ -239,8 +267,9 @@ func (ts *Tabs) isHis(id, prompt string) bool {
 	if e == nil {
 		return false
 	}
-	if i := slices.IndexFunc(e.notHis, func(s string) bool { return s == text || len(s) >= wholeTyped && strings.Contains(text, s) }); i >= 0 {
-		e.notHis = slices.Delete(e.notHis, i, i+1)
+	n := len(e.notHis)
+	e.notHis = slices.DeleteFunc(e.notHis, func(s string) bool { return s == text || len(s) >= wholeTyped && strings.Contains(text, s) })
+	if len(e.notHis) < n {
 		return false
 	}
 	return e.tab.Record.OpenedBy == nil || !slices.ContainsFunc(e.tab.Record.Argv, func(a string) bool { return oneSpace(a) == text })

@@ -28,8 +28,12 @@ const pointsKey = "p"
 // without answering ("?1").
 const pointsMark = "?"
 
-// pointsOff is said where the answers would be on low token use.
-const pointsOff = "Off: token use is low, so the session isn't asked to answer each"
+// pointsOff is said where the answers would be on low token use, and
+// pointsOffWhy after it where there's room.
+const (
+	pointsOff    = "Off: token use is low"
+	pointsOffWhy = ", so the session isn't asked to answer each"
+)
 
 // pointLook is how a point is drawn and counted.
 type pointLook struct {
@@ -58,8 +62,9 @@ func lookOf(l protocol.PointList, p protocol.Point) pointLook {
 	return pointLook{pointsMark, "no answer", false}
 }
 
-// pointWords is every word lookOf has, in the order they're counted.
-var pointWords = []string{"done", "disagreed", "being done", "not done", "no answer", "not matched"}
+// pointWords is every word lookOf has, in the order they're counted: what he
+// has to look at first.
+var pointWords = []string{"no answer", "not matched", "not done", "being done", "disagreed", "done"}
 
 // style is the colour of a point's mark.
 func (l pointLook) style(th theme.Theme) lipgloss.Style {
@@ -98,15 +103,15 @@ func pointsRight(t protocol.TabInfo) string {
 	return pointsMark + strconv.Itoa(n)
 }
 
-// pointLines is t's points for the Session block: what they come to, then each
-// that isn't settled, those from earlier messages first. nil when it has none.
-func pointLines(th theme.Theme, t protocol.TabInfo) []styledLine {
+// pointLines is t's points for the Session block, w wide: what they come to,
+// then each that isn't settled, those from earlier messages first. Both are nil
+// when it has none.
+func pointLines(th theme.Theme, t protocol.TabInfo, w int) (head, open []styledLine) {
 	if len(t.Points) == 0 {
-		return nil
+		return nil, nil
 	}
 	muted, text := lipgloss.NewStyle().Foreground(th.Muted), lipgloss.NewStyle().Foreground(th.Text)
 	newest := t.Points[len(t.Points)-1]
-	var open []styledLine
 	before := 0
 	for i, l := range t.Points {
 		for n, p := range l.Points {
@@ -121,21 +126,26 @@ func pointLines(th theme.Theme, t protocol.TabInfo) []styledLine {
 				{text: strconv.Itoa(n+1) + " " + cleanWhole(p.Text), style: text, act: actPoints}})
 		}
 	}
-	head := styledLine{{text: plural(before, "point") + " from before not settled", style: text, act: actPoints}}
+	says := styledLine{{text: plural(before, "point") + " from before not settled", style: text, act: actPoints}}
 	if newest.Current {
-		head = styledLine{{text: "You said " + strconv.Itoa(len(newest.Points)) + " things", style: text, act: actPoints}}
+		says = styledLine{{text: "You said " + strconv.Itoa(len(newest.Points)) + " things", style: text, act: actPoints}}
 		for _, c := range pointCounts(newest) {
-			head = append(head, lineSeg{text: " · ", style: muted, act: actPoints}, lineSeg{text: c.text, style: c.look.style(th), act: actPoints})
+			says = append(says, lineSeg{text: " · ", style: muted, act: actPoints}, lineSeg{text: c.text, style: c.look.style(th), act: actPoints})
 		}
 		if before > 0 {
-			head = append(head, lineSeg{text: " · " + strconv.Itoa(before) + " from before", style: muted, act: actPoints})
+			says = append(says, lineSeg{text: " · " + strconv.Itoa(before) + " from before", style: muted, act: actPoints})
 		}
 	}
-	out := []styledLine{head}
-	if newest.Current && !newest.Asked {
-		out = append(out, styledLine{{text: pointsOff, style: muted, act: actPointsLow}})
+	for _, l := range wrapSegs(says, w) {
+		for i := range l {
+			l[i].act = actPoints
+		}
+		head = append(head, l)
 	}
-	return append(out, open...)
+	if newest.Current && !newest.Asked {
+		open = append([]styledLine{{{text: pointsOff, style: muted, act: actPointsLow}}}, open...)
+	}
+	return head, open
 }
 
 // pointCount is how many points of a list have one look: "4 done".
@@ -346,7 +356,7 @@ func (f *pointsFloat) rows(m *Model, w int) []pointRow {
 			}
 			add(-1, styledLine{{text: title, style: muted}})
 			if r.list.Current && !r.list.Asked {
-				for _, l := range wrapSegs([]lineSeg{{text: pointsOff, style: muted}}, w) {
+				for _, l := range wrapSegs([]lineSeg{{text: pointsOff + pointsOffWhy, style: muted}}, w) {
 					for j := range l {
 						l[j].act = actPointsLow
 					}

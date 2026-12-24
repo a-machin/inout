@@ -4,11 +4,11 @@ When Ash sends a message with three or more separate things in it, InOut keeps t
 
 Ash's yes: "this is a great idea but it'll be importtnt to think about where this displays and that it tracks all thing snad it's easy to see al the things you said - it also shouldn't get crazy with this because it could flood the user with things they don't care about - but yes if you have answers to those, implement it!"
 
-Example. He sends "really good! but 1. the map jumps 2. fewer colours 3. where did search go". The session's reply has "1. Done - it stays put" and "2. Disagree - four is the fewest that can be told apart", and nothing about 3. The Session block then says "You said 3 things · 1 done · 1 disagreed · 1 no answer".
+Example. He sends "really good! but 1. the map jumps 2. fewer colours 3. where did search go". The session's reply has "1. Done - it stays put" and "2. Disagree - four is the fewest that can be told apart", and nothing about 3. The Session block then says "You said 3 things · 1 no answer · 1 disagreed · 1 done".
 
 ## 1. "where this displays"
 
-- **In the Session block**, under what the session is doing, for the session he's looking at and no other. One line with the counts, then the points that aren't settled while there's room. The points give way when the block is short, after the plan's steps, and the line with the counts stays longest.
+- **In the Session block**, under what the session is doing, for the session he's looking at and no other. The counts, those he has to look at first, then the points that aren't settled while there's room. The points give way when the block is short, after the plan's steps, and the line with the counts stays longest.
 - **`p` on the Session block, or a click on the line, opens the full list** over the terminal: every point in full, its state and what the session said about it. The plan said enter, but enter there already goes to the session.
 - **`m` in the list shows his whole message**, as he sent it, and `m` again goes back.
 - **In column 2, only `?1`** in the warning colour, when a session has finished and one of his points had no answer. It goes when he sends that session another message or dismisses the point. The points themselves stay.
@@ -47,10 +47,11 @@ A code block's numbers and dashes don't count, nor do quoted lines (`>`).
 The session is told once, with his message, to give each point a line with its number and a word. InOut reads the reply when the turn ends.
 
 - **Done needs the word.** "1. Done - ..." or "1. Answered - ..." counts. "1. The map no longer jumps" doesn't, and shows as no answer. That's the way round we want it: a missed tick costs him a look, a wrong one costs him the point.
-- "Done, but ..." and "Done except ..." are being done.
+- "Done" with any doubt after it ("but", "except", "not", "after the merge", "for the login page"), on its line or under it, is being done. "Done button: ..." says nothing.
 - When two lines for one number disagree, the one that says less is taken.
-- After his next message, only "Point 2: done" counts, because by then a session's own numbered list could say "2. Done" about something else.
-- A turn that failed or that he stopped leaves the points as being done.
+- Bare numbers count only in the first reply after his message. From then on, and after esc, a failed request, `/clear`, or a message from an agent or a plugin, only "Point 2: done" does, because the session's own numbered list could say "2. Done" about something else.
+- A second list sent before the first is answered is asked for by name from the start ("Point 2: done").
+- A turn that failed or that he stopped leaves the points as being done, as does one with work still running in the background.
 
 Only the first 12,000 characters of a reply are read, so an answer after that shows as no answer.
 
@@ -66,7 +67,9 @@ Token use: no model, ever. It adds one note to a message that has a list, so it 
 | Note, when InOut had to number them (bullets, or a paragraph after the list), as it repeats the start of each | 450 tokens | At most about 400, for 20 points |
 | Any other message | 0 | 0 |
 
-On **low** no note is added. The list still shows, as splitting and reading the reply cost nothing, and a tick still appears if the session happens to answer by number. Under it is "Off: token use is low, so the session isn't asked to answer each", and a click there opens Settings. Without being asked most sessions won't answer by number, so on low a point with nothing said is "not matched", not "no answer", and column 2 has no mark.
+The session also writes a line for each point, about 20 tokens each by my guess, most of which it would have spent saying what it did anyway. Those lines and the note stay in its context.
+
+On **low** no note is added. The list still shows, as splitting and reading the reply cost nothing, and a tick still appears if the session happens to answer by number. Under it is "Off: token use is low", with why in the full list, and a click there opens Settings. Without being asked most sessions won't answer by number, so on low a point with nothing said is "not matched", not "no answer", and column 2 has no mark.
 
 The setting's check is on the `token-use` branch, which this isn't built on. `pointsLow` in `internal/server/points.go` is the one place for it, and answers "low" until then, so nothing is spent by mistake. This waits for that branch before it merges.
 
@@ -86,6 +89,8 @@ The setting's check is on the `token-use` branch, which this isn't built on. `po
 - "Not done" is a state of its own, for when a session says so without disagreeing.
 - Everything kept goes through `record.Redact`, which takes out what looks like a password or key. It goes by patterns, so it can miss one.
 - `?1` comes after `≈2` on a row and before the state, and the points go below everything else under the state line in the Session block, as agreed with the other sessions adding to both.
+- A line straight under the last item is a point of its own, unless the items before it run over lines too.
+- What an agent leaves unsent in a prompt box counts as Ash's if he changes it and sends it, as does what an agent typed just before InOut restarted.
 - Closing a tab loses its points, reopened or not.
 - The tab list sent to windows has only the start of each point. The full text is asked for when the list is opened.
 - Claude sessions only, as other agents don't pass on their replies this way.

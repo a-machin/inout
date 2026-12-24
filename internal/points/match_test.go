@@ -42,6 +42,17 @@ var replies = []struct {
 	{"dates and sizes", "1.5 done\n2 done\n3 files done", false, "- - -", 0, false},
 	{"the word last, taken back", "1. The map doesn't move but the pins do - done\n2. It failed twice: done", false, "doing doing -", 0, false},
 
+	{"doubt after it", "1. Done - desktop, not done on the phone\n2. Done, not merged\n3. Done without the tests", false, "doing doing doing", 0, false},
+	{"more doubt", "1. Done (mostly)\n2. Done, then reverted\n3. Done tomorrow", false, "doing doing doing", 0, false},
+	{"when", "1. Done by Friday\n2. Done after the merge\n3. Done or not?", false, "doing doing doing", 0, false},
+	{"for part of it, after a stop", "1. Done - for the login page\n2. Done: in the header\n| 3 | Done | Not started on phone |", false, "doing doing doing", 0, false},
+	{"under it, after a gap", "1. Done\n\n   But not on a phone\n2. Done\n   - phone: not done\n3. Done\n   1. the header can't move", false, "doing doing doing", 0, false},
+	{"decimals", "2.1: done\n1.5x zoom: done\n3.2 Header - done\nPoint 2.1: done\nPoint 100: done", false, "- - -", 0, false},
+	{"two on a line", "1. the map I left alone 2. colours: done\nPoint 1 is open, point 2: done", false, "- - -", 0, false},
+	{"a thing called done", "1. Done button: investigating\n2. Done screen - which one do you mean?\n3. Done", false, "- - done", 0, false},
+	{"by name, in part", "Point 1: done, but not the header\nPoint 2 done", true, "doing done -", 0, false},
+	{"a paragraph after", "1. Done\n2. Done\n3. Done\n\nI haven't pushed it.", false, "done done done", 0, false},
+
 	{"a later reply by number", "1. Done\n2. Done\n3. Done", true, "- - -", 0, false},
 	{"a later reply by name", "That's it.\n\nPoint 2: done - four now", true, "- done -", 0, false},
 }

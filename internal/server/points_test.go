@@ -90,6 +90,49 @@ func TestPointsAllSettledGoWithTheNextMessage(t *testing.T) {
 	}
 }
 
+// Anything between his message and a reply that could make its numbers mean
+// something else leaves only answers that name their point.
+func TestPointsAreNeverTickedByAnotherList(t *testing.T) {
+	const theirs = "Then:\n1. run the tests\n2. push\n3. tell Sam"
+	for name, between := range map[string][]claude.Event{
+		"an agent's message":  {itsReply("On it."), {Name: "UserPromptSubmit", Prompt: "/x " + theirs}},
+		"one part way":        {{Name: "UserPromptSubmit", Prompt: "<task-notification>" + theirs}},
+		"work running behind": {{Name: "Stop", Running: 1}, hisPrompt("now run the tests, push and tell Sam")},
+		"esc":                 {{Name: "Interrupt"}, hisPrompt("never mind, tell Sam")},
+		"a failed request":    {{Name: "StopFailure"}},
+		"/clear":              {{Name: "SessionStart", Source: "clear"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, hook, lists := pointsTab(t, false)
+			hook(hisPrompt(threeThings))
+			for _, e := range between {
+				hook(e)
+			}
+			hook(itsReply("1. Done\n2. Done\n3. Done"))
+			if l := lists(); len(l) != 1 || statesOf(l[0]) != "- - -" {
+				t.Fatalf("ticked: %+v", l)
+			}
+			hook(itsReply("Point 2: done"))
+			if l := lists(); statesOf(l[0]) != "- done -" {
+				t.Fatalf("not ticked by name: %+v", l)
+			}
+		})
+	}
+}
+
+func TestPointsOfTwoMessagesAtOnce(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	note := hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+	if !strings.Contains(note, `"Point 2: done - why"`) {
+		t.Errorf("the second isn't told to name its points: %q", note)
+	}
+	hook(itsReply("1. Done\n2. Done\n\nPoint 1: done"))
+	if l := lists(); len(l) != 2 || statesOf(l[0]) != "- - -" || statesOf(l[1]) != "done - -" {
+		t.Fatalf("%+v", l)
+	}
+}
+
 func TestPointsOnLowTokenUseAddNothing(t *testing.T) {
 	_, hook, lists := pointsTab(t, true)
 	if note := hook(hisPrompt(threeThings)); note != "" {
@@ -171,7 +214,7 @@ func TestPointsHoldNoSecretsAndWindowsGetTheirStarts(t *testing.T) {
 	if s := full[0].Message + full[0].Points[0].Text; strings.Contains(s, "hunter2") {
 		t.Errorf("a password was kept: %q", s)
 	}
-	short := startsOf(full)
+	short := pointStarts(full)
 	if short[0].Message != "" || len([]rune(short[0].Points[1].Text)) > pointStart || len(full[0].Points[1].Text) < 250 {
 		t.Errorf("windows get %+v", short)
 	}
