@@ -265,7 +265,7 @@ func (e *modelsEditor) Hints(m *Model) []Hint {
 	if e.form != nil {
 		return e.form.hints(m)
 	}
-	return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
+	return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "move"}}
 }
 
 func (e *modelsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

@@ -137,7 +137,7 @@ var list = []Setting{
 		Find:  "frames borders boxes lines edges focused all",
 		field: func(s *Settings) any { return &s.Frames }},
 	{Name: "topBar", Group: "Look", Label: "Buttons along the top", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,
-		About: "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them.",
+		About: "Overview, Catch me up (what's waiting and what's finished), search, notifications, Settings and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them.",
 		Find:  "top bar toolbar menu header",
 		field: func(s *Settings) any { return &s.TopBar }},
 	{Name: "keyHints", Group: "Look", Label: "Shortcuts along the bottom", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,

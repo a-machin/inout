@@ -454,7 +454,7 @@ func TestAPluginsSettingsAreInThePlace(t *testing.T) {
 	typeText(h, "30")
 	h.press("enter")
 	wantSaid(t, "30", foot(t, h), "\"Asks' hours\" must be 1 to 24")
-	h.press("esc", "esc")
+	h.press("esc", "esc", "esc")                  // with vim keys the first only stops the typing, and the next asks
 	h.m.placeGoToItem("plugins.notes.record", "") // InOut has an action by its name
 	wantSaid(t, "its record", h.m.placeValue(h.m.rowNow()), "on")
 	h.press("right")

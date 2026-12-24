@@ -500,7 +500,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Type to search, and it lists matches in four groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s settings". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Type to search, and it lists matches in five groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below), ACTIONS, each with its key beside it, and SETTINGS (below). A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s settings". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -514,6 +514,8 @@ The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float o
 | `esc` | Close the palette |
 
 `home` and `end` move the cursor in the query, not the list. With vim on, `esc` puts the query in normal mode first, and `j`, `k`, `gg`, `G`, `ctrl+u` and `ctrl+d` then move the list; another `esc` closes it. Opened with `:`, the text after an action's name is its argument (`rename my tab`).
+
+SETTINGS comes last, once you've typed three letters or a short whole word such as "ai": each setting with every word you typed in it, with what it is now at the right. "dark", "sound" and "ping" all find one, and so does "colour" or "color". `enter` on one that's on or off, or has a few choices, lists its choices with the one it has marked, and `enter` on another changes it. `esc` goes back to what you typed. Any other setting opens Settings on it. The settings of the project you're in are there too. "key", "keyboard" or "shortcut" offers "Change your shortcuts, in Settings" first.
 
 HISTORY finds a session by what you and Claude said in it. Type "CloudFront certificate" and it lists each session with those words in one message, open or closed, with its project, when it was said and the line itself. A word can be in the session's name or project instead ("saas certificate"), and a closed tab is found by its name alone. The words as you typed them come first, then the newest. `enter` goes to the session if it's open. If it's closed, it opens again in its project with its conversation resumed, and so does a conversation its tab has left with `/clear`, in a tab of its own. It covers the Claude conversations that ran in InOut's tabs (not a float's shells once they've closed), for as long as Claude Code keeps their transcripts, and never tool output.
 
@@ -1045,7 +1047,7 @@ The page's words for a value can differ from the file's: `"frames": "focused"` i
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 narrow. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
 
-**Themes.** Choose "Themes" in the palette, or press `enter` on Theme in Settings. A list opens at the right, yours first, and the window changes to each theme as you move. `enter` keeps it in every window, and `esc` (or a click outside) puts back the one you had. A click shows a theme, and clicked again keeps it. On the selected theme:
+**Themes.** Choose "Themes" in the palette, or press `enter` on Theme in Settings: they're the same list, yours first. The window changes to each theme as you move. `enter` keeps it in every window, and `esc` puts back the one you had. A click shows a theme, and clicked again keeps it. `space` moves Settings to a strip at the bottom, to see the window in a theme. On the selected theme:
 
 | Key | Does |
 |---|---|
@@ -1089,7 +1091,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are blocks on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
-`topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), how many sessions are working (main agents included, the same number as All projects has; a click shows them), notifications and help, each with its key except the working count. It needs a window of 28 rows or more and goes while the columns are hidden; without it those are where they were, in the columns and the bottom bar.
+`topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), how many sessions are working (main agents included, the same number as All projects has; a click shows them), notifications, Settings and help, each with its key except the working count. In a narrow window Settings is only its ⚙, with its key where that fits, and it's left out when there's no room even for that. It needs a window of 28 rows or more and goes while the columns are hidden; without it those are where they were, in the columns and the bottom bar.
 
 What each setting does, by its name in `settings.json`:
 
@@ -1169,17 +1171,27 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 
 ### The Settings page
 
-The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
+The prefix then `,` (or `ctrl+shift+,`, ⚙ in the bar along the top, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
 
 Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
 
-Start typing to find a setting, by its name, by what it does, by one of its choices or by its name in `settings.json`. It finds one with a letter wrong or missing too. `esc` clears what you typed. With vim keys on, that's the second `esc`.
+A right click opens Settings on what it's about, in a terminal that passes right clicks on (iTerm2 keeps them for its own menu):
+
+| Right-click | Opens |
+|---|---|
+| A notification popping up, one in the list, or 🔔 | Notifications |
+| A project's name in column 1 | That project's own settings, on its colour |
+| A shortcut in the bottom bar | That shortcut, to change its key |
+
+Everything else gets its right clicks as before, a program in a tab included.
+
+Start typing to find a setting, by its name, by what it does, by one of its choices or by its name in `settings.json`. Settings opens with nothing typed, on the setting you were last on, or as you left it when there's something in it you haven't saved. It finds one with a letter wrong or missing too. `esc` clears what you typed. With vim keys on, that's the second `esc`.
 
 | In the list | |
 |---|---|
 | Letters | Type in the finding line |
 | `up` / `down`, `ctrl+k` / `ctrl+j` | Move |
-| `left` / `right` | Change the selected one: the next choice, or a step up or down. A theme is chosen from its list, with `enter`. On a shortcut, a model, a project that's always there or a plugin's setting InOut doesn't know, `right` goes into it |
+| `left` / `right` | Change the selected one: the next choice, or a step up or down. On a theme, a setup to save or load, a shortcut, a model, a project that's always there or a plugin's setting InOut doesn't know, `right` goes into it |
 | `enter` | Go into it. One that's typed (a number, a name, a description) opens its box, ready to type in. In one with choices, letters are keys |
 | `tab` / `shift+tab` | The next group or the one before. From what you've found, the group it's in |
 | `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `i`, `a` or `/` types again, and no other letter does anything |
@@ -1189,11 +1201,12 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 | Arrows (`hjkl` with vim keys) | Move between its choices. A number changes with `left` and `right` in the list, and with its `‹ ›`. With nothing to choose between, up and down go to the next setting |
 | `enter` | Use that choice, or save what's typed. For one that can't be empty, `enter` on an empty box puts it back to the default |
 | `shift+enter` | In a description, a new line |
+| `tab` | In the empty box of a project's model or description, put it back: the model to your main settings', and the description to one nobody has written, which an agent still can. `enter` there means none |
 | `u` | In one with choices, use the default. For any other there's a button |
 | `space` | For one with choices to pick from, move Settings to a few rows at the bottom to see the window. `left` and `right` go on changing it, `up` and `down` go to another setting, and `space` or `esc` brings Settings back |
-| `esc` | Back to the list. If something's typed and not saved it says so first, and a second `esc` leaves without it. With vim keys on, the first one in a line only stops the typing |
+| `esc` | Back to the list. If something's typed and not saved it says so first, and a second `esc` leaves without it. A project's text that's being saved can be left, and if it's refused, it's in its box when you go back. With vim keys on, the first one in a line only stops the typing |
 
-By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
+By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it, and one on "3 more" under a list shows the rest. Going anywhere else with something typed asks first, each time it's somewhere new, and closing Settings keeps what's typed. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
 
 `ctrl+z` undoes the last change, then the one before it, whichever group it was in and whether it was one of your own settings or a project's. A wide window has the last change along the bottom with an Undo button, and a small one says it in the bottom bar.
 
@@ -1201,7 +1214,7 @@ By mouse, a click on a value in the list turns over one that has two choices, an
 - **Undoing one alone:** Changed also lists what was changed, by whom and when, and `⏎` on one undoes that one.
 - **Changed again since:** if another window, an agent or an edit by hand has changed the setting since, undo leaves it as it is, says so, and offers the one before.
 - **While a change is still being saved,** undo does nothing and says so. While a text box is up `ctrl+z` doesn't undo a setting.
-- **"Put everything back as InOut comes"** is in Changed too. It asks first, leaves projects' own settings and your plugins' extra ones alone, and one undo brings it all back. A setting whose value isn't kept (see the next line) stays as it is and is named there, and if the file has got one since, nothing is changed and it says which.
+- **"Put all back to how InOut comes"** is in Changed too. It asks first, leaves projects' own settings and your plugins' extra ones alone, and one undo brings it all back. A setting whose value isn't kept (see the next line) stays as it is and is named there, and if the file has got one since, nothing is changed and it says which.
 - **Never kept:** a value that looks like a password or key isn't kept in the list, and neither is a plugin's text unless the plugin says it may be shown (see Plugins' own settings), so that change can't be undone.
 
 The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`.
@@ -1234,7 +1247,7 @@ A plugin may keep a password under any name, so an agent only sees a plugin's se
 
 ### Moving a setup to another computer
 
-`inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes and agents, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. The palette has all three, as "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded", each in a tab that asks what it needs.
+`inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes and agents, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. Settings has all three under Setup, and the palette opens each there: "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded". Loading and undoing show there what they would do, and `y` does it only once you've been to the end of that. `r` shows any roles in full.
 
 - Loading joins. The file wins where both computers have something, one key, one plugin setting and one standing project at a time, and what only that computer has stays.
 - Settings you never changed aren't in the file, so each computer keeps its own default shell and editor.
@@ -1252,7 +1265,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos
 
 ### A project's own settings
 
-The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Use main settings", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
+The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s project settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Use main settings", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
 
 | Setting | What it is | When it's left out |
 | --- | --- | --- |

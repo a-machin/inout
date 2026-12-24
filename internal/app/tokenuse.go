@@ -56,20 +56,7 @@ func summaryOff(f sessionFacts) string {
 
 // openTokenUse opens Settings on the setting.
 func (m *Model) openTokenUse() tea.Cmd {
-	var cmd tea.Cmd
-	if !m.placeShowing() {
-		cmd = m.OpenScope(GlobalFloat, settingsTab)
-	}
-	if !m.placeShowing() {
-		return cmd // no room for it, which has been said
-	}
-	set, ok := settings.Named(tokenUseSetting)
-	if !ok {
-		return cmd
-	}
-	m.placeGroup(set.Group)
-	m.placeSelect(settingRow{key: tokenUseSetting}.id())
-	return cmd
+	return m.openPlaceOn(settingRow{key: tokenUseSetting}.id(), false)
 }
 
 // ownUse is what InOut's own calls come to in a day, in words, "" while there
