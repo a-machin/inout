@@ -295,12 +295,20 @@ func askToRestore(s *Server, _ store.TabRecord, raw json.RawMessage) (q question
 
 // nameFree is why archived p can't come back: another project has its name.
 func (s *Server) nameFree(p work.Project) error {
-	for _, o := range s.projects() {
-		if o.ID != p.ID && !o.Archived && strings.EqualFold(strings.TrimSpace(o.Name), strings.TrimSpace(p.Name)) {
-			return fmt.Errorf("can't restore %q: %s has that name now", p.Name, o.ID)
-		}
+	if other := s.namedSame(p, p.Name); other != "" {
+		return fmt.Errorf("can't restore %q: %s has that name now", p.Name, other)
 	}
 	return nil
+}
+
+// namedSame is the id of another open project called name, "" for none.
+func (s *Server) namedSame(p work.Project, name string) string {
+	for _, o := range s.projects() {
+		if o.ID != p.ID && !o.Archived && strings.EqualFold(strings.TrimSpace(o.Name), strings.TrimSpace(name)) {
+			return o.ID
+		}
+	}
+	return ""
 }
 
 func askToSetRepo(s *Server, r store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
@@ -327,11 +335,15 @@ func askToSetRepo(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 			return q, err
 		}
 	}
-	if repo != "" && repo == p.Repo {
-		return q, fmt.Errorf("%s has that repo already", p.ID)
+	was := p.Repo
+	if repo == "" {
+		was = cmp.Or(p.Repo, p.LastRepo) // the one worked out from its tabs is forgotten too
+	}
+	if repo == was {
+		return q, fmt.Errorf("%s has that already", p.ID)
 	}
 	return questionArgs{Title: fmt.Sprintf("Change which repo %s is in?", claude.OneLine(p.Name)), Yes: "change it",
-		Body: cmp.Or(claude.OneLine(p.Repo), "not set") + " → " + cmp.Or(claude.OneLine(repo), "not set")}, nil
+		Body: cmp.Or(claude.OneLine(was), "not set") + " → " + cmp.Or(claude.OneLine(repo), "not set")}, nil
 }
 
 func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
@@ -390,7 +402,7 @@ func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	return q, nil
 }
 
-func askToMove(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+func askToMove(s *Server, from store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
 	var a struct {
 		ID      string `json:"id"`
 		Project string `json:"project"`
@@ -413,11 +425,21 @@ func askToMove(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArg
 	q.Body = s.tabWords(r) + "."
 	list := tabRecords(s.tabs.Listed())
 	moving := family(list, a.ID)
+	if a.ID != from.ID && moving[from.ID] {
+		return q, errors.New("this session's own tab is under it, and would move too")
+	}
 	if under := len(moving) - 1; under > 0 {
 		q.Body += fmt.Sprintf(" The %d under it move too.", under)
 	}
+	mains := 0
 	for _, t := range list {
-		if moving[t.ID] && t.Key == "main" && t.ProjectID != "" && t.ProjectID != a.Project {
+		if !moving[t.ID] || t.Key != "main" || t.ProjectID == a.Project {
+			continue
+		}
+		if mains++; mains > 1 && a.Project != "" {
+			return q, errors.New("those tabs hold more than one main agent")
+		}
+		if t.ProjectID != "" {
 			q.Body += fmt.Sprintf("\n%s stops being the main agent of %s.", tabTitle(t), s.projectWords(t.ProjectID))
 		}
 	}

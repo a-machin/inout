@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // yesCall makes op as caller does, answering what the user is asked with says.
@@ -71,7 +72,8 @@ func TestAnySessionMakesAProjectOnceTheUserSaysYes(t *testing.T) {
 
 // What couldn't be done anyway is refused before the user is asked.
 func TestAWrongCallIsRefusedWithoutAsking(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "agent", "busy")
+	srv, ts, ids, _, _ := harnessServer(t, "agent", "busy", "over")
+	ts.update(ids["agent"], func(r *store.TabRecord) bool { r.Parent = ids["over"]; return true })
 	p, err := srv.work.Create("Kitchen timer", "", time.Now())
 	must(t, err)
 	inProject(ts, ids["busy"], p.ID, "builder", "main", "")
@@ -92,6 +94,8 @@ func TestAWrongCallIsRefusedWithoutAsking(t *testing.T) {
 		"the harness's role":  {"role-write", map[string]any{"name": "harness", "content": "x"}, "InOut's own"},
 		"a role that's there": {"role-write", map[string]any{"name": "builder", "content": "---\nname: builder\ndescription: x\n---\nx"}, "already there"},
 		"a tab that's there":  {"move-tab", map[string]any{"id": ids["busy"], "project": p.ID}, "there already"},
+		"the tab it's under":  {"move-tab", map[string]any{"id": ids["over"], "project": p.ID}, "own tab is under it"},
+		"no repo to clear":    {"project-set-repo", map[string]any{"project": p.ID, "repo": ""}, "has that already"},
 		"no flag to clear":    {"flag-tab", map[string]any{"id": ids["busy"], "text": ""}, "no flag is up"},
 		"typing in a tab":     {"send-tab", map[string]any{"id": ids["busy"], "text": "x"}, "wasn't opened by this session"},
 	} {
@@ -374,7 +378,12 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 		}
 		return asked, fail
 	}
+	_, err = srv.work.Create("Egg cup", "", time.Now())
+	must(t, err)
 	for _, args := range []map[string]any{
+		{"name": "name", "value": "Egg cup"},
+		{"name": "name", "value": ""},
+		{"name": "repo", "value": "", "ifEmpty": true},
 		{"name": "colour", "value": "teal"},
 		{"name": "name", "clear": true},
 		{"name": "model", "value": "small", "ifEmpty": true},
@@ -391,4 +400,23 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 	askedOnce(t, asked, `Change "agent" in the settings of Kitchen timer?`, "This changes with it: model", "large")
 	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
 	askedOnce(t, asked, `Change "notify" in the settings of Kitchen timer?`, "It would be: false")
+}
+
+// Clearing a project's repo forgets the one worked out from its tabs too, so
+// it's asked about even when none was set.
+func TestClearingAWorkedOutRepoIsAskedAbout(t *testing.T) {
+	srv, _, ids, dir, _ := harnessServer(t, "agent")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	must(t, srv.work.SetLastRepo(p.ID, dir))
+	raw, _ := json.Marshal(map[string]any{"project": p.ID, "name": "repo", "clear": true})
+	var asked []questionArgs
+	_, err = srv.settingsCall(ids["agent"], raw, func(q questionArgs) (string, error) {
+		asked = append(asked, q)
+		return askNo, nil
+	})
+	if got, _ := srv.work.Get(p.ID); err == nil || got.LastRepo != dir {
+		t.Fatalf("a no gave %v, and the repo is %q", err, got.LastRepo)
+	}
+	askedOnce(t, asked, `Change "repo" in the settings of Kitchen timer?`, dir)
 }
