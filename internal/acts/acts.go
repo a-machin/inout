@@ -36,6 +36,8 @@ const (
 	ReloadTab   = "reload-tab"
 	ReloadAll   = "reload-all-tabs"
 	CarryOn     = "carry-on"
+	FinishUp    = "finish-up"
+	FinishUndo  = "finish-up-undo"
 	ToggleTheme = "toggle-theme"
 )
 
@@ -71,6 +73,8 @@ var all = []Act{
 	{Name: ReloadAll, Server: true, What: "does that for every tab, asking the same way"},
 	{Name: ToggleTheme, Server: true, What: "shows the other one of a light and dark pair of themes, until the computer next changes"},
 	{Name: CarryOn, Server: true, What: "types \"carry on\" into the sessions a failed sign-in or a usage limit stopped, asking the same way"},
+	{Name: FinishUp, Server: true, What: "has every working session finish its step, commit, say where it got to and stop, asking the same way"},
+	{Name: FinishUndo, Server: true, What: "lets the sessions finish-up asked carry on, asking the same way"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},

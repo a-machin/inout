@@ -56,6 +56,8 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"reload-tab":       askToReload,
 	"reload-all":       askToReloadAll,
 	"carry-on":         askToCarryOn,
+	"finish-up":        askToFinishUp,
+	"finish-up-undo":   askToUndoFinishUp,
 }
 
 // callAsking answers m, one of yesFirst, once the user has said yes when it
@@ -593,6 +595,18 @@ func (s *Server) registerAlwaysAsked() {
 			return nil, err
 		}
 		return s.carryOnStopped(), nil
+	}
+	s.calls["finish-up"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("finish-up", caller); err != nil {
+			return nil, err
+		}
+		return s.finishAsked(), nil
+	}
+	s.calls["finish-up-undo"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("finish-up-undo", caller); err != nil {
+			return nil, err
+		}
+		return s.finishUndo(), nil
 	}
 }
 

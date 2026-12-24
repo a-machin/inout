@@ -790,7 +790,7 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
 
-Reloading a tab or all of them, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included.
+Reloading a tab or all of them, having every working session finish up and stop, and carrying on the sessions that did or that a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included.
 
 ### How main agents do it
 
