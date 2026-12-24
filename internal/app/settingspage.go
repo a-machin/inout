@@ -402,18 +402,21 @@ type settingsPage struct {
 	// editor, which was drawn as it is from outside.
 	entering bool
 	// giveBack puts back what was typed for changes that weren't saved.
-	giveBack []func(m *Model)
-	finder   *settings.Finder
-	find     *Input // the finding line
-	group    string // the group in the middle when nothing is typed there
-	list     []placeLine
-	sel      string // the selected row's id
-	top      int    // the first line in the middle that's drawn
-	moving   bool   // with vim keys, esc has stopped the typing in the list, so letters move
-	inside   bool   // the keys are in the selected setting, where letters are keys
-	aside    bool   // the settings are out of the way, in a strip under the window
-	on       int    // and on this one of its choices
-	nav      *keys.Nav
+	giveBack  []func(m *Model)
+	formsBack []refusedForm // forms whose changes weren't saved, to put back
+	presses   int           // how many keys, clicks and pastes have come
+	justType  bool          // the last of them typed something
+	finder    *settings.Finder
+	find      *Input // the finding line
+	group     string // the group in the middle when nothing is typed there
+	list      []placeLine
+	sel       string // the selected row's id
+	top       int    // the first line in the middle that's drawn
+	moving    bool   // with vim keys, esc has stopped the typing in the list, so letters move
+	inside    bool   // the keys are in the selected setting, where letters are keys
+	aside     bool   // the settings are out of the way, in a strip under the window
+	on        int    // and on this one of its choices
+	nav       *keys.Nav
 
 	input   *Input       // the text box on the selected setting
 	box     *textbox.Box // the text box for one of a few lines

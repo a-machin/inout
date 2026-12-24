@@ -323,18 +323,51 @@ func (m *Model) savedOne() {
 }
 
 // placeGiveBack tells whoever asked for a change that it was refused, once no
-// other is being saved. While something else is being typed it waits, so that
-// the keys aren't taken halfway through a word. It's asked again after each
-// key.
+// other is being saved.
 func (m *Model) placeGiveBack() {
 	p := m.settingsPage
-	if p == nil || len(p.giveBack) == 0 || m.saving() || !m.placeShowing() ||
-		p.typing() || !p.inside && p.finding() || m.unsaved() != "" {
+	if p == nil || len(p.giveBack) == 0 || m.saving() {
 		return
 	}
-	back := p.giveBack[0]
-	p.giveBack = p.giveBack[1:]
-	back(m)
+	backs := p.giveBack
+	p.giveBack = nil
+	for _, back := range backs {
+		back(m)
+	}
+}
+
+// refusedForm is a form whose change wasn't saved.
+type refusedForm struct {
+	presses int // what p.presses was as it was saved
+	back    func(m *Model)
+}
+
+// placeFormsBack puts the first form that was refused back in the room. When
+// something has been pressed since it was saved, that waits until nothing is
+// gone into, looked for or typed, so that the keys aren't taken halfway. It's
+// asked after everything that comes to the window.
+func (m *Model) placeFormsBack() {
+	p := m.settingsPage
+	if p == nil || len(p.formsBack) == 0 || m.saving() || !m.placeShowing() || p.typing() || m.unsaved() != "" {
+		return
+	}
+	first := p.formsBack[0]
+	if first.presses != p.presses && (p.busy() || p.justType) {
+		return
+	}
+	p.formsBack = p.formsBack[1:]
+	first.back(m)
+}
+
+// pressed notes a key, click or paste, before it's handled.
+func (p *settingsPage) pressed(msg tea.Msg) {
+	if p == nil {
+		return
+	}
+	p.presses++
+	k, key := msg.(tea.KeyPressMsg)
+	_, paste := msg.(tea.PasteMsg)
+	p.justType = paste || key && k.String() != "up" && k.String() != "down" && typesInto(k.String(), k.Text)
 }
 
 // placeUndo takes back the change id, or the latest for "". While one is being

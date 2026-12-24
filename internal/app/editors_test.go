@@ -725,25 +725,65 @@ func TestAProjectLeftIsntSavedAsTheWindowGoes(t *testing.T) {
 	}
 }
 
-// What was typed for a change that's refused waits for whoever is looking for
-// another setting by then.
+// A form whose change is refused comes back at once when nothing has been
+// pressed since. Otherwise it waits until nothing is being typed, looked for or
+// gone into.
 func TestARefusalDoesntTakeTheKeys(t *testing.T) {
-	seenModels(t)
-	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
-	wide(h)
-	p := h.m.settingsPage
-	backs := []string{}
+	setUp := func() (*harness, *int) {
+		seenModels(t)
+		h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+		wide(h)
+		return h, new(int)
+	}
+	refuse := func(h *harness, came *int) {
+		h.m.settingsPage.formsBack = append(h.m.settingsPage.formsBack, refusedForm{h.m.settingsPage.presses - 1, func(*Model) { *came++ }})
+	}
+	h, came := setUp()
 	typeText(h, "the")
-	for _, one := range []string{"one", "two"} {
-		p.giveBack = append(p.giveBack, func(*Model) { backs = append(backs, one) })
-	}
+	refuse(h, came)
+	refuse(h, came)
 	typeText(h, "me")
-	if p.find.Value() != "theme" || len(backs) != 0 {
-		t.Errorf("finding %q, and given back %v", p.find.Value(), backs)
+	h.press("ctrl+u")
+	typeText(h, "font")
+	if v := h.m.settingsPage.find.Value(); v != "font" || *came != 0 {
+		t.Errorf("finding %q, with %d back", v, *came)
 	}
-	h.press("ctrl+u", "down")
-	if !slices.Equal(backs, []string{"one", "two"}) {
-		t.Errorf("then it's %v", backs)
+	h.press("enter")
+	if *came != 0 {
+		t.Error("it came as another setting was gone into")
+	}
+	h.press("esc", "esc", "esc")
+	if h.m.settingsPage == nil || *came == 0 {
+		t.Errorf("%d back once nothing was being done", *came)
+	}
+
+	// In another form, with what was typed there taken out again.
+	h, came = setUp()
+	goToRow(t, h, "+ Add a project")
+	h.press("enter")
+	refuse(h, came)
+	typeText(h, "x")
+	h.press("backspace")
+	if *came != 0 {
+		t.Error("it came in the middle of another form")
+	}
+}
+
+// Saved, typed more and saved again while the folder is being looked for: the
+// second is what's kept.
+func TestAProjectSavedTwiceAsTheWindowGoes(t *testing.T) {
+	seenModels(t)
+	w := realHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	w.does(keys.Settings)
+	w.settle()
+	goToRow(t, w.harness, "+ Add a project")
+	w.keys("enter")
+	typeText(w.harness, "Garden")
+	w.settle()
+	w.keys("enter", "s", "enter")
+	w.m.finishWork(&strings.Builder{})
+	if got := fileValue(t, w.path, "standingProjects"); got != `[{"name":"Ops"},{"name":"Gardens"}]` {
+		t.Errorf("the file has %s", got)
 	}
 }
 
@@ -769,5 +809,34 @@ func TestVimKeysGoDownAFormAndBack(t *testing.T) {
 	typeText(h, "x")
 	if v := form.values(); v[standRole] != "x" {
 		t.Errorf("after tab, x typed %q", v[standRole])
+	}
+}
+
+// First message has no vim keys of its own, so j and k go over it until i. Half
+// a command left in a field is let go of by tab, and a move that goes nowhere
+// changes nothing.
+func TestVimKeysOverFirstMessage(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": true, "standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	h.press("i")
+	goToRow(t, h, "+ Add a project")
+	h.press("enter")
+	form := h.m.editorNow().(*standingEditor).form
+	typeText(h, "Shed")
+	h.press("esc", "k")
+	if !form.field().in.Normal() {
+		t.Error("k at the top went to typing")
+	}
+	h.press("j", "j", "j", "j", "k")
+	if v := form.values(); form.on != 3 || v[3] != "" {
+		t.Errorf("on %d, with %q", form.on, v)
+	}
+	h.press("x", "i", "j")
+	if v := form.values(); v[3] != "j" {
+		t.Errorf("after i it has %q", v[3])
+	}
+	h.press("shift+tab", "esc", "d", "tab", "shift+tab", "x")
+	if v := form.values(); v[standRole] != "x" {
+		t.Errorf("the role is %q", v[standRole])
 	}
 }

@@ -131,6 +131,7 @@ type formButton struct {
 // placeForm is some fields with buttons under them. Enter in a field does what
 // the first button does.
 type placeForm struct {
+	over    bool // j or k came to the field that's on, which is typed in after i
 	fields  []*formField
 	note    string // under the fields
 	buttons []formButton
@@ -165,25 +166,45 @@ func (f *placeForm) field() *formField {
 }
 
 func (f *placeForm) move(by int) {
+	was := f.on
 	f.on = max(min(f.on+by, len(f.fields)+len(f.buttons)-1), 0)
-	if to := f.field(); to != nil && to.in != nil && to.in.Normal() {
-		to.in.Feed("A", "A") // to type in, though j or k went over it before
+	if to := f.field(); f.on != was && to != nil && to.in != nil && to.in.Normal() {
+		to.in.Feed("esc", "") // half a command
+		to.in.Feed("A", "A")  // to type in, though j or k went over it before
 	}
+	f.over = false
 }
 
 // vimMove is move by j or k. The field it comes to is moved in, not typed in,
 // so that the other of the two goes back.
 func (f *placeForm) vimMove(by int) {
+	if f.on+by < 0 {
+		return
+	}
 	f.move(by)
 	if to := f.field(); to != nil && to.in != nil {
 		to.in.Feed("esc", "")
 	}
+	f.over = true
 }
 
 // key is a key while the form has them. False is one it has no use for.
 func (f *placeForm) key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	name, field := k.String(), f.field()
 	vimMoves := field != nil && field.in != nil && field.in.Normal() && !field.in.Pending()
+	if field != nil && field.box != nil && f.over { // it has no vim keys of its own
+		switch {
+		case name == "i" || name == "a":
+			f.over = false
+			return true, nil
+		case name == "j" || name == "k":
+			vimMoves = true
+		case k.Text != "":
+			return true, nil
+		default:
+			f.over = false
+		}
+	}
 	switch {
 	case name == "tab":
 		f.move(1)
@@ -200,7 +221,11 @@ func (f *placeForm) key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case field == nil:
 		switch name {
 		case "k":
-			f.vimMove(-1)
+			if m.set.Vim {
+				f.vimMove(-1)
+			} else {
+				f.move(-1)
+			}
 		case "up":
 			f.move(-1)
 		case "down", "j":
@@ -324,7 +349,7 @@ func (f *placeForm) drawn(m *Model, r *formRoom, brief bool) {
 				head = label.Render(fit(one.label, formLabelW))
 			}
 			r.add(head+row, roomHit{0, r.w, func(m *Model, x int) tea.Cmd {
-				f.on = i
+				f.on, f.over = i, false
 				if one.box != nil {
 					one.box.Focus()
 					one.box.ClickAt(max(x-formLabelW, 0), y)
@@ -429,8 +454,9 @@ func (m *Model) editorSave(c placeChange) bool {
 
 // formBack puts form, which has what was typed for item of the setting name,
 // back in the room when its change wasn't saved. put gives it to the editor.
-func formBack(name, item string, form *placeForm, put func()) func(m *Model) {
-	return func(m *Model) {
+func (m *Model) formBack(name, item string, form *placeForm, put func()) func(m *Model) {
+	presses := m.settingsPage.presses
+	back := func(m *Model) {
 		p := m.settingsPage
 		if form == nil || !form.changed() || m.unsaved() != "" {
 			return // there's nothing to lose, or something else is being typed
@@ -442,6 +468,10 @@ func formBack(name, item string, form *placeForm, put func()) func(m *Model) {
 		put()
 		p.inside = true
 		p.said, p.kept = "Not saved: the file was changed just before. Look at it, and save again.", false
+	}
+	return func(m *Model) {
+		m.settingsPage.formsBack = append(m.settingsPage.formsBack, refusedForm{presses, back})
+		m.placeFormsBack()
 	}
 }
 

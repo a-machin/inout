@@ -250,7 +250,7 @@ func (m *Model) startWork() tea.Cmd {
 	for _, e := range m.endings {
 		e.dropped.Store(!e.wanted())
 	}
-	m.placeGiveBack()
+	m.placeFormsBack()
 	file, dir, changes, f := m.settingsFile, m.themeDir(), m.settingsLog, &m.worker
 	read := func() files { return readFiles(file, dir, changes) }
 	if !f.background {
