@@ -226,13 +226,19 @@ func (s *Server) projectAnswer(id, name string, made changeMade) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, Problems: problemTexts(s.projectSettings(p.ID)), changeMade: made}
+	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, changeMade: made}
+	for _, problem := range s.projectSettings(p.ID).Problems {
+		out.Problems = append(out.Problems, setupfile.ProblemSaid(problem))
+	}
 	for _, v := range s.settingsOf(p) {
 		if name == "" || v.Name == name {
 			if made != (changeMade{}) {
 				v.About = ""
 			}
-			if raw, err := settings.Raw(v.Value.Value); err == nil && setupfile.LooksSecret(v.Name, raw) {
+			if slices.ContainsFunc([]any{v.Value.Value, v.Main, v.Project}, func(one any) bool { // the main one can be, and not the project's
+				raw, err := settings.Raw(one)
+				return err == nil && setupfile.LooksSecret(v.Name, raw)
+			}) {
 				v.Value.Value, v.Main, v.Project, v.NotShown = nil, nil, nil, looksSecret
 			}
 			out.Settings = append(out.Settings, v)
@@ -343,7 +349,7 @@ func (s *Server) withoutModel(c *settingslog.Change) error {
 			return err
 		}
 		if _, _, err := agent.Open(paths.Agents()).Get(id); id != "" && err != nil {
-			return err
+			return errors.New(setupfile.Said(err.Error()))
 		}
 	}
 	was, err := settings.RawValue(s.settingsFile, "agent")
@@ -362,7 +368,7 @@ func (s *Server) themesThere(to json.RawMessage) error {
 	}
 	for _, light := range []bool{true, false} {
 		if _, err := theme.Load(s.themeDir(), c.For(light)); err != nil {
-			return err
+			return errors.New(setupfile.Said(err.Error()))
 		}
 	}
 	return nil
@@ -458,7 +464,7 @@ func wasAndWouldBe(d settings.PluginSettings, name string, was, to json.RawMessa
 			if settings.SameValue(before[key], after[key]) {
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", visible(key), oldValue(d, name+"."+key, before[key], "not there now"),
+			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", setupfile.Said(visible(key)), oldValue(d, name+"."+key, before[key], "not there now"),
 				newValue(d, name+"."+key, after[key], "taken out", whole)))
 		}
 		return strings.Join(lines, "\n")
@@ -582,7 +588,7 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 	set, err := settings.Load(s.settingsFile)
 	out := ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}
 	for _, p := range set.Problems {
-		out.Problems = append(out.Problems, p.Error())
+		out.Problems = append(out.Problems, setupfile.ProblemSaid(p))
 	}
 	if err != nil && len(out.Problems) == 0 {
 		return nil, err
@@ -658,7 +664,7 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 	const pluginText = "only a switch, a number or a choice of a plugin's is shown, and changing any other can't be undone"
 	var table map[string]json.RawMessage
 	if !insideAPlugin(name) && !twice(raw) && json.Unmarshal(raw, &table) == nil && table != nil {
-		for key, v := range table {
+		for key, v := range maps.Clone(table) {
 			part, left := showable(d, name+"."+key, v)
 			if left != "" {
 				why = pluginText
@@ -666,7 +672,8 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 			if part == nil {
 				part, _ = settings.Raw(notShown)
 			}
-			table[key] = part
+			delete(table, key)
+			table[setupfile.Said(key)] = part
 		}
 		safe, _ = settings.Raw(table)
 		return safe, why

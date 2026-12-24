@@ -276,7 +276,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			continue
 		}
 		if err := f.check(c.ConfigDir, id, data); err != nil {
-			left = append(left, Left{what, reason(err)})
+			left = append(left, Left{what, whyNot(err, append(chain(c.ConfigDir, f, id), data)...)})
 			continue
 		}
 		if line := secretLine(string(data)); line > 0 {
@@ -336,7 +336,7 @@ func secretPart(p settings.Part) bool {
 // secretish is a program's option or variable that is likely to be given a
 // secret, such as --access-key abc or PGPASS=abc, a password in an address,
 // and a key by its usual start.
-var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth|_pwd|_pat)=|\bpassphrase:\s*)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]*:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
 
 // secretArg is whether a command line looks like it has a secret in it.
 // Codex's env_key is the name of a variable, not what's in it.
@@ -393,7 +393,7 @@ func secretIn(v any) bool {
 		return secretLine(line) > 0 || secretArg(line)
 	case map[string]any:
 		for key, item := range v {
-			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(item) {
+			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(key) || secretIn(item) {
 				return true
 			}
 		}
@@ -416,17 +416,17 @@ func (c Computer) Save() (data []byte, f File, left []Left, err error) {
 		return nil, File{}, nil, err
 	}
 	for _, name := range unknown {
-		left = append(left, Left{said(clean(name)), "it isn't a setting this InOut knows"})
+		left = append(left, Left{Said(clean(name)), "it isn't a setting this InOut knows"})
 	}
 	declared := c.declared()
 	parts = slices.DeleteFunc(parts, func(p settings.Part) bool {
 		switch {
 		case p.Setting.Name == "plugins" && !declared.Shows(dotted(p), p.Raw):
-			left = append(left, Left{said(clean(strings.TrimPrefix(dotted(p), "plugins."))), MayBeSecret})
-		case p.Wrong != "":
-			left = append(left, Left{label(p), said(clean(p.Wrong))})
-		case secretPart(p) || secretHere(p, p.Value()):
+			left = append(left, Left{Said(clean(strings.TrimPrefix(dotted(p), "plugins."))), MayBeSecret})
+		case secretPart(p) || secretHere(p, p.Value()) || slices.ContainsFunc(p.Entry, func(name string) bool { return secretIn(name) }) || p.Wrong != "" && LooksSecret(dotted(p), p.Raw):
 			left = append(left, Left{label(p), "it looks like it has a password, key or token in it"})
+		case p.Wrong != "":
+			left = append(left, Left{label(p), Said(clean(p.Wrong))})
 		default:
 			return false
 		}

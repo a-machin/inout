@@ -299,7 +299,7 @@ func (c Computer) between(b *Back, was, now []byte) {
 			}
 		}
 		for _, name := range unknown {
-			if name = said(clean(name)); !slices.Contains(b.Unread, name) {
+			if name = Said(clean(name)); !slices.Contains(b.Unread, name) {
 				b.Unread = append(b.Unread, name)
 			}
 		}

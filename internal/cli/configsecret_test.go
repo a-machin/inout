@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
@@ -38,17 +39,19 @@ func TestConfigNeverSaysAPasswordThatsHere(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	for name, setup := range map[string]string{
-		"nothing the same": `{"cursor": "bar"}`,
+		"nothing the same": `{"stopPkill": false}`,
 		"all of it":        `{"edit": ["vi"], "view": ["less"], "shell": "zsh", "contextWindows": {"big": 5}, "standingProjects": [{"name": "garden"}], "plugins": {"tally": {"note": "x"}}}`,
 		"all of it wrong":  `{"edit": 3, "view": {"a": 1}, "shell": [], "contextWindows": 1, "standingProjects": {}, "plugins": []}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newConfigRun(t)
-			settings := filepath.Join(r.computer.ConfigDir, "settings.json")
-			r.write(settings, kept)
+			mine := filepath.Join(r.computer.ConfigDir, "settings.json")
+			r.write(mine, kept)
 			file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "settings": `+setup+`}`)
 			_, out := r.run(nil, "save")
 			noneSaid(t, "save", out)
+			saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setupName))
+			noneSaid(t, "the saved file", string(saved))
 			_, out = r.run(nil, "load", file)
 			noneSaid(t, "load with nobody to ask", out)
 			if !strings.Contains(out, setupfile.NotSaid) && !strings.Contains(strings.Join(strings.Fields(out), " "), setupfile.NotSaid) {
@@ -69,7 +72,7 @@ func TestConfigNeverSaysAPasswordThatsHere(t *testing.T) {
 				noneSaid(t, "the question "+q.Title, q.Title+q.Body+q.Yes+q.Whole)
 			}
 			// Changed by hand to what can't be read.
-			r.write(settings, strings.Replace(kept, `"vim": false`, `"vim": false,,`, 1))
+			r.write(mine, strings.Replace(kept, `"vim": false`, `"vim": false,,`, 1))
 			for _, args := range [][]string{{"save"}, {"load", file}, {"undo"}} {
 				_, out = r.run(nil, args...)
 				noneSaid(t, "a broken file's "+args[0], out)
@@ -85,5 +88,57 @@ func TestConfigLoadShowsWhatASetupBrings(t *testing.T) {
 	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "settings": {"edit": ["env", "KEY_TOKEN=Madeup-1", "vi"]}}`)
 	if _, out := r.run(nil, "load", file); strings.Count(out, "KEY_TOKEN=Madeup-1") != 2 {
 		t.Errorf("it isn't shown:\n%s", out)
+	}
+}
+
+// Nor in what's wrong with something here, as that can quote it, or part of it.
+func TestConfigDoesntQuoteAPasswordInWhatsWrong(t *testing.T) {
+	const agent = `{"name": "Mine", "command": ["goose"], "prompt": ["{prompt}"], `
+	for name, tc := range map[string]struct{ file, text, setup string }{
+		"a shortcut":         {"settings.json", `{"prefix": "sk-Madeup-12345678"}`, `{}`},
+		"a long address":     {"settings.json", `{"prefix": "postgres://admin:Madeup-1-long-password-xyz@db"}`, `{}`},
+		"a theme's name":     {"settings.json", `{"theme": "sk-Madeup-12345678"}`, `{"settings": {"theme": "nord"}}`},
+		"the agent":          {"settings.json", `{"agent": "sk-Madeup-12345678"}`, `{"settings": {"model": "opus"}}`},
+		"a theme":            {"themes/mine.json", `{"extends": "nord", "colours": {"accent": "sk-Madeup-12345678"}}`, `{"settings": {"theme": "mine"}}`},
+		"a theme's theme":    {"themes/mine.json", `{"extends": "nord", "colours": {"accent": "sk-Madeup-12345678"}}`, `{"themes": {"theirs": {"extends": "mine"}}}`},
+		"an agent's model":   {"agents/mine.json", agent + `"models": [{"id": "-sk-Madeup-12345678", "name": "Big"}]}`, `{"agents": {"theirs": {"extends": "mine"}}}`},
+		"a broken agent":     {"agents/mine.json", `{"command": ["--token", Madeup-1]}`, `{"agents": {"theirs": {"extends": "mine"}}}`},
+		"an agent's field":   {"agents/mine.json", agent + `"API_TOKEN=Madeup-1": 1}`, `{"agents": {"theirs": {"extends": "mine"}}}`},
+		"an agent's program": {"agents/mine.json", `{"name": "Mine", "command": ["API_TOKEN=Madeup-1 goose"], "prompt": ["{prompt}"]}`, `{"settings": {"agent": "mine"}, "roles": {"helper": ["---", "name: helper", "description: Helps.", "agent: mine", "---", "Help."]}}`},
+		"a role":             {"roles/helper.md", "---\nname: helper\ndescription: Helps.\ninout:\n  plugins: sk-Madeup-12345\n---\nHelp.\n", `{}`},
+		"a role's field":     {"roles/helper.md", "---\nname: helper\nsk-Madeup-12345678: x\n---\nHelp.\n", `{}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("INOUT_SOCKET", "")
+			r := newConfigRun(t)
+			r.computer.Program = func(name string) bool { return name == "goose" }
+			r.write(filepath.Join(r.computer.ConfigDir, tc.file), tc.text)
+			_, out := r.run(nil, "save")
+			said := out
+			file := r.write(filepath.Join(r.computer.Home, "setup.json"), strings.Replace(tc.setup, "{", `{"inoutSetup": 1, `, 1))
+			if tc.setup == `{}` {
+				file = r.write(file, `{"inoutSetup": 1, "settings": {"vim": true}}`)
+			}
+			_, out = r.run(nil, "load", file)
+			said += out
+			if !strings.Contains(said, "Nothing was changed") && !strings.Contains(said, "nothing to change") {
+				t.Errorf("it wasn't read:\n%s", said)
+			}
+			if said = strings.ToLower(said); strings.Contains(said, "madeup") || strings.Contains(said, "sk-m") || strings.Contains(said, "'m'") {
+				t.Errorf("it's quoted:\n%s", said)
+			}
+		})
+	}
+}
+
+// A shortcut or a number isn't a password, whatever it's for.
+func TestConfigSavesWhatOnlySoundsLikeAPassword(t *testing.T) {
+	r := newConfigRun(t)
+	r.computer.Declared = func() settings.PluginSettings {
+		return settings.PluginSettings{"plugins.1password.minutes": {Type: "number", Max: 60}}
+	}
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"keys": {"passwords.copy": "prefix P"}, "plugins": {"1password": {"minutes": 30}}}`)
+	if _, out := r.run(nil, "save"); !strings.Contains(out, "2 settings") {
+		t.Errorf("one is left out:\n%s", out)
 	}
 }

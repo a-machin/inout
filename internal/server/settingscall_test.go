@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
 // ownServer is a harnessServer with a settings file of its own that has text.
@@ -670,5 +671,34 @@ func TestAPasswordInASettingIsNeverSaid(t *testing.T) {
 	}
 	if !strings.Contains(said, looksSecret) {
 		t.Errorf("nothing was held back:\n%s", said)
+	}
+}
+
+// Nor in what's wrong with one, the name of an entry, or what a project has in
+// place of the main one.
+func TestAPasswordInAMistakeIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"prefix": "sk-Madeup-12345678", "API_TOKEN=Madeup-1": true, "model": "sk-Madeup-22345678", "contextWindows": {"sk-Madeup-32345678": 1000000}, "notifications": {"sound": "sk-Madeup-42345678"},
+		"plugins": {"tally": {"token: Madeup-5": 1}}}`, "agent")
+	withTally(t, srv)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	must(t, os.MkdirAll(srv.themeDir()+"/themes", 0o700))
+	must(t, os.WriteFile(srv.themeDir()+"/themes/mine.json", []byte(`{"extends": "nord", "colours": {"accent": "sk-Madeup-62345678"}}`), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{}, {Name: "prefix"}, {Name: "contextWindows"}, {Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "contextWindows", Value: value(`{}`)}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	for _, raw := range []string{`{"project": "` + p.ID + `", "name": "model", "value": "opus"}`, `{"project": "` + p.ID + `"}`} {
+		got, err := srv.settingsCall(ids["harness"], []byte(raw), nil)
+		out, _ := json.Marshal(got)
+		said += string(out) + fmt.Sprint(err) + "\n"
+	}
+	if strings.Contains(said, "Madeup") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "what's wrong is "+setupfile.NotSaid) {
+		t.Errorf("nothing is said to be wrong:\n%s", said)
 	}
 }

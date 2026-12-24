@@ -1,10 +1,15 @@
 package setupfile
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -34,21 +39,58 @@ var (
 // before they say yes.
 const NotSaid = "not shown, as it looks like it has a password in it"
 
-// said is text, unless it looks like it has a password in it.
-func said(text string) string {
+// Said is text, unless it looks like it has a password in it.
+func Said(text string) string {
 	if raw, err := json.Marshal(text); err != nil || LooksSecret("", raw) {
 		return NotSaid
 	}
 	return text
 }
 
+// whyNot is err, about files on this computer, in words. It's not said when one
+// of them looks like it has a password in it, as an error can quote a part of
+// one too short to look like it.
+func whyNot(err error, files ...[]byte) string {
+	for _, data := range files {
+		if fileSecret(data) {
+			return "what's wrong with it is " + NotSaid
+		}
+	}
+	return Said(clean(reason(err)))
+}
+
+// fileSecret is whether a file looks like it has a password in it.
+func fileSecret(data []byte) bool {
+	return secretLine(string(data)) > 0 || secretArg(string(data)) || secretIn(allOf(json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff"))))))
+}
+
+// ProblemSaid is a problem with a settings file on this computer, without its
+// words when what they're about looks like it has a password in it.
+func ProblemSaid(p settings.Problem) string {
+	name, _, _ := strings.Cut(p.Key, ".")
+	raw, _ := settings.RawValue(p.Path, name)
+	line := ""
+	if data, err := os.ReadFile(p.Path); err == nil && p.Line > 0 {
+		if lines := strings.Split(string(data), "\n"); p.Line <= len(lines) {
+			line = lines[p.Line-1]
+		}
+	}
+	if LooksSecret(name, raw) || line != "" && fileSecret([]byte(line)) || Said(p.Error()) == NotSaid {
+		return fmt.Sprintf("%s line %d: what's wrong is %s", filepath.Base(p.Path), p.Line, NotSaid)
+	}
+	return p.Error()
+}
+
 // secretHere is whether v, a value of p's on this computer, looks like one. A
 // switch, a number or one of a list of choices never does.
 func secretHere(p settings.Part, v any) bool {
 	switch v := v.(type) {
-	case nil, bool, int, settings.ThemeChoice:
+	case nil, bool, int, float64:
 		return false
 	case string:
+		if p.Setting.Name == "keys" && p.Entry != nil && keyname.Nearly(v) {
+			return false // whatever words are in the name it's for
+		}
 		if v == "" || p.Entry == nil && p.Setting.Choices != nil && slices.ContainsFunc(p.Setting.Choices(), func(c settings.Choice) bool { return c.Value == v }) {
 			return false
 		}

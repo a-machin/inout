@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -104,7 +105,7 @@ func (s *Server) startTheme(c settings.ThemeChoice) {
 	}
 	r, err := theme.Start(s.themeDir(), c.For(s.themed.light))
 	if err != nil {
-		log.Printf("server: reading the theme: %v", err)
+		log.Printf("server: reading the theme: %s", setupfile.Said(err.Error()))
 	}
 	s.themed.wrong, _ = s.themeWrong(c)
 	theme.Use(r.Theme)
@@ -128,7 +129,7 @@ func (s *Server) changeTheme(c settings.ThemeChoice) bool {
 	}
 	r, err := theme.Load(s.themeDir(), c.For(s.themed.light))
 	if s.themed.wrong, _ = s.themeWrong(c); err != nil {
-		log.Printf("server: reading the theme again: %v", err)
+		log.Printf("server: reading the theme again: %s", setupfile.Said(err.Error()))
 		return false
 	}
 	was := theme.Current()

@@ -89,7 +89,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 			why = c.misfit(p, staged)
 		}
 		if why != "" {
-			plan.Left = append(plan.Left, Left{label(p), said(clean(why))})
+			plan.Left = append(plan.Left, Left{label(p), Said(clean(why))})
 			continue
 		}
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
@@ -106,7 +106,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 		plan.Runs = addRuns(plan.Runs, p, change, declared, false)
 	}
 	for _, name := range unknown {
-		plan.Left = append(plan.Left, Left{said(clean(name)), "this InOut has no setting called that"})
+		plan.Left = append(plan.Left, Left{Said(clean(name)), "this InOut has no setting called that"})
 	}
 	for _, name := range f.Unknown {
 		plan.Left = append(plan.Left, Left{clean(name), "this InOut doesn't know what that is, so a newer one may have saved it"})
@@ -229,7 +229,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 				if err == nil {
 					continue
 				}
-				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, said(clean(reason(err)))})
+				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, whyNot(err, append(chain(staged, kind, item.ID), item.Data)...)})
 				if err := restage(item.ID); err != nil {
 					return err
 				}
@@ -312,7 +312,7 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		chosen, _ := p.Value().(settings.ThemeChoice)
 		for _, light := range []bool{true, false} {
 			if _, err := theme.Load(staged, chosen.For(light)); err != nil {
-				return reason(err)
+				return whyNot(err, chain(staged, folders[0], chosen.For(light))...)
 			}
 		}
 	case "plugins":
@@ -393,14 +393,14 @@ func label(p settings.Part) string {
 	if p.Entry == nil {
 		return p.Setting.Label
 	}
-	entry := said(clean(strings.Join(p.Entry, " ")))
+	entry := Said(clean(strings.Join(p.Entry, " ")))
 	switch p.Setting.Name {
 	case "keys":
 		return "Shortcut for " + entry
 	case "contextWindows":
 		return "How much " + entry + " can hold"
 	case "plugins":
-		return "Plugin " + said(clean(strings.Join(p.Entry, ", ")))
+		return "Plugin " + Said(clean(strings.Join(p.Entry, ", ")))
 	case "standingProjects":
 		return "Always-there project " + entry
 	}
