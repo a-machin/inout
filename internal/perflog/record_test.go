@@ -1,6 +1,7 @@
 package perflog
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func TestAQuietHourWritesNextToNothing(t *testing.T) {
 	if len(list) != 1 || list[0].Kind != KindHour || list[0].Swapping {
 		t.Fatalf("%d lines: %s", len(list), b.kinds())
 	}
-	if k := list[0].Times["key"]; k.N != 60 || k.Max != 12 || k.Half() != 16 {
+	if k := list[0].Times["key"]; k.N != 60 || k.Max != 12 || k.Half() != 12 {
 		t.Errorf("keys %+v, half under %v", k, k.Half())
 	}
 }
@@ -416,5 +417,44 @@ func BenchmarkTheTimer(b *testing.B) {
 	l := New(Options{Dir: b.TempDir(), Who: Window})
 	for b.Loop() {
 		l.tick()
+	}
+}
+
+// Swap is counted from when the computer started, so one reading missed must
+// not have all of it look like the last two seconds'.
+func TestAReadingThatFailsIsNotSwapping(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		b := newBench(t, Window)
+		b.mac.SwappedIn, b.mac.SwappedOut = 900e9, 900e9
+		read, fail := b.l.o.Read, first
+		o := b.l.o
+		o.Read = func() (machine.Reading, error) {
+			if fail {
+				return machine.Reading{}, errors.New("no")
+			}
+			return read()
+		}
+		b.l = New(o) // the one newBench made has seen no swap at all
+		t.Cleanup(Use(b.l))
+		b.l.tick()
+		fail = false
+		b.pass(every)
+		fail = true
+		b.takes(Draw, "", 180*time.Millisecond, 0)
+		b.pass(every)
+		fail = false
+		b.takes(Draw, "", 180*time.Millisecond, 0)
+		b.pass(2 * time.Minute)
+		none := 0
+		for _, e := range b.entries() {
+			if e.Mac == nil {
+				none++
+			} else if e.Swapping || e.Mac.In+e.Mac.Out > 0 {
+				t.Errorf("first %v: a %s line says %+v", first, e.Kind, e.Mac)
+			}
+		}
+		if none != 1 {
+			t.Errorf("first %v: %d lines without the computer, want the one it couldn't be read for", first, none)
+		}
 	}
 }

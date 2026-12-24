@@ -191,7 +191,7 @@ func TestMainAreaHoldsForATabComingBack(t *testing.T) {
 			h := listWindow(t, "a1")
 			relisted(h, comingBack(tab))
 			h.m.SelectTab(tab.ID)
-			if !strings.Contains(h.plain(), spaceStarting) {
+			if !strings.Contains(h.plain(), tabComingBack) {
 				t.Errorf("nothing says it's starting:\n%s", h.plain())
 			}
 			h.srv.take()
