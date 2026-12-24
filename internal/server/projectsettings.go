@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"reflect"
@@ -13,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 // This file is projects' own settings on the server: the project-settings
@@ -187,7 +190,9 @@ func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, e
 		}
 	}
 	if changes {
-		if err := s.changeProjectSettings(p.ID, a.Name, a.Value); err != nil {
+		if err := s.changeProjectSettings(p.ID, a.Name, a.Value, by{cmp.Or(r.Name, "an agent"), caller}); errors.Is(err, settingslog.ErrNotNoted) {
+			log.Printf("server: %s of project %s: %v", a.Name, p.ID, err)
+		} else if err != nil {
 			return nil, err
 		}
 	}
@@ -204,33 +209,148 @@ func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, e
 	return out, nil
 }
 
+// by is who changed a setting: an agent's tab with its name, or neither for the
+// person.
+type by struct{ name, tab string }
+
 // setForProject is what a project's settings page asks for: text for name, or
 // name cleared. The name and the repo are the project's record's, changed as
-// anywhere else, and the rest its own settings.
+// anywhere else, and the rest its own settings. It goes in the list of changes.
 func (s *Server) setForProject(id, name, text string, clear bool) error {
-	p, err := s.project(id)
+	if name != "name" && name != "repo" {
+		if clear {
+			return s.changeProjectSettings(id, name, nil, by{})
+		}
+		return s.changeProjectSettings(id, name, &text, by{})
+	}
+	s.projectRecordMu.Lock()
+	defer s.projectRecordMu.Unlock()
+	c, err := s.setRecord(id, name, text, clear)
 	if err != nil {
 		return err
 	}
-	switch {
-	case name == "name" && clear:
-		return errors.New("a project always has a name")
-	case name == "name":
-		if err := s.work.Rename(p.ID, text); err != nil {
-			return err
-		}
-		s.resendTabs()
+	return s.noteRecord(c)
+}
+
+// noteRecord adds c, a change to a project's record, to the list of changes and
+// tells the windows. When it can't it's settingslog.ErrNotNoted.
+func (s *Server) noteRecord(c settingslog.Change) error {
+	if settings.SameValue(c.From, c.To) {
 		return nil
-	case name == "repo":
+	}
+	if _, err := settingslog.Record(paths.SettingChanges(), c); err != nil {
+		return fmt.Errorf("%w: %w", settingslog.ErrNotNoted, err)
+	}
+	for _, w := range s.windows() {
+		w.send(protocol.Message{Type: protocol.TypeSettingsNoted})
+	}
+	return nil
+}
+
+// setRecord gives project id's record its name or repo, and is the change.
+// projectRecordMu must be held.
+func (s *Server) setRecord(id, name, text string, clear bool) (settingslog.Change, error) {
+	c := settingslog.Change{Project: id, Move: settings.Move{Name: name}}
+	p, err := s.project(id)
+	if err != nil {
+		return c, err
+	}
+	c.Project = p.ID
+	was := p.Name
+	if name == "repo" {
+		was = p.Repo
 		if clear {
 			text = ""
 		}
-		_, err := s.setProjectRepo(p, text)
-		return err
-	case clear:
-		return s.changeProjectSettings(p.ID, name, nil)
+		_, err = s.setProjectRepo(p, text)
+	} else if clear {
+		return c, errors.New("a project always has a name")
+	} else if err = s.work.Rename(p.ID, text); err == nil {
+		s.resendTabs()
 	}
-	return s.changeProjectSettings(p.ID, name, &text)
+	if err != nil {
+		return c, err
+	}
+	if p, err = s.project(id); err != nil {
+		return c, err
+	}
+	now := p.Name
+	if name == "repo" {
+		now = p.Repo
+	}
+	if c.From, err = rawText(was); err == nil {
+		c.To, err = rawText(now)
+	}
+	return c, err
+}
+
+// rawText is text as the list of changes has it, nil for none.
+func rawText(text string) (json.RawMessage, error) {
+	if text == "" {
+		return nil, nil
+	}
+	return settings.Raw(text)
+}
+
+// undoForProject takes back the change seen, made to project's settings or its
+// record, unless it has changed since its time.
+func (s *Server) undoForProject(project string, seen settingslog.Change) error {
+	s.projectRecordMu.Lock()
+	defer s.projectRecordMu.Unlock()
+	id := seen.ID
+	p, err := s.project(project)
+	if err != nil {
+		return err
+	}
+	changes, err := settingslog.Changes(paths.SettingChanges(), 0)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(changes, func(c settingslog.Change) bool { return c.ID == id && c.Project == p.ID })
+	if at < 0 {
+		return errors.New("that change isn't in the list any more")
+	}
+	c := changes[at]
+	if !c.Recorded {
+		s.projectSetMu.Lock()
+		defer s.projectSetMu.Unlock()
+		_, err := settingslog.UndoSeen(paths.ProjectSettings(p.ID), paths.SettingChanges(), seen)
+		if err == nil || errors.Is(err, settingslog.ErrNotNoted) {
+			s.projectSettingsMoved(p.ID)
+		}
+		return err
+	}
+	var from, to string
+	_ = json.Unmarshal(c.From, &from) // none is ""
+	_ = json.Unmarshal(c.To, &to)
+	now := p.Name
+	if c.Name == "repo" {
+		now = p.Repo
+	}
+	switch {
+	case c.Undone:
+		return settingslog.ErrUndone
+	case !seen.At.IsZero() && !c.At.Equal(seen.At):
+		return settingslog.ErrStepped
+	case now != to:
+		since := &settingslog.Since{Name: c.Name}
+		for i := range changes[:at] {
+			if later := &changes[i]; later.Project == p.ID && later.Name == c.Name {
+				since.Change = later
+				break
+			}
+		}
+		if since.Change == nil {
+			return errors.New(c.Name + " has been changed since")
+		}
+		return since
+	}
+	back, err := s.setRecord(p.ID, c.Name, from, c.Name == "repo" && from == "")
+	if err != nil {
+		return err
+	}
+	back.Undoes = id
+	return s.noteRecord(back)
 }
 
 // ownOr is project id's own number for the setting called name, or main when
@@ -272,26 +392,36 @@ func (s *Server) notifies(id string, set settings.Settings) bool {
 }
 
 // changeProjectSettings sets name in project id's settings, or takes it out
-// when value is nil, and tells the windows.
-func (s *Server) changeProjectSettings(id, name string, value *string) error {
-	set, clear := map[string]any{}, []string{}
+// when value is nil, and tells the windows. It goes in the list of changes, as
+// who made it.
+func (s *Server) changeProjectSettings(id, name string, value *string, who by) error {
+	c := settingslog.Change{Project: id, By: who.name, Tab: who.tab, Move: settings.Move{Name: name}}
 	if value != nil {
 		v, err := settings.ParseProject(name, *value)
 		if err != nil {
 			return err
 		}
-		set[name] = v
-	} else {
-		clear = append(clear, name)
+		if c.To, err = settings.Raw(v); err != nil {
+			return err
+		}
+	} else if err := settings.ForProject(name); err != nil {
+		return err
 	}
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
-	if err := settings.ChangeProject(paths.ProjectSettings(id), set, clear); err != nil {
+	_, err := settingslog.Make(paths.ProjectSettings(id), paths.SettingChanges(), c)
+	if err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 		return err
 	}
+	s.projectSettingsMoved(id)
+	log.Printf("server: %s changed in the settings of project %s", name, id)
+	return err
+}
+
+// projectSettingsMoved reads project id's settings again, and tells the windows
+// when they aren't as they were. projectSetMu must be held.
+func (s *Server) projectSettingsMoved(id string) {
 	if s.readProjectSettings(id) {
 		s.tellProjectSettings(s.windows())
 	}
-	log.Printf("server: %s changed in the settings of project %s", name, id)
-	return nil
 }

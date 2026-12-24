@@ -5,6 +5,7 @@ package app
 // it marks nothing read.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -260,9 +261,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
 		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
 	}
-	if n, _ := m.signedOutTabs(nil); n > 0 {
-		headline = "Signed out: " + plural(n, "session") + ` stopped. Type /login in one, then "` + keys.CarryOn.Label() + `" in the palette.`
-	}
+	headline = cmp.Or(m.togetherHeadline(keys.CarryOn.Label()), headline)
 	inner := max(w-2, 1)
 	nameW := max(min(inner/3, 44), 12)
 	if two {

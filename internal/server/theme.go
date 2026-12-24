@@ -343,6 +343,7 @@ func (s *Server) tellTheme(wasLight bool) {
 	}
 	for _, tab := range s.tabs.Listed() {
 		if tab.Term != nil {
+			s.tabs.redrawing(tab.Record.ID)
 			tab.Term.ThemeTurned()
 		}
 	}

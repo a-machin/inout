@@ -442,6 +442,7 @@ func (s *Server) finishReplacing(id string) {
 					modes := r.Modes
 					*r = awakeRecord(*r)
 					r.Modes = modes // it runs already
+					r.OutputAt = time.Now().Unix()
 				}
 				e.leftHalf, r.Replacing = false, ""
 				return true
@@ -627,8 +628,8 @@ func parseElapsed(s string) (time.Duration, bool) {
 // startedBySession reports whether Claude pid has a process under it that
 // the session started itself (a dev server, say): one begun more than
 // ownWorkAfter after it. What came up with it is its MCP servers, and
-// InOut's own watcher can start at any time. A Claude not in list is taken
-// to have one.
+// InOut's own watcher and Claude's (claudesWatcher) can start at any time. A
+// Claude not in list is taken to have one.
 func startedBySession(list []process, pid int) bool {
 	under := map[int][]process{}
 	var began time.Duration
@@ -642,15 +643,50 @@ func startedBySession(list []process, pid int) bool {
 	if !found {
 		return true
 	}
+	watcher := map[int]bool{pid: true} // Claude, and its watcher's processes
 	for next := under[pid]; len(next) > 0; {
 		p := next[0]
 		next = append(next[1:], under[p.pid]...)
 		command, _, _ := strings.Cut(p.command, " ")
+		if watcher[p.ppid] && claudesWatcher(processArgs(p.pid)) {
+			watcher[p.pid] = true
+			continue
+		}
 		if filepath.Base(command) != "inout" && began-p.elapsed > ownWorkAfter {
 			return true
 		}
 	}
 	return false
+}
+
+// processArgs is a process's command line, nil when it can't be read. A var
+// for tests.
+var processArgs = proc.Args
+
+// watcherShell is the script Claude Code runs its file watcher in, which ends
+// it with Claude.
+const watcherShell = `exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper`
+
+// claudesWatcher reports whether args is the watcher Claude Code runs to know
+// when files change, by itself or in its shell: git with options only, then
+// fsmonitor--daemon run. Claude starts it when it likes and keeps it for as
+// long as it runs, so it says nothing of the session's work.
+func claudesWatcher(args []string) bool {
+	if len(args) > 4 && args[0] == "/bin/sh" && args[1] == "-c" && args[2] == watcherShell && args[3] == "sh" {
+		args = args[4:]
+	}
+	if len(args) == 0 || filepath.Base(args[0]) != "git" {
+		return false
+	}
+	args = args[1:]
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		n := 1
+		if args[0] == "-c" || args[0] == "-C" {
+			n = 2
+		}
+		args = args[min(n, len(args)):]
+	}
+	return slices.Equal(args, []string{"fsmonitor--daemon", "run"})
 }
 
 // timerCheck is what setsTimers found in a transcript of this size.

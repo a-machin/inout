@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -300,5 +301,41 @@ func TestTheWindowOpensInTheSideTheServerSays(t *testing.T) {
 	o.Update(openingDoneMsg{srv: lightServer{newFake()}})
 	if o.m.look.id != "solarized-light" {
 		t.Errorf("opens in %s", o.m.look.id)
+	}
+}
+
+// The log of slow moments has what the loading screen said it was waiting
+// for, and nothing said once there's a server counts.
+func TestASlowStartIsInTheLogWithItsSteps(t *testing.T) {
+	dir := t.TempDir()
+	l := perflog.New(perflog.Options{Dir: dir, Who: perflog.Window})
+	t.Cleanup(perflog.Use(l))
+	o := newOpened(t)
+	o.Time(perflog.Open(time.Now().Add(-5 * time.Second)))
+	write := func() { o.window.timing.wrote(1, o.window.timing.write()) }
+	o.Init()
+	o.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	o.Update(openingSaysMsg{what: "Waiting for the old server"})
+	o.Update(openingSaysMsg{what: "Waiting for the old server", more: "It's saving"})
+	o.step(time.Second)
+	o.View()
+	write()
+	o.Update(openingDoneMsg{srv: o.srv})
+	o.Update(openingSaysMsg{what: "Starting InOut"})
+	o.Update(serverMsg{gen: o.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: quietTabs(), Projects: listProjects}})
+	o.View()
+	write()
+	l.Flush()
+	list, err := perflog.Load(dir, time.Time{}, time.Now().Add(time.Hour))
+	list = slices.DeleteFunc(list, func(e perflog.Entry) bool { return e.What != "open" })
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%v: %+v", err, list)
+	}
+	var steps []string
+	for _, s := range list[0].Steps {
+		steps = append(steps, s.Name)
+	}
+	if want := []string{perflog.StepProgram, "Starting InOut", "Waiting for the old server", "Getting your tabs"}; !slices.Equal(steps, want) || list[0].Unanswered {
+		t.Errorf("%q, want %q", steps, want)
 	}
 }

@@ -169,15 +169,16 @@ func (m *Model) textBoxNow() textBox {
 		if in := m.themesField(); in != nil {
 			return textBox{box: in, name: "The theme"}
 		}
-	case modeSettings:
-		if p := m.settingsPage; p != nil && p.input != nil {
-			return textBox{box: p.input, name: "The setting"}
-		} else if p != nil && p.box != nil {
-			return textBox{box: p.box, name: "The setting"}
-		}
 	}
 	if m.mode != modeTab {
 		return textBox{}
+	}
+	if p := m.settingsPage; m.placeShowing() {
+		if p.box != nil {
+			return textBox{box: p.box, name: "The setting"}
+		} else if p.input != nil {
+			return textBox{box: p.input, name: "The setting"}
+		}
 	}
 	switch f := m.shell.float.(type) {
 	case nil:
@@ -536,7 +537,7 @@ type typingOverMsg struct{}
 // nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
-	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
+	popUps := len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
 	wait := typingFor
 	if !m.midNote() {
 		wait = m.sentenceFor()

@@ -40,6 +40,7 @@ const (
 	Waited       // a message from the server, until the window took it
 	Draw         // working out one drawing
 	Busy         // a stretch with no break, in which a key would wait
+	Opened       // InOut opening, from its process being made to its window being on screen
 	// In the server.
 	Message // handling one from a window, by type
 	Call    // a call, by name; hook is Claude Code's
@@ -70,6 +71,7 @@ var sorts = [whats]struct {
 	Waited:  {"waited", 100 * time.Millisecond},
 	Draw:    {"draw", 50 * time.Millisecond},
 	Busy:    {"busy", 250 * time.Millisecond},
+	Opened:  {"open", time.Second},
 	Message: {"message", 50 * time.Millisecond},
 	Call:    {"call", 250 * time.Millisecond},
 	Event:   {"event", 50 * time.Millisecond},
@@ -123,8 +125,9 @@ type Log struct {
 	// Only the timer uses these.
 	hour       [2]figures // since the last hour lines; [1] while swapping
 	hourFrom   time.Time
-	minuteFrom machine.Reading
-	last       machine.Reading
+	minuteAt   time.Time
+	minuteFrom machine.Reading // the computer as the minute began
+	last       machine.Reading // the last that could be read
 	due        time.Time
 	cpuFrom    time.Duration
 	said       bool // this minute has a line
@@ -214,6 +217,7 @@ func Start(dir, who string) func() {
 		}
 	}()
 	end := sync.OnceFunc(func() {
+		begun.Load().Done(false)
 		restore()
 		close(quit)
 		<-done
@@ -381,24 +385,32 @@ func (l *Log) tick() {
 			log.Printf("perflog: %v", err)
 			l.failed = true
 		}
-		r = machine.Reading{At: at} // the rest still counts
+		// The rest still counts, and the next is compared with the last that
+		// could be read, not with nothing.
+		r = l.last
+	}
+	if l.minuteAt.IsZero() {
+		l.minuteAt, l.hourFrom = at, at
+		l.cpuFrom, _ = l.o.Usage()
 	}
 	if l.minuteFrom.At.IsZero() {
-		l.minuteFrom, l.last, l.hourFrom = r, r, at
-		l.cpuFrom, _ = l.o.Usage()
+		l.minuteFrom, l.last = r, r
 	}
 	l.mu.Lock()
 	out := l.pending
 	l.pending = nil
 	l.mu.Unlock()
-	mac := macOf(r, l.last)
+	var mac *Mac
+	if err == nil {
+		mac = macOf(r, l.last)
+	}
 	for i := range out {
 		out[i].Kind, out[i].Mac = KindSlow, mac
 	}
 	l.said = l.said || len(out) > 0
 	l.last = r
-	if r.At.Sub(l.minuteFrom.At) >= time.Minute {
-		out = append(out, l.minute(r)...)
+	if at.Sub(l.minuteAt) >= time.Minute {
+		out = append(out, l.minute(at)...)
 	}
 	if at.Sub(l.hourFrom) >= time.Hour {
 		out = append(out, l.hours(at)...)
@@ -406,8 +418,9 @@ func (l *Log) tick() {
 	l.write(at, out)
 }
 
-// minute closes the minute that r ends: as a line, or into the hour's.
-func (l *Log) minute(r machine.Reading) []Entry {
+// minute closes the minute that ends at at: as a line, or into the hour's.
+func (l *Log) minute(at time.Time) []Entry {
+	r := l.last
 	l.mu.Lock()
 	f := l.now
 	l.now = figures{sent: map[string]*Count{}}
@@ -415,11 +428,14 @@ func (l *Log) minute(r machine.Reading) []Entry {
 	l.mu.Unlock()
 	cpu, _ := l.o.Usage()
 	f.cpu, l.cpuFrom = cpu-l.cpuFrom, cpu
-	f.secs = r.At.Sub(l.minuteFrom.At).Seconds()
+	f.secs = at.Sub(l.minuteAt).Seconds()
 	in, out := r.Swapping(l.minuteFrom)
-	mac := macOf(r, l.minuteFrom)
+	var mac *Mac
+	if !r.At.IsZero() {
+		mac = macOf(r, l.minuteFrom)
+	}
 	said := l.said || l.o.Who == Server && (in+out >= troubled || r.Pressure == machine.Critical || r.Load > 4*float64(max(r.Cores, 1)))
-	l.said, l.minuteFrom = false, r
+	l.said, l.minuteAt, l.minuteFrom = false, at, r
 	swapping := in+out >= Swapping
 	i := 0
 	if swapping {
@@ -429,7 +445,7 @@ func (l *Log) minute(r machine.Reading) []Entry {
 	if !said {
 		return nil
 	}
-	e := f.entry(KindMinute, r.At)
+	e := f.entry(KindMinute, at)
 	e.Swapping, e.Mac = swapping, mac
 	return []Entry{e}
 }
@@ -452,9 +468,8 @@ func (l *Log) hours(at time.Time) []Entry {
 // finish writes what there is, as the process goes.
 func (l *Log) finish() {
 	l.Flush()
-	out := l.minute(l.last)
 	at := l.o.Now()
-	l.write(at, append(out, l.hours(at)...))
+	l.write(at, append(l.minute(at), l.hours(at)...))
 }
 
 func (f *figures) add(g figures) {

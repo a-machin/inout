@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -462,9 +463,24 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	s.projectRecordMu.Lock()
+	defer s.projectRecordMu.Unlock()
+	c := settingslog.Change{Project: p.ID, By: cmp.Or(r.Name, "an agent"), Tab: caller, Move: settings.Move{Name: "repo"}}
+	if p, err = s.project(p.ID); err != nil { // it may have changed while this waited
+		return nil, err
+	}
+	was := p.Repo
 	repo, err := s.setProjectRepo(p, a.Repo)
 	if err != nil {
 		return nil, err
+	}
+	if c.From, err = rawText(was); err == nil {
+		if c.To, err = rawText(repo); err == nil {
+			err = s.noteRecord(c)
+		}
+	}
+	if err != nil {
+		log.Printf("server: the repo of project %s: %v", p.ID, err)
 	}
 	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
 }
@@ -695,6 +711,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return projectCreated{}, err
 		}
+	}
+	if err := s.tabs.plainClaude(); err != nil {
+		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
 	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)

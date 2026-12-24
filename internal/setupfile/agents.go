@@ -305,5 +305,5 @@ func (c Computer) agentAndModel(given, here []settings.Part, staged string) (use
 
 // words is a program and its arguments as they'd be typed, all of them.
 func words(ws []string) string {
-	return show(settings.Part{}, ws)
+	return show(settings.Part{}, ws, nil)
 }

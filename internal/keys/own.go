@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -46,7 +47,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 				holder, held := km.direct[k]
 				switch {
 				case k == km.prefix:
-					refuse(name, k, "it's the prefix")
+					refuse(name, k, WhyPrefix)
 				case held && km.added[k] != holder: // an added one the settings may give to a command
 					refuse(name, k, string(holder)+" has it")
 				case plugins[k] != "":
@@ -55,7 +56,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 					plugins[k] = name
 				}
 			}
-			if key := "prefix " + given.After; given.HasAfter {
+			if key := "prefix " + given.After; given.After != "" {
 				switch why := km.noAfter(given.After); {
 				case why != "":
 					refuse(name, key, why)
@@ -68,9 +69,11 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 			continue
 		}
 		if key := given.Direct; key == km.prefix && key != "" {
-			refuse(name, key, "it's the prefix")
+			refuse(name, key, WhyPrefix)
 		} else if key != "" && km.direct[key] != Action(name) {
 			refuse(name, key, string(km.direct[key])+" has it")
+		} else if text := costs(name, key); text != "" {
+			out = append(out, OwnProblem{name, text})
 		}
 		if why := km.refused[Action(name)]; why != "" {
 			refuse(name, "prefix "+given.After, why)
@@ -79,12 +82,29 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 	return out
 }
 
+// costs is what name having k as its direct key takes from sessions, "" when
+// that's nothing. The key works all the same.
+func costs(name, k string) string {
+	switch {
+	case neverDirect(k) == "":
+		return ""
+	case k == "ctrl+c":
+		return name + " has ctrl+c, so ctrl+c no longer stops what runs in a session: give it another key"
+	case utf8.RuneCountInString(k) == 1:
+		return fmt.Sprintf("%s has %s, so you can't type %s in a session any more: add ctrl, alt or cmd to it", name, k, k)
+	}
+	return fmt.Sprintf("%s has %s, so %s no longer reaches your sessions: add ctrl, alt or cmd to it", name, k, k)
+}
+
 // CommandKey is the key after the prefix that runs a plugin's command id, as
 // the palette writes it ("ctrl+b I"), for a notice that names it: the one s
 // gives it, or usual, its manifest's. It's "" when it can have neither.
 func CommandKey(s settings.Settings, id, usual string) string {
 	km := Resolve(s)
-	if given, ok := km.override(id); ok && given.HasAfter && km.noAfter(given.After) == "" {
+	if given, ok := km.override(id); ok && given.HasAfter && (given.After == "" || km.noAfter(given.After) == "") {
+		if given.After == "" {
+			return ""
+		}
 		return km.prefix + " " + given.After
 	}
 	if km.noAfter(usual) == "" {
