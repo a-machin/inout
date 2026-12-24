@@ -229,7 +229,7 @@ func (m *Model) waitingCounts(room int) barCount {
 	}
 	if n := waiting; n > 0 {
 		mark := "● "
-		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+		if slices.ContainsFunc(m.focusTabs(m.allTabs), func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
 			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
 		}
 		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n))
@@ -254,7 +254,7 @@ func goVerb(n int) string {
 // decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
 func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	blocked, name := 0, ""
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.ID == here || !t.NeedsAttention() {
 			continue
 		}

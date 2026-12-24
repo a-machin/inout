@@ -1,6 +1,10 @@
 package server
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
 
 // Focus mode is told to every window, a new one included, and only quiets the
 // other projects.
@@ -21,6 +25,13 @@ func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
 	}
 	if srv.outOfFocus(recipe.ID) || !srv.outOfFocus("login") || !srv.outOfFocus("") {
 		t.Error("it should quiet every session but the project's own")
+	}
+	login, err := srv.work.Create("Login page", "", srv.clock())
+	must(t, err)
+	srv.quietBut.on = &protocol.Focus{Project: recipe.ID, Since: 100}
+	srv.setFocus(login.ID)
+	if on := srv.focusNow(); on == nil || on.Project != login.ID || on.Since != 100 {
+		t.Errorf("moved to another project it's %+v, want it on since 100 still", on)
 	}
 	srv.setFocus("")
 	if srv.outOfFocus("login") {

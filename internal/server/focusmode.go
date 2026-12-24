@@ -27,6 +27,9 @@ func (s *Server) setFocus(project string) {
 		on = &protocol.Focus{Project: project, Since: s.clock().Unix()}
 	}
 	s.quietBut.mu.Lock()
+	if on != nil && s.quietBut.on != nil {
+		on.Since = s.quietBut.on.Since // moved on to another project: leaving lists it all
+	}
 	s.quietBut.on = on
 	s.quietBut.mu.Unlock()
 	s.resendTabs()

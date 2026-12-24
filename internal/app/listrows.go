@@ -756,7 +756,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			waiting = append(waiting, t)
 		}
 	}
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 			continue
 		}

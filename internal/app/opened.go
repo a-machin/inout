@@ -115,14 +115,15 @@ func (m *Model) openedNow() []protocol.TabInfo {
 	if len(m.opened.tabs) == 0 || !m.now().Before(m.opened.until) {
 		return nil
 	}
-	return slices.DeleteFunc(m.openedTabs(m.opened.tabs), m.lookingAt)
+	return slices.DeleteFunc(m.openedTabs(m.opened.tabs), func(t protocol.TabInfo) bool { return m.lookingAt(t) || !m.tabInFocus(&t) })
 }
 
-// openedTabs is the tabs of ids that are still open, in that order.
+// openedTabs is the tabs of ids that are still open, in that order, a float's
+// shells and pins included.
 func (m *Model) openedTabs(ids []string) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, id := range ids {
-		if t, ok := m.tabInfo(id); ok {
+		if t, ok := m.toastTab(id); ok {
 			out = append(out, t)
 		}
 	}
@@ -277,7 +278,7 @@ func (m *Model) openedListTabs() {
 	if o.list.sel >= 0 && o.list.sel < len(o.rows) {
 		on = o.rows[o.list.sel]
 	}
-	o.rows = slices.DeleteFunc(o.rows, func(id string) bool { return !m.isTab(id) })
+	o.rows = slices.DeleteFunc(o.rows, func(id string) bool { _, ok := m.toastTab(id); return !ok })
 	if len(o.rows) == 0 {
 		m.closeOpened()
 		return

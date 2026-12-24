@@ -2,7 +2,7 @@
 
 Ash's words: "call thsi focus mode! Focus on this project as a command pallet action".
 
-Status: written, not compiled. No test has been run and no reviewer has read it. Stacked on go-to-just-started, which changes the same bottom bar.
+Status: built, and reviewed once. Stacked on go-to-just-started, which changes the same bottom bar.
 
 ## What Ash sees
 
@@ -22,8 +22,16 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 - **The top level and the main harness are other projects**, so their rows and news go too.
 - **A session stopped by an error elsewhere is held back**, and is on the leaving list.
 - **A failed sign-in, a usage limit, or InOut asking him something still show**, as they're about every session.
+- **Going from one project's focus to another's** keeps the time it began, so leaving lists what asked during both.
+- **The All projects list in column 2** has only this project's sessions too, as its counts do.
+- **If it goes off without him leaving it** (another window did, the project was archived, the server restarted), a line says so and points at Notifications. No list opens, as he may be typing.
 - **An agent can't turn it on or off.** It hides what others need, so it's his.
 - **The list doesn't say how long a settled question waited**, as InOut doesn't keep when it was settled. It says when it was asked. A session that has closed since is only in Notifications.
+
+## Not covered
+
+- A plugin's own badge in the bottom bar still shows, and may count every project's sessions. Only the decisions count is narrowed.
+- While the window is reconnecting it can't be turned on or off, and says so.
 
 ## Shape
 

@@ -142,3 +142,77 @@ func TestLeavingFocusModeWithNothingWaiting(t *testing.T) {
 		t.Fatalf("mode %v, notice %q", h.m.mode, h.m.notice)
 	}
 }
+
+func TestFocusModeKeepsAnotherProjectsBlockedSessionOffTheBar(t *testing.T) {
+	h, _ := focusHarness(t)
+	tabs := focusTabsList()
+	tabs[1].Attention = []protocol.Attention{{Source: decisionsPlugin, Text: "Pick a colour"}}
+	h.focusOn(nil, tabs...)
+	if got := h.plain(); !strings.Contains(got, "needs you") {
+		t.Fatalf("the bar should say so with focus mode off:\n%s", got)
+	}
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, tabs...)
+	if got := h.plain(); strings.Contains(got, "Sign-in form") || strings.Contains(got, "need you") || strings.Contains(got, "needs you") {
+		t.Errorf("the bar still has it:\n%s", got)
+	}
+}
+
+func TestLeavingFocusModeListsAFloatsShell(t *testing.T) {
+	h, step := focusHarness(t)
+	on := &protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}
+	shell := protocol.TabInfo{ID: "f1", Name: "Deploy", Kind: "claude", FloatShell: true, FloatOf: "l1", Running: true, State: "needs_you", NeedsYou: "push it?", Since: h.m.now().Unix()}
+	h.focusOn(on, append(focusTabsList(), shell)...)
+	if h.m.waiting() != 0 {
+		t.Fatalf("%d waiting, want none in focus", h.m.waiting())
+	}
+	step(time.Minute)
+	h.m.do(keys.LeaveFocus)
+	if !slices.Equal(h.m.opened.rows, []string{"f1"}) || !strings.Contains(h.m.opened.says["f1"], "Login page · waiting") {
+		t.Fatalf("rows %v say %v", h.m.opened.rows, h.m.opened.says)
+	}
+	if got := h.plain(); !strings.Contains(got, "Deploy") {
+		t.Errorf("the list doesn't draw it:\n%s", got)
+	}
+}
+
+// A list the server sent before it heard doesn't turn it back on, and one that
+// says it went off by itself is said.
+func TestFocusModeGoingOff(t *testing.T) {
+	h, _ := focusHarness(t)
+	on := func() *protocol.Focus { return &protocol.Focus{Project: "recipe", Since: 100} }
+	h.focusOn(on(), focusTabsList()...)
+	h.m.do(keys.LeaveFocus)
+	h.focusOn(on(), focusTabsList()...)
+	if h.m.focusOn != nil {
+		t.Fatal("an old list turned it back on")
+	}
+	h.focusOn(nil, focusTabsList()...)
+	if h.m.notice == focusEnded {
+		t.Error("leaving it here isn't it ending by itself")
+	}
+	h.focusOn(on(), focusTabsList()...)
+	if h.m.focusOn == nil {
+		t.Fatal("it can't go on again")
+	}
+	h.focusOn(nil, focusTabsList()...)
+	if h.m.focusOn != nil || h.m.notice != focusEnded {
+		t.Errorf("notice %q, want %q", h.m.notice, focusEnded)
+	}
+	h.focusOn(on(), focusTabsList()...)
+	h.m.link = linkReconnecting
+	h.m.do(keys.LeaveFocus)
+	if h.m.focusOn == nil || h.m.notice != focusNoServer {
+		t.Errorf("left with no server to tell: notice %q", h.m.notice)
+	}
+}
+
+func TestFocusModeFoldedHeadingCountsOnlyItsProject(t *testing.T) {
+	h, _ := focusHarness(t)
+	h.m.projects = []protocol.ProjectInfo{{ID: "recipe", Name: "Recipe app", Repo: "/r", Working: 1}, {ID: "login", Name: "Login page", Repo: "/r", NeedsYou: 1}}
+	h.m.focusOn = &protocol.Focus{Project: "recipe"}
+	row := col1Row{Kind: col1Repo, ID: repoRow("/r"), Repo: "/r", Project: "recipe", Folded: true, Counts: col1Counts{Working: 1, NeedsYou: 1}}
+	got := h.m.focusRows([]col1Row{row})
+	if len(got) != 1 || got[0].Counts != (col1Counts{Working: 1}) {
+		t.Fatalf("rows %+v, want the heading with only its own project's counts", got)
+	}
+}

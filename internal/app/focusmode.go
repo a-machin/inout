@@ -24,6 +24,13 @@ import (
 // focusOff is what the bottom bar says on leaving with nothing to list.
 const focusOff = "Focus mode is off. Nothing in other projects waited for you"
 
+// focusNoServer is what it says when the server can't be told.
+const focusNoServer = "InOut is reconnecting. Try again in a moment"
+
+// focusEnded is what it says when focus mode went off without this window
+// leaving it: another window did, its project went, or the server restarted.
+const focusEnded = "Focus mode is off. What asked meanwhile is in Notifications"
+
 // inFocus reports whether project's news shows: every project's does with
 // focus mode off.
 func (m *Model) inFocus(project string) bool {
@@ -35,10 +42,29 @@ func (m *Model) tabInFocus(t *protocol.TabInfo) bool {
 	if m.focusOn == nil {
 		return true
 	}
+	return m.inFocus(m.aboutProject(t))
+}
+
+// aboutProject is the project tab t's news is about: for a shell or pin in a
+// float, that of the tab the float is of.
+func (m *Model) aboutProject(t *protocol.TabInfo) string {
 	if t.ProjectID == "" && t.FloatOf != "" {
-		return m.inFocus(m.projectOf(t.FloatOf))
+		return m.projectOf(t.FloatOf)
 	}
-	return m.inFocus(t.ProjectID)
+	return t.ProjectID
+}
+
+// focusTold takes what the server says focus mode is on. A list sent before it
+// had this window's word to leave doesn't turn it back on.
+func (m *Model) focusTold(on *protocol.Focus) {
+	if on != nil && m.focusLeft != nil && *on == *m.focusLeft {
+		return
+	}
+	m.focusLeft = nil
+	if on == nil && m.focusOn != nil {
+		m.notice = focusEnded
+	}
+	m.focusOn = on
 }
 
 // focusTabs is the tabs of list whose news shows, list itself with focus mode
@@ -80,8 +106,21 @@ func (m *Model) focusRows(rows []col1Row) []col1Row {
 	shows := func(r col1Row) bool {
 		return r.Kind == col1Edit || r.Open || r.isProject() && r.Project == m.focusOn.Project
 	}
+	own := func(id string) col1Counts {
+		p := m.projectInfo(id)
+		c := col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done}
+		m.countShells(&c, id)
+		return c
+	}
 	var out []col1Row
 	for i, r := range rows {
+		if r.Kind == col1Repo && r.Folded && shows(r) {
+			// It has the counts of every project folded under it.
+			r.Counts = own(r.Project)
+			if on := m.focusOn.Project; on != r.Project && r.Repo == repoOf(m.projectInfo(on)) {
+				r.Counts = r.Counts.add(own(on))
+			}
+		}
 		if r.Kind == col1Repo && !shows(r) {
 			for _, under := range rows[i+1:] {
 				if !under.Indent {
@@ -95,8 +134,7 @@ func (m *Model) focusRows(rows []col1Row) []col1Row {
 			}
 			// Folded, it stands for the project under it.
 			if p := m.projectInfo(m.focusOn.Project); r.Folded && r.Repo == repoOf(p) && !slices.ContainsFunc(out, func(o col1Row) bool { return o.ID == r.ID }) {
-				r.Counts = col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done}
-				m.countShells(&r.Counts, p.ID)
+				r.Counts = own(p.ID)
 				out = append(out, r)
 			}
 			continue
@@ -122,6 +160,10 @@ func (m *Model) focusProject() {
 		m.notice = "Go to a project first, then focus on it"
 		return
 	}
+	if m.link != linkUp {
+		m.notice = focusNoServer
+		return
+	}
 	m.clearToast() // it may be about another project
 	m.send(protocol.Message{Type: protocol.TypeFocusMode, Project: m.viewed()})
 }
@@ -133,15 +175,19 @@ func (m *Model) leaveFocus() {
 	if m.focusOn == nil {
 		return
 	}
+	if m.link != linkUp {
+		m.notice = focusNoServer // the server would still be holding notifications back
+		return
+	}
 	was := *m.focusOn
-	m.focusOn = nil
+	m.focusOn, m.focusLeft = nil, m.focusOn
 	m.send(protocol.Message{Type: protocol.TypeFocusMode})
 	rows, says := m.waitedOutside(was)
 	if len(rows) == 0 {
 		m.notice = focusOff
 		return
 	}
-	title := "While you were on " + m.projectName(was.Project)
+	title := "While you were in focus mode"
 	if was.Since > 0 {
 		title += " · " + ageText(m.now().Sub(time.Unix(was.Since, 0)))
 	}
@@ -158,10 +204,10 @@ func (m *Model) waitedOutside(was protocol.Focus) (rows []string, says map[strin
 		if what = claude.OneLine(what); what != "" {
 			text += " · " + what
 		}
-		rows, says[t.ID] = append(rows, t.ID), cleanLine(m.projectName(t.ProjectID)+" · "+text)
+		rows, says[t.ID] = append(rows, t.ID), cleanLine(m.projectName(m.aboutProject(&t))+" · "+text)
 	}
 	for _, s := range m.findWaitingSessions() {
-		if t := s.tab; t.ProjectID != was.Project && m.isTab(t.ID) {
+		if t := s.tab; m.aboutProject(&t) != was.Project {
 			text := "waiting"
 			if s.since > 0 {
 				text += " " + ageText(m.now().Sub(time.Unix(s.since, 0)))
@@ -173,7 +219,7 @@ func (m *Model) waitedOutside(was protocol.Focus) (rows []string, says map[strin
 	slices.SortStableFunc(notes, func(a, b protocol.Notification) int { return cmp.Compare(b.At, a.At) })
 	for _, n := range notes {
 		asked := n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook || n.Kind == protocol.NotifyStopped
-		if t, ok := m.tabInfo(n.Tab); ok && asked && n.At >= was.Since*1000 && t.ProjectID != was.Project && says[t.ID] == "" {
+		if t, ok := m.toastTab(n.Tab); ok && asked && n.At >= was.Since*1000 && m.aboutProject(&t) != was.Project && says[t.ID] == "" {
 			add(t, "asked "+timetext.Time(time.UnixMilli(n.At).In(m.now().Location()))+", no longer waiting", n.Text)
 		}
 	}
