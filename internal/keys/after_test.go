@@ -251,3 +251,56 @@ func TestCommandKey(t *testing.T) {
 		t.Errorf("with forum on I: %q", got)
 	}
 }
+
+// Every key for a split can be changed after the prefix, a resize key that has
+// none there to begin with included, and stays in the menu's Split group.
+func TestTheSplitKeysCanBeChanged(t *testing.T) {
+	split := []Action{SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, FillPanel, TakeOutPane, EvenPanes,
+		LastPane, SwapPrevious, SwapNext, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight}
+	was := Resolve(own(nil))
+	said := map[string]Action{}
+	for _, a := range split {
+		km := Resolve(own(map[string]string{string(a): "prefix @"}))
+		if got, _ := km.AfterPrefix("@"); got != a {
+			t.Errorf("%s: prefix @ is %q", a, got)
+		}
+		if line := menuLine(km, "@"); !strings.HasPrefix(line, "Split: ") {
+			t.Errorf("%s: the menu has %q", a, line)
+		} else if strings.HasSuffix(line, "…") {
+			t.Errorf("%s: its line is cut: %q", a, line)
+		} else if other, twice := said[line]; twice {
+			t.Errorf("%s and %s are both %q", a, other, line)
+		} else {
+			said[line] = a
+		}
+		if k := strings.TrimPrefix(was.PrefixKeyFor(a), "ctrl+b "); k != "" {
+			if got, ok := km.AfterPrefix(k); ok {
+				t.Errorf("%s: prefix %s is still %q", a, k, got)
+			}
+		}
+		if got, want := km.DirectKeysOf(a), was.DirectKeysOf(a); !slices.Equal(got, want) {
+			t.Errorf("%s: its direct keys are %v, want %v as they were", a, got, want)
+		}
+	}
+}
+
+// A split key given to something else is that thing's, and what had it is left
+// in the menu only if it still has a key.
+func TestASplitKeyGivenToAnother(t *testing.T) {
+	for k, had := range map[string]Action{"-": SplitLast, "M": SplitMain, "F": FillPanel, "%": ShellRight, ";": LastPane} {
+		km := Resolve(own(map[string]string{"forum": "prefix " + k}))
+		if got, _ := km.AfterPrefix(k); got != Forum {
+			t.Errorf("prefix %s is %q", k, got)
+		}
+		if got := km.PrefixKeyFor(had); got != "" {
+			t.Errorf("%s still shows %q", had, got)
+		}
+		if line := menuLine(km, k); line != "Project: "+k+" = forum" {
+			t.Errorf("the menu has %q", line)
+		}
+	}
+	km := Resolve(own(map[string]string{"forum": "prefix M"}))
+	if line := menuLine(km, "-"); line != "Split: - = split, last tab" {
+		t.Errorf("with M gone the menu has %q", line)
+	}
+}

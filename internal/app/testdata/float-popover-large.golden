@@ -4,7 +4,7 @@
 │ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││⏺ │Tally                                                                                                                      │  │
 ╰──────────────────────────────╯│ ◌3 ●1                             ││  │                                                                                                                           │  │
 ╭ PROJECTS ────────────────────╮│                                   ││⏺ │  shipped   12                                                                                                             │  │
-│ 1 ✳ Main harness     ^space ✓││ REPO                              ││  │  waiting    3                                                                                                             │  │
+│ 1 ✳ Main harness    ^⇧space ✓││ REPO                              ││  │  waiting    3                                                                                                             │  │
 │ ⌂ Top level                ◌1││ + No main agent · add one         ││  │  blocked    1                                                                                                             │  │
 │ ▾ inout                      ││ ☐ Board                           ││  │                                                                                                                           │  │
 │   2 InOut                  ◌1││                                   ││  │  r refresh   q close                                                                                                      │  │
