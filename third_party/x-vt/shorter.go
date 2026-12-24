@@ -9,7 +9,7 @@ package vt
 func (s *Screen) makeRoom(height int) {
 	last := s.cur.Y
 	for y := s.buf.Height() - 1; y > last; y-- {
-		if !s.isLineEmpty(s.buf.Line(y)) {
+		if !s.isLineEmpty(s.buf.Line(y)) || s.cut != nil && s.cut[y] != nil {
 			last = y
 		}
 	}

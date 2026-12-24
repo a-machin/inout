@@ -147,3 +147,22 @@ The alternate screen is cut as before: a full-screen program draws all of it
 again. The main screen under it keeps its rows.
 
 Covered by `shorter_test.go` in this directory.
+
+## A narrower screen keeps the ends of its rows
+
+Files: `narrower.go` (new), `Resize` in `emulator.go` calling `resizeKeeping`
+for the main screen, and in `screen.go` the `cut` field and what moves or
+forgets it: `Reset`, `SetCell`, `markUsed`, `Resize`, `ClearWithScrollback`,
+`FillArea`, `insertLines`, `deleteLines`, `rotateLines` and `blankLine`.
+
+Why: upstream cuts each row at the new width for good, so a pane split in two
+and made wide again had lost the end of every long line on it. Now what's cut
+is kept beside its row, moves with it and goes into the scrollback with it, and
+a wider screen shows it again.
+
+A row's is forgotten as soon as anything is written on the row or any of it is
+cleared: a program that draws again in place would otherwise get the end of its
+old text back after its new. The alternate screen keeps none. Long lines aren't
+wrapped again at the new width, as some terminals do.
+
+Covered by `narrower_test.go` in this directory.
