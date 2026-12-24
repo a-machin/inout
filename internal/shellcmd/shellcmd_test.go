@@ -60,6 +60,8 @@ func TestKillsByNameFindsTheProgram(t *testing.T) {
 		"case $x in a) cat <<E ;;\nhi\nE\n b) pkill x;; esac",
 		"y=$(case $x in a) echo;; esac) && pkill x",
 		"names=(a b); pkill x",
+		"[[ $a ]]&&pkill x",
+		"echo $([[ $a ]]) $(pkill x)",
 		"names=(a $(pkill x))",
 		"if [[ $a =~ (b|c) ]]; then pkill x; fi",
 		"[[ $a == b ]] && pkill x",

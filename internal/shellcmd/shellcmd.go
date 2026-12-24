@@ -282,6 +282,8 @@ func (l *lexer) read() {
 			} else {
 				l.at = len(l.src)
 			}
+		case strings.IndexByte(";&|)<>", c) >= 0 && (l.test && l.word.String() == "]]" || l.pattern && l.word.String() == "esac"):
+			l.endWord() // and c is read again, outside it
 		case l.test:
 			l.at++
 			l.addByte(c)
@@ -289,11 +291,9 @@ func (l *lexer) read() {
 			l.at++
 			l.endWord()
 		case l.pattern && c == ')':
-			// Read again after an esac, as it closes what the case is in.
-			if l.endWord(); l.pattern {
-				l.at++
-				l.pattern = false
-			}
+			l.at++
+			l.endWord()
+			l.pattern = false
 		case l.pattern:
 			l.at++
 			l.addByte(c)
