@@ -23,6 +23,7 @@ Example: a session opened a shell tab and sent it `inout config load setup.json`
 - InOut's server decides whose command it is, from the tab the process runs in. It's the user's own in a shell or a palette command's tab that no session or plugin opened, with no agent running in it, when the last enter there was the user's. Outside InOut's tabs it's the user's own too.
 - An agent counts by the program it is, even when it has told InOut nothing. One InOut has no definition for isn't seen in the user's own shell.
 - A tab that has closed, or isn't back yet after a restart, is asked about. So is a shell opened with `inout tab new`, by whoever ran it.
+- After a session's line, the user's next command makes the shell theirs again. An enter with nothing typed doesn't, as it may answer that line. Neither does one while a program it started is running. In tmux, begun there by a session, they're asked until they leave it.
 - A line a session typed without enter is the user's once they press it, in their own shell. In a shell a session opened it's always asked about.
 - The question has everything that would change. A role's text, or the files an undo brings back, show at `v`, as those can be long or hold a password.
 - A question too long for the window can't be agreed to. The command says to run it in a shell of the user's own instead.

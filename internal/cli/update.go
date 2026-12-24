@@ -145,6 +145,9 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 			return at
 		}
 		asked := builds()
+		if asked[1] == nil {
+			return fail("there's no previous build to go back to")
+		}
 		if _, code, goOn := agreed("Put the previous InOut back?", "The build from before the last update replaces this one, and InOut restarts onto it. Tabs carry on.", "put it back"); !goOn {
 			return code
 		}

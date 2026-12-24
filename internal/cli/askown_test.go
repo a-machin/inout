@@ -20,7 +20,7 @@ import (
 // A setup is agreed to in the window when a session loads it, never in the
 // terminal, with everything it would change in the question.
 func TestConfigLoadAsksInTheWindow(t *testing.T) {
-	t.Setenv("INOUT_SOCKET", "")
+	t.Setenv("INOUT_SOCKET", "/none")
 	a := newConfigRun(t)
 	a.write(filepath.Join(a.computer.ConfigDir, "settings.json"), `{"stopPkill": false, "edit": ["code", "--wait"]}`)
 	a.write(filepath.Join(a.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Says what is weak.\n---\nBe blunt.\n")
@@ -93,7 +93,7 @@ func TestConfigUndoAsksInTheWindow(t *testing.T) {
 		t.Errorf("exit %d: %s", code, out)
 	}
 	q := (*asked)[0]
-	if !strings.Contains(q.Body, "Stop agents using pkill: off → on") || !strings.Contains(q.Body, "roles/critic.md put back") || !strings.Contains(q.Whole, "Be kind.") || strings.Contains(q.Body, "Be kind.") {
+	if !strings.Contains(q.Body, "Stop agents using pkill: off → on") || !strings.Contains(q.Body, "roles/critic.md put back") || !strings.Contains(q.Body, "before you say yes") || !strings.Contains(q.Whole, "Be kind.") || strings.Contains(q.Body, "Be kind.") {
 		t.Errorf("asked %q, whole %q", q.Body, q.Whole)
 	}
 	inWindow(t, "yes")
@@ -121,9 +121,16 @@ func TestPluginRemoveAsksInTheWindow(t *testing.T) {
 		t.Errorf("asked %+v", q)
 	}
 	t.Setenv("INOUT_TAB_ID", "t1")
+	t.Setenv("INOUT_SOCKET", "/none")
 	inWindow(t, "")
 	if code, _, errOut := runPluginAsIs(t, "y\n", "remove", "tally", "--yes"); code != 1 || !strings.Contains(errOut, "InOut has to be open") {
 		t.Errorf("with no InOut: exit %d, %s", code, errOut)
+	}
+	// With the socket emptied it's about a throwaway InOut, which isn't running.
+	t.Setenv("INOUT_SOCKET", "")
+	inWindow(t, "")
+	if code, out, _ := runPluginAsIs(t, "n\n", "remove", "tally"); code != 0 || !strings.Contains(out, "Nothing changed.") {
+		t.Errorf("for a throwaway: exit %d, %s", code, out)
 	}
 	inWindow(t, "own")
 	if code, _, errOut := runPluginAsIs(t, "", "remove", "tally", "--yes"); code != 0 || len(installed(t).IDs) != 0 {

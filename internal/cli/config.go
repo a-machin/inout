@@ -508,6 +508,12 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 		in.heading("These start programs, or tell an agent what to do:")
 		in.runs(back.Runs)
 	}
+	for _, f := range back.Texts {
+		if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
+			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes.")
+			break
+		}
+	}
 	if len(back.Unread) > 0 {
 		in.heading("In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + ".")
 	}

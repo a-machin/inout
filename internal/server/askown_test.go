@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
@@ -53,7 +54,11 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a line a session sent to the user's shell", false, pid(own), own, mine)
-	pressed := func() bool { srv.keyTyped(own, enter); return srv.usersOwn(pid(own), own, mine) }
+	pressed := func() bool {
+		srv.keyTyped(own, uv.Key{Code: 'l', Text: "l"})
+		srv.keyTyped(own, enter)
+		return srv.usersOwn(pid(own), own, mine)
+	}
 	eventually(t, busy, "the user's enter at the prompt makes it theirs", pressed)
 	if err := srv.typeInto(own, "echo one\necho two", false); err != nil {
 		t.Fatal(err)
@@ -61,11 +66,33 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	check("two lines sent without enter", false, pid(own), own, mine)
 	eventually(t, busy, "it's theirs again", pressed)
 
+	// "Press enter to go on" is still the session's line.
+	if err := srv.typeInto(own, "\nread answer", true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	srv.keyTyped(own, enter)
+	check("a bare enter that a session's line waits for", false, pid(own), own, mine)
+	if err := srv.typeInto(own, "x", true); err != nil {
+		t.Fatal(err)
+	}
+
+	// In a shell a session began there, what the user types is theirs.
+	if err := srv.typeInto(own, "/bin/sh -i", true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "what they type in an inner shell is theirs", pressed)
+	if err := srv.typeInto(own, "\nexit", true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the inner shell has gone", func() bool { return shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
+
 	// An enter while the session's line still runs doesn't make that theirs.
 	if err := srv.typeInto(own, "\nsleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the line is running", func() bool { return !shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
+	srv.keyTyped(own, uv.Key{Code: 'l', Text: "l"})
 	srv.keyTyped(own, enter)
 	check("enter during a session's line", false, pid(own), own, mine)
 	if saved, _ := json.Marshal(ts.Get(own).Record); !strings.Contains(string(saved), `"sent":true`) {
@@ -122,6 +149,9 @@ func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 		return pid > 0
 	})
+	if underAnAgent(os.Getpid(), tab) {
+		t.Error("a test is an agent")
+	}
 	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
 		t.Error("what an agent runs is the user's own")
 	}

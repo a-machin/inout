@@ -424,8 +424,7 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
-		// One pressed while a session's line still runs doesn't make it A's.
-		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && (!hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term)) {
+		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && entersOwn(t) {
 			s.tabs.sent(tab, false)
 		}
 		s.tabs.entered(tab)
@@ -452,6 +451,13 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 			s.drafting(tab, true)
 		}
 	}
+}
+
+// entersOwn is whether an enter A presses in t sends a command of theirs, and
+// doesn't only answer or wait out a line a session sent: there's something of
+// theirs to send, and a shell is what takes it, the tab's own or one begun in it.
+func entersOwn(t *Tab) bool {
+	return t.Record.Draft && (!hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) || t.Busy && hasShell(strings.Fields(strings.TrimPrefix(t.Command, "-"))))
 }
 
 // recalls reports whether a key brings back an earlier command at a shell's

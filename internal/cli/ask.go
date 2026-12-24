@@ -79,6 +79,9 @@ func agreedUnlessOwn(ctx context.Context, tab string, q question, changes ...str
 	wait, stop := context.WithTimeout(ctx, answerWait)
 	defer stop()
 	q.Own, q.Changes = true, changes
+	if os.Getenv("INOUT_SOCKET") == "" {
+		tab = "" // a tab has both, so this is run for another InOut, whose tab it isn't
+	}
 	var answer string
 	switch err := call(wait, "ask", tab, q, &answer); {
 	case ctx.Err() != nil:

@@ -262,6 +262,9 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
 }
 
+// runners are what a script is often run with, so they say nothing of what it is.
+var runners = []string{"sh", "bash", "node", "bun", "deno", "npx", "bunx", "python", "python3", "uv", "uvx", "ruby", "env"}
+
 // underAnAgent is whether an agent InOut knows of runs process pid in tab, for
 // one that hasn't said what it's doing.
 func underAnAgent(pid int, tab *Tab) bool {
@@ -272,17 +275,20 @@ func underAnAgent(pid int, tab *Tab) bool {
 	list, _ := lib.Agents()
 	var programs []string
 	for _, a := range list {
-		if d, _, err := lib.Get(a.ID); err == nil && !slices.Contains(shells, d.Program()) {
+		if d, _, err := lib.Get(a.ID); err == nil && !slices.Contains(shells, d.Program()) && !slices.Contains(runners, d.Program()) {
 			programs = append(programs, d.Program())
 		}
 	}
-	for top := tab.Term.ProgramPID(); pid > 1 && pid != top; pid = proc.Parent(pid) {
+	for top := tab.Term.ProgramPID(); pid > 1; pid = proc.Parent(pid) {
 		args := proc.Args(pid)
-		// One that's a script comes after what runs it: "node /usr/bin/codex".
-		for _, arg := range args[:min(2, len(args))] {
-			if slices.Contains(programs, filepath.Base(arg)) {
-				return true
-			}
+		if len(args) > 1 && slices.Contains(runners, filepath.Base(args[0])) {
+			args = args[1:] // "node /usr/bin/codex"
+		}
+		if len(args) > 0 && slices.Contains(programs, filepath.Base(args[0])) {
+			return true
+		}
+		if pid == top {
+			break
 		}
 	}
 	return false

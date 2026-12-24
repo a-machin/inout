@@ -322,7 +322,11 @@ func (c Computer) between(b *Back, was, now []byte) {
 	}
 	for _, p := range before {
 		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
-			b.Settings = append(b.Settings, changed(p, p.Value(), p.Default(), c.declared()))
+			change := changed(p, p.Value(), p.Default(), c.declared())
+			b.Settings = append(b.Settings, change)
+			if p.Setting.Name == "plugins" { // its own default can start something too
+				b.Runs = addRuns(b.Runs, p, change)
+			}
 		}
 	}
 }
