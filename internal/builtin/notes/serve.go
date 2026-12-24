@@ -16,6 +16,8 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // apiLevel is the plugin API level the built-in speaks.
@@ -101,6 +103,7 @@ type plugin struct {
 	ctx   context.Context
 	stop  context.CancelFunc
 	sched *record.Scheduler
+	spend *spend.Gate // asked before each run
 
 	// Guarding the fields after it.
 	recMu      sync.Mutex
@@ -162,9 +165,12 @@ func (p *plugin) answer(method string, params json.RawMessage) (any, error) {
 		var in struct {
 			Settings json.RawMessage `json:"settings"`
 			DataDir  string          `json:"dataDir"`
+			TokenUse spend.Level     `json:"tokenUse"` // "" from an older InOut
 		}
 		json.Unmarshal(params, &in)
 		p.setOptions(in.Settings)
+		p.spend.Log = paths.TokenUseFrom(in.DataDir) // nothing has asked yet
+		p.setTokenUse(in.TokenUse)
 		p.mu.Lock()
 		p.dataDir = in.DataDir
 		p.mu.Unlock()
@@ -266,6 +272,13 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 		}
 		json.Unmarshal(params, &in)
 		p.setOptions(in.Settings)
+	case "tokenUse/changed":
+		var in struct {
+			TokenUse spend.Level `json:"tokenUse"`
+		}
+		json.Unmarshal(params, &in)
+		p.setTokenUse(in.TokenUse)
+		p.refresh() // the Asks list says when an answer isn't written up
 	case "command/run":
 		var in struct {
 			Command string `json:"command"`
