@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/side/draw"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -58,6 +59,9 @@ type Options struct {
 	// SettingsLog is the list of changes made to settings
 	// (paths.SettingChanges()), "" for a window that never changes one.
 	SettingsLog string
+	// Computer is this one, as a setup is saved from it or loaded on it. With no
+	// config folder there are none to move.
+	Computer setupfile.Computer
 	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
 	Now func() time.Time
 }
@@ -81,7 +85,6 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
-	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 )
@@ -106,10 +109,11 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	settingsLog  string        // Options.SettingsLog
-	endings      []*endingSave // saves that wait on something being looked for
-	savesDue     int           // changes to settings made here that aren't in the copy of that yet
-	light        bool          // a light and dark pair of themes shows its light side, as the server says
+	computer     setupfile.Computer // for moving a setup (setupsplace.go)
+	settingsLog  string             // Options.SettingsLog
+	endings      []*endingSave      // saves that wait on something being looked for
+	savesDue     int                // changes to settings made here that aren't in the copy of that yet
+	light        bool               // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -305,7 +309,12 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	agents         *agentPicker                  // the list of agents, while it shows
 	agentsSeq      int                           // counts the asks for them
-	themes         *themesPop                    // the themes pop-up, while it shows
+	summariesOff   bool                          // token use is low, and that's what stops the summaries
+	ownUse         string                        // what InOut's own calls come to in a day, beside the setting
+	themes         *themesPop                    // the list of themes, while its row has been gone into (themesplace.go)
+	paletteKept    paletteRowsKept               // the settings as the open palette lists them
+	themesKept     themesList                    // every theme, worked out
+	themesShown    int                           // how many lines of the list are in view
 	settingsPage   *settingsPage                 // the settings place, from when it first opens
 	settingsShut   time.Time                     // when esc closed it, until another key
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
@@ -435,7 +444,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, settingsLog: o.SettingsLog, starting: true, shell: newShellState(), light: o.Light,
+		settingsFile: o.SettingsFile, settingsLog: o.SettingsLog, computer: o.Computer, starting: true, shell: newShellState(), light: o.Light,
 	}
 	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
@@ -505,9 +514,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
-	if work := m.startWork(); work != nil {
-		cmd = tea.Batch(cmd, work)
+	m.placeFormsBack() // whether or not there's work to start
+	follow := func() {
+		if c := m.themesFollow(); c != nil {
+			cmd = tea.Batch(cmd, c)
+		}
+		m.setupsFollow()
 	}
+	follow()
+	if m.worker.busy() {
+		if work := m.startWork(); work != nil {
+			cmd = tea.Batch(cmd, work)
+		}
+		follow() // the work may have been done, and have an answer
+	}
+	m.paletteListAgain(msg)
 	if m.copyCmd != nil {
 		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
@@ -557,9 +578,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// A view that waited for that shows now, so the session is sized once.
 		// One that waits for a copy's rows or the program's mouse still does.
 		m.takeSides()
-		if m.themes != nil {
-			m.themesResized()
-		}
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
 			if m.shell.focus != BlockSide {
@@ -596,7 +614,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case copiedMsg:
 		m.copied(msg)
 	case themePastedMsg:
-		return m.themeClipboard(msg)
+		m.themeClipboard(msg)
+		return nil
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:
@@ -610,9 +629,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeThemes {
-			return m.themesWheel(msg.Button == tea.MouseWheelUp)
-		}
 		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
@@ -662,8 +678,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeThemes:
-			return m.themesPaste(msg.Content)
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:

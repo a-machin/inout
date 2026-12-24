@@ -361,12 +361,9 @@ func TestAFloatDoesntBringItsProjectBack(t *testing.T) {
 		r.Claude = &claude.Session{ID: "sf", State: claude.Done}
 		return true
 	})
-	// Opening the float is activity, which would bring the project back by itself.
-	eventually(t, 5*time.Second, "the float to be noted", func() bool {
-		srv.seenMu.Lock()
-		defer srv.seenMu.Unlock()
-		return srv.lastSeen[float.Record.ID].state == claude.Done
-	})
+	// Opening the float is activity, which brings the project back by itself:
+	// the server has to be done with that before the project is archived.
+	heardAll(t, srv)
 	p, _ := srv.work.Get("loose")
 	if ok, err := srv.work.ArchiveIfQuiet("loose", p.Active, time.Now()); !ok || err != nil {
 		t.Fatalf("not archived: %v %v", ok, err)
