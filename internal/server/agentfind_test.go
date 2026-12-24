@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,6 +176,8 @@ func TestAgentsReadNotifications(t *testing.T) {
 		srv.history.add(protocol.Notification{At: now.Add(-ago).UnixMilli(), Tab: tab, Name: "x", Project: project, Kind: kind, Text: text})
 	}
 	add(30*time.Hour, ids["onework"], "one", protocol.NotifyDone, "yesterday")
+	// About a tab of the same repo, in no project: its tab is why it can be read.
+	add(4*time.Hour, "c3", "", protocol.NotifyDone, "of the repo")
 	add(3*time.Hour, "c2", "", protocol.NotifyDone, "payroll done")
 	add(2*time.Hour, "", "", protocol.NotifyPlugin, "about nothing")
 	add(time.Hour, ids["onemain"], "one", protocol.NotifyNeedsYou, "Which key? password=hunter2hunter2")
@@ -182,8 +185,6 @@ func TestAgentsReadNotifications(t *testing.T) {
 		Notifications []struct{ At, Kind, Tab, Name, Project, Text string }
 		More          int
 	}
-	// About a tab of the same repo, in no project: its tab is why it can be read.
-	add(4*time.Hour, "c3", "", protocol.NotifyDone, "of the repo")
 	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = "/r"; return true })
 	read := func(caller string, args map[string]any) (a answer) {
 		t.Helper()
@@ -237,6 +238,15 @@ func TestFindingAsAMainAgentIsChecked(t *testing.T) {
 	}
 }
 
+// answerText is the whole answer to op as it's sent, or why it was refused.
+func answerText(t *testing.T, srv *Server, op, caller string, args any) (string, string) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	must(t, err)
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	return string(reply.Data), reply.Error
+}
+
 // longKey is made up: long, with upper case, lower case and digits, as a key is.
 const longKey = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA3bC5dE7fG9hJ2kL"
 
@@ -248,13 +258,13 @@ func TestAgentsDontGetPartOfAKey(t *testing.T) {
 	notes := filepath.Join(dir, ".nvim", "fterm", "notes")
 	must(t, os.MkdirAll(notes, 0o700))
 	must(t, os.WriteFile(filepath.Join(notes, "n1.claude.json"), []byte(`{"session":"s1","decisions":["`+strings.Repeat("word ", 72)+`prefix `+longKey+`"]}`), 0o600))
-	inside, why := opCall(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix", "session": "s1"})
+	inside, why := answerText(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix", "session": "s1"})
 	if why != "" || !strings.Contains(inside, `"part":"decided"`) {
 		t.Fatalf("inside it: %q %s", why, inside)
 	}
-	list, _ := opCall(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix"})
+	list, _ := answerText(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix"})
 	srv.history.add(protocol.Notification{At: time.Now().UnixMilli(), Tab: ids["onework"], Name: "Keys token=abcdefabcdef1234", Project: "one", Kind: protocol.NotifyDone, Text: claude.OneLine(strings.Repeat("word ", 32) + longKey)})
-	news, _ := opCall(t, srv, "notifications-list", ids["onework"], nil)
+	news, _ := answerText(t, srv, "notifications-list", ids["onework"], nil)
 	if !strings.Contains(news, "word word") {
 		t.Errorf("news %s", news)
 	}
@@ -286,14 +296,14 @@ func TestOpeningASessionStartsNoMainAgent(t *testing.T) {
 		"s4": "its project is archived, and only the harness or a main agent can bring it back",
 		"s5": "it was a main agent's session, and only the harness or a main agent can open one again",
 	} {
-		if _, why := opCall(t, srv, "session-open", ids["onework"], map[string]any{"session": session}); why != want {
+		if _, why := answerText(t, srv, "session-open", ids["onework"], map[string]any{"session": session}); why != want {
 			t.Errorf("%s: %q", session, why)
 		}
 	}
 	if p, _ := srv.work.Get("gone"); !p.Archived || len(barIDs(ts)) != before {
 		t.Error("it was opened, or its project brought back")
 	}
-	if _, why := opCall(t, srv, "session-open", ids["onemain"], map[string]any{"session": "s4"}); why != "" {
+	if _, why := answerText(t, srv, "session-open", ids["onemain"], map[string]any{"session": "s4"}); why != "" {
 		t.Errorf("a main agent: %q", why)
 	}
 	if p, _ := srv.work.Get("gone"); p.Archived {
