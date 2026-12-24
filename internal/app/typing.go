@@ -537,7 +537,7 @@ type typingOverMsg struct{}
 // nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
-	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
+	popUps := len(m.asks)+len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
 	wait := typingFor
 	if !m.midNote() {
 		wait = m.sentenceFor()

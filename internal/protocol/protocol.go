@@ -52,7 +52,8 @@ const (
 	// went as an info or an error.
 	TypeReload    = "reload"
 	TypeReloadAll = "reload-all"
-	// TypeCarryOn starts again every session that a failed sign-in stopped.
+	// TypeCarryOn starts again every session that a failed sign-in stopped, or
+	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
@@ -260,6 +261,12 @@ const (
 	// none), Name (the plugin's name) and Text. A window on Tab is never
 	// sent it.
 	TypeToast = "toast"
+	// TypeAsk is a question of InOut's own that only A may answer, such as
+	// whether to install a plugin an agent asked for: ID, Name (its title),
+	// Text (its body) and Choices (y's and n's labels), with Open true to show
+	// it, in any tab, and false to take it away. A window answers with ID and
+	// Choice, "y" or "n". The first answer wins.
+	TypeAsk = "ask"
 	// TypePopup is a plugin's popup for a window on Tab: ID (the popup),
 	// Name (its title), Text (its body) and Choices, with Open true to show
 	// it and false to close it (answered elsewhere, replaced, or its plugin
@@ -419,9 +426,10 @@ const (
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
 	NotifyStopped = "stopped"
-	// NotifySignedOut is every session stopping as Claude's sign-in failed. It
-	// has no tab.
+	// NotifySignedOut is every session stopping as Claude's sign-in failed, and
+	// NotifyLimit at a usage limit. They have no tab.
 	NotifySignedOut = "signed-out"
+	NotifyLimit     = "usage-limit"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -447,6 +455,9 @@ type Message struct {
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
+	// TakesAsks, in hello, says the window shows ask messages. An older one
+	// doesn't, so it isn't counted as somewhere to ask.
+	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
@@ -764,10 +775,13 @@ type TabInfo struct {
 	// it is working with no turn under way; LastAction the last
 	// tool it used; ContextUsed and ContextWindow how full its context is,
 	// in tokens; Look the line it flagged the tab with.
-	State         string `json:"state,omitempty"`
-	Since         int64  `json:"since,omitempty"`
-	NeedsYou      string `json:"needsYou,omitempty"`
-	Stopped       string `json:"stopped,omitempty"`
+	State    string `json:"state,omitempty"`
+	Since    int64  `json:"since,omitempty"`
+	NeedsYou string `json:"needsYou,omitempty"`
+	Stopped  string `json:"stopped,omitempty"`
+	// Lifts is when the usage limit it stopped at does (unix seconds), 0 when
+	// it isn't that or Claude didn't say.
+	Lifts         int64  `json:"lifts,omitempty"`
 	Background    int    `json:"background,omitempty"`
 	LastAction    string `json:"lastAction,omitempty"`
 	ContextUsed   int    `json:"contextUsed,omitempty"`
@@ -1138,6 +1152,10 @@ type Notification struct {
 	// Project is the id of the project the entry is about, "" when it is
 	// about none or it isn't known.
 	Project string `json:"project,omitempty"`
+	// Why is what the sessions of a NotifySignedOut or NotifyLimit stopped
+	// for, as TabInfo.Stopped has it, and Lifts when that limit does.
+	Why   string `json:"why,omitempty"`
+	Lifts int64  `json:"lifts,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
