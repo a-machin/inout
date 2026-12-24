@@ -212,7 +212,7 @@ var (
 // what only looks like that: [ $key = enter ].
 var (
 	spaced     = regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`)
-	comparison = regexp.MustCompile(`(?:\[|\btest)\s+(?:!\s+)?\$\{?\w+\}?\s+=\s`)
+	comparison = regexp.MustCompile(`(?:\[|\btest)[ \t]+(?:![ \t]+)?\$\{?\w+\}?[ \t]+=[ \t]`)
 )
 
 // headerFlag is a header with a secret in it, given on a command line.

@@ -884,6 +884,7 @@ var commands = map[string]bool{
 	`php -r '$pass = "hunter22";'`:              true,
 	`pwsh -c '$dbPass = "hunter22"'`:            true,
 	`[ $x = 1 ] && php -r '$key = "hunter22";'`: true,
+	"npm test\n$key = \"hunter22\"":             true,
 	`tool --default-key-pass hunter22`:          true,
 
 	// Switches and comparisons.
