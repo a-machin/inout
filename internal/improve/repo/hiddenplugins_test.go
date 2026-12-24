@@ -139,16 +139,18 @@ func TestAValueHiddenSinceTheRunStartedIsKept(t *testing.T) {
 	if !strings.Contains(r.tree(inoutSettings), "90817263") {
 		t.Fatalf("a number the plugin declares is hidden:\n%s", r.tree(inoutSettings))
 	}
-	r.editInout(`"theme": "dark"`, `"theme": "light"`)
+	// What the plugin's value is, in another setting: it's no secret, as it was
+	// shown when the run started.
+	r.editInout(`"theme": "dark"`, `"theme": "light"`, `"wheelLines": 3`, `"wheelLines": 90817263`)
 	os.Remove(paths.PluginsFile())
-	if p, _ := r.Patch(context.Background(), r.ID); strings.Contains(string(p), "90817263") {
+	if p, _ := r.Patch(context.Background(), r.ID); strings.Contains(string(p), `"pin": 90817263`) {
 		t.Errorf("the diff shows it:\n%s", p)
 	}
-	if a := r.apply(Choice{All: true}); len(a.Accepted) != 1 {
+	if a := r.apply(Choice{All: true}); len(a.Accepted) == 0 || len(a.Skipped) != 0 {
 		t.Errorf("%+v", a)
 	}
 	got := r.read(inoutSettings)
-	if back := strings.Replace(got, `"light"`, `"dark"`, 1); back != pluginSettings(token) {
+	if back := strings.NewReplacer(`"light"`, `"dark"`, `"wheelLines": 90817263`, `"wheelLines": 3`).Replace(got); back != pluginSettings(token) {
 		t.Errorf("the real settings are\n%s", got)
 	}
 }
@@ -182,9 +184,13 @@ func TestWhatIsHiddenInInoutsSettings(t *testing.T) {
 // A token saved in InOut while a change is accepted: one waits for the other.
 func TestATokenSavedDuringAnAcceptIsKept(t *testing.T) {
 	f := newFixture(t)
-	for i := range 60 {
-		f.write(inoutSettings, pluginSettings(token))
-		b, why := hide(inoutSettings, testKey, []byte(pluginSettings(token)))
+	for i := range 120 {
+		rel := inoutSettings
+		if i%2 == 1 {
+			rel = ".Config/inout/settings.json" // the list may name it so, on a Mac
+		}
+		f.write(rel, pluginSettings(token))
+		b, why := hide(rel, testKey, []byte(pluginSettings(token)))
 		if why != "" {
 			t.Fatal(why)
 		}
@@ -194,11 +200,11 @@ func TestATokenSavedDuringAnAcceptIsKept(t *testing.T) {
 		both.Add(1)
 		go func() {
 			defer both.Done()
-			saved = settings.Swap(f.path(inoutSettings), []settings.Move{{Name: "plugins.madeup.token", To: json.RawMessage(`"` + token2 + `"`), From: json.RawMessage(`"` + token + `"`)}})
+			saved = settings.Swap(f.path(rel), []settings.Move{{Name: "plugins.madeup.token", To: json.RawMessage(`"` + token2 + `"`), From: json.RawMessage(`"` + token + `"`)}})
 		}()
-		f.put(testKey, inoutSettings, entry{"100644", blobID(b.data)}, want)
+		f.put(testKey, rel, entry{"100644", blobID(b.data)}, want)
 		both.Wait()
-		if saved == nil && !strings.Contains(f.read(inoutSettings), token2) {
+		if saved == nil && !strings.Contains(f.read(rel), token2) {
 			t.Fatalf("time %d: the new token was lost", i)
 		}
 	}

@@ -46,6 +46,7 @@ const (
 	losesHidden   = "on its own it would lose or copy a hidden value: accept the change it goes with too"
 	showsHidden   = "it would put a hidden value where it isn't hidden"
 	otherKey      = "the key InOut knows hidden values by has changed since the run started, so it can't tell where this goes"
+	beforeHiding  = "the run started before InOut hid values, so a hidden one could be anywhere in it: start another"
 	breaksJSON    = "on its own it would leave the file not valid JSON: accept the change it goes with too"
 )
 
@@ -163,9 +164,10 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
 	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)\s*=\s*["']?[^\s"'$][^\s"']`),
-	regexp.MustCompile(`(?i)["'](?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|[\w-]*key)\\?["']\s*:\s*\\?["']?[^\s"'$]`), // in JSON
-	regexp.MustCompile(`(?i)-H\s*["']?[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key):\s*[^\s"'$]`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)(?:=|\s+=\s+)["']?[^\s"'$][^\s"']`),
+	// In JSON, and in a header given to curl.
+	regexp.MustCompile(`["'](?:(?i:(?:[\w-]*[_-])?(?:pass|passphrase|passcode|auth|pat|cookie|session(?:[_-]?id)?|credentials?)|[\w-]*key)|\w*[a-z](?:Pass|Auth))\\?["']\s*:\s*(?:\\?["'][^\s"'$\\]|\d{4})`),
+	regexp.MustCompile(`\b(?:curl|wget|xh|https?)\b.*\s(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key)):\s*[^\s"'$]`),
 	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
@@ -176,8 +178,9 @@ var secretShapes = []*regexp.Regexp{
 var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Key|Pass|Auth)$`)
 
 // anyArguments is the end of a permission for a command with any arguments,
-// which would read as a name and its value: Bash(npm token:*).
-var anyArguments = regexp.MustCompile(`:\*\)$`)
+// which would read as a name and its value: Bash(npm token:*). So would the
+// columns sort goes by.
+var anyArguments = regexp.MustCompile(`:\*\)$|\bsort(?:\s+-[\w=,.-]+)+`)
 
 // tellsSecret is whether t looks like it has a secret in it, by its own text,
 // its name or the flag before it in a list of arguments.
@@ -190,8 +193,14 @@ func (t text) tellsSecret() bool {
 	}
 	value := anyArguments.ReplaceAllString(t.value, "")
 	name := t.at[len(t.at)-1]
-	return found(value) || secretName.MatchString(name) || found(fmt.Sprintf("%q: %q", name, value)) ||
+	return found(value) || secretName.MatchString(name) || t.namedSecret(value) ||
 		strings.HasPrefix(t.before, "-") && !strings.HasPrefix(value, "-") && found(t.before+" "+value)
+}
+
+// namedSecret is whether t's name says that value is a secret.
+func (t text) namedSecret(value string) bool {
+	pair := fmt.Sprintf("%q: %q", t.at[len(t.at)-1], value)
+	return record.Redact(pair) != pair
 }
 
 // scan calls visit for each value in data, which has to be valid JSON, and
@@ -461,6 +470,7 @@ type view struct {
 	settings map[string]blanked // the settings files in it
 	unread   map[string]bool    // those that can't be read, which tree only says
 	oldKey   bool               // it is a run's start, with blanks made with another key
+	before   bool               // it is a run's start from before InOut hid values
 }
 
 func (r *Repo) view(ctx context.Context, commit string) (view, error) {
@@ -525,9 +535,12 @@ func (v view) hiddenSet(was view, p string) string {
 	return ""
 }
 
-// hiddenChange is why a run can't change the settings file at p from what it
-// is in v to what it is in now.
+// hiddenChange is why a run can't change the file at p from what it is in v to
+// what it is in now, as far as what is hidden goes.
 func (v view) hiddenChange(now view, p string) string {
+	if v.before {
+		return beforeHiding
+	}
 	if ruleFor(p) == nil || v.files[p] == now.files[p] {
 		return ""
 	}
@@ -539,14 +552,6 @@ func (v view) hiddenChange(now view, p string) string {
 	}
 	if !slices.Equal(v.settings[p].blanks(), now.settings[p].blanks()) {
 		return changesHidden
-	}
-	// A run that began before a value was hidden has it, and could have put it
-	// where it shows. A very short one is in too much else to tell.
-	for _, raw := range v.settings[p].real {
-		text := bytes.Trim(raw, `"`)
-		if len(text) >= 4 && bytes.Count(now.settings[p].data, text) > bytes.Count(v.settings[p].data, text) {
-			return setsHidden
-		}
 	}
 	return ""
 }

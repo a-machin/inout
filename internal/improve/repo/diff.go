@@ -99,13 +99,13 @@ func (r *Repo) views(ctx context.Context, base, head string) (was, now view, err
 	if err != nil {
 		return view{}, view{}, err
 	}
-	// A run from before InOut hid values says nothing of a key, and has no
-	// blanks.
+	// A run from before InOut hid values says nothing of a key.
 	message, err := r.git(ctx, "log", "-1", "--format=%B", base, "--")
 	if err != nil {
 		return view{}, view{}, err
 	}
-	was.oldKey = strings.Contains(string(message), "hide-key: ") && !strings.Contains(string(message), keyID(key))
+	was.before = !strings.Contains(string(message), "hide-key: ")
+	was.oldKey = !was.before && !strings.Contains(string(message), keyID(key))
 	now, err = r.view(ctx, head)
 	return was, now, err
 }

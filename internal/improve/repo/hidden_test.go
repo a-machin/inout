@@ -485,20 +485,32 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"hooks": {"S": [{"command": "curl https://hc-ping.com/made-up"}]}}`:      true,
 		`{"hooks": {"S": [{"command": "run AIzaMadeUp1234"}]}}`:                    true,
 		`{"permissions": {"allow": ["Bash(sort --key=2 x)", "Bash(stripe webhook:*)", "Bash(~/bin/webhook-test:*)", "Bash(mysql -u root -p:*)", "Bash(git commit -m \"auth: fix\")"]}}`: false,
-		`{"hooks": {"S": [{"command": "curl -d '{\"key\":\"hunter22\"}'"}]}}`:         true,
-		`{"hooks": {"S": [{"command": "curl -d '{\"auth\": \"hunter22\"}'"}]}}`:       true,
-		`{"hooks": {"S": [{"command": "curl -H 'key: hunter22'"}]}}`:                  true,
-		`{"hooks": {"S": [{"command": "DB_PASS=ab run"}]}}`:                           true,
-		`{"hooks": {"S": [{"command": "DB_PASS = hunter22"}]}}`:                       true,
-		`{"env": {"": "x"}, "": {"env": "x"}}`:                                        true,
-		`{"hooks": {"S": [{"command": "send https://api.telegram.org/bot12:ab/x"}]}}`: true,
-		`{"hooks": {"S": [{"command": "OPENAI_KEY=abc run"}]}}`:                       true,
-		`{"hooks": {"S": [{"command": "run sk-ant-madeup1"}]}}`:                       true,
-		`{"hooks": {"S": [{"command": "DB_PASS=abc run"}]}}`:                          true,
-		`{"hooks": {"S": [{"command": "curl -H 'X-Auth: abc'"}]}}`:                    true,
-		`{"hooks": {"S": [{"command": "curl -H 'Cookie: session=abc'"}]}}`:            true,
-		`{"hooks": {"S": [{"command": "mysql -pabc"}]}}`:                              true,
-		`{"hooks": {"S": [{"command": "run --key abc"}]}}`:                            true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"key\":\"hunter22\"}'"}]}}`:                                     true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"auth\": \"hunter22\"}'"}]}}`:                                   true,
+		`{"hooks": {"S": [{"command": "curl -H 'key: hunter22'"}]}}`:                                              true,
+		`{"hooks": {"S": [{"command": "DB_PASS=ab run"}]}}`:                                                       true,
+		`{"hooks": {"S": [{"command": "DB_PASS = hunter22"}]}}`:                                                   true,
+		`{"hooks": {"S": [{"command": "curl --header 'key: hunter22'"}]}}`:                                        true,
+		`{"hooks": {"S": [{"command": "curl -sH 'key: hunter22'"}]}}`:                                             true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"db_pass\":\"hunter22\"}'"}]}}`:                                 true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"x-auth\":\"hunter22\"}'"}]}}`:                                  true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"dbPass\":\"hunter22\"}'"}]}}`:                                  true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"session_id\":\"hunter22\"}'"}]}}`:                              true,
+		`{"hooks": {"S": [{"command": "DB_PASS=12345678 run"}]}}`:                                                 true,
+		`{"hooks": {"S": [{"command": "DB_PASS= run it"}]}}`:                                                      false,
+		`{"hooks": {"S": [{"command": "sort --key=10 x"}]}}`:                                                      false,
+		`{"hooks": {"S": [{"command": "jq '{\"session\": .session_id}'"}]}}`:                                      false,
+		`{"hooks": {"S": [{"command": "echo '{\"auth\": false}'"}]}}`:                                             false,
+		`{"permissions": {"allow": ["Bash(grep -H \"key: value\" f)", "Bash(git commit -m \"fix-hotkey: x\")"]}}`: false,
+		`{"env": {"": "x"}, "": {"env": "x"}}`:                                                                    true,
+		`{"hooks": {"S": [{"command": "send https://api.telegram.org/bot12:ab/x"}]}}`:                             true,
+		`{"hooks": {"S": [{"command": "OPENAI_KEY=abc run"}]}}`:                                                   true,
+		`{"hooks": {"S": [{"command": "run sk-ant-madeup1"}]}}`:                                                   true,
+		`{"hooks": {"S": [{"command": "DB_PASS=abc run"}]}}`:                                                      true,
+		`{"hooks": {"S": [{"command": "curl -H 'X-Auth: abc'"}]}}`:                                                true,
+		`{"hooks": {"S": [{"command": "curl -H 'Cookie: session=abc'"}]}}`:                                        true,
+		`{"hooks": {"S": [{"command": "mysql -pabc"}]}}`:                                                          true,
+		`{"hooks": {"S": [{"command": "run --key abc"}]}}`:                                                        true,
 
 		`{"permissions": {"allow": ["Bash(pwd:*)", "Bash(git push -u origin:*)", "Bash(psql -U postgres:*)", "Bash(sudo -u www:*)"]}}`:            false,
 		`{"permissions": {"allow": ["Bash(gh auth token:*)", "Bash(npm token:*)", "Bash(git credential:*)", "Bash(kubectl get secret:*)"]}}`:      false,
@@ -766,19 +778,25 @@ func TestAnotherKeyLeavesOtherSettingsToARun(t *testing.T) {
 	f.real("{\n  \"env\": {\"A\": \"made-up-1\"},\n  \"model\": \"sonnet\"\n}\n")
 }
 
-// A run from before InOut hid values has them, so it could put one anywhere.
-func TestAnOldRunCantCopyAValueToWhereItShows(t *testing.T) {
+// A run from before InOut hid values has them in front of it, so one could be
+// anywhere in what it changes, in part or written another way.
+func TestNothingIsTakenFromARunFromBeforeValuesWereHidden(t *testing.T) {
 	f := newFixture(t)
+	f.write(claudeMD, "one\n")
 	f.write(claudeSettings, secretSettings(token))
 	f.commit()
 	f.raw(secretSettings(token))
 	main := strings.TrimSpace(f.git("rev-parse", "main"))
 	r := f.start()
 	f.git("update-ref", baseRef(r.ID), main)
-	f.raw(strings.Replace(secretSettings(token), "opus", token, 1))
-	f.git("update-ref", runRef(r.ID), "main")
-	r.apply(Choice{All: true})
+	r.propose(claudeSettings, strings.Replace(secretSettings(token), "opus", inAuth, 1))
+	r.propose(claudeMD, "one\n"+token+"\n")
+	r.save()
+	a := r.apply(Choice{All: true})
 	f.real(secretSettings(token))
+	if len(a.Accepted) != 0 || len(a.Skipped) != 2 || a.Skipped[0].Reason != beforeHiding || f.read(claudeMD) != "one\n" {
+		t.Errorf("%+v", a)
+	}
 }
 
 func TestTheKeyIsNeverTracked(t *testing.T) {

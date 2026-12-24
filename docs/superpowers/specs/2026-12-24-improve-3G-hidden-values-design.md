@@ -64,7 +64,7 @@ A run can't add, change or remove a hidden value. It can move or rename one, as 
 
 ## Old history and old runs
 
-- `Diff` and `Patch` blank both sides before comparing, so a run from before this can't print a value.
+- `Diff` and `Patch` blank both sides before comparing, so a run from before this can't print a value from its settings files. Nothing in such a run can be accepted: its session had the real values, and could have copied one anywhere.
 - A run's branch starts from a commit with no parent, holding the blanked files. `git log -p` in the run's folder then shows only the run, not older commits that may have a value in them.
 - The digest is searched for the real hidden values (8 characters or more, paths left out) before it's written.
 
