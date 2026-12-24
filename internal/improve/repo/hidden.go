@@ -2,6 +2,7 @@ package repo
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -44,6 +45,7 @@ const (
 	changesHidden = "it adds, copies or takes out a value shown as " + blankStart + "..." + blankEnd + ", which a run can't do"
 	losesHidden   = "on its own it would lose or copy a hidden value: accept the change it goes with too"
 	showsHidden   = "it would put a hidden value where it isn't hidden"
+	otherKey      = "the key InOut knows hidden values by has changed since the run started, so it can't tell where this goes"
 	breaksJSON    = "on its own it would leave the file not valid JSON: accept the change it goes with too"
 )
 
@@ -78,14 +80,22 @@ const inoutSettings = ".config/inout/settings.json"
 
 // inoutHides is for InOut's settings, where plugins keep theirs. Of those, only
 // what the plugin declares as a switch, a number or a choice is shown: InOut's
-// settings page goes by the same rule.
+// settings page goes by the same rule. What isn't a setting at all is hidden
+// too, as it can be a plugin's in the wrong place: "plugins.tally.token".
 func inoutHides(plugins settings.PluginSettings) rule {
+	known := map[string]bool{}
+	for _, s := range settings.List() {
+		first, _, _ := strings.Cut(s.Name, ".")
+		known[strings.ToLower(first)] = true
+	}
 	return func(t text) bool {
-		switch {
-		case strings.EqualFold(t.at[0], "plugins"): // InOut reads it in any case
+		switch top := strings.ToLower(t.at[0]); { // InOut reads them in any case
+		case top == "plugins":
 			name := strings.Join(append([]string{"plugins"}, t.at[1:]...), ".")
 			return !plugins.Shows(name, t.raw)
-		case strings.EqualFold(t.at[0], "keys"): // what a key does, by the command's id
+		case !known[top]:
+			return true
+		case top == "keys": // what a key does, by the command's id
 			return false
 		}
 		return t.tellsSecret()
@@ -147,17 +157,21 @@ func claudeHides(t text) bool {
 // secretShapes are the secrets record.Redact doesn't know. A value that starts
 // with $ is a variable's name.
 var secretShapes = []*regexp.Regexp{
-	regexp.MustCompile(`://[^/\s:@]*:[^/\s@$]+@`), // a password in an address
-	regexp.MustCompile(`(?i)https?://[^/\s@$]+@`), // or a token
+	regexp.MustCompile(`://[^/\s:@]*:[^/\s@$][^/\s@]*@`), // a password in an address
+	regexp.MustCompile(`(?i)https?://[^/\s@$]+@`),        // or a token
 	regexp.MustCompile(`(?i)[?&](?:sig|signature|key|token|code|auth)=[^\s$&"']`),
-	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|webhook|//ntfy\.sh/|api\.telegram\.org/bot`), // addresses that are passwords
+	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
 	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
-	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)["']?\s*[:=]\s*["']?[^\s"'$]`),
+	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)["']?=["']?[^\s"'$]{3}`),
+	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
-	regexp.MustCompile(`\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*["']?[^\s:"'$]+:[^\s"'$]`),
+	regexp.MustCompile(`\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
 	regexp.MustCompile(`\b(?:mysql\w*|sshpass)\b.*\s-p\s?["']?[^\s"'$-]|\bredis-cli\b.*\s-a\s+["']?[^\s"'$]`),
 }
+
+// secretName is a name for a secret that record.Redact doesn't know.
+var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Key|Pass|Auth)$`)
 
 // anyArguments is the end of a permission for a command with any arguments,
 // which would read as a name and its value: Bash(npm token:*).
@@ -172,8 +186,9 @@ func (t text) tellsSecret() bool {
 	found := func(s string) bool {
 		return record.Redact(s) != s || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
 	}
-	value := anyArguments.ReplaceAllString(t.value, ")")
-	return found(value) || found(fmt.Sprintf("%q: %q", t.at[len(t.at)-1], value)) ||
+	value := anyArguments.ReplaceAllString(t.value, "")
+	name := t.at[len(t.at)-1]
+	return found(value) || secretName.MatchString(name) || found(fmt.Sprintf("%q: %q", name, value)) ||
 		strings.HasPrefix(t.before, "-") && !strings.HasPrefix(value, "-") && found(t.before+" "+value)
 }
 
@@ -395,16 +410,19 @@ func (b blanked) restore(rel string, key, want []byte) (real, kept []byte, why s
 
 // hideKey is the key of the tags in blanks. It is made the first time, in the
 // repo's folder but in no commit. With another key every tag changes: that is
-// a commit of its own, and a run from before has none of its blanks known, so
-// its changes near them no longer fit.
+// a commit of its own, and a run from before can't change settings: see keyID.
 func (r *Repo) hideKey() ([]byte, error) {
 	name := filepath.Join(r.dir, "hide-key")
 	key, err := os.ReadFile(name)
-	if err == nil && len(key) < 32 {
-		return nil, fmt.Errorf("%s is damaged: delete it and InOut makes another", name)
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return key, err
+	switch {
+	case err == nil && len(key) == 32:
+		return key, nil
+	case err == nil: // damaged: another is as good
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, err
 	}
 	key = make([]byte, 32)
 	_, _ = rand.Read(key) // it never fails
@@ -424,6 +442,15 @@ func (r *Repo) hideKey() ([]byte, error) {
 	return os.ReadFile(name)
 }
 
+// keyID says which key a run's blanks were made with, in the message of the
+// commit it starts from. With another, no blank in a list would be known, and
+// git would line hooks up by their shape and change the wrong one.
+func keyID(key []byte) string {
+	id := hmac.New(sha256.New, key)
+	id.Write([]byte("which key this is"))
+	return "hide-key: " + hex.EncodeToString(id.Sum(nil)[:6])
+}
+
 // view is a commit with what is hidden now blanked in it, for a commit made
 // before InOut hid it, or by a session that set one.
 type view struct {
@@ -431,6 +458,7 @@ type view struct {
 	files    map[string]entry
 	settings map[string]blanked // the settings files in it
 	unread   map[string]bool    // those that can't be read, which tree only says
+	oldKey   bool               // it is a run's start, with blanks made with another key
 }
 
 func (r *Repo) view(ctx context.Context, commit string) (view, error) {
@@ -442,7 +470,7 @@ func (r *Repo) view(ctx context.Context, commit string) (view, error) {
 	if err != nil {
 		return view{}, err
 	}
-	v := view{commit, files, map[string]blanked{}, map[string]bool{}}
+	v := view{tree: commit, files: files, settings: map[string]blanked{}, unread: map[string]bool{}}
 	changes := map[string]*file{}
 	for p, e := range files {
 		hides := ruleFor(p)
@@ -469,13 +497,25 @@ func (r *Repo) view(ctx context.Context, commit string) (view, error) {
 	return v, err
 }
 
-// hiddenSet is why the settings file at p in v can't be a run's, going by v
-// alone.
-func (v view) hiddenSet(p string) string {
+// sets is whether the settings file at p in v has a hidden value that isn't
+// the one in was. One that is was there when the run started and has been
+// hidden since: its plugin was taken out, say.
+func (v view) sets(was view, p string) bool {
+	for name, raw := range v.settings[p].real {
+		if !bytes.Equal(was.settings[p].real[name], raw) {
+			return true
+		}
+	}
+	return false
+}
+
+// hiddenSet is why the settings file at p in v can't be in a run's commits,
+// given what it was when the run started.
+func (v view) hiddenSet(was view, p string) string {
 	switch {
 	case v.unread[p]:
 		return notJSON
-	case len(v.settings[p].made) > 0:
+	case v.sets(was, p):
 		return setsHidden
 	case v.settings[p].odd:
 		return changesHidden
@@ -489,31 +529,69 @@ func (v view) hiddenChange(now view, p string) string {
 	if ruleFor(p) == nil || v.files[p] == now.files[p] {
 		return ""
 	}
-	if why := now.hiddenSet(p); why != "" {
+	if v.oldKey {
+		return otherKey
+	}
+	if why := now.hiddenSet(v, p); why != "" {
 		return why
 	}
-	was := slices.Concat(v.settings[p].had, v.settings[p].made)
-	slices.Sort(was)
-	if !slices.Equal(was, now.settings[p].had) {
+	if !slices.Equal(v.settings[p].blanks(), now.settings[p].blanks()) {
 		return changesHidden
 	}
 	return ""
 }
 
+// blanks is the name of every blank in b.data, sorted.
+func (b blanked) blanks() []string {
+	all := slices.Concat(b.had, b.made)
+	slices.Sort(all)
+	return all
+}
+
+// inQuotes is a value in a settings file that can't be read.
+var inQuotes = regexp.MustCompile(`:\s*"([^"\\\n]*[0-9][^"\\\n]*)"`)
+
 // Scrub is data with every value that is hidden in the user's settings, as
 // they are now, taken out of it, and each part of one that could be the
-// secret itself.
+// secret itself. It reads the settings whether or not the history has them.
 func (r *Repo) Scrub(data []byte) ([]byte, error) {
-	l, err := readList()
-	if err != nil {
-		return nil, err
+	var secrets []string
+	// In "Bearer abc123" the secret is the second word. A path is in too much
+	// else, and is no secret.
+	add := func(s string) {
+		for i, part := range append([]string{s}, strings.Fields(s)...) {
+			if len(part) >= shortest && !strings.HasPrefix(part, "/") && !strings.HasPrefix(part, "~") && (i == 0 || strings.ContainsAny(part, "0123456789")) {
+				secrets = append(secrets, part)
+			}
+		}
 	}
-	key, err := r.hideKey()
-	if err != nil {
-		return nil, err
+	for _, rel := range []string{claudeSettings, ".claude/settings.local.json", inoutSettings} {
+		text, err := os.ReadFile(filepath.Join(r.home, filepath.FromSlash(rel)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		b, ok := blankOut(ruleFor(rel), nil, text)
+		if !ok { // anything with a number in it may be one
+			for _, m := range inQuotes.FindAllSubmatch(text, -1) {
+				add(string(m[1]))
+			}
+			continue
+		}
+		for _, raw := range b.real {
+			var s string
+			if json.Unmarshal(raw, &s) != nil {
+				s = string(raw)
+			}
+			add(s)
+		}
 	}
-	for _, value := range walk(r.home, l, key).hidden {
-		data = bytes.ReplaceAll(data, []byte(value), []byte("[hidden]"))
+	// One can be the start of another.
+	slices.SortFunc(secrets, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+	for _, s := range secrets {
+		data = bytes.ReplaceAll(data, []byte(s), []byte("[hidden]"))
 	}
 	return data, nil
 }

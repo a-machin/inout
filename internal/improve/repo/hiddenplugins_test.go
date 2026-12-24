@@ -1,15 +1,19 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	_ "github.com/AaronMachin/inout/internal/builtin/notes" // a plugin that declares its settings
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // pluginSettings is InOut's settings with what a built-in plugin declares,
@@ -140,7 +144,9 @@ func TestAValueHiddenSinceTheRunStartedIsKept(t *testing.T) {
 	if p, _ := r.Patch(context.Background(), r.ID); strings.Contains(string(p), "90817263") {
 		t.Errorf("the diff shows it:\n%s", p)
 	}
-	r.apply(Choice{All: true})
+	if a := r.apply(Choice{All: true}); len(a.Accepted) != 1 {
+		t.Errorf("%+v", a)
+	}
 	got := r.read(inoutSettings)
 	if back := strings.Replace(got, `"light"`, `"dark"`, 1); back != pluginSettings(token) {
 		t.Errorf("the real settings are\n%s", got)
@@ -150,11 +156,16 @@ func TestAValueHiddenSinceTheRunStartedIsKept(t *testing.T) {
 func TestWhatIsHiddenInInoutsSettings(t *testing.T) {
 	newFixture(t)
 	for in, hidden := range map[string]bool{
-		`{"plugins": {"notes": {"model": "opus-typed"}}}`:       true, // not one of its choices
-		`{"plugins": {"notes": {"askHours": 5000}}}`:            true,
-		`{"plugins": {"notes": {"claude": "x"}}}`:               true,
-		`{"plugins": {"notes": {"record": [true]}}}`:            true,
-		`{"Plugins": {"x": {"a": "b"}}}`:                        true,
+		`{"plugins": {"notes": {"model": "opus-typed"}}}`: true, // not one of its choices
+		`{"plugins": {"notes": {"askHours": 5000}}}`:      true,
+		`{"plugins": {"notes": {"claude": "x"}}}`:         true,
+		`{"plugins": {"notes": {"record": [true]}}}`:      true,
+		`{"Plugins": {"x": {"a": "b"}}}`:                  true,
+		`{"plugins.madeup.host": "x"}`:                    true, // slips InOut's loader names
+		`{"plugins.madeup": {"pin": 7}}`:                  true,
+		`{"plugin": {"madeup": {"a": "b"}}}`:              true,
+		`{"standingProjects": [{"name": "Webhook relay", "about": "Session: weekly notes. Fix key: rotation"}]}`:                                 false,
+		`{"theme": "dark", "keyPopup": {"corner": "x"}, "improvements": {"enabled": true, "day": "monday"}, "notifications": {"quiet": "22-8"}}`: false,
 		`{"plugins": "x"}`:                                      true,
 		`{"shell": "API_TOKEN=abc zsh"}`:                        true,
 		`{"plugins": {"notes": {"model": "sonnet"}}}`:           false,
@@ -165,5 +176,47 @@ func TestWhatIsHiddenInInoutsSettings(t *testing.T) {
 		if why != "" || (len(b.made) > 0) != hidden || !json.Valid(b.data) {
 			t.Errorf("%s became %s, %s", in, b.data, why)
 		}
+	}
+}
+
+// A token saved in InOut while a change is accepted: one waits for the other.
+func TestATokenSavedDuringAnAcceptIsKept(t *testing.T) {
+	f := newFixture(t)
+	for i := range 60 {
+		f.write(inoutSettings, pluginSettings(token))
+		b, why := hide(inoutSettings, testKey, []byte(pluginSettings(token)))
+		if why != "" {
+			t.Fatal(why)
+		}
+		want := &file{"100644", bytes.Replace(b.data, []byte(`"dark"`), []byte(`"light"`), 1)}
+		var both sync.WaitGroup
+		var saved error
+		both.Add(1)
+		go func() {
+			defer both.Done()
+			saved = settings.Swap(f.path(inoutSettings), []settings.Move{{Name: "plugins.madeup.token", To: json.RawMessage(`"` + token2 + `"`), From: json.RawMessage(`"` + token + `"`)}})
+		}()
+		f.put(testKey, inoutSettings, entry{"100644", blobID(b.data)}, want)
+		both.Wait()
+		if saved == nil && !strings.Contains(f.read(inoutSettings), token2) {
+			t.Fatalf("time %d: the new token was lost", i)
+		}
+	}
+}
+
+// The digest is looked over for what is hidden in the settings also when the
+// history leaves them out.
+func TestScrubReadsSettingsTheHistoryLeavesOut(t *testing.T) {
+	f := newFixture(t)
+	f.write("dotfiles/inout.json", pluginSettings(token))
+	os.MkdirAll(filepath.Dir(f.path(inoutSettings)), 0o755)
+	if err := os.Symlink(f.path("dotfiles/inout.json"), f.path(inoutSettings)); err != nil {
+		t.Fatal(err)
+	}
+	f.write(claudeSettings, secretSettings(token2)+"}")
+	f.commit()
+	got, err := f.Scrub([]byte("a " + token + " b " + token2 + " c " + inAuth + " the model is haiku"))
+	if err != nil || string(got) != "a [hidden] b [hidden] c [hidden] the model is haiku" {
+		t.Errorf("%s, %v", got, err)
 	}
 }

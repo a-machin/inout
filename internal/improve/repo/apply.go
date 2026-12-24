@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // Pick names a change by its file and its number there.
@@ -582,6 +583,16 @@ func (r *Repo) put(key []byte, rel string, was entry, want *file) (kept *file, w
 		}
 	}
 	full := filepath.Join(r.home, filepath.FromSlash(rel))
+	if rel == inoutSettings {
+		// InOut saves its settings under this lock. Without it, a token saved
+		// between the read and the write here would be lost for good.
+		if dir, err := os.Open(filepath.Dir(full)); err == nil {
+			defer dir.Close()
+			if err := settings.Lock(dir); err != nil {
+				return nil, err.Error()
+			}
+		}
+	}
 	perm := fs.FileMode(0o644)
 	var on blanked // what is there now
 	info, err := os.Lstat(full)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/paths"
 )
 
 var testKey = []byte("a key for tests")
@@ -479,6 +480,11 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"extraKnownMarketplaces": {"m": {"source": {"url": "https://tok@x.test/a.git"}}}}`:         true,
 		`{"someToken": "x"}`: true,
 
+		`{"hooks": {"S": [{"command": "git clone https://me:pa$word1@x.test"}]}}`:  true,
+		`{"hooks": {"S": [{"command": "curl -u \"$U\":madeup1 https://x.test"}]}}`: true,
+		`{"hooks": {"S": [{"command": "curl https://hc-ping.com/made-up"}]}}`:      true,
+		`{"hooks": {"S": [{"command": "run AIzaMadeUp1234"}]}}`:                    true,
+		`{"permissions": {"allow": ["Bash(sort --key=2 x)", "Bash(stripe webhook:*)", "Bash(~/bin/webhook-test:*)", "Bash(mysql -u root -p:*)", "Bash(git commit -m \"auth: fix\")"]}}`: false,
 		`{"env": {"": "x"}, "": {"env": "x"}}`:                                        true,
 		`{"hooks": {"S": [{"command": "send https://api.telegram.org/bot12:ab/x"}]}}`: true,
 		`{"hooks": {"S": [{"command": "OPENAI_KEY=abc run"}]}}`:                       true,
@@ -706,5 +712,50 @@ func TestOddSettingsAreReadInGoodTime(t *testing.T) {
 	}
 	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("it took %v", took)
+	}
+}
+
+// With another key no blank in a list is known any more, so git would line
+// hooks up by their shape.
+func TestARunFromBeforeTheKeyChangedCantChangeSettings(t *testing.T) {
+	for name, spoil := range map[string]func(string) error{
+		"deleted": os.Remove,
+		"damaged": func(p string) error { return os.WriteFile(p, []byte("x"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			far := func(s string) string {
+				return strings.ReplaceAll(s, `"timeout"`, "\"a\": 1,\n            \"b\": 2,\n            \"c\": 3,\n            \"d\": 4,\n            \"e\": 5,\n            \"timeout\"")
+			}
+			a, b, n := far(hook("made-up-a", "5")), far(hook("made-up-b", "5")), far(hook("made-up-n", "5"))
+			f := newFixture(t)
+			f.write(claudeMD, "one\n")
+			f.write(claudeSettings, hookFile(nil, []string{a, b}))
+			r := f.start()
+			r.propose(claudeSettings, strings.Replace(r.tree(claudeSettings), `"timeout": 5`, `"timeout": 60`, 1))
+			r.propose(claudeMD, "two\n")
+			r.save()
+			if err := spoil(filepath.Join(paths.Instructions(), "hide-key")); err != nil {
+				t.Fatal(err)
+			}
+			mine := hookFile(nil, []string{n, a, b})
+			f.write(claudeSettings, mine)
+			got := r.apply(Choice{All: true})
+			f.real(mine)
+			if len(got.Accepted) != 1 || f.read(claudeMD) != "two\n" || len(got.Skipped) != 1 || got.Skipped[0].Reason != otherKey {
+				t.Errorf("%+v", got)
+			}
+		})
+	}
+}
+
+func TestTheKeyIsNeverTracked(t *testing.T) {
+	l, err := parseList(".local/share/inout/**\nkeys/**\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{".local/share/inout/instructions.git/hide-key", ".local/share/inout/instructions.git/config", "keys/hide-key"} {
+		if l.refuses(p) == "" {
+			t.Errorf("%s can be tracked", p)
+		}
 	}
 }

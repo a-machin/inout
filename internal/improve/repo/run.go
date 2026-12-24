@@ -45,6 +45,10 @@ func (r *Repo) StartRun(ctx context.Context, now time.Time) (Started, error) {
 	if err != nil {
 		return Started{}, err
 	}
+	key, err := r.hideKey()
+	if err != nil {
+		return Started{}, err
+	}
 	if err := os.MkdirAll(filepath.Join(paths.Improvements(), "runs"), 0o700); err != nil {
 		return Started{}, err
 	}
@@ -70,7 +74,7 @@ func (r *Repo) StartRun(ctx context.Context, now time.Time) (Started, error) {
 	s := Started{ID: id, Tree: filepath.Join(paths.ImprovementRun(id), "tree")}
 	// And with no commit before this one, git log in its folder shows none of
 	// main's, which may have one too.
-	s.Base, err = r.commitTree(ctx, files.tree+"^{tree}", "", "The files run "+id+" started from")
+	s.Base, err = r.commitTree(ctx, files.tree+"^{tree}", "", "The files run "+id+" started from\n\n"+keyID(key))
 	if err == nil {
 		_, err = r.git(ctx, "update-ref", baseRef(id), s.Base)
 	}

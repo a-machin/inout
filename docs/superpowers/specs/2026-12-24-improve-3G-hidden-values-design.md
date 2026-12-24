@@ -24,7 +24,7 @@ The name is where the value was in the file, so a line that moves takes its own 
 
 `"url": "<hidden by InOut: hooks.Stop[].hooks[].url 3fa91c07be12>"`
 
-The tag is made from the value and a random key (HMAC-SHA256, cut to 12 characters). The key is in `hide-key` in the instructions repo's folder, in no commit. The same value always gets the same tag, and without the key the tag says nothing about it. A changed token under `env` leaves no trace in the history; one in a hook shows as a new tag.
+The tag is made from the value and a random key (HMAC-SHA256, cut to 12 characters). The key is in `hide-key` in the instructions repo's folder, in no commit. The same value always gets the same tag, and without the key the tag says nothing about it. A run's first commit says which key it was made with. If the key is lost, InOut makes another, and settings changes in a run from before are blocked, as nothing would say which hook is which. A changed token under `env` leaves no trace in the history; one in a hook shows as a new tag.
 
 Only the value's own characters are replaced, so the lines stay the same lines and git's changes are the same changes.
 
@@ -40,7 +40,7 @@ Only the value's own characters are replaced, so the lines stay the same lines a
 
 Hook commands aren't always blanked because the history exists so that nothing is lost, and hooks are most of the file. The cost is that a secret typed into a hook command in a shape the detector doesn't know still gets in.
 
-InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. Any other text in that file is blanked when it looks like it has a secret in it, except what is under `keys`. A plugin that is taken out has all its values blanked from then on, as nothing says what they can be.
+InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. Any other text in that file is blanked when it looks like it has a secret in it, except what is under `keys`. A name that isn't an InOut setting is blanked, as it can be a plugin's value in the wrong place (`plugins.tally.token`). A plugin that is taken out has all its values blanked from then on, as nothing says what they can be.
 
 ## Approaches
 
@@ -56,7 +56,7 @@ InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. Any
 2. Each blank is replaced with the real value read from the disk just now, so a token changed by hand since the run started is the one that stays.
 3. The result is blanked again and must give the same text. This stops a value moving from `env` to somewhere it would show.
 
-What is committed is that last blanked text.
+What is committed is that last blanked text. InOut's own settings are read and written under the lock InOut saves them with, so a token saved in that moment isn't lost. Claude Code has no such lock, so for its file a small gap is left.
 
 ## What a run can't do
 

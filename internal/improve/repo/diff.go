@@ -95,6 +95,17 @@ func (r *Repo) views(ctx context.Context, base, head string) (was, now view, err
 	if was, err = r.view(ctx, base); err != nil {
 		return view{}, view{}, err
 	}
+	key, err := r.hideKey()
+	if err != nil {
+		return view{}, view{}, err
+	}
+	// A run from before InOut hid values says nothing of a key, and has no
+	// blanks.
+	message, err := r.git(ctx, "log", "-1", "--format=%B", base, "--")
+	if err != nil {
+		return view{}, view{}, err
+	}
+	was.oldKey = strings.Contains(string(message), "hide-key: ") && !strings.Contains(string(message), keyID(key))
 	now, err = r.view(ctx, head)
 	return was, now, err
 }
@@ -195,7 +206,7 @@ func (r *Repo) Refused(ctx context.Context, id string) ([]Skipped, error) {
 			if f.Blocked == "" && whole {
 				f.Blocked = was.hiddenChange(now, f.Path)
 			} else if f.Blocked == "" {
-				f.Blocked = at.hiddenSet(f.Path)
+				f.Blocked = at.hiddenSet(was, f.Path)
 			}
 			if f.Blocked != "" && (whole || f.Status != "deleted") {
 				why[f.Path] = f.Blocked
