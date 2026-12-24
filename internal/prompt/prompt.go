@@ -89,7 +89,7 @@ func Improve(ctx context.Context, j Job) (Brief, error) {
 	}
 	in.WriteString("</draft>\n")
 
-	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, Model: j.Model, Prompt: "Rewrite the draft as a brief.",
+	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, From: oneshot.NotesSetting, Model: j.Model, Prompt: "Rewrite the draft as a brief.",
 		System: instructions, Schema: schema, Input: in.String(), Cwd: j.Cwd, Timeout: Timeout})
 	if err != nil {
 		return Brief{}, err
