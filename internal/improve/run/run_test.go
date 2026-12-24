@@ -915,3 +915,20 @@ func TestRestartsDontKeepAQuietSessionAlive(t *testing.T) {
 		}
 	})
 }
+
+func TestTheDigestHasNoHiddenValue(t *testing.T) {
+	w := newWorld(t)
+	home := os.Getenv("HOME")
+	// A folder's name is shown, and this one is a value in env too.
+	put(t, filepath.Join(home, ".claude/settings.json"), `{"env": {"WORD": "madeupword"}}`)
+	put(t, filepath.Join(home, ".claude/projects/-y/s2.jsonl"),
+		`{"type":"user","uuid":"u2","sessionId":"s2","timestamp":"2026-12-15T10:00:00Z","cwd":"/y/madeupword","message":{"role":"user","content":"please run the tests again"}}`+"\n")
+	id, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := os.ReadFile(filepath.Join(paths.ImprovementRun(id), "digest.md"))
+	if err != nil || strings.Contains(string(digest), "madeupword") || !strings.Contains(string(digest), "[hidden]") {
+		t.Errorf("%v\n%s", err, digest)
+	}
+}

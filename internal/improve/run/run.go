@@ -492,7 +492,11 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 		return fmt.Errorf("couldn't read the week's transcripts: %w", err)
 	}
 	dir := paths.ImprovementRun(id)
-	if err := claudewire.WriteFileAtomically(filepath.Join(dir, "digest.md"), d.Markdown(), 0o600); err != nil {
+	text, err := repo.Open().Scrub(d.Markdown())
+	if err != nil {
+		return err
+	}
+	if err := claudewire.WriteFileAtomically(filepath.Join(dir, "digest.md"), text, 0o600); err != nil {
 		return err
 	}
 	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir)})

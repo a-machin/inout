@@ -22,7 +22,8 @@ type Skipped struct {
 	Reason string `json:"reason"`
 }
 
-// file is a tracked file as it is on disk.
+// file is a tracked file as it is on disk, or as it is kept: with what is
+// hidden in it blanked.
 type file struct {
 	mode string // git's: 100644 or 100755
 	data []byte
@@ -30,6 +31,7 @@ type file struct {
 
 // found is what a walk of the listed paths came to.
 type found struct {
+	key     []byte // see hideKey
 	files   map[string]file
 	skipped map[string]string // path to reason
 	// kept are the skipped paths that are still there but couldn't be read
@@ -67,9 +69,9 @@ const (
 )
 
 // walk reads the files l lists under home. It opens only the folders the
-// list names, never the rest of home.
-func walk(home string, l list) *found {
-	f := &found{files: map[string]file{}, skipped: map[string]string{}}
+// list names, never the rest of home. key is the one for what is hidden.
+func walk(home string, l list, key []byte) *found {
+	f := &found{key: key, files: map[string]file{}, skipped: map[string]string{}}
 	for _, in := range l.include {
 		f.descend(home, l, "", in.names, in.below)
 	}
@@ -193,7 +195,12 @@ func (f *found) one(home string, l list, rel string) {
 	case !ok:
 		f.keep(rel, tooBig)
 	default:
-		f.files[rel] = got
+		b, why := hide(rel, f.key, got.data)
+		if why != "" {
+			f.keep(rel, why)
+			return
+		}
+		f.files[rel] = file{got.mode, b.data}
 	}
 }
 

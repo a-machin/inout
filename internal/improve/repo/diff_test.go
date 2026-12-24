@@ -98,8 +98,11 @@ func TestARunHasItsOwnCopy(t *testing.T) {
 	if r.ID != "2026-W52" || r.Tree != filepath.Join(paths.ImprovementRun(r.ID), "tree") {
 		t.Errorf("%+v", r.Started)
 	}
-	if got := strings.TrimSpace(f.git("rev-parse", "main")); got != r.Base {
-		t.Errorf("base %s, main %s", r.Base, got)
+	if got, want := f.git("rev-parse", r.Base+"^{tree}"), f.git("rev-parse", "main^{tree}"); got != want {
+		t.Errorf("it starts from the files %s, main's are %s", got, want)
+	}
+	if got := strings.TrimSpace(f.git("rev-list", "--count", "run/"+r.ID)); got != "1" {
+		t.Errorf("its branch has %s commits before any change, not 1", got)
 	}
 	got, err := os.ReadFile(filepath.Join(r.Tree, ".claude/CLAUDE.md"))
 	if err != nil || string(got) != "one\r\n" {

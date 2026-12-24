@@ -77,13 +77,37 @@ var diffArgs = []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", 
 	"--diff-algorithm=histogram", "--indent-heuristic", "--unified=3", "--inter-hunk-context=0",
 	"--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--ignore-submodules=none"}
 
-// Patch is a run's changes as git prints them.
+// Patch is a run's changes as git prints them, less what is hidden.
 func (r *Repo) Patch(ctx context.Context, id string) ([]byte, error) {
 	base, head, err := r.ends(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return r.git(ctx, append(diffArgs, base, head, "--")...)
+	was, now, err := r.views(ctx, base, head)
+	if err != nil {
+		return nil, err
+	}
+	return r.git(ctx, append(slices.Clone(diffArgs), was.tree, now.tree, "--")...)
+}
+
+// views are the two commits as they may be shown.
+func (r *Repo) views(ctx context.Context, base, head string) (was, now view, err error) {
+	if was, err = r.view(ctx, base); err != nil {
+		return view{}, view{}, err
+	}
+	key, err := r.hideKey()
+	if err != nil {
+		return view{}, view{}, err
+	}
+	// A run from before InOut hid values says nothing of a key.
+	message, err := r.git(ctx, "log", "-1", "--format=%B", base, "--")
+	if err != nil {
+		return view{}, view{}, err
+	}
+	was.before = !strings.Contains(string(message), "hide-key: ")
+	was.oldKey = !was.before && !strings.Contains(string(message), keyID(key))
+	now, err = r.view(ctx, head)
+	return was, now, err
 }
 
 // Diff is a run's changes, numbered, with the verdicts given so far.
@@ -96,10 +120,14 @@ func (r *Repo) Diff(ctx context.Context, id string) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
+	was, now, err := r.views(ctx, base, head)
+	if err != nil {
+		return Diff{}, err
+	}
 	d := Diff{ID: id, Base: base, Head: head, Files: []DiffFile{}}
 	// The names and statuses come from here, where any name is safe, and the
 	// changes from the patch, which has the same files in the same order.
-	raw, err := r.git(ctx, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none", base, head, "--")
+	raw, err := r.git(ctx, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none", was.tree, now.tree, "--")
 	if err != nil {
 		return Diff{}, err
 	}
@@ -109,12 +137,15 @@ func (r *Repo) Diff(ctx context.Context, id string) (Diff, error) {
 		if err != nil {
 			return Diff{}, err
 		}
+		if f.Blocked == "" {
+			f.Blocked = was.hiddenChange(now, f.Path)
+		}
 		if f.CloserLook, err = r.closerLook(ctx, f); err != nil {
 			return Diff{}, err
 		}
 		d.Files = append(d.Files, f)
 	}
-	patch, err := r.git(ctx, append(diffArgs, base, head, "--")...)
+	patch, err := r.git(ctx, append(slices.Clone(diffArgs), was.tree, now.tree, "--")...)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -148,9 +179,20 @@ func (r *Repo) Refused(ctx context.Context, id string) ([]Skipped, error) {
 	if err != nil {
 		return nil, err
 	}
+	was, now, err := r.views(ctx, base, head)
+	if err != nil {
+		return nil, err
+	}
 	// The whole run comes last: it also has what the run deletes.
 	why := map[string]string{}
 	look := func(whole bool, args ...string) error {
+		at := now
+		if !whole {
+			var err error
+			if at, err = r.view(ctx, args[0]); err != nil {
+				return err
+			}
+		}
 		out, err := r.git(ctx, append([]string{"diff-tree", "-r", "-m", "-z", "--raw", "--no-renames", "--no-abbrev", "--no-commit-id"}, args...)...)
 		if err != nil {
 			return err
@@ -160,6 +202,11 @@ func (r *Repo) Refused(ctx context.Context, id string) ([]Skipped, error) {
 			f, err := r.diffFile(ctx, l, strings.Fields(strings.TrimPrefix(fields[i], ":")), fields[i+1])
 			if err != nil {
 				return err
+			}
+			if f.Blocked == "" && whole {
+				f.Blocked = was.hiddenChange(now, f.Path)
+			} else if f.Blocked == "" {
+				f.Blocked = at.hiddenSet(was, f.Path)
 			}
 			if f.Blocked != "" && (whole || f.Status != "deleted") {
 				why[f.Path] = f.Blocked
