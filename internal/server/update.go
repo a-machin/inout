@@ -235,7 +235,7 @@ func (s *Server) idle() bool {
 	if !last.IsZero() && s.clock().Sub(last) < s.upd.quiet {
 		return false
 	}
-	return !s.popupOpen()
+	return !s.popupOpen() && !s.asksWaiting()
 }
 
 // popupOpen says whether a plugin popup or input is waiting on an answer

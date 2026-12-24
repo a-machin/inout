@@ -113,6 +113,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		Look:     s.lookImprover,
 		Close:    s.closeImprover,
 		Notify:   s.tellImprove,
+		CanStart: func() bool { return s.tabs.plainClaude() == nil },
 	}
 	ctx := s.untilClosed()
 	s.calls["improve-run"] = func(_ string, raw json.RawMessage) (any, error) {

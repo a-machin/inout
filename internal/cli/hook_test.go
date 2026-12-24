@@ -120,7 +120,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
+	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. ` + neverPkill + ` To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -451,3 +451,76 @@ func TestHookSubagentSkipsForumAndAcknowledges(t *testing.T) {
 		t.Fatalf("calls %v, want %s", *ops, want)
 	}
 }
+
+func commandEvent(t *testing.T, tool, command string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": map[string]string{"command": command}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// pkill matched the user's own sessions and ended them all, so a session's is
+// refused before it runs, with what to do instead.
+func TestHookRefusesPkill(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("INOUT_CONFIG_DIR", dir)
+	calls := fake(t, 4242, nil)
+	run := func(tool, command string) string {
+		var out bytes.Buffer
+		if code := Hook(strings.NewReader(commandEvent(t, tool, command)), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"})); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		return out.String()
+	}
+	for _, tool := range []string{"Bash", "Monitor"} {
+		var got struct {
+			Out struct {
+				Event    string `json:"hookEventName"`
+				Decision string `json:"permissionDecision"`
+				Reason   string `json:"permissionDecisionReason"`
+			} `json:"hookSpecificOutput"`
+		}
+		said := run(tool, "cd /tmp && pkill -f x")
+		if err := json.Unmarshal([]byte(said), &got); err != nil {
+			t.Fatalf("%s: %q: %v", tool, said, err)
+		}
+		if got.Out.Event != "PreToolUse" || got.Out.Decision != "deny" || !strings.Contains(got.Out.Reason, "pkill") || !strings.Contains(got.Out.Reason, "process id") || !strings.Contains(got.Out.Reason, "stopPkill") {
+			t.Errorf("%s: %+v", tool, got)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Errorf("a command that never ran was shown as running: %v", *calls)
+	}
+	if said := run("Bash", `git commit -m "pkill fix"`); said != "" {
+		t.Errorf("a commit: %q", said)
+	}
+	if len(*calls) != 1 {
+		t.Errorf("calls %v", *calls)
+	}
+	if said := run("Write", "pkill x"); said != "" {
+		t.Errorf("a file: %q", said)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"stopPkill": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said := run("Bash", "pkill x"); said != "" {
+		t.Errorf("with it turned off: %q", said)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{oops`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said := run("Bash", "pkill x"); said == "" {
+		t.Error("with a settings file that can't be read, it ran")
+	}
+}
+
+// The MCP server's instructions say the same (internal/mcp/server_test.go).
+func TestHookNoteSaysNeverPkill(t *testing.T) {
+	if got := sessionStartNote("/opt/x/inout", ""); !strings.Contains(got, neverPkill) {
+		t.Errorf("note lacks it:\n%s", got)
+	}
+}
+
+const neverPkill = "Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id."

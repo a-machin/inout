@@ -4,11 +4,11 @@
 │⏺ I'm us│                            │$ git status --short                                                   │        │
 │        │ 1 ✳ Main harness   ^⇧space │ M internal/app/view.go                                                │        │
 │⏺ Read(d│ 2 🔔 Notifications    ^b N │                                                                       │        │
-│  ⎿ Read│                            │                                                                       │        │
-│        │ SHELLS                     │                                                                       │        │
-│        │ 3 ⌗ sh                     │                                                                       │        │
-│        │ + New shell                │                                                                       │        │
+│  ⎿ Read│ 3 ⚙ Settings           ^⇧, │                                                                       │        │
 │        │                            │                                                                       │        │
+│        │ SHELLS                     │                                                                       │        │
+│        │ 4 ⌗ sh                     │                                                                       │        │
+│        │ + New shell                │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │

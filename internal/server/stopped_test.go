@@ -53,7 +53,7 @@ func TestAFailedSessionTellsItsMain(t *testing.T) {
 	hookVia(t, srv, two, pidOf(ts, two), claude.Event{Name: "StopFailure", SessionID: "s-1C1", Error: "rate_limit",
 		LastMessage: "You've hit your 5-hour limit · resets 9pm (Europe/London)"})
 	eventually(t, busy, "the post about the limit", func() bool { return len(forumPosts(t)) == 1 })
-	if p := forumPosts(t)[0]; !strings.HasPrefix(p.Text, "1C1 stopped part way through: usage limit until 9pm. Once the limit is over") ||
+	if p := forumPosts(t)[0]; !strings.HasPrefix(p.Text, "1C1 stopped part way through: usage limit until 9pm. It should carry on by itself when the limit lifts. If it's still stopped ten minutes after, start it again") ||
 		!slices.Equal(p.Affects, []string{"main"}) || p.Kind != "status" || p.From != inoutFrom {
 		t.Fatalf("the post is %+v", p)
 	}

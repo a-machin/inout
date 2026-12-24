@@ -320,7 +320,7 @@ func (m *Model) paletteResults() []palItem {
 		}
 		stopped := 0
 		if a == keys.CarryOn {
-			if stopped, _ = m.signedOutTabs(nil); stopped == 0 {
+			if stopped = m.toCarryOn(); stopped == 0 {
 				continue
 			}
 		}
@@ -336,7 +336,7 @@ func (m *Model) paletteResults() []palItem {
 				}
 			}
 			if stopped > 0 {
-				label += " · " + plural(stopped, "session")
+				label += " · " + strconv.Itoa(stopped)
 			}
 			right := shortPrefixKey(m.keymap.KeyFor(a))
 			if a == keys.Palette {

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -241,7 +240,7 @@ func marshal(v any) ([]byte, error) {
 
 // goodID is a file's name before its ending. No separator and no dot at the
 // front, so nothing in a setup is written outside its folder.
-var goodID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
+var goodID = onUse(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
 
 // own is the user's files in f, and what is there and can't be saved.
 func (c Computer) own(f folder) (items []Item, left []Left, err error) {
@@ -259,7 +258,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			continue
 		}
 		what := f.one + " " + id
-		if !goodID.MatchString(id) {
+		if !goodID().MatchString(id) {
 			left = append(left, Left{what, "its name can only have letters, digits, -, _ and ."})
 			continue
 		}
@@ -337,12 +336,12 @@ func secretPart(p settings.Part) bool {
 // secretish is a program's option or variable that is likely to be given a
 // secret, such as --access-key abc or PGPASS=abc, a password in an address,
 // and a key by its usual start.
-var secretish = regexp.MustCompile(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
 
 // secretArg is whether a command line looks like it has a secret in it.
 // Codex's env_key is the name of a variable, not what's in it.
 func secretArg(line string) bool {
-	return slices.ContainsFunc(secretish.FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
+	return slices.ContainsFunc(secretish().FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
 }
 
 // allOf is the next JSON value with every entry of an object, each on its
@@ -540,7 +539,7 @@ func Parse(data []byte) (File, error) {
 		}
 		seen := map[string]bool{}
 		for _, id := range sorted(files) {
-			if !goodID.MatchString(id) {
+			if !goodID().MatchString(id) {
 				return File{}, fmt.Errorf("it has a %s called %q, which can't be the name of a file here", kind.one, clean(id))
 			}
 			if seen[strings.ToLower(id)] {

@@ -171,3 +171,42 @@ func (d Definition) Resumes(argv []string, session string) bool {
 	}
 	return false
 }
+
+// ModelArgs is the arguments that start d on model, as Command gives them. None
+// is nil.
+func (d Definition) ModelArgs(model string) []string {
+	if model == "" || d.args["model"] == nil {
+		return nil
+	}
+	return expand(d.args["model"], map[string]any{"model": model})
+}
+
+// NameArgs is the arguments that call d's session name, as Command gives them.
+func (d Definition) NameArgs(name string) []string {
+	if name == "" || d.args["sessionName"] == nil {
+		return nil
+	}
+	return expand(d.args["sessionName"], map[string]any{"name": name})
+}
+
+// ModelIn is the first of d's arguments for a model in args, whichever model
+// it is, nil for none.
+func (d Definition) ModelIn(args []string) []string {
+	want := d.args["model"]
+	if len(want) == 0 {
+		return nil
+	}
+	for i := 0; i+len(want) <= len(args); i++ {
+		got := args[i : i+len(want)]
+		if slices.EqualFunc(got, want, func(arg, w string) bool {
+			before, after, hole := strings.Cut(w, "{model}")
+			if !hole {
+				return arg == w
+			}
+			return len(arg) >= len(before)+len(after) && strings.HasPrefix(arg, before) && strings.HasSuffix(arg, after)
+		}) {
+			return slices.Clone(got)
+		}
+	}
+	return nil
+}

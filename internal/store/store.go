@@ -133,9 +133,9 @@ type TabRecord struct {
 	// conversation (/clear, /resume). What it had running or set to wake it
 	// may go on, which the transcript it is in now doesn't say.
 	SwitchedPID int `json:"switchedPid,omitempty"`
-	// OutputAt is when the program last wrote anything (unix seconds), less
-	// what it writes as a server attaches to it, so a restart of InOut
-	// doesn't make an idle tab look used. 0 is not known.
+	// OutputAt is when the program last wrote anything, or was last typed
+	// in (unix seconds), less what it draws again when InOut restarts, or reloads
+	// or resizes the tab, so an idle tab doesn't look used. 0 is not known.
 	OutputAt int64 `json:"outputAt,omitempty"`
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing. It is replaced, never changed.

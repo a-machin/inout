@@ -38,7 +38,7 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantArgv := append(planner.Argv("")[1:], "--session-id", mainRec.ClaudeSession, "--name=main AB-616 Sign-in", "--", "A wants AB-616 planned and built.")
+	wantArgv := append(roleArgv(t, planner, "")[1:], "--session-id", mainRec.ClaudeSession, "--name=main AB-616 Sign-in", "--", "A wants AB-616 planned and built.")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, wantArgv) {
 		t.Fatalf("the main agent's claude got %q\nwant %q", got, wantArgv)
 	}

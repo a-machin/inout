@@ -73,8 +73,8 @@ type noteKey struct {
 
 func keyOfNote(r noteRow) noteKey {
 	switch {
-	case r.Kind == protocol.NotifySignedOut && r.Relative: // its session can have a row of its own too
-		return noteKey{pinned: true, kind: r.Kind}
+	case r.Together != (cause{}) && r.Relative: // its session can have a row of its own too
+		return noteKey{pinned: true, kind: r.Kind, what: r.Together.why, at: r.Together.lifts}
 	case r.Relative:
 		return noteKey{pinned: true, tab: r.Tab}
 	case r.ForumProject != "":
@@ -218,8 +218,8 @@ func (m *Model) notified(msg protocol.Message) {
 		if dup {
 			continue
 		}
-		if n.Kind == protocol.NotifySignedOut {
-			m.signedOutToast()
+		if n.Kind == protocol.NotifySignedOut || n.Kind == protocol.NotifyLimit {
+			m.togetherToast(causeOfNote(n))
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}

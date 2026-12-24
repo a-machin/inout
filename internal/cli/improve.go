@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/AaronMachin/inout/internal/improve/repo"
@@ -196,10 +197,10 @@ var improveApplyFlags = []flagDoc{
 }
 
 var improveApplyUsage = usage{
-	what: "Writes the changes you accept from a weekly run to your real files, as one commit. Your own edits are committed first. A change that no longer fits its file is skipped and named, never forced. --reject on its own only records the verdict. --file, --hunks and --reject can be given more than once.\n\n" +
+	what: "Writes the changes you accept from a weekly run to your real files, as one commit. Your own edits are committed first. A change that no longer fits its file is skipped and named, never forced. --reject on its own only records the verdict. --file, --hunks and --reject can be given more than once. InOut's window asks you first, unless you chose the changes on its Improvements page: nothing else can say yes for you.\n\n" +
 		"Exit codes:\n" +
 		"  exit 0  done, also when some changes were skipped\n" +
-		"  exit 1  it failed\n" +
+		"  exit 1  it failed, or the answer was no\n" +
 		"  exit 2  a mistake in the arguments\n" +
 		"  exit 3  the run has moved on from --head: nothing was done, so read the diff again",
 	forms: []string{"inout improve apply <id> (--all | --file <path> | --hunks <path>:<n>,...) [--reject <path>:<n>,...] [--head <commit>] [--json]"},
@@ -219,7 +220,23 @@ func improveApply(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return refuse(stderr, "improve apply", err.Error(), improveApplyUsage)
 	}
-	a, err := repo.Open().Apply(ctx, id, c)
+	r := repo.Open()
+	plan, head, err := r.Plan(ctx, id, c)
+	if err == nil && len(plan.Accepted)+len(plan.Rejected) > 0 {
+		c.Head = head // what is asked about is what is applied
+		var yes bool
+		yes, err = agreed(ctx, os.Getenv("INOUT_TAB_ID"), applyQuestion(plan), func() bool {
+			ask := askOnTerminal(stderr)
+			return ask != nil && ask(applyQuestion(plan).Title)
+		})
+		if err == nil && !yes {
+			err = errors.New("nothing was applied: the answer was no")
+		}
+	}
+	var a repo.Applied
+	if err == nil {
+		a, err = r.Apply(ctx, id, c)
+	}
 	if err != nil {
 		code := failer("improve apply", stderr)(err.Error())
 		if errors.Is(err, repo.ErrMoved) {
@@ -243,6 +260,44 @@ func improveApply(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintf(stdout, "Skipped %s: %s\n", s.Pick, s.Reason)
 	}
 	return 0
+}
+
+// improvementsTab is where the user says yes to changes, so what it runs isn't
+// asked about again.
+const improvementsTab = "improvements/improvements.tab"
+
+// applyQuestion asks whether to do what plan would.
+func applyQuestion(plan repo.Applied) question {
+	list := func(picks []repo.Pick) string {
+		var paths, lines []string
+		count := map[string]int{}
+		for _, p := range picks {
+			if count[p.Path]++; count[p.Path] == 1 {
+				paths = append(paths, p.Path)
+			}
+		}
+		for _, path := range paths {
+			lines = append(lines, fmt.Sprintf("  %s: %s", path, changes(count[path])))
+		}
+		return strings.Join(lines, "\n")
+	}
+	accept, reject := len(plan.Accepted), len(plan.Rejected)
+	q := question{Title: fmt.Sprintf("Apply %s to your instruction files?", changes(accept)), Yes: "apply", Page: improvementsTab, Body: list(plan.Accepted)}
+	switch {
+	case accept == 0:
+		q.Title, q.Yes, q.Body = fmt.Sprintf("Turn down %s to your instruction files?", changes(reject)), "turn down", list(plan.Rejected)
+	case reject > 0:
+		q.Body += "\n\nIt also turns down:\n" + list(plan.Rejected)
+	}
+	q.Body += "\n\nThe Improvements page shows each change in full."
+	return q
+}
+
+func changes(n int) string {
+	if n == 1 {
+		return "1 change"
+	}
+	return fmt.Sprintf("%d changes", n)
 }
 
 // choice is what apply's flags ask for.

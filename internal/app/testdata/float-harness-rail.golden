@@ -5,10 +5,10 @@
 │ ◌│││     │> what's everyone waiting on?                                                     │    │
 │▎●│││ 1 ✳ │                                                                                  │    │
 │ ◌│││ 2 🔔│⏺ Two sessions need you:                                                          │    │
-│ ◌│││     │                                                                                  │    │
+│ ◌│││ 3 ⚙ │                                                                                  │    │
 │ ━│││     │  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.            │    │
-│ ◌│││ +   │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.             │    │
-│ ◌│││     │                                                                                  │    │
+│ ◌│││     │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.             │    │
+│ ◌│││ +   │                                                                                  │    │
 │ ◌│││     │  Eleven others are working and don't need anything.                              │    │
 │ ✓│││     │                                                                                  │    │
 │ ━│││     │> tell R1 the tag is v2.4.1                                                       │    │

@@ -517,8 +517,9 @@ type Server struct {
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
-	// outage is Claude's sign-in having failed (see signedout.go).
-	outage outage
+	// signOut and limit are Claude's sign-in having failed and a usage limit
+	// (see stopsall.go).
+	signOut, limit stopsAll
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -540,6 +541,9 @@ type Server struct {
 	// inside it to open the forum tab (never the other way round).
 	mainMu   sync.Mutex
 	createMu sync.Mutex // held by project-create, before mainMu
+	// askMu guards asks, the questions of InOut's own waiting for A (ask.go).
+	askMu sync.Mutex
+	asks  map[string]*asked
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -608,7 +612,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		calls:          map[string]callHandler{},
 		slowCall:       slowCall,
 		notify:         macNotify,
-		outage:         outage{began: time.Now()},
+		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
+		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
 		focusSent:      map[*client]string{},
@@ -698,6 +703,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPluginMethods()
 	s.registerPluginCalls()
 	s.dropOldCallsLater()
+	s.tellNoted()
 	return s
 }
 
@@ -1381,6 +1387,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		if c := doing(r); c != nil {
 			info.Stopped, info.Background = c.Stopped, c.Background
+			if !c.Lifts.IsZero() {
+				info.Lifts = c.Lifts.Unix()
+			}
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1738,6 +1747,7 @@ func (in *tabInput) resize(s *Server, cols, rows int) {
 		return
 	}
 	in.cols, in.rows = cols, rows
+	s.tabs.redrawing(in.id)
 	tab.Term.Resize(cols, rows)
 	for _, c := range s.clientsNow() {
 		c.redraw(in.id)

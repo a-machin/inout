@@ -128,7 +128,7 @@ func TestShellsOfAnotherProjectDontShow(t *testing.T) {
 		t.Errorf("Alpha's float has %q, want %q", got, want)
 	}
 	h.press("ctrl+|")
-	if got, want := columnKeys(h), []string{"harness", "notifications", "sg", "lost", "pl"}; !slices.Equal(got, want) {
+	if got, want := columnKeys(h), []string{"harness", "notifications", "settings", "sg", "lost", "pl"}; !slices.Equal(got, want) {
 		t.Errorf("the global float has %q, want %q", got, want)
 	}
 	if n := len(h.m.FloatingSpaceTabs()); n != 7 {
@@ -563,7 +563,7 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 		column  []string
 	}{
 		{"a1", ProjectFloat, "pa", []string{"harness", "notes", "forum", "board", "s1", "p1"}},
-		{"l1", GlobalFloat, "", []string{"harness", "notifications", "s1", "p1"}},
+		{"l1", GlobalFloat, "", []string{"harness", "notifications", "settings", "s1", "p1"}},
 	} {
 		for _, over := range []string{"", `ctrl+\`, "ctrl+|"} {
 			h := listWindow(t, c.on)

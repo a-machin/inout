@@ -432,6 +432,7 @@ func (ts *Tabs) entered(id string) {
 		return
 	}
 	e.tab.Entered = time.Now()
+	e.tab.Record.OutputAt = time.Now().Unix() // use, whoever typed it
 	r, tm := e.tab.Record, e.tab.Term
 	ts.mu.Unlock()
 	if r.Kind != "claude" && r.Said != nil && shellAtPrompt(r, tm) {

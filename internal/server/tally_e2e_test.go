@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/cli"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -77,6 +79,30 @@ func toolText(t *testing.T, data json.RawMessage) (string, bool) {
 	return res.Content[0].Text, res.IsError
 }
 
+// agreeToAsks stands in for InOut with the user pressing y in its window, until
+// it's stopped: installing asks there, and nowhere else.
+func agreeToAsks(t *testing.T) (stop func()) {
+	t.Helper()
+	ln, err := net.Listen("unix", paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if m, err := protocol.NewDecoder(nc).Next(); err == nil && m.Type == protocol.TypeCall && m.Op == "ask" {
+				protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Data: json.RawMessage(`"yes"`)})
+			}
+			nc.Close()
+		}
+	}()
+	return func() { ln.Close() }
+}
+
 // TestTallyEndToEnd installs the real tally plugin with inout plugin install
 // and drives it through a server and a window: hooks, tools, a command with
 // a popup, and its panel.
@@ -86,9 +112,11 @@ func TestTallyEndToEnd(t *testing.T) {
 	}
 	dir := setup(t)
 	var out bytes.Buffer
+	stop := agreeToAsks(t)
 	if code := cli.Plugin([]string{"install", copyTally(t), "--yes"}, strings.NewReader(""), &out, &out, os.Getenv); code != 0 {
 		t.Fatalf("install: exit %d\n%s", code, out.String())
 	}
+	stop()
 	srv, ts := pluginServer(t)
 
 	tab, err := ts.New("command", dir, "claude", []string{"sleep", "60"})

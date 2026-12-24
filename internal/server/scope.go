@@ -20,6 +20,7 @@ var (
 	errOtherProjectAndRepo = errors.New("is in another project and repo")
 	errNotOpenedHere       = errors.New("wasn't opened by this session")
 	errItself              = errors.New("is this session's own tab")
+	errUsersPage           = errors.New("is a plugin's own page, which only the user types in")
 	errNotMain             = errors.New("can only be moved by the harness or a main agent")
 )
 
@@ -40,7 +41,8 @@ var (
 //     names that tab.
 //   - flag-tab: only itself. move-tab: none.
 //
-// Nobody types into or closes its own tab, and no main agent but the
+// Nobody types into a plugin's own tab, such as Improvements, where a key can
+// be the user's yes. Nobody types into or closes its own tab, and no main agent but the
 // harness (which moveTab keeps where it is) moves its own. What is typed or
 // waiting in the target is for typingHeld and closeHeld.
 func mayTouch(op string, caller, target store.TabRecord, mainOf func(project string) string) error {
@@ -51,6 +53,9 @@ func mayTouch(op string, caller, target store.TabRecord, mainOf func(project str
 	case "send-tab", "close-tab":
 		if self {
 			return errItself
+		}
+		if op == "send-tab" && target.SpaceTab() {
+			return errUsersPage
 		}
 	case "update-tab", "flag-tab":
 		if self {

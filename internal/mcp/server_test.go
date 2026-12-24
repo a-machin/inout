@@ -202,6 +202,7 @@ func TestToolsAndInstructions(t *testing.T) {
 		"Send it with enter, so all they do is answer the prompt.",
 		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
 		"tell them the tab's number and project",
+		"Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id.",
 	} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("instructions lack %q", want)

@@ -36,7 +36,7 @@ func TestClaudeRoleWithToolLimitsIsAFullAgent(t *testing.T) {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
 
-	argv := append(r.Argv(""), "-p", "--output-format", "stream-json", "--verbose", "--max-turns", "3",
+	argv := append(claudeArgv(t, r, ""), "-p", "--output-format", "stream-json", "--verbose", "--max-turns", "3",
 		"--allowedTools", "Bash", "--",
 		"Run exactly `git status` with the Bash tool and report the result.")
 	cmd := exec.Command(argv[0], argv[1:]...)

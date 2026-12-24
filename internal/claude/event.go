@@ -23,6 +23,9 @@ type Event struct {
 	ToolName         string
 	ToolSummary      string
 	Running          int
+	// Command is the shell command a PreToolUse is about to run. It's for
+	// inout hook alone and is never sent on.
+	Command string `json:"-"`
 	// Error is the kind of error a StopFailure ended its turn on, and
 	// LastMessage what Claude said last, which then says what went wrong.
 	Error       string
@@ -110,6 +113,9 @@ func ParseEvent(r io.Reader) (Event, error) {
 	var input toolInput
 	if len(p.ToolInput) > 0 {
 		_ = json.Unmarshal(p.ToolInput, &input)
+	}
+	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
+		e.Command = string(input.Command)
 	}
 	switch e.ToolName {
 	case "Bash":

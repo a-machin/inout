@@ -347,6 +347,12 @@
       "title": "Projects that are always there",
       "type": "array"
     },
+    "stopPkill": {
+      "default": true,
+      "description": "pkill and killall end every program whose name matches, which can be all your sessions at once. With this on, a Claude in InOut that tries either is told to stop programs one by one instead, and nothing is ended. What you type in a terminal yourself is never stopped. It doesn't see inside a script Claude runs, what Claude types into another tab, or what other agents run.",
+      "title": "Stop agents using pkill",
+      "type": "boolean"
+    },
     "tabIcons": {
       "default": "emoji",
       "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",

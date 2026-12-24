@@ -115,7 +115,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 			t.Errorf("%d tabs, want %d", got, tabs)
 		}
 	}
-	refused("Claude isn't installed. \"New session on an agent\" in the palette has others.")
+	refused("Claude isn't installed. Palette: New session on an agent.")
 
 	// The same for one a session or inout tab new asks for, without the key.
 	if id, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "claude", "prompt": "Go"}); fail != "Claude isn't installed" || len(ts.List()) != tabs {
@@ -127,7 +127,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 	tabs++
 
 	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
-	refused("Claude runs my-wrap, which isn't installed. \"New session on an agent\" in the palette has others.")
+	refused("Claude runs my-wrap, which isn't installed. Palette: New session on an agent.")
 	writeAgent(t, "claude", `{"extends": "claude", "command": 3}`)
 	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
 	if m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError }); !strings.Contains(m.Text, "claude.json line 1") {
@@ -139,7 +139,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 	must(t, os.MkdirAll(bin, 0o700))
 	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 60\n"), 0o700))
 	off := "Claude is in ~/.local/bin, not on InOut's PATH"
-	refused(off + ". \"New session on an agent\" in the palette has others.")
+	refused(off + ". Palette: New session on an agent.")
 	if got := agentsFor(c, ""); !slices.ContainsFunc(got, func(a protocol.AgentChoice) bool { return a.ID == "claude" && a.Why == off }) {
 		t.Errorf("the list has %+v", got)
 	}

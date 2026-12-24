@@ -1447,7 +1447,7 @@ func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(role.Argv("sess-b")[1:], "--", "go on")
+	want := append(roleArgv(t, role, "sess-b")[1:], "--", "go on")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}

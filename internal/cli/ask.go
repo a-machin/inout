@@ -1,0 +1,66 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/client"
+)
+
+// question is something only the person may decide, put to them in InOut's
+// window: what the ask call is sent.
+type question struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Yes   string `json:"yes"`            // what y does: "install it"
+	Page  string `json:"page,omitempty"` // the plugin's tab where they may have said yes already
+}
+
+// answerWait is the longest a command waits: a little over InOut's own wait.
+const answerWait = 11 * time.Minute
+
+var (
+	errNobodyToAsk = errors.New("InOut has to be open, as only the person using it can say yes to this, in its window")
+	errStopped     = errors.New("stopped before it was answered")
+)
+
+// inATab is whether this command runs in one of InOut's tabs, tab being its
+// INOUT_TAB_ID. A terminal there may be one an agent opened and types in, so
+// nothing is agreed to in it. Swapped by the tests.
+var inATab = func(tab string) bool { return tab != "" || os.Getenv("INOUT_SOCKET") != "" }
+
+// agreed asks q in InOut's window, from tab, until ctx ends. With no window it
+// asks in the terminal instead, when there is one outside InOut: inTerminal
+// does, nil for never. No flag and no input that isn't a terminal is a yes.
+func agreed(ctx context.Context, tab string, q question, inTerminal func() bool) (bool, error) {
+	wait, cancel := context.WithTimeout(ctx, answerWait)
+	defer cancel()
+	var answer string
+	err := call(wait, "ask", tab, q, &answer)
+	switch {
+	case ctx.Err() != nil:
+		return false, errStopped
+	case errors.Is(err, client.ErrNoServer) || err == nil && answer == "nobody":
+		if inTerminal == nil || inATab(tab) || !stdinIsTerminal() {
+			return false, errNobodyToAsk
+		}
+		said := make(chan bool, 1)
+		go func() { said <- inTerminal() }()
+		select {
+		case yes := <-said:
+			return yes, nil
+		case <-ctx.Done():
+			return false, errStopped
+		}
+	case errors.Is(err, io.EOF):
+		return false, errors.New("InOut stopped before you answered, so nothing was agreed: run it again")
+	case err != nil:
+		return false, err
+	case answer == "late":
+		return false, errors.New("nobody answered in InOut's window")
+	}
+	return answer == "yes", nil
+}

@@ -298,11 +298,11 @@ func TestNothingChosenIsClaudeAsBefore(t *testing.T) {
 	must(t, err)
 	id, _ := startID(t, srv, "start-session", ids["caller"], map[string]any{"role": "scout", "prompt": message})
 	r := ts.Get(id).Record
-	saved := append(scout.Argv(""), "--session-id", r.ClaudeSession, "--", message)
+	saved := append(roleArgv(t, scout, ""), "--session-id", r.ClaudeSession, "--", message)
 	if !slices.Equal(r.Argv, saved) || r.ClaudeArgs != nil {
 		t.Errorf("saved %q (and %q)\nwant  %q", r.Argv, r.ClaudeArgs, saved)
 	}
-	want := append(scout.Argv("")[1:], "--session-id", r.ClaudeSession, "--name=scout", "--", message)
+	want := append(roleArgv(t, scout, "")[1:], "--session-id", r.ClaudeSession, "--name=scout", "--", message)
 	if got := startsOf(t, dir, id, 1)[0][1:]; !slices.Equal(got, want) {
 		t.Errorf("claude got %q\nwant       %q", got, want)
 	}
@@ -705,6 +705,23 @@ func TestOldRecordsAreAsTheyWere(t *testing.T) {
 	if got := agentIn(recs[1]); !got.IsZero() {
 		t.Errorf("a shell's agent is %q", got.ID())
 	}
+}
+
+// roleArgv is InOut's Claude started as role, or resuming session resume when
+// it isn't "". The new session's id is left off. The lines themselves are held
+// by claudelines_test.go.
+func roleArgv(t *testing.T, role roles.Role, resume string) []string {
+	t.Helper()
+	l := agent.Launch{Session: "new", Role: asRole(role, shippedClaude())}
+	if resume != "" {
+		l.Session, l.Resume = resume, true
+	}
+	cmd, err := agent.Choice{Agent: shippedClaude()}.Command(l)
+	must(t, err)
+	if resume != "" {
+		return cmd.Argv
+	}
+	return cmd.Argv[:len(cmd.Argv)-2]
 }
 
 // Another agent's notes aren't shown anywhere, so it isn't told they are, even

@@ -26,7 +26,8 @@ const harnessPrompt = "Read memory.md in this folder, then wait for A."
 // ensureHarness is the harness tab's id, opening it at the top of the top
 // level when there isn't one. A harness brought back from tabs.json (or
 // still being brought back) is the harness: no second one is opened. It
-// gives "" when the harness couldn't be opened, which is logged.
+// gives "" when the harness couldn't be opened, which is logged, unless
+// there's no Claude to open it on: then nothing is tried or said.
 func (s *Server) ensureHarness() string {
 	s.harnessOpen.Lock()
 	defer s.harnessOpen.Unlock()
@@ -37,6 +38,9 @@ func (s *Server) ensureHarness() string {
 func (s *Server) ensureHarnessLocked() string {
 	if id := s.tabs.harnessID(); id != "" {
 		return id
+	}
+	if s.tabs.plainClaude() != nil {
+		return ""
 	}
 	dir, err := s.harnessFolder()
 	if err != nil {
@@ -96,7 +100,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
 	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
-	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh {
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh && s.tabs.plainClaude() == nil {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)
 		}

@@ -100,3 +100,44 @@ func TestBackgroundIsWhatRunsAfterItsTurn(t *testing.T) {
 		}
 	}
 }
+
+// A usage limit keeps when it lifts, in the zone Claude gives, until the
+// session starts again.
+func TestWhenALimitLifts(t *testing.T) {
+	nz, err := time.LoadLocation("Pacific/Auckland")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 17, 5, 0, 0, nz)
+	for said, want := range map[string]time.Time{
+		"You've hit your 5-hour limit · resets 6:30pm (Pacific/Auckland)":        time.Date(2026, 12, 24, 18, 30, 0, 0, nz),
+		"You've hit your 5-hour limit · resets 3am (Pacific/Auckland)":           time.Date(2026, 12, 25, 3, 0, 0, 0, nz),
+		"You've hit your 5-hour limit · resets 5pm (Pacific/Auckland)":           time.Date(2026, 12, 24, 17, 0, 0, 0, nz), // just lifted
+		"You've hit your weekly limit · resets Dec 28 at 7pm (Pacific/Auckland)": time.Date(2026, 12, 28, 19, 0, 0, 0, nz),
+		"You've hit your weekly limit · resets Jan 2 at 7:30am (Europe/London)":  time.Date(2027, 1, 2, 7, 30, 0, 0, time.UTC),
+		"You've hit your 5-hour limit · resets soon":                             {},
+		"You've hit your 5-hour limit":                                           {},
+	} {
+		s, _ := Apply(Session{State: Working}, Event{Name: "StopFailure", Error: "rate_limit", LastMessage: said}, now.UTC())
+		if !s.Lifts.Equal(want) {
+			t.Errorf("%q lifts at %v, want %v", said, s.Lifts, want)
+		}
+		if s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Bash"}, now); !s.Lifts.IsZero() {
+			t.Errorf("%q: once going again it still has %v", said, s.Lifts)
+		}
+	}
+	// Said just before midnight, and at the end of the year, and read just after.
+	newYear := time.Date(2027, 1, 1, 0, 1, 0, 0, nz)
+	for said, want := range map[string]time.Time{
+		"resets 11:59pm (Pacific/Auckland)":           newYear.Add(-2 * time.Minute),
+		"resets Dec 31 at 11:30pm (Pacific/Auckland)": newYear.Add(-31 * time.Minute),
+	} {
+		if got := liftsAt(said, newYear); !got.Equal(want) {
+			t.Errorf("%q just after midnight is %v, want %v", said, got, want)
+		}
+	}
+	s, _ := Apply(Session{State: Working}, Event{Name: "StopFailure", Error: "server_error", LastMessage: "API Error: x · resets 6:30pm"}, now)
+	if !s.Lifts.IsZero() {
+		t.Errorf("another error has %v", s.Lifts)
+	}
+}

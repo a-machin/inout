@@ -20,7 +20,7 @@ func TestAnOldFileReadsAsBefore(t *testing.T) {
 		"harness": {"freshAfterMinutes": 0}, "contextWindows": {"some-model": 300000},
 		"shell": "/bin/sh", "view": ["less", "-R"], "edit": ["code", "--wait"],
 		"improvements": {"enabled": false, "day": "friday", "time": "17:30", "excerpts": true},
-		"standingProjects": [{"name": "Garden"}], "plugins": {"notes": {"record": false}}, "autoUpdate": false}`
+		"standingProjects": [{"name": "Garden"}], "plugins": {"notes": {"record": false}}, "autoUpdate": false, "stopPkill": false}`
 	s := load(t, file)
 	if len(s.Problems) > 0 {
 		t.Fatalf("it has problems: %v", s.Problems)

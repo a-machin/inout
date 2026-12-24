@@ -43,7 +43,7 @@ func TestSignedOutToast(t *testing.T) {
 	at := int64(0)
 	say := func() {
 		at++
-		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Kind: protocol.NotifySignedOut, Text: "x"}}})
+		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Kind: protocol.NotifySignedOut, Why: claude.SignedOut, Text: "x"}}})
 	}
 	say() // before the tabs that say so
 	if got := stop("o"); !strings.Contains(got, "✗ Signed out · 1 stopped so far") || !strings.Contains(got, "/login in one, then Carry on in the palette") {
@@ -66,7 +66,7 @@ func TestSignedOutToast(t *testing.T) {
 // the entry that said so isn't shown with it.
 func TestSignedOutIsOneRow(t *testing.T) {
 	in := noteInput{
-		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifySignedOut, Text: "Signed out, so sessions are stopping"}},
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifySignedOut, Why: claude.SignedOut, Text: "Signed out, so sessions are stopping"}},
 		Tabs: []protocol.TabInfo{
 			{ID: "a", State: "error", Stopped: claude.SignedOut, Since: 200},
 			{ID: "b", State: "needs_you", Since: 150},
@@ -119,12 +119,12 @@ func TestSignedOutCatchUpAndPalette(t *testing.T) {
 	}
 	h = col1Window(t, overviewProjects, stopTabs(catchupTabs(), "g", "d"), "o")
 	h.press("ctrl+b", "y")
-	if out := h.plain(); !strings.Contains(out, `Signed out: 2 sessions stopped. Type /login in one, then "Carry on after signing in" in the palette.`) {
+	if out := h.plain(); !strings.Contains(out, `Signed out: 2 sessions stopped. Type /login in one, then "Carry on stopped sessions" in the palette.`) {
 		t.Errorf("Catch me up:\n%s", out)
 	}
 	h.press("esc")
 	it := carry(h)
-	if it == nil || it.label != "Carry on after signing in · 2 sessions" {
+	if it == nil || it.label != "Carry on stopped sessions · 2" {
 		t.Fatalf("the palette has %+v", it)
 	}
 	h.press("enter")

@@ -121,7 +121,7 @@ func TestArgvForAgent(t *testing.T) {
 	fixedPlugins(t, "decisions@claude-decisions", "postman@claude-plugins-official",
 		"superpowers@claude-plugins-official", "superpowers@synced", "workstream-planning@claude-skills")
 	r := loadWriter(t)
-	argv := r.Argv("")
+	argv := claudeArgv(t, r, "")
 	agents := agentJSON(t, argv)
 	if len(agents) != 1 {
 		t.Fatalf("want one agent, got %v", agents)
@@ -161,11 +161,11 @@ func TestArgvForAgent(t *testing.T) {
 func TestArgvResume(t *testing.T) {
 	fixedPlugins(t, "postman@claude-plugins-official")
 	r := loadWriter(t)
-	argv := r.Argv("abc")
+	argv := claudeArgv(t, r, "abc")
 	if !slices.Equal(argv[len(argv)-2:], []string{"--resume", "abc"}) {
 		t.Fatalf("argv %q doesn't end --resume abc", argv)
 	}
-	if !slices.Equal(argv[:len(argv)-2], r.Argv("")) {
+	if !slices.Equal(argv[:len(argv)-2], claudeArgv(t, r, "")) {
 		t.Fatalf("resume changed the rest of the command: %q", argv)
 	}
 }
@@ -181,14 +181,14 @@ func TestArgvPluginsUnlistedOrEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if argv := scout.Argv(""); slices.Contains(argv, "--settings") {
+	if argv := claudeArgv(t, scout, ""); slices.Contains(argv, "--settings") {
 		t.Fatalf("argv %q: a role without plugins turned some off", argv)
 	}
 	bare, err := Load(dir, "bare")
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := bare.Argv("")
+	argv := claudeArgv(t, bare, "")
 	if i := slices.Index(argv, "--settings"); i < 0 || argv[i+1] != `{"enabledPlugins":{"postman@claude-plugins-official":false}}` {
 		t.Fatalf("argv %q: want postman turned off", argv)
 	}
@@ -214,7 +214,7 @@ func TestBuiltinRolesRestrictNothing(t *testing.T) {
 		t.Fatalf("%d builtin roles, want %d", len(list), len(files))
 	}
 	for _, r := range list {
-		argv := r.Argv("")
+		argv := claudeArgv(t, r, "")
 		w := agentJSON(t, argv)[r.Name]
 		for _, field := range []string{"tools", "disallowedTools"} {
 			if v, ok := w[field]; ok {
@@ -238,7 +238,7 @@ func TestToolLimitFieldsAreIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := r.Argv("")
+	argv := claudeArgv(t, r, "")
 	w := agentJSON(t, argv)["old"]
 	for _, field := range []string{"tools", "disallowedTools"} {
 		if v, ok := w[field]; ok {
@@ -261,7 +261,7 @@ func TestArgvNoToolsLeavesThemOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := agentJSON(t, r.Argv(""))["builder"]
+	w := agentJSON(t, claudeArgv(t, r, ""))["builder"]
 	if _, ok := w["tools"]; ok {
 		t.Fatalf("agent %v: a role with no tools listed should have every tool", w)
 	}
@@ -404,7 +404,7 @@ func TestLoadTakesClaudeCodeAgentFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := agentJSON(t, r.Argv(""))["scout"]
+	agent := agentJSON(t, claudeArgv(t, r, ""))["scout"]
 	for _, f := range []string{"color", "permissionMode", "maxTurns"} {
 		if _, ok := agent[f]; ok {
 			t.Errorf("%s went into the command: %v", f, agent)
