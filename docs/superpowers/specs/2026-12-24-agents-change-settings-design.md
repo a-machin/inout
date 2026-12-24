@@ -43,3 +43,7 @@ A main agent whose project says nothing about itself is asked once to write it, 
 ## Not here
 
 Making or editing a theme file, and telling you when a setting that asks first was changed straight in the file.
+
+## Tried by hand
+
+In a throwaway InOut on 24 December: a tab changed the theme, a wrong theme and a number out of range were refused with a reason, `edit` with a made-up token in it was shown whole and refused with n, the prefix changed at y and went back through a second question, `ctrl+z` on the settings page took back an agent's change, and the MCP tool did the same as the command. A program outside the tab was refused. With no window open the prefix was refused and the wheel speed still changed.
