@@ -46,7 +46,8 @@ type Screen struct {
 // Part is the cells of a row a thing takes, from From up to To.
 type Part struct{ Row, From, To int }
 
-// Thing is one thing to take. Text is what's in its Parts, joined.
+// Thing is one thing to take. Text is what's in its Parts, joined, with a space
+// where an agent broke a command between words.
 type Thing struct {
 	Kind  Kind
 	Text  string
@@ -79,27 +80,67 @@ func (s Screen) Things() []Thing {
 type line struct {
 	text string
 	segs []seg
+	// unsure is a command of an agent's that goes on over several rows in a way
+	// that can't be joined for certain.
+	unsure bool
 }
 
-// seg is a row's part of a line: the row's text from byte from on, which is at
-// byte at of the line's.
-type seg struct{ row, from, at int }
+// seg is a row's part of a line: the row's n bytes from byte from on, which are
+// at byte at of the line's.
+type seg struct{ row, from, at, n int }
 
 func (s Screen) lines() []line {
 	var out []line
 	for i := 0; i < len(s.Rows); i++ {
-		l := line{text: s.Rows[i].Text, segs: []seg{{row: i}}}
+		l := line{text: s.Rows[i].Text, segs: []seg{{row: i, n: len(s.Rows[i].Text)}}}
+		if s.Agent && toolRow.MatchString(l.text) {
+			i = s.joinCommand(&l, i)
+			out = append(out, l)
+			continue
+		}
 		for ; i+1 < len(s.Rows); i++ {
 			from, on := s.runsOn(i)
 			if !on {
 				break
 			}
-			l.segs = append(l.segs, seg{row: i + 1, from: from, at: len(l.text)})
-			l.text += s.Rows[i+1].Text[from:]
+			l.add(s.Rows[i+1].Text, i+1, from)
 		}
 		out = append(out, l)
 	}
 	return out
+}
+
+// add puts row's text from byte from on at the end of l.
+func (l *line) add(text string, row, from int) {
+	l.segs = append(l.segs, seg{row: row, from: from, at: len(l.text), n: len(text) - from})
+	l.text += text[from:]
+}
+
+// joinCommand joins to l, row i, the rows its command goes on over, and gives
+// the last of them. Claude breaks one between words, leaves out the space there
+// and indents the rest. The next word would have fitted before a break that's
+// the command's own, and then it's left unsure.
+func (s Screen) joinCommand(l *line, i int) int {
+	for ; i+1 < len(s.Rows); i++ {
+		row, next := s.Rows[i].Text, s.Rows[i+1].Text
+		rest := strings.TrimLeft(next, " ")
+		indent := len(next) - len(rest)
+		if rest == "" || indent < 4 || strings.HasPrefix(rest, "⎿") {
+			break
+		}
+		words := strings.Fields(row)
+		last, first := ansi.StringWidth(words[len(words)-1]), ansi.StringWidth(strings.Fields(rest)[0])
+		fits := ansi.StringWidth(row)+1+first <= s.Cols
+		// A word too long for a row is broken inside, with no space to put back.
+		inside := ansi.StringWidth(row) >= s.Cols && last+first > s.Cols-indent
+		if fits || inside {
+			l.unsure = true
+			break
+		}
+		l.text += " "
+		l.add(next, i+1, indent)
+	}
+	return i
 }
 
 // agentMargin is how far short of the edge an agent may break a long link. It
@@ -142,12 +183,8 @@ func linkEnds(text string) bool {
 // parts is the cells bytes start to end of l take.
 func (s Screen) parts(l line, start, end int) []Part {
 	var out []Part
-	for i, sg := range l.segs {
-		segEnd := len(l.text)
-		if i+1 < len(l.segs) {
-			segEnd = l.segs[i+1].at
-		}
-		a, b := max(start, sg.at), min(end, segEnd)
+	for _, sg := range l.segs {
+		a, b := max(start, sg.at), min(end, sg.at+sg.n)
 		if a >= b {
 			continue
 		}

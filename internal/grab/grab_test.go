@@ -172,6 +172,12 @@ func TestWhereThingsAre(t *testing.T) {
 		"  It's at https://example.com/recipes/ph",
 		"  and there's more.")
 	word.Agent = true
+	// Claude's own line for a command, broken between words and indented.
+	broken := screen(40,
+		"  ⎿  $ cd recipes; npm test -- --watch",
+		"     src/login/form.test.ts",
+		"     --small")
+	broken.Agent = true
 	ended := screen(40,
 		"  It's at https://example.com/recipes/p.",
 		"  src/a.go has it.")
@@ -183,6 +189,7 @@ func TestWhereThingsAre(t *testing.T) {
 	}{
 		{"two on a row", screen(60, "On fix/login-timeout, commit 4f1c09e."), []string{"fix/login-timeout 0:3-20", "4f1c09e 0:29-36"}},
 		{"after wide characters", screen(60, "日本 src/a.go"), []string{"src/a.go 0:5-13"}},
+		{"a command of its own lines", broken, []string{"src/login/form.test.ts 1:5-27"}},
 		{"a sentence that ends at the edge", ended, []string{"https://example.com/recipes/p 0:10-39", "src/a.go 1:2-10"}},
 		{"over two rows", screen(20, "See https://example.", "com/recipes/12 now"), []string{"https://example.com/recipes/12 0:4-20 1:0-14"}},
 		{"over three rows", screen(10, "https://ex", "ample.com/", "photos"), []string{"https://example.com/photos 0:0-10 1:0-10 2:0-6"}},
@@ -202,5 +209,23 @@ func TestThingsDontOverlap(t *testing.T) {
 	want := []string{"command curl https://example.com/a/b.json -o out/b.json", "link https://example.com/tree/fix/login-timeout/src/a.go"}
 	if got := found(s); !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestACommandClaudeWraps(t *testing.T) {
+	s := screen(40,
+		"  ⎿  $ cd recipes; npm test -- --watch",
+		"     src/login/form.test.ts --reporter",
+		"     dot",
+		"",
+		"⏺ Bash(cd recipes && npm run photos --",
+		"      --small)")
+	s.Agent = true
+	want := []string{
+		"cd recipes; npm test -- --watch src/login/form.test.ts --reporter dot 0:7-38 1:5-38 2:5-8",
+		"cd recipes && npm run photos -- --small 4:7-38 5:6-13",
+	}
+	if got := parts(s); !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }

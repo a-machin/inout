@@ -301,3 +301,23 @@ func TestGrabbingScrolledBack(t *testing.T) {
 		t.Error("typing it in left the view scrolled back")
 	}
 }
+
+// What pressing prefix h costs, on a screen with something on every row.
+func BenchmarkGrab(b *testing.B) {
+	m := fullWindow(b)
+	_, rows := m.termArea()
+	lines := map[int]string{}
+	for y := range rows {
+		lines[y] = fmt.Sprintf("  \x1b[1mfix/photos-%d\x1b[m is commit 4f1c09e and changes src/recipe%d.go:88, see https://example.com/recipes/%d", y, y, y)
+	}
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeScreen, Tab: m.termID(), Rows: rows, Full: true,
+		Lines: lines, Cursor: &protocol.Cursor{}}})
+	b.ReportAllocs()
+	for b.Loop() {
+		m.startGrab()
+		if m.grab == nil {
+			b.Fatal("no letters")
+		}
+		m.leaveGrab()
+	}
+}

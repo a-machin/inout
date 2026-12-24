@@ -45,7 +45,7 @@ A click puts the letters away too. If they go by themselves, as the session clos
 | File | A path with a slash and an ending, with or without `:88` or `:88:3`. A full path (`/srv/recipes` or `~/recipes`) without an ending. A name on its own when its ending is one of a list (`form.ts:88`, `README.md`) |
 | Branch | What git prints around one (`On branch x`, `[x 4f1c09e]`, `git:(x)`, `origin/x`, `Switched to branch 'x'`), a name starting `fix/`, `feature/` and the like, "branch x" when x has a `-`, `/`, `_` or digit in it, and the branches your open sessions are on |
 | Commit | 7 to 40 hex digits with both a letter and a digit in them, or any after the word "commit" |
-| Command | After a shell's prompt mark. In an agent's session also `⏺ Bash(...)`, and a paragraph whose every line starts with a known program and doesn't read as a sentence |
+| Command | After a shell's prompt mark. In an agent's session also Claude's own lines for one it runs (`⏺ Bash(...)` and `⎿  $ ...`), and a paragraph whose every line starts with a known program and doesn't read as a sentence |
 
 Links and files come from `internal/linkscan`, which the links list uses. The rest is new, in `internal/grab`, which is given text and gives back things with the cells they take. It never looks at the disk, so a path that doesn't exist gets a letter too. The branches of open sessions are already in the window.
 
@@ -69,11 +69,51 @@ Links and files come from `internal/linkscan`, which the links list uses. The re
 
 A row that fills the terminal runs on into the next, as copy mode has it. Claude also breaks a long link itself, a little short of the edge, and indents the rest. In an agent's session a link that runs to within six cells of the edge is joined to the first word of the next row when that word looks like part of a link (it has a `/`, `-`, `=`, digit and so on in it). If it was wrong you'd see it: the next row's word is lit too. The six is a guess until it has been tried on Claude's real output.
 
+## A command Claude wrapped itself
+
+Seen in a real session: Claude breaks a command between words, leaves out the space and indents the rest by five. So a row is joined to the next with a space when the next word wouldn't have fitted on it. If it would have, the break is the command's own and there's no letter for it. Nor is there when a single word was too long for a row.
+
+## Does it spend tokens without being asked?
+
+Token use: none, on low or high. It never calls a model, adds nothing to a hook, and types into a session only when Ash presses a capital, without Enter, so no turn starts. It doesn't need the token use setting's check.
+
+## What it costs
+
+Nothing until the key is pressed. Then it reads the rows on screen once, on the window's thread: no files, no git. It should take under 10 ms on a full screen, so it's never felt. `BenchmarkGrab` measures it.
+
+## When my turn comes
+
+In this order, from the worktree:
+
+```sh
+scripts/build
+scripts/test ./internal/grab ./internal/linkscan ./internal/keys ./internal/acts
+scripts/test ./internal/app -run '(?i)(grab|letter|capital|sametext|frozen|meanwhile|menu|help|readme|popup|copymode|lookcopy|copies|sideview|arrang)' -bench '^BenchmarkGrab$'
+# only if the golden screens differ and what's drawn is right, then read the diff:
+scripts/test ./internal/app -run '^(TestGrabLook|TestLookKeyPopup|TestLookPrefixMenu)$' -update
+git diff internal/app/testdata
+```
+
+Then by hand, in a tmux with a socket of its own, on a throwaway with its own home, state and settings, and a `pbcopy` of its own so Ash's clipboard isn't touched:
+
+```sh
+D=$(mktemp -d /tmp/gl.XXXX); mkdir $D/b $D/c $D/s $D/h
+cp bin/inout $D/b/; printf '#!/bin/sh\ncat > %s/copied\n' $D > $D/b/pbcopy; chmod +x $D/b/pbcopy
+echo '{"notify": false, "shell": "/bin/zsh", "improvements": {"enabled": false}}' > $D/c/settings.json
+tmux -L grab -f /dev/null new-session -d -x 160 -y 45 "env -i HOME=$D/h INOUT_CONFIG_DIR=$D/c INOUT_STATE_DIR=$D/s TMPDIR=$D PATH=$D/b:/usr/bin:/bin TERM=tmux-256color COLORTERM=truecolor LANG=en_GB.UTF-8 $D/b/inout"
+```
+
+1. A made-up session's output at 160 and 100 columns: the letters, the colours, a copy, a capital, `esc`.
+2. The same in a split, in a float, scrolled back and in the light theme.
+3. One press against a letter then `enter`, and dimming against none.
+
+It ends with prefix `Q` in the throwaway, then its folder and `bin/` go.
+
 ## Left out
 
 - Opening things: the links list does.
 - Scrollback above what's on screen, columns 1 and 2, and links hidden behind other text.
-- Commands over several lines (ending in `\`), and ones Claude has wrapped over two rows, its `Bash(...)` lines included. Joining them wrongly would copy a wrong command. To look at on a real Claude, as they are common.
+- Commands over several lines, as joining them would copy a wrong one. One Claude has wrapped is joined: see below.
 - Paths with spaces in them, and folders without a full path.
 
 ## Tests

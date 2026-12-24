@@ -29,7 +29,13 @@ var (
 		regexp.MustCompile(`^➜\s+\S+\s+(?:git:\(\S*\)\s*)?(?:✗\s*)?` + started),
 		regexp.MustCompile(`^(?:.*\s)?❯\s+` + started),
 	}
-	toolRe = regexp.MustCompile(`^\s*[⏺●•]\s+Bash\((.+)\)$`)
+	// toolRe are Claude's own lines for a command it runs, and toolRow the start
+	// of one.
+	toolRe = []*regexp.Regexp{
+		regexp.MustCompile(`^\s*[⏺●•]\s+Bash\((.+)\)$`),
+		regexp.MustCompile(`^\s*⎿\s+\$\s+(.+)$`),
+	}
+	toolRow = regexp.MustCompile(`^\s*(?:[⏺●•]\s+Bash\(|⎿\s+\$\s)`)
 	// farRight is what some prompts have at the end of the row: a tick, the time
 	// or how long the last command took.
 	farRight = regexp.MustCompile(`\s{4,}(?:[✔✓✗✘].*|\d{1,2}:\d{2}\S*|\d+(?:\.\d+)?m?s)$`)
@@ -39,7 +45,9 @@ var (
 func (s Screen) commands(lines []line) []span {
 	out := make([]span, len(lines))
 	for i, l := range lines {
-		out[i] = s.prompted(l.text)
+		if !l.unsure {
+			out[i] = s.prompted(l.text)
+		}
 	}
 	if !s.Agent {
 		return out
@@ -66,8 +74,10 @@ func (s Screen) commands(lines []line) []span {
 // prompted is the command after text's prompt mark.
 func (s Screen) prompted(text string) span {
 	if s.Agent {
-		if m := toolRe.FindStringSubmatchIndex(text); m != nil {
-			return span{m[2], m[3]}
+		for _, re := range toolRe {
+			if m := re.FindStringSubmatchIndex(text); m != nil {
+				return span{m[2], m[3]}
+			}
 		}
 	}
 	res := promptRe
