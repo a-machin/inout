@@ -79,6 +79,7 @@ Token use: none, on low and high alike. It calls no model, types nothing into a 
 - **bash and fish.** bash has no "before a command" hook: it takes a `DEBUG` trap and `PROMPT_COMMAND`, given with `--rcfile`, which a login shell ignores, so it would have to be started another way. fish has the events (`fish_preexec`, `fish_postexec`) and could be given them with `--init-command`, which is the easier of the two.
 - `sh`, a shell over SSH, one whose own files clear zsh's hooks as it starts, and shells that were open before this: they stay exactly as they were.
 - A shell after `exec zsh`, or after its hooks are cleared: it goes back to how shells were.
+- A command can lose its `◌` while it still runs: `vared` and `select`, which wait with zsh's prompt settings on, and rarely a full-screen program while the Mac is so busy that InOut's looks at the tab go unanswered twice in a row. How it ended still shows.
 - The time includes the user's own `precmd` function, which zsh runs before any hook.
 - A `DEBUG` trap runs for InOut's lines too. `set -x` shows two or three of them for each command.
 - Going between commands, running one again, and a notification when one ends.
