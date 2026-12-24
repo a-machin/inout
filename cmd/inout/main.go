@@ -135,6 +135,8 @@ func runApp() error {
 	}
 	defer logFile.Close()
 	log.SetOutput(logFile)
+	// Before anything that can be slow, so that a slow start is in the log.
+	defer perflog.Start(paths.Perf(), perflog.Window)()
 
 	s, err := settings.Load(paths.Settings())
 	notice := ""
@@ -142,33 +144,30 @@ func runApp() error {
 		log.Printf("app: %v; using the default settings", err)
 		notice = "The settings file couldn't be read, so the defaults are in use. See " + paths.AppLog() + "."
 	}
-	connect := func(ctx context.Context) (app.Server, error) {
-		c, err := client.Connect(ctx)
+	connect := func(ctx context.Context, say app.Say) (app.Server, error) {
+		c, err := client.ConnectSaying(ctx, say)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	}
-	// After an install, Connect waits for the old server to stop (up to 10 s)
-	// and then for the new one to answer (up to 10 s, or 15 s when the first
-	// one it starts gives up waiting for the old one).
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	conn, err := connect(ctx)
-	cancel()
-	if err != nil {
-		log.Printf("app: connecting: %v", err)
-		return fmt.Errorf("couldn't reach the InOut server: %w", err)
-	}
+	quietly := func(ctx context.Context) (app.Server, error) { return connect(ctx, func(string, string) {}) }
 	home, _ := os.UserHomeDir()
-	needsYou, light := "", false
-	if c, ok := conn.(*client.Conn); ok {
-		needsYou, light = c.NeedsYou(), c.Light()
-	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings()})
-	defer perflog.Start(paths.Perf(), perflog.Window)()
-	window := app.NewPaced(m)
-	_, err = tea.NewProgram(window, tea.WithFilter(app.Filter), tea.WithOutput(window.Terminal(os.Stdout))).Run()
+	opts := app.Options{Settings: s, Connect: quietly, Home: home, Notice: notice, AppState: paths.AppState(), SettingsFile: paths.Settings()}
+	// After an install, connecting waits for the old server to stop (up to
+	// 10 s) and then for the new one to answer (up to 10 s, or 15 s when the
+	// first one it starts gives up waiting for the old one).
+	m := app.NewOpening(opts, func(ctx context.Context, say app.Say) (app.Server, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		return connect(ctx, say)
+	})
+	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter), tea.WithOutput(m.Terminal(os.Stdout))).Run()
 	m.Left()
+	if m.Err() != nil {
+		log.Printf("app: connecting: %v", m.Err())
+		return fmt.Errorf("couldn't reach the InOut server: %w", m.Err())
+	}
 	return err
 }
 

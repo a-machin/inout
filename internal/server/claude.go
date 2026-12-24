@@ -240,6 +240,9 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
 		}
+		if e.Name == "SessionStart" {
+			ts.claudeUp(tabID)
+		}
 		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:

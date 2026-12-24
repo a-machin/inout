@@ -107,7 +107,15 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string, retry 
 		log.Printf("server: the tab history is full, so tab %s is only in the permanent record (inout tab closed --all)", rec.ID)
 		return c
 	}
-	ts.closedTabs.insert(ts.lostKept, c)
+	// They come back in another order than the bar's (see comebackOrder).
+	at := ts.lostKept
+	for i, k := range ts.closedTabs.list()[:ts.lostKept] {
+		if k.At == ts.startedAt && k.order > c.order {
+			at = i
+			break
+		}
+	}
+	ts.closedTabs.insert(at, c)
 	ts.lostKept++
 	ts.closedChanged = true
 	return c

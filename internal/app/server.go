@@ -316,6 +316,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.countBack()
 	m.keepFlags(old)
 	m.prunePanes()
 	m.sidesListed()
