@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -72,7 +75,7 @@ func TestFocusModeHidesTheOtherProjects(t *testing.T) {
 	if h.m.toast != nil || h.m.waiting() != 0 || h.m.sessionsWorking() != 1 {
 		t.Errorf("toast %v, %d waiting, %d working, want none, 0 and 1", h.m.toast, h.m.waiting(), h.m.sessionsWorking())
 	}
-	if !strings.Contains(h.plain(), "Focus mode: Recipe app") {
+	if !strings.Contains(h.plain(), "Focus mode: Recipe app · 1 needs you elsewhere") {
 		t.Errorf("nothing says it's on:\n%s", h.plain())
 	}
 	golden(t, h, "focus-on-160x40")
@@ -152,8 +155,8 @@ func TestFocusModeKeepsAnotherProjectsBlockedSessionOffTheBar(t *testing.T) {
 		t.Fatalf("the bar should say so with focus mode off:\n%s", got)
 	}
 	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, tabs...)
-	if got := h.plain(); strings.Contains(got, "Sign-in form") || strings.Contains(got, "need you") || strings.Contains(got, "needs you") {
-		t.Errorf("the bar still has it:\n%s", got)
+	if got := h.plain(); strings.Contains(got, "Sign-in form") || strings.Contains(got, "◆") || !strings.Contains(got, "1 needs you elsewhere") {
+		t.Errorf("the bar should only count it:\n%s", got)
 	}
 }
 
@@ -214,5 +217,82 @@ func TestFocusModeFoldedHeadingCountsOnlyItsProject(t *testing.T) {
 	got := h.m.focusRows([]col1Row{row})
 	if len(got) != 1 || got[0].Counts != (col1Counts{Working: 1}) {
 		t.Fatalf("rows %+v, want the heading with only its own project's counts", got)
+	}
+}
+
+func TestFocusModeAlwaysCountsWhoWaitsElsewhere(t *testing.T) {
+	h, _ := focusHarness(t)
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, focusTabsList()...)
+	if got := ansi.Strip(h.m.focusBar(200)); strings.Contains(got, "elsewhere") {
+		t.Errorf("%q counts nobody", got)
+	}
+	tabs := nowAsks(nowAsks(focusTabsList(), "l1", "push it?", h.m.now()), "l2", "which address?", h.m.now())
+	h.focusOn(h.m.focusOn, tabs...)
+	for room, want := range map[int]string{200: "2 need you elsewhere", 48: "2 need you elsewhere", 34: "2 need you elsewhere", 20: "2 need you elsewhere", 5: "+2"} {
+		if got := ansi.Strip(h.m.focusBar(room)); !strings.Contains(got, want) || ansi.StringWidth(got) > room {
+			t.Errorf("in %d columns it's %q, want %q in it", room, got, want)
+		}
+	}
+	h.m.openPalette(false)
+	if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool {
+		return it.action == keys.LeaveFocus && strings.Contains(it.label, "2 need you elsewhere")
+	}) {
+		t.Error("the palette's way to leave doesn't count them")
+	}
+}
+
+func TestAnAgentTurnsFocusModeOnAndOff(t *testing.T) {
+	h, _ := focusHarness(t)
+	ask := func(name, project string) protocol.Act {
+		h.srv.take()
+		h.server(protocol.Message{Type: protocol.TypeAct, ID: "1", Act: &protocol.Act{Name: name, Project: project, By: "Photo prototype"}})
+		return *h.srv.last(t, protocol.TypeAct).Act
+	}
+	if got := ask(acts.FocusProject, "login"); got.Why != "" || got.Busy || got.Undo != acts.LeaveFocus || !strings.Contains(got.Said, "Login page") {
+		t.Fatalf("answered %+v", got)
+	}
+	if got := ask(acts.FocusProject, ""); got.Why == "" {
+		t.Errorf("the top level: answered %+v, want why not", got)
+	}
+	h.focusOn(&protocol.Focus{Project: "login", Since: h.m.now().Unix()}, nowAsks(focusTabsList(), "r1", "which unit?", h.m.now())...)
+	if got := ask(acts.FocusProject, "login"); got.Undo != "" || !strings.Contains(got.Said, "already") {
+		t.Errorf("on it already: answered %+v", got)
+	}
+	if got := ask(acts.LeaveFocus, ""); got.Undo != acts.FocusProject+" login" || h.m.focusOn != nil || h.m.mode != modeOpened {
+		t.Errorf("leaving: answered %+v, focus %v, mode %v, want it off with the list up", got, h.m.focusOn, h.m.mode)
+	}
+}
+
+func TestFocusModeNarrowsAllProjectsAndWhatWasJustOpened(t *testing.T) {
+	h, _ := focusHarness(t)
+	tabs := focusTabsList()
+	h.m.opened.tabs, h.m.opened.until = []string{"l1"}, h.m.now().Add(time.Minute)
+	h.m.focused = "r1"
+	if len(h.m.openedNow()) != 1 {
+		t.Fatal("l1 should be just opened with focus mode off")
+	}
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, tabs...)
+	if got := h.m.openedNow(); len(got) != 0 {
+		t.Errorf("still says %v was just opened", got)
+	}
+	var ids []string
+	for _, r := range h.m.shell.list.everythingRows(h.m, 40) {
+		if r.Tab != "" {
+			ids = append(ids, r.Tab)
+		}
+	}
+	if !slices.Equal(ids, []string{"r1"}) {
+		t.Errorf("All projects lists %v, want only r1", ids)
+	}
+}
+
+func TestFocusModeUnderAnotherProjectsFoldedHeading(t *testing.T) {
+	h, _ := focusHarness(t)
+	h.m.projects = []protocol.ProjectInfo{{ID: "login", Name: "Login page", Repo: "/r", Working: 2}, {ID: "recipe", Name: "Recipe app", Repo: "/r", NeedsYou: 1}, {ID: "third", Name: "Shopping list", Repo: "/r", NeedsYou: 1}}
+	h.m.focusOn = &protocol.Focus{Project: "recipe"}
+	row := col1Row{Kind: col1Repo, ID: repoRow("/r"), Repo: "/r", Project: "login", Open: true, Folded: true, Counts: col1Counts{Working: 2, NeedsYou: 2}}
+	got := h.m.focusRows([]col1Row{row})
+	if len(got) != 1 || got[0].Counts != (col1Counts{Working: 2, NeedsYou: 1}) {
+		t.Fatalf("rows %+v, want the open project's counts and the focused one's", got)
 	}
 }

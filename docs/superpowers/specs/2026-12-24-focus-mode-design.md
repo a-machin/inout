@@ -12,6 +12,11 @@ Status: built, and reviewed once. Stacked on go-to-just-started, which changes t
 
 Nothing is stopped, answered or lost. Other projects' sessions carry on.
 
+## From InOut's main agent (forum p143)
+
+- **An agent can turn it on or off with `run_action`, when Ash asks.** `focus-project <project>` and `leave-focus` are among the actions that are only for when he asked. Like those, they wait while he's typing or in the middle of something. The answer says how to undo it, and a line in the window says which session did it.
+- **The line always counts who needs him elsewhere**: "Focus mode: Recipe app · 2 need you elsewhere". It isn't purple and makes no toast or sound. In a narrow bar the words go first and the count stays, down to "+2". A click on it leaves focus mode and lists them, and so does "Leave focus mode · 2 need you elsewhere" in the palette.
+
 ## Our picks
 
 - **No end time.** It lasts until he leaves it.
@@ -25,7 +30,6 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 - **Going from one project's focus to another's** keeps the time it began, so leaving lists what asked during both.
 - **The All projects list in column 2** has only this project's sessions too, as its counts do.
 - **If it goes off without him leaving it** (another window did, the project was archived, the server restarted), a line says so and points at Notifications. No list opens, as he may be typing.
-- **An agent can't turn it on or off.** It hides what others need, so it's his.
 - **The list doesn't say how long a settled question waited**, as InOut doesn't keep when it was settled. It says when it was asked. A session that has closed since is only in Notifications.
 
 ## Not covered
@@ -37,7 +41,7 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 
 - `focus-mode` from a window: `project`, or "" for off.
 - `focusMode: {project, since}` on each tab list, left out when it's off.
-- Two actions, `focus-project` and `leave-focus`, with no keys. No setting, MCP tool or state file.
+- Two actions, `focus-project` and `leave-focus`, with no keys, which agents have too. No setting, MCP tool or state file.
 
 ## Token use
 

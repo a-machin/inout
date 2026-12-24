@@ -16,7 +16,7 @@ var actFlags = []flagDoc{
 }
 
 var actUsage = usage{
-	what:  "Runs one of InOut's own actions in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere apart: only run one of those when they asked to go. A tab is its id, its number in this project or its name.",
+	what:  "Runs one of InOut's own actions in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere or change what shows apart: only run one of those when they asked. A tab is its id, its number in this project or its name.",
 	forms: []string{"inout act", "inout act <action> [<tab, project or heading>] " + synopsis(actFlags)},
 	flags: actFlags,
 	examples: []string{

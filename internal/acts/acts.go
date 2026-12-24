@@ -21,18 +21,20 @@ const (
 
 // The actions the window or the server has code of its own for.
 const (
-	SplitPane   = "split-pane"
-	TakeOutPane = "take-out-pane"
-	SwapPanes   = "swap-panes"
-	Fold        = "fold"
-	Unfold      = "unfold"
-	Zoom        = "zoom"
-	GoToProject = "go-to-project"
-	RenameTab   = "rename-tab"
-	MoveTab     = "move-tab"
-	CloseTab    = "close-tab"
-	ReopenTab   = "reopen-tab"
-	TabHistory  = "tab-history"
+	SplitPane    = "split-pane"
+	TakeOutPane  = "take-out-pane"
+	SwapPanes    = "swap-panes"
+	Fold         = "fold"
+	Unfold       = "unfold"
+	Zoom         = "zoom"
+	GoToProject  = "go-to-project"
+	RenameTab    = "rename-tab"
+	MoveTab      = "move-tab"
+	CloseTab     = "close-tab"
+	ReopenTab    = "reopen-tab"
+	TabHistory   = "tab-history"
+	FocusProject = "focus-project"
+	LeaveFocus   = "leave-focus"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -43,8 +45,8 @@ type Act struct {
 	What string
 	On   On
 	Must bool // On has to be named
-	// Goes is that it takes the user somewhere, so it's only for when they
-	// asked to be.
+	// Goes is that it takes the user somewhere or changes what shows, so it's
+	// only for when they asked.
 	Goes bool
 	// Server is that it needs no window.
 	Server bool
@@ -83,6 +85,8 @@ var all = []Act{
 	{Name: "catch-up", Goes: true, What: "opens the page of what waits, finished and is in progress"},
 	{Name: "settings", Goes: true, What: "opens the settings"},
 	{Name: "help", Goes: true, What: "opens the help"},
+	{Name: FocusProject, On: Project, Must: true, Goes: true, What: "turns focus mode on: other projects' rows, toasts and notifications are hidden, with a count of those that need the user"},
+	{Name: LeaveFocus, Goes: true, What: "turns focus mode off, and lists what waited in other projects"},
 }
 
 // Why an agent can't run the rest.
@@ -114,9 +118,7 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"focus-project": "it hides what other projects need, so it's the user's to turn on",
-	"leave-focus":   "only the user turns focus mode off, as they turned it on",
-	"copy-mode":     needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
+	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
 	"float": needsHands, "global-float": needsHands,
 
 	// The quick keys for a split.

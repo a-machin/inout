@@ -16,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
@@ -61,7 +62,7 @@ func (m *Model) focusTold(on *protocol.Focus) {
 		return
 	}
 	m.focusLeft = nil
-	if on == nil && m.focusOn != nil {
+	if on == nil && m.focusOn != nil && m.notice == "" { // what a restart lost matters more
 		m.notice = focusEnded
 	}
 	m.focusOn = on
@@ -149,8 +150,10 @@ func (m *Model) focusRows(rows []col1Row) []col1Row {
 // ---- going in and out ----
 
 // canFocus reports whether focus mode can go on the project column 2 lists.
-func (m *Model) canFocus() bool {
-	p := m.projectInfo(m.viewed())
+func (m *Model) canFocus() bool { return m.canFocusOn(m.viewed()) }
+
+func (m *Model) canFocusOn(project string) bool {
+	p := m.projectInfo(project)
 	return p.ID != "" && !p.Archived && (m.focusOn == nil || m.focusOn.Project != p.ID)
 }
 
@@ -160,12 +163,17 @@ func (m *Model) focusProject() {
 		m.notice = "Go to a project first, then focus on it"
 		return
 	}
+	m.focusOnProject(m.viewed())
+}
+
+// focusOnProject asks the server for it.
+func (m *Model) focusOnProject(project string) {
 	if m.link != linkUp {
 		m.notice = focusNoServer
 		return
 	}
 	m.clearToast() // it may be about another project
-	m.send(protocol.Message{Type: protocol.TypeFocusMode, Project: m.viewed()})
+	m.send(protocol.Message{Type: protocol.TypeFocusMode, Project: project})
 }
 
 // leaveFocus turns it off and lists what waited in the other projects. That's
@@ -226,9 +234,58 @@ func (m *Model) waitedOutside(was protocol.Focus) (rows []string, says map[strin
 	return rows, says
 }
 
+// actFocus is focus mode put on or left by an agent the user asked. Leaving
+// lists what waited, as it does for them.
+func (m *Model) actFocus(a protocol.Act) protocol.Act {
+	back := acts.LeaveFocus
+	if m.focusOn != nil {
+		back = acts.FocusProject + " " + m.focusOn.Project
+	}
+	if a.Name == acts.LeaveFocus {
+		if m.focusOn == nil {
+			return protocol.Act{Said: "focus mode is off already"}
+		}
+		m.leaveFocus()
+		return protocol.Act{Said: "focus mode is off", Undo: back}
+	}
+	if m.focusOn != nil && m.focusOn.Project == a.Project {
+		return protocol.Act{Said: "focus mode is on " + m.projectName(a.Project) + " already"}
+	}
+	if !m.canFocusOn(a.Project) {
+		return actWhy("focus mode goes on a project that's open, not the top level")
+	}
+	m.focusOnProject(a.Project)
+	return protocol.Act{Said: "focus mode is on " + m.projectName(a.Project), Undo: back}
+}
+
 // ---- the line ----
 
-// focusBar is the line that says focus mode is on, as it fits in room columns.
+// waitingOutside is how many sessions in other projects wait for the user
+// while focus mode is on.
+func (m *Model) waitingOutside() int {
+	if m.focusOn == nil {
+		return 0
+	}
+	n := 0
+	for _, id := range waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats)) {
+		if t, ok := m.toastTab(id); ok && !m.tabInFocus(&t) {
+			n++
+		}
+	}
+	return n
+}
+
+// needElsewhere is that count in words, "" for none.
+func needElsewhere(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " " + needYou(n) + " elsewhere"
+}
+
+// focusBar is the line that says focus mode is on and how many wait elsewhere,
+// as it fits in room columns. The count is the last to go, so nothing waits
+// unseen, and it isn't purple, as it's only for when they look.
 func (m *Model) focusBar(room int) string {
 	if m.focusOn == nil {
 		return ""
@@ -236,13 +293,15 @@ func (m *Model) focusBar(room int) string {
 	const mode, how = "Focus mode", " · leave from the palette"
 	blue, muted := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Muted)
 	name := ": " + ansi.Truncate(cleanWhole(m.projectName(m.focusOn.Project)), openedNameMax, "…")
-	switch {
-	case ansi.StringWidth(mode+name+how) <= room:
-		return blue.Render(mode+name) + muted.Render(how)
-	case ansi.StringWidth(mode+name) <= room:
-		return blue.Render(mode + name)
-	case ansi.StringWidth(mode) <= room:
-		return blue.Render(mode)
+	n := m.waitingOutside()
+	count, short := "", ""
+	if n > 0 {
+		count, short = " · "+needElsewhere(n), "+"+strconv.Itoa(n)
+	}
+	for _, w := range [][2]string{{mode + name, count + how}, {mode + name, count}, {mode, count}, {"", needElsewhere(n)}, {"", short}} {
+		if text := w[0] + w[1]; text != "" && ansi.StringWidth(text) <= room {
+			return blue.Render(w[0]) + muted.Render(w[1])
+		}
 	}
 	return ""
 }

@@ -46,7 +46,7 @@ const (
 	// are still stopped after a usage limit has lifted.
 	CarryOn Action = "carry-on"
 	// FocusProject keeps what other projects say out of the window until
-	// LeaveFocus. Both are in the palette only.
+	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
 	CopyMode     Action = "copy-mode"
