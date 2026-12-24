@@ -174,6 +174,13 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
+	settingsArgs struct {
+		Project string  `json:"project,omitempty" jsonschema:"the project whose settings they are, by id or name, or this for this tab's own"`
+		Name    string  `json:"name,omitempty" jsonschema:"the setting's name, from the list"`
+		Value   *string `json:"value,omitempty" jsonschema:"what to set it to, as text (off, 24, #88c0d0)"`
+		Clear   bool    `json:"clear,omitempty" jsonschema:"true to take it out, so the main settings count again"`
+		IfEmpty bool    `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
+	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
 		Project string `json:"project,omitempty" jsonschema:"an existing project to make its home, by id or name"`
@@ -308,6 +315,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
+	add(m, s, "settings", "A project's settings (name, repo, about, colour, agent, model, notifications and more), each with what it's for and where its value came from, and for the harness or a main agent a way to change one with name and value or clear when the user asks, which says how to undo it.",
+		func(a settingsArgs) (string, any) { return "settings", a })
 	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
