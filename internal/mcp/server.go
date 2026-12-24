@@ -152,20 +152,43 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"another project of the same repo to add it to, by its id or name; this tab's own project when left out"`
 	}
 	boardListArgs struct {
-		Search  string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
-		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done"`
-		Project string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
-		Repo    bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Search   string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column   string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+		Project  string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
+		Repo     bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Archived bool   `json:"archived,omitempty" jsonschema:"with repo, the archived projects that have unfinished cards too"`
+		Deleted  bool   `json:"deleted,omitempty" jsonschema:"the cards deleted in the last 30 days instead, which board_restore brings back"`
 	}
 	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
 	// the title or notes, and an unset take doesn't clear who is on the card.
 	boardUpdateArgs struct {
+		ID         string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
+		Column     string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Title      string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes      string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
+		Take       bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+		Leave      bool   `json:"leave,omitempty" jsonschema:"take yourself off it (the harness and main agents: whoever is on it)"`
+		ClearNotes bool   `json:"clearNotes,omitempty" jsonschema:"empty its notes"`
+		Project    string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
+	}
+	// boardUpdateSent is boardUpdateArgs as the server takes it, where a field
+	// that's there and empty clears what it's for.
+	boardUpdateSent struct {
+		ID      string  `json:"id"`
+		Column  string  `json:"column,omitempty"`
+		Title   string  `json:"title,omitempty"`
+		Notes   *string `json:"notes,omitempty"`
+		Take    *bool   `json:"take,omitempty"`
+		Project string  `json:"project,omitempty"`
+	}
+	boardCardArgs struct {
 		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
-		Column  string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
-		Title   string `json:"title,omitempty" jsonschema:"a new title"`
-		Notes   string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
-		Take    bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
-		Project string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
+		Project string `json:"project,omitempty" jsonschema:"the project the card belongs to, by its id or name; this tab's own project when left out"`
+	}
+	boardMoveArgs struct {
+		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
+		Project string `json:"project" jsonschema:"the project to move it to, by its id or name"`
+		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done; the one it's in when left out"`
 	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
@@ -297,12 +320,18 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole; the oldest are left out, and before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
-	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo when you name it in project, for an idea or task that isn't being done now, and gives its id.",
+	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo (the harness: any open project's) when you name it in project, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })
 	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word.",
 		func(a boardListArgs) (string, any) { return "board-list", a })
 	add(m, s, "board_update", "Moves, edits or takes a card on this project's board, or on another project's of the same repo.",
-		func(a boardUpdateArgs) (string, any) { return "board-update", a })
+		func(a boardUpdateArgs) (string, any) { return "board-update", a.sent() })
+	add(m, s, "board_delete", "Deletes a card this session added, or for the harness and a project's main agent any card, which board_restore brings back for 30 days.",
+		func(a boardCardArgs) (string, any) { return "board-delete", a })
+	add(m, s, "board_restore", "Brings back a deleted card with its own id, for whoever could delete it (board_list with deleted true gives those there are).",
+		func(a boardCardArgs) (string, any) { return "board-restore", a })
+	add(m, s, "board_move", "Moves a card this session added to another project of the same repo, or for a project's main agent any card, and for the harness between any two projects, where it gets a new id.",
+		func(a boardMoveArgs) (string, any) { return "board-move", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
@@ -527,4 +556,16 @@ func absolute(path string) string {
 		return abs
 	}
 	return path
+}
+
+// sent is a as the server takes it.
+func (a boardUpdateArgs) sent() boardUpdateSent {
+	out := boardUpdateSent{ID: a.ID, Column: a.Column, Title: a.Title, Project: a.Project}
+	if a.Notes != "" || a.ClearNotes {
+		out.Notes = &a.Notes
+	}
+	if a.Take || a.Leave {
+		out.Take = &a.Take
+	}
+	return out
 }

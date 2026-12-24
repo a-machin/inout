@@ -52,7 +52,7 @@ func TestIDsNeverReused(t *testing.T) {
 	b, dir := open(t)
 	add(t, b, Card{Title: "one"}, t0)
 	c2 := add(t, b, Card{Title: "two"}, t0)
-	if err := b.Delete(c2.ID); err != nil {
+	if _, err := b.Delete(c2.ID, t0); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Open(dir)
@@ -62,7 +62,7 @@ func TestIDsNeverReused(t *testing.T) {
 	if c := add(t, b, Card{Title: "three"}, t0); c.ID != "b3" {
 		t.Fatalf("id = %q, want b3", c.ID)
 	}
-	if err := b.Delete("b99"); !errors.Is(err, ErrNoCard) {
+	if _, err := b.Delete("b99", t0); !errors.Is(err, ErrNoCard) {
 		t.Fatalf("delete unknown = %v, want ErrNoCard", err)
 	}
 }
@@ -339,7 +339,9 @@ func TestUnreadableFile(t *testing.T) {
 		}
 		_, addErr := b.Add(Card{Title: "fresh"}, t0)
 		_, updateErr := b.Update("b1", Change{Title: &title}, t0)
-		for op, err := range map[string]error{"Add": addErr, "Update": updateErr, "Delete": b.Delete("b1")} {
+		_, deleteErr := b.Delete("b1", t0)
+		_, restoreErr := b.Restore("b1", t0)
+		for op, err := range map[string]error{"Add": addErr, "Update": updateErr, "Delete": deleteErr, "Restore": restoreErr} {
 			if err == nil || err.Error() != "The board's file can't be read, so nothing was changed: "+path {
 				t.Errorf("%s: %s gave %v", what, op, err)
 			}
@@ -546,5 +548,89 @@ func TestListSeesTheFileChange(t *testing.T) {
 	}
 	if cards, _ := b.List("", ""); len(cards) != 2 {
 		t.Fatalf("%d cards, want 2", len(cards))
+	}
+}
+
+// A deleted card is kept, comes back as it was with its own id, and only once.
+func TestDeletedCardComesBack(t *testing.T) {
+	b, dir := open(t)
+	add(t, b, Card{Title: "first"}, t0)
+	c := add(t, b, Card{Title: "keep", Notes: "all of it", Column: Doing, On: "1B1", By: From{Tab: "t", Key: "1B1"}}, t0)
+	add(t, b, Card{Title: "last"}, t0.Add(time.Hour))
+	if got, err := b.Delete(c.ID, t0.Add(2*time.Hour)); err != nil || got != c {
+		t.Fatalf("deleted %+v, %v", got, err)
+	}
+	if cards, _ := b.List("", ""); len(cards) != 2 {
+		t.Fatalf("still there: %+v", cards)
+	}
+	b, _ = Open(dir)
+	gone, err := b.Deleted(t0.Add(3 * time.Hour))
+	if err != nil || len(gone) != 1 || gone[0].Card != c || gone[0].Deleted != t0.Add(2*time.Hour).Unix() {
+		t.Fatalf("kept %+v, %v", gone, err)
+	}
+	if _, err := b.Update(c.ID, Change{Mover: "x"}, t0); !errors.Is(err, ErrNoCard) {
+		t.Errorf("a deleted card was changed: %v", err)
+	}
+	if got, err := b.Restore(c.ID, t0.Add(3*time.Hour)); err != nil || got != c {
+		t.Fatalf("back as %+v, %v", got, err)
+	}
+	if cards, _ := b.List("", Doing); len(cards) != 1 || cards[0] != c {
+		t.Errorf("on the board %+v", cards)
+	}
+	if gone, _ := b.Deleted(t0.Add(3 * time.Hour)); len(gone) != 0 {
+		t.Errorf("still kept %+v", gone)
+	}
+	for _, id := range []string{c.ID, "b1", "b99"} {
+		if _, err := b.Restore(id, t0); !errors.Is(err, ErrNotDeleted) {
+			t.Errorf("restoring %s: %v", id, err)
+		}
+	}
+	if next := add(t, b, Card{Title: "new"}, t0); next.ID != "b4" {
+		t.Errorf("the next id is %s", next.ID)
+	}
+}
+
+// The newest keptMax are kept, for keptFor.
+func TestDeletedCardsAreKeptAWhile(t *testing.T) {
+	b, _ := open(t)
+	for range keptMax + 2 {
+		c := add(t, b, Card{Title: "x"}, t0)
+		if _, err := b.Delete(c.ID, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, _ := b.Deleted(t0)
+	if len(gone) != keptMax || gone[0].ID != "b102" || gone[keptMax-1].ID != "b3" {
+		t.Fatalf("%d kept", len(gone))
+	}
+	late := t0.Add(keptFor + time.Second)
+	if gone, _ := b.Deleted(late); len(gone) != 0 {
+		t.Errorf("%d are still given", len(gone))
+	}
+	if _, err := b.Restore("b102", late); !errors.Is(err, ErrNotDeleted) {
+		t.Errorf("restored too late: %v", err)
+	}
+	c := add(t, b, Card{Title: "y"}, late)
+	if _, err := b.Delete(c.ID, late); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := b.read(); len(f.Deleted) != 1 {
+		t.Errorf("%d are still in the file", len(f.Deleted))
+	}
+}
+
+// Someone comes off a card only when it's them on it.
+func TestOnlyWhoIsOnItLeaves(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "x", Column: Doing, On: "1B1"}, t0)
+	none := ""
+	if _, err := b.Update(c.ID, Change{On: &none, Leaver: "1B2"}, t0); err == nil || err.Error() != "1B1 is on that card, and you're not" {
+		t.Errorf("another left it: %v", err)
+	}
+	if got, err := b.Update(c.ID, Change{On: &none, Leaver: "1B1"}, t0); err != nil || got.On != "" || got.Column != Doing {
+		t.Errorf("left: %+v, %v", got, err)
+	}
+	if _, err := b.Update(c.ID, Change{On: &none, Leaver: "1B1"}, t0); err != nil {
+		t.Errorf("nobody was on it: %v", err)
 	}
 }
