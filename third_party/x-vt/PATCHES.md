@@ -131,3 +131,19 @@ screen keeps its size, and only where text wraps and the cursor stops changes.
 
 Covered by `wrap_test.go` in this directory, and by `widths_test.go` in
 `internal/term`.
+
+## A shorter screen keeps its newest rows
+
+Files: `shorter.go` (new), and `Resize` in `emulator.go` calling `makeRoom`.
+
+Why: upstream cuts the rows past the new height, wherever the cursor is. With
+`seq 300` in 40 rows, a pane made 18 rows ended at 279, with the prompt after
+it, and 280 to 300 were nowhere, not even in the history. Now the top rows go
+into the scrollback until the last used one fits, and the cursor moves up with
+its row, as other terminals do. Making the screen taller again leaves the new
+rows blank rather than bringing any back from the scrollback.
+
+The alternate screen is cut as before: a full-screen program draws all of it
+again. The main screen under it keeps its rows.
+
+Covered by `shorter_test.go` in this directory.

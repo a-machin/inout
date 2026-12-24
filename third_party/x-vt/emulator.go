@@ -241,6 +241,7 @@ func (e *Emulator) CursorStyle() (style CursorStyle, blink bool) {
 
 // Resize resizes the terminal.
 func (e *Emulator) Resize(width int, height int) {
+	e.scrs[0].makeRoom(height) // InOut patch, see shorter.go
 	x, y := e.scr.CursorPosition()
 	if e.atPhantom {
 		if x < width-1 {
