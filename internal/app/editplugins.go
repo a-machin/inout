@@ -326,8 +326,8 @@ func (e *pluginsEditor) saved(m *Model, what string) {
 	m.settingsPage.said, m.settingsPage.kept = what, true
 }
 
-func (e *pluginsEditor) room(m *Model, w, h int) *room {
-	out := &room{w: w}
+func (e *pluginsEditor) room(m *Model, w, h int) *formRoom {
+	out := &formRoom{w: w}
 	if e.form != nil {
 		e.form.draw(m, out, h)
 	}
@@ -355,7 +355,7 @@ func (e *pluginsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (e *pluginsEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
-	return m.roomPress(b, func(w, h int) *room { return e.room(m, w, h) })
+	return m.roomPress(b, func(w, h int) *formRoom { return e.room(m, w, h) })
 }
 
 func (e *pluginsEditor) Wheel(*Model, int) {}

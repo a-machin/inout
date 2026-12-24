@@ -317,8 +317,8 @@ func roleWrong(role string) error {
 	return errors.New("The role " + cleanWhole(role) + " can't be used: " + cleanWhole(err.Error()))
 }
 
-func (e *standingEditor) room(m *Model, w, h int) *room {
-	out := &room{w: w}
+func (e *standingEditor) room(m *Model, w, h int) *formRoom {
+	out := &formRoom{w: w}
 	if e.form != nil {
 		e.form.draw(m, out, h)
 	}
@@ -346,7 +346,7 @@ func (e *standingEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (e *standingEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
-	return m.roomPress(b, func(w, h int) *room { return e.room(m, w, h) })
+	return m.roomPress(b, func(w, h int) *formRoom { return e.room(m, w, h) })
 }
 
 func (e *standingEditor) Wheel(*Model, int) {}

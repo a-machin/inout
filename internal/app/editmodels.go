@@ -143,9 +143,9 @@ func (e *modelsEditor) sizes() []int {
 	return out
 }
 
-func (e *modelsEditor) room(m *Model, w, h int) *room {
+func (e *modelsEditor) room(m *Model, w, h int) *formRoom {
 	t, p := m.theme, m.settingsPage
-	out := &room{w: w}
+	out := &formRoom{w: w}
 	if e.form != nil {
 		e.form.draw(m, out, h)
 		return out
@@ -297,7 +297,7 @@ func (e *modelsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (e *modelsEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
-	return m.roomPress(b, func(w, h int) *room { return e.room(m, w, h) })
+	return m.roomPress(b, func(w, h int) *formRoom { return e.room(m, w, h) })
 }
 
 func (e *modelsEditor) Wheel(*Model, int) {}

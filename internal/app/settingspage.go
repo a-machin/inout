@@ -255,6 +255,7 @@ func (m *Model) itemRows(r settingRow) []settingRow {
 	for _, it := range e.Items() {
 		one := r
 		one.item, one.label, one.about, one.shows, one.entry = it.Name, it.Label, it.About, it.Value, it.Entry
+		one.entry.Find += " " + r.label // the setting's own name finds them all
 		one.heading, one.changed, one.wrong = it.Heading, it.Changed, it.Wrong
 		rows = append(rows, one)
 	}
@@ -405,7 +406,6 @@ type settingsPage struct {
 	nav      *keys.Nav
 
 	input   *Input       // the text box on the selected setting
-	capture bool         // the next key is the new prefix
 	box     *textbox.Box // the text box for one of a few lines
 	asks    []settingAsk // what the server has been asked and hasn't answered, oldest first
 	said    string       // why the last one was refused, or when it counts, until the next key
@@ -642,23 +642,6 @@ func (m *Model) setupTab(sub string) {
 		return
 	}
 	m.askNewTab(protocol.Message{Kind: "command", Argv: []string{exe, "config", sub, "--wait"}})
-}
-
-// directKeyOf is the name of the action or plugin command whose direct key
-// is k, or "".
-func (m *Model) directKeyOf(k string) string {
-	a, ok := m.keymap.Direct(k)
-	if !ok {
-		return ""
-	}
-	if m.keymap.IsPlugin(a) {
-		for _, c := range m.plugins.Commands {
-			if c.ID == string(a) {
-				return c.Title
-			}
-		}
-	}
-	return a.Label()
 }
 
 // wrongKey is what a mistake with r is called: an editor's row has its own.

@@ -46,7 +46,7 @@ type placeMove struct {
 // tableMoves say a change to a table by the row it was made in: what it's
 // called, its value before and after, and its item. An empty label is for a
 // change to more than one.
-var tableMoves = map[string]func(m *Model, from, to json.RawMessage) (label, was, is, item string){}
+var tableMoves = map[string]func(m *Model, from, to json.RawMessage) (label, was, is, item string){"keys": (*Model).keyMove}
 
 // makeChange saves c in the settings file, with it added to the list in log.
 func makeChange(file, log string, c settingslog.Change) error {
@@ -511,23 +511,6 @@ func (m *Model) placeGoTo(c placeMove) {
 			return
 		}
 	}
-}
-
-// placeGoToItem goes to the row of name's editor for item, or its first when
-// that has gone.
-func (m *Model) placeGoToItem(name, item string) {
-	p := m.settingsPage
-	at := slices.IndexFunc(p.rows, func(r settingRow) bool { return r.key == name && r.item == item })
-	if at < 0 {
-		at = slices.IndexFunc(p.rows, func(r settingRow) bool { return r.key == name })
-	}
-	if at < 0 {
-		return
-	}
-	id := p.rows[at].id()
-	m.placeGroup(groupOf(p.rows[at]))
-	m.placeSelect(id)
-	m.placeScroll()
 }
 
 // reaches reports whether c changed one setting, which has a row to go to.

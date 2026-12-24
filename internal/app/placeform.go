@@ -25,8 +25,8 @@ type roomLine struct {
 	hits []roomHit
 }
 
-// room is what an editor draws: its lines, and the one that has to be in view.
-type room struct {
+// formRoom is what an editor draws: its lines, and the one that has to be in view.
+type formRoom struct {
 	w     int
 	lines []roomLine
 	keep  int
@@ -35,20 +35,20 @@ type room struct {
 	cursor bool
 }
 
-func (r *room) add(text string, hits ...roomHit) {
+func (r *formRoom) add(text string, hits ...roomHit) {
 	r.lines = append(r.lines, roomLine{text, hits})
 }
 
-func (r *room) wrap(text string, style lipgloss.Style) {
+func (r *formRoom) wrap(text string, style lipgloss.Style) {
 	for _, one := range strings.Split(ansi.Wrap(text, max(r.w, 1), ""), "\n") {
 		r.add(style.Render(one))
 	}
 }
 
 // top is the first line in view, h of them at once.
-func (r *room) top(h int) int { return max(min(r.keep-h+1, len(r.lines)-h), 0) }
+func (r *formRoom) top(h int) int { return max(min(r.keep-h+1, len(r.lines)-h), 0) }
 
-func (r *room) view(h int) string {
+func (r *formRoom) view(h int) string {
 	var out []string
 	for i := r.top(h); i < len(r.lines) && len(out) < h; i++ {
 		out = append(out, r.lines[i].text)
@@ -58,7 +58,7 @@ func (r *room) view(h int) string {
 
 // hit is what's at x, y of the room, h high, or nil: do it with how far into it
 // the click was.
-func (r *room) hit(x, y, h int) func(m *Model) tea.Cmd {
+func (r *formRoom) hit(x, y, h int) func(m *Model) tea.Cmd {
 	if y += r.top(h); y < 0 || y >= len(r.lines) {
 		return nil
 	}
@@ -72,7 +72,7 @@ func (r *room) hit(x, y, h int) func(m *Model) tea.Cmd {
 
 // roomPress is a press in an editor's room, which r gives the lines of. It's
 // looked up in what was on screen, before anything the press itself changes.
-func (m *Model) roomPress(e BlockMouse, r func(w, h int) *room) tea.Cmd {
+func (m *Model) roomPress(e BlockMouse, r func(w, h int) *formRoom) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
@@ -89,7 +89,7 @@ func (m *Model) roomPress(e BlockMouse, r func(w, h int) *room) tea.Cmd {
 }
 
 // roomCursor is where the cursor is in an editor's room.
-func (m *Model) roomCursor(r func(m *Model, w, h int) *room) (x, y int, ok bool) {
+func (m *Model) roomCursor(r func(m *Model, w, h int) *formRoom) (x, y int, ok bool) {
 	at := m.placeLayout().editor(m)
 	out := r(m, at.W, at.H)
 	top := out.top(at.H)
@@ -253,7 +253,7 @@ func (f *placeForm) hints(m *Model) []Hint {
 
 // draw adds the form to r, which is h high: with what each field is for, or
 // when there's no room only for the one that's typed in.
-func (f *placeForm) draw(m *Model, r *room, h int) {
+func (f *placeForm) draw(m *Model, r *formRoom, h int) {
 	from := len(r.lines)
 	if f.drawn(m, r, false); len(r.lines) > h {
 		r.lines, r.cursor, r.keep = r.lines[:from], false, 0
@@ -261,7 +261,7 @@ func (f *placeForm) draw(m *Model, r *room, h int) {
 	}
 }
 
-func (f *placeForm) drawn(m *Model, r *room, brief bool) {
+func (f *placeForm) drawn(m *Model, r *formRoom, brief bool) {
 	t, inside := m.theme, m.settingsPage.inside
 	plain := lipgloss.NewStyle()
 	text, muted, focus := plain.Foreground(t.Text), plain.Foreground(t.Muted), plain.Foreground(t.Focus)
@@ -361,7 +361,7 @@ func (f *placeForm) drawn(m *Model, r *room, brief bool) {
 }
 
 // drawOffers is the words to click for field one, on as many lines as it takes.
-func (f *placeForm) drawOffers(m *Model, r *room, one *formField, w int) {
+func (f *placeForm) drawOffers(m *Model, r *formRoom, one *formField, w int) {
 	style := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	row, hits, at := strings.Repeat(" ", formLabelW), []roomHit(nil), 0
 	for _, word := range one.offers {
