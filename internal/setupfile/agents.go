@@ -80,13 +80,13 @@ func agentChain(dir, id string) (ids []string) {
 
 // chain is what's in the file id of f in config folder dir, and in those it's
 // made from.
-func chain(dir string, f folder, id string) (files [][]byte) {
+func chain(dir string, f folder, id string) (files []Item) {
 	for len(files) < 20 {
 		data, err := readFile(filepath.Join(dir, f.name, id+f.ext))
 		if err != nil {
 			break
 		}
-		files = append(files, data)
+		files = append(files, Item{id, data})
 		next := textField(data, "extends")
 		if next == "" || next == id {
 			break
@@ -95,8 +95,6 @@ func chain(dir string, f folder, id string) (files [][]byte) {
 	}
 	return files
 }
-
-var agentFiles = folder{name: "agents", ext: ".json"}
 
 // shippedBase is the shipped agent that id is made from, or no agent.
 func shippedBase(dir, id string) agent.Definition {
@@ -123,7 +121,7 @@ func (c Computer) notHere(d agent.Definition) string {
 func (c Computer) cantStart(dir, id string) string {
 	d, _, err := agentsIn(dir).Get(id)
 	if err != nil {
-		return agentWhy(dir, id, err)
+		return c.agentWhy(dir, id, err)
 	}
 	return c.notHere(d)
 }
@@ -293,17 +291,17 @@ func (c Computer) roleNeeds(dir, id string, data []byte, _ []Item) error {
 		return err
 	}
 	if _, _, err := agentsIn(dir).Get(r.Agent); err != nil {
-		return fmt.Errorf("it's for the agent %s, which can't be used here: %s", r.Agent, agentWhy(dir, r.Agent, err))
+		return fmt.Errorf("it's for the agent %s, which can't be used here: %s", r.Agent, c.agentWhy(dir, r.Agent, err))
 	}
 	return nil
 }
 
 // agentWhy is err, about the agent id in config folder dir.
-func agentWhy(dir, id string, err error) string {
+func (c Computer) agentWhy(dir, id string, err error) string {
 	if errors.Is(err, agent.ErrUnknown) {
 		return "there's no file for it, here or in the setup"
 	}
-	return whyNot(err, chain(dir, agentFiles, id)...)
+	return c.whyNot(err, dir, folder{name: "agents", ext: ".json"}, id)
 }
 
 // agentAndModel settles the agent and model settings of given, which go

@@ -229,7 +229,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 				if err == nil {
 					continue
 				}
-				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, whyNot(err, append(chain(staged, kind, item.ID), item.Data)...)})
+				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, c.whyNot(err, staged, kind, item.ID)})
 				if err := restage(item.ID); err != nil {
 					return err
 				}
@@ -312,7 +312,7 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		chosen, _ := p.Value().(settings.ThemeChoice)
 		for _, light := range []bool{true, false} {
 			if _, err := theme.Load(staged, chosen.For(light)); err != nil {
-				return whyNot(err, chain(staged, folders[0], chosen.For(light))...)
+				return c.whyNot(err, staged, folders[0], chosen.For(light))
 			}
 		}
 	case "plugins":

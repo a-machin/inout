@@ -142,3 +142,18 @@ func TestConfigSavesWhatOnlySoundsLikeAPassword(t *testing.T) {
 		t.Errorf("one is left out:\n%s", out)
 	}
 }
+
+// What only sounds like one is said and saved: an always-there project's name,
+// and what's wrong with something that the setup brings itself.
+func TestConfigSaysWhatsHarmless(t *testing.T) {
+	r := newConfigRun(t)
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Credential rotation"}]}`)
+	if _, out := r.run(nil, "save"); !strings.Contains(out, "1 setting") {
+		t.Errorf("the project is left out:\n%s", out)
+	}
+	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "roles": {"helper": ["---", "name: helper", "description: Helps.", "agent: nowhere", "---", "Run it with --token $TOKEN."]}}`)
+	_, out := r.run(nil, "load", file)
+	if out = strings.Join(strings.Fields(out), " "); !strings.Contains(out, "there's no file for it") {
+		t.Errorf("why isn't said:\n%s", out)
+	}
+}

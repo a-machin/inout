@@ -702,3 +702,32 @@ func TestAPasswordInAMistakeIsNeverSaid(t *testing.T) {
 		t.Errorf("nothing is said to be wrong:\n%s", said)
 	}
 }
+
+// Nor the first letter of a file that can't be read, a name with nothing in
+// it, or what a change noted by an older InOut had.
+func TestAPasswordInAnOddPlaceIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"edit": ["vi"], "keys": {"ghp_Madeup1234567890.x": "ctrl+x"},
+		"plugins": {"ghp_Madeup2234567890": {}, "ghp_Madeup3234567890": {}, "tally": {"ghp_Madeup4234567890": null}}}`, "agent")
+	withTally(t, srv)
+	for _, dir := range []string{srv.themeDir() + "/themes", paths.Agents()} {
+		must(t, os.MkdirAll(dir, 0o700))
+		must(t, os.WriteFile(dir+"/mine.json", []byte(`{"extends": "nord", "apiKey": Madeup-5}`), 0o600))
+	}
+	old := settingslog.Change{ID: "s1", At: time.Now(), Move: settings.Move{Name: "edit", From: json.RawMessage(`["env", "GPG_PASSPHRASE=Madeup-6", "vi"]`), To: json.RawMessage(`["vi"]`)}}
+	line, err := json.Marshal(old)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Dir(paths.SettingChanges()), 0o700))
+	must(t, os.WriteFile(paths.SettingChanges(), append(line, '\n'), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "agent", Value: value("mine")}, {Name: "prefix", Value: value("ctrl+x")}, {Undo: "s1"}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	if strings.Contains(said, "Madeup") || strings.Contains(said, "'M'") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "name 2, not shown") || !strings.Contains(said, "can't be undone, as what was there") {
+		t.Errorf("a name went, or the old change isn't known:\n%s", said)
+	}
+}

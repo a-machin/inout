@@ -276,7 +276,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			continue
 		}
 		if err := f.check(c.ConfigDir, id, data); err != nil {
-			left = append(left, Left{what, whyNot(err, append(chain(c.ConfigDir, f, id), data)...)})
+			left = append(left, Left{what, c.whyNot(err, c.ConfigDir, f, id)})
 			continue
 		}
 		if line := secretLine(string(data)); line > 0 {
