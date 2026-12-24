@@ -176,7 +176,9 @@ func (m *Model) settingsRows() []settingRow {
 			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
 	}
 	for i := range rows {
-		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].wrongKey()))
+		if key := rows[i].wrongKey(); key != "" {
+			rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(key))
+		}
 	}
 	if p.here != "" {
 		rows = append(rows, m.projectPageRows(p.here)...)
@@ -393,6 +395,8 @@ type settingsPage struct {
 	// entering is whether the click being handled is the one that goes into an
 	// editor, which was drawn as it is from outside.
 	entering bool
+	// giveBack puts back what was typed for a change that wasn't saved.
+	giveBack func(m *Model)
 	finder   *settings.Finder
 	find     *Input // the finding line
 	group    string // the group in the middle when nothing is typed there
@@ -439,7 +443,12 @@ type placeChange struct {
 	// Whole says To is all of a table that one entry was changed in, made from
 	// what the window has. If the file has another by then, it isn't saved.
 	Whole bool
+	// Refused is what to do when it wasn't saved for that, once the rows show
+	// what the file has.
+	Refused func(m *Model)
 }
+
+var errMeanwhile = errors.New("it was changed in the file just before, so look at it and try again")
 
 // changeWhole is changeSetting for a table that c changes one entry of: what
 // was put in the file by hand meanwhile isn't written over.
@@ -448,13 +457,18 @@ func (m *Model) changeWhole(c placeChange, next settings.File) error {
 	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
 	return m.settingChange(next, nil, func() error {
 		if !settings.SameValue(settings.Read(file).Raw(c.Name), had) {
-			return errors.New("it was changed in the file just before, so look at it and try again")
+			return errMeanwhile
 		}
 		if c.To == nil {
 			return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: c.Name}, Declared: declared})
 		}
 		return makeSetting(file, log, c.Name, c.To, declared)
-	}, nil)
+	}, func(m *Model, err error) {
+		if p := m.settingsPage; p != nil && errors.Is(err, errMeanwhile) {
+			p.giveBack = c.Refused
+		}
+		m.settingSaved(err)
+	})
 }
 
 // changeInPlace is the one way the place changes a setting. It shows at once

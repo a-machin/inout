@@ -178,6 +178,10 @@ func projectSettingNamed(name string) (Setting, error) {
 	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
 }
 
+// ProblemOf reports whether p is about the entry called name. Its Key may be a
+// long name cut short.
+func ProblemOf(p Problem, name string) bool { return p.Key == shown(name) }
+
 // shown is a name from a file made safe to put in a line on the screen.
 func shown(name string) string {
 	name = strings.Map(func(r rune) rune {

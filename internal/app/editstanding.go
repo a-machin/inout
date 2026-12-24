@@ -72,7 +72,14 @@ func (e *standingEditor) Took(m *Model) {
 		raw, _ = settings.Raw(p.set.StandingProjects)
 	}
 	list, ok := settings.Items(raw)
-	e.list, e.of, e.items, e.names = list, nil, nil, standingItems(list)
+	names := standingItems(list)
+	if to, ok := renamed(e.names, names, e.name); ok { // by an undo, say
+		if id := (settingRow{key: "standingProjects", item: e.name}).id(); p.sel == id {
+			p.sel = settingRow{key: "standingProjects", item: to}.id()
+		}
+		e.name = to
+	}
+	e.list, e.of, e.items, e.names = list, nil, nil, names
 	wrong := m.placeWrong("standingProjects") // in the order of the list
 	set, _ := settings.Named("standingProjects")
 	find := strings.Join([]string{set.Name, set.Label, set.Find}, " ")
@@ -99,6 +106,21 @@ func (e *standingEditor) Took(m *Model) {
 		e.Goto(m, e.name)
 		e.form.again(form)
 	}
+}
+
+// renamed is what the item called name in was is called in is, when it's the
+// one that has another name.
+func renamed(was, is []string, name string) (string, bool) {
+	at := slices.Index(was, name)
+	if at < 0 || len(was) != len(is) || slices.Contains(is, name) {
+		return "", false
+	}
+	for i := range was {
+		if i != at && was[i] != is[i] {
+			return "", false
+		}
+	}
+	return is[at], true
 }
 
 // standingItems is what the projects in list go by as items: their names, so
@@ -178,7 +200,7 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 		return nil
 	}
 	for i, other := range e.of {
-		if i != at && strings.EqualFold(strings.TrimSpace(other.Name), name) {
+		if (was == nil || form.fields[standName].value() != form.fields[standName].opened) && i != at && strings.EqualFold(strings.TrimSpace(other.Name), name) {
 			p.said, form.on = cleanWhole(other.Name)+" is in the list already.", standName
 			return nil
 		}
@@ -250,7 +272,16 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
-	if !m.editorSave(tableChange("standingProjects", raw)) {
+	c := tableChange("standingProjects", raw)
+	c.Refused = formBack("standingProjects", e.name, form, func() {
+		if e.form = form; e.at() < 0 {
+			e.was, form.buttons = nil, form.buttons[:2] // to be added again
+		}
+	})
+	if to == nil {
+		c.Refused = nil
+	}
+	if !m.editorSave(c) {
 		e.form = form
 		return
 	}

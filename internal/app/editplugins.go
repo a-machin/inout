@@ -245,7 +245,12 @@ func (e *pluginsEditor) add(m *Model) tea.Cmd {
 	}
 	_, installed := m.pluginName(id)
 	title, has := m.declares(id, key)
-	entries, _ := settings.Entries(m.files.settings.Raw("plugins." + id))
+	entries, _ := settings.Entries(m.asWritten("plugins"))
+	if i := slices.IndexFunc(entries, func(t settings.TableEntry) bool { return t.Name == id }); i >= 0 {
+		entries, _ = settings.Entries(entries[i].Value)
+	} else {
+		entries = nil
+	}
 	there := slices.ContainsFunc(entries, func(t settings.TableEntry) bool { return t.Name == key })
 	switch {
 	case id == "":
@@ -314,6 +319,7 @@ func (e *pluginsEditor) put(m *Model, id, key string, raw json.RawMessage) bool 
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
+	c.Refused = formBack("plugins", e.name, form, func() { e.form = form })
 	if !m.editorSave(c) {
 		e.form = form
 		return false

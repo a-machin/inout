@@ -486,3 +486,75 @@ func TestTheFormByMouseFromOutside(t *testing.T) {
 		t.Errorf("nothing was saved, and it's %s", got)
 	}
 }
+
+// A save that's refused, as the file has just been changed by hand, leaves
+// what was typed to save again.
+func TestARefusedSaveKeepsWhatWasTyped(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "+ Add a project")
+	h.press("enter")
+	typeText(h, "Garden")
+	if err := os.WriteFile(path, []byte(`{"standingProjects": [{"name": "Ops"}, {"name": "By hand"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Ops"},{"name":"Byhand"}]` {
+		t.Fatalf("the file is %s", got)
+	}
+	wantSaid(t, "refused", foot(t, h), "Not saved", "Garden")
+	if !h.m.settingsPage.inside {
+		t.Error("the keys should be in the form")
+	}
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Ops"},{"name":"Byhand"},{"name":"Garden"}]` {
+		t.Errorf("saved again, it's %s; %s", got, foot(t, h))
+	}
+}
+
+func TestABrokenFileIsntAMistakeOnEachRow(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	byHand := []byte(`{"standingProjects": [`)
+	if err := os.WriteFile(path, byHand, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.m.reloadSettings(false) // which says it can't be read
+	h.m.settingsRead()
+	for _, r := range h.m.settingsPage.rows {
+		if r.item != "" && r.key != "keys" && r.wrong != "" {
+			t.Errorf("%s says %q", r.label, r.wrong)
+		}
+	}
+}
+
+func TestAMistakeOnALongName(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{"contextWindows": {"made-up-model-4-5-20250929-and-more": "x"}}`)
+	if r := pageRow(t, h, "made-up-model-4-5-20250929-and-more"); !strings.Contains(r, "!") {
+		t.Errorf("no mark on %q", r)
+	}
+	if r := pageRow(t, h, "+ Another model"); strings.Contains(r, "!") {
+		t.Errorf("a mark on %q", r)
+	}
+}
+
+func TestARenameUndoneStaysOnItsProject(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Lab"}, {"name": "Ops"}, {"name": "ops", "cwd": "~"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	h.press("enter", "ctrl+u")
+	typeText(h, "Office")
+	h.press("enter", "ctrl+z")
+	if r := h.m.rowNow(); r.label != "Ops" {
+		t.Errorf("undone, it's on %q", r.label)
+	}
+	h.press("tab", "tab", "tab") // two have one name, and the rest can still be changed
+	typeText(h, "Hi")
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"prompt":"Hi"`) {
+		t.Errorf("saved %s; %s", got, foot(t, h))
+	}
+}

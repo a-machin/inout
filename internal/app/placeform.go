@@ -407,6 +407,24 @@ func (m *Model) editorSave(c placeChange) bool {
 	return true
 }
 
+// formBack puts form, which has what was typed for item of the setting name,
+// back in the room when its change wasn't saved. put gives it to the editor.
+func formBack(name, item string, form *placeForm, put func()) func(m *Model) {
+	return func(m *Model) {
+		p := m.settingsPage
+		if form == nil || !form.changed() || m.unsaved() != "" {
+			return // there's nothing to lose, or something else is being typed
+		}
+		m.placeGoToItem(name, item)
+		if m.rowNow().item != item {
+			m.placeGoToItem(name, addItem) // it has gone from the file
+		}
+		put()
+		p.inside = true
+		p.said, p.kept = "Not saved: the file was changed just before. Look at it, and save again.", false
+	}
+}
+
 // again is for a form made anew in place of was: the keys stay on the field
 // they were on.
 func (f *placeForm) again(was *placeForm) {

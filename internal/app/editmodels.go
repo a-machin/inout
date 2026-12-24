@@ -70,7 +70,7 @@ func (e *modelsEditor) Took(m *Model) {
 	slices.SortStableFunc(e.models, func(a, b modelRow) int { return strings.Compare(a.id, b.id) })
 	other := ""
 	for _, wrong := range m.placeWrong("contextWindows") {
-		i := slices.IndexFunc(e.models, func(r modelRow) bool { return ok && "contextWindows."+r.id == wrong.Key })
+		i := slices.IndexFunc(e.models, func(r modelRow) bool { return ok && r.set <= 0 && settings.ProblemOf(wrong, "contextWindows."+r.id) })
 		if i < 0 {
 			other = wrong.Error()
 			continue
@@ -236,7 +236,9 @@ func (e *modelsEditor) save(m *Model, id string, size int) bool {
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
-	if !m.editorSave(tableChange("contextWindows", raw)) {
+	c := tableChange("contextWindows", raw)
+	c.Refused = formBack("contextWindows", e.name, form, func() { e.form = form })
+	if !m.editorSave(c) {
 		e.form = form
 		return false
 	}
