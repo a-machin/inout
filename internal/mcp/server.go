@@ -90,6 +90,15 @@ type (
 	tabArgs struct {
 		ID string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 	}
+	actArgs struct {
+		Action    string `json:"action,omitempty" jsonschema:"its name, from the list"`
+		On        string `json:"on,omitempty" jsonschema:"the tab (id, number or name), project or heading it's about"`
+		Beside    string `json:"beside,omitempty" jsonschema:"the other tab, for panes"`
+		Side      string `json:"side,omitempty"`
+		Name      string `json:"name,omitempty"`
+		Project   string `json:"project,omitempty"`
+		Confirmed string `json:"confirmed,omitempty"`
+	}
 	closeArgs struct {
 		ID        string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing a tab that has something half typed or a question up, only once they have said it"`
@@ -178,7 +187,7 @@ type (
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
-		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (a main agent's own repo by default, else the project's folder)"`
 		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
 		Agent   string `json:"agent,omitempty" jsonschema:"the agent the project's other sessions run, by its id, such as codex (its main agent always runs Claude)"`
 		Model   string `json:"model,omitempty" jsonschema:"the model those sessions start on"`
@@ -195,10 +204,10 @@ type (
 		Brief string `json:"brief" jsonschema:"what this session has done and what the work now needs, as the planner's first prompt"`
 	}
 	projectRestoreArgs struct {
-		Project string `json:"project" jsonschema:"the archived project's id, from projects_list"`
+		Project string `json:"project" jsonschema:"the archived project's id or name, from projects_list"`
 	}
 	projectCloseArgs struct {
-		Project   string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (the harness only: a main agent closes its own)"`
+		Project   string `json:"project,omitempty" jsonschema:"the project's id or name, from projects_list (a main agent's own project when left out)"`
 		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing it with something half typed in a session, only once they have said it"`
 	}
 	historyArgs struct {
@@ -256,6 +265,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
+	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
+		func(a actArgs) (string, any) { return "act", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
 	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
@@ -306,7 +317,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "repo_memory", "What the main agent of this project's repo keeps about the repo (rules, decisions and why, lessons), to read before a choice that could go against it, and to add to it post to its project with forum_post (whoami's repoHome names it).",
 		func(noArgs) (string, any) { return "repo-memory", nil })
-	add(m, s, "project_create", "The harness only: makes a project, or carries on in an existing one, and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+	add(m, s, "project_create", "The harness or a project's main agent, when the user asks for one (never pass it on to the harness): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one (only the harness can when it has a main agent), and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)
@@ -315,15 +326,15 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "move_tab", "The harness or a project's main agent only, when the user asks: moves any tab but its own, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
-	add(m, s, "roles_list", "The harness only: every role with its description, model and plugins.",
+	add(m, s, "roles_list", "The harness and main agents: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
 	add(m, s, "role_write", "The harness only: saves a new role when none fits (never over one that is there, never the harness), and gives its file.",
 		func(a roleWriteArgs) (string, any) { return "role-write", a })
 	add(m, s, "project_grow", "The session of a one-session project only, once the user has said yes on its tab: starts a main agent in the planner role above this session with the brief, and gives its tab id.",
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
-	add(m, s, "project_restore", "The harness only: brings an archived project back into the project switcher.",
+	add(m, s, "project_restore", "The harness or a project's main agent, when the user asks: brings an archived project back.",
 		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
-	add(m, s, "project_close", "The harness (naming the project), or a project's main agent for its own: closes a finished project, archiving it and closing its forum and session tabs (your own last), and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
+	add(m, s, "project_close", "The harness or a project's main agent: archives a project, closing its forum and session tabs (your own last), your own project once it's finished or any other when the user asks, and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
 		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })

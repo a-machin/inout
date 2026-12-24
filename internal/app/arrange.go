@@ -40,15 +40,10 @@ var arrangeKeys = map[string]struct {
 func (m *Model) startArranging() {
 	_, shown := m.shownSplit()
 	switch {
-	case !m.isTab(m.focused) || m.nothingOpen():
-		m.notice = noSplitSession
-	case m.splitWith(m.focused) < 0:
-		m.notice = notSplit
+	case !m.toPanes():
 	case !shown && !m.filled[m.focused]:
 		m.notice = noSplitRoom
 	default:
-		m.dockLeave()
-		m.Focus(BlockTerminal)
 		m.mode = modeArrange
 	}
 }
@@ -62,11 +57,15 @@ func (m *Model) arrangeKey(k string) {
 		m.nowTyping("") // what waited for this doesn't open under what's typed next
 		return
 	}
-	if a, ok := m.keymap.Direct(k); ok {
+	if a, ok := m.direct(k); ok {
 		if d, moves := focusDir(a); moves {
 			if tab := m.paneTowards(d); tab != "" {
 				m.focusAsInput(tab)
 			}
+			return
+		}
+		if a.InSplitOnly() {
+			m.splitKey(a) // the quick keys do here what they do outside it
 			return
 		}
 	}
@@ -78,17 +77,10 @@ func (m *Model) arrangeKey(k string) {
 	switch {
 	case k == "x":
 		m.TakeOutPane(m.focused)
-	case k == "z" && m.filled[m.focused]:
-		delete(m.filled, m.focused)
-		m.syncShow()
+	case k == "z" && (shown || m.filled[m.focused]):
+		m.fillPanel()
 	case !shown:
 		// Ash couldn't see what the rest did.
-	case k == "z":
-		if m.filled == nil {
-			m.filled = map[string]bool{}
-		}
-		m.filled[m.focused] = true
-		m.syncShow()
 	case arranges && does.swap:
 		to := m.paneTowards(dir(does.side))
 		if to == "" {
@@ -138,6 +130,7 @@ func (m *Model) fills(tab string) bool {
 // another of its split, so that coming back to it shows them all, or once it's
 // in none.
 func (m *Model) followFilled() {
+	m.followVisited()
 	for tab := range m.filled {
 		if m.splitWith(tab) < 0 || !m.fills(tab) {
 			delete(m.filled, tab)

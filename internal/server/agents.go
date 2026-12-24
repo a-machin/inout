@@ -196,8 +196,8 @@ func notInstalled(err error) bool {
 	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
 }
 
-// claudeKey is why a window's key for Claude can't start one, nil when it can.
-func (ts *Tabs) claudeKey() error {
+// plainClaude is why a Claude tab with no role can't start, nil when it can.
+func (ts *Tabs) plainClaude() error {
 	c := ts.claudeChoice(roles.Role{})
 	err := canStart(c, roles.Role{})
 	if err == nil {
@@ -215,7 +215,7 @@ func (ts *Tabs) claudeKey() error {
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why + ". The prefix then C has others.")
+	return errors.New(why)
 }
 
 // agentChoices is every agent for a window to list: the one a new session in

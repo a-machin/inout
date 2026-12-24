@@ -446,7 +446,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("start-session needs a role")
 	case strings.EqualFold(claude.OneLine(a.Key), "main"):
 		// Key main is what makes a tab its project's main agent.
-		return nil, errors.New("only the harness makes a project's main agent")
+		return nil, errors.New("a project's main agent is made with project_create, not start_session")
 	case strings.EqualFold(claude.OneLine(a.Key), aKey):
 		// Key A is who A's forum posts come from.
 		return nil, errors.New("key A is A's own")

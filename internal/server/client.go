@@ -76,6 +76,7 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
+	takesActs    bool // and that it does what an agent asks of it (act.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
 	focused      string
@@ -282,6 +283,7 @@ func (c *client) handle(m protocol.Message) bool {
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
+		c.takesActs = m.TakesActs
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
@@ -289,6 +291,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
+	case protocol.TypeAct:
+		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
 		c.mu.Lock()
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
@@ -399,8 +403,8 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
-			if err := c.srv.tabs.claudeKey(); err != nil {
-				c.fail(m.ID, err.Error())
+			if err := c.srv.tabs.plainClaude(); err != nil {
+				c.fail(m.ID, err.Error()+`. "New session on an agent" in the palette has others.`)
 				return true
 			}
 		}
@@ -620,6 +624,8 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reload(m.Tab)
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
+	case protocol.TypeCarryOn:
+		go c.carryOnSignedOut()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

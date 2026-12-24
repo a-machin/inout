@@ -99,7 +99,7 @@ func TestWindowAsksForTheAgents(t *testing.T) {
 // The prefix then c. A tab finds claude on PATH and nowhere else, so one
 // that inout setup knows of in another folder can't start either.
 func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
-	_, ts, ids, c := projectWindow(t)
+	srv, ts, ids, c := projectWindow(t)
 	onlyPath(t) // after it, as that puts a claude there
 	c.show(ids["b1"], 80, 24, ids["b1"])
 	tabs := len(ts.List())
@@ -115,10 +115,19 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 			t.Errorf("%d tabs, want %d", got, tabs)
 		}
 	}
-	refused("Claude isn't installed. The prefix then C has others.")
+	refused("Claude isn't installed. \"New session on an agent\" in the palette has others.")
+
+	// The same for one a session or inout tab new asks for, without the key.
+	if id, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "claude", "prompt": "Go"}); fail != "Claude isn't installed" || len(ts.List()) != tabs {
+		t.Errorf("new-tab gave %q and said %q, with %d tabs", id, fail, len(ts.List()))
+	}
+	if _, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "shell"}); fail != "" {
+		t.Errorf("a shell: %q", fail)
+	}
+	tabs++
 
 	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
-	refused("Claude runs my-wrap, which isn't installed. The prefix then C has others.")
+	refused("Claude runs my-wrap, which isn't installed. \"New session on an agent\" in the palette has others.")
 	writeAgent(t, "claude", `{"extends": "claude", "command": 3}`)
 	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
 	if m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError }); !strings.Contains(m.Text, "claude.json line 1") {
@@ -130,7 +139,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 	must(t, os.MkdirAll(bin, 0o700))
 	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 60\n"), 0o700))
 	off := "Claude is in ~/.local/bin, not on InOut's PATH"
-	refused(off + ". The prefix then C has others.")
+	refused(off + ". \"New session on an agent\" in the palette has others.")
 	if got := agentsFor(c, ""); !slices.ContainsFunc(got, func(a protocol.AgentChoice) bool { return a.ID == "claude" && a.Why == off }) {
 		t.Errorf("the list has %+v", got)
 	}

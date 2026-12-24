@@ -159,7 +159,11 @@ func TestNoKeyTouchesAFile(t *testing.T) {
 		"reload":               {nord, func(w *realWindow) { w.does(keys.ReloadSettings) }, ""},
 		"open settings":        {nord, func(w *realWindow) { w.does(keys.Settings) }, ""},
 		"settings from themes": {nord, func(w *realWindow) { w.does(keys.Settings); w.does(keys.Themes); w.keys("down", "esc") }, ""},
-		"a row's next choice":  {nord, func(w *realWindow) { w.does(keys.Settings); goToRow(w.t, w.harness, "Projects column"); w.keys("right") }, ""},
+		"a row's next choice": {nord, func(w *realWindow) {
+			w.does(keys.Settings)
+			goToRow(w.t, w.harness, "Projects column")
+			w.keys("right")
+		}, ""},
 		"look through themes":  {nord, list("deep", "down", "up", "up", "esc"), ""},
 		"enter":                {nord, list("deep", "enter"), `"deep"`},
 		"a":                    {nord, list("sunny", "a"), `{"light":"sunny","dark":"nord"}`},

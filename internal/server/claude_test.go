@@ -446,7 +446,9 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 // test only passes if more than one is sent.
 func TestCtrlZCarriesOnMoreThanOnce(t *testing.T) {
 	was := carryOnAt
-	carryOnAt = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
+	// Far enough apart for a busy Mac: a second signal that comes before the
+	// script has dealt with the first is counted as the same one.
+	carryOnAt = []time.Duration{100 * time.Millisecond, 2100 * time.Millisecond}
 	t.Cleanup(func() { carryOnAt = was })
 	dir := setup(t)
 	ts := newTabs(t)
