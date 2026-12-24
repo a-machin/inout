@@ -22,6 +22,11 @@ type HelloInfo struct {
 	// means the holder didn't say.
 	Cols int `json:"cols,omitempty"`
 	Rows int `json:"rows,omitempty"`
+	// Widths is how wide the pty was as the output in the replay was read, in
+	// order. A program that goes back up over what it drew counts rows at the
+	// width it had then. What comes before the first isn't known, and a
+	// holder from before this sends none.
+	Widths []Width `json:"widths,omitempty"`
 	// Build is the holder's inout build (its version string). A holder
 	// from before reloading existed sends none, and can't swap itself for
 	// a newer build: Reexec means nothing to it.
@@ -34,6 +39,12 @@ type HelloInfo struct {
 	// started, such as Claude's inout mcp, is that build's. None from a build
 	// that didn't keep it.
 	StartedBy string `json:"startedBy,omitempty"`
+}
+
+// Width says the pty was Cols wide from byte At of the output on.
+type Width struct {
+	At   int64 `json:"at"`
+	Cols int   `json:"cols"`
 }
 
 // Frame is one message from the holder.

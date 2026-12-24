@@ -17,7 +17,7 @@
 
 ## Global constraints
 
-- **Run tests from the worktree.** That's `/Users/aaronmachin/inout/.claude/worktrees/standing-projects`.
+- **Run tests from the worktree.** That's `~/inout/.claude/worktrees/standing-projects`.
 - **Don't touch A's live InOut.** Never run `make install` or `inout restart`, and never write to `~/.config/inout` or `~/.local/share/inout`.
 - **Matching.** A project is matched by name, ignoring case and surrounding spaces, archived projects included. If two match, the oldest `Created` wins.
 - **Archived.** An archived standing project is skipped and nothing is recreated.

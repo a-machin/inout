@@ -27,4 +27,4 @@
 │        │                            │                                                                       │        │
 │        ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^| close
+^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^b more keys · ^⌥p palette · ^| close

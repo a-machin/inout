@@ -21,7 +21,7 @@ die() { echo "$*" >&2; exit 1; }
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "Not on main - switch to main first."
 [ -z "$(git status --porcelain)" ] || die "There are uncommitted changes - commit or stash them first."
 git remote get-url github >/dev/null 2>&1 ||
-	die "No remote called github - add it with: git remote add github git@github.com:AaronMachin/inout.git"
+	die "No remote called github - add it with: git remote add github git@github.com:a-machin/inout.git"
 git fetch --quiet --tags origin || die "Could not fetch origin."
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
 	die "main is not the same as origin/main - push or pull first."

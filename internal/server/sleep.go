@@ -110,6 +110,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		s.typedOut(id)
 		if t = s.tabs.Get(id); t == nil || !s.maySleep(t, now, afterOf(t)) {
 			s.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
+			s.feed(id) // what came meanwhile
 			s.wakeWaiting(id)
 			continue
 		}
@@ -126,6 +127,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		}
 		if err != nil {
 			log.Printf("server: couldn't put tab %s to sleep: %v", id, err)
+			s.feed(id)
 		} else {
 			slept = append(slept, id)
 		}

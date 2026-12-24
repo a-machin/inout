@@ -665,3 +665,70 @@ func around(text string, at int) string {
 	}
 	return out
 }
+
+// Within is what q finds in session, the newest most of it, newest first, and
+// how many messages match in all.
+func (x *Index) Within(session string, q Query, most int) (hits []Hit, all int, err error) {
+	for range 3 {
+		hits, all, err = x.within(session, q, most)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return hits, all, err
+		}
+		// As in Search.
+	}
+	return nil, 0, nil
+}
+
+func (x *Index) within(session string, q Query, most int) (hits []Hit, all int, err error) {
+	x.mu.Lock()
+	if err := x.loadLocked(); err != nil {
+		x.mu.Unlock()
+		return nil, 0, err
+	}
+	at, ok := x.st.Convs[session]
+	path, size := filepath.Join(x.dir, x.st.Text), x.st.Size
+	x.mu.Unlock()
+	if !ok || !q.Enough() {
+		return nil, 0, nil
+	}
+	err = eachLine(path, size, func(line, _ []byte) {
+		n, rest, ok := cutNumber(line)
+		if !ok || int(n) != at.N {
+			return
+		}
+		secs, rest, ok := cutNumber(rest)
+		if !ok || len(rest) < 2 {
+			return
+		}
+		extract := q.Extract(string(rest[2:]))
+		if extract == "" {
+			return
+		}
+		all++
+		hit := Hit{Claude: rest[0] == 'c', Line: extract}
+		if secs > 0 {
+			hit.At = time.Unix(secs, 0)
+		}
+		if hits = append(hits, hit); len(hits) > most {
+			hits = hits[1:]
+		}
+	})
+	slices.Reverse(hits) // a conversation's messages are in order
+	return hits, all, err
+}
+
+// Enough reports whether q has the letters a search of what was said needs.
+func (q Query) Enough() bool { return len(strings.Join(q.words, "")) >= minText }
+
+// Extract is the part of text round the match, "" when text hasn't every word.
+func (q Query) Extract(text string) string {
+	if q.Empty() || !q.In(text) {
+		return ""
+	}
+	low := lowerText(text)
+	at := strings.Index(low, q.phrase)
+	if at < 0 {
+		at = strings.Index(low, q.words[0])
+	}
+	return around(text, at)
+}

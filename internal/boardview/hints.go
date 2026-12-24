@@ -18,7 +18,7 @@ func (m *Model) Hints() []protocol.TabHint {
 	case m.edit != nil:
 		return m.editHints()
 	case m.confirm != "":
-		return []protocol.TabHint{{Key: "y", Label: "delete", Press: "y"}, {Key: "n", Label: "keep", Press: "n"}}
+		return []protocol.TabHint{{Key: "y", Label: "delete", Press: "y"}, {Key: "n", Label: "keep it", Press: "n"}}
 	case m.pick != nil:
 		return []protocol.TabHint{{Key: "↑/↓", Label: "project"}, {Key: "⏎", Label: "move", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
@@ -46,16 +46,16 @@ func (m *Model) Hints() []protocol.TabHint {
 		hints = append(hints, protocol.TabHint{Key: "z", Label: label, Press: "z"})
 	}
 	if m.doneTooMany(lane) {
-		label := "all done"
+		label := "show all done"
 		if m.allDone[lane.Project] {
-			label = "less done"
+			label = "show fewer done"
 		}
 		hints = append(hints, protocol.TabHint{Key: "D", Label: label, Press: "D"})
 	}
 	if m.archived {
 		hints = append(hints, protocol.TabHint{Key: "v", Label: "hide archived", Press: "v"})
 	} else if m.unfinished > 0 {
-		hints = append(hints, protocol.TabHint{Key: "v", Label: "archived", Press: "v"})
+		hints = append(hints, protocol.TabHint{Key: "v", Label: "show archived", Press: "v"})
 	}
 	if m.filter != "" {
 		hints = append(hints, protocol.TabHint{Key: "esc", Label: "clear search", Press: "esc"})
@@ -80,9 +80,9 @@ func (m *Model) moveHint() protocol.TabHint {
 // pageHints are the keys with a card open.
 func (m *Model) pageHints() []protocol.TabHint {
 	c, _ := m.current()
-	take := "take"
+	take := "put me on it"
 	if c.On == "A" {
-		take = "let go"
+		take = "take me off"
 	}
 	hints := []protocol.TabHint{{Key: "e", Label: "edit", Press: "e"}, m.moveHint()}
 	if len(m.targets(c.lane)) > 0 {
