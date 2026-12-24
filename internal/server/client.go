@@ -74,8 +74,8 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
-	takesActs    bool // and that it does what an agent asks of it (act.go)
 	takesAsks    bool // its hello said it shows InOut's own questions
+	takesActs    bool // and that it does what an agent asks of it (act.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
 	focused      string
@@ -284,8 +284,8 @@ func (c *client) handle(m protocol.Message) bool {
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
-		c.takesActs = m.TakesActs
 		c.takesAsks = m.TakesAsks
+		c.takesActs = m.TakesActs
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
