@@ -261,6 +261,8 @@ When the server stops (a new build, `inout restart`, quitting, or the plugin bei
 
 An InOut from before the setting sends neither, which means `high`.
 
+The calls and tokens a day that Settings shows beside the setting are InOut's own. A plugin's calls aren't in them, and Settings says so.
+
 ## Permissions
 
 A plugin declares its permissions in the manifest. Install lists them and asks, and asks again when an update adds one. The server checks them on every method a plugin calls and every event it would send. A method without its permission gets `-32001` naming what's missing. An event the plugin isn't allowed is never sent, and leaving it out of what `initialize` confirms is logged in the plugin's log.
