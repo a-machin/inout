@@ -361,6 +361,39 @@ func TestFinishUndoIsSaidOnceAcrossARestart(t *testing.T) {
 	eventually(t, busy, "it to be forgotten", func() bool { _, err := os.Stat(finishFile()); return os.IsNotExist(err) })
 }
 
+// Login page has finished and waits for Import recipes, which is asked to stop.
+// Login page isn't to be woken by that until the user lets them carry on, or
+// starts Import recipes again himself.
+func TestStopsNow(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	importing, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	sessionTab(t, ts, dir, "1C1", claude.Done)
+	is := func(want bool, when string) {
+		t.Helper()
+		if got := srv.stopsNow(forumProject); got != want {
+			t.Errorf("%s: %v", when, got)
+		}
+	}
+	stop := func() {
+		finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+		is(true, "told")
+		finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
+		is(true, "stopped")
+	}
+	is(false, "before")
+	srv.finishUp()
+	is(true, "asked")
+	stop()
+	srv.finishUndo()
+	is(false, "let carry on")
+
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "go on"})
+	srv.finishUp()
+	stop()
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
+	is(false, "started again by hand")
+}
+
 // Windows hear how it's going as it changes, and one that opens later does too.
 func TestFinishUpReachesTheWindows(t *testing.T) {
 	srv, ts, dir := forumServer(t)
