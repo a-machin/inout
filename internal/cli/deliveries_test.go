@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,5 +158,54 @@ func TestDeliveriesHelp(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("watch help lacks %q", want)
 		}
+	}
+}
+
+func TestDeliveriesClaim(t *testing.T) {
+	args := []string{"claim", "--session", "s1", "--plugin", "decisions", "--token", "k", "a"}
+	for reply, want := range map[string]struct {
+		code int
+		out  string
+	}{
+		`{"claimed":true,"text":"x"}`: {0, `{"claimed":true,"text":"x"}` + "\n"},
+		`{"claimed":false}`:           {3, ""},
+	} {
+		calls := answeringJSON(t, reply)
+		var out, errOut bytes.Buffer
+		if code := Deliveries(args, &out, &errOut, inTab); code != want.code || out.String() != want.out {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", reply, code, out.String(), errOut.String())
+		}
+		if len(*calls) != 1 || (*calls)[0].op != "deliveries-claim" || string((*calls)[0].args) != `{"session":"s1","plugin":"decisions","id":"a","token":"k"}` {
+			t.Errorf("calls %+v", *calls)
+		}
+	}
+	answering(t, "", errors.New("InOut didn't answer"))
+	var out, errOut bytes.Buffer
+	if code := Deliveries(args, &out, &errOut, inTab); code != 1 {
+		t.Errorf("no answer: exit %d", code)
+	}
+	for _, args := range [][]string{args[:7], args[2:], {"claim", "--session", "s1", "--plugin", "decisions", "a"}, append(slices.Clone(args), "b")} {
+		args[0] = "claim"
+		if code := Deliveries(args, &out, &errOut, inTab); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+func TestDeliveriesWatchSaysItClaims(t *testing.T) {
+	calls := watching(t, nil, nil)
+	var out, errOut bytes.Buffer
+	Deliveries([]string{"watch", "--session", "s1", "--claims"}, &out, &errOut, inTab)
+	if len(*calls) != 1 || string((*calls)[0].args) != `{"session":"s1","claims":true}` {
+		t.Fatalf("calls %+v, stderr %q", *calls, errOut.String())
+	}
+}
+
+func TestDeliveriesAckNamesItsClaim(t *testing.T) {
+	calls := answering(t, "", nil)
+	var out, errOut bytes.Buffer
+	Deliveries([]string{"ack", "--plugin", "decisions", "--token", "k", "--went", "a"}, &out, &errOut, inTab)
+	if len(*calls) != 1 || string((*calls)[0].args) != `{"id":"a","plugin":"decisions","went":true,"token":"k"}` {
+		t.Fatalf("calls %+v, stderr %q", *calls, errOut.String())
 	}
 }

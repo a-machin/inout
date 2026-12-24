@@ -13,9 +13,12 @@ export const LONGEST_WAIT_MS = 30_000
 /** A watcher that ran this long was fine, so the wait after it starts again from the first. */
 export const RAN_A_WHILE_MS = 30_000
 
-/** How many times an ack is tried, and the wait between tries. */
-const ACK_TRIES = 3
-const ACK_RETRY_MS = 500
+/** How many times a claim or an ack is tried, and the wait between tries. */
+const TRIES = 3
+const RETRY_MS = 500
+
+/** `inout deliveries claim` exits 3 when the delivery isn't to be given any more, as when it was taken back. */
+const EXIT_NOT_CLAIMED = 3
 
 /** `inout deliveries watch` exits 3 when a newer watcher took over this session: that one carries on. */
 const EXIT_REPLACED = 3
@@ -43,68 +46,191 @@ function parse(line: string): Delivery | undefined {
 }
 
 /**
- * Puts the delivery into the session as a prompt, then tells InOut whether it went. The ack waits
- * for the submit to settle (d150): mid-turn that is when the running turn ends. A draft in the
- * prompt box is no reason to hold off (d151). A drop or a refusal hands it back. `settled` hears
- * the outcome as soon as the submit settles, before the ack.
+ * Whether the main conversation is in a turn. A prompt submitted during one waits for its end inside
+ * Claude Code, where it can't be taken back, so a delivery is held here until then instead. The
+ * session's own state won't do: it is busy too while only a background agent runs.
  */
-export async function deliver($: Engine, d: Delivery, settled?: (outcome: 'went' | 'back') => void): Promise<'went' | 'back'> {
-  let outcome: 'went' | 'back'
-  try {
-    const result = await $.prompt.submit({ text: d.text })
-    outcome = result && typeof result === 'object' && 'drop' in result && result.drop !== undefined ? 'back' : 'went'
-  } catch {
-    outcome = 'back'
+export class Turn {
+  private running = false
+  private waiting: (() => void)[] = []
+
+  started(): void {
+    this.running = true
   }
-  settled?.(outcome)
-  await ack($, d, outcome)
-  return outcome
+
+  ended(): void {
+    this.running = false
+    this.waiting.splice(0).forEach(wake => wake())
+  }
+
+  /** Settles once no turn runs, or `signal` aborts. */
+  async over(signal: AbortSignal): Promise<void> {
+    while (this.running && !signal.aborted) {
+      await new Promise<void>(resolve => {
+        this.waiting.push(resolve)
+        signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+    }
+  }
 }
 
-/**
- * Tells InOut how a delivery went, trying up to three times half a second apart. Nothing on
- * InOut's side times an unacked delivery out: one never acked waits until its watcher closes and
- * then goes to the next watcher.
- */
-async function ack($: Engine, d: Delivery, outcome: 'went' | 'back'): Promise<void> {
-  for (let attempt = 1; attempt <= ACK_TRIES; attempt++) {
+/** Runs `inout deliveries ...`, up to three times half a second apart until `done` takes its exit code. */
+async function inout($: Engine, args: string[], done: (code: number | null) => boolean): Promise<{ exitCode: number | null; stdout: string } | undefined> {
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
     try {
-      const { exitCode } = await $.process.run(['inout', 'deliveries', 'ack', '--plugin', d.plugin, `--${outcome}`, d.id])
-      if (exitCode === 0) {
-        return
+      const { exitCode, stdout } = await $.process.run(['inout', 'deliveries', ...args])
+      if (done(exitCode)) {
+        return { exitCode, stdout }
       }
     } catch {
       // could not run inout: tried again below
     }
-    if (attempt < ACK_TRIES) {
+    if (attempt < TRIES) {
       try {
-        await $.clock.sleep(ACK_RETRY_MS)
+        await $.clock.sleep(RETRY_MS)
       } catch {
-        return
+        return undefined
       }
     }
   }
+  return undefined
 }
 
 /**
- * Runs `inout deliveries watch --session <session>` and delivers each line it prints, each as it
- * arrives without waiting for the one before to settle (queued submits run as one turn).
+ * Asks InOut for the delivery just before Claude is given it: the text to give, or undefined when it
+ * isn't to go any more. With no clear answer it doesn't go either, as it may have been taken back, and
+ * is handed back, so its plugin can send it again. InOut answers a claim made again under its `token`
+ * the same.
+ */
+async function claim($: Engine, session: string, d: Delivery, token: string): Promise<string | undefined> {
+  const answer = await inout($, ['claim', '--session', session, '--plugin', d.plugin, '--token', token, d.id], code => code === 0 || code === EXIT_NOT_CLAIMED)
+  if (answer?.exitCode === EXIT_NOT_CLAIMED) {
+    return undefined
+  }
+  try {
+    const { text } = JSON.parse(answer?.stdout ?? '')
+    if (typeof text === 'string') {
+      return text
+    }
+  } catch {
+    // no answer
+  }
+  await ack($, d, 'back', token)
+  return undefined
+}
+
+/** Tells InOut how the claim `token` went. False when InOut never took it. */
+async function ack($: Engine, d: Delivery, outcome: 'went' | 'back', token: string): Promise<boolean> {
+  return (await inout($, ['ack', '--plugin', d.plugin, '--token', token, `--${outcome}`, d.id], code => code === 0)) !== undefined
+}
+
+/**
+ * A text submitted, until InOut has taken its ack. InOut forgets its claims when it restarts, and its
+ * plugin then sends the same again: that is claimed under a new `token`, which this one's ack takes on
+ * instead of its being submitted twice. `went` says it has gone in, and only the ack is wanting.
+ */
+type Submitted = { token: string; went: boolean }
+
+/** The deliveries a session's watchers have printed that Claude hasn't been given, kept across runs of the watcher. */
+type Held = {
+  waiting: Delivery[]
+  /** Whether `give` is going through them. */
+  going: boolean
+  /** By `plugin/id` and text. */
+  submitted: Map<string, Submitted>
+  /** What this loop's claims have in their tokens, with how many it has made. */
+  run: string
+  claims: number
+}
+
+/**
+ * Puts a claimed delivery into the session as a prompt, then tells InOut whether it went. The ack
+ * waits for the submit to settle (d150). A draft in the prompt box is no reason to hold off (d151).
+ * A drop or a refusal hands it back, and it can then be sent again at once.
+ */
+async function submit($: Engine, d: Delivery, text: string, token: string, submitted: Held['submitted']): Promise<void> {
+  const key = `${d.plugin}/${d.id}\n${text}`
+  const before = submitted.get(key)
+  if (before) {
+    before.token = token
+    if (before.went) {
+      await settle($, d, before, key, submitted)
+    }
+    return
+  }
+  const mine: Submitted = { token, went: false }
+  submitted.set(key, mine)
+  try {
+    const result = await $.prompt.submit({ text })
+    mine.went = !(result && typeof result === 'object' && 'drop' in result && result.drop !== undefined)
+  } catch {
+    // refused
+  }
+  if (!mine.went) {
+    submitted.delete(key)
+    await ack($, d, 'back', mine.token)
+    return
+  }
+  await settle($, d, mine, key, submitted)
+}
+
+/** Acks one that went, and forgets it once InOut has taken that. */
+async function settle($: Engine, d: Delivery, one: Submitted, key: string, submitted: Held['submitted']): Promise<void> {
+  const token = one.token
+  if ((await ack($, d, 'went', token)) && one.token === token) {
+    submitted.delete(key)
+  }
+}
+
+/** Once no turn runs, claims every delivery held and submits them in the order they came, until none is left. */
+async function give($: Engine, session: string, held: Held, turn: Turn, signal: AbortSignal): Promise<void> {
+  if (held.going) {
+    return
+  }
+  held.going = true
+  while (held.waiting.length > 0) {
+    await turn.over(signal)
+    if (signal.aborted) {
+      break
+    }
+    const batch = held.waiting.splice(0).map(d => ({ d, token: `${held.run}-${++held.claims}` }))
+    const texts = await Promise.all(batch.map(({ d, token }) => claim($, session, d, token).catch(() => undefined)))
+    batch.forEach(({ d, token }, i) => {
+      const text = texts[i]
+      if (text === undefined) {
+        return
+      }
+      if (signal.aborted) {
+        void ack($, d, 'back', token)
+        return
+      }
+      void submit($, d, text, token, held.submitted)
+    })
+  }
+  held.going = false
+}
+
+/**
+ * Runs `inout deliveries watch --session <session> --claims` and gives Claude what it prints, once
+ * `turn` says no turn runs.
  *
  * When the watcher ends: exit 3 (a newer watcher took over) stops the loop; anything else (0:
  * InOut going away, 4: the tab hasn't recorded this session yet, 1: any other error) runs it again
  * after a wait of 2s, doubling to 30s, back to 2s after a run that delivered or ran a while.
  * `signal` aborting ends the child and the loop for good.
  */
-export async function watchLoop($: Engine, session: string, signal: AbortSignal): Promise<void> {
+export async function watchLoop($: Engine, session: string, turn: Turn, signal: AbortSignal): Promise<void> {
   let wait = FIRST_WAIT_MS
-  // `plugin/id` of each delivery whose submit hasn't settled yet, kept across runs: when a watcher
-  // closes, the server gives its unacked deliveries to the next one, and mid-turn a submit settles
-  // only when the turn ends, so the next watcher can print a line that is already going in.
-  const inFlight = new Set<string>()
+  const held: Held = { waiting: [], going: false, submitted: new Map(), run: '', claims: 0 }
+  try {
+    held.run = `${session}-${await $.clock.now()}`
+  } catch {
+    return
+  }
   try {
     while (!signal.aborted) {
       const startedAt = await $.clock.now()
-      const { code, delivered } = await runOnce($, session, signal, inFlight)
+      const { code, delivered } = await runOnce($, session, turn, signal, held)
       if (signal.aborted || code === EXIT_REPLACED) {
         return
       }
@@ -123,7 +249,7 @@ export async function watchLoop($: Engine, session: string, signal: AbortSignal)
  * One run of the watcher, to its end or to `signal`. `code` is null when it could not start or was
  * ended. Nothing is spawned when `signal` has already aborted.
  */
-async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight: Set<string>): Promise<{ code: number | null; delivered: boolean }> {
+async function runOnce($: Engine, session: string, turn: Turn, signal: AbortSignal, held: Held): Promise<{ code: number | null; delivered: boolean }> {
   let delivered = false
   if (signal.aborted) {
     return { code: null, delivered }
@@ -135,7 +261,7 @@ async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight
     signal.addEventListener('abort', stop, { once: true })
   })
   try {
-    const stream = $.process.spawn({ argv: ['inout', 'deliveries', 'watch', '--session', session] })
+    const stream = $.process.spawn({ argv: ['inout', 'deliveries', 'watch', '--session', session, '--claims'] })
     for (;;) {
       const step = await Promise.race([stream.next(), aborted])
       if (step === 'aborted') {
@@ -157,26 +283,8 @@ async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight
           continue
         }
         delivered = true
-        const key = `${d.plugin}/${d.id}`
-        if (inFlight.has(key)) {
-          continue
-        }
-        inFlight.add(key)
-        // A dropped answer can be sent again at once, so its key goes as soon as the submit settles.
-        // One that went keeps its key until the ack is done: a watcher restarting in between would
-        // otherwise be handed it again and submit it twice. If all three went-ack tries fail, the
-        // next watcher is handed it again and it goes in twice; that is accepted.
-        // A back key is gone before its ack, and may by then belong to a re-sent submit: only a
-        // went clears it after the ack. deliver never rejects.
-        void deliver($, d, outcome => {
-          if (outcome === 'back') {
-            inFlight.delete(key)
-          }
-        }).then(outcome => {
-          if (outcome === 'went') {
-            inFlight.delete(key)
-          }
-        })
+        held.waiting.push(d)
+        void give($, session, held, turn, signal)
       }
     }
   } catch {

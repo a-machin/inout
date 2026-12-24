@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,19 +26,50 @@ const (
 // reach Claude as a prompt A can see, through the session's watcher, rather
 // than by the next hook. SentTo is the session of the watcher it was last
 // sent to, and PutBack says that watcher went before acking it, so it was
-// queued again.
+// queued again. MayHave says that watcher doesn't claim (see watcher), so
+// Claude may have been given it.
 type delivery struct {
 	Plugin, ID, Text, Session string
-	Visible, PutBack          bool
+	Visible, PutBack, MayHave bool
 	SentTo                    string
 	At                        time.Time
 }
 
-// deliveries are the deliveries waiting for each tab, oldest first. They
-// are kept in memory only: a restart of InOut forgets them.
+// same says o is x queued again: what it is, who it is for and what it says.
+func (x delivery) same(o delivery) bool {
+	return o.Plugin == x.Plugin && o.ID == x.ID && o.Session == x.Session && o.Text == x.Text
+}
+
+// givenMax is how many deliveries are remembered for each tab once Claude has
+// been given them.
+const givenMax = 256
+
+// claimWait is how long after a watcher claimed a delivery its plugin is told it
+// went, when the watcher hasn't said: it was claimed to be given to Claude at
+// once, or at the end of the turn that had just begun.
+var claimWait = 10 * time.Minute
+
+// given is a delivery Claude was given, or is being given: a watcher claimed it,
+// under token, and until settled hasn't said what came of it. It never goes back
+// in the queue. to is the session it went to, and text a digest of its text.
+type given struct {
+	plugin, id, session, token, to string
+	text                           [sha256.Size]byte
+	settled                        bool
+}
+
+// is reports whether g is x, as same does.
+func (g given) is(x delivery) bool {
+	return g.plugin == x.Plugin && g.id == x.ID && g.session == x.Session && g.text == sha256.Sum256([]byte(x.Text))
+}
+
+// deliveries are the deliveries waiting for each tab, and those its Claude was
+// given, oldest first. They are kept in memory only: a restart of InOut
+// forgets them.
 type deliveries struct {
 	mu    sync.Mutex
 	byTab map[string][]delivery
+	given map[string][]given
 }
 
 // add queues x for tab. The same plugin queuing the same id again replaces
@@ -45,8 +77,19 @@ type deliveries struct {
 func (d *deliveries) add(tab string, x delivery) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.addLocked(tab, x)
+}
+
+// addLocked is add with mu held.
+func (d *deliveries) addLocked(tab string, x delivery) error {
 	list := slices.DeleteFunc(slices.Clone(d.byTab[tab]), func(o delivery) bool {
-		return o.Plugin == x.Plugin && o.ID == x.ID
+		if o.Plugin != x.Plugin || o.ID != x.ID {
+			return false
+		}
+		if o.same(x) { // its watcher's late ack is still about this one
+			x.PutBack, x.SentTo, x.MayHave = o.PutBack, o.SentTo, o.MayHave
+		}
+		return true
 	})
 	list = append(list, x)
 	size := 0
@@ -61,6 +104,147 @@ func (d *deliveries) add(tab string, x delivery) error {
 	}
 	d.byTab[tab] = list
 	return nil
+}
+
+// lastGiven is the last delivery with x's id that tab's Claude was given, if that
+// is x itself. mu is held.
+func (d *deliveries) lastGiven(tab string, x delivery) (given, bool) {
+	list := d.given[tab]
+	for i := len(list) - 1; i >= 0; i-- {
+		if g := list[i]; g.plugin == x.Plugin && g.id == x.ID {
+			return g, g.is(x)
+		}
+	}
+	return given{}, false
+}
+
+// give notes that session is given x, claimed under token, or handed over for
+// good when that is "". What was settled before under its id is forgotten: a
+// plugin may set an entry back to what it said before. mu is held.
+func (d *deliveries) give(tab string, x delivery, session, token string) {
+	list := slices.DeleteFunc(slices.Clone(d.given[tab]), func(g given) bool {
+		return g.settled && g.plugin == x.Plugin && g.id == x.ID
+	})
+	list = append(list, given{x.Plugin, x.ID, x.Session, token, session, sha256.Sum256([]byte(x.Text)), token == ""})
+	if len(list) > givenMax {
+		if i := slices.IndexFunc(list, func(g given) bool { return g.settled }); i >= 0 {
+			list = slices.Delete(list, i, i+1)
+		}
+	}
+	if d.given == nil {
+		d.given = map[string][]given{}
+	}
+	d.given[tab] = list
+}
+
+// settle ends the claim made under token: went says Claude was given it. It
+// reports false when there is no such claim, or it has ended.
+func (d *deliveries) settle(tab, token string, went bool) (given, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i := slices.IndexFunc(d.given[tab], func(g given) bool { return !g.settled && g.token == token })
+	if i < 0 {
+		return given{}, false
+	}
+	list := slices.Clone(d.given[tab])
+	g := list[i]
+	if went {
+		list[i].settled = true
+	} else {
+		list = slices.Delete(list, i, i+1)
+	}
+	d.given[tab] = list
+	return g, true
+}
+
+// wentAs tells g's plugin that Claude was given it.
+func (s *Server) wentAs(tab string, g given, event string) {
+	_ = s.host.Send(g.plugin, "claude/delivered", map[string]any{"tab": tab, "session": g.to, "ids": []string{g.id}, "event": event})
+}
+
+// queued is what came of queuing a delivery.
+type queued int
+
+const (
+	queuedNow   queued = iota // it waits, in place of any other with its id
+	withWatcher               // a watcher has it already, and will say what comes of it
+	wentAlready               // Claude was given it already
+)
+
+// queueDelivery queues x for tab, in place of another with its id that waits,
+// with the watcher too. If x itself is with the watcher, or is the last with its
+// id that Claude was given, it isn't queued: a plugin that restarted, or missed
+// being told, queues what it had again. All of that is looked at under both
+// locks, which whatever gives Claude a delivery needs one of, so x is never given
+// and queued too. g is the one given when it went already.
+func (s *Server) queueDelivery(tab string, x delivery) (how queued, g given, err error) {
+	s.watchers.mu.Lock()
+	defer s.watchers.mu.Unlock()
+	if slices.ContainsFunc(s.watchers.sent[tab], x.same) {
+		return withWatcher, given{}, nil
+	}
+	d := &s.deliveries
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if g, ok := d.lastGiven(tab, x); ok {
+		s.recallLocked(tab, x.Plugin, x.ID)
+		if g.settled {
+			return wentAlready, g, nil
+		}
+		return withWatcher, g, nil
+	}
+	if err := d.addLocked(tab, x); err != nil {
+		return queuedNow, given{}, err
+	}
+	s.recallSentLocked(tab, x.Plugin, x.ID)
+	return queuedNow, given{}, nil
+}
+
+// recallSentLocked takes plugin's delivery id back from tab's watcher, and says
+// if it had it and Claude can't have been given it. watchers.mu is held.
+func (s *Server) recallSentLocked(tab, plugin, id string) bool {
+	sent := s.watchers.sent[tab]
+	left := slices.DeleteFunc(slices.Clone(sent), func(o delivery) bool {
+		return o.Plugin == plugin && o.ID == id && !o.MayHave
+	})
+	if len(left) == len(sent) {
+		return false
+	}
+	s.watchers.sent[tab] = left
+	return true
+}
+
+// recallLocked is recallSentLocked, and out of tab's queue too. Both locks are held.
+func (s *Server) recallLocked(tab, plugin, id string) bool {
+	taken := s.recallSentLocked(tab, plugin, id)
+	d := &s.deliveries
+	left := slices.DeleteFunc(slices.Clone(d.byTab[tab]), func(o delivery) bool {
+		return o.Plugin == plugin && o.ID == id && !o.MayHave
+	})
+	taken = taken || len(left) < len(d.byTab[tab])
+	if len(left) > 0 {
+		d.byTab[tab] = left
+	} else {
+		delete(d.byTab, tab)
+	}
+	return taken
+}
+
+// takeBack takes plugin's delivery id for tab back, so that it is never given to
+// Claude. taken says it was waiting and no longer is. had says Claude was, or may
+// have been, given one with that id. Neither means InOut knows of none, as after
+// it restarted.
+func (s *Server) takeBack(tab, plugin, id string) (taken, had bool) {
+	s.watchers.mu.Lock()
+	defer s.watchers.mu.Unlock()
+	d := &s.deliveries
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	taken = s.recallLocked(tab, plugin, id)
+	is := func(o delivery) bool { return o.Plugin == plugin && o.ID == id }
+	had = slices.ContainsFunc(s.watchers.sent[tab], is) || slices.ContainsFunc(d.byTab[tab], is) ||
+		slices.ContainsFunc(d.given[tab], func(g given) bool { return g.plugin == plugin && g.id == id })
+	return taken, had
 }
 
 // take empties tab's queue. now is what is for session; back is what was
@@ -79,6 +263,7 @@ func (d *deliveries) take(tab, session string, keepVisible bool) (now, back []de
 			kept = append(kept, x)
 		default:
 			now = append(now, x)
+			d.give(tab, x, session, "")
 		}
 	}
 	delete(d.byTab, tab)
@@ -153,12 +338,20 @@ func (d *deliveries) removePutBack(tab, plugin, id string) (delivery, bool) {
 	return x, true
 }
 
-// drop is everything waiting for a tab that has closed.
-func (d *deliveries) drop(tab string) []delivery {
+// drop is everything waiting for a tab that has closed. What a watcher had
+// claimed for it counts as gone to Claude, and its plugins are told.
+func (s *Server) drop(tab string) []delivery {
+	d := &s.deliveries
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	for _, g := range d.given[tab] {
+		if !g.settled {
+			s.wentAs(tab, g, "prompt")
+		}
+	}
 	gone := d.byTab[tab]
 	delete(d.byTab, tab)
+	delete(d.given, tab)
 	return gone
 }
 
@@ -179,7 +372,7 @@ func (s *Server) undeliver(tab string, list []delivery, reason string) {
 	}
 }
 
-// registerDeliverMethods adds claude/deliver, and the deliveries-ack call
+// registerDeliverMethods adds claude/deliver and claude/takeBack, and the calls
 // a watcher makes (see watch.go).
 func (s *Server) registerDeliverMethods() {
 	s.pluginMethods["claude/deliver"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
@@ -207,14 +400,23 @@ func (s *Server) registerDeliverMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}
 		x := delivery{Plugin: c.Plugin, ID: p.ID, Text: p.Text, Session: p.Session, Visible: p.Visible, At: time.Now()}
-		if err := s.deliveries.add(tab, x); err != nil {
+		how, g, err := s.queueDelivery(tab, x)
+		switch {
+		case err != nil:
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
+		case how == withWatcher: // the plugin is told once it says what came of it
+			return map[string]bool{"queued": true, "watching": true}, nil
+		case how == wentAlready:
+			// Not an error: a plugin would take that to mean Claude hasn't got it.
+			// It asks because it doesn't know, so it is told again.
+			s.wentAs(tab, g, "again")
+			return map[string]bool{"queued": false, "watching": false}, nil
 		}
 		// The tab may have closed since the check above, after its queue was
 		// handed back: look again, and hand back what this left behind.
 		if _, _, err := s.barTab(tab); err != nil {
 			var rest []delivery
-			for _, o := range s.deliveries.drop(tab) {
+			for _, o := range s.drop(tab) {
 				if o.Plugin != x.Plugin || o.ID != x.ID {
 					rest = append(rest, o)
 				}
@@ -233,6 +435,25 @@ func (s *Server) registerDeliverMethods() {
 		}
 		return map[string]bool{"queued": true, "watching": watching}, nil
 	}
+	s.pluginMethods["claude/takeBack"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab string `json:"tab"`
+			ID  string `json:"id"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if p.ID == "" {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give an id"}
+		}
+		tab := s.lookTab(p.Tab)
+		if _, _, err := s.barTab(tab); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
+		}
+		taken, had := s.takeBack(tab, c.Plugin, p.ID)
+		return map[string]bool{"takenBack": taken, "given": had}, nil
+	}
+	s.calls["deliveries-claim"] = s.deliveriesClaim
 	s.calls["deliveries-ack"] = s.deliveriesAck
 }
 

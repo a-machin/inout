@@ -36,7 +36,12 @@ function engine(on: On): Seen {
     }
   })
   on('process.run', (_: any, e: any) => {
-    seen.runs.push([...(e.argv ?? e)])
+    const argv: string[] = [...(e.argv ?? e)]
+    if (argv[2] === 'claim') {
+      return { value: { exitCode: 0, stdout: JSON.stringify({ claimed: true, text: `text of ${argv.at(-1)}` }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    const i = argv.indexOf('--token')
+    seen.runs.push(argv.toSpliced(i, 2))
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('prompt.submit', (_: any, e: any) => {
@@ -50,7 +55,7 @@ function engine(on: On): Seen {
 }
 
 const START = { cwd: '/work', surface: 'terminal', isInteractive: true } as const
-const WATCH = (session: string) => ['inout', 'deliveries', 'watch', '--session', session]
+const WATCH = (session: string) => ['inout', 'deliveries', 'watch', '--session', session, '--claims']
 
 test('outside InOut it does nothing', async ($, on) => {
   const clock = mock.clock(on)
@@ -80,7 +85,7 @@ test('a line from the watcher goes in as a prompt and is acked went', async ($, 
   await clock.settle()
   seen.children[0]!.write(JSON.stringify({ id: 'd3', plugin: 'decisions', text: 'Answers: d3 option 1' }) + '\n')
   await clock.settle()
-  expect(seen.submitted).toEqual(['Answers: d3 option 1'])
+  expect(seen.submitted).toEqual(['text of d3'])
   expect(seen.runs).toEqual([['inout', 'deliveries', 'ack', '--plugin', 'decisions', '--went', 'd3']])
   await $.session.end({ reason: 'prompt_input_exit' } as any)
   await clock.settle()
