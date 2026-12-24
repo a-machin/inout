@@ -502,11 +502,11 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	if e := m.editorNow(); e != nil {
+		if r.wrong != "" { // first, as a small window can cut what's under it
+			wrapped(r.wrong, red)
+		}
 		if f, ok := e.(placeFills); !ok || !f.Fills() || !l.stacked || !p.inside {
 			wrapped(r.about, muted)
-		}
-		if r.wrong != "" {
-			wrapped(r.wrong, red)
 		}
 		say()
 		gap()

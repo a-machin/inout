@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -610,5 +611,23 @@ func TestANumberTypedOnAModelIsItsSize(t *testing.T) {
 	h.press("enter")
 	if got := fileValue(t, path, "contextWindows"); got != `{"model-a.5":400000}` {
 		t.Errorf("it's %s; %s", got, foot(t, h))
+	}
+}
+
+// In a small window the whole of a mistake is seen before its row is gone into.
+func TestAMistakeIsWholeInASmallWindow(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{"contextWindows": {"model-b": "lots"}}`)
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	goToRow(t, h, "model-b")
+	l := h.m.placeLayout()
+	lines := h.m.placeDetail(l).lines
+	var seen strings.Builder
+	for _, one := range lines[:min(len(lines), l.detail.H)] {
+		seen.WriteString(ansi.Strip(one.text))
+	}
+	squash := strings.NewReplacer(" ", "", "\n", "")
+	if wrong := h.m.rowNow().wrong; wrong == "" || !strings.Contains(squash.Replace(seen.String()), squash.Replace(wrong)) {
+		t.Errorf("%q isn't whole in:\n%s", wrong, seen.String())
 	}
 }
