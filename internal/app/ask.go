@@ -48,12 +48,15 @@ func (m *Model) syncAsk() {
 	for _, c := range q.Choices {
 		labels[c.Key] = cleanLine(c.Label)
 	}
-	lines := strings.Split(q.Text, "\n")
-	for i, l := range lines {
-		lines[i] = cleanWhole(l) // never cut, or askCut couldn't tell
+	clean := func(body string) string {
+		lines := strings.Split(body, "\n")
+		for i, l := range lines {
+			lines[i] = cleanWhole(l) // never cut, or askCut couldn't tell
+		}
+		return strings.TrimSpace(strings.Join(lines, "\n"))
 	}
-	m.ask(cleanWhole(q.Name), strings.TrimSpace(strings.Join(lines, "\n")), labels["y"], labels["n"], nil)
-	m.confirm.asked = q.ID
+	m.ask(cleanWhole(q.Name), clean(q.Text), labels["y"], labels["n"], nil)
+	m.confirm.asked, m.confirm.other = q.ID, clean(q.Whole)
 }
 
 // answerAsk sends k, y or n, as the answer to the question showing.

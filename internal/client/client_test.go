@@ -516,3 +516,34 @@ func TestARestartingServerHasTimeToStopItsPlugins(t *testing.T) {
 		t.Fatalf("a restarting server has %v to stop, want at least %v: its plugins alone may take %v", goneWait, least, 2*plugin.ShutdownWait)
 	}
 }
+
+// The loading screen is told each thing Connect waits for, and nothing when a
+// server of this build answers at once.
+func TestConnectSaysWhatItWaitsFor(t *testing.T) {
+	setup(t)
+	connect := func() []string {
+		t.Helper()
+		var said []string
+		c, err := ConnectSaying(ctx(t), func(what, _ string) { said = append(said, what) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		return said
+	}
+	if got, want := connect(), []string{SaysStarting}; !slices.Equal(got, want) {
+		t.Errorf("with no server it says %q, want %q", got, want)
+	}
+	if got := connect(); len(got) != 0 {
+		t.Errorf("with one running it says %q", got)
+	}
+	bin, err := build(binDir, "newer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	setBuild(t, "newer")
+	if got, want := connect(), []string{SaysStopping, SaysNew}; !slices.Equal(got, want) {
+		t.Errorf("with an old one running it says %q, want %q", got, want)
+	}
+}

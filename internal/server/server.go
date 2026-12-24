@@ -63,6 +63,9 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 // run is Run with options for the server, so a test can stand in for the
 // updater.
 func run(ctx context.Context, socket string, s settings.Settings, version string, opts ...func(*Server)) error {
+	// One started from inside a session InOut reopened has that session's
+	// mark, and every tab it starts would be told it was reopened too.
+	os.Unsetenv("INOUT_RESTARTED")
 	// Held until this server has let go of its tabs and saved them, so a
 	// successor started by a restart reads what this one saved.
 	unlock, err := lockServer(ctx, socket)

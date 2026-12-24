@@ -321,6 +321,11 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 				texts = append(notes, texts...)
 			}
 		}
+		if t := s.tabs.Get(caller); t != nil && e.Name == "UserPromptSubmit" {
+			if ask := s.aboutAsk(t.Record); ask != "" {
+				texts = append(texts, ask)
+			}
+		}
 		ans.Context = strings.Join(texts, "\n\n")
 	}
 	var order []string

@@ -281,6 +281,46 @@ func TestTheWindowsLogNeverHasWhatWasSaid(t *testing.T) {
 
 // What the log adds to one key: taken, answered, drawn and written, with the
 // real clock and this process's real processor time.
+// InOut has opened once the terminal has taken the window, not when the
+// loading screen is up or the window is worked out.
+func TestOpeningEndsWithTheWindowOnScreen(t *testing.T) {
+	dir := t.TempDir()
+	l := perflog.New(perflog.Options{Dir: dir, Who: perflog.Window})
+	t.Cleanup(perflog.Use(l))
+	opened := func() []perflog.Entry {
+		l.Flush()
+		list, err := perflog.Load(dir, time.Time{}, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(list, func(e perflog.Entry) bool { return e.What != "open" })
+	}
+	var none timing
+	none.step("Starting InOut") // as in the tests, with nothing timing it
+	none.shows(showsWindow)
+	none.wrote(1, none.write())
+
+	o := &timing{opening: perflog.Open(time.Now().Add(-5 * time.Second))}
+	o.step("Starting InOut")
+	o.wrote(10, o.write()) // what sets the terminal up
+	o.shows(showsLoading)
+	o.wrote(10, o.write())
+	time.Sleep(10 * time.Millisecond)
+	from := o.write() // begun before the window was drawn
+	o.shows(showsWindow)
+	o.wrote(10, from)
+	if list := opened(); len(list) != 0 {
+		t.Fatalf("it has opened with only the loading screen up: %+v", list)
+	}
+	o.wrote(10, o.write())
+	o.shows(showsWindow)
+	o.wrote(10, o.write())
+	list := opened()
+	if len(list) != 1 || list[0].Unanswered || list[0].Ms < 5000 || list[0].Blank < 5000 || list[0].Blank > list[0].Ms-9 || o.opening != nil {
+		t.Errorf("%+v", list)
+	}
+}
+
 func BenchmarkTimingAKeyToTheScreen(b *testing.B) {
 	b.Cleanup(perflog.Use(perflog.New(perflog.Options{Dir: b.TempDir(), Who: perflog.Window})))
 	m, t := busyWindow(b, 0), &timing{}

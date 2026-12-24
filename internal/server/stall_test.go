@@ -19,18 +19,7 @@ import (
 // tabs does most of the time.
 func stuckRestore(t *testing.T, ts *Tabs, records ...store.TabRecord) {
 	t.Helper()
-	ts.claudeMu.Lock()
-	left := prepareStart(ts, records)
-	done := make(chan struct{})
-	go func() { ts.restore(left); close(done) }()
-	t.Cleanup(func() { ts.claudeMu.Unlock(); <-done })
-	eventually(t, 10*time.Second, "the restore to reach a tab", func() bool {
-		if ts.startMu.TryLock() {
-			ts.startMu.Unlock()
-			return false
-		}
-		return true
-	})
+	waitingForTurn(t, ts, records...)
 }
 
 // Nothing a plugin, a hook, an MCP tool or a window asks for waits for the

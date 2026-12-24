@@ -1,0 +1,848 @@
+package server
+
+// This file is the settings call: agents reading and changing InOut's own
+// settings and projects' when the user asks. Every change goes in the same
+// list as those made on the settings page, so either can undo the other's. The
+// ones settings.AsksFirst names are put to the user in InOut's window first.
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// settingsAsked is what the settings call is sent. Project is an id, a name or
+// "this" for the caller's own, and none is InOut's own settings. With no Name
+// it lists them.
+type settingsAsked struct {
+	Project string  `json:"project"`
+	Name    string  `json:"name"`
+	Value   *string `json:"value"`
+	Clear   bool    `json:"clear"`   // take Name out
+	Undo    string  `json:"undo"`    // the id of a change to put back
+	Changes bool    `json:"changes"` // list the last changes
+	IfEmpty bool    `json:"ifEmpty"` // only when the project has none of its own
+}
+
+const looksSecret = "something in it looks like a password or key"
+
+// listedChanges is how many changes the list gives.
+const listedChanges = 20
+
+// projectSettingsAnswer is what it gives for a project.
+type projectSettingsAnswer struct {
+	Project  string           `json:"project"`
+	Settings []projectSetting `json:"settings"`
+	Problems []string         `json:"problems,omitempty"`
+	changeMade
+}
+
+// projectSetting is one setting in that answer.
+type projectSetting struct {
+	settings.Value
+	About    string `json:"about,omitempty"`    // what it's for, when they're listed
+	NotShown string `json:"notShown,omitempty"` // why there's no value
+}
+
+// ownSettingsAnswer is what it gives for InOut's own.
+type ownSettingsAnswer struct {
+	Settings []ownSetting `json:"settings"`
+	Problems []string     `json:"problems,omitempty"`
+	changeMade
+}
+
+// ownSetting is one setting in that answer. What it's for and what it can be
+// are only given for one asked for by name, as there are many.
+type ownSetting struct {
+	Name      string `json:"name"`
+	Label     string `json:"label"`
+	Value     any    `json:"value,omitempty"`
+	Set       bool   `json:"set"` // in the file, and not the default
+	About     string `json:"about,omitempty"`
+	Choices   []any  `json:"choices,omitempty"`
+	Applies   string `json:"applies,omitempty"`
+	AsksFirst bool   `json:"asksTheUserFirst,omitempty"`
+	NotShown  string `json:"notShown,omitempty"`
+}
+
+// changeMade is the change in an answer to one.
+type changeMade struct {
+	Change string `json:"change,omitempty"` // its id, which undo takes
+	Note   string `json:"note,omitempty"`
+}
+
+// noted is c, with no ID when it was made and couldn't go in the list.
+func noted(c settingslog.Change, err error) (settingslog.Change, error) {
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		c.ID, err = "", nil
+		if c.At.IsZero() {
+			c.At = time.Now()
+		}
+	}
+	return c, err
+}
+
+func madeOf(c settingslog.Change) changeMade {
+	switch {
+	case c.Hidden:
+		return changeMade{Note: "saved, but it can't be undone, as a value in it could be a password or key and wasn't kept"}
+	case c.ID != "":
+		return changeMade{Change: c.ID}
+	case !c.At.IsZero():
+		return changeMade{Note: "saved, but it can't be undone, as it couldn't be noted"}
+	}
+	return changeMade{Note: "it was that already"}
+}
+
+// asker puts a question to the user and gives the ask call's answer.
+type asker func(questionArgs) (string, error)
+
+// callSettings is the settings call from c's program, which waits when the user
+// has to be asked.
+func (c *client) callSettings(m protocol.Message) {
+	c.answerLater(m, func() (any, error) {
+		if err := c.srv.notItsTab(m, c.conn); err != nil {
+			return nil, err
+		}
+		return c.srv.settingsCall(m.Caller, m.Args, func(q questionArgs) (string, error) {
+			raw, err := json.Marshal(q)
+			if err != nil {
+				return "", err
+			}
+			return c.srv.ask(protocol.Message{Args: raw}, proc.Peer(c.conn), c.ended)
+		})
+	})
+}
+
+// settingsCall is settings. Any session reads and changes InOut's own settings
+// and its own project's, as the user asks whichever agent is in front of them
+// and can undo it, and main agents any project's.
+func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (any, error) {
+	var a settingsAsked
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+	}
+	does := 0
+	for _, asked := range []bool{a.Value != nil, a.Clear, a.Undo != "", a.Changes} {
+		if asked {
+			does++
+		}
+	}
+	switch {
+	case does > 1:
+		return nil, errors.New("give one of a value, clear, undo and changes, not both")
+	case (a.Undo != "" || a.Changes) && (a.Name != "" || a.Project != ""):
+		return nil, errors.New("undo and changes go by themselves, with no project or name")
+	case a.IfEmpty && (a.Value == nil || a.Project == ""):
+		return nil, errors.New("ifEmpty goes with a value for a project's setting")
+	case (a.Value != nil || a.Clear) && a.Name == "":
+		return nil, errors.New("say which setting to change, by its name")
+	}
+	r, err := s.callerRecord("settings", caller)
+	if err != nil {
+		return nil, err
+	}
+	who := by{cmp.Or(r.Name, "an agent"), caller}
+	switch {
+	case a.Undo != "":
+		return s.undoSetting(r, a.Undo, who, ask)
+	case a.Changes:
+		return s.settingChanges(r)
+	case a.Project == "":
+		return s.ownSettings(a, who, ask)
+	}
+	p, err := s.settingsProject(r, a.Project)
+	if err != nil {
+		return nil, err
+	}
+	var made changeMade
+	if a.Value != nil || a.Clear {
+		var text string
+		did := "cleared "
+		if a.Value != nil {
+			text, did = *a.Value, "set "
+		}
+		var c settingslog.Change
+		if a.IfEmpty {
+			c, err = noted(s.fillProjectSetting(p.ID, a.Name, text, who))
+		} else {
+			c, err = noted(s.setForProjectAs(p.ID, a.Name, text, a.Clear, who))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if made, a.Name = madeOf(c), c.Name; mainAgent(r, s.mainOf) {
+			s.logAct(r, loggedAct{Did: did + a.Name, Project: p.ID})
+		}
+	}
+	return s.projectAnswer(p.ID, a.Name, made)
+}
+
+// settingsProject is the project named, when r may see and change its settings.
+func (s *Server) settingsProject(r store.TabRecord, named string) (work.Project, error) {
+	var own string // a float's agent has its tab's project
+	if t, ok := s.tabs.listedRecord(s.lookTab(r.ID)); ok {
+		own = t.ProjectID
+	}
+	if named == "this" {
+		if named = own; own == "" {
+			return work.Project{}, errors.New("this session isn't in a project, so name the project")
+		}
+	}
+	p, err := s.projectNamed(named, false)
+	if err == nil && p.ID != own && !mainAgent(r, s.mainOf) {
+		err = errors.New("only the harness and main agents see or change the settings of a project they aren't in")
+	}
+	return p, err
+}
+
+// projectAnswer is project id's settings, or the one called name.
+func (s *Server) projectAnswer(id, name string, made changeMade) (any, error) {
+	p, err := s.project(id)
+	if err != nil {
+		return nil, err
+	}
+	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, Problems: problemTexts(s.projectSettings(p.ID)), changeMade: made}
+	for _, v := range s.settingsOf(p) {
+		if name == "" || v.Name == name {
+			if made != (changeMade{}) {
+				v.About = ""
+			}
+			if raw, err := settings.Raw(v.Value.Value); err == nil && setupfile.LooksSecret(v.Name, raw) {
+				v.Value.Value, v.Main, v.Project, v.NotShown = nil, nil, nil, looksSecret
+			}
+			out.Settings = append(out.Settings, v)
+		}
+	}
+	if len(out.Settings) == 0 {
+		return nil, errors.New(name + " isn't a setting a project can have")
+	}
+	return out, nil
+}
+
+// settingsOf is everything that can be set for p: its name and repo, and its
+// settings.
+func (s *Server) settingsOf(p work.Project) []projectSetting {
+	record := func(name, value, about string) projectSetting {
+		v := settings.Value{Name: name, Value: value, From: settings.FromDefault}
+		if value != "" {
+			v.Project, v.From = value, settings.FromProject
+		}
+		return projectSetting{Value: v, About: about}
+	}
+	out := []projectSetting{
+		record("name", p.Name, "The project's name. Its id stays the same."),
+		record("repo", p.Repo, "The repo it's about, by name or as a folder in it. Without one InOut works it out."),
+	}
+	about := map[string]string{}
+	for _, set := range settings.ProjectList() {
+		about[set.Name] = cmp.Or(set.Own, set.About)
+	}
+	for _, v := range s.projectSettings(p.ID).Values {
+		out = append(out, projectSetting{Value: v, About: about[v.Name]})
+	}
+	return out
+}
+
+// ownSettings is the settings call for InOut's own.
+func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
+	if a.Value == nil && !a.Clear {
+		return s.ownAnswer(a.Name, changeMade{})
+	}
+	c := settingslog.Change{By: who.name, Tab: who.tab, Move: settings.Move{Name: a.Name}, Declared: s.declared()}
+	if a.Clear {
+		var err error
+		if c.Name, err = ownName(a.Name); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := ownName(a.Name); err != nil {
+			return nil, err
+		}
+		name, to, err := settings.Parse(a.Name, *a.Value)
+		if err != nil {
+			return nil, err
+		}
+		if twice(to) {
+			return nil, fmt.Errorf("a name is in that value for %s twice, and only one would count", name)
+		}
+		if name == "theme" {
+			if err := s.themesThere(to); err != nil {
+				return nil, err
+			}
+		}
+		c.Name, c.To = name, to
+	}
+	if c.Name == "agent" {
+		if err := s.withoutModel(&c); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.newMistakes(c); err != nil {
+		return nil, err
+	}
+	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...)); err != nil {
+		return nil, err
+	}
+	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(), c))
+	if err != nil {
+		return nil, err
+	}
+	s.settingsChanged(nil)
+	s.tellSettingsNoted()
+	return s.ownAnswer(c.Name, madeOf(c))
+}
+
+// ownName is name as the list of InOut's own settings has it, or why it isn't
+// one of them.
+func ownName(name string) (string, error) {
+	if set, ok := settings.Named(name); ok {
+		return set.Name, nil
+	}
+	if name == "name" || name == "repo" || settings.ForProject(name) == nil {
+		return "", fmt.Errorf("%s is one of a project's settings: say which project, or \"this\" for the one you're in", name)
+	}
+	any := "0"
+	if strings.Count(name, ".") == 1 { // a whole plugin's
+		any = "{}"
+	}
+	name, _, err := settings.Parse(name, any) // one inside plugins
+	return name, err
+}
+
+// withoutModel checks that c's agent is one there is, and takes out the model
+// chosen for the one before it, as changing a project's does.
+func (s *Server) withoutModel(c *settingslog.Change) error {
+	if c.To != nil {
+		var id string
+		if err := json.Unmarshal(c.To, &id); err != nil {
+			return err
+		}
+		if _, _, err := agent.Open(paths.Agents()).Get(id); id != "" && err != nil {
+			return err
+		}
+	}
+	was, err := settings.RawValue(s.settingsFile, "agent")
+	if err == nil && !settings.SameValue(was, c.To) {
+		c.With = []settings.Move{{Name: "model"}}
+	}
+	return err
+}
+
+// themesThere is why to, a theme setting, can't be had: a theme it names isn't
+// there or won't read.
+func (s *Server) themesThere(to json.RawMessage) error {
+	var c settings.ThemeChoice
+	if err := json.Unmarshal(to, &c); err != nil {
+		return err
+	}
+	for _, light := range []bool{true, false} {
+		if _, err := theme.Load(s.themeDir(), c.For(light)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// askSettings puts moves, one change, to the user when any is of a setting only
+// they may change. The error is why it isn't to go ahead.
+func (s *Server) askSettings(ask asker, moves []settings.Move) error {
+	d := s.declared()
+	was := make([]json.RawMessage, len(moves))
+	var parts, wholes []string
+	var one settings.Setting
+	asks, text, secret := false, false, false // the last two are why it can't be undone
+	for i, m := range moves {
+		var err error
+		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
+			return err
+		}
+		if settings.SameValue(was[i], m.To) {
+			continue
+		}
+		asks = asks || settings.AsksFirst(m.Name)
+		set, known := settings.Named(m.Name)
+		label := visible(m.Name)
+		if known {
+			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
+		}
+		one = set
+		part, whole := label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, false), label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, true)
+		if !settingslog.Keeps(settings.Move{Name: m.Name, From: was[i], To: m.To}, d) {
+			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
+		}
+		parts, wholes = append(parts, part), append(wholes, whole)
+	}
+	if !asks {
+		return nil
+	}
+	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them",
+		Body: strings.Join(parts, "\n\n"), Whole: strings.Join(wholes, "\n\n")}
+	if len(parts) == 1 {
+		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"
+		if one.About != "" {
+			q.Body, q.Whole = q.Body+"\n\n"+one.About, q.Whole+"\n\n"+one.About
+		}
+	}
+	kept := ""
+	switch {
+	case secret:
+		kept = "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
+	case text:
+		kept = "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
+	}
+	q.Body, q.Whole = q.Body+kept, q.Whole+kept
+	if q.Whole == q.Body {
+		q.Whole = ""
+	}
+	answer, err := ask(q)
+	switch {
+	case err != nil:
+		return err
+	case answer == askNobody:
+		return errors.New("InOut's window has to be open, as only the user can say yes to this, there")
+	case answer == askLate:
+		return errors.New("nobody answered in InOut's window, so nothing was changed")
+	case answer != askYes:
+		return errors.New("the user said no, so nothing was changed")
+	}
+	// The answer can take minutes, and was to what the question said.
+	for i, m := range moves {
+		if now, err := settings.RawValue(s.settingsFile, m.Name); err != nil {
+			return err
+		} else if !settings.SameValue(now, was[i]) {
+			return fmt.Errorf("%s changed while the user was being asked, so nothing was done: read it again", m.Name)
+		}
+	}
+	return nil
+}
+
+// wasAndWouldBe is a setting's old and new value for the question. Of a table
+// it's only the entries that differ. The new one is whole, as it's what the user
+// says yes to, but a plugin's text is only that with whole. An old one that
+// mayn't be shown never is.
+func wasAndWouldBe(d settings.PluginSettings, name string, was, to json.RawMessage, whole bool) string {
+	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	table := func(raw json.RawMessage, into *map[string]json.RawMessage) bool {
+		return raw == nil || !twice(raw) && json.Unmarshal(raw, into) == nil
+	}
+	if !insideAPlugin(name) && (was != nil || to != nil) && table(was, &before) && table(to, &after) && len(before)+len(after) > 0 {
+		all := maps.Clone(before)
+		maps.Copy(all, after)
+		var lines []string
+		for _, key := range slices.Sorted(maps.Keys(all)) {
+			if settings.SameValue(before[key], after[key]) {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", visible(key), oldValue(d, name+"."+key, before[key], "not there now"),
+				newValue(d, name+"."+key, after[key], "taken out", whole)))
+		}
+		return strings.Join(lines, "\n")
+	}
+	return "Now: " + oldValue(d, name, was, "InOut's default") + "\nIt would be: " + newValue(d, name, to, "InOut's default", whole)
+}
+
+func oldValue(d settings.PluginSettings, name string, v json.RawMessage, none string) string {
+	safe, why := showable(d, name, v)
+	if v != nil && safe == nil {
+		if why == looksSecret {
+			return "something that looks like a password or key"
+		}
+		return notShown
+	}
+	return oneLine(safe, none)
+}
+
+// newValue is v for the question. A plugin's text says how long it is until the
+// user has pressed the key that shows it, which is whole.
+func newValue(d settings.PluginSettings, name string, v json.RawMessage, none string, whole bool) string {
+	if v == nil || !aPluginsSetting(name) {
+		return oneLine(v, none)
+	}
+	safe, why := showable(d, name, v)
+	switch {
+	case why == "":
+		return oneLine(safe, none)
+	case whole:
+		return oneLine(v, none) + " · v hides it"
+	case safe != nil:
+		return oneLine(safe, none) + " · v shows it"
+	}
+	var text string
+	if json.Unmarshal(v, &text) != nil {
+		return "a new value, not shown · v shows it"
+	}
+	return fmt.Sprintf("a new text of %s, not shown · v shows it", plural(utf8.RuneCountInString(text), "character"))
+}
+
+// inQuotes is each text in JSON, names included.
+var inQuotes = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// oneLine is v on one line, with nothing in it that can't be seen. A letter it
+// has as a number, as JSON may, is the letter.
+func oneLine(v json.RawMessage, none string) string {
+	var line bytes.Buffer
+	if v == nil || json.Compact(&line, v) != nil {
+		return none
+	}
+	return visible(inQuotes.ReplaceAllStringFunc(line.String(), func(quoted string) string {
+		var text string
+		var out bytes.Buffer
+		plain := json.NewEncoder(&out)
+		plain.SetEscapeHTML(false)
+		if json.Unmarshal([]byte(quoted), &text) != nil || plain.Encode(text) != nil {
+			return quoted
+		}
+		return strings.TrimSuffix(out.String(), "\n")
+	}))
+}
+
+// visible is text with each character that has no mark of its own, or turns
+// others round, as its number: a line break, an escape, a zero-width space, or
+// a letter or mark that is blank.
+func visible(text string) string {
+	var out strings.Builder
+	for _, r := range text {
+		if unicode.IsPrint(r) && r != '\u2800' && !unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			out.WriteRune(r)
+		} else {
+			out.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
+		}
+	}
+	return out.String()
+}
+
+// newMistakes is why c would put a mistake in the settings file that isn't
+// there now, or nil.
+func (s *Server) newMistakes(c settingslog.Change) error {
+	next := settings.Read(s.settingsFile)
+	mistakes := func(f settings.File) (out []string) {
+		set, _ := f.Settings(settings.Settings{})
+		for _, p := range set.Problems {
+			out = append(out, p.Text)
+		}
+		for _, p := range keys.OwnProblems(set) {
+			out = append(out, p.Text)
+		}
+		return out
+	}
+	before := mistakes(next)
+	for _, m := range append([]settings.Move{c.Move}, c.With...) {
+		var err error
+		if m.To == nil {
+			next, err = next.Without(m.Name)
+		} else {
+			next, err = next.With(m.Name, m.To)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, text := range mistakes(next) {
+		if !slices.Contains(before, text) {
+			return errors.New(text)
+		}
+	}
+	return nil
+}
+
+// ownAnswer is InOut's own settings in short, or the one called name in full.
+func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
+	if name != "" {
+		var err error
+		if name, err = ownName(name); err != nil {
+			return nil, err
+		}
+	}
+	d := s.declared()
+	set, err := settings.Load(s.settingsFile)
+	out := ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}
+	for _, p := range set.Problems {
+		out.Problems = append(out.Problems, p.Error())
+	}
+	if err != nil && len(out.Problems) == 0 {
+		return nil, err
+	}
+	for _, v := range settings.List() {
+		if name != "" && v.Name != name {
+			continue
+		}
+		raw, _ := settings.RawValue(s.settingsFile, v.Name)
+		row := ownSetting{Name: v.Name, Label: v.Label, Value: v.Value(set), Set: raw != nil, AsksFirst: settings.AsksFirst(v.Name)}
+		row.hide(d, raw)
+		if name != "" && made == (changeMade{}) {
+			row.About, row.Applies = v.About, string(v.Applies)
+			if v.Choices != nil {
+				for _, c := range v.Choices() {
+					row.Choices = append(row.Choices, c.Value)
+				}
+			}
+			if v.Name == "theme" {
+				for _, t := range theme.Files(s.themeDir()).List() {
+					row.Choices = append(row.Choices, t.ID)
+				}
+			}
+		}
+		out.Settings = append(out.Settings, row)
+	}
+	if len(out.Settings) == 0 { // one inside plugins, which the list doesn't have
+		raw, err := settings.RawValue(s.settingsFile, name)
+		if err != nil {
+			return nil, err
+		}
+		row := ownSetting{Name: name, Label: name, Set: raw != nil, AsksFirst: true}
+		if raw != nil {
+			row.Value = raw
+		}
+		row.hide(d, raw)
+		out.Settings = append(out.Settings, row)
+	}
+	return out, nil
+}
+
+// hide leaves out of the value what isn't to be shown: raw is what the file has,
+// and an answer goes to a model.
+func (o *ownSetting) hide(d settings.PluginSettings, raw json.RawMessage) {
+	safe, left := showable(d, o.Name, raw)
+	switch {
+	case left == "":
+		return
+	case safe == nil:
+		o.Value = nil
+	default:
+		o.Value = safe
+	}
+	o.NotShown = left
+}
+
+// notShown stands for a value that isn't shown.
+const notShown = "set, not shown"
+
+// showable is raw, the value of the setting called name, with notShown for each
+// part that mayn't be shown, and why, "" when all of it may. It's nil when none
+// of it may.
+func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe json.RawMessage, why string) {
+	if raw == nil {
+		return nil, ""
+	}
+	if !aPluginsSetting(name) {
+		if setupfile.LooksSecret(name, raw) {
+			return nil, looksSecret
+		}
+		return raw, ""
+	}
+	const pluginText = "only a switch, a number or a choice of a plugin's is shown, and changing any other can't be undone"
+	var table map[string]json.RawMessage
+	if !insideAPlugin(name) && !twice(raw) && json.Unmarshal(raw, &table) == nil && table != nil {
+		for key, v := range table {
+			part, left := showable(d, name+"."+key, v)
+			if left != "" {
+				why = pluginText
+			}
+			if part == nil {
+				part, _ = settings.Raw(notShown)
+			}
+			table[key] = part
+		}
+		safe, _ = settings.Raw(table)
+		return safe, why
+	}
+	if d.Shows(name, raw) {
+		return raw, ""
+	}
+	return nil, pluginText
+}
+
+func aPluginsSetting(name string) bool {
+	return name == "plugins" || strings.HasPrefix(name, "plugins.")
+}
+
+// insideAPlugin is whether name is something in a plugin's table, and not the
+// table: plugins.<id>.<key>.
+func insideAPlugin(name string) bool {
+	return aPluginsSetting(name) && strings.Count(name, ".") > 1
+}
+
+// twice is whether raw has a table anywhere in it with a name there twice, of
+// which reading it as a map would only give the last.
+func twice(raw json.RawMessage) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	found := false
+	var read func() error
+	read = func() error {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		open, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		names := map[any]bool{}
+		for dec.More() {
+			if open == '{' {
+				name, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				found = found || names[name]
+				names[name] = true
+			}
+			if err := read(); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	return read() == nil && found
+}
+
+// declared is what the plugins here say their settings can be, which is what
+// decides whether one's value may be shown and kept to put back.
+func (s *Server) declared() settings.PluginSettings {
+	out := settings.PluginSettings{}
+	for _, p := range s.host.Catalogue().Plugins {
+		for _, set := range p.Manifest.Settings {
+			out["plugins."+p.Manifest.ID+"."+set.Key] = settings.PluginSetting{Type: set.Type, Choices: set.Choices, Min: set.Min, Max: set.Max}
+		}
+	}
+	return out
+}
+
+// settingChange is one line of the list of changes.
+type settingChange struct {
+	ID      string          `json:"id"`
+	At      string          `json:"at"`
+	By      string          `json:"by"`
+	Project string          `json:"project,omitempty"`
+	Name    string          `json:"name"`
+	From    json.RawMessage `json:"from,omitempty"`
+	To      json.RawMessage `json:"to,omitempty"`
+	With    []settings.Move `json:"with,omitempty"`
+	Undone  bool            `json:"undone,omitempty"`
+	Undoes  string          `json:"undoes,omitempty"`
+}
+
+// settingChanges is the last changes r may undo, newest first.
+func (s *Server) settingChanges(r store.TabRecord) (any, error) {
+	all, err := settingslog.Changes(paths.SettingChanges(), 0)
+	if err != nil {
+		return nil, err
+	}
+	d := s.declared()
+	out := []settingChange{}
+	for _, c := range all {
+		if len(out) == listedChanges {
+			break
+		}
+		if c.Project != "" {
+			if _, err := s.settingsProject(r, c.Project); err != nil {
+				continue
+			}
+		}
+		with := slices.Clone(c.With)
+		for i, m := range with {
+			with[i].From, with[i].To = listed(d, m.Name, m.From), listed(d, m.Name, m.To)
+		}
+		out = append(out, settingChange{ID: c.ID, At: c.At.Format("2006-01-02 15:04:05"), By: cmp.Or(c.By, "the user"), Project: c.Project,
+			Name: c.Name, From: listed(d, c.Name, c.From), To: listed(d, c.Name, c.To), With: with, Undone: c.Undone, Undoes: c.Undoes})
+	}
+	return out, nil
+}
+
+// listed is a value as the list of changes gives it.
+func listed(d settings.PluginSettings, name string, v json.RawMessage) json.RawMessage {
+	safe, _ := showable(d, name, v)
+	if v != nil && safe == nil {
+		safe, _ = settings.Raw(notShown)
+	}
+	return safe
+}
+
+// undoSetting puts back the change id, whoever made it, asking first when the
+// setting is one only the user may change.
+func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (any, error) {
+	all, err := settingslog.Changes(paths.SettingChanges(), 0)
+	if err != nil {
+		return nil, err
+	}
+	at := slices.IndexFunc(all, func(c settingslog.Change) bool { return c.ID == id })
+	if at < 0 {
+		return nil, errors.New("that change isn't in the list: changes gives the last ones with their ids")
+	}
+	c := all[at]
+	if c.Project != "" {
+		p, err := s.settingsProject(r, c.Project)
+		if err != nil {
+			return nil, err
+		}
+		back, err := noted(s.undoForProjectAs(p.ID, c, who))
+		if err != nil {
+			return nil, err
+		}
+		if mainAgent(r, s.mainOf) {
+			s.logAct(r, loggedAct{Did: "put back " + c.Name, Project: p.ID})
+		}
+		return s.projectAnswer(p.ID, c.Name, madeOf(back))
+	}
+	if !c.Undone && !c.Hidden { // else Undo says why not
+		back := append([]settings.Move{c.Move}, c.With...)
+		for i, m := range back {
+			back[i].From, back[i].To = m.To, m.From
+			now, err := settings.RawValue(s.settingsFile, m.Name)
+			if err != nil {
+				return nil, err
+			}
+			if !settings.SameValue(now, m.To) {
+				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
+			}
+		}
+		if err := s.askSettings(ask, back); err != nil {
+			return nil, err
+		}
+	}
+	undo, err := noted(settingslog.Undo(s.settingsFile, paths.SettingChanges(), settingslog.Change{ID: id, By: who.name, Tab: who.tab, Declared: s.declared()}))
+	if err != nil {
+		return nil, err
+	}
+	s.settingsChanged(nil)
+	s.tellSettingsNoted()
+	made := madeOf(undo)
+	if n := len(undo.With); n > 0 {
+		with := fmt.Sprintf("%d other settings that changed with it were put back too", n)
+		if n == 1 {
+			with = undo.With[0].Name + " changed with it, and was put back too"
+		}
+		if made.Note != "" {
+			with = made.Note + "; " + with
+		}
+		made.Note = with
+	}
+	return s.ownAnswer(c.Name, made)
+}

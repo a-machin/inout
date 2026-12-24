@@ -394,7 +394,7 @@ func appendLine(path string, line []byte) error {
 var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
-	"project-set-repo": true, "project-settings": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
+	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
 	"act": true,
 }
 
@@ -405,6 +405,12 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	if m.Op == "report" {
 		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
 			return errors.New("it didn't come from a program running in that tab, and a report can only be about the tab it's run in")
+		}
+		return nil
+	}
+	if m.Op == "settings" { // every session may change some, and the list says who did
+		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+			return errors.New("it didn't come from a program running in that tab, and settings are changed as the tab it's run in")
 		}
 		return nil
 	}

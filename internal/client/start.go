@@ -20,7 +20,8 @@ const waitedFor = 2 * time.Second
 // and connects to it, retrying for startWait while it comes up. A server
 // gives up when an old one takes too long to stop, so then another is
 // started, and the first time that happens it gets a startWait of its own.
-func startAndDial(ctx context.Context) (*Conn, error) {
+// starting is called before it starts one.
+func startAndDial(ctx context.Context, starting func()) (*Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -29,6 +30,7 @@ func startAndDial(ctx context.Context) (*Conn, error) {
 	if err == nil || !isNoServer(err) {
 		return c, err
 	}
+	starting()
 	exited, err := startServer()
 	if err != nil {
 		return nil, err

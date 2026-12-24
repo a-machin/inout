@@ -196,7 +196,7 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 // printTimes is how long what Ash feels, and each drawing, took in secs.
 func printTimes(w io.Writer, title string, times map[string]perflog.Times, secs float64) {
 	head := false
-	for _, k := range []string{"key", "several", "switch", "click", "wheel", "paste", "draw"} {
+	for _, k := range []string{"key", "several", "switch", "click", "wheel", "paste", "draw", "open"} {
 		t := times[k]
 		if t.N == 0 {
 			continue

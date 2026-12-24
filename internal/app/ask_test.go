@@ -127,3 +127,36 @@ func TestAskIsWokenForWhenTypingStops(t *testing.T) {
 		t.Error("it didn't come once they'd stopped")
 	}
 }
+
+// What a question leaves out shows with v, only there, and goes with v again.
+func TestAskShowsWhatItLeavesOutWithV(t *testing.T) {
+	h, now := noteHarness(t)
+	q := askMsg("q1", true)
+	q.Text, q.Whole = "It would be: not shown · v shows it", "It would be: made-up-word · v hides it"
+	h.server(q)
+	*now = now.Add(time.Second)
+	if p := h.plain(); strings.Contains(p, "made-up-word") || !strings.Contains(p, "v shows it") {
+		t.Fatalf("it starts as\n%s", p)
+	}
+	h.press("v")
+	if p := h.plain(); !strings.Contains(p, "made-up-word") || strings.Contains(p, "v shows it") {
+		t.Errorf("after v\n%s", p)
+	}
+	h.press("v")
+	if strings.Contains(h.plain(), "made-up-word") {
+		t.Error("v again doesn't hide it")
+	}
+	h.srv.none(t, protocol.TypeAsk) // it's no answer
+	h.press("v")
+	h.press("y")
+	if a := h.srv.last(t, protocol.TypeAsk); a.Choice != "y" || a.Text+a.Whole != "" {
+		t.Errorf("sent %+v", a)
+	}
+	// Nor in the next one, which has nothing left out.
+	h.server(askMsg("q2", true))
+	*now = now.Add(time.Second)
+	h.press("v")
+	if p := h.plain(); strings.Contains(p, "made-up-word") || !strings.Contains(p, "It may type into any tab.") {
+		t.Errorf("the next one is\n%s", p)
+	}
+}

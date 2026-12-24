@@ -224,14 +224,16 @@ func asleepRecord(r store.TabRecord) store.TabRecord {
 	c := *r.Claude
 	c.PID = 0
 	r.Claude, r.ClaudeSession = &c, c.ID
-	r.Argv, r.Cwd, r.Modes, r.Asleep = asleepArgv, usableDir(r.Cwd), store.Modes{}, true
+	r = inUsableDir(r)
+	r.Argv, r.Modes, r.Asleep = asleepArgv, store.Modes{}, true
 	return r
 }
 
 // awakeRecord is r, asleep, resuming its conversation. One that was done
 // still is, so a post can be typed into it once its Claude is up.
 func awakeRecord(r store.TabRecord) store.TabRecord {
-	r.Argv, r.Cwd, r.Modes, r.Asleep, r.Waking = awakeArgv(r), usableDir(r.Cwd), store.Modes{}, false, true
+	r = inUsableDir(r)
+	r.Argv, r.Modes, r.Asleep, r.Waking = awakeArgv(r), store.Modes{}, false, true
 	return r
 }
 

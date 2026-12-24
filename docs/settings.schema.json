@@ -349,7 +349,7 @@
     },
     "stopPkill": {
       "default": true,
-      "description": "pkill and killall end every program whose name matches, which can be all your sessions at once. With this on, a Claude in InOut that tries either is told to stop programs one by one instead, and nothing is ended. What you type in a terminal yourself is never stopped. It doesn't see inside a script Claude runs, what Claude types into another tab, or what other agents run.",
+      "description": "pkill and killall end every program whose name matches, which can be all your sessions at once. With this on, a Claude in InOut that tries either, or kill on whatever pgrep finds, is told to stop programs one by one instead, and nothing is ended. What you type in a terminal yourself is never stopped. It doesn't see inside a script Claude runs, what Claude types into another tab, or what other agents run.",
       "title": "Stop agents using pkill",
       "type": "boolean"
     },

@@ -54,6 +54,7 @@ type Paced struct {
 	wake time.Time // when the next tick comes, zero with none on its way
 
 	timing timing // for the log of slow moments
+	hangup bool   // onHangup has been called
 }
 
 // pacedWindow is a *Model, or a type with one embedded, as the benchmarks'.
@@ -78,9 +79,19 @@ func NewPaced(window pacedWindow) *Paced {
 type paceTickMsg struct{ at time.Time }
 
 func (p *Paced) Init() tea.Cmd {
+	p.onHangup()
+	return p.window.Init()
+}
+
+// onHangup has what's waiting saved if the terminal's window is closed. Only
+// the first call does anything.
+func (p *Paced) onHangup() {
+	if p.hangup {
+		return
+	}
+	p.hangup = true
 	m := p.window.model()
 	m.saver.onHangup(func() { m.worker.finish() }) // the server looks at settings.json itself
-	return p.window.Init()
 }
 
 func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

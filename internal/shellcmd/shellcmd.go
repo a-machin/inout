@@ -10,10 +10,11 @@ import (
 	"strings"
 )
 
-// KillsByName is the program in command that stops others by matching their
-// names, "pkill" or "killall", or "" when it runs neither. Only what would be
-// run counts: not a word in a message, a pattern or a file's name, and not
-// what runs on another computer or in a container.
+// KillsByName is what command uses to stop programs by matching their names,
+// or "" when it doesn't: pkill, killall, or kill given what pgrep, pidof or a
+// search of ps finds. Only what would be run counts: not a word in a message, a
+// pattern or a file's name, and not what runs on another computer or in a
+// container.
 func KillsByName(command string) string { return find(command, 0) }
 
 // maxDepth is how many commands inside commands are read.
@@ -24,13 +25,13 @@ const maxBrackets = 100
 
 func find(src string, depth int) string {
 	// Looked for as written, so every other command costs only this.
-	if depth > maxDepth || !strings.Contains(src, "pkill") && !strings.Contains(src, "killall") {
+	if depth > maxDepth || !strings.Contains(src, "kill") {
 		return ""
 	}
 	l := lexer{src: src}
 	l.read()
-	for _, words := range append(l.commands, l.bracketed...) {
-		if name := runs(words, depth); name != "" {
+	for _, c := range append(l.commands, l.bracketed...) {
+		if name := runs(c, depth); name != "" {
 			return name
 		}
 	}
@@ -58,60 +59,134 @@ var (
 	takeNext = []string{"--signal", "--kill-after", "--user", "--group", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--adjustment", "--unset", "--chdir", "--interval"}
 )
 
-// runs is the first of the two programs that the simple command words would run.
-func runs(words []string, depth int) string {
+// onFound is what KillsByName says of a kill given what a pattern finds.
+const onFound = "kill on whatever pgrep, pidof or a search of ps finds"
+
+// byName is put in a word in place of a $(...) that finds programs by name.
+const byName = "\x00"
+
+// command is a simple command: its words, with their quotes taken off, and
+// what is piped into it.
+type command struct {
+	words []string
+	fed   found
+}
+
+// found is what a pipeline has in it so far.
+type found struct {
+	names  bool // pgrep or pidof
+	ps     bool
+	search bool // something that picks lines by a pattern
+}
+
+func (f found) byName() bool { return f.names || f.ps && f.search }
+
+// and is f with the simple command words after it in the pipeline.
+func (f found) and(words []string) found {
+	name, args, _ := program(words)
+	switch name {
+	case "pgrep", "pidof":
+		// The children of a process, or the one in a file, are known. Those of
+		// process 1 are everyone's whose parent has gone.
+		known := name == "pgrep" && len(args) == 2 && (args[0] == "-P" && args[1] != "1" || args[0] == "-F")
+		f.names = f.names || !known
+	case "ps":
+		if slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, byName) }) {
+			f.names = true
+		} else if !givenIDs(args) {
+			f.ps = true
+		}
+	case "grep", "egrep", "fgrep", "rg", "ag":
+		f.search = true
+	case "awk", "gawk", "mawk", "sed":
+		// Not one that only picks a column, or compares numbers.
+		f.search = f.search || slices.ContainsFunc(args, func(arg string) bool {
+			return strings.ContainsAny(arg, "/~") || strings.Contains(strings.ReplaceAll(arg, " ", ""), `=="`)
+		})
+	}
+	return f
+}
+
+// givenIDs reports whether ps with args lists only the processes it names by
+// id: -p 12, or 12 by itself.
+func givenIDs(args []string) bool {
+	for i, arg := range args {
+		if arg == "--pid" || strings.HasPrefix(arg, "-") && strings.HasSuffix(arg, "p") && !strings.Contains(arg, "o") {
+			return true
+		}
+		id := arg != "" && (arg[0] == '$' || strings.Trim(arg, "0123456789") == "")
+		if id && (i == 0 || !strings.HasPrefix(args[i-1], "-")) {
+			return true
+		}
+	}
+	return false
+}
+
+// program is the program the simple command words runs, past what only starts
+// it, such as sudo, and its arguments. xargs is whether it gets more of them
+// from what it's fed.
+func program(words []string) (name string, args []string, xargs bool) {
 	for len(words) > 0 {
-		name := path.Base(words[0])
 		if slices.Contains(before, words[0]) || assignment.MatchString(words[0]) {
 			words = words[1:]
 			continue
 		}
-		args := words[1:]
+		name, args = path.Base(words[0]), words[1:]
 		if words[0] == "function" && len(args) > 0 {
 			words = args[1:] // its name
 			continue
 		}
 		takes, starts := starters[name]
-		switch {
-		case name == "pkill" || name == "killall":
-			if len(args) == 1 && (args[0] == "--help" || args[0] == "--version") {
-				return ""
-			}
+		if !starts || name == "command" && len(args) > 0 && (args[0] == "-v" || args[0] == "-V") { // says where it is
+			return name, args, xargs
+		}
+		xargs = xargs || name == "xargs"
+		if words = afterOptions(args, takes); strings.HasSuffix(name, "timeout") && len(words) > 0 {
+			words = words[1:] // how long
+		}
+	}
+	return "", nil, xargs
+}
+
+// runs is what the simple command c uses to stop programs by name.
+func runs(c command, depth int) string {
+	name, args, xargs := program(c.words)
+	switch {
+	case name == "pkill" || name == "killall":
+		if len(args) != 1 || args[0] != "--help" && args[0] != "--version" {
 			return name
-		case starts:
-			if name == "command" && len(args) > 0 && (args[0] == "-v" || args[0] == "-V") {
-				return "" // says where it is
+		}
+	case name == "kill":
+		if len(args) > 0 && args[0] == "-0" || len(args) > 1 && args[0] == "-s" && args[1] == "0" {
+			return "" // only asks whether they're running
+		}
+		if xargs && c.fed.byName() || slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, byName) }) {
+			return onFound
+		}
+	case slices.Contains(shells, name):
+		return find(script(args), depth+1)
+	case name == "eval":
+		return find(strings.Join(args, " "), depth+1)
+	case name == "trap":
+		if args = afterOptions(args, ""); len(args) > 0 {
+			return find(args[0], depth+1)
+		}
+	case name == "find":
+		starts := func(arg string) bool {
+			return slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, arg)
+		}
+		for i, arg := range args {
+			if !starts(arg) {
+				continue
 			}
-			if words = afterOptions(args, takes); strings.HasSuffix(name, "timeout") && len(words) > 0 {
-				words = words[1:] // how long
+			run := args[i+1:]
+			if n := slices.IndexFunc(run, func(arg string) bool { return arg == ";" || arg == "+" || starts(arg) }); n >= 0 {
+				run = run[:n]
 			}
-			continue
-		case slices.Contains(shells, name):
-			return find(script(args), depth+1)
-		case name == "eval":
-			return find(strings.Join(args, " "), depth+1)
-		case name == "trap":
-			if args = afterOptions(args, ""); len(args) > 0 {
-				return find(args[0], depth+1)
-			}
-		case name == "find":
-			starts := func(arg string) bool {
-				return slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, arg)
-			}
-			for i, arg := range args {
-				if !starts(arg) {
-					continue
-				}
-				run := args[i+1:]
-				if n := slices.IndexFunc(run, func(arg string) bool { return arg == ";" || arg == "+" || starts(arg) }); n >= 0 {
-					run = run[:n]
-				}
-				if name := runs(run, depth); name != "" {
-					return name
-				}
+			if name := runs(command{words: run}, depth); name != "" {
+				return name
 			}
 		}
-		return ""
 	}
 	return ""
 }
@@ -153,20 +228,24 @@ func script(args []string) string {
 	return ""
 }
 
-// lexer splits src into its simple commands, each as its words with the
-// quotes taken off. bracketed is those in $(...) and <(...), and inside what
-// is to be read as commands of its own: `...` and what a shell is given in a
-// here-document.
+// lexer splits src into its simple commands. bracketed is those in $(...),
+// `...` and <(...), and inside what is to be read as commands of its own: what
+// a shell is given in a here-document.
 type lexer struct {
 	src       string
 	at        int
-	commands  [][]string
-	bracketed [][]string
+	commands  []command
+	bracketed []command
 	inside    []string
-	depth     int // how many brackets this is in: it ends at their )
-	open      int // the ( read here that no ) has closed
+	depth     int  // how many brackets this is in
+	closes    bool // it ends at the ) that closes them
+	open      int  // the ( read here that no ) has closed
+	piped     bool // the next command is fed by the last
+	last      found
+	finds     bool // a pipeline in it finds programs by name
 
 	words   []string
+	prefix  int // how many of them come before the command: if, !
 	word    strings.Builder
 	started bool // there is a word, though it may be empty: ''
 	skip    bool // the next word is a redirect's file
@@ -218,11 +297,10 @@ func (l *lexer) keyword(w string) {
 		l.test = w != "]]"
 		return
 	}
-	n := 0
-	for n < len(l.words)-1 && slices.Contains(before, l.words[n]) {
-		n++
+	for l.prefix < len(l.words)-1 && slices.Contains(before, l.words[l.prefix]) {
+		l.prefix++
 	}
-	switch words := l.words[n:]; {
+	switch words := l.words[l.prefix:]; {
 	case len(words) == 1 && w == "[[":
 		l.test = true
 	case len(words) == 1 && w == "esac" && l.cases > 0:
@@ -230,7 +308,7 @@ func (l *lexer) keyword(w string) {
 	case len(words) == 3 && words[0] == "case" && w == "in":
 		l.cases++
 		l.pattern = true
-		l.words = nil
+		l.words, l.prefix = nil, 0
 	}
 }
 
@@ -239,8 +317,18 @@ func (l *lexer) keyword(w string) {
 func (l *lexer) endCommand() {
 	l.endWord()
 	l.skip, l.docNext, l.test = false, false, false
-	l.commands = append(l.commands, l.words)
-	l.words = nil
+	c := command{words: l.words}
+	if len(c.words) > 0 {
+		if l.piped {
+			c.fed = l.last
+		}
+		if l.piped = false; c.words[0] != "}" { // which ends what was in the braces
+			l.last = c.fed.and(c.words)
+		}
+		l.finds = l.finds || l.last.byName()
+	}
+	l.commands = append(l.commands, c)
+	l.words, l.prefix = nil, 0
 }
 
 func (l *lexer) add(s string) {
@@ -316,10 +404,20 @@ func (l *lexer) read() {
 			l.pattern = true
 		case c == '<' || c == '>' || l.peek("&>"):
 			l.redirect()
-		case c == ')' && l.depth > 0 && l.open == 0:
+		case c == ')' && l.closes && l.open == 0:
 			l.endCommand()
 			return
-		case strings.IndexByte(";&|()", c) >= 0:
+		case l.peek("||"):
+			l.at += 2
+			l.endCommand()
+		case c == '|':
+			l.at++
+			if l.peek("&") {
+				l.at++
+			}
+			l.endCommand()
+			l.piped = true
+		case strings.IndexByte(";&()", c) >= 0:
 			if c == '(' {
 				l.open++
 			} else if c == ')' {
@@ -356,8 +454,7 @@ func (l *lexer) quoted(inDouble bool) bool {
 		l.addByte(c)
 	case l.peek("$("):
 		l.at++
-		l.add("$()")
-		l.brackets(true)
+		l.substitute(l.brackets(true))
 	case l.peek("`"):
 		l.at++
 		var b strings.Builder
@@ -369,8 +466,7 @@ func (l *lexer) quoted(inDouble bool) bool {
 			l.at++
 		}
 		l.at = min(l.at+1, len(l.src))
-		l.add("``")
-		l.inside = append(l.inside, b.String())
+		l.substitute(l.within(&lexer{src: b.String()}, true))
 	case inDouble:
 		return false
 	case l.peek("$'"):
@@ -411,19 +507,38 @@ func (l *lexer) quoted(inDouble bool) bool {
 // brackets reads the commands between the ( here and its ), past both. A lexer
 // of its own finds the end, so a ) in quotes or a here-document isn't it. With
 // run false they aren't commands, though they may have some in them.
-func (l *lexer) brackets(run bool) {
-	in := lexer{src: l.src, at: l.at + 1, depth: l.depth + 1}
+func (l *lexer) brackets(run bool) (finds bool) {
+	in := lexer{src: l.src, at: l.at + 1, closes: true}
+	finds = l.within(&in, run)
+	l.at = min(in.at+1, len(l.src))
+	return finds
+}
+
+// substitute puts a $(...) in the word, finds being whether it finds programs
+// by name.
+func (l *lexer) substitute(finds bool) {
+	if finds {
+		l.add(byName)
+	} else {
+		l.add("$()")
+	}
+}
+
+// within reads in, which is inside this, and is whether it finds programs by
+// name.
+func (l *lexer) within(in *lexer, run bool) (finds bool) {
+	in.depth = l.depth + 1
 	if in.depth > maxBrackets {
-		l.at = len(l.src)
-		return
+		in.at = len(in.src)
+		return false
 	}
 	in.read()
-	l.at = min(in.at+1, len(l.src))
 	if run {
 		l.bracketed = append(l.bracketed, in.commands...)
 	}
 	l.bracketed = append(l.bracketed, in.bracketed...)
 	l.inside = append(l.inside, in.inside...)
+	return in.finds
 }
 
 // redirect reads a redirect up to its file, which isn't one of the command's
@@ -471,7 +586,7 @@ func (l *lexer) readDocs() {
 			}
 			body.WriteString(line + "\n")
 		}
-		if d.command < len(l.commands) && readsScript(l.commands[d.command]) {
+		if d.command < len(l.commands) && readsScript(l.commands[d.command].words) {
 			l.inside = append(l.inside, body.String())
 		}
 	}

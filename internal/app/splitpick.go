@@ -327,6 +327,9 @@ func (m *Model) splitSideAsks(mode, plain lipgloss.Style) string {
 		return plain.Render(splitTabGone)
 	}
 	notice := ansi.StringWidth(m.barNotice())
+	if back := m.backBar(); back != "" {
+		notice += ansi.StringWidth(back) + 2
+	}
 	room := m.w - notice - hintsWidth(m.splitSideHints()) - len("Put ") - 8 // the gaps round them
 	return mode.Render("Put") + " " + plain.Render(ansi.Truncate(m.paneName(t), max(room, 8), "…"))
 }

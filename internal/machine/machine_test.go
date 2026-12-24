@@ -82,3 +82,14 @@ func TestAProgramHasTheNameAPersonKnows(t *testing.T) {
 		t.Errorf("this is %q, want %q", got, filepath.Base(me))
 	}
 }
+
+func TestStartedIsWhenThisProcessWasMade(t *testing.T) {
+	at, err := Started()
+	if ago := time.Since(at); err != nil || ago <= 0 || ago > time.Hour {
+		t.Errorf("made %s ago, %v", ago, err)
+	}
+	again, _ := Started()
+	if d := again.Sub(at).Abs(); d > 50*time.Millisecond {
+		t.Errorf("asked twice, it's %s apart", d)
+	}
+}

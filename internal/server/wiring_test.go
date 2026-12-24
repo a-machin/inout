@@ -82,7 +82,7 @@ func TestRestoreNewsIsToastedInOrder(t *testing.T) {
 	windowWait = 50 * time.Millisecond
 	t.Cleanup(func() { windowWait = old })
 	ts := newTabs(t)
-	ts.tellRestore("Reopening 2 Claude tabs, one every 1.5 s")
+	ts.tellRestore("1 tab had ended: it's in the tab history")
 	ts.tellRestore("Reopened 2 tabs")
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
@@ -98,7 +98,7 @@ func TestRestoreNewsIsToastedInOrder(t *testing.T) {
 		got = append(got, n.Text)
 	}
 	// The history is newest first.
-	if want := []string{"Reopened 2 tabs", "Reopening 2 Claude tabs, one every 1.5 s"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"Reopened 2 tabs", "1 tab had ended: it's in the tab history"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history %q, want %q", got, want)
 	}
 }

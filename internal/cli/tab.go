@@ -347,8 +347,11 @@ func callerTab(env func(string) string) (string, bool) {
 // ask makes call op for tab within commandWait. A server that isn't there
 // or doesn't answer in time gives "InOut didn't answer"; one that refuses
 // gives its reason.
-func ask(op, tab string, args, out any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+func ask(op, tab string, args, out any) error { return askWithin(commandWait, op, tab, args, out) }
+
+// askWithin is ask giving the server up to wait.
+func askWithin(wait time.Duration, op, tab string, args, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	err := call(ctx, op, tab, args, out)
 	switch {

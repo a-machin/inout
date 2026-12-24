@@ -35,6 +35,7 @@ func TestKillsByNameFindsTheProgram(t *testing.T) {
 		"echo $(pkill x)",
 		`echo "stopped: $(pkill x)"`,
 		"echo `pkill x`",
+		"echo `echo ) ; pkill x`",
 		"diff <(pkill x) /dev/null",
 		"bash -c 'pkill x'",
 		`sh -lc "cd /tmp && pkill x"`,
@@ -143,6 +144,87 @@ func TestKillsByNameLeavesTheWordAlone(t *testing.T) {
 	}
 }
 
+// kill on whatever a pattern finds is pkill in two steps.
+func TestKillsByNameFindsKillOnWhatAPatternFinds(t *testing.T) {
+	for _, command := range []string{
+		"kill $(pgrep -f x)",
+		`kill -9 "$(pgrep x)"`,
+		"kill -TERM `pgrep x`",
+		"kill 12 $(pidof x)",
+		"cd /tmp && sudo /bin/kill $(sudo pgrep -f x | head -1)",
+		"kill $(ps aux | grep x | grep -v grep | awk '{print $2}')",
+		"kill $(ps aux | awk '/x/ { print $2 }')",
+		`kill $(ps -axo pid,command | awk '$2 ~ "x" { print $1 }')`,
+		"kill $(ps aux | sed -n '/x/p' | cut -c1-5)",
+		"kill $(pgrep x 2>/dev/null || true)",
+		"kill $(pgrep -P 1)",
+		"kill $(pgrep -P 12 x)",
+		"{ pgrep x; } | xargs kill",
+		"(pgrep x) | xargs kill",
+		`kill $(ps aux | awk '$11 == "node" { print $2 }')`,
+		"kill $(ps -u 501 | grep x | cut -c1-5)",
+		"kill $(ps -u $USER | grep x | cut -c1-5)",
+		"ps -o pid= -p $(pgrep x) | xargs kill",
+		"pgrep -f x | xargs kill",
+		"pgrep -f x | head -3 | xargs -n 1 kill -9",
+		"pgrep x |\n  xargs -I{} kill {}",
+		"pgrep x |& xargs sudo kill",
+		"pidof x | xargs -r kill",
+		"ps aux | grep x | awk '{print $2}' | xargs kill",
+		"echo hi; ps aux | rg x | cut -f2 | xargs kill || true",
+		"bash -c 'pgrep x | xargs kill'",
+		"if true; then kill $(pgrep x); fi",
+	} {
+		if got := KillsByName(command); !strings.HasPrefix(got, "kill ") {
+			t.Errorf("%q for %s", got, command)
+		}
+	}
+	for _, command := range []string{
+		"kill 123 456",
+		"kill -9 $!",
+		`kill "$PID"`,
+		"kill $(cat server.pid)",
+		"kill $(< server.pid)",
+		"kill `cat server.pid`",
+		"cat server.pid | xargs kill",
+		"kill $(jobs -p)",
+		"kill %1",
+		"kill -0 $(pgrep x)",
+		"kill -s 0 $(pgrep x)",
+		"kill $(pgrep -P $PID)",
+		"pgrep -P 12 | xargs kill",
+		"kill $(pgrep -F server.pid)",
+		"kill -- -$(ps -o pgid= $PID | grep -o '[0-9]*')",
+		"kill $(ps -o ppid= -p 12 | sed 's/ //g')",
+		"ps -p 12 -o pid=,command= | grep x | awk '{print $1}' | xargs kill",
+		"pgrep x || cat a.pid | xargs kill",
+		"pgrep x | kill 12",
+		"kill $(ps -o ppid= -p 12)",
+		"kill $(ps -axo pid,ppid | awk '$2 == 12 { print $1 }')",
+		"kill $(lsof -ti :3000)",
+		"pgrep -fl x",
+		"echo $(pgrep x)",
+		"pids=$(pgrep x); echo $pids",
+		"P=$(pgrep x) kill 12",
+		"kill 12; pgrep x",
+		"pgrep x; kill 12",
+		"pgrep x && kill 12",
+		"pgrep x || kill 12",
+		"kill 12 && ps aux | grep x",
+		"pgrep x | xargs ps -o pid,command -p",
+		"pgrep x | xargs echo kill",
+		"pgrep x | wc -l; cat server.pid | xargs kill",
+		"ps aux | grep kill",
+		"grep -rn 'kill $(pgrep' .",
+		"git commit -m 'no more kill $(pgrep x) or pgrep x | xargs kill'",
+		"cat > a.md <<'EOF'\nkill $(pgrep x)\npgrep x | xargs kill\nEOF",
+	} {
+		if got := KillsByName(command); got != "" {
+			t.Errorf("%s taken as %s", command, got)
+		}
+	}
+}
+
 // A command that ends in the middle of anything is read to its end.
 func TestKillsByNameReadsHalfACommand(t *testing.T) {
 	whole := "case x in a|b) c=(d);; esac; [[ e ]]; a=1 sudo -u b x \"$(y `z` ${k})\" 'q' $'e\\'' <<E >(w) \\\npkill\nE\nfind -exec pkill bash -c 'pkill' &>f"
@@ -156,7 +238,7 @@ func TestKillsByNameReadsHalfACommand(t *testing.T) {
 	}
 	KillsByName(deep + "pkill")
 	start := time.Now()
-	for _, again := range []string{"find -exec ", "case x in a) ", "[[ ", "a=(", "((", "\"$(", "<<a ", "`", "bash -c ", "a() { "} {
+	for _, again := range []string{"find -exec ", "case x in a) ", "[[ ", "a=(", "((", "\"$(", "<<a ", "`", "bash -c ", "a() { ", "pgrep x | xargs kill -0 | ", "kill $(ps | ", "{ ", "! "} {
 		KillsByName(strings.Repeat(again, 20000) + "echo pkill")
 	}
 	if took := time.Since(start); took > 20*time.Second {

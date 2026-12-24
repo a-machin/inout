@@ -424,14 +424,15 @@ func ToUndo(newestFirst []Change, skip ...string) (c Change, ok bool) {
 	return Change{}, false
 }
 
-// Undo puts back in the settings file what change id in log changed, for the
-// agent called by in tab, or for the person when both are "". file is the one
-// the change was made in. It does nothing when any of it has been changed
+// Undo puts back in the settings file what the change in log with ask's ID
+// changed, for the agent called ask's By in its Tab, or for the person when
+// both are "". Its Declared is as for Make, so that the undo can be undone. file
+// is the one the change was made in. It does nothing when any of it has been changed
 // since, and says so with a *Since. The undo is a change in the list as any
 // other, and is what it returns.
-func Undo(file, log, id, by, tab string) (undo Change, err error) {
+func Undo(file, log string, ask Change) (undo Change, err error) {
 	err = locked(log, func() error {
-		undo, err = undone(file, log, Change{ID: id, By: by, Tab: tab})
+		undo, err = undone(file, log, Change{ID: ask.ID, By: ask.By, Tab: ask.Tab, Declared: ask.Declared})
 		return err
 	})
 	return undo, err
