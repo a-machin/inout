@@ -249,7 +249,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 func (f *finishing) sweep(now time.Time) {
 	f.drop(func(r *finishRow) bool {
 		late := now.Sub(r.Asked)
-		return r.Told.IsZero() && (late > finishReach || r.Quiet && late > finishTime)
+		return r.Told.IsZero() && !r.CutOff && (late > finishReach || r.Quiet && late > finishTime)
 	})
 }
 
