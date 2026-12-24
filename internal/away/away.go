@@ -60,7 +60,7 @@ type Session struct {
 	State            string // as protocol.TabInfo.State has it
 	Since            int64
 	Waiting          bool   // it wants Ash now, by its state or a plugin's word
-	Asks             string // what it asked, while its state is needs_you
+	Asks             string // what it asked, or the line it or a plugin raised, while it waits
 	Summary          string
 	SummaryAt        int64
 	Open             bool
@@ -68,19 +68,20 @@ type Session struct {
 	OnPurpose        bool   // Ash or an agent closed it, rather than it ending
 	Why              string // why it stopped or closed
 	Repo, Branch     string // Branch is the last InOut saw it on, "" when it saw none
+	BranchSeen       int64  // when InOut last knew it was there, 0 for never
 	FolderGone       bool
 }
 
 // Decision is one of the decisions plugin's records. An id is only its own
 // within Dir, the folder of its repo.
 type Decision struct {
-	ID, Dir, Title        string
-	Tab, Conversation     string
-	State, Section        string
-	Created, Updated      int64
-	AnsweredAt            int64
-	Answer                string
-	Supersedes, FollowsUp string
+	ID, Dir, Title    string
+	Tab, Conversation string
+	State, Section    string
+	Created, Updated  int64
+	AnsweredAt        int64
+	Answer            string
+	Supersedes        string // the id of the one this replaces
 }
 
 // Commit is a commit straight on a repo's main branch. Merged is the last
@@ -118,8 +119,10 @@ func Build(in Input) protocol.Away {
 	out := protocol.Away{From: in.From, To: in.To, Read: true}
 	at := map[string]*protocol.AwayProject{}
 	var list []*protocol.AwayProject
+	shelved := map[string]bool{}
 	for _, p := range in.Projects {
 		if p.Archived && !in.during(p.ArchivedAt) {
+			shelved[p.ID] = true
 			continue
 		}
 		ap := &protocol.AwayProject{ID: p.ID, Name: p.Name, About: p.About, Archived: p.Archived}
@@ -132,9 +135,9 @@ func Build(in Input) protocol.Away {
 			ap.Facts = append(ap.Facts, protocol.AwayItem{Kind: Archived, Text: text, At: p.ArchivedAt, Source: "The project's record: archived " + when(p.ArchivedAt)})
 		}
 	}
-	in.sessions(at)
+	asked := in.decisions(at, shelved, &out)
+	in.sessions(at, asked)
 	in.commits(at, &out)
-	in.decisions(at, &out)
 	for id, posts := range in.Posts {
 		if p := at[id]; p != nil {
 			in.posts(p, posts)
@@ -199,7 +202,9 @@ func (in Input) finished(p Project, ap *protocol.AwayProject) bool {
 	return any
 }
 
-func (in Input) sessions(at map[string]*protocol.AwayProject) {
+// sessions puts what each session did with its project. asked is the tabs with
+// a question in the list already, which is what a plugin's word on one is about.
+func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]bool) {
 	for _, s := range in.Sessions {
 		p := at[s.Project]
 		if p == nil {
@@ -214,16 +219,16 @@ func (in Input) sessions(at map[string]*protocol.AwayProject) {
 				written += "\nWritten " + when(s.SummaryAt)
 			}
 		}
+		if s.Open && (s.State == "needs_you" || s.Waiting && !asked[s.ID]) {
+			p.Questions = append(p.Questions, protocol.AwayItem{Kind: "asks", Text: s.Name + ": " + cmp.Or(s.Asks, "waiting on you"),
+				At: s.Since, Tab: s.ID, Source: "The session is waiting on you now. It last changed " + when(s.Since)})
+		}
 		switch {
 		case !s.Open:
 			if in.during(s.ClosedAt) {
 				p.Facts = append(p.Facts, protocol.AwayItem{Kind: Closed, Text: says, At: s.ClosedAt,
 					Source: "Closed " + when(s.ClosedAt) + ": " + cmp.Or(s.Why, "InOut has no reason on record") + "\n" + written})
 			}
-		case s.State == "needs_you":
-			item.Kind, item.Text = "asks", s.Name+": "+cmp.Or(s.Asks, "waiting on you")
-			item.Source = "The session has been waiting on you since " + when(s.Since)
-			p.Questions = append(p.Questions, item)
 		case s.State == "working":
 			item.Kind, item.Text = "working", says
 			item.Source = "Working since " + when(s.Since) + "\n" + written
@@ -335,7 +340,11 @@ func (in Input) commits(at map[string]*protocol.AwayProject, out *protocol.Away)
 	}
 }
 
-func (in Input) decisions(at map[string]*protocol.AwayProject, out *protocol.Away) {
+// decisions puts each decision with its session's project, and gives the open
+// tabs that have a question in the list. Every open question is listed or
+// counted: none goes without a word.
+func (in Input) decisions(at map[string]*protocol.AwayProject, shelved map[string]bool, out *protocol.Away) (asked map[string]bool) {
+	asked = map[string]bool{}
 	tabs, talks := map[string]Session{}, map[string]Session{}
 	for _, s := range in.Sessions {
 		tabs[s.ID] = s
@@ -349,14 +358,15 @@ func (in Input) decisions(at map[string]*protocol.AwayProject, out *protocol.Awa
 		if now, ok := talks[cmp.Or(d.Conversation, s.Conversation)]; ok && (!known || !s.Open && now.Open) {
 			s, known = now, true // where its conversation is now
 		}
-		if !known {
-			if open && d.Section == "needs-you" {
+		p := at[s.Project]
+		if !known || p == nil {
+			switch {
+			case !open || d.Section != "needs-you":
+			case known && shelved[s.Project]:
+				out.Shelved++
+			default:
 				out.Loose++
 			}
-			continue
-		}
-		p := at[s.Project]
-		if p == nil {
 			continue
 		}
 		item := protocol.AwayItem{Text: d.Title, At: d.Created, Source: "Decision " + d.ID + ", asked " + when(d.Created) + " by " + s.Name}
@@ -381,20 +391,24 @@ func (in Input) decisions(at map[string]*protocol.AwayProject, out *protocol.Awa
 		case open && d.Section == "needs-you":
 			item.Kind, item.Why = "question", in.settled(d, s)
 			p.Questions = append(p.Questions, item)
+			if item.Why == "" {
+				asked[s.ID] = true
+			}
 		}
 	}
+	return asked
 }
 
 // settled is why question d, from session s, no longer matters, "" while it
 // may. It goes only by what is on record: anything less sure leaves the
 // question in the list.
 func (in Input) settled(d Decision, s Session) string {
+	touched := max(d.Created, d.Updated)
 	for _, by := range in.Decisions {
-		if by.Dir == d.Dir && by.AnsweredAt > 0 && by.ID != d.ID && (by.Supersedes == d.ID || by.FollowsUp == d.ID) {
+		if by.Dir == d.Dir && by.ID != d.ID && by.Supersedes == d.ID && by.AnsweredAt > touched {
 			return "replaced by a later question"
 		}
 	}
-	touched := max(d.Created, d.Updated)
 	if !s.Open && s.OnPurpose && s.ClosedAt > touched {
 		return "the session was closed on " + onDay(s.ClosedAt)
 	}
@@ -404,7 +418,8 @@ func (in Input) settled(d Decision, s Session) string {
 	}
 	tip, there := repo.Tips[s.Branch]
 	if !there {
-		if s.FolderGone {
+		if s.FolderGone && s.BranchSeen >= touched {
+			// It was there after the question was asked, so it went since.
 			return "its branch was deleted"
 		}
 		return ""

@@ -180,6 +180,7 @@ func TestAwayArchivesOnlyWhatsFinishedAndAsks(t *testing.T) {
 	if h.m.mode != modeConfirm {
 		t.Fatalf("it doesn't ask first:\n%s", h.plain())
 	}
+	h.arm()
 	h.press("y")
 	if m := h.srv.last(t, protocol.TypeArchiveProject); m.Project != "q" {
 		t.Fatalf("archived %q", m.Project)

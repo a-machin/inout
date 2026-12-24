@@ -670,7 +670,11 @@ func (c *client) handle(m protocol.Message) bool {
 		}()
 	case protocol.TypeAway:
 		// Reads every project's files and asks git: never on the reader.
+		if !c.srv.begin() {
+			return true
+		}
 		go func() {
+			defer c.srv.wg.Done()
 			c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayPage()})
 			for _, w := range c.srv.windows() {
 				if w != c {

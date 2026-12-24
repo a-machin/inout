@@ -214,7 +214,7 @@ func TestQuestionsThatNoLongerMatter(t *testing.T) {
 	closed := session("closed", "p")
 	closed.Open, closed.OnPurpose, closed.ClosedAt = false, true, day(14)
 	gone := onBranch("gone", "p", "deleted-one")
-	gone.FolderGone = true
+	gone.FolderGone, gone.BranchSeen = true, day(11)
 	replacement := question("d9", "open", day(11))
 	replacement.State, replacement.AnsweredAt, replacement.Supersedes = "sent", day(12), "d4"
 	p := project(t, build(Input{
@@ -276,11 +276,17 @@ func TestNoLiveQuestionIsFolded(t *testing.T) {
 		"merged, but the session is working":      {[]Session{branch("login", func(s *Session) { s.State = "working" })}, d1, shop(merge)},
 		"the folder is still there":               {[]Session{branch("unborn", nothing)}, d1, shop()},
 		"only the folder has gone":                {[]Session{branch("login", func(s *Session) { s.FolderGone = true })}, d1, shop()},
-		"git didn't answer":                       {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone = true })}, d1, nil},
-		"no branch is known":                      {[]Session{branch("", func(s *Session) { s.FolderGone = true })}, d1, shop()},
-		"a later one in its group was answered":   {[]Session{session("s", "p")}, later(func(*Decision) {}), nil},
-		"its replacement isn't answered":          {[]Session{session("s", "p")}, later(func(d *Decision) { d.Supersedes, d.State, d.AnsweredAt = "d1", "open", 0 }), nil},
-		"another repo's d1 was replaced":          {[]Session{session("s", "p")}, later(func(d *Decision) { d.Supersedes, d.Dir = "d1", "elsewhere" }), nil},
+		"git didn't answer":                       {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(11) })}, d1, nil},
+		"asked after its branch was deleted":      {[]Session{branch("deleted-one", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(9) })}, d1, shop()},
+		"changed after its replacement": {[]Session{session("s", "p")}, func() []Decision {
+			l := later(func(d *Decision) { d.Supersedes = "d1" })
+			l[0].Updated = day(13)
+			return l
+		}(), nil},
+		"no branch is known":                    {[]Session{branch("", func(s *Session) { s.FolderGone, s.BranchSeen = true, day(11) })}, d1, shop()},
+		"a later one in its group was answered": {[]Session{session("s", "p")}, later(func(*Decision) {}), nil},
+		"its replacement isn't answered":        {[]Session{session("s", "p")}, later(func(d *Decision) { d.Supersedes, d.State, d.AnsweredAt = "d1", "open", 0 }), nil},
+		"another repo's d1 was replaced":        {[]Session{session("s", "p")}, later(func(d *Decision) { d.Supersedes, d.Dir = "d1", "elsewhere" }), nil},
 	} {
 		p := project(t, build(Input{Projects: []Project{{ID: "p", Repo: "/work/shop"}}, Sessions: tc.sessions, Decisions: tc.decisions, Repos: tc.repos}), "p")
 		found := false
@@ -304,6 +310,32 @@ func TestASessionWaitingNowIsAQuestion(t *testing.T) {
 	p := project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}}), "p")
 	if len(p.Questions) != 1 || p.Questions[0].Why != "" || !strings.Contains(p.Questions[0].Text, "Push to main?") {
 		t.Fatalf("%+v", p.Questions)
+	}
+}
+
+// A flag, or a plugin's word, counts as waiting whatever the session's state,
+// once: a decision it's about is in the list already.
+func TestASessionThatFinishedButFlaggedIsAQuestion(t *testing.T) {
+	s := session("Login page", "p")
+	s.Since, s.Waiting, s.Asks = day(12), true, "Which way?"
+	p := project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}}), "p")
+	if len(p.Questions) != 1 || !strings.Contains(p.Questions[0].Text, "Which way?") || kinds(p.Facts) != "finished" {
+		t.Fatalf("%+v", p)
+	}
+	p = project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}, Decisions: []Decision{question("d1", "Login page", day(10))}}), "p")
+	if len(p.Questions) != 1 || p.Questions[0].Text != "Question d1" {
+		t.Fatalf("%+v", p.Questions)
+	}
+}
+
+func TestNoOpenQuestionGoesWithoutAWord(t *testing.T) {
+	a := build(Input{
+		Projects:  []Project{{Name: "Top level", Stays: true}, {ID: "old", Archived: true, ArchivedAt: day(1)}},
+		Sessions:  []Session{session("top", ""), session("s", "old"), session("lost", "a project that's gone")},
+		Decisions: []Decision{question("d1", "top", day(10)), question("d2", "s", day(10)), question("d3", "lost", day(10))},
+	})
+	if len(a.Projects) != 1 || len(a.Projects[0].Questions) != 1 || a.Shelved != 1 || a.Loose != 1 {
+		t.Fatalf("%+v", a)
 	}
 }
 

@@ -77,9 +77,15 @@ func TestAwayWithABrokenFileSaysNothing(t *testing.T) {
 
 func TestAwayRemembersBranches(t *testing.T) {
 	var a awayState
-	a.sawBranches(map[string]string{"t1": "login", "t2": "basket"}, map[string]bool{"t1": true, "t2": true})
-	a.sawBranches(nil, map[string]bool{"t1": true})
-	if got := a.now.Branches; len(got) != 1 || got["t1"] != "login" {
+	both := map[string]string{"t1": "login", "t2": "basket"}
+	a.sawBranches(1000, both, map[string]bool{"t1": true, "t2": true})
+	a.change = false
+	a.sawBranches(1060, both, map[string]bool{"t1": true, "t2": true})
+	if a.change {
+		t.Fatal("a tab that stays on its branch has the file written every minute")
+	}
+	a.sawBranches(1000+awayBranchEvery, nil, map[string]bool{"t1": true})
+	if got := a.now.Branches; len(got) != 1 || got["t1"] != (awayBranch{"login", 1000}) {
 		t.Fatalf("%v", got)
 	}
 	if !shortCommit("abc1234") || shortCommit("login") || shortCommit("feature") {
@@ -89,7 +95,6 @@ func TestAwayRemembersBranches(t *testing.T) {
 
 func TestAwayRepoReadsMerges(t *testing.T) {
 	dir := gitRepo(t, "login")
-	gitIn(t, dir, "branch", "-M", "login", "login") // whatever the first branch is called here
 	gitIn(t, dir, "branch", "-f", "main")
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "sign in")
 	tip := strings.TrimSpace(gitIn(t, dir, "rev-parse", "HEAD"))
@@ -214,7 +219,7 @@ func TestAwayPage(t *testing.T) {
 	if !got.Read || got.None || got.From != left.Unix() || got.To != back.Unix() {
 		t.Fatalf("it's about %+v", got)
 	}
-	if len(got.Projects) != 1 {
+	if len(got.Projects) != 2 || got.Projects[1].Name != "Top level" {
 		t.Fatalf("projects %+v", got.Projects)
 	}
 	pr := got.Projects[0]

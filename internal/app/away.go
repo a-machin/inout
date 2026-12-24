@@ -63,8 +63,17 @@ func (m *Model) beenAway() string {
 // openAway shows the page, and asks the server what goes in it.
 func (m *Model) openAway() tea.Cmd {
 	m.awayOffer = nil
-	m.send(protocol.Message{Type: protocol.TypeAway})
+	m.askAway()
 	return m.OpenFloat(&awayPage{open: map[string]bool{}})
+}
+
+func (m *Model) askAway() { m.send(protocol.Message{Type: protocol.TypeAway}) }
+
+// awayAgain asks again for a page the last connection never answered.
+func (m *Model) awayAgain() {
+	if p, ok := m.shell.float.(*awayPage); ok && p.what == nil {
+		m.askAway()
+	}
 }
 
 // awayCame takes what the server says of a time away: what happened, for the
@@ -100,7 +109,9 @@ func (p *awayPage) rows() []awayRow {
 	var quiet []protocol.AwayProject
 	for _, pr := range p.what.Projects {
 		if len(pr.Facts) == 0 && len(pr.Questions) == 0 {
-			quiet = append(quiet, pr)
+			if pr.ID != "" { // the top level isn't a project
+				quiet = append(quiet, pr)
+			}
 			continue
 		}
 		if len(out) > 0 {
@@ -126,6 +137,9 @@ func (p *awayPage) rows() []awayRow {
 			from, them = "are from sessions", "them"
 		}
 		end = append(end, awayRow{text: plural(n, "open question") + " " + from + " InOut has no record of. The decisions pane has " + them + ".", indent: 1})
+	}
+	if n := p.what.Shelved; n > 0 {
+		end = append(end, awayRow{text: plural(n, "open question") + " in projects that were archived already. The decisions pane has " + map[bool]string{true: "it", false: "them"}[n == 1] + ".", indent: 1})
 	}
 	for _, s := range p.what.Missing {
 		end = append(end, awayRow{text: s, indent: 1})
@@ -153,27 +167,37 @@ func (p *awayPage) projectRows(pr protocol.AwayProject) []awayRow {
 	if len(live) > 0 {
 		right = plural(len(live), "question")
 	}
-	out := []awayRow{{key: pr.ID, text: pr.Name, right: right, bold: true, indent: 1, project: pr.ID}, {text: about, indent: 3}}
+	key := awayKey(pr)
+	out := []awayRow{{key: key, text: pr.Name, right: right, bold: true, indent: 1, project: pr.ID}, {text: about, indent: 3}}
 	if len(pr.Facts) == 0 {
 		out = append(out, awayRow{text: "Nothing happened here while you were away", indent: 3})
 	} else {
-		out = append(out, p.list(pr.ID+"/facts", away.Counts(pr.Facts), pr.ID, pr.Facts)...)
+		out = append(out, p.list(key+"/facts", away.Counts(pr.Facts), pr.ID, pr.Facts)...)
 	}
 	if len(pr.Left) > 0 {
-		out = append(out, p.list(pr.ID+"/left", "Left: "+away.Counts(pr.Left), pr.ID, pr.Left)...)
+		out = append(out, p.list(key+"/left", "Left: "+away.Counts(pr.Left), pr.ID, pr.Left)...)
 	}
-	out = append(out, p.items(pr.ID+"/asks", pr.ID, 3, "●", live)...)
+	out = append(out, p.items(key+"/asks", pr.ID, 3, "●", live)...)
 	if len(dead) > 0 {
 		says := plural(len(dead), "question") + " that no longer matter"
 		if len(dead) == 1 {
 			says += "s"
 		}
-		out = append(out, p.list(pr.ID+"/dead", says, pr.ID, dead)...)
+		out = append(out, p.list(key+"/dead", says, pr.ID, dead)...)
 	}
 	if pr.Finished {
 		out = append(out, awayRow{text: "Nothing left that InOut can see", indent: 3})
 	}
 	return out
+}
+
+// awayKey is what pr's rows go by. The top level has no id, and a key can't be
+// empty; a project's id is a slug, so it's never this.
+func awayKey(pr protocol.AwayProject) string {
+	if pr.ID == "" {
+		return "top level"
+	}
+	return pr.ID
 }
 
 // quietRows is the one row the projects where nothing happened share.
@@ -267,7 +291,7 @@ func (p *awayPage) toggle(r awayRow) {
 	if p.dead && strings.HasSuffix(r.key, "/dead") {
 		// Folding one that z opened: the others stay as they are.
 		for _, pr := range p.what.Projects {
-			p.open[pr.ID+"/dead"] = true
+			p.open[awayKey(pr)+"/dead"] = true
 		}
 		p.dead = false
 	}
@@ -289,7 +313,7 @@ func (p *awayPage) showOld() {
 // board for a card, the project for its name. With nowhere to go it says where
 // the row came from.
 func (p *awayPage) goTo(m *Model, r awayRow) tea.Cmd {
-	gone := r.project == "" || m.isArchived(r.project)
+	gone := m.isArchived(r.project)
 	switch {
 	case r.item != nil && r.item.Tab != "" && m.isTab(r.item.Tab):
 		return m.openSession(r.item.Tab)
@@ -314,7 +338,7 @@ func (p *awayPage) finished(m *Model, r awayRow) (protocol.AwayProject, bool) {
 		return protocol.AwayProject{}, false
 	}
 	i := slices.IndexFunc(p.what.Projects, func(pr protocol.AwayProject) bool {
-		return pr.Finished && (r.project == pr.ID || strings.HasPrefix(r.key, pr.ID+"/"))
+		return pr.Finished && (r.key == awayKey(pr) || strings.HasPrefix(r.key, awayKey(pr)+"/"))
 	})
 	if i < 0 || m.isArchived(p.what.Projects[i].ID) {
 		return protocol.AwayProject{}, false

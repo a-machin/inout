@@ -60,8 +60,19 @@ type awayFile struct {
 	Seen bool  `json:"seen,omitempty"` // its page has been opened
 	// Branches is the branch each tab was last on, by its id. A closed tab's
 	// record doesn't have it, nor does one whose folder has gone.
-	Branches map[string]string `json:"branches,omitempty"`
+	Branches map[string]awayBranch `json:"branches,omitempty"`
 }
+
+// awayBranch is a branch a tab was on, and when that was last so, to within
+// awayBranchEvery: never later than it was.
+type awayBranch struct {
+	Name string `json:"name"`
+	At   int64  `json:"at"`
+}
+
+// awayBranchEvery keeps a tab that stays on its branch from having the file
+// written every minute.
+const awayBranchEvery = 60 * 60
 
 // awayState is awayFile as it is now, and whether that's still to be saved.
 type awayState struct {
@@ -147,7 +158,7 @@ func (a *awayState) offer(at int64) *protocol.Away {
 
 // open is the time the page is about, opened at at: the last time away, or
 // with none, or once that's long past, the last few days (none true).
-func (a *awayState) open(at int64) (from, to int64, none bool, branches map[string]string) {
+func (a *awayState) open(at int64) (from, to int64, none bool, branches map[string]awayBranch) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.usedLocked(at) // opening it is using the window
@@ -161,17 +172,17 @@ func (a *awayState) open(at int64) (from, to int64, none bool, branches map[stri
 	return a.now.From, a.now.To, false, branches
 }
 
-// sawBranches keeps the branch each tab in seen is on, and forgets the tabs
-// that aren't in known.
-func (a *awayState) sawBranches(seen map[string]string, known map[string]bool) {
+// sawBranches keeps the branch each tab in seen is on at at, and forgets the
+// tabs that aren't in known.
+func (a *awayState) sawBranches(at int64, seen map[string]string, known map[string]bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.now.Branches == nil {
-		a.now.Branches = map[string]string{}
+		a.now.Branches = map[string]awayBranch{}
 	}
 	for id, b := range seen {
-		if a.now.Branches[id] != b {
-			a.now.Branches[id], a.change = b, true
+		if was := a.now.Branches[id]; was.Name != b || at-was.At >= awayBranchEvery {
+			a.now.Branches[id], a.change = awayBranch{b, at}, true
 		}
 	}
 	for id := range a.now.Branches {
@@ -209,11 +220,11 @@ func (s *Server) noteBranches() {
 		known[c.Record.ID] = true
 	}
 	for _, t := range s.tabs.List() {
-		if isSession(t.Record) && t.Branch != "" && !shortCommit(t.Branch) {
+		if isSession(t.Record) && t.Branch != "" && !shortCommit(t.Branch) && !folderGone(t.Record.Cwd) {
 			seen[t.Record.ID] = t.Branch
 		}
 	}
-	s.away.sawBranches(seen, known)
+	s.away.sawBranches(s.now().Unix(), seen, known)
 }
 
 // shortCommit reports whether branch, as branchOf gives it, may be a commit
@@ -222,11 +233,11 @@ func shortCommit(branch string) bool {
 	return len(branch) == 7 && strings.Trim(branch, "0123456789abcdef") == ""
 }
 
-// isSession reports whether r is a session in the list, not a shell nor one
+// isSession reports whether r is a session in the list, whichever agent it is, not a shell nor one
 // of InOut's own tabs. The main harness isn't one: it's for no project, and it
 // finishes each time it is talked to.
 func isSession(r store.TabRecord) bool {
-	return r.InBar() && !ownKind(r) && r.Role != roles.Harness && (r.Claude != nil || r.Kind == "claude")
+	return r.InBar() && !ownKind(r) && r.Role != roles.Harness && (r.Claude != nil || r.Said != nil || r.Kind == "claude" || r.Kind == agentKind)
 }
 
 // cameBack tells the windows Ash has been away, and saves it.
@@ -260,6 +271,7 @@ func (s *Server) awayPage() *protocol.Away {
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
 	var missing []string
 	list := s.tabs.List()
+	in.Projects = append(in.Projects, away.Project{Name: "Top level", About: "Sessions in no project", Stays: true})
 	for _, p := range s.projects() {
 		if p.Archived && (p.ArchivedAt < from || p.ArchivedAt > to) {
 			// Kept for its commits: one that brings in its branch is its own.
@@ -271,17 +283,22 @@ func (s *Server) awayPage() *protocol.Away {
 		repo, _, _ := projectRepo(p, list)
 		ap := away.Project{ID: p.ID, Name: awayLine(s.projectLabel(p.ID)), About: awayLine(about), Repo: repo,
 			Archived: p.Archived, ArchivedAt: p.ArchivedAt, Quiet: p.TabsKept, Stays: s.staysOpen(p)}
-		if pf, err := s.forumFor(p.ID); err == nil {
+		pf, err := s.forumFor(p.ID)
+		if err == nil {
 			in.Posts[p.ID], err = pf.forum.Read("", "")
-			if err != nil {
-				ap.Unread, missing = true, append(missing, "The forum of "+ap.Name+" couldn't be read.")
-			}
 		}
-		if b, err := s.boardFor(p.ID); err == nil {
+		if err != nil {
+			ap.Unread, missing = true, append(missing, "The forum of "+ap.Name+" couldn't be read.")
+		}
+		b, err := s.boardFor(p.ID)
+		if err == nil {
 			in.Cards[p.ID], err = b.List("", "")
-			if err != nil {
-				ap.Unread, missing = true, append(missing, "The board of "+ap.Name+" couldn't be read.")
-			}
+		}
+		if err != nil {
+			ap.Unread, missing = true, append(missing, "The board of "+ap.Name+" couldn't be read.")
+		}
+		if repo != "" && folderGone(filepath.Join(repo, ".git")) {
+			missing = append(missing, "The repo of "+ap.Name+" isn't at "+awayLine(repo)+" any more, so what was merged there isn't here.")
 		}
 		in.Projects = append(in.Projects, ap)
 	}
@@ -329,20 +346,17 @@ func awayLines(s string) string { return claude.Lines(ansi.Strip(s), awayText) }
 
 // awaySessions is every session InOut has a record of: those open, and those
 // closed lately. branches is the branch each was last seen on.
-func (s *Server) awaySessions(list []*Tab, branches map[string]string) []away.Session {
+func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []away.Session {
 	called := s.calledFor()
 	var out []away.Session
 	add := func(r store.TabRecord, rec *protocol.SessionRecord) *away.Session {
 		a := away.Session{ID: r.ID, Conversation: r.ClaudeSession, Name: cmp.Or(awayLine(r.Title), awayLine(r.Name), "A session with no name"),
-			Project: r.ProjectID, Repo: r.Repo, Branch: branches[r.ID]}
+			Project: r.ProjectID, Repo: r.Repo, Branch: branches[r.ID].Name, BranchSeen: branches[r.ID].At, FolderGone: folderGone(r.Cwd)}
 		if r.Claude != nil && r.Claude.ID != "" {
 			a.Conversation = r.Claude.ID
 		}
 		if rec != nil && rec.Summary != "" {
 			a.Summary, a.SummaryAt = awayLine(rec.Summary), rec.UpdatedAt
-		}
-		if _, err := os.Stat(r.Cwd); r.Cwd != "" && errors.Is(err, fs.ErrNotExist) {
-			a.FolderGone = true
 		}
 		out = append(out, a)
 		return &out[len(out)-1]
@@ -357,11 +371,11 @@ func (s *Server) awaySessions(list []*Tab, branches map[string]string) []away.Se
 		}
 		a := add(t.Record, rec)
 		a.Open = true
-		if t.Branch != "" && !shortCommit(t.Branch) {
-			a.Branch = t.Branch
+		if t.Branch != "" && !shortCommit(t.Branch) && t.Branch != a.Branch {
+			a.Branch, a.BranchSeen = t.Branch, 0
 		}
 		if c := doing(t.Record); c != nil {
-			a.State, a.Why, a.Asks = string(c.State), awayLine(c.Stopped), awayLine(c.NeedsYou)
+			a.State, a.Why, a.Asks = string(c.State), awayLine(c.Stopped), awayLine(cmp.Or(c.NeedsYou, c.Look))
 			if !c.Since.IsZero() {
 				a.Since = c.Since.Unix()
 			}
@@ -385,15 +399,24 @@ func (s *Server) awaySessions(list []*Tab, branches map[string]string) []away.Se
 	return out
 }
 
+// folderGone reports whether folder dir isn't there any more.
+func folderGone(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(dir)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // onPurpose reports whether a tab closed for reason was closed by Ash or by an
 // agent, or with its project, rather than its program ending or being lost.
 func onPurpose(reason string) bool {
 	return reason == whyWindow || reason == whyArchived || reason == whyFinished || reason == "close_tab" || strings.HasPrefix(reason, "close_tab, ")
 }
 
-// decisionFile is the shape of one of the decisions plugin's records; only
+// awayDecision is the shape of one of the decisions plugin's records; only
 // what the page goes by is read.
-type decisionFile struct {
+type awayDecision struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	Session   string `json:"session"`
@@ -411,7 +434,6 @@ type decisionFile struct {
 		Label string `json:"label"`
 	} `json:"options"`
 	Supersedes string `json:"supersedes"`
-	FollowsUp  string `json:"followsUp"`
 }
 
 // readDecisions is every decision under dir (dir/<repo folder>/d<n>.json),
@@ -426,7 +448,7 @@ func readDecisions(dir string) (out []away.Decision, bad int) {
 		if strings.Contains(folder, "replay") {
 			continue
 		}
-		var f decisionFile
+		var f awayDecision
 		data, err := os.ReadFile(file)
 		if err == nil {
 			err = decodeLoose(data, &f)
@@ -436,7 +458,7 @@ func readDecisions(dir string) (out []away.Decision, bad int) {
 			continue
 		}
 		d := away.Decision{ID: f.ID, Dir: folder, Title: awayLine(f.Title), Tab: f.Tab, Conversation: f.Session, State: f.State, Section: f.Section,
-			Created: unixOf(f.CreatedAt), Updated: unixOf(f.UpdatedAt), AnsweredAt: unixOf(f.Answer.AnsweredAt), Supersedes: f.Supersedes, FollowsUp: f.FollowsUp}
+			Created: unixOf(f.CreatedAt), Updated: unixOf(f.UpdatedAt), AnsweredAt: unixOf(f.Answer.AnsweredAt), Supersedes: f.Supersedes}
 		if n := f.Answer.Option; n > 0 && n <= len(f.Options) {
 			d.Answer = awayLine(f.Options[n-1].Label)
 		}

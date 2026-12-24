@@ -31,7 +31,7 @@ For each project, the ones with most questions first, then the ones where most h
 | What it's for | The project's description, or "Nobody has said what it's for" |
 | What happened, as counts that open to a list | See below |
 | What's left | Cards to do and being done, sessions still working |
-| Its open questions | Decisions still waiting for an answer, and sessions waiting on you now |
+| Its open questions | Decisions still waiting for an answer, and sessions waiting on you now, flagged ones included |
 | Questions that no longer matter, folded | The four rules below, each with its reason |
 | "Nothing left that InOut can see" | No questions, no cards, nothing working or stopped. `a` offers to archive it, and asks first |
 
@@ -57,8 +57,8 @@ It's folded only when one of these is on record. Anything else stays in the list
 |---|---|
 | "the session was closed on 14 Dec" | Its tab was closed on purpose (from the window, by `close_tab`, or with its project) after the question was last changed, and its conversation isn't open in another tab. One that crashed or was lost doesn't count |
 | "its branch was merged on 12 Dec" | A merge on the main branch took in exactly the branch's last commit, after the question was last changed. Not when the branch has commits since, when another branch ends on the same commit, or when the session is working or waiting on you |
-| "its branch was deleted" | The branch InOut last saw the session on has gone from the repo, and so has the session's folder |
-| "replaced by a later question" | An answered decision says it supersedes or follows up this one |
+| "its branch was deleted" | The branch InOut last saw the session on has gone from the repo, and so has the session's folder, and InOut saw both there after the question was last changed |
+| "replaced by a later question" | A decision says it supersedes this one, and was answered after this one was last changed. One that only follows it up doesn't count |
 
 `z` shows them all, and again folds them. Nothing here answers or closes a question.
 
@@ -69,8 +69,8 @@ It's folded only when one of these is on record. Anything else stays in the list
 - **"A later one in its group was answered" isn't a rule**, though the plan had it. A group is often one review with many separate findings. Counted on real records, it would have folded 16 of 324 open questions, and none of the 16 had anything saying it was replaced.
 - **What the page covers**: from when you left to when you came back. Opened more than 14 days after you came back, or with no break on record, it covers the last 7 days and says so.
 - **Parked decisions aren't listed**, as you set those aside yourself.
-- **Questions from sessions InOut has no record of** are one count at the end, pointing at the decisions pane.
-- **The state is one small file**, `away.json` in InOut's state folder: when a window was last used, the last break, and the branch each session was last on (a closed tab's record doesn't have it). It's written in the background, at most once a minute.
+- **Every open question is listed or counted.** Those from sessions InOut has no record of, and those in projects archived already, are counts at the end, pointing at the decisions pane. Sessions in no project are under "Top level".
+- **The state is one small file**, `away.json` in InOut's state folder: when a window was last used, the last break, and the branch each session was last on and when (a closed tab's record doesn't have it). It's written in the background, at most once a minute.
 - **"Away" goes by the clock on the wall.** The one Go measures with stops while a Mac sleeps, which is most of a fortnight.
 - **No act for agents**: it's your page, and they have the forum and `list_tabs`.
 

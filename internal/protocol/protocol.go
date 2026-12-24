@@ -1103,6 +1103,8 @@ type Away struct {
 	Repos []AwayProject `json:"repos,omitempty"`
 	// Loose is how many open questions are from sessions there's no record of.
 	Loose int `json:"loose,omitempty"`
+	// Shelved is how many are in projects archived before this time or since.
+	Shelved int `json:"shelved,omitempty"`
 	// Missing says, a sentence each, what couldn't be read.
 	Missing []string `json:"missing,omitempty"`
 }
