@@ -119,12 +119,12 @@ func TestARightClickOnAProjectOpensItsColour(t *testing.T) {
 	if h.m.viewed() != viewed {
 		t.Error("the window went to another project")
 	}
-	wantSaid(t, "the rest", pageText(t, h), "Description")
+	wantSaid(t, "the rest", pageText(t, h), "What it's for")
 	nothingHeld(t, h)
 }
 
 func TestARightClickOnANotificationOpensThem(t *testing.T) {
-	const on = "/notifications.enabled/"
+	const on = "/notify/"
 	h, _ := settingsHarness(t, `{"vim": false}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 	h.m.startToast(&toast{kind: toastPlugin, line: "rain at 3", plugin: "weather", until: h.m.now().Add(time.Minute)})
@@ -135,10 +135,17 @@ func TestARightClickOnANotificationOpensThem(t *testing.T) {
 	}
 	nothingHeld(t, h)
 
-	h, _ = settingsHarness(t, `{"vim": false}`)
-	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
-	x, y := findOnScreen(t, h, "Notifications", 0)
-	h.rightOnly(x, y)
+	h = topWindow(t, 160, 45)
+	top, bell := h.m.shellLayout().Top, -1
+	for x := top.X; x < top.X+top.W; x++ {
+		if b, ok := h.m.topButtonAt(x); ok && b.name == "notifications" {
+			bell = x
+		}
+	}
+	if bell < 0 {
+		t.Fatal("the top bar has no notifications button")
+	}
+	h.rightOnly(bell, top.Y)
 	if !h.m.placeShowing() || h.m.settingsPage.sel != on {
 		t.Fatal("the button in the top bar didn't")
 	}

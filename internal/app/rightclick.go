@@ -83,7 +83,7 @@ func (m *Model) rightHint(h Hint) func() tea.Cmd {
 }
 
 func (m *Model) openNotifySettings() tea.Cmd {
-	return m.openPlaceOn(settingRow{key: "notifications.enabled"}.id(), false)
+	return m.openPlaceOn(settingRow{key: "notify"}.id(), false)
 }
 
 // openColourOf opens project id's own settings with its colour selected.
