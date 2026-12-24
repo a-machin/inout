@@ -376,8 +376,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			m.notice = r.Label + " has no project of its own yet, so it has no settings"
 			return true, nil
 		}
-		m.openProjectSettings(r.Project)
-		return true, nil
+		return true, m.openProjectSettings(r.Project)
 	case keys.Restore:
 		if !ok || r.Kind != col1ArchivedProject {
 			m.notice = "u restores a project in Archived"

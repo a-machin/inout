@@ -1,11 +1,12 @@
 package app
 
-// This file is the settings page: a page over settings.json, dropped from
-// the top centre of the tab area as the tab history is, with the same keys
-// and moves. Each change is written to the file straight away and applied.
+// This file is each setting as a row of the settings place (place.go): what it
+// says, how it's changed, and saving it.
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
@@ -38,6 +37,9 @@ const (
 	rowColour                // a choice of a few colours; Enter types another
 	rowLong                  // text over a few lines, typed under the rows
 	rowFixed                 // words, for one that can't be changed here
+	rowOpens                 // not a setting: enter opens something
+	rowChange                // a change made to one, which enter undoes
+	rowReset                 // putting them all back
 )
 
 // choice is one value a choice row can take, and how the page says it.
@@ -58,13 +60,26 @@ type settingRow struct {
 	min, max, step    int
 	count             func(int) string // a number, or how many a table has, in words
 	plugin, name      string
+	declared          settings.PluginSetting // what the plugin says it can be
+	misfit            bool                   // and the file has something else, so value isn't what's there
 	def               any
 
-	// On a project's page (projectpage.go): the value that counts and what
-	// says there is none, where it comes from in a word or two at the right
-	// and in a sentence under the rows, and whether u puts it back.
-	value        any
-	empty        string
+	project string // whose it is, "" for the main settings
+	group   string
+	heading string // over it in its group, "" for none
+	item    string // for a row of an editor's, which of its items
+	shows   string // and what's at the right of it
+	entry   settings.Entry
+
+	value   any    // what it is now
+	empty   string // what's said when that's nothing
+	changed bool   // it isn't at its default, or is the project's own
+	usual   string // its default in words, "" for one that has none
+	when    string // when a change counts, "" for at once
+	wrong   string // what is wrong with it in the file, with its line
+
+	// For a project's (projectpage.go): where its value comes from in a word or
+	// two and in a sentence, and whether u puts it back.
 	from, source string
 	back         bool
 }
@@ -74,10 +89,10 @@ func (r settingRow) picks() bool {
 	return r.kind == rowChoice || r.kind == rowBool || r.kind == rowColour
 }
 
-// What ends the about sentences when a change isn't seen at once.
+// whenApplies is when a change counts, for one that isn't at once.
 var whenApplies = map[settings.Applies]string{
-	settings.NewTabs:   " Applies to new tabs.",
-	settings.NextStart: " Counts after inout restart, which keeps your tabs running.",
+	settings.NewTabs:   "in new tabs",
+	settings.NextStart: "when InOut next starts",
 }
 
 func onOff(on, off string) []choice { return []choice{{on, true}, {off, false}} }
@@ -95,13 +110,13 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 
 // inoutRow is the row of InOut's own setting set.
 func inoutRow(set settings.Setting) settingRow {
-	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About+" "+set.How) + whenApplies[set.Applies], kind: rowKinds[set.Kind],
-		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset}
-	if set.Kind == settings.Table {
-		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had." + whenApplies[set.Applies]
-	}
-	if set.Name == "reopenTabs" {
-		r.about = set.About // a restart is all it's about
+	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About + " " + set.How), group: set.Group, kind: rowKinds[set.Kind],
+		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset, when: whenApplies[set.Applies], entry: set.Entry()}
+	switch set.Kind {
+	case settings.Key:
+		r.about = set.About + " The new one needs ctrl or alt in it."
+	case settings.Table:
+		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had."
 	}
 	if set.Choices != nil {
 		for _, c := range set.Choices() {
@@ -111,41 +126,76 @@ func inoutRow(set settings.Setting) settingRow {
 	return r
 }
 
-// settingsRows is every row the page shows, in order: InOut's own, from the
-// list of settings, with the plugins' before Extra plugin settings. A project's
-// page has the project's instead.
+// settingsRows is every row there is: the main settings', then those of the
+// project the place is on.
 func (m *Model) settingsRows() []settingRow {
-	if p := m.settingsPage; p != nil && p.project != "" {
-		return m.projectPageRows(p.project)
-	}
+	p := m.settingsPage
 	var rows []settingRow
 	for _, set := range settings.List() {
 		if set.Name == "plugins" {
 			for _, ps := range m.plugins.Settings {
-				rows = append(rows, pluginRow(ps))
+				r := pluginRow(ps)
+				r.value = rowValue(p.set, r)
+				raw := pluginValue(p.set, r)
+				r.misfit = raw != nil && !sameValue(raw, r.value)
+				r.changed, r.usual = r.misfit || r.value != r.def, m.settingWords(r, r.def)
+				rows = append(rows, r)
 			}
 		}
 		r := inoutRow(set)
-		if p := m.settingsPage; p != nil && set.Name == "theme" {
-			r.choices = p.themes // read as the page opens
+		if set.Name == "theme" {
+			r.choices = p.themes // read as the place opens
 		}
-		if set.Name == "plugins" {
-			r.value = m.extraPlugins()
+		def := p.usually[set.Name]
+		r.value, r.changed = settingValue(p.set, set.Name), set.Changed(p.set, def)
+		if set.Kind != settings.Table {
+			r.usual = m.settingWords(r, def)
+		} else {
+			r.usual = r.empty
 		}
-		rows = append(rows, r)
+		switch set.Name {
+		case "theme":
+			rows = append(rows, m.themeRows(r)...)
+			continue
+		case "plugins":
+			n := m.extraPlugins()
+			r.value, r.changed = n, n > 0
+		}
+		rows = append(rows, m.itemRows(r)...)
+	}
+	if p.here != "" {
+		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
+		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",
+			about: "What this project has of its own: its name, colour, agent and the rest.", entry: settings.Entry{Name: projectKey, Label: name}})
+	}
+	if p.broken != nil {
+		rows = append([]settingRow{{key: brokenKey, label: "Open settings.json", kind: rowOpens, value: "", empty: "›", entry: settings.Entry{Name: brokenKey, Label: "Open settings.json"},
+			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
+	}
+	for i := range rows {
+		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
+	}
+	if p.here != "" {
+		rows = append(rows, m.projectPageRows(p.here)...)
+	}
+	rows = append(rows, m.changeRows()...)
+	if names := p.mainChanged(rows); len(names) > 0 && p.broken == nil {
+		stay := ""
+		if hidden := hiddenNames(rows); len(hidden) > 0 {
+			stay = " Not " + strings.Join(hidden, ", ") + ": undo couldn't bring back what isn't shown."
+		}
+		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
+			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back." + stay,
+			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
 }
 
 // extraPlugins is how many plugins have something set that no row shows.
 func (m *Model) extraPlugins() (n int) {
-	s := m.set
-	if m.settingsPage != nil {
-		s = m.settingsPage.set
-	}
-	for id, raw := range s.Plugins {
+	for id, raw := range m.settingsPage.set.Plugins {
 		var obj map[string]json.RawMessage
-		json.Unmarshal(raw, &obj)
+		_ = json.Unmarshal(raw, &obj) // one that isn't an object has nothing in it
 		for _, ps := range m.plugins.Settings {
 			if ps.Plugin == id {
 				delete(obj, ps.Key)
@@ -158,27 +208,34 @@ func (m *Model) extraPlugins() (n int) {
 	return n
 }
 
-// settingsRowsChanged keeps the open page on the row with key selected
-// when the plugins' rows change under it. A row that went takes its text
-// box or prefix wait with it.
-func (m *Model) settingsRowsChanged(selected string) {
-	p := m.settingsPage
-	if p == nil {
-		return
+// The rows that aren't settings: the way to the project's, and to a file that
+// won't read.
+const (
+	projectKey = "(project)"
+	brokenKey  = "(broken)"
+)
+
+// itemRows is r, or the rows of the editor that changes it when it has some.
+func (m *Model) itemRows(r settingRow) []settingRow {
+	e := m.editor(r.project, r.key)
+	if e == nil || len(e.Items()) == 0 {
+		return []settingRow{r}
 	}
-	rows := m.settingsRows()
-	if at := slices.IndexFunc(rows, func(r settingRow) bool { return r.key == selected }); at >= 0 {
-		p.sel = at
-	} else {
-		p.input, p.capture = nil, false
+	var rows []settingRow
+	for _, it := range e.Items() {
+		one := r
+		one.item, one.label, one.about, one.shows, one.entry = it.Name, it.Label, it.About, it.Value, it.Entry
+		one.heading, one.changed, one.wrong = it.Heading, it.Changed, it.Wrong
+		rows = append(rows, one)
 	}
-	p.clamp(len(rows), m.settingsShown())
+	return rows
 }
 
 // pluginRow is a plugin's setting as a row like InOut's own of its kind.
 func pluginRow(ps protocol.PluginSetting) settingRow {
 	r := settingRow{key: "plugins." + ps.Plugin + "." + ps.Key, label: ps.Title,
-		about: strings.TrimSpace(ps.About), plugin: ps.Plugin, name: ps.Key}
+		about: ps.About, plugin: ps.Plugin, name: ps.Key, group: "Plugins", heading: ps.Plugin, declared: declaredOf(ps)}
+	r.entry = settings.Entry{Name: r.key, Label: ps.Title, About: ps.About, Choices: ps.Choices}
 	switch {
 	case ps.Type == "bool":
 		r.kind, r.choices, r.def = rowBool, onOff("on", "off"), false
@@ -264,15 +321,6 @@ func rowValue(s settings.Settings, r settingRow) any {
 	return r.def
 }
 
-// reach is the cells a click takes as the choice labelled label, drawn at s: a
-// colour is one cell wide, so the space either side of it counts.
-func (r settingRow) reach(s int, label string) (from, n int) {
-	if n = ansi.StringWidth(label); r.kind == rowColour && n == 1 {
-		return s - 1, 3
-	}
-	return s, n
-}
-
 // fit is a value in room cells: a folder loses its start, as its name is at
 // the end.
 func (r settingRow) fit(v string, room int) string {
@@ -300,334 +348,233 @@ func settingValue(s settings.Settings, key string) any {
 // shows (the window's when the file won't read), and the text box or the
 // wait for a new prefix, while one is up.
 type settingsPage struct {
-	dropList
-	set        settings.Settings
+	set        settings.Settings  // the window's when the file won't read
 	broken     error              // why settings.json won't read, or nil
 	themeWrong string             // what is wrong with the theme it names
 	wrong      []settings.Problem // what is wrong in the file, with its lines now
 	themes     []choice
-	input      *Input // the text box on the selected row
-	capture    bool   // the next key is the new prefix
+	usually    map[string]any // each setting's default
+	here       string         // the project whose settings are there too, "" for none
 
-	project string       // whose settings these are, "" for the main ones
-	box     *textbox.Box // the text box under the rows, for one too long for a row
-	asked   string       // the change the server has been sent and not yet answered
-	said    string       // why the last one was refused, until the next key
-	sent    string       // what was in the text box as it was sent
+	rows    []settingRow
+	editors map[string]placeEditor
+	finder  *settings.Finder
+	find    *Input // the finding line
+	group   string // the group in the middle when nothing is typed there
+	list    []placeLine
+	sel     string // the selected row's id
+	top     int    // the first line in the middle that's drawn
+	moving  bool   // with vim keys, esc has stopped the typing in the list, so letters move
+	inside  bool   // the keys are in the selected setting, where letters are keys
+	aside   bool   // the settings are out of the way, in a strip under the window
+	on      int    // and on this one of its choices
+	nav     *keys.Nav
+
+	input   *Input       // the text box on the selected setting
+	capture bool         // the next key is the new prefix
+	box     *textbox.Box // the text box for one of a few lines
+	asks    []settingAsk // what the server has been asked and hasn't answered, oldest first
+	said    string       // why the last one was refused, or when it counts, until the next key
+	kept    bool         // it's the second
 	opened  string       // what the text box opened with
-	leaving bool         // esc or a click has said what's typed isn't saved, so the next drops it
-	hope    any          // the value asked for on row hopeOn, until the answer
-	hopeOn  string
-	mix     colourDials // the dials under the rows while a colour is typed
-	mixLike string      // the state the colour on them could be taken for
+	leaving bool         // leaving has been asked for once, with something unsaved
+	mix     colourDials  // the dials while a colour is typed
+	mixLike string       // the state the colour on them could be taken for
+
+	moves   []placeMove       // what has been changed, newest first (placechanges.go)
+	stays   string            // the row kept in Changed though it's back at its default, until it's left
+	older   bool              // Changed has them all
+	news    string            // what just happened, on the last line until the next key
+	refused []string          // the changes that couldn't be undone
+	before  map[string]string // what each was before it last changed, by project and name
 }
 
 // typing reports whether a text box is up.
 func (p *settingsPage) typing() bool { return p != nil && (p.input != nil || p.box != nil) }
-
-// toggle is the action whose key opened the page, which closes it.
-func (p *settingsPage) toggle() keys.Action {
-	if p.project != "" {
-		return keys.ProjectSettings
-	}
-	return keys.Settings
-}
-
-// The page's width, edges included, at most.
-const settingsWidth = 80
-
-// The width of the labels' column, on the main page and a project's.
-const settingsLabelW, projectLabelW = 36, 24
-
-// labelW is the width of the labels' column in a page inner cells wide: in a
-// narrow one it leaves room for the values.
-func (p *settingsPage) labelW(inner int) int {
-	if p.project != "" {
-		return projectLabelW
-	}
-	return min(settingsLabelW, max(inner*3/5, 10))
-}
-
-// openSettings drops the page, reading settings.json as it is now.
-func (m *Model) openSettings() {
-	m.settingsPage = &settingsPage{dropList: newDropList(m.set.Vim), set: m.set}
-	m.settingsPage.shown = m.settingsShown
-	m.settingsRead()
-	m.mode, m.popupShown = modeSettings, false
-	p := m.settingsPage
-	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { // it may have changed since it was read
-		if m.settingsPage == p {
-			m.sayRowless()
-		}
-		return nil
-	}})
-}
-
-// settingsRead reads settings.json into the page: the window's settings and
-// why when it won't read.
-func (m *Model) settingsRead() {
-	p := m.settingsPage
-	if p.project != "" {
-		p.set = m.set // the server sends a project's
-		return
-	}
-	if m.settingsFile == "" {
-		p.themes = m.themeChoices(p.set.Theme)
-		return
-	}
-	s, err := m.files.settings.Settings(m.set)
-	p.set, p.broken = s, err
-	m.pageWrong()
-	p.themes = m.themeChoices(s.Theme)
-}
-
-// closeSettings takes the page down.
-func (m *Model) closeSettings() {
-	m.settingsPage = nil
-	if m.mode == modeSettings {
-		m.mode = modeTab
-	}
-}
-
-// settingsKey is a key while the page shows, with the text it types. A text
-// box or the wait for a new prefix takes it first.
-func (m *Model) settingsKey(k, text string) tea.Cmd {
-	p := m.settingsPage
-	r := m.settingsRows()[p.sel]
-	p.said, p.leaving = "", false
-	if p.capture {
-		p.capture = false
-		switch {
-		case k == "esc":
-		case !keys.ValidName(k) || !strings.Contains(k, "ctrl+") && !strings.Contains(k, "alt+"):
-			m.notice = "The prefix needs ctrl or alt in it, as ctrl+b does."
-		case m.directKeyOf(k) != "":
-			m.notice = k + " is " + m.directKeyOf(k) + "'s key"
-		default:
-			return m.settingsSave(r, k)
-		}
-		return nil
-	}
-	if p.input != nil {
-		if p.mixing(r) && m.mixKey(k) {
-			return nil
-		}
-		switch p.input.Feed(k, text) {
-		case Accepted:
-			return m.settingsTyped(r)
-		case Cancelled:
-			p.input, p.asked = nil, ""
-		default:
-			m.mixTyped(r)
-		}
-		return nil
-	}
-	if a, ok := m.keymap.Direct(k); ok && a == p.toggle() && text == "" {
-		m.closeSettings() // the key that opens it closes it
-		return nil
-	}
-	if k == "e" && !p.prefixed && !p.nav.Pending() {
-		m.settingsEditFile()
-		return nil
-	}
-	if k == "u" && p.project != "" && !p.prefixed && !p.nav.Pending() {
-		return m.settingsBack()
-	}
-	var cmd tea.Cmd
-	p.side = func(right bool, count int) { cmd = m.settingsSide(right, count) }
-	m.dropKey(&p.dropList, k, len(m.settingsRows()), p.toggle(), func(int) { cmd = m.settingsEnter() }, m.closeSettings)
-	if m.settingsPage != nil {
-		m.settingsPage.clamp(len(m.settingsRows()), m.settingsShown())
-	}
-	return cmd
-}
-
-// settingsHints are the bottom bar's buttons while the page shows: what the
-// keys do to the selected row, or those of the text box or the wait for a new
-// prefix.
-func (m *Model) settingsHints() []Hint {
-	p := m.settingsPage
-	if p.mixing(m.settingsRows()[p.sel]) {
-		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
-	}
-	if p.typing() {
-		return fieldHints("save")
-	}
-	if p.capture {
-		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
-	}
-	side, enter := Hint{Key: m.settingsSideKeys(), Label: "change"}, Hint{Key: "⏎", Label: "edit", Press: "enter"}
-	var out []Hint
-	r := m.settingsRows()[p.sel]
-	switch r.kind {
-	case rowChoice, rowBool:
-		if enter.Label = "next"; m.settingsRows()[p.sel].key == "theme" {
-			enter.Label = "choose"
-		}
-		out = []Hint{enter, side}
-	case rowNumber:
-		out = []Hint{enter, side}
-	case rowColour:
-		enter.Label = "mix one"
-		out = []Hint{side, enter}
-	case rowText, rowWords, rowKey, rowLong:
-		out = []Hint{enter}
-	}
-	if r.back {
-		out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
-	}
-	return append(out, Hint{Key: "e", Label: "settings.json", Press: "e"},
-		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
-}
-
-// settingsEnter is Enter on the selected row: a choice goes round, a
-// number or text opens the box, the prefix waits for a key.
-func (m *Model) settingsEnter() tea.Cmd {
-	p := m.settingsPage
-	r := m.settingsRows()[p.sel]
-	if r.key == "theme" {
-		m.openThemes()
-		return nil
-	}
-	v := p.now(r)
-	p.asked = "" // an answer still to come isn't about the box that opens now
-	defer func() { p.opened, p.leaving = p.typed(), false }()
-	switch r.kind {
-	case rowChoice, rowBool:
-		return m.settingsSave(r, r.choices[(choiceAt(r, v)+1)%len(r.choices)].value)
-	case rowNumber:
-		p.input = NewInput(strconv.Itoa(v.(int)), m.set.Vim)
-	case rowText:
-		p.input = NewInput(v.(string), m.set.Vim)
-	case rowColour:
-		m.mixOpen(v.(string))
-	case rowLong:
-		p.box = aboutBox(v.(string))
-	case rowWords:
-		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
-	case rowKey:
-		p.capture = true
-	}
-	return nil
-}
-
-// settingsSide is ←/→ (h/l) count times: the next choice that way,
-// stopping at the ends, or a step, kept in bounds.
-func (m *Model) settingsSide(right bool, count int) tea.Cmd {
-	p := m.settingsPage
-	r := m.settingsRows()[p.sel]
-	v := p.now(r)
-	dir := -count
-	if right {
-		dir = count
-	}
-	switch r.kind {
-	case rowChoice, rowBool, rowColour:
-		at := min(max(choiceAt(r, v)+dir, 0), len(r.choices)-1)
-		if r.choices[at].value != v {
-			return m.settingsSave(r, r.choices[at].value)
-		}
-	case rowNumber:
-		if n := min(max(v.(int)+dir*r.step, r.min), r.max); n != v.(int) {
-			return m.settingsSave(r, n)
-		}
-	}
-	return nil
-}
 
 // choiceAt is which of r's choices v is, or -1.
 func choiceAt(r settingRow, v any) int {
 	return slices.IndexFunc(r.choices, func(c choice) bool { return c.value == v })
 }
 
+// placeChange is one change to one setting.
+type placeChange struct {
+	Project string // "" for the main settings
+	Name    string // as in settings.json
+	To      any    // the whole value, or nil to put it back to the default
+}
+
+// changeInPlace is the one way the place changes a setting. It shows at once
+// and is saved behind the keys. The error is why it can't be, to say beside
+// what was typed: a change that would give the file a mistake it hasn't got is
+// one.
+func (m *Model) changeInPlace(c placeChange) error {
+	p := m.settingsPage
+	switch {
+	case c.Project != "":
+		text, clear := "", c.To == nil
+		switch v := c.To.(type) {
+		case string:
+			text = v
+		case bool:
+			text = strconv.FormatBool(v)
+		case int:
+			text = strconv.Itoa(v)
+		}
+		m.askSetting(c.Project, c.Name, text, clear)
+		return nil
+	case m.settingsFile == "":
+		return errors.New("This window has no settings.json to write.")
+	case p.broken != nil && c.To == nil: // it may have been put right, so it's tried
+		return m.clearSetting(c.Name)
+	case p.broken != nil:
+		return m.changeSetting(c.Name, c.To)
+	}
+	next, err := m.files.settings.Without(c.Name)
+	if c.To != nil {
+		next, err = m.files.settings.With(c.Name, c.To)
+	}
+	if err != nil {
+		return err
+	}
+	if s, err := next.Settings(m.set); err != nil {
+		return err
+	} else if wrong, found := m.newMistake(s); found {
+		return errors.New(wrong.Text)
+	}
+	if c.To == nil {
+		return m.clearSetting(c.Name)
+	}
+	return m.changeSetting(c.Name, c.To)
+}
+
+// newMistake is what is wrong in s that isn't in the settings the window has.
+func (m *Model) newMistake(s settings.Settings) (settings.Problem, bool) {
+	for _, now := range m.problemsIn(s) {
+		if !slices.ContainsFunc(m.settingsWrong, func(was settings.Problem) bool { return was.Key == now.Key && was.Text == now.Text }) {
+			return now, true
+		}
+	}
+	return settings.Problem{}, false
+}
+
+// asWritten is what the file has for a main setting that is a table, a mistake
+// in it included, for an editor to start from.
+func (m *Model) asWritten(name string) json.RawMessage { return m.files.settings.Raw(name) }
+
+// placeWrong is what is wrong with a main setting, each with its line.
+func (m *Model) placeWrong(name string) []settings.Problem {
+	return slices.DeleteFunc(slices.Clone(m.settingsPage.wrong), func(p settings.Problem) bool { return !about(p, name) })
+}
+
 // settingsTyped is Enter in the text box: the value is checked, and saved
-// when it will do. One that won't is refused in the strip, and the box
-// stays for another go.
-func (m *Model) settingsTyped(r settingRow) tea.Cmd {
+// when it will do. One that won't is refused under it, and the box stays for
+// another go.
+func (m *Model) settingsTyped(r settingRow) {
 	p := m.settingsPage
 	typed := strings.TrimSpace(p.input.Value())
-	if p.project != "" {
+	if r.project != "" {
 		m.projectTyped(r, typed)
-		return nil
+		return
 	}
-	var v any
+	var v any = typed
 	switch r.kind {
 	case rowNumber:
 		n, err := strconv.Atoi(typed)
 		switch {
 		case err != nil:
-			m.notice = r.named() + " must be a number"
-			return nil
+			p.said = r.named() + " must be a number"
+			return
 		case n < r.min || n > r.max:
-			m.notice = r.named() + " must be " + strconv.Itoa(r.min) + " to " + strconv.Itoa(r.max)
-			return nil
+			p.said = r.named() + " must be " + strconv.Itoa(r.min) + " to " + strconv.Itoa(r.max)
+			return
 		}
 		v = n
-	case rowText:
-		if typed == "" && r.empty == "" {
-			m.notice = r.named() + " can't be empty"
-			return nil
-		}
-		v = typed
 	case rowWords:
-		ws := strings.Fields(typed)
-		if len(ws) == 0 {
-			m.notice = r.named() + " can't be empty"
-			return nil
-		}
-		v = ws
+		v = strings.Fields(typed)
+	}
+	if typed == "" && hides(r, p.now(r)) {
+		p.input = nil // what it has stays: "Use default" is what clears it
+		return
+	}
+	if typed == "" && (r.kind == rowWords || r.empty == "") {
+		p.said = r.named() + " can't be empty"
+		return
 	}
 	if set, ok := settings.Named(r.key); ok {
 		if err := set.Check(v); err != nil {
-			m.notice = r.named() + strings.TrimPrefix(err.Error(), set.Name)
-			return nil
+			p.said = r.named() + strings.TrimPrefix(err.Error(), set.Name)
+			return
 		}
 	}
-	cmd := m.settingsSave(r, v)
-	if p.broken == nil && reflect.DeepEqual(rowValue(p.set, r), v) {
-		p.input = nil // saved, whatever else the strip has to say
+	if m.settingsSave(r, v); p.broken == nil && (p.said == "" || p.kept) {
+		p.input = nil
 	}
-	return cmd
 }
 
-// settingsSave gives r a new value, which shows at once and is written to
-// settings.json behind it (filework.go). A file that won't read is never
-// written: the strip says so.
-func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
+// settingsSave gives r a new value, nil for its default. Why it can't is said
+// under it.
+func (m *Model) settingsSave(r settingRow, v any) {
 	p := m.settingsPage
-	if p.project != "" {
-		return m.projectSave(r, v)
+	p.kept = false
+	if r.project != "" {
+		m.projectSaid(r, v)
+		m.projectSave(r, v)
+		return
 	}
-	switch {
-	case m.settingsFile == "":
-		m.notice = "This window has no settings.json to write."
-		return nil
+	from, to := m.placeValue(r), r.usual
+	if v != nil {
+		to = m.settingWords(r, v)
 	}
-	if err := m.changeSetting(r.key, v); err != nil {
-		m.sayNotSaved(err)
+	if r.fileKey() == "theme" && r.key != "theme" {
+		var err error
+		if v, err = m.themeFor(r, v); err != nil {
+			p.said = err.Error()
+			return
+		}
 	}
-	return nil
+	if err := m.changeInPlace(placeChange{Name: r.fileKey(), To: v}); err != nil {
+		p.said = sentence(err.Error())
+		return
+	}
+	if p.broken == nil {
+		m.placeSaid(r, from, to)
+	}
+	if r.when != "" && p.broken == nil {
+		p.said, p.kept = "Saved. It takes effect "+r.when+".", true
+	}
 }
 
-// settingsEditFile opens settings.json in the edit program as a new tab
-// after this one, which the window goes to, and closes the page. From a
-// project's page it's the project's.
+// settingsBack puts the selected setting back: a main one to its default, and
+// a project's to what it is without the project.
+func (m *Model) settingsBack() {
+	r, ok := m.settingsPage.row()
+	switch {
+	case !ok || r.item != "":
+	case r.project != "" && r.back:
+		m.askSetting(r.project, r.key, "", true)
+	case r.project == "" && (r.changed || r.wrong != ""):
+		m.settingsSave(r, nil)
+	}
+}
+
+// settingsEditFile opens settings.json, or a project's for one of its rows, in
+// the edit program as a new tab after this one, which the window goes to.
 func (m *Model) settingsEditFile() {
-	file := m.settingsFile
-	if id := m.settingsPage.project; id != "" {
-		file = paths.ProjectSettings(id)
+	p, file := m.settingsPage, m.settingsFile
+	if r, ok := p.row(); ok && r.project != "" {
+		file = paths.ProjectSettings(r.project)
 	}
 	if file == "" {
 		m.notice = "This window has no settings.json to open."
 		return
 	}
 	edit := m.set.Edit
-	if p := m.settingsPage; p.broken == nil {
-		edit = p.set.Edit // the file's, as the page shows it
+	if p.broken == nil {
+		edit = p.set.Edit // the file's, as the place shows it
 	}
-	m.closeSettings()
-	argv := append(slices.Clone(edit), file)
-	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(file), Argv: argv})
+	m.closeFloats()
+	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(file), Argv: append(slices.Clone(edit), file)})
 }
 
 // setupTab opens a tab where inout config does what sub says ("save", "load"
@@ -639,200 +586,6 @@ func (m *Model) setupTab(sub string) {
 		return
 	}
 	m.askNewTab(protocol.Message{Kind: "command", Argv: []string{exe, "config", sub, "--wait"}})
-}
-
-// settingsPaste is a paste while the page shows: into the text box, if one is up.
-func (m *Model) settingsPaste(text string) {
-	p := m.settingsPage
-	if p != nil {
-		p.leaving = false
-	}
-	if p != nil && p.input != nil {
-		p.input.Insert(text)
-	} else if p != nil && p.box != nil {
-		p.box.Update(tea.PasteMsg{Content: text})
-	}
-}
-
-// settingsKeeps is a click that would take the text box down: it reports
-// whether the box stays, the first time, as it has something not saved.
-func (m *Model) settingsKeeps() bool {
-	p := m.settingsPage
-	if !p.typing() || p.leaving || !p.unsaved() {
-		return false
-	}
-	p.leaving = true
-	why := "Not saved. Another click drops what you typed, enter saves it."
-	if p.box != nil {
-		p.said = why
-	} else {
-		m.notice = why // under the rows there may be no room, as with a colour's dials
-	}
-	return true
-}
-
-// unsaved reports whether the text box has something that isn't saved or on
-// its way to be.
-func (p *settingsPage) unsaved() bool {
-	saving := p.asked != "" && p.typed() == p.sent
-	return !saving && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened)
-}
-
-// settingsClick is a click while the page shows: a row selects it, one of
-// a choice's values picks it, and anywhere outside the box closes the page.
-func (m *Model) settingsClick(x, y int) tea.Cmd {
-	p := m.settingsPage
-	box, bx, by := m.settingsBox()
-	if box == "" || x < bx || x >= bx+lipgloss.Width(box) || y < by || y >= by+lipgloss.Height(box) {
-		if !m.settingsKeeps() {
-			m.closeSettings()
-		}
-		return nil
-	}
-	j := y - by - 1
-	if p.mixing(m.settingsRows()[p.sel]) && m.mixClick(x-bx-2, j-min(m.settingsShown(), len(m.settingsRows())-p.top)-1) {
-		return nil
-	}
-	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
-		return nil
-	}
-	if p.typing() && p.top+j == p.sel {
-		return nil // the box being typed in
-	}
-	if m.settingsKeeps() {
-		return nil
-	}
-	p.sel, p.input, p.capture = p.top+j, nil, false
-	p.box, p.asked, p.said = nil, "", ""
-	r := m.settingsRows()[p.sel]
-	if r.key == "theme" {
-		m.openThemes()
-		return nil
-	}
-	if !r.picks() {
-		return nil
-	}
-	inner, _ := m.settingsInner()
-	labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
-	at := x - (bx + 2 + p.labelW(inner))
-	for i, s := range starts {
-		if s, n := r.reach(s, labels[i]); at >= s && at < s+n {
-			if v := r.choices[i].value; v != p.now(r) {
-				return m.settingsSave(r, v)
-			}
-		}
-	}
-	return nil
-}
-
-// settingsHover is what a click at x, y would act on: a value of a choice, or
-// the row.
-func (m *Model) settingsHover(x, y int) hoverSpot {
-	p := m.settingsPage
-	box, bx, by := m.settingsBox()
-	j, w := y-by-1, lipgloss.Width(box)
-	if box == "" || j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+w-1 {
-		return hoverSpot{}
-	}
-	r := m.settingsRows()[p.top+j]
-	if r.picks() {
-		inner, _ := m.settingsInner()
-		labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
-		from := bx + 2 + p.labelW(inner)
-		for i, s := range starts {
-			if s, n := r.reach(s, labels[i]); x >= from+s && x < from+s+n {
-				return rowSpot(from+s, y, n)
-			}
-		}
-	}
-	return rowSpot(bx+1, y, w-2)
-}
-
-// choiceSpans is how a choice row's value is drawn in room cells: each
-// choice's text (the current one in ‹ ›) and where it starts. When they
-// don't all fit only the current one is there, and starts is nil.
-func choiceSpans(r settingRow, v any, room int) (texts []string, starts []int) {
-	cur := choiceAt(r, v)
-	at := 0
-	for i, c := range r.choices {
-		t := c.label
-		if i == cur {
-			t = "‹ " + t + " ›"
-		}
-		if i > 0 {
-			at += 2
-		}
-		texts, starts = append(texts, t), append(starts, at)
-		at += ansi.StringWidth(t)
-	}
-	if at > room && cur >= 0 {
-		return []string{texts[cur]}, nil
-	}
-	return texts, starts
-}
-
-// settingsInner is the width the page's rows are drawn to, and false when
-// the tab area has no room for it: at most settingsWidth, as wide as a
-// toast or wider when there is room.
-func (m *Model) settingsInner() (int, bool) {
-	tabW, tabH := m.tabArea()
-	limit := min(settingsWidth, tabW-toastMargin)
-	if limit < 12 || tabH < 6 {
-		return 0, false
-	}
-	return limit - 4, true
-}
-
-// settingsAboutMost is the most lines kept for the sentences under the rows.
-const settingsAboutMost = 6
-
-// settingsAbout is the selected row's sentence (or why the file won't
-// read), wrapped to inner, and how many lines the page keeps for it: as
-// many as the longest one needs, up to settingsAboutMost.
-func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
-	p := m.settingsPage
-	if p.project != "" {
-		_, tabH := m.tabArea()
-		rows, keep := m.settingsRows(), min(projectFootLines(inner), tabH-4)
-		return m.projectFoot(rows[max(min(p.sel, len(rows)-1), 0)], inner, keep), keep
-	}
-	wrap := func(s string) []string { return strings.Split(ansi.Wordwrap(s, inner, ""), "\n") }
-	keep = 1
-	all := m.settingsRows()
-	for _, r := range all {
-		keep = max(keep, min(len(wrap(r.about)), settingsAboutMost))
-	}
-	// A move is measured, for the page it jumps, before it's clamped.
-	text := all[max(min(p.sel, len(all)-1), 0)].about
-	if p.broken != nil {
-		text = settingsUnreadable(p.broken)
-	} else if p.said != "" {
-		text = p.said
-	} else if wrong := m.wrongWith(all[max(min(p.sel, len(all)-1), 0)].key); wrong != "" {
-		text = wrong
-	}
-	lines = wrap(text)
-	_, tabH := m.tabArea()
-	if p.broken != nil {
-		keep = max(keep, min(len(lines), settingsAboutMost))
-	}
-	keep = max(min(keep, tabH-4), 1) // the box's edges, the rule and a row go first
-	if len(lines) > keep {
-		lines = append(lines[:keep-1], ansi.Truncate(strings.Join(lines[keep-1:], " "), inner, "…"))
-	}
-	return lines, keep
-}
-
-// settingsShown is how many rows show at once: as many as the other
-// dropped lists show (about half the window), less the rule and the
-// sentence under it when the tab area is too short for them as well.
-func (m *Model) settingsShown() int {
-	_, tabH := m.tabArea()
-	keep := 2
-	if inner, ok := m.settingsInner(); ok {
-		_, keep = m.settingsAbout(inner)
-	}
-	return max(min(m.dropShown(len(m.settingsRows())), tabH-3-keep), 1)
 }
 
 // directKeyOf is the name of the action or plugin command whose direct key
@@ -852,197 +605,7 @@ func (m *Model) directKeyOf(k string) string {
 	return a.Label()
 }
 
-// settingsSideKeys is how the bottom bar names ←/→.
-func (m *Model) settingsSideKeys() string {
-	if m.set.Vim {
-		return "h/l"
-	}
-	return "←/→"
-}
-
-// settingsBox draws the page, and where its top left goes: the top centre
-// of the tab area, as the tab history. It is "" when the area has no room.
-func (m *Model) settingsBox() (box string, x, y int) {
-	p := m.settingsPage
-	if p == nil {
-		return "", 0, 0
-	}
-	t := m.theme
-	inner, ok := m.settingsInner()
-	if !ok {
-		return "", 0, 0
-	}
-	base := lipgloss.NewStyle().Background(t.Raised)
-	labelW, room := p.labelW(inner), p.room(inner)
-	tagW := inner - labelW - room
-	shown := m.settingsShown()
-	all := m.settingsRows()
-	end := min(p.top+shown, len(all))
-	var rows []string
-	for i := p.top; i < end; i++ {
-		r := all[i]
-		bg := base
-		if i == p.sel {
-			bg = lipgloss.NewStyle().Background(t.Selected)
-		}
-		text, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
-		label := ansi.Truncate(r.label, labelW-1, "…")
-		row := text.Render(label + strings.Repeat(" ", labelW-ansi.StringWidth(label)))
-		value := m.settingsValue(p, r, i == p.sel, room, bg, text, muted)
-		row += value
-		if tag := r.tag(tagW); tag != "" {
-			style := muted
-			if r.back {
-				style = text
-			}
-			row += bg.Render(strings.Repeat(" ", max(inner-labelW-lipgloss.Width(value)-ansi.StringWidth(tag), 0))) + style.Render(tag)
-		}
-		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
-	}
-	about, keep := m.settingsAbout(inner)
-	title := " Settings "
-	if p.project != "" {
-		title = " Settings · " + ansi.Truncate(m.projectName(p.project), max(inner-20, 1), "…") + " "
-	}
-	rule := len(rows)
-	rows = append(rows, "")
-	for i := range keep {
-		line := ""
-		if i < len(about) {
-			line = about[i]
-		}
-		if strings.Contains(line, "\x1b") { // a dial, in its own colours
-			rows = append(rows, fitStyled(line, inner, base))
-			continue
-		}
-		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
-	}
-	box, x, y = m.dropBoxFoot(title, settingsPast(p.top, len(all)-end), inner, rows)
-	// The rule runs from edge to edge, as the box's own edges do.
-	lines := strings.Split(box, "\n")
-	e := t.Edge
-	lines[1+rule] = base.Foreground(t.Focus).Render(e.Left + strings.Repeat(e.Top, inner+2) + e.Right)
-	return strings.Join(lines, "\n"), x, y
-}
-
-// room is how many of a row's inner cells its value has: what the label
-// leaves, less where it comes from on a project's page.
-func (p *settingsPage) room(inner int) int {
-	room := inner - p.labelW(inner)
-	switch {
-	case p.project == "":
-	case inner < 60:
-		room -= len(ownTag) + 1
-	default:
-		room -= len(fromMain) + 1
-	}
-	return room
-}
-
-// ownTag is fromProject on a narrow page, which leaves the others out: the
-// sentence under the rows says them.
-const ownTag = "own"
-
-// tag is what the right of the row says in w cells of where its value comes from.
-func (r settingRow) tag(w int) string {
-	switch {
-	case w > len(r.from):
-		return r.from
-	case r.from == fromProject:
-		return ownTag
-	}
-	return ""
-}
-
-// settingsPast says how many rows are past the page's top and bottom, for
-// its bottom edge, and is "" with none.
-func settingsPast(above, below int) string {
-	var out []string
-	if above > 0 {
-		out = append(out, strconv.Itoa(above)+" more above")
-	}
-	if below > 0 {
-		out = append(out, strconv.Itoa(below)+" more below")
-	}
-	if out == nil {
-		return ""
-	}
-	return " " + strings.Join(out, " · ") + " "
-}
-
-// settingsValue is row r's value as the page draws it in room cells.
-func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room int, bg, text, muted lipgloss.Style) string {
-	v := rowValue(p.set, r)
-	if selected && p.input != nil {
-		shown, _ := settingsInputView(p.input, room)
-		s := text.Render(shown)
-		if m.set.Vim && p.input.Normal() {
-			if tag := "normal"; ansi.StringWidth(shown)+len(tag)+2 <= room {
-				s += bg.Render(strings.Repeat(" ", room-ansi.StringWidth(shown)-len(tag))) + muted.Render(tag)
-			}
-		}
-		return s
-	}
-	if selected && p.capture {
-		return bg.Foreground(m.theme.Focus).Render("Press the new key")
-	}
-	if v == "" && r.empty != "" {
-		return muted.Render(ansi.Truncate(r.empty, room, "…"))
-	}
-	switch r.kind {
-	case rowColour:
-		texts, _ := choiceSpans(r, v, room)
-		var out []string
-		for i, s := range texts {
-			hex, _ := r.choices[i].value.(string)
-			if len(texts) == 1 {
-				hex, _ = v.(string)
-			}
-			style := muted
-			if hex != "" {
-				style = bg.Foreground(m.inks.of(m.theme, hex).fg)
-			} else if v == "" {
-				style = text
-			}
-			out = append(out, style.Render(s))
-		}
-		return strings.Join(out, bg.Render("  "))
-	case rowLong:
-		return text.Render(ansi.Truncate(cleanWhole(v.(string)), room, "…"))
-	case rowFixed:
-		return muted.Render(r.fit(v.(string), room))
-	case rowChoice, rowBool:
-		texts, _ := choiceSpans(r, v, room)
-		cur := choiceAt(r, v)
-		var out []string
-		for i, s := range texts {
-			if len(texts) == 1 || i == cur {
-				out = append(out, text.Render(s))
-			} else {
-				out = append(out, muted.Render(s))
-			}
-		}
-		return strings.Join(out, bg.Render("  "))
-	case rowNumber:
-		n := numberWords(r, v.(int))
-		if selected {
-			n = "‹ " + n + " ›"
-		}
-		return text.Render(n)
-	case rowText, rowKey:
-		return text.Render(r.fit(v.(string), room))
-	case rowWords:
-		return text.Render(ansi.Truncate(strings.Join(v.([]string), " "), room, "…"))
-	case rowShown:
-		if n := v.(int); n > 0 {
-			return text.Render(ansi.Truncate(r.count(n), room, "…"))
-		}
-		return muted.Render(ansi.Truncate(r.count(0), room, "…"))
-	}
-	return ""
-}
-
-// numberWords is n as row r says it: "after 30 quiet minutes", "never".
+// numberWords is n as row r says it: "after 30 idle hours", "never".
 func numberWords(r settingRow, n int) string {
 	if r.count == nil { // a plugin's
 		return strconv.Itoa(n)
@@ -1062,18 +625,46 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 	return ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, ""), before - offset
 }
 
-// settingsCursor is where the terminal's cursor goes: in the text box, as
-// in the rename, or nowhere.
-func (m *Model) settingsCursor() *tea.Cursor {
-	p := m.settingsPage
-	if p == nil || p.input == nil {
-		return nil
+// mainChanged is the main settings in rows that aren't as InOut comes and can
+// be put back together, by label. What a plugin keeps to itself isn't one.
+func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if r.changed && r.project == "" && r.key != "plugins" && !r.hidden() && !seen[r.fileKey()] {
+			seen[r.fileKey()] = true
+			labels = append(labels, r.label)
+		}
 	}
-	box, bx, by := m.settingsBox()
-	if box == "" || p.sel < p.top || p.sel >= p.top+m.settingsShown() {
-		return nil
+	return labels
+}
+
+// projectSaid is placeSaid of a project's r given v, nil for the main one's.
+func (m *Model) projectSaid(r settingRow, v any) {
+	to := r.usual
+	if v != nil {
+		to = m.settingWords(r, v)
 	}
-	inner, _ := m.settingsInner()
-	_, cur := settingsInputView(p.input, p.room(inner))
-	return tea.NewCursor(min(bx+2+p.labelW(inner)+cur, m.w-1), by+1+p.sel-p.top)
+	m.placeSaid(r, m.placeValue(r), to)
+}
+
+// idleWhy is what stops the main setting r from doing anything as things are, or
+// "".
+func (m *Model) idleWhy(r settingRow) string {
+	set, by := m.settingsPage.set, ""
+	switch {
+	case r.project != "":
+	case strings.HasPrefix(r.key, "notifications.") && !set.Notify:
+		by = "notify"
+	case strings.HasPrefix(r.key, "improvements.") && r.key != "improvements.enabled" && r.key != "improvements.excerpts" && !set.Improvements.Enabled:
+		by = "improvements.enabled"
+	}
+	other, ok := settings.Named(by)
+	if !ok {
+		return ""
+	}
+	why := "This does nothing while \"" + other.Label + "\" is off"
+	if by == "notify" {
+		why += ", except in a project with its own on"
+	}
+	return why + "."
 }

@@ -35,11 +35,11 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 	}
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Animation")
-	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "settings.json line 3: motion has to be") {
+	if text := foot(t, h); !strings.Contains(text, "settings.json line 3: motion has to be") {
 		t.Errorf("not beside the setting:\n%s", text)
 	}
 	goToRow(t, h, "Buttons along the top")
-	h.press("enter")
+	h.press("right")
 	if v := fileValue(t, path, "topBar"); v == "" {
 		t.Error("another setting couldn't be changed")
 	}
@@ -57,7 +57,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "ctrl+u")
+	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "17:")
 	writeSettings(t, path, `{"notify": false}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
@@ -65,8 +65,8 @@ func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 		t.Fatal("the box lost what was typed")
 	}
 	h.press("enter")
-	if h.m.notice != `"Time for weekly improvements" has to be a 24-hour time, such as "09:00"` {
-		t.Errorf("notice %q", h.m.notice)
+	if said := h.m.settingsPage.said; said != `"Time for weekly improvements" has to be a 24-hour time, such as "09:00"` {
+		t.Errorf("it says %q", said)
 	}
 	typeText(h, "30")
 	h.press("enter")
@@ -75,21 +75,22 @@ func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	}
 }
 
-// The page keeps enough lines for the longest description.
+// There's room for all that is said of each setting.
 func TestSettingsSentencesFit(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	inner, _ := h.m.settingsInner()
-	for i, r := range h.m.settingsRows() {
-		h.m.settingsPage.sel = i
-		if lines, _ := h.m.settingsAbout(inner); strings.HasSuffix(lines[len(lines)-1], "…") {
-			t.Errorf("%s: %q", r.label, lines)
+	for _, r := range h.m.settingsPage.rows {
+		goToRow(t, h, r.label)
+		l := h.m.placeLayout()
+		if d := h.m.placeDetail(l); len(d.lines) > l.detail.H {
+			t.Errorf("%s: %d lines in %d", r.label, len(d.lines), l.detail.H)
 		}
 	}
 }
 
 func TestNumbersSayWhatTheyCount(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"harness": {"freshAfterMinutes": 0}, "sleepAfterHours": 0}`)
-	for label, want := range map[string]string{"Start a new harness conversation": "each time you open it", "Put sessions to sleep": "never", "How far back you can scroll": "10,000 lines"} {
+	wide(h)
+	for label, want := range map[string]string{"Start a new harness conversation": "‹ each", "Put sessions to sleep": "never", "How far back you can scroll": "10,000 lines"} {
 		goToRow(t, h, label)
 		if r := pageRow(t, h, label); !strings.Contains(r, want) {
 			t.Errorf("%s row %q, want %q", label, r, want)
@@ -104,13 +105,13 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
 	writeSettings(t, path, "{\"plugins\": {\n\"notes\": {\n\"recordModel\": \"gpt\",\n\"other\": 3}}}")
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	want := `settings.json line 3: "Claude's record model" can't be that, so haiku is shown`
+	want := `settings.json line 3: "Claude's record model" has to be one of its choices. The plugin still gets what's there`
 	if h.m.notice != want {
 		t.Fatalf("notice %q, want %q", h.m.notice, want)
 	}
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Claude's record model")
-	if text := strings.Join(strings.Fields(strings.ReplaceAll(strings.Join(pageLines(t, h), " "), "│", " ")), " "); !strings.Contains(text, want) {
+	if text := foot(t, h); !strings.Contains(text, want) {
 		t.Errorf("not beside the setting:\n%s", text)
 	}
 	h.press("esc")
@@ -123,7 +124,7 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 		t.Fatalf("before the plugins are known it says %q", h.m.notice)
 	}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
-	if !strings.Contains(h.m.notice, "line 1: \"Asks' hours\" can't be that, so 24 is shown") {
+	if !strings.Contains(h.m.notice, "line 1: \"Asks' hours\" has to be 1 to 24. The plugin still gets what's there") {
 		t.Errorf("notice %q", h.m.notice)
 	}
 }
@@ -164,10 +165,9 @@ func TestThePageFindsMistakesAgain(t *testing.T) {
 	}
 	for label, want := range map[string]string{"Your own shortcuts": "settings.json line 5: ", "Start a new harness conversation": "settings.json line 3: harness has to be"} {
 		goToRow(t, h, label)
-		if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, want) {
+		if text := foot(t, h); !strings.Contains(text, want) {
 			t.Errorf("%s doesn't say %q:\n%s", label, want, text)
 		}
-		h.press("g", "g")
 	}
 }
 
@@ -183,10 +183,9 @@ func TestAThemeThatIsNotThere(t *testing.T) {
 
 func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	for _, r := range h.m.settingsRows() {
-		if restart := strings.Contains(r.about, "InOut next restarts"); restart != (r.key == "scrollback") {
-			t.Errorf("%s: %q", r.key, r.about)
-		}
+	for _, label := range []string{"Program for a shell tab", "How far back you can scroll"} {
+		goToRow(t, h, label)
+		wantSaid(t, label, foot(t, h), "Takes effect", "tabs")
 	}
 }
 
@@ -196,7 +195,7 @@ func TestThePageLooksAtTheThemeAgain(t *testing.T) {
 	themeRow := func(h *harness) string {
 		h.press("ctrl+b", ",")
 		goToRow(t, h, "Theme")
-		return strings.Join(pageLines(t, h), "\n")
+		return foot(t, h)
 	}
 	h, path := settingsHarness(t, `{}`)
 	writeSettings(t, path, `{"theme": "mine"}`)
@@ -277,7 +276,7 @@ func TestATypedValueSavesWithAThemeThatIsWrong(t *testing.T) {
 	writeSettings(t, path, `{"theme": "mine"}`) // not yet seen, so saving brings a notice
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "ctrl+u")
+	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "17:30")
 	h.press("enter")
 	if v := fileValue(t, path, "improvements.time"); v != `"17:30"` || h.m.settingsPage.input != nil {

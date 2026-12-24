@@ -185,3 +185,42 @@ func TestProgramHereFindsClaudeOffPath(t *testing.T) {
 		t.Error("one off PATH wasn't found")
 	}
 }
+
+// None of a broken file's text is printed, as it may be a password.
+func TestConfigPrintsNothingFromABrokenFile(t *testing.T) {
+	for _, text := range []string{
+		`{"plugins": {"tally": {"token": Qwerty-made-up-1}}}`,
+		"{\"plugins\": {\"tally\": {\"token\": \"Qwerty-made-up-1\",\noops}}}",
+		"{\"plugins\": {\"tally\": {oops,\n\"token\": \"Qwerty-made-up-1\"}}}",
+	} {
+		r := newConfigRun(t)
+		good := r.write(filepath.Join(r.computer.Home, "good.json"), `{"inoutSetup": 1, "settings": {"vim": false}}`)
+		bad := r.write(filepath.Join(r.computer.Home, "bad.json"), text)
+		r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), text)
+		_, saved := r.run(nil, "save")
+		_, loaded := r.run([]string{"y"}, "load", good)
+		_, badly := r.run([]string{"y"}, "load", bad)
+		if !strings.Contains(saved, "line ") {
+			t.Errorf("save doesn't say where: %s", saved)
+		}
+		for _, part := range []string{"Qwerty", "made-up", "oops", "invalid character"} {
+			if strings.Contains(saved+loaded+badly, part) {
+				t.Errorf("%s is printed:\n%s\n%s\n%s", part, saved, loaded, badly)
+			}
+		}
+	}
+}
+
+// What was left out is named, so it can be set on the other computer.
+func TestConfigSaveNamesWhatItLeftOut(t *testing.T) {
+	r := newConfigRun(t)
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"vim": false, "plugins": {"notes": {"token": "Qwerty"}, "tally": {"note": "hello-there"}}}`)
+	code, out := r.run(nil, "save")
+	if code != 0 || !strings.Contains(strings.Join(strings.Fields(out), " "), "Left out, as they could be passwords: notes.token, tally.note.") {
+		t.Errorf("%d %s", code, out)
+	}
+	saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setupName))
+	if all := out + string(saved); strings.Contains(all, "Qwerty") || strings.Contains(all, "hello-there") {
+		t.Errorf("a value is in %s", all)
+	}
+}

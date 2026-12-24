@@ -556,7 +556,7 @@ func TestThemesFromThePaletteAndSettings(t *testing.T) {
 	}
 	h.toTheme("nord")
 	h.press("enter")
-	if h.m.mode != modeSettings || !strings.Contains(pageRow(t, h, "Theme"), "Nord") {
+	if !h.m.placeShowing() || !strings.Contains(pageRow(t, h, "Theme"), "Nord") {
 		t.Errorf("back in mode %v, %s", h.m.mode, h.plain())
 	}
 }

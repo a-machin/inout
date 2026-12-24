@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/wheelstep"
@@ -58,9 +59,9 @@ type client struct {
 
 	// improving stops the prompt this window is having improved, nil for none,
 	// and improveID is its ID. Only the reader uses them.
-	improving context.CancelFunc
-	repoSet   chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
-	improveID string
+	improving  context.CancelFunc
+	projectSet chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
+	improveID  string
 
 	// findMu guards the same for find: the newest ask not taken yet, whether
 	// a search is running, and the last ask answered, which is answered again
@@ -557,37 +558,43 @@ func (c *client) handle(m protocol.Message) bool {
 				c.fail(m.ID, err.Error())
 			}
 		})
-	case protocol.TypeRenameProject:
+	case protocol.TypeRenameProject, protocol.TypeProjectSet:
 		c.srv.used(c)
-		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
-			c.fail(m.ID, err.Error())
-		} else {
-			c.srv.resendTabs()
-		}
-	case protocol.TypeProjectSet:
-		c.srv.used(c)
-		set := func() {
-			if err := c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear); err != nil {
-				c.fail(m.ID, err.Error())
-				return
+		// Never on the reader: a repo asks git, and a save may wait for another
+		// program's. One at a time, in the order they were asked for.
+		before, done := c.projectSet, make(chan struct{})
+		c.projectSet = done
+		go func() {
+			defer close(done)
+			if before != nil {
+				<-before
 			}
-			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
-		}
-		if m.Name == "repo" {
-			// Asks git: never on the reader. One at a time, in the order they
-			// were asked for.
-			before, done := c.repoSet, make(chan struct{})
-			c.repoSet = done
-			go func() {
-				defer close(done)
-				if before != nil {
-					<-before
+			var err error
+			switch {
+			case m.Type == protocol.TypeRenameProject:
+				err = c.srv.setForProject(m.Project, "name", m.Name, false)
+			case m.Undoes != "":
+				seen, _ := time.Parse(time.RFC3339Nano, m.Text)
+				err = c.srv.undoForProject(m.Project, settingslog.Change{ID: m.Undoes, At: seen})
+			default:
+				err = c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear)
+			}
+			kept := ""
+			if errors.Is(err, settingslog.ErrNotNoted) {
+				log.Printf("server: a change to project %s: %v", m.Project, err)
+				kept, err = settingslog.ErrNotNoted.Error(), nil
+			}
+			switch {
+			case err != nil:
+				c.fail(m.ID, err.Error())
+			case m.Type == protocol.TypeRenameProject:
+				if kept != "" {
+					c.fail("", "The project's new name is saved, but it can't be undone.")
 				}
-				set()
-			}()
-		} else {
-			set() // in the order they were changed
-		}
+			default:
+				c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name, Text: kept})
+			}
+		}()
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
