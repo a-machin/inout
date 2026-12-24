@@ -651,6 +651,8 @@ func (settingsPlace) Hints(m *Model) []Hint {
 			out = []Hint{{Key: "⏎", Label: "undo this one", Press: "enter"}}
 		}
 		return append(out, Hint{Key: "g", Label: "go to the setting", Press: "g"}, esc)
+	case p.inside && r.idle:
+		return []Hint{esc}
 	case p.inside && r.kind == rowReset:
 		return []Hint{{Key: "⏎", Label: "put them all back", Press: "enter"}, esc}
 	case p.inside && ok:

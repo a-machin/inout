@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/layout"
@@ -223,13 +224,34 @@ const MaxWheelLines = 20
 
 func defaults() Settings {
 	s := plainDefaults()
-	if !hasNvim() {
+	if there := nvim.Load(); there == nvimGone || there == nvimUnknown && !lookForNvim() {
 		s.View, s.Edit = withoutNvim(true), withoutNvim(false)
 	}
 	return s
 }
 
-// hasNvim looks through PATH, so nothing that draws may ask it.
+// nvim is whether there was an nvim when a settings file was last read from the
+// disk. The defaults go by it, as they're asked for while a key is handled,
+// when nothing may be read.
+var nvim atomic.Int32
+
+const (
+	nvimUnknown = iota
+	nvimHere
+	nvimGone
+)
+
+// lookForNvim looks for it again.
+func lookForNvim() bool {
+	if hasNvim() {
+		nvim.Store(nvimHere)
+		return true
+	}
+	nvim.Store(nvimGone)
+	return false
+}
+
+// hasNvim looks through PATH, so only what reads the disk may ask it.
 var hasNvim = func() bool {
 	_, err := exec.LookPath("nvim")
 	return err == nil
