@@ -110,6 +110,22 @@ func TestChangingASettingInThePalette(t *testing.T) {
 	}
 }
 
+// One with an editor of its own is there once, and opens on the first of it.
+func TestThePaletteListsAnEditorsSettingOnce(t *testing.T) {
+	h, _ := themeHarness(t, `{}`)
+	h.paletteType("rebind")
+	res := h.m.paletteResults()
+	at := slices.IndexFunc(res, func(it palItem) bool { return it.kind == palSetting })
+	if n := len(settingsFound(res)); at < 0 || n != 1 {
+		t.Fatalf("%d rows", n)
+	}
+	h.m.palette.sel = at
+	h.press("enter")
+	if !h.m.placeShowing() || h.m.rowNow().key != "keys" {
+		t.Errorf("opened\n%s", h.plain())
+	}
+}
+
 // One that's typed, or has a list of its own, opens Settings on it.
 func TestAnyOtherSettingOpensSettings(t *testing.T) {
 	for typed, label := range map[string]string{"wheel": "Lines the wheel scrolls", "follow system": "Switch with light and dark mode"} {
@@ -179,7 +195,7 @@ func TestThePaletteFindsYourShortcuts(t *testing.T) {
 		h, _ := themeHarness(t, `{}`)
 		h.paletteType(typed)
 		h.press("enter")
-		if !h.m.placeShowing() || h.m.settingsPage.group != "Keys" || h.m.settingsPage.sel != (settingRow{key: "keys"}).id() {
+		if !h.m.placeShowing() || h.m.settingsPage.group != "Keys" || h.m.rowNow().key != "keys" {
 			t.Errorf("%s opened\n%s", typed, h.plain())
 		}
 	}

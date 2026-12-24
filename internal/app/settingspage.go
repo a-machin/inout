@@ -133,6 +133,11 @@ func inoutRow(set settings.Setting) settingRow {
 func (m *Model) settingsRows() []settingRow {
 	p := m.settingsPage
 	rows := append(setupRows(), m.mainRows()...)
+	for i := range rows {
+		if groupOf(rows[i]) == "Setup" && rows[i].heading == "" {
+			rows[i].heading = "This computer" // under those for another
+		}
+	}
 	if p.here != "" {
 		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
 		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",

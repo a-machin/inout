@@ -6,6 +6,7 @@ package app
 // opens Settings on it.
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -57,8 +58,16 @@ func (m *Model) settingsListed() *paletteRowsKept {
 		}
 		p.themes = m.themeChoices(p.set.Theme)
 	}
+	last := ""
 	for _, r := range m.mainRows() {
-		if r.item == "" && r.kind != rowOpens {
+		if r.item != "" { // all of a setting's own rows are one here
+			if r.key == last {
+				continue
+			}
+			last = r.key
+			r = m.wholeRow(r)
+		}
+		if r.kind != rowOpens {
 			k.rows = append(k.rows, r)
 		}
 	}
@@ -71,6 +80,18 @@ func (m *Model) settingsListed() *paletteRowsKept {
 	}
 	k.finder = settings.NewFinder(entries)
 	return k
+}
+
+// wholeRow is the setting that r is one thing in.
+func (m *Model) wholeRow(r settingRow) settingRow {
+	all := settings.List()
+	i := slices.IndexFunc(all, func(s settings.Setting) bool { return s.Name == r.key })
+	if i < 0 {
+		return r
+	}
+	whole := inoutRow(all[i])
+	whole.value = settingValue(m.settingsPage.set, r.key)
+	return whole
 }
 
 func (m *Model) projectRowsListed(id string) (out []settingRow) {

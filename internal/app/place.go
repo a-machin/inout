@@ -139,6 +139,11 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 	}
 	p := m.settingsPage
 	i := slices.IndexFunc(p.rows, func(r settingRow) bool { return r.id() == id })
+	if i < 0 { // one that's listed a row for each thing in it
+		if i = slices.IndexFunc(p.rows, func(r settingRow) bool { return settingRow{project: r.project, key: r.key}.id() == id }); i >= 0 {
+			id, into = p.rows[i].id(), false
+		}
+	}
 	if i < 0 || p.sel == id && p.inside {
 		return cmd
 	}
