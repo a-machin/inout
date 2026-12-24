@@ -1,0 +1,248 @@
+package server
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// laterPost is a status 1A1 posts naming names, with 1B1 having nothing to do
+// about it.
+func laterPost(t *testing.T, srv *Server, text string, names ...string) work.Post {
+	t.Helper()
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Tab: "elsewhere", Key: "1A1"}, Kind: "status",
+		Text: text, Affects: append([]string{"1B1"}, names...), Later: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// leftAlone fails if anything is typed into the tab writing out.
+func leftAlone(t *testing.T, srv *Server, id, out, when string) {
+	t.Helper()
+	time.Sleep(200 * time.Millisecond)
+	inputSettled(t, srv, id)
+	if got := typed(out); got != "" {
+		t.Fatalf("%s: it was woken: %q", when, got)
+	}
+}
+
+// after moves the server's clock on by d from now.
+func after(srv *Server, d time.Duration) {
+	at := time.Now().Add(d)
+	srv.setClock(func() time.Time { return at })
+}
+
+func waitingIDs(srv *Server, id string) []string {
+	var out []string
+	for _, p := range srv.unseenPosts(id) {
+		out = append(out, p.ID)
+	}
+	return out
+}
+
+func TestAPostForLaterWakesOnlyTheOthers(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	_, other := sessionTab(t, ts, dir, "1C1", claude.Done)
+	p := laterPost(t, srv, "The login route is done", "1C1")
+	eventually(t, 10*time.Second, "1C1 to be woken", func() bool { return typed(other) == wakeText(p)+"\n" })
+	leftAlone(t, srv, id, out, "a post for later")
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{p.ID}) {
+		t.Fatalf("its next prompt gives it %v, want %s", got, p.ID)
+	}
+}
+
+// Neither the end of a turn nor a window leaving wakes a session for one.
+func TestAPostForLaterWaitsPastATurnsEnd(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Working)
+	laterPost(t, srv, "The login route is done")
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-1B1"})
+	leftAlone(t, srv, id, out, "its turn ended")
+	srv.letGo([]string{id})
+	leftAlone(t, srv, id, out, "a window let go of it")
+
+	// One it has to have still wakes it, past the one that can wait, and the
+	// hook gives it both, oldest first.
+	now, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "Yours to test", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "1B1 to be woken", func() bool { return typed(out) == wakeText(now)+"\n" })
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{"p1", now.ID}) {
+		t.Fatalf("the wake gives it %v, want p1 then %s", got, now.ID)
+	}
+}
+
+func TestHeldPostsWakeASessionOnceInTime(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	first := laterPost(t, srv, "One")
+	second := laterPost(t, srv, "Two")
+	srv.wakeForHeld(forumProject)
+	after(srv, laterWait-time.Minute)
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, id, out, "before the wait is over")
+
+	after(srv, laterWait+time.Minute)
+	srv.wakeForHeld(forumProject)
+	want := wakeText(first) + "\n"
+	eventually(t, 10*time.Second, "one wake", func() bool { return typed(out) == want })
+	got := srv.pendingPosts(id) // as its hook does
+	if len(got) != 2 || got[0].ID != first.ID || got[1].ID != second.ID {
+		t.Fatalf("the wake gives it %+v, want both, oldest first", got)
+	}
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: want})
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-1B1"})
+	after(srv, 3*laterWait)
+	srv.wakeForHeld(forumProject)
+	time.Sleep(200 * time.Millisecond)
+	inputSettled(t, srv, id)
+	if got := typed(out); got != want {
+		t.Fatalf("it was woken again: %q", got)
+	}
+	if got := srv.pendingPosts(id); len(got) != 0 {
+		t.Fatalf("it was given %+v again", got)
+	}
+}
+
+// A restart forgets what's in memory: what waits is worked out again.
+func TestHeldPostsOutliveARestart(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	given := laterPost(t, srv, "Given before")
+	srv.markDelivered(id, []string{given.ID})
+	first, second := laterPost(t, srv, "One"), laterPost(t, srv, "Two")
+	srv.wakeForHeld(forumProject)
+	restart := func() {
+		srv.forumMu.Lock()
+		srv.forums = map[string]*projectForum{}
+		srv.forumMu.Unlock()
+	}
+	restart()
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, id, out, "after a restart")
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{first.ID, second.ID}) {
+		t.Fatalf("after a restart its next prompt gives it %v", got)
+	}
+	restart()
+	after(srv, laterWait+time.Minute) // it came due while InOut was closed
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "the wake", func() bool { return typed(out) == wakeText(first)+"\n" })
+}
+
+// One that comes due while a window holds the tab wakes it afterwards.
+func TestAHeldPostThatCantGoInYetIsTriedAgain(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	p := laterPost(t, srv, "One")
+	ts.setDraft(id, true)
+	after(srv, laterWait+time.Minute)
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, id, out, "with something half typed in it")
+	ts.setDraft(id, false)
+	after(srv, laterWait+3*time.Minute)
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+func TestLowTokenUseWaitsForTheNextTurn(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	low := true
+	srv.mayWakeHeld = func() bool { return !low }
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	p := laterPost(t, srv, "One")
+	after(srv, 3*laterWait)
+	srv.wakeForHeld(forumProject)
+	srv.wakeWaiting(id)
+	leftAlone(t, srv, id, out, "on low")
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{p.ID}) {
+		t.Fatalf("its next prompt gives it %v", got)
+	}
+	low = false
+	srv.lookAtHeldAgain()
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "the wake on high", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+func TestAHeldPostLeavesASessionAsleep(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	p := laterPost(t, srv, "One")
+	after(srv, 3*laterWait)
+	srv.wakeForHeld(forumProject)
+	srv.wakeWaiting(id)
+	time.Sleep(300 * time.Millisecond)
+	if !asleep(ts, id) {
+		t.Fatal("a post for later woke it")
+	}
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{p.ID}) {
+		t.Fatalf("it has %v waiting, want %s", got, p.ID)
+	}
+}
+
+// The timer reads a project's forum only when something held may be due.
+func TestAQuietForumIsntReadOnTheTimer(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	sessionTab(t, ts, dir, "1B1", claude.Done)
+	pf, err := srv.forumFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		srv.wakeForHeld(forumProject)
+	}
+	if pf.heldReads != 1 {
+		t.Fatalf("read %d times with nothing held, want 1", pf.heldReads)
+	}
+	laterPost(t, srv, "One")
+	for range 5 {
+		srv.wakeForHeld(forumProject)
+	}
+	if pf.heldReads != 1 {
+		t.Fatalf("read %d times before anything is due, want 1", pf.heldReads)
+	}
+}
+
+func TestForumPostTakesLater(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	from, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	args := map[string]any{"kind": "status", "text": "Done", "affects": []string{"main", "1B"}, "later": []string{"1B1"}}
+	if _, fail := opCall(t, srv, "forum-post", from, args); fail != "" {
+		t.Fatal(fail)
+	}
+	leftAlone(t, srv, id, out, "named in later by its session's key")
+	args["later"] = []string{"1D"}
+	if _, fail := opCall(t, srv, "forum-post", from, args); !strings.Contains(fail, "1D") || !strings.Contains(fail, "affects") {
+		t.Fatalf("a name that isn't in affects: %q", fail)
+	}
+	if got := len(forumPosts(t)); got != 1 {
+		t.Fatalf("%d posts, want the refused one not made", got)
+	}
+}
+
+// The server's own timer looks for posts that have come due.
+func TestTheTimerWakesForHeldPosts(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	p, err := srv.work.Create("AB-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID != forumProject {
+		t.Fatalf("the project is %s", p.ID)
+	}
+	_, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	post := laterPost(t, srv, "One")
+	after(srv, laterWait+time.Minute)
+	go srv.watchForums()
+	eventually(t, 15*time.Second, "the wake", func() bool { return typed(out) == wakeText(post)+"\n" })
+}

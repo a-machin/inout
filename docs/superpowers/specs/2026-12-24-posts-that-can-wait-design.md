@@ -51,20 +51,23 @@ So a wrong mark can't hold any of these. A name in `later` that isn't in
 No session starts a turn without being given what's held for it, as the prompt's
 hook gives it first. What can happen is that an idle session stays idle for up to
 45 minutes when it should have been told to do something, because its author
-marked the post wrongly. On `low` that lasts until its next turn. The forum shows
-the mark, so the user and a main agent can see it.
+marked the post wrongly. On `low` that lasts until its next turn. `forum_read`
+gives `later` with a post in full. The forum tab doesn't show it yet.
 
 ## How
 
 - `work.Post` gets `Later []string`, kept in forum.jsonl. An older InOut ignores
   it and wakes as today.
-- `work.CanWait(p, key, newest, replied)` is the rule above, with no I/O.
+- `Post.CanWait` in internal/work is the rule above, with no I/O. The rest is in
+  internal/server/later.go.
 - `Server.wake` and `wakeWaiting` pass over a post that can wait and isn't due.
   `unseenPosts` doesn't change, so the hook gives held posts with the rest.
 - Nothing new is saved. Whether a post is held is worked out from the forum and
   delivered.json, so a restart loses nothing.
 - `watchForums` already looks at each project on a timer. It gets a time at which
   the project's next held post is due, so a quiet project costs one comparison.
+  It looks afresh every ten minutes at most, for a tab that has come back since,
+  and tries a session it couldn't wake again after a minute.
 - One marked place asks the token use setting (`MayWake(spend.ForumWake, false)`)
   before the 45-minute wake. Until `token-use` is merged it acts as `high`.
 

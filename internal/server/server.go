@@ -401,6 +401,10 @@ type Server struct {
 	// nil when this build doesn't update itself.
 	clock func() time.Time
 	upd   *updater
+	// mayWakeHeld is whether a post that could wait may wake its session once
+	// it has waited long enough. TOKEN USE: the setting's one check goes here,
+	// MayWake(spend.ForumWake, false), with lookAtHeldAgain on its Changed.
+	mayWakeHeld func() bool
 	// beforeArchive, when a test sets it, runs between autoArchive reading
 	// a project and archiving it.
 	beforeArchive func(id string)
@@ -614,6 +618,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		build:          build,
 		stopping:       make(chan int, 1),
 		clock:          time.Now,
+		mayWakeHeld:    func() bool { return true },
 		windowLeft:     make(chan struct{}, 1),
 		updaterDone:    make(chan struct{}),
 		done:           make(chan struct{}),

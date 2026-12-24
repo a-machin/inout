@@ -1,0 +1,125 @@
+package server
+
+import (
+	"fmt"
+	"log"
+	"slices"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// A post can name a session as having nothing to do about it now (Later in
+// work.Post). It doesn't wake that session: it's held, which only means that
+// the session hasn't been given it, so its next prompt brings it, whatever
+// starts that. Nothing more is saved, so a restart loses none.
+
+const (
+	// laterWait is how long a held post waits for a turn before it wakes its
+	// session. Claude's cache lasts an hour, and a wake after that writes the
+	// whole conversation again, at about 20 times the price of reading it.
+	laterWait = 45 * time.Minute
+	// laterRetry is how long until the next try at a session that couldn't be
+	// woken, and laterLook the longest between looks at a forum, for a tab
+	// that has come back since the last.
+	laterRetry = time.Minute
+	laterLook  = 10 * time.Minute
+)
+
+// heldFor reports whether p, one of posts, is held for session r. newest is
+// whether r is the newest on its workstream.
+func heldFor(posts []work.Post, r store.TabRecord, p work.Post, newest bool) bool {
+	if len(p.Later) == 0 {
+		return false
+	}
+	var to work.Post
+	if i := slices.IndexFunc(posts, func(q work.Post) bool { return q.ID == p.ReplyTo }); i >= 0 {
+		to = posts[i]
+	}
+	return p.CanWait(r.Key, newest, to)
+}
+
+// dueAt is when a held post wakes its session.
+func dueAt(p work.Post) time.Time { return time.Unix(p.At, 0).Add(laterWait) }
+
+// heldStill reports whether p, held for r, still mustn't wake it: it isn't
+// due, r is asleep, or token use is low, when it waits for r's next turn
+// however long that is.
+func (s *Server) heldStill(r store.TabRecord, p work.Post) bool {
+	return r.Asleep || s.now().Before(dueAt(p)) || !s.mayWakeHeld()
+}
+
+// wakeForHeld wakes each session in project with a held post that's due. It's
+// asked every few seconds, so it reads the forum only when one may be.
+func (s *Server) wakeForHeld(project string) {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		return
+	}
+	now := s.now()
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	if now.Before(pf.heldNext) {
+		return
+	}
+	pf.heldNext = now.Add(laterLook)
+	pf.heldReads++
+	posts, err := pf.forum.Read("", "")
+	if err != nil {
+		log.Printf("server: can't read the forum of %s for posts that waited: %v", project, err)
+		return
+	}
+	records := projectRecords(s.tabs.List(), project)
+	for _, r := range records {
+		if r.Key == "" {
+			continue
+		}
+		newest, due := newestOnWorkstream(records, r.Key), false
+		for _, p := range posts {
+			if p.From.Tab == r.ID || p.At < r.Created || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || !heldFor(posts, r, p, newest) {
+				continue
+			}
+			if !s.heldStill(r, p) {
+				due = true
+			} else if at := dueAt(p); now.Before(at) {
+				pf.lookBy(at)
+			}
+		}
+		if due {
+			pf.lookBy(now.Add(laterRetry)) // when it can't be woken now
+			go s.wakeWaiting(r.ID)
+		}
+	}
+}
+
+// lookBy has wakeForHeld read the forum again at at, or before. pf.mu must be
+// held.
+func (pf *projectForum) lookBy(at time.Time) {
+	if at.Before(pf.heldNext) {
+		pf.heldNext = at
+	}
+}
+
+// lookAtHeldAgain has every forum looked at afresh, for when token use goes
+// back to high: posts that came due on low then wake their sessions.
+func (s *Server) lookAtHeldAgain() {
+	s.forumMu.Lock()
+	defer s.forumMu.Unlock()
+	for _, pf := range s.forums {
+		pf.mu.Lock()
+		pf.heldNext = time.Time{}
+		pf.mu.Unlock()
+	}
+}
+
+// laterNames checks that every name in later is one affects names, as one that
+// isn't is most likely a slip, and its session would be woken after all.
+func laterNames(later, affects []string) error {
+	for _, l := range later {
+		if !slices.Contains(affects, l) && !work.Names(affects, l, true) {
+			return fmt.Errorf("later names %q, which isn't in affects: it's for those in affects with nothing to do about the post now", l)
+		}
+	}
+	return nil
+}
