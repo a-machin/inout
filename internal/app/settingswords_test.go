@@ -26,7 +26,10 @@ func wantWholeRows(t *testing.T, h *harness) {
 		if name, _ := placeCells(r, h.m.placeListValue(r), h.m.placeLayout().list.W); name != r.label && r.project == "" {
 			t.Errorf("%dx%d: %q is cut to %q in the list", h.m.w, h.m.h, r.label, name)
 		}
-		p.inside = true
+		// A form has that room once it's gone into in a small window, so what's
+		// said is read before.
+		f, ok := h.m.editorNow().(placeFills)
+		p.inside = !(ok && f.Fills())
 		l := h.m.placeLayout()
 		text := ""
 		for i, line := range h.m.placeDetail(l).lines {
@@ -34,9 +37,7 @@ func wantWholeRows(t *testing.T, h *harness) {
 				text += ansi.Strip(line.text) + "\n"
 			}
 		}
-		f, ok := h.m.editorNow().(placeFills)
-		fills := ok && f.Fills() && l.detail.H < placeShort // it has the room, and what it does is said before it's gone into
-		if got := squash.Replace(text); !strings.Contains(got, squash.Replace(r.label)) || !fills && !strings.Contains(got, squash.Replace(r.about)) {
+		if got := squash.Replace(text); !strings.Contains(got, squash.Replace(r.label)) || !strings.Contains(got, squash.Replace(r.about)) {
 			t.Errorf("%dx%d: what %q does is cut:\n%s", h.m.w, h.m.h, r.label, text)
 		}
 		p.drop()
@@ -92,13 +93,21 @@ func TestASmallWindowShowsWhatItIsNow(t *testing.T) {
 	wantSaid(t, "gone into", foot(t, h), "○ Basso", "○ Tink", "◉ Sosumi")
 }
 
-// The row for other plugins' settings doesn't count those with rows.
-func TestExtraPluginSettingsAreCounted(t *testing.T) {
+// A plugin's settings that it doesn't declare have rows, and those it does
+// aren't there twice.
+func TestExtraPluginSettingsHaveRows(t *testing.T) {
+	seenModels(t)
 	h, _ := settingsPageHarness(t, `{"plugins": {"notes": {"recordModel": "sonnet"}, "garden": {"beds": 3}}}`)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
-	goToRow(t, h, "Extra plugin settings")
-	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "1 plugin set") {
-		t.Errorf("row %q", r)
+	wantSaid(t, "the row", pageRow(t, h, "beds"), hiddenText)
+	n := 0
+	for _, r := range h.m.settingsPage.rows {
+		if strings.HasSuffix(r.fileKey(), "recordModel") || strings.HasSuffix(r.item, "recordModel") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("a declared one has %d rows", n)
 	}
 }
 

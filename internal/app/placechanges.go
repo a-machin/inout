@@ -43,6 +43,11 @@ type placeMove struct {
 	again           bool   // it undid an undo, so what that took back counts again
 }
 
+// tableMoves say a change to a table by the row it was made in: what it's
+// called, its value before and after, and its item. An empty label is for a
+// change to more than one.
+var tableMoves = map[string]func(m *Model, from, to json.RawMessage) (label, was, is, item string){"keys": (*Model).keyMove}
+
 // makeChange saves c in the settings file, with it added to the list in log.
 func makeChange(file, log string, c settingslog.Change) error {
 	_, err := settingslog.Make(file, log, c)
@@ -83,8 +88,8 @@ func (m *Model) placeMoves() []placeMove {
 			rows[id] = r
 		}
 		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To), again: c.Undoes != "" && !back[c.ID]}
-		if c.Name == "keys" && c.Project == "" {
-			if label, from, to, item := m.keyMove(c.From, c.To); label != "" {
+		if say := tableMoves[c.Name]; say != nil && c.Project == "" && len(c.With) == 0 {
+			if label, from, to, item := say(m, c.From, c.To); label != "" {
 				move.label, move.from, move.to, move.item = label, from, to, item
 			}
 		}

@@ -56,7 +56,7 @@
         "type": "integer"
       },
       "default": {},
-      "description": "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, give its size: \"contextWindows\": {\"claude-opus-5-5\": 1000000}. Only the percentage changes.",
+      "description": "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, pick its size or type one, such as 200k or 1M. Only the percentage changes.",
       "title": "Model sizes for the % full",
       "type": "object"
     },
@@ -280,7 +280,7 @@
         "type": "object"
       },
       "default": {},
-      "description": "A plugin is an add-on to InOut, and its settings are usually on the settings page. A few plugins have more, which go here as their instructions say, and what those change depends on the plugin. Otherwise leave this alone.",
+      "description": "A plugin is an add-on to InOut, and lists its own settings here. A few take more than they list, which you can set by the names in their instructions, and what those change depends on the plugin.",
       "title": "Extra plugin settings",
       "type": "object"
     },
@@ -319,7 +319,7 @@
     },
     "standingProjects": {
       "default": [],
-      "description": "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. For example, \"standingProjects\": [{\"name\": \"Admin\"}].",
+      "description": "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. Each session it starts uses some of your plan, even on days you don't open it.",
       "items": {
         "additionalProperties": false,
         "properties": {

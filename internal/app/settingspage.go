@@ -123,8 +123,6 @@ func inoutRow(set settings.Setting) settingRow {
 	switch set.Kind {
 	case settings.Key:
 		r.about = set.About + " The new one needs ctrl or alt in it."
-	case settings.Table:
-		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had."
 	}
 	if set.Choices != nil {
 		for _, c := range set.Choices() {
@@ -154,7 +152,9 @@ func (m *Model) settingsRows() []settingRow {
 			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
 	}
 	for i := range rows {
-		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].wrongKey()))
+		if key := rows[i].wrongKey(); key != "" {
+			rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(key))
+		}
 	}
 	if p.here != "" {
 		rows = append(rows, m.projectPageRows(p.here)...)
@@ -183,6 +183,7 @@ func (m *Model) mainRows() []settingRow {
 		if set.Name == "plugins" {
 			for _, ps := range m.plugins.Settings {
 				r := pluginRow(ps)
+				r.heading, _ = m.pluginName(ps.Plugin)
 				r.value = rowValue(p.set, r)
 				raw := pluginValue(p.set, r)
 				r.misfit = raw != nil && !sameValue(raw, r.value)
@@ -211,6 +212,25 @@ func (m *Model) mainRows() []settingRow {
 		}
 		rows = append(rows, m.itemRows(r)...)
 	}
+	return pluginsTogether(rows)
+}
+
+// pluginsTogether is rows with each plugin's under one heading, those it
+// declares first, in the order the headings first come.
+func pluginsTogether(rows []settingRow) []settingRow {
+	is := func(r settingRow) bool { return r.plugin != "" || r.key == "plugins" }
+	from := slices.IndexFunc(rows, is)
+	if from < 0 {
+		return rows
+	}
+	to := from
+	order := map[string]int{}
+	for ; to < len(rows) && is(rows[to]); to++ {
+		if _, ok := order[rows[to].heading]; !ok {
+			order[rows[to].heading] = len(order)
+		}
+	}
+	slices.SortStableFunc(rows[from:to], func(a, b settingRow) int { return order[a.heading] - order[b.heading] })
 	return rows
 }
 
@@ -287,7 +307,7 @@ func pluginRow(ps protocol.PluginSetting) settingRow {
 			r.def = min(max(d, r.min), r.max)
 		}
 	default:
-		r.kind, r.def = rowText, ""
+		r.kind, r.def, r.empty = rowText, "", "not set"
 		if d, ok := ps.Default.(string); ok {
 			r.def = d
 		}
@@ -387,6 +407,7 @@ type settingsPage struct {
 
 	rows    []settingRow
 	editors map[string]placeEditor
+	facts   placeFacts
 	// entering is whether the click being handled is the one that goes into an
 	// editor, which was drawn as it is from outside.
 	entering bool
@@ -664,7 +685,10 @@ func (m *Model) settingsEditFile() {
 
 // wrongKey is what a mistake with r is called: an editor's row has its own.
 func (r settingRow) wrongKey() string {
-	if r.item != "" {
+	switch {
+	case r.item != "" && r.key != "keys":
+		return "" // its editor says which it's on, as a name can start another
+	case r.item != "":
 		return r.key + "." + r.item
 	}
 	return r.key

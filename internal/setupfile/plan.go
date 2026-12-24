@@ -114,6 +114,9 @@ func (c Computer) Plan(f File) (Plan, error) {
 		if p.Setting.Name == "standingProjects" {
 			plan.Runs = append(plan.Runs, standingRun(p))
 		}
+		if p.Setting.Name == "plugins" {
+			plan.Runs = append(plan.Runs, pluginPrograms(p, declared)...)
+		}
 		if p.Setting.Name == "plugins" && !slices.Contains(plan.Runs, pluginsRun) {
 			plan.Runs = append(plan.Runs, pluginsRun)
 		}
@@ -321,6 +324,26 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		}
 	}
 	return ""
+}
+
+// pluginPrograms are the programs in p, a plugin's setting or all of one's,
+// each whole: whoever says yes has to see what would run.
+func pluginPrograms(p settings.Part, declared settings.PluginSettings) (out []Run) {
+	add := func(name, what string, raw json.RawMessage) {
+		var program string
+		if declared[name].Runs && json.Unmarshal(raw, &program) == nil && program != "" {
+			out = append(out, Run{What: what, Does: "the plugin runs " + quoted(program)})
+		}
+	}
+	name := dotted(p)
+	add(name, label(p), p.Raw)
+	if len(p.Entry) == 1 {
+		inside, _ := settings.Entries(p.Raw)
+		for _, one := range inside {
+			add(name+"."+one.Name, label(p)+" "+clean(one.Name), one.Value)
+		}
+	}
+	return out
 }
 
 func standingRun(p settings.Part) Run {

@@ -30,6 +30,8 @@ func TestWhichOfAPluginsValuesShow(t *testing.T) {
 		{"plugins.tally", `{"step": "made-up", "step": 2}`, false},
 		{"plugins.tally.other", `{"made-up": {}}`, false}, // names are text too
 		{"plugins.tally", `{"other": {"made-up": null}}`, false},
+		{"plugins.tally.other", `{}`, false},
+		{"plugins.tally", `{}`, true},
 		{"plugins.elsewhere.on", "true", false},
 		{"plugins.tally.note", "null", true},
 		{"plugins.tally.note", "", true},

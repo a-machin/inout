@@ -216,6 +216,7 @@ func (settingsPlace) Shown(m *Model) {
 		p.group = "Look"
 	}
 	m.settingsRead()
+	m.placeFactsRead()
 	if r, ok := p.row(); p.finding() && !p.typing() && !p.inside && m.unsaved() == "" {
 		// The last search is over with, and what it found is where it's in its group.
 		m.placeGroup(cmp.Or(groupOf(r), p.group))

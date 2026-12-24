@@ -69,6 +69,7 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		if name == "esc" {
 			if m.mayLeave() {
 				p.inside, p.leaving, p.said = false, false, ""
+				m.placeGone() // without what wasn't saved
 			}
 			return true, cmd
 		}
@@ -597,7 +598,7 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
 		}
 		return placeHit{l.list.X, max(l.list.W-1-wide, 1), func(m *Model) tea.Cmd {
-			if r.key == olderKey {
+			if r.key == olderKey || r.item == addItem {
 				return m.placeValueClick(r.id()) // it isn't a setting to read about
 			}
 			if p := m.settingsPage; r.id() != p.sel {
