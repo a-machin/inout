@@ -52,7 +52,7 @@ Links and files come from `internal/linkscan`, which the links list uses. The re
 ## Our calls
 
 - **The key is `h`** after the prefix. It was free, and it's lower case, so two presses.
-- **One press takes it** (to try). Copying the wrong thing costs nothing, a capital doesn't press Enter, and what a letter takes is lit before you press it. The other way is that the letter first shows what it would take and `enter` takes it. Both get tried in a throwaway InOut, and this says which.
+- **One press takes it.** Tried both ways in a throwaway InOut. With a letter then `enter`, the bar says "Enter takes src/login/form.ts:88" first, but the colours already show that before any key, so it's one more press for nothing new. A wrong letter costs a wrong copy, the bar says what was copied, and a capital doesn't press Enter.
 - **Dimming the rest** (to try), as agents' own colours and diffs could otherwise look like something lit.
 - **25 letters, lowest first,** left to right along a row: `asdfghjkl` then `wertyuiop` then `zxcvbnm`. There's no `q`, which leaves. With more things than that only the lowest 25 are lit, and the bar says "25 of 31, the lowest". Two-letter labels would be slower for everything, and what's wanted is nearly always near the bottom.
 - **The same text twice has the same letter,** on each row it's on.
