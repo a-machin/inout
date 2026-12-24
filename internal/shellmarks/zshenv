@@ -1,0 +1,77 @@
+# InOut starts zsh with ZDOTDIR set to this file's folder, so that it's read in
+# place of your own .zshenv. It puts ZDOTDIR back and reads yours, and zsh then
+# reads the rest of your files as it always does. Nothing of yours is changed.
+#
+# What it adds tells InOut when each command starts and ends, how it ended and
+# its first words, so the shell's row can say so. To go without it in every
+# shell, put this at the end of your .zshrc:
+#   precmd_functions=(${precmd_functions:#_inout_ready})
+if [[ -n ${INOUT_ZDOTDIR+x} ]]; then
+  export ZDOTDIR=$INOUT_ZDOTDIR
+  unset INOUT_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+
+{
+  [[ ! -r ${ZDOTDIR-$HOME}/.zshenv ]] || source ${ZDOTDIR-$HOME}/.zshenv
+} always {
+  if [[ -o interactive && -t 1 ]]; then
+    # At the first prompt, once your own files have been read.
+    _inout_ready() {
+      emulate -L zsh
+      precmd_functions=(${precmd_functions:#_inout_ready})
+      zmodload zsh/datetime 2>/dev/null && [[ -w $TTY ]] || return 0
+      typeset -gi _inout_at=0
+      typeset -ga preexec_functions precmd_functions
+      preexec_functions+=(_inout_start)
+      # First, so what your own prompt does isn't in the time.
+      precmd_functions=(_inout_end $precmd_functions)
+    }
+
+    # _inout_start marks a command's start. It gives only up to four words of
+    # the command, and InOut shows and keeps fewer (ranCommand).
+    _inout_start() {
+      emulate -L zsh -o extendedglob
+      local -a words
+      words=(${(z)${1:-$3}})
+      if [[ $words[1] == exec ]]; then
+        # Another program takes this shell's place, so nothing marks the end.
+        print -rn -- $'\e]133;D;;inout=0\a' > $TTY
+        _inout_at=0
+        return 0
+      fi
+      # Past any VAR=value, and past a cd that something follows.
+      local -i i
+      while true; do
+        if [[ $words[1] == [A-Za-z_][A-Za-z0-9_]#=* ]]; then
+          shift words
+        elif [[ $words[1] == cd ]] && i=${words[(i)(&&|;)]} && (( i < $#words )); then
+          shift $i words
+        else
+          break
+        fi
+      done
+      # A name zsh doesn't know is left out: it may be a password typed at the
+      # wrong moment.
+      local name=${words[1]/#\~\//$HOME/}
+      whence -- "$name" > /dev/null || words=()
+      words=(${words[1,4]//[^!-~]/?})
+      integer -g _inout_at
+      (( _inout_at = EPOCHREALTIME * 1000 ))
+      print -rn -- $'\e]133;C;inout='$_inout_at';'"${(j: :)words[1,4]}"$'\a' > $TTY
+    }
+
+    _inout_end() {
+      local code=$?
+      emulate -L zsh -o extendedglob
+      (( _inout_at )) || return 0
+      local -i for=$(( EPOCHREALTIME * 1000 - _inout_at ))
+      print -rn -- $'\e]133;D;'$code';inout='$_inout_at';'$for$'\a' > $TTY
+      _inout_at=0
+    }
+
+    typeset -ga precmd_functions
+    precmd_functions+=(_inout_ready)
+  fi
+}

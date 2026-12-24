@@ -1185,10 +1185,11 @@ func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.p
 // the time it has been at it goes up.
 type workingTickMsg struct{}
 
-// anyWorking reports whether some tab's Claude is working.
+// anyWorking reports whether some tab's Claude is working, or a command in a
+// shell that says for how long.
 func (m *Model) anyWorking() bool {
 	for _, tab := range m.allTabs {
-		if tab.State == "working" {
+		if tab.State == "working" || shellRunning(tab) {
 			return true
 		}
 	}

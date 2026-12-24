@@ -1,0 +1,72 @@
+# How a shell's command ended
+
+A shell's row in column 2 only says `zsh`. Start the tests in one, go and talk to a main agent, and ten minutes later there are three rows called zsh and nothing to say which one failed. The row now says what ran, whether it worked and how long it took.
+
+Written, not compiled yet: the Mac's disk is nearly full.
+
+## What the user sees
+
+```
+│  2 npm test                    ✗ exit 1 3m │
+│  3 npm run dev                         ◌2h │
+│  4 git pull                           ✓ 4s │
+│  5 zsh                                     │
+```
+
+- **Running:** the command and `◌` with how long, as a working session has.
+- **Ended:** green `✓` when its exit code was 0, else red `✗ exit 1` with the code, then how long it took. Under a second has no time.
+- **The Session block** has the same in a line: `✓ git pull · took 4s`, `✗ npm test · exit 1 after 3m`, or `◌ running 3m` under the command itself, which was there already.
+- A shell that has run nothing says `zsh`, as before. One that InOut brought back says `zsh · ran npm run dev` until something runs in it, as before.
+
+It isn't purple, and nothing is notified, counted or listed under Needs you: a shell doesn't wait on anyone.
+
+## How InOut knows
+
+zsh can run a function before and after each command. InOut starts its shells with a few lines that use it to print a mark: OSC 133, which iTerm2, kitty and others use for the same thing. `C` is a command starting and `D` one ending, with its exit code.
+
+```
+OSC 133 ; C ; inout=<start, unix ms> ; <up to 4 words of the command>
+OSC 133 ; D ; <exit code> ; inout=<start, unix ms> ; <took, ms>
+OSC 133 ; D ; ; inout=0                  another program took the shell's place (exec)
+```
+
+- **Only marks with `inout=` count.** A shell over SSH may print its own, and so may iTerm2's or a prompt's own lines. Those are about something else, so they're ignored here.
+- **The times come from the shell**, not from when InOut read the mark. A server that restarts reads the tab's saved output again, and would otherwise think everything had just happened.
+- **Nothing shows on screen.** The terminal takes the marks out, so they aren't in what `read_tab` gives, and never reach Warp: InOut draws its own window and passes no output through.
+- Before this InOut read only OSC 133 `A` (a new prompt), to know that an agent in a shell has gone. That's unchanged.
+
+### Getting the lines into zsh
+
+InOut sets `ZDOTDIR`, the folder zsh reads its files from, to `zsh/` in its state folder. That has one file, `.zshenv`, which puts `ZDOTDIR` back to what it was and reads the user's own `.zshenv`. zsh then reads the rest of their files from where it always does. None of them are changed, and a zsh started inside the shell gets nothing extra.
+
+The functions are added at the first prompt, after the user's own files, and kept beside any hooks they have.
+
+Tried in a real zsh 5.9, with a made-up home folder: no `ZDOTDIR`, one that was set already, one set by `.zshenv`, a `.zshrc` that clears the hooks, own hooks with `ksharrays`, and `nounset`, `noclobber`, `noglob` and `errreturn` together.
+
+### What is kept of a command
+
+A command can hold a password. The mark has up to four words, and InOut cuts those as it already does for "what last ran" (`ranCommand`): the program and at most two plain words, up to the first that's anything else. `mysql -u root -phunter2` is `mysql …`. That cut-down form is what's saved, as before, now with the time and exit code.
+
+- `VAR=value` in front is skipped, so `TOKEN=abc npm test` is `npm test`.
+- A `cd` that something follows is skipped: `cd app && make` is `make`.
+- `echo`, `print` and `printf` keep no words. What follows is often a secret on its way into a pipe.
+- A name zsh doesn't know isn't given at all, as it may be a password typed at the wrong moment. The row says `zsh ✗ exit 127`.
+
+## Our calls
+
+- **The result stays until the next command starts.** It's what the user comes back for.
+- **A failure is red**, as `✗` is on a Claude's row. There it's "stopped part way"; here `exit 1` beside it says which it is.
+- **Ctrl+C is `✗ exit 130`** and ctrl+Z `✗ exit 146`: that's the code the shell gives, and the brief is to show it.
+- **A tab the user named keeps its name**, with the result at the right. The Session block says the command.
+- **No setting.** To go without it, one line at the end of `.zshrc`: `precmd_functions=(${precmd_functions:#_inout_ready})`.
+- **The mark doesn't turn by itself** for a running shell. It turns while a session works, and `npm run dev` would keep it redrawing five times a second all day.
+- **A row shows what was typed**, so an alias shows as itself.
+- **The project float's list of shells is as it was.** Those shells have the marks, so it could say more later.
+
+## Not covered
+
+- **bash and fish.** bash has no "before a command" hook: it takes a `DEBUG` trap and `PROMPT_COMMAND`, given with `--rcfile`, which a login shell ignores, so it would have to be started another way. fish has the events (`fish_preexec`, `fish_postexec`) and could be given them with `--init-command`, which is the easier of the two.
+- `sh`, a shell over SSH, one whose own files clear zsh's hooks, and shells that were open before this: they stay exactly as they were.
+- Going between commands, running one again, and a notification when one ends.
+- `npm test | tee log` has `tee`'s exit code, as the shell itself does.
+- A shell where an agent other than Claude has run goes on showing how that ended, as it does now.

@@ -174,6 +174,7 @@ type entry struct {
 	factsBusy      bool                  // a read of the tab's branch and record is going
 	factsForce     bool                  // a forced read was asked for while one was going
 	signal         term.Signal           // what its program last printed that it's doing (said.go)
+	ranSeq         uint64                // how many of its shell's marks Record.Ran is from (shellrun.go)
 	report         *report               // what inout report last said in it, nil for nothing
 	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
 	stop           chan struct{}         // closed to stop watch
@@ -1654,6 +1655,7 @@ func (ts *Tabs) watch(e *entry) {
 			changed = time.Now()
 			ts.outputAt(e, changed)
 			ts.readSignal(id)
+			ts.readShell(id, tm)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
 		case <-tm.InputLost():
@@ -1796,7 +1798,8 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		if cwd != "" && r.Cwd != cwd {
 			r.Cwd, changed = cwd, true
 		}
-		if ran != "" && r.Kind == "shell" && (r.LastRan != ran || r.RanBefore != "") {
+		// A shell that marks its commands has said what ran (readShell).
+		if ran != "" && r.Kind == "shell" && r.Ran == nil && (r.LastRan != ran || r.RanBefore != "") {
 			r.LastRan, r.RanBefore, changed = ran, "", true
 		}
 		return changed
@@ -2181,7 +2184,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			e.leftHalf = false
 		}
 		e.tab.Term, e.redrawn = tm, time.Now()
-		e.signal = term.Signal{} // tm has the saved output to read it from again
+		e.signal, e.ranSeq = term.Signal{}, 0 // tm has the saved output to read them from again
 		claudes = claudesTab(*r)
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
