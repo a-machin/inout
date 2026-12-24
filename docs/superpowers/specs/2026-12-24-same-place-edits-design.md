@@ -47,11 +47,13 @@ Measured with git alone on 24 December, on 15 of this repo's worktrees: about 15
 
 Main is `main` or `master`, or what `origin/HEAD` names when it's something else. The copy on `origin` is used when it's ahead of the local one.
 
-## Our calls
+## Our picks
 
 - **Said once for a pair and a file.** The first of the two to edit there is told. The other isn't, but both rows are marked. It's remembered until InOut restarts.
 - **A subagent's edit counts as its session's**, and the subagent is the one told, as it's the one editing.
 - **No setting to turn it off.** One line for each pair and file is little enough. If it turns out noisy, that's the time to add one.
+- **3 lines apart, not more.** Too many warnings and agents stop reading them. The same function catches most of what's further apart, in Go.
+- **On low token use the note stops and the mark stays.** The mark costs nothing.
 - **`≈` in the colour that context over 80% has.** Nothing else uses the character, and purple only means it needs you.
 - **A session's folder is the worktree it last edited in**, if that's the same repo as the one it started in, else the one it started in.
 
