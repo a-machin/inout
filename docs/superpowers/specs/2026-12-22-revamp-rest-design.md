@@ -1,6 +1,6 @@
 # InOut UI revamp: what's left
 
-Code root: `/Users/aaronmachin/inout/.superpowers/worktrees/revamp-finish` (branch head bca9576). Line numbers are from that head. Another agent is editing Decisions code (`dock.go`, `strip.go`, `listrows.go`, `hints.go`, `toast.go`, `everything.go` may shift), so match on function names.
+Code root: `~/inout/.superpowers/worktrees/revamp-finish` (branch head bca9576). Line numbers are from that head. Another agent is editing Decisions code (`dock.go`, `strip.go`, `listrows.go`, `hints.go`, `toast.go`, `everything.go` may shift), so match on function names.
 
 Sources: `inout-term-preview.html` (+ `.superpowers/mockups/{features,floating,wire,changeview}.js`, `polish.css`), `inout-ux-review.md`, `docs/design-guidelines.md`.
 

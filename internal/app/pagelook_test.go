@@ -11,12 +11,12 @@ func TestOverviewFiltersSayHowMany(t *testing.T) {
 	h := topWindow(t, 160, 50)
 	h.press("ctrl+b", "w")
 	row := ansi.Strip(h.view()[2])
-	for _, want := range []string{" All 6 ", " Waiting 1 ", " Working 1 ", " Done 1 "} {
+	for _, want := range []string{" All 6 ", " Needs you 1 ", " Working 1 ", " Done 1 "} {
 		if !strings.Contains(row, want) {
 			t.Errorf("no %q in %q", want, row)
 		}
 	}
-	x := columnOf(row, "Waiting 1")
+	x := columnOf(row, "Needs you 1")
 	h.clicked(x, 2)
 	if got := overview(h).cards(h.m); len(got) != 1 || got[0] != "s4" {
 		t.Errorf("cards %v", got)

@@ -9,14 +9,19 @@ import (
 	"time"
 )
 
+var reportFlags = []flagDoc{
+	{"--session", "<id>", "The agent's own id for the conversation, which InOut keeps to resume it. Only for an agent InOut started"},
+}
+
 var reportUsage = usage{
-	what: "Says what the agent in this tab is doing, so InOut can show it. It's for agents other than Claude, run from the agent's own hooks or a script. " +
-		"The message is shown for needs_you (what you're asking) and error (why it stopped). --session is the agent's own id for the conversation, which InOut keeps to resume it. " +
+	what: "Says what the agent in this tab is doing, so InOut can show it. It's for agents other than Claude, run from the agent's own hooks or a script. A Claude's tab refuses it, as InOut knows already. " +
+		"The message is shown for needs_you (what you're asking) and error (why it stopped). paused is for a turn the user stopped, and idle for an agent waiting at its prompt with nothing to say. " +
 		"An agent that prints OSC 7501 itself doesn't need this. It never starts a server.",
 	forms: []string{
 		`inout report ` + strings.Join(reportStates, "|") + ` ["<message>"] [--session <id>]`,
 		`inout report --session <id>`,
 	},
+	flags: reportFlags,
 	examples: []string{
 		`inout report working`,
 		`inout report needs_you "Approve the migration?"`,
@@ -60,7 +65,10 @@ func Report(args []string, stdout, stderr io.Writer, env func(string) string) in
 		case joined:
 			a.Session, given = value, true
 		case strings.HasPrefix(arg, "--"):
-			return refuse(stderr, "report", arg+" isn't a flag it knows, or is missing its value", reportUsage)
+			if arg == "--session" {
+				return refuse(stderr, "report", "--session needs an id", reportUsage)
+			}
+			return refuse(stderr, "report", "don't know "+arg, reportUsage)
 		default:
 			words = append(words, arg)
 		}

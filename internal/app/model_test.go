@@ -607,7 +607,7 @@ func TestTabsWithoutTheFocusedTab(t *testing.T) {
 		t.Fatalf("with no next, the previous: %+v", s)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs}) // no tabs field: no tabs
-	if !strings.Contains(h.plain(), "No tabs. Ctrl+t for a new tab, ctrl+b c for Claude, or ctrl+b C for another agent.") {
+	if !strings.Contains(h.plain(), "Nothing open. ^t for a shell, ^b c for Claude, ^b C for another agent.") {
 		t.Fatalf("no empty state:\n%s", h.plain())
 	}
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "" || len(s.Shown) != 0 {
@@ -720,7 +720,7 @@ func TestReconnectGivesUp(t *testing.T) {
 	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
 	cmd := h.update(serverGoneMsg{gen: h.m.gen})
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "Couldn't reach the InOut server. q to quit.") {
+	if !strings.Contains(h.plain(), "Can't reach InOut's server. q closes this window, then run inout again.") {
 		t.Fatalf("strip:\n%s", h.plain())
 	}
 	if quits(h.press("j")) {

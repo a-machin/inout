@@ -588,7 +588,7 @@ func (e *keyEditor) takePrefix(m *Model, k string) {
 	}
 	e.changed(m, c, func() []string {
 		now := shortKey(e.km.Prefix())
-		return []string{"Shortcuts start with " + now + " now.", "If you get stuck: " + now + " then : opens the search, and Settings is in it."}
+		return []string{"Shortcuts start with " + now + " now.", "If you get stuck: " + now + " then : opens the palette, and Settings is in it."}
 	})
 }
 

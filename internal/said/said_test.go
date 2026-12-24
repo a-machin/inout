@@ -339,3 +339,47 @@ func TestWhatALineSays(t *testing.T) {
 		t.Errorf("at %d", m.at.Unix())
 	}
 }
+
+// Within gives one session's matches, newest first, and how many there are.
+func TestWithinASession(t *testing.T) {
+	f := newFixture(t)
+	f.add("s1", user(start, "Why does the prefix not work?"), reply(start.Add(time.Minute), "The Prefix was bound twice."),
+		reply(start.Add(2*time.Minute), "Nothing about it."), user(start.Add(3*time.Minute), "Then fix the prefix, "+strings.Repeat("please ", 100)))
+	f.add("s2", user(start, "Another prefix."))
+	f.update("s1", "s2")
+	hits, all, err := f.x.Within("s1", Words("prefix"), 2)
+	if err != nil || all != 3 || len(hits) != 2 {
+		t.Fatalf("%d of %d, %v: %+v", len(hits), all, err, hits)
+	}
+	if h := hits[0]; h.Claude || !h.At.Equal(start.Add(3*time.Minute)) || !strings.HasPrefix(h.Line, "Then fix the prefix, please") || len([]rune(h.Line)) > lineLength+2 {
+		t.Errorf("the newest: %+v", h)
+	}
+	if h := hits[1]; !h.Claude || h.Line != "The Prefix was bound twice." {
+		t.Errorf("the one before: %+v", h)
+	}
+	if hits, all, _ := f.x.Within("s1", Words("prefix twice"), 5); all != 1 || len(hits) != 1 {
+		t.Errorf("every word has to be there: %+v", hits)
+	}
+	for _, q := range []string{"", "pr"} {
+		if hits, all, err := f.x.Within("s1", Words(q), 5); err != nil || all != 0 || hits != nil {
+			t.Errorf("%q found %d", q, all)
+		}
+	}
+	if _, all, err := f.x.Within("unknown", Words("prefix"), 5); err != nil || all != 0 {
+		t.Errorf("a session it hasn't: %d, %v", all, err)
+	}
+}
+
+func TestExtract(t *testing.T) {
+	q := Words("PREFIX key")
+	if got := q.Extract("Bind the key as a Prefix"); got != "Bind the key as a Prefix" {
+		t.Errorf("%q", got)
+	}
+	long := strings.Repeat("word ", 100) + "prefix key " + strings.Repeat("more ", 100)
+	if got := q.Extract(long); !strings.Contains(got, "prefix key") || len([]rune(got)) > lineLength+2 {
+		t.Errorf("%q", got)
+	}
+	if got := q.Extract("only the prefix"); got != "" {
+		t.Errorf("without every word: %q", got)
+	}
+}

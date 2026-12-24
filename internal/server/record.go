@@ -264,6 +264,12 @@ var planStates = map[string]string{
 // on one line and cut to detailLength, each list to detailItems. A link that
 // isn't http or https is left out.
 func readDetail(path, session string) (*protocol.RecordDetail, error) {
+	return readDetailWith(path, session, func(s string) string { return s })
+}
+
+// readDetailWith is readDetail with each text put through safe before it's
+// cut, as a key that has been cut can't be told from any other word.
+func readDetailWith(path, session string, safe func(string) string) (*protocol.RecordDetail, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -276,7 +282,7 @@ func readDetail(path, session string) (*protocol.RecordDetail, error) {
 		return nil, nil
 	}
 	clean := func(s string) string {
-		return claude.Shorten(claude.OneLineWhole(ansi.Strip(s)), detailLength)
+		return claude.Shorten(safe(claude.OneLineWhole(ansi.Strip(s))), detailLength)
 	}
 	// strs is list cleaned, without what's empty, and cut to detailItems.
 	strs := func(list []string) []string {

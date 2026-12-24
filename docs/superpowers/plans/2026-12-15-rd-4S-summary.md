@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build only after `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds, then `git merge redesign`. The code this plan names is as `rd-integration` has it (`cleanWhole`, `titleOf`, `Label` in `sessionFacts`; `home.go` is gone).
+- Build only after `git -C ~/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds, then `git merge redesign`. The code this plan names is as `rd-integration` has it (`cleanWhole`, `titleOf`, `Label` in `sessionFacts`; `home.go` is gone).
 - Tasks 2, 3, 6 and 8 touch files outside the brief's list. Main said yes in p327, for the lines listed in p324 only: 4Q changes the same server files.
 - Limits: 5 notes, 160 characters each. Summary 3 rows, Now 2, a question 3, a note 2. Block height from 7 up to `max(11, avail/2)`.
 - Words exactly: `No summary yet`, `Now: `, `At 14:02: `, `As of 14:02`, `Claude's notes · 14:02`, `- `, `+2 more notes` (`+1 more note`), `No notes from Claude to clear`.

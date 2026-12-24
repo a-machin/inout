@@ -130,7 +130,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		if !ok {
 			if k != "esc" { // esc is how you let go of the prefix
-				m.notice = "Prefix then " + k + " does nothing"
+				m.notice = shortKey(m.keymap.Prefix()) + " " + shortKey(k) + " does nothing. " + m.keyOr(keys.Help) + " shows every key"
 			}
 			return nil
 		}
@@ -481,7 +481,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return tea.Quit
 	case keys.QuitAll:
 		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
-			"stop everything", "cancel", func() tea.Cmd {
+			"stop everything", "keep it", func() tea.Cmd {
 				m.send(protocol.Message{Type: protocol.TypeShutdown})
 				m.shell.list.quit(m)
 				return tea.Quit
@@ -492,7 +492,14 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openPalette(false)
 	case keys.Zoom:
 		m.stopSlide()
+		had := m.shellLayout().Mode
 		m.zoomed = !m.zoomed
+		if m.zoomed && !m.zoomSaid && m.shellLayout().Mode != had {
+			m.zoomSaid = true // once a window: after that they know
+			m.notice = m.columnsHidden()
+		} else if m.notice == m.columnsHidden() {
+			m.notice = ""
+		}
 		m.refocus()   // zoomed, the columns go
 		m.takeSides() // as for a resize
 		m.syncShow()
@@ -611,7 +618,7 @@ func (m *Model) closeTab(at int) {
 			if tab.Kind == "notes" {
 				it = "them"
 			}
-			m.notice += ". " + key + " starts " + it + " again"
+			m.notice += ". " + shortPrefixKey(key) + " starts " + it + " again"
 		}
 		return
 	}
@@ -671,7 +678,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	} else if startedAgent(tab) && tab.OldHolder {
 		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
-	m.ask(title, body, "reload", "keep it", func() tea.Cmd {
+	m.ask(title, body, "reload", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -702,7 +709,7 @@ func (m *Model) reloadAll() {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "cancel", func() tea.Cmd {
+	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})
