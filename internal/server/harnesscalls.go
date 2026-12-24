@@ -83,7 +83,8 @@ type statusTab struct {
 
 	// For a Claude session that isn't a main agent (see leftovers): Finished is
 	// that nothing is left to do in it, Left is what is, and Unsure what may be
-	// and InOut can't tell. MemoryMB is what closing it frees.
+	// and InOut can't tell. MemoryMB is what closing it frees. With something
+	// left, only that is given.
 	Finished bool     `json:"finished,omitempty"`
 	Left     []string `json:"left,omitempty"`
 	Unsure   []string `json:"unsure,omitempty"`
@@ -616,7 +617,10 @@ func (s *Server) withLeftovers(st projectStatus) projectStatus {
 	for i := range st.Tabs {
 		t := &st.Tabs[i]
 		if l, ok := left[t.ID]; ok {
-			t.Finished, t.Left, t.Unsure, t.MemoryMB = l.finished(), l.Holds, l.Unsure, int(l.Memory/1e6)
+			t.Finished, t.Left = l.finished(), l.Holds
+			if len(l.Holds) == 0 { // the rest is only of use for one that may be closed
+				t.Unsure, t.MemoryMB = l.Unsure, int(l.Memory/1e6)
+			}
 			if t.Finished {
 				st.Misses = finishedMisses
 			}
