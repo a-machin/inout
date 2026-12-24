@@ -592,7 +592,7 @@ func TestAWaitWhoseEnterDidNotTake(t *testing.T) {
 	}
 	text := srv.endText(&w[0])
 	half := strings.LastIndex(text[:60], " ") // wrapped, as Claude does
-	box := strings.Replace(typedBox, "half typed", text[:half]+"\n  "+text[half+1:half+61]+"\n  "+text[half+61:], 1)
+	box := strings.Replace(typedBox, "half typed", text[:half]+"\n  "+text[half+1:], 1)
 	if err := os.WriteFile(next+".new", []byte("\x1b[2J\x1b[H"+box), 0o600); err != nil {
 		t.Fatal(err)
 	}
