@@ -4,6 +4,7 @@ package app
 // are there, with a session running each, every time it starts.
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -73,7 +74,8 @@ func (e *standingEditor) Took(m *Model) {
 	}
 	list, ok := settings.Items(raw)
 	names := standingItems(list)
-	if to, ok := renamed(e.names, names, e.name); ok { // by an undo, say
+	if at := e.at(); renamed(e.list, list, at) && names[at] != e.name { // by an undo, say
+		to := names[at]
 		if id := (settingRow{key: "standingProjects", item: e.name}).id(); p.sel == id {
 			p.sel = settingRow{key: "standingProjects", item: to}.id()
 		}
@@ -108,19 +110,23 @@ func (e *standingEditor) Took(m *Model) {
 	}
 }
 
-// renamed is what the item called name in was is called in is, when it's the
-// one that has another name.
-func renamed(was, is []string, name string) (string, bool) {
-	at := slices.Index(was, name)
-	if at < 0 || len(was) != len(is) || slices.Contains(is, name) {
-		return "", false
+// renamed reports whether the project at place at is the only one that differs
+// between was and is, so that it's the same one, with another name perhaps.
+func renamed(was, is []json.RawMessage, at int) bool {
+	if at < 0 || len(was) != len(is) {
+		return false
 	}
 	for i := range was {
-		if i != at && was[i] != is[i] {
-			return "", false
+		if i != at && !sameJSON(was[i], is[i]) {
+			return false
 		}
 	}
-	return is[at], true
+	return true
+}
+
+func sameJSON(a, b json.RawMessage) bool {
+	var one, two bytes.Buffer
+	return json.Compact(&one, a) == nil && json.Compact(&two, b) == nil && bytes.Equal(one.Bytes(), two.Bytes())
 }
 
 // standingItems is what the projects in list go by as items: their names, so
