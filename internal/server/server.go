@@ -350,6 +350,7 @@ func loadRecords() ([]store.TabRecord, error) {
 // Server is what Run serves clients with.
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
+	acts         actsAsked
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -510,6 +511,8 @@ type Server struct {
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
+	// outage is Claude's sign-in having failed (see signedout.go).
+	outage outage
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -529,7 +532,8 @@ type Server struct {
 	// s.mu, which sending the windows the tabs takes, and
 	// forumTabMu, which project-grow, project-create and startMain take
 	// inside it to open the forum tab (never the other way round).
-	mainMu sync.Mutex
+	mainMu   sync.Mutex
+	createMu sync.Mutex // held by project-create, before mainMu
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -598,6 +602,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		calls:          map[string]callHandler{},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		outage:         outage{began: time.Now()},
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
 		focusSent:      map[*client]string{},
@@ -676,6 +681,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
+	s.calls["act"] = s.act
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
@@ -1493,7 +1499,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
-			Main: mainIn(list, p.ID), LastTab: lastTabIn(p, list)}
+			Main: mainIn(list, p.ID), MainFinished: p.MainFinished, LastTab: lastTabIn(p, list)}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() {

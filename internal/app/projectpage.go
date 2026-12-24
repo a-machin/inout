@@ -35,7 +35,7 @@ const (
 const projectMark = "▪"
 
 // noColour is a colour row's first choice.
-const noColour = "none"
+const noColour = "off"
 
 // openProjectSettings drops the settings page of project id. The top level is
 // no project, so it has the main settings, and says so.
@@ -95,7 +95,7 @@ func problemAbout(problem, key string) bool { return strings.Contains(problem, "
 func (m *Model) projectPageRows(id string) []settingRow {
 	info := m.projectInfo(id)
 	name := settingRow{key: "name", label: "Name", kind: rowText, value: cleanLine(info.Name),
-		about: "What the project is called, everywhere in InOut."}
+		about: "What the project is called everywhere in InOut."}
 	if isHome(info) {
 		name.kind, name.value, name.about = rowFixed, m.projectName(id), "This is the repo's own project, so it's named after the repo's folder."
 	}
@@ -108,7 +108,7 @@ func (m *Model) projectPageRows(id string) []settingRow {
 		}
 		r := m.projectSettingRow(set, v, got.Settings)
 		if isHome(info) && set.Name == "archiveAfterHours" {
-			r = settingRow{key: set.Name, label: set.Label, kind: rowFixed, value: "never", about: "A repo's own project never archives itself."}
+			r = settingRow{key: set.Name, label: set.Label, kind: rowFixed, value: "never", about: "A repo's own project always stays in the list."}
 		}
 		rows = append(rows, r)
 		if set.Name == "colour" {
@@ -120,8 +120,8 @@ func (m *Model) projectPageRows(id string) []settingRow {
 
 // repoSettingRow is the row of the repo project p belongs to.
 func repoSettingRow(p protocol.ProjectInfo) settingRow {
-	r := settingRow{key: "repo", label: "Repo", kind: rowText, value: underHome(p.Repo), empty: "no repo",
-		about: "The git repo it belongs to, which is the heading it's under in column 1. Type a repo's name, or any folder in it."}
+	r := settingRow{key: "repo", label: "Git repo", kind: rowText, value: underHome(p.Repo), empty: "no repo",
+		about: "The code folder it belongs to, which is the heading it's under in the list on the left. Type a repo's name, or any folder in it."}
 	switch {
 	case isHome(p):
 		r.kind, r.value, r.about = rowFixed, underHome(p.Home), "This is the repo's own project, so its repo can't change."
@@ -149,7 +149,7 @@ func (m *Model) projectSettingRow(set settings.Setting, v settings.Value, all []
 	bare := false // with nothing behind it in the main settings
 	switch set.Name {
 	case "about":
-		r.kind, r.empty, bare = rowLong, "none", true
+		r.kind, r.empty, bare = rowLong, set.Unset, true
 	case "colour":
 		r.kind, r.choices, bare = rowColour, colourChoices(r.value), true
 	}
@@ -167,10 +167,10 @@ func (m *Model) projectSettingRow(set settings.Setting, v settings.Value, all []
 			if v.Main != nil && !(set.Name == "agent" && v.Main == "") && !(set.Name == "model" && agent != "") {
 				back, main = v.Main, "from the main settings"
 			}
-			r.source = "This project's own. u puts it back to " + m.settingWords(r, back) + ", " + main + "."
+			r.source = "This project's own. u puts back \"" + m.settingWords(r, back) + "\", " + main + "."
 		}
 	case settings.FromMain:
-		r.from, r.source = fromMain, "This comes from the main settings. Changing it here changes it for this project only."
+		r.from, r.source = fromMain, "From the main settings. A change here is for this project only."
 	default:
 		if !bare {
 			r.from, r.source = fromDefault, "Neither this project nor the main settings have set it."
@@ -286,7 +286,7 @@ func (m *Model) projectTyped(r settingRow, typed string) {
 		}
 		if !empty {
 			if _, err := settings.ParseProject(r.key, typed); err != nil {
-				p.said = r.label + strings.TrimPrefix(err.Error(), r.key)
+				p.said = r.named() + strings.TrimPrefix(err.Error(), r.key)
 				return
 			}
 		}
@@ -356,8 +356,7 @@ func (m *Model) settingsBoxKey(k tea.KeyPressMsg) tea.Cmd {
 		m.projectTyped(m.settingsRows()[p.sel], strings.TrimSpace(p.box.Value()))
 		return nil
 	case "esc":
-		saving := p.asked != "" && p.typed() == p.sent
-		if !leaving && !saving && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) {
+		if !leaving && p.unsaved() {
 			p.leaving, p.said = true, "Not saved. esc again drops what you typed, enter saves it."
 			return nil
 		}
@@ -369,12 +368,12 @@ func (m *Model) settingsBoxKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 // projectFootLines is how many lines a project's page keeps under its rows:
-// a sentence and where the value comes from, or the box for two sentences.
+// what the setting does and where its value comes from, or the text box.
 func projectFootLines(inner int) int {
 	if inner < 60 {
-		return 5
+		return 8
 	}
-	return 4
+	return 6
 }
 
 // projectFoot is what's under the rows of a project's page with r selected,
@@ -550,7 +549,7 @@ func (p *settingsPage) mixTop(keep int) int {
 
 // mixTurned types the colour the dials are at.
 func (m *Model) mixTurned() {
-	m.settingsPage.said = ""
+	m.settingsPage.said, m.settingsPage.leaving = "", false
 	m.settingsPage.input = NewInput(m.settingsPage.mix.hex(), m.set.Vim)
 	m.mixLook()
 }

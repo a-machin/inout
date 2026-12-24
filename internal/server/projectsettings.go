@@ -244,15 +244,19 @@ func (s *Server) ownOr(id, name string, main int) int {
 	return main
 }
 
-// archiveUnsure is whether project id's own file has a mistake that may hide
-// its own archiveAfterHours, such as 0 for never: then it isn't archived.
-func (s *Server) archiveUnsure(id string) bool {
+// ownUnsure is whether project id's own file has a mistake that may hide its
+// own number for the setting called name, such as 0 for never. Then nothing is
+// archived or put to sleep on the main one's say.
+func (s *Server) ownUnsure(id, name string) bool {
+	if id == "" || s.work == nil {
+		return false
+	}
 	set := s.projectSettings(id)
-	if _, own := set.OwnNumber("archiveAfterHours"); own {
+	if _, own := set.OwnNumber(name); own {
 		return false
 	}
 	return slices.ContainsFunc(set.Problems, func(p settings.Problem) bool {
-		return p.Key == "" || p.Key == "archiveAfterHours"
+		return p.Key == "" || p.Key == name
 	})
 }
 

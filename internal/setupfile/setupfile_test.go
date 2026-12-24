@@ -185,8 +185,8 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	pc.has(t, "settings.json", `{"shell": "/usr/bin/zsh"}`)
 	p := load(t, pc, data)
 	for what, why := range map[string]string{
-		"Shell": "/opt/fish isn't on this computer", "Edit program": "mate isn't on this computer",
-		"Standing project Ops": "there is no folder ~/ops here", "Standing project Lab": "there is no role chemist here",
+		"Program for a shell tab": "/opt/fish isn't on this computer", "Open files to edit with": "mate isn't on this computer",
+		"Always-there project Ops": "there is no folder ~/ops here", "Always-there project Lab": "there is no role chemist here",
 		"Plugin tally, step": "that plugin isn't installed here",
 	} {
 		if got := leftFor(p.Left, what); got != why {
@@ -201,7 +201,7 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	for _, r := range p.Runs {
 		runs += r.What + ": " + r.Does + "\n"
 	}
-	for _, want := range []string{"Standing project Read: each time InOut's server starts, it starts a Claude session", "as the role critic. The session is first told: \"Hello\"", "role critic: Claude can be started as this. \"Reads a draft"} {
+	for _, want := range []string{"Always-there project Read: each time InOut's server starts, it starts a Claude session", "as the role critic. The session is first told: \"Hello\"", "role critic: Claude can be started as this. \"Reads a draft"} {
 		if !strings.Contains(runs, want) {
 			t.Errorf("what it could run doesn't say %q:\n%s", want, runs)
 		}
@@ -223,7 +223,7 @@ func TestJoiningTwoThatDiffer(t *testing.T) {
 	b.has(t, "themes/both.json", `{"extends": "dracula"}`)
 	b.has(t, "themes/here.json", `{"extends": "dracula"}`)
 	p := load(t, b, data)
-	if got := whats(p.Settings); got != "Vim keys, Motion, Key for help, Key for zoom" {
+	if got := whats(p.Settings); got != "Vim keys, Animation, Shortcut for help, Shortcut for zoom" {
 		t.Errorf("changes: %s", got)
 	}
 	if c := p.Settings[1]; c.Was != "on" || c.Now != "off" {
@@ -233,7 +233,7 @@ func TestJoiningTwoThatDiffer(t *testing.T) {
 		t.Errorf("files: %+v", p.Files)
 	}
 	// topBar is set to what it would be anyway, so there's nothing to say of it.
-	if got := whats(p.Kept); got != "theme here, Scrollback, Key for palette" {
+	if got := whats(p.Kept); got != "theme here, How far back you can scroll, Shortcut for palette" {
 		t.Errorf("kept: %s", got)
 	}
 	got, _ := settings.Load(filepath.Join(b.ConfigDir, "settings.json"))
@@ -283,7 +283,7 @@ func TestWhatANewerOneAddsIsLeftOut(t *testing.T) {
 		"gadgets": {"other": {}},
 		"themes": {"new": {"extends": "not-yet"}, "newer": {"extends": "new"}, "ok": {"extends": "nord"}},
 		"roles": {"odd": ["---", "name: odd", "description: d", "sparkle: 1", "---", "x"], "other": ["---", "name: else", "description: d", "---", "x"]}}`))
-	for _, what := range []string{"sparkle", "Motion", "gadgets", "theme new", "theme newer", "role odd", "role other"} {
+	for _, what := range []string{"sparkle", "Animation", "gadgets", "theme new", "theme newer", "role odd", "role other"} {
 		if leftFor(p.Left, what) == "" {
 			t.Errorf("doesn't say %s was left out: %+v", what, p.Left)
 		}

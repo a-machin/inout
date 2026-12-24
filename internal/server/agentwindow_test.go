@@ -281,3 +281,37 @@ func TestAProjectsAgentIsTheListsDefault(t *testing.T) {
 		t.Errorf("it started on %+v", r.Agent)
 	}
 }
+
+// A model cleared on a project's page is its agent's own choice there, not the
+// main settings' model. One the project says nothing of is still the main's.
+func TestAProjectsClearedModelIsTheAgentsOwn(t *testing.T) {
+	onlyPath(t)
+	srv, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	srv.settingsFile = filepath.Join(dir, "settings.json")
+	must(t, os.WriteFile(srv.settingsFile, []byte(`{"agent": "codex", "model": "fast"}`), 0o600))
+	srv.checkSettings()
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	eventually(t, 5*time.Second, "the window's project", func() bool { return window(srv).projectNow() == "ab-700" })
+	model := func(id string) string {
+		t.Helper()
+		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: id, Kind: agentKind, Agent: "codex"})
+		r := ts.Get(added).Record
+		if r.Agent == nil {
+			t.Fatalf("%s started on no agent", id)
+		}
+		return r.Agent.Model
+	}
+	if got := model("new-1"); got != "fast" {
+		t.Errorf("with no model of its own it started on %q, want the main settings' fast", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "set-1", Project: "ab-700", Name: "model", Text: ""})
+	eventually(t, 5*time.Second, "the project's file has an empty model", func() bool {
+		data, _ := os.ReadFile(paths.ProjectSettings("ab-700"))
+		return strings.Contains(string(data), `"model": ""`)
+	})
+	if got := model("new-2"); got != "" {
+		t.Errorf("with its model cleared it started on %q, want the agent's own", got)
+	}
+}

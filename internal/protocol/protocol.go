@@ -52,6 +52,9 @@ const (
 	// went as an info or an error.
 	TypeReload    = "reload"
 	TypeReloadAll = "reload-all"
+	// TypeCarryOn starts again every session that a failed sign-in stopped.
+	// The window hears how it went as an info.
+	TypeCarryOn = "carry-on"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -355,6 +358,40 @@ type Theme struct {
 // the window's latest change is out of date.
 const TypeSplits = "splits"
 
+// TypeAct asks a window whose hello has TakesActs to do one of InOut's actions
+// for an agent (Act, with ID). The window answers with the same type and ID,
+// and an Act saying how it went.
+const TypeAct = "act"
+
+// An Act's Undo when the user was taken somewhere: going back to the tab they
+// were on does it, or only their Esc does.
+const (
+	ActUndoBack = "back"
+	ActUndoEsc  = "esc"
+)
+
+// Act is an action a window is asked for, or the window's answer.
+type Act struct {
+	// Name is the action's (internal/acts) and By the session that asked, as
+	// the bottom bar names it. Tab, Beside, Side, Project and Heading are what
+	// it's about, as far as it's about any.
+	Name    string `json:"name,omitempty"`
+	By      string `json:"by,omitempty"`
+	Tab     string `json:"tab,omitempty"`
+	Beside  string `json:"beside,omitempty"`
+	Side    string `json:"side,omitempty"`
+	Project string `json:"project,omitempty"`
+	Heading string `json:"heading,omitempty"`
+
+	// Said is what was done, and Undo the action that puts it back, "" when
+	// none does. Why is why nothing was done, and Busy that the user is in the
+	// middle of something there, so it may be asked again in a moment.
+	Said string `json:"said,omitempty"`
+	Undo string `json:"undo,omitempty"`
+	Why  string `json:"why,omitempty"`
+	Busy bool   `json:"busy,omitempty"`
+}
+
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
 type SideInfo struct {
 	Title string `json:"title"`
@@ -376,6 +413,9 @@ const (
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
 	NotifyStopped = "stopped"
+	// NotifySignedOut is every session stopping as Claude's sign-in failed. It
+	// has no tab.
+	NotifySignedOut = "signed-out"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -401,6 +441,8 @@ type Message struct {
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
+	// TakesActs, in hello, says the window understands act messages.
+	TakesActs bool `json:"takesActs,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -627,6 +669,9 @@ type Message struct {
 
 	// side: a tab's side view.
 	Side *side.View `json:"side,omitempty"`
+
+	// act: an action an agent asked for, or how it went.
+	Act *Act `json:"act,omitempty"`
 
 	// splits: every split, none when left out.
 	Splits []layout.Panes `json:"splits,omitempty"`
@@ -958,12 +1003,16 @@ type SessionLink struct {
 // tab ("" when it has none), and Waiting how many of its tabs have a
 // Claude that needs A or has flagged A (purple).
 type ProjectInfo struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Ticket   string `json:"ticket,omitempty"`
-	Main     string `json:"main,omitempty"`
-	Archived bool   `json:"archived,omitempty"`
-	Waiting  int    `json:"waiting,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Ticket string `json:"ticket,omitempty"`
+	Main   string `json:"main,omitempty"`
+	// MainFinished is that an agent closed the project's main agent, so a
+	// window asks before starting it again.
+	MainFinished bool `json:"mainFinished,omitempty"`
+
+	Archived bool `json:"archived,omitempty"`
+	Waiting  int  `json:"waiting,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last

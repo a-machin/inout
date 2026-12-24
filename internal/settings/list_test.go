@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // names is every setting in the struct, dotted inside an object that has
@@ -83,11 +84,11 @@ func TestReadmeHasEverySetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, table, _ := strings.Cut(string(data), "| Setting | Default | Applies |")
+	_, table, _ := strings.Cut(string(data), "| Setting | On the settings page | Default | Applies |")
 	table, _, _ = strings.Cut(table, "\n\n")
-	rows, applies := map[string]string{}, map[string]string{}
-	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (.*?) \\| (.*?) \\|$").FindAllStringSubmatch(table, -1) {
-		rows[m[1]], applies[m[1]] = m[2], m[3]
+	rows, applies, labels := map[string]string{}, map[string]string{}, map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (.*?) \\| (.*?) \\| (.*?) \\|$").FindAllStringSubmatch(table, -1) {
+		labels[m[1]], rows[m[1]], applies[m[1]] = m[2], m[3], m[4]
 	}
 	for _, s := range List() {
 		want := s.DefaultIs
@@ -101,6 +102,9 @@ func TestReadmeHasEverySetting(t *testing.T) {
 		}
 		if got, ok := rows[s.Name]; !ok || got != want {
 			t.Errorf("the README says %s is %q, want %q", s.Name, got, want)
+		}
+		if labels[s.Name] != s.Label {
+			t.Errorf("the README calls %s %q, want %q", s.Name, labels[s.Name], s.Label)
 		}
 		if applies[s.Name] != string(s.Applies) {
 			t.Errorf("the README says %s applies %q, want %q", s.Name, applies[s.Name], s.Applies)
@@ -149,5 +153,53 @@ func TestChoicesFromElsewhere(t *testing.T) {
 	}
 	if s := load(t, `{"motion": "auto"}`); len(s.Problems) != 1 {
 		t.Errorf("one that isn't there: %v", s.Problems)
+	}
+}
+
+// Every setting says what it is in words that need no knowledge of the code,
+// and what's in use when nothing is set.
+func TestEverySettingIsInPlainWords(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range append(List(), ProjectList()...) {
+		if n := utf8.RuneCountInString(s.Label); n > 34 {
+			t.Errorf("%s: %q is %d characters, too long for the page", s.Name, s.Label, n)
+		}
+		if s.Find == "" || strings.Contains(s.Find, ",") {
+			t.Errorf("%s has no other words to find it by, or has commas in them: %q", s.Name, s.Find)
+		}
+		if text, isText := s.Default().(string); s.Unset == "" && (s.Kind == Table || isText && text == "" && s.Name != "colour") {
+			t.Errorf("%s doesn't say what's used when it's empty", s.Name)
+		}
+		said := []string{s.Label, s.About, s.Unset, s.Zero}
+		if s.Choices != nil {
+			for _, c := range s.Choices() {
+				said = append(said, c.Label)
+			}
+		}
+		for _, text := range said {
+			if text == "none" || strings.ContainsAny(text, "—–") || strings.Contains(text, "settings.json") {
+				t.Errorf("%s says %q", s.Name, text)
+			}
+		}
+		if other := s.Label; seen[other] && !s.Project {
+			t.Errorf("two settings are called %q", other)
+		}
+		seen[s.Label] = true
+	}
+}
+
+func TestCount(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		n    int
+		want string
+	}{
+		{"sleepAfterHours", 0, "never"}, {"sleepAfterHours", 24, "after 24 idle hours"}, {"sleepAfterHours", 1, "after 1 idle hour"},
+		{"scrollback", 10000, "10,000 lines"}, {"wheelLines", 1, "1 line a step"},
+		{"keys", 0, "none changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
+	} {
+		if s, _ := Named(c.name); s.Count(c.n) != c.want {
+			t.Errorf("%s at %d is %q, want %q", c.name, c.n, s.Count(c.n), c.want)
+		}
 	}
 }

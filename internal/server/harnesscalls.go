@@ -223,7 +223,7 @@ func (s *Server) registerHarnessCalls() {
 		return said, err
 	}
 	s.calls["roles-list"] = func(caller string, _ json.RawMessage) (any, error) {
-		if _, err := s.harnessCaller("roles-list", caller, "list roles"); err != nil {
+		if _, err := s.mainCaller("roles-list", caller, "list roles"); err != nil {
 			return nil, err
 		}
 		list, err := roles.List(paths.Roles())
@@ -302,6 +302,15 @@ func (s *Server) harnessCaller(op, caller, what string) (store.TabRecord, error)
 	return r, nil
 }
 
+// mainCaller is harnessCaller for an op main agents may use too.
+func (s *Server) mainCaller(op, caller, what string) (store.TabRecord, error) {
+	r, err := s.callerRecord(op, caller)
+	if err == nil && !mainAgent(r, s.mainOf) {
+		err = fmt.Errorf("only the harness or a main agent can %s", what)
+	}
+	return r, err
+}
+
 // project is the project with id from the store.
 func (s *Server) project(id string) (work.Project, error) {
 	if s.work == nil {
@@ -312,6 +321,41 @@ func (s *Server) project(id string) (work.Project, error) {
 		return work.Project{}, fmt.Errorf("no project %q", id)
 	}
 	return p, nil
+}
+
+// projectNamed is the project with id or name named, the name in any case. An
+// id is only ever that project. Of those with the name, one that is archived,
+// or isn't, as archived says comes first, as an archived project and an open
+// one can share it. Two it could be are refused, with their ids.
+func (s *Server) projectNamed(named string, archived bool) (work.Project, error) {
+	p, err := s.project(named)
+	if s.work == nil || err == nil {
+		return p, err
+	}
+	var wanted, other []work.Project
+	for _, q := range s.work.List() {
+		switch {
+		case !strings.EqualFold(strings.TrimSpace(q.Name), strings.TrimSpace(named)):
+		case q.Archived == archived:
+			wanted = append(wanted, q)
+		default:
+			other = append(other, q)
+		}
+	}
+	if len(wanted) == 0 {
+		wanted = other
+	}
+	switch len(wanted) {
+	case 0:
+		return p, err
+	case 1:
+		return wanted[0], nil
+	}
+	var ids []string
+	for _, q := range wanted {
+		ids = append(ids, q.ID)
+	}
+	return work.Project{}, fmt.Errorf("%d projects are called %q, so give the id of one: %s", len(ids), named, strings.Join(ids, ", "))
 }
 
 // projectsList is every project with its main agent as it is now (mainOf)
@@ -543,15 +587,24 @@ func sessionNow(sessionID string) string {
 	return ""
 }
 
-// projectCreate is project-create: the harness makes a project and starts
-// its first session there (see makeProject).
+// projectCreate is project-create: the harness or a main agent makes a project
+// and starts its first session there (see makeProject), in the main agent's own
+// repo when it gives no folder. Only the harness puts a new main agent above
+// one a project has.
 func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) {
 	var a projectCreateArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
 	}
-	if _, err := s.harnessCaller("project-create", caller, "make a project"); err != nil {
+	r, err := s.mainCaller("project-create", caller, "make a project")
+	if err != nil {
 		return nil, err
+	}
+	// One at a time, or two asked for the same work at once are both made.
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	if a.Project == "" && strings.TrimSpace(a.About) == "" && r.Role != roles.Harness {
+		return nil, errors.New("say what the project is about, in a sentence or two (about)")
 	}
 	if s.work != nil && a.Project == "" && !a.New {
 		if p, ok := sameWork(claude.OneLine(a.Name), claude.OneLine(a.Ticket), s.work.List(), time.Now()); ok {
@@ -559,7 +612,47 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 				p.Name, p.ID, p.ID)
 		}
 	}
-	return s.makeProject(caller, a)
+	if a.Project != "" && r.Role != roles.Harness && s.tabs.mainID(a.Project) != "" {
+		return nil, fmt.Errorf("%s has a main agent already: give it the work with send_to_tab, or post it to its forum", a.Project)
+	}
+	noRepo := false
+	if a.Project == "" && a.Cwd == "" && r.Role != roles.Harness {
+		a.Cwd = s.ownRepo(r)
+		noRepo = a.Cwd == ""
+	}
+	made, err := s.makeProject(caller, a)
+	if err != nil {
+		if made.Project != "" { // it's there, though its session isn't
+			s.logAct(r, loggedAct{Did: "made", Project: made.Project})
+		}
+		return nil, err
+	}
+	if noRepo {
+		made.Note = strings.TrimSpace(made.Note + " It started in the project's own folder, not a repo, as InOut can't tell which repo yours is in. Its main agent can set one with project_set_repo.")
+	}
+	did := "made"
+	if a.Project != "" {
+		did = "carried on in"
+	}
+	s.logAct(r, loggedAct{Did: did, Project: made.Project})
+	return made, nil
+}
+
+// ownRepo is the repo tab r's project is in, for a project r makes, "" when
+// it isn't known for sure. The home folder isn't taken for one (see keepRepo).
+func (s *Server) ownRepo(r store.TabRecord) string {
+	p, err := s.project(r.ProjectID)
+	if err != nil {
+		return ""
+	}
+	if p.Home != "" {
+		return p.Home
+	}
+	repo, unsure, _ := projectRepo(p, s.tabs.Listed())
+	if unsure || repo == homeFolder() || !isFolder(repo) {
+		return ""
+	}
+	return repo
 }
 
 // makeProject makes the project a asks for and starts its first session
@@ -615,7 +708,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	}
 	s.setAbout(p.ID, a.About)
 	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
-		return projectCreated{}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
+		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
 	}
 	cwd := a.Cwd
 	if cwd == "" {
@@ -624,7 +717,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	tab, err := s.openSession(opener, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
 		Project: p.ID, Root: true})
 	if err != nil {
-		return projectCreated{}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
+		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
 	}
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
 		return projectCreated{}, err
@@ -964,13 +1057,9 @@ func (s *Server) archiveProject(id string) error {
 	return err
 }
 
-// errCloseRefused is project-close from a tab that may not close the
-// project.
-var errCloseRefused = errors.New("only the harness or the project's main agent can close a project")
-
-// projectClose is project-close: the harness closes project {project}, or
-// a project's main agent its own (project left out or its own id). It
-// refuses while any other tab in it is busy or can't be closed (see
+// projectClose is project-close: the harness or any main agent closes
+// project {project}, an id or a name, which a project's main agent leaves out
+// for its own. It refuses while any other tab in it is busy or can't be closed (see
 // closeBlocked). Otherwise the project is archived and its tabs closed, the
 // main agent's last.
 func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
@@ -985,24 +1074,24 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	}
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
-	r, err := s.callerRecord("project-close", caller)
+	r, err := s.mainCaller("project-close", caller, "close a project")
 	if err != nil {
 		return nil, err
 	}
-	id := a.Project
-	switch {
-	case r.Role == roles.Harness:
-		if id == "" {
-			return nil, errors.New("project-close needs a project")
-		}
-	case r.ProjectID == "" || s.mainOf(r.ProjectID) != r.ID || id != "" && id != r.ProjectID:
-		return nil, errCloseRefused
-	default:
-		id = r.ProjectID
+	named := a.Project
+	if named == "" && r.Role != roles.Harness {
+		named = r.ProjectID
 	}
-	p, err := s.project(id)
+	if named == "" {
+		return nil, errors.New("project-close needs a project")
+	}
+	p, err := s.projectNamed(named, false)
 	if err != nil {
 		return nil, err
+	}
+	id := p.ID
+	if p.Archived {
+		return nil, fmt.Errorf("%s is archived already", id)
 	}
 	confirmed := quoted(a.Confirmed)
 	if blocked := s.closeBlocked(id, r.ID, confirmed != ""); len(blocked) > 0 {
@@ -1019,6 +1108,7 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.logAct(r, loggedAct{Did: "archived", Project: id, Confirmed: confirmed})
 	s.resendTabs()
 	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
 	if s.isStanding(p) {

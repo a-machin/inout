@@ -55,7 +55,7 @@ func (h *harness) toTheme(id string) {
 	}
 }
 
-func files(t *testing.T, path string) map[string]string {
+func filesIn(t *testing.T, path string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, dir := range []string{filepath.Dir(path), filepath.Join(filepath.Dir(path), "themes")} {
@@ -75,7 +75,7 @@ func files(t *testing.T, path string) map[string]string {
 
 func TestMovingPreviewsAndEscPutsItBack(t *testing.T) {
 	h, path := themesHarness(t, `{"theme":"nord"}`, nil)
-	nord, before := h.m.theme, files(t, path)
+	nord, before := h.m.theme, filesIn(t, path)
 	if p := h.m.themes; p.all[p.sel].ID != "nord" || !strings.Contains(h.themeBox(), "✓ Nord") {
 		t.Fatalf("didn't open on the one in use:\n%s", h.themeBox())
 	}
@@ -92,7 +92,7 @@ func TestMovingPreviewsAndEscPutsItBack(t *testing.T) {
 	if h.m.theme != nord || h.m.mode != modeTab || h.m.themes != nil {
 		t.Error("esc didn't put Nord back")
 	}
-	if got := files(t, path); len(got) != 1 || got["settings.json"] != before["settings.json"] {
+	if got := filesIn(t, path); len(got) != 1 || got["settings.json"] != before["settings.json"] {
 		t.Errorf("looking wrote %v", got)
 	}
 	if sent := h.srv.take(); slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeSettingsChanged }) {
@@ -220,7 +220,7 @@ func TestChangingAColourMakesACopyNamedByYou(t *testing.T) {
 	if h.m.theme == nord || h.m.theme.Focus == nord.Focus || h.m.theme.Open == nord.Open || h.m.theme.Border != nord.Border {
 		t.Error("the accent, and what's made from it, didn't change alone")
 	}
-	if got := files(t, path); len(got) != 1 {
+	if got := filesIn(t, path); len(got) != 1 {
 		t.Errorf("wrote %v before it was saved", got)
 	}
 	h.press("enter")
@@ -241,7 +241,7 @@ func TestChangingAColourMakesACopyNamedByYou(t *testing.T) {
 	if h.m.theme != shown || h.m.look.id != "my-nord" || fileValue(t, path, "theme") != `"my-nord"` {
 		t.Errorf("the window has %q", h.m.look.id)
 	}
-	got := files(t, path)["my-nord.json"]
+	got := filesIn(t, path)["my-nord.json"]
 	if !strings.Contains(got, `"extends": "nord"`) || strings.Count(got, "#") != 1 {
 		t.Errorf("wrote %s", got)
 	}
@@ -250,8 +250,8 @@ func TestChangingAColourMakesACopyNamedByYou(t *testing.T) {
 	}
 	// Changing it again writes the same file.
 	h.press("c", "down", "down", "tab", "left", "left", "s")
-	if len(files(t, path)) != 2 || files(t, path)["my-nord.json"] == got {
-		t.Errorf("%v", files(t, path))
+	if len(filesIn(t, path)) != 2 || filesIn(t, path)["my-nord.json"] == got {
+		t.Errorf("%v", filesIn(t, path))
 	}
 	if n := len(theme.Files("").List()); n != len(h.m.themes.all)-1 {
 		t.Errorf("%d themes with %d shipped", len(h.m.themes.all), n)
@@ -274,7 +274,7 @@ func TestEscAsksBeforeDroppingColours(t *testing.T) {
 	if h.m.themes.edit != nil {
 		t.Error("asked with nothing changed")
 	}
-	if len(files(t, path)) != 1 {
+	if len(filesIn(t, path)) != 1 {
 		t.Error("wrote something")
 	}
 }
@@ -314,24 +314,24 @@ func TestCopyThenPasteInThePopUp(t *testing.T) {
 	if !strings.Contains(copied, `"Sea"`) || !strings.Contains(h.themeBox(), "Copied Sea") {
 		t.Fatalf("copied %q", copied)
 	}
-	before := files(t, path)["sea.json"]
+	before := filesIn(t, path)["sea.json"]
 	h.update(tea.PasteMsg{Content: "Here:\r```\r" + strings.ReplaceAll(copied, "\n", "\r") + "```"})
 	if box := h.themeBox(); h.m.theme != sea || !strings.Contains(box, "Sea 2") || !strings.Contains(box, "already a theme called") {
 		t.Fatalf("\n%s", box)
 	}
-	if len(files(t, path)) != 2 {
+	if len(filesIn(t, path)) != 2 {
 		t.Error("written before it was accepted")
 	}
 	h.press("enter")
-	if h.m.look.id != "sea-2" || h.m.theme != sea || files(t, path)["sea.json"] != before {
+	if h.m.look.id != "sea-2" || h.m.theme != sea || filesIn(t, path)["sea.json"] != before {
 		t.Errorf("in use: %q", h.m.look.id)
 	}
 	// p reads the clipboard itself, and esc writes nothing.
 	h.m.readClipboard = func() (string, error) { return copied, nil }
 	h.update(h.press("p")())
 	h.press("esc", "esc") // with vim keys the first only ends typing
-	if h.m.themes == nil || h.m.themes.name != nil || len(files(t, path)) != 3 {
-		t.Errorf("esc from a paste: %v", files(t, path))
+	if h.m.themes == nil || h.m.themes.name != nil || len(filesIn(t, path)) != 3 {
+		t.Errorf("esc from a paste: %v", filesIn(t, path))
 	}
 	h.m.readClipboard = func() (string, error) { return "", errors.New("no pbpaste") }
 	h.update(h.press("p")())
@@ -354,7 +354,7 @@ func TestRenameAndDelete(t *testing.T) {
 	h.press("r")
 	h.typed("side")
 	h.press("enter")
-	if !strings.Contains(files(t, path)["sea.json"], `"Seaside"`) || fileValue(t, path, "theme") != `"sea"` || !strings.Contains(h.themeBox(), "✓ Seaside") {
+	if !strings.Contains(filesIn(t, path)["sea.json"], `"Seaside"`) || fileValue(t, path, "theme") != `"sea"` || !strings.Contains(h.themeBox(), "✓ Seaside") {
 		t.Errorf("\n%s", h.themeBox())
 	}
 	h.press("x")
@@ -363,13 +363,13 @@ func TestRenameAndDelete(t *testing.T) {
 	}
 	h.toTheme("deep")
 	h.press("x", "n")
-	if _, there := files(t, path)["deep.json"]; !there {
+	if _, there := filesIn(t, path)["deep.json"]; !there {
 		t.Fatal("deleted without a yes")
 	}
 	h.press("x", "y")
 	h.toTheme("sea")
 	h.press("x", "y")
-	if got := files(t, path); len(got) != 2 || h.m.look.id != "nord" || h.m.theme != loaded(t, "nord") || fileValue(t, path, "theme") != `"nord"` {
+	if got := filesIn(t, path); len(got) != 2 || h.m.look.id != "nord" || h.m.theme != loaded(t, "nord") || fileValue(t, path, "theme") != `"nord"` {
 		t.Errorf("deleting the one in use left %q, %v", h.m.look.id, got)
 	}
 	h.toTheme("bad")
@@ -381,7 +381,7 @@ func TestRenameAndDelete(t *testing.T) {
 		t.Error("used one that can't be read")
 	}
 	h.press("x", "y")
-	if len(files(t, path)) != 1 {
+	if len(filesIn(t, path)) != 1 {
 		t.Error("couldn't delete it")
 	}
 	h.toTheme("nord")
@@ -572,7 +572,7 @@ func TestThemesInAWindowTooSmall(t *testing.T) {
 		t.Error("the preview stayed with nothing showing it's one")
 	}
 	h.press("x", "y", "enter", "a")
-	if len(files(t, path)) != 2 || h.m.look.id != "dark" {
+	if len(filesIn(t, path)) != 2 || h.m.look.id != "dark" {
 		t.Error("a key did something out of sight")
 	}
 	if !strings.Contains(h.plain(), "too small") {
@@ -643,7 +643,7 @@ func TestAPendingDeleteDoesntMoveToAnotherTheme(t *testing.T) {
 	writeSettings(t, path, `{"theme":"tokyo-night"}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
 	h.press("y")
-	if got := files(t, path); len(got) != 2 {
+	if got := filesIn(t, path); len(got) != 2 {
 		t.Errorf("left with %v", got)
 	}
 }
@@ -727,5 +727,38 @@ func TestPastingInANameKeepsTheSpaceBeforeIt(t *testing.T) {
 	h.update(tea.PasteMsg{Content: " Blue"})
 	if got := h.m.themes.name.input.Value(); got != "My Blue" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// A click that answers nothing takes the question away, so a key pressed after
+// it isn't its answer. The wheel leaves it showing, on the theme it's about.
+func TestAClickTakesTheThemesQuestionAway(t *testing.T) {
+	h, path := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`, "other": `{"extends":"nord"}`})
+	inside := func(row int) {
+		_, x, y := h.m.themesBox()
+		h.clicked(x+4, y+1+row)
+	}
+	h.toTheme("mine")
+	h.press("x")
+	sel := h.m.themes.sel
+	h.m.themesWheel(false)
+	if h.m.themes.sel != sel || !strings.Contains(h.themeBox(), "Delete") {
+		t.Error("the wheel moved off the theme it asks about")
+	}
+	inside(2)
+	h.press("y")
+	if len(filesIn(t, path)) != 3 {
+		t.Error("deleted with no question showing")
+	}
+
+	h.toTheme("mine")
+	h.press("c", "down", "down", "right", "esc")
+	if !h.m.themes.edit.leaving {
+		t.Fatal("it didn't ask")
+	}
+	inside(0)
+	h.press("esc")
+	if h.m.themes.edit == nil || !strings.Contains(h.themeBox(), "aren't saved") {
+		t.Error("the changes went with no question showing")
 	}
 }
