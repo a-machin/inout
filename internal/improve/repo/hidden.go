@@ -171,8 +171,6 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`^` + headerFlag), // the flag and the text after it, in a list of arguments
 	// The rest go by secretWords, in more of the ways a name is given its value.
 	regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']`),
-	// With spaces, $key = x is a comparison, and so is key == x.
-	regexp.MustCompile(`(?:^|--|[^\w$-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`),
 	// {"tokens": ["..."]}. MAX_TOKENS=4096 is no secret, so tokens are only here.
 	regexp.MustCompile(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:\s*(?:\[[^\]]*)?\\?["'][^\s"'$\\,\]}]`),
 	// ["--password", "..."]
@@ -207,7 +205,14 @@ var anyHeader = regexp.MustCompile(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*\\*["'
 // sound like one: --ask-pass, --no-cookies.
 var (
 	anyFlag    = regexp.MustCompile(`(?:^|\s)--` + flagWords + `\s+(?:\\*["'][^\s"'$-]|[^\s"'$\\-])`)
-	plainFlags = regexp.MustCompile(`--(?:no-[\w-]+|(?:[\w-]+-)?ask-[\w-]+|(?:default|sort)-key)\b`)
+	plainFlags = regexp.MustCompile(`--(?:no-[\w-]+|(?:[\w-]+-)?ask-[\w-]+|(?:default|sort)-key)([\s=\"']|$)`)
+)
+
+// spaced is a secret given to a name with spaces around the =, and comparison is
+// what only looks like that: [ $key = enter ].
+var (
+	spaced     = regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`)
+	comparison = regexp.MustCompile(`(?:\[|\btest)\s+(?:!\s+)?\$\{?\w+\}?\s+=\s`)
 )
 
 // headerFlag is a header with a secret in it, given on a command line.
@@ -226,7 +231,8 @@ func (t text) tellsSecret() bool {
 	}
 	found := func(s string) bool {
 		return record.Redact(s) != s || anyHeader.MatchString(grepFlags.ReplaceAllString(s, "$1$2$3")) ||
-			anyFlag.MatchString(plainFlags.ReplaceAllString(s, "")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
+			anyFlag.MatchString(plainFlags.ReplaceAllString(s, "$1")) ||
+			spaced.MatchString(comparison.ReplaceAllString(s, "")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
 	}
 	value := anyArguments.ReplaceAllString(t.value, "")
 	name := t.name()

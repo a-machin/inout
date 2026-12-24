@@ -881,15 +881,23 @@ var commands = map[string]bool{
 
 	`run --db-pass '\hunter22'`: true,
 
+	`php -r '$pass = "hunter22";'`:              true,
+	`pwsh -c '$dbPass = "hunter22"'`:            true,
+	`[ $x = 1 ] && php -r '$key = "hunter22";'`: true,
+	`tool --default-key-pass hunter22`:          true,
+
 	// Switches and comparisons.
-	`ansible-playbook --ask-pass site.yml`: false,
-	`wget --no-cookies https://x.test/f`:   false,
-	`gpg --default-key me --sign f`:        false,
-	`tool --sort-key name`:                 false,
-	`tool --ask-pass x --db-pass hunter22`: true,
-	`[ $session = main ] && run`:           false,
-	`[[ $key = enter ]] && run`:            false,
-	`node -e 'e.key === "Enter"'`:          false,
+	`test $key = enter`:                        false,
+	`[ ! $pass = 1 ] || run`:                   false,
+	`if [[ ${session} = main ]]; then run; fi`: false,
+	`ansible-playbook --ask-pass site.yml`:     false,
+	`wget --no-cookies https://x.test/f`:       false,
+	`gpg --default-key me --sign f`:            false,
+	`tool --sort-key name`:                     false,
+	`tool --ask-pass x --db-pass hunter22`:     true,
+	`[ $session = main ] && run`:               false,
+	`[[ $key = enter ]] && run`:                false,
+	`node -e 'e.key === "Enter"'`:              false,
 
 	// Other flags and addresses.
 	`run --credential hunter22`:                   true,
