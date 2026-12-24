@@ -413,5 +413,6 @@ func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmp
 func (s *Server) projectSettingsMoved(id string) {
 	if s.readProjectSettings(id) {
 		s.tellProjectSettings(s.windows())
+		go s.checkBudgets()
 	}
 }

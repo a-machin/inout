@@ -2,28 +2,38 @@ package server
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
-// budgetServer is a server with one working session in a project whose budget
-// is n, stopping as how says.
-func budgetServer(t *testing.T, n, how string) (srv *Server, ts *Tabs, one, out string) {
+// budgetServer is a server with the project Recipe app, which has one working
+// session and a budget of n, stopping as how says.
+func budgetServer(t *testing.T, n, how string) (srv *Server, ts *Tabs, project, one, out string) {
 	t.Helper()
 	srv, ts, dir := forumServer(t)
+	p, err := srv.work.Create("Recipe app", "", time.Now())
+	must(t, err)
+	must(t, os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
 	one, out = sessionTab(t, ts, dir, "1B1", claude.Working)
-	setBudget(t, srv, budgetHow, how)
-	setBudget(t, srv, budgetName, n)
-	return srv, ts, one, out
+	inThe(ts, one, p.ID)
+	setBudget(t, srv, p.ID, budgetHow, how)
+	setBudget(t, srv, p.ID, budgetName, n)
+	return srv, ts, p.ID, one, out
 }
 
-func setBudget(t *testing.T, srv *Server, name, to string) {
+func inThe(ts *Tabs, tab, project string) {
+	ts.update(tab, func(r *store.TabRecord) bool { r.ProjectID = project; return true })
+}
+
+func setBudget(t *testing.T, srv *Server, project, name, to string) {
 	t.Helper()
-	if _, err := srv.setForProjectAs(forumProject, name, to, false, by{"Sam", ""}); err != nil {
+	if _, err := srv.setForProjectAs(project, name, to, false, by{"Sam", ""}); err != nil {
 		t.Fatal(err)
 	}
 	srv.checkBudgets()
@@ -39,20 +49,20 @@ func week(t *testing.T, srv *Server, gone float64, resets time.Time) {
 }
 
 func TestBudgetFinishesUpCloseToIt(t *testing.T) {
-	srv, ts, one, _ := budgetServer(t, "85", "finish")
+	srv, ts, project, one, _ := budgetServer(t, "85", "finish")
 	resets := time.Now().Add(48 * time.Hour)
-	if got := srv.budgetSays(forumProject); got != "Budget of 85% of the week: InOut can't see your usage yet" {
+	if got := srv.budgetSays(project); got != "Budget of 85% of the week: InOut can't see your usage yet" {
 		t.Errorf("with no figure it says %q", got)
 	}
 	week(t, srv, 82.9, resets)
-	if _, asked := finishRowOf(srv, one); asked || srv.budgetSays(forumProject) != "" {
-		t.Fatalf("under it: asked %v, says %q", asked, srv.budgetSays(forumProject))
+	if _, asked := finishRowOf(srv, one); asked || srv.budgetSays(project) != "" {
+		t.Fatalf("under it: asked %v, says %q", asked, srv.budgetSays(project))
 	}
 	week(t, srv, 83, resets)
 	if _, asked := finishRowOf(srv, one); !asked {
 		t.Fatal("close to it, nobody was asked")
 	}
-	if got := srv.budgetSays(forumProject); got != "The week is at 83%. Stopping for your budget of 85%." {
+	if got := srv.budgetSays(project); got != "The week is at 83%. Stopping for your budget of 85%." {
 		t.Errorf("close to it: %q", got)
 	}
 	tool := claude.Event{Name: "PostToolUse", ToolName: "Edit"}
@@ -60,7 +70,7 @@ func TestBudgetFinishesUpCloseToIt(t *testing.T) {
 		t.Errorf("it was told %q", got.Context)
 	}
 	week(t, srv, 85, resets)
-	if got := srv.budgetSays(forumProject); got != "The week is at 85%. Stopped by your budget." {
+	if got := srv.budgetSays(project); got != "The week is at 85%. Stopped by your budget." {
 		t.Errorf("at it: %q", got)
 	}
 	if got := finishHook(t, srv, ts, one, "1B1", tool); got.Context != "" {
@@ -71,13 +81,13 @@ func TestBudgetFinishesUpCloseToIt(t *testing.T) {
 // Once the user lets them carry on, this week's budget is done with. Next
 // week's isn't.
 func TestBudgetLifted(t *testing.T) {
-	srv, _, one, _ := budgetServer(t, "85", "finish")
+	srv, _, project, one, _ := budgetServer(t, "85", "finish")
 	resets := time.Now().Add(48 * time.Hour)
 	week(t, srv, 86, resets)
 	srv.finishUndo()
 	week(t, srv, 87, resets)
-	if _, asked := finishRowOf(srv, one); asked || srv.budgetSays(forumProject) != "" {
-		t.Errorf("carried on, asked %v, says %q", asked, srv.budgetSays(forumProject))
+	if _, asked := finishRowOf(srv, one); asked || srv.budgetSays(project) != "" {
+		t.Errorf("carried on, asked %v, says %q", asked, srv.budgetSays(project))
 	}
 	then := resets.Add(time.Hour)
 	srv.setClock(func() time.Time { return then })
@@ -93,13 +103,13 @@ func TestBudgetLifted(t *testing.T) {
 
 func TestRaisingABudgetCarriesOn(t *testing.T) {
 	for _, to := range []string{"95", "0"} {
-		srv, ts, one, out := budgetServer(t, "85", "finish")
+		srv, ts, project, one, out := budgetServer(t, "85", "finish")
 		week(t, srv, 86, time.Now().Add(48*time.Hour))
 		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
 		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
-		setBudget(t, srv, budgetName, to)
+		setBudget(t, srv, project, budgetName, to)
 		eventually(t, busy, "it to carry on", func() bool { return typed(out) == "carry on\n" })
-		if got := srv.budgetSays(forumProject); got != "" {
+		if got := srv.budgetSays(project); got != "" {
 			t.Errorf("to %s: it says %q", to, got)
 		}
 	}
@@ -107,18 +117,18 @@ func TestRaisingABudgetCarriesOn(t *testing.T) {
 
 // At once sends esc and tells it nothing. One with a question up is left.
 func TestBudgetAtOnce(t *testing.T) {
-	srv, ts, dir := forumServer(t)
-	one, out := sessionTab(t, ts, dir, "1B1", claude.Working)
-	question, questionOut := sessionTab(t, ts, dir, "1C1", claude.NeedsYou)
-	setBudget(t, srv, budgetHow, "now")
-	setBudget(t, srv, budgetName, "85")
+	srv, ts, project, one, out := budgetServer(t, "85", "now")
+	question, questionOut := sessionTab(t, ts, t.TempDir(), "1C1", claude.NeedsYou)
+	inThe(ts, question, project)
 	resets := time.Now().Add(48 * time.Hour)
 	week(t, srv, 84, resets)
 	if _, asked := finishRowOf(srv, one); asked {
 		t.Fatal("stopped before the budget")
 	}
 	week(t, srv, 85, resets)
-	eventually(t, busy, "esc", func() bool { return strings.Contains(lastLines(ts.Get(one).Term, 40), "^[") || strings.Contains(typed(out), "\x1b") })
+	eventually(t, busy, "esc", func() bool {
+		return strings.Contains(lastLines(ts.Get(one).Term, 40), "^[") || strings.Contains(typed(out), "\x1b")
+	})
 	if got := finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"}); got.Context != "" {
 		t.Errorf("it was told %q", got.Context)
 	}
@@ -129,19 +139,19 @@ func TestBudgetAtOnce(t *testing.T) {
 
 // What stopped is still known after a restart, so nobody is asked twice.
 func TestBudgetAcrossARestart(t *testing.T) {
-	srv, _, _, _ := budgetServer(t, "85", "finish")
+	srv, _, project, _, _ := budgetServer(t, "85", "finish")
 	week(t, srv, 85, time.Now().Add(48*time.Hour))
 	eventually(t, busy, "it to be saved", func() bool {
 		var next Server
 		next.loadUsage()
-		return next.budgets.stops[forumProject].Budget == 85
+		return next.budgets.stops[project].Budget == 85
 	})
 }
 
 // An agent raising or clearing a budget asks the user, and one lowering or
 // setting it doesn't.
 func TestAnAgentChangingABudget(t *testing.T) {
-	srv, _, one, _ := budgetServer(t, "85", "finish")
+	srv, _, project, one, _ := budgetServer(t, "85", "finish")
 	set := func(args string, answer string) (asked []questionArgs, err error) {
 		_, err = srv.settingsCall(one, json.RawMessage(args), func(q questionArgs) (string, error) {
 			asked = append(asked, q)
@@ -151,7 +161,7 @@ func TestAnAgentChangingABudget(t *testing.T) {
 	}
 	is := func(want int) {
 		t.Helper()
-		if n, _ := srv.projectSettings(forumProject).OwnNumber(budgetName); n != want {
+		if n, _ := srv.projectSettings(project).OwnNumber(budgetName); n != want {
 			t.Errorf("the budget is %d, want %d", n, want)
 		}
 	}
@@ -173,9 +183,9 @@ func TestAnAgentChangingABudget(t *testing.T) {
 
 // Another project's sessions are none of a budget's business.
 func TestABudgetIsOneProjects(t *testing.T) {
-	srv, ts, _, _ := budgetServer(t, "85", "finish")
+	srv, ts, project, _, _ := budgetServer(t, "85", "finish")
 	other, _ := sessionTab(t, ts, t.TempDir(), "2A1", claude.Working)
-	inProject(ts, other, "", "", "", "")
+	inThe(ts, other, "")
 	week(t, srv, 90, time.Now().Add(48*time.Hour))
 	if r, asked := finishRowOf(srv, other); asked {
 		t.Errorf("it was asked: %+v", r)
@@ -186,7 +196,7 @@ func TestABudgetIsOneProjects(t *testing.T) {
 			says = append(says, p.ID)
 		}
 	}
-	if len(says) != 1 || says[0] != forumProject {
-		t.Errorf("these say why: %v (%s)", says, protocol.TypeTabs)
+	if len(says) != 1 || says[0] != project {
+		t.Errorf("these say why: %v", says)
 	}
 }
