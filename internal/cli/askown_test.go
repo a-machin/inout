@@ -70,7 +70,7 @@ func TestALongSetupSaysWhereToLoadIt(t *testing.T) {
 	a.run(nil, "save")
 	b.tab = "t1"
 	inWindow(t, "late")
-	if code, out := b.run(nil, "load", filepath.Join(a.computer.Home, setupName)); code != 1 || !strings.Contains(out, "in a shell you opened yourself") {
+	if code, out := b.run(nil, "load", filepath.Join(a.computer.Home, setupName)); code != 1 || !strings.Contains(out, "run this in a shell you opened") {
 		t.Errorf("exit %d: %s", code, out)
 	}
 }

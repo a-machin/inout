@@ -27,8 +27,11 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 		}
 		return tab.Record.ID
 	}
-	own, helper := open("", Opening{Kind: "shell"}), open(ids["agent"], Opening{Kind: "shell"})
+	own, helper := open("", Opening{Kind: "shell", Cwd: t.TempDir()}), open(ids["agent"], Opening{Kind: "shell", Cwd: t.TempDir()})
 	pid := func(id string) int { return ts.Get(id).Term.ProgramPID() }
+	ts.mu.Lock()
+	ts.tabs[ids["agent"]].tab.Record.Kind = "claude"
+	ts.mu.Unlock()
 	mine := []string{paths.ConfigDir()}
 	enter := uv.Key{Code: uv.KeyEnter}
 	check := func(what string, want bool, pid int, claimed string, changes []string) {
@@ -59,7 +62,7 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	eventually(t, busy, "it's theirs again", pressed)
 
 	// An enter while the session's line still runs doesn't make that theirs.
-	if err := srv.typeInto(own, "sleep 60", true); err != nil {
+	if err := srv.typeInto(own, "\nsleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the line is running", func() bool { return !shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
@@ -86,7 +89,7 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 // The ask call says so, with no question put to anyone.
 func TestAskAnswersOwn(t *testing.T) {
 	srv, ts, _, _, _ := askServer(t)
-	tab, err := ts.Open("", Opening{Kind: "shell"})
+	tab, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +105,7 @@ func TestAskAnswersOwn(t *testing.T) {
 // heard nothing from it.
 func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
 	srv, ts, _, _, _ := askServer(t)
-	tab, err := ts.Open("", Opening{Kind: "shell"})
+	tab, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
