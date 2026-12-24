@@ -245,8 +245,13 @@ func (m *Model) actFocus(a protocol.Act) protocol.Act {
 		if m.focusOn == nil {
 			return protocol.Act{Said: "focus mode is off already"}
 		}
+		m.notice = "" // an older one would keep who did this off the bar
 		m.leaveFocus()
-		return protocol.Act{Said: "focus mode is off", Undo: back}
+		said := "focus mode is off"
+		if m.notice == focusOff {
+			m.notice, said = "", said+" and nothing in other projects waited"
+		}
+		return protocol.Act{Said: said, Undo: back}
 	}
 	if m.focusOn != nil && m.focusOn.Project == a.Project {
 		return protocol.Act{Said: "focus mode is on " + m.projectName(a.Project) + " already"}
@@ -254,6 +259,7 @@ func (m *Model) actFocus(a protocol.Act) protocol.Act {
 	if !m.canFocusOn(a.Project) {
 		return actWhy("focus mode goes on a project that's open, not the top level")
 	}
+	m.notice = ""
 	m.focusOnProject(a.Project)
 	return protocol.Act{Said: "focus mode is on " + m.projectName(a.Project), Undo: back}
 }
@@ -261,14 +267,25 @@ func (m *Model) actFocus(a protocol.Act) protocol.Act {
 // ---- the line ----
 
 // waitingOutside is how many sessions in other projects wait for the user
-// while focus mode is on.
+// while focus mode is on, but for the one they're on.
 func (m *Model) waitingOutside() int {
 	if m.focusOn == nil {
 		return 0
 	}
-	n := 0
+	a := m.answers
+	if a == nil {
+		return m.findWaitingOutside()
+	}
+	if !a.hasOutside {
+		a.outside, a.hasOutside = m.findWaitingOutside(), true
+	}
+	return a.outside
+}
+
+func (m *Model) findWaitingOutside() int {
+	n, here := 0, m.here()
 	for _, id := range waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats)) {
-		if t, ok := m.toastTab(id); ok && !m.tabInFocus(&t) {
+		if t, ok := m.toastTab(id); ok && id != here && !m.tabInFocus(&t) {
 			n++
 		}
 	}
@@ -283,6 +300,14 @@ func needElsewhere(n int) string {
 	return strconv.Itoa(n) + " " + needYou(n) + " elsewhere"
 }
 
+// focusCount is that count after other words, "" for none.
+func (m *Model) focusCount() string {
+	if s := needElsewhere(m.waitingOutside()); s != "" {
+		return " · " + s
+	}
+	return ""
+}
+
 // focusBar is the line that says focus mode is on and how many wait elsewhere,
 // as it fits in room columns. The count is the last to go, so nothing waits
 // unseen, and it isn't purple, as it's only for when they look.
@@ -294,9 +319,9 @@ func (m *Model) focusBar(room int) string {
 	blue, muted := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Muted)
 	name := ": " + ansi.Truncate(cleanWhole(m.projectName(m.focusOn.Project)), openedNameMax, "…")
 	n := m.waitingOutside()
-	count, short := "", ""
+	count, short := m.focusCount(), ""
 	if n > 0 {
-		count, short = " · "+needElsewhere(n), "+"+strconv.Itoa(n)
+		short = "+" + strconv.Itoa(n)
 	}
 	for _, w := range [][2]string{{mode + name, count + how}, {mode + name, count}, {mode, count}, {"", needElsewhere(n)}, {"", short}} {
 		if text := w[0] + w[1]; text != "" && ansi.StringWidth(text) <= room {

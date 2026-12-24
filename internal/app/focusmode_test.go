@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/acts"
@@ -233,6 +234,22 @@ func TestFocusModeAlwaysCountsWhoWaitsElsewhere(t *testing.T) {
 			t.Errorf("in %d columns it's %q, want %q in it", room, got, want)
 		}
 	}
+	// The focused project's own waits too, with a long name.
+	busy := nowAsks(append(slices.Clone(tabs), protocol.TabInfo{ID: "r2", Name: "A shopping list with a very long name to fit in the bar", Kind: "claude", Order: 3, ProjectID: "recipe"}), "r2", "which unit?", h.m.now())
+	busy[3].Attention = []protocol.Attention{{Source: decisionsPlugin, Text: "Pick a unit"}}
+	h.focusOn(h.m.focusOn, busy...)
+	for _, w := range []int{160, 110, 90, 80} {
+		h.update(tea.WindowSizeMsg{Width: w, Height: 30})
+		if got := shellBarText(h); !strings.Contains(got, "2 need you elsewhere") && !strings.Contains(got, "+2") {
+			t.Errorf("%d wide the bar has no count: %q", w, got)
+		}
+	}
+	h.focusOn(h.m.focusOn, tabs...)
+	h.m.focused = "l1"
+	if n := h.m.waitingOutside(); n != 1 {
+		t.Errorf("on l1 it counts %d, want only the one they aren't on", n)
+	}
+	h.m.focused = "r1"
 	h.m.openPalette(false)
 	if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool {
 		return it.action == keys.LeaveFocus && strings.Contains(it.label, "2 need you elsewhere")
@@ -260,6 +277,16 @@ func TestAnAgentTurnsFocusModeOnAndOff(t *testing.T) {
 	}
 	if got := ask(acts.LeaveFocus, ""); got.Undo != acts.FocusProject+" login" || h.m.focusOn != nil || h.m.mode != modeOpened {
 		t.Errorf("leaving: answered %+v, focus %v, mode %v, want it off with the list up", got, h.m.focusOn, h.m.mode)
+	}
+	if want := "Photo prototype: focus mode is off"; h.m.notice != want {
+		t.Errorf("the bar says %q, want %q", h.m.notice, want)
+	}
+	h.m.closeOpened()
+	h.focusOn(nil, focusTabsList()...)
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix() + 9}, focusTabsList()...)
+	h.m.notice = "something older"
+	if got := ask(acts.LeaveFocus, ""); !strings.HasPrefix(h.m.notice, "Photo prototype: focus mode is off and nothing") {
+		t.Errorf("answered %+v, the bar says %q", got, h.m.notice)
 	}
 }
 
@@ -294,5 +321,16 @@ func TestFocusModeUnderAnotherProjectsFoldedHeading(t *testing.T) {
 	got := h.m.focusRows([]col1Row{row})
 	if len(got) != 1 || got[0].Counts != (col1Counts{Working: 2, NeedsYou: 1}) {
 		t.Fatalf("rows %+v, want the open project's counts and the focused one's", got)
+	}
+}
+
+func TestFocusModeCountsWhileScrolledBack(t *testing.T) {
+	h, _ := focusHarness(t)
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, nowAsks(focusTabsList(), "l1", "push it?", h.m.now())...)
+	h.fill(numbered(50), protocol.Cursor{Y: 8})
+	h.update(wheel(true, 90, 6))
+	h.pump()
+	if got := shellBarText(h); !strings.Contains(got, "lines back · 1 needs you elsewhere") {
+		t.Errorf("scrolled back the bar says %q", got)
 	}
 }

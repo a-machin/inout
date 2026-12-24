@@ -2,7 +2,7 @@
 
 Ash's words: "call thsi focus mode! Focus on this project as a command pallet action".
 
-Status: built, and reviewed once. Stacked on go-to-just-started, which changes the same bottom bar.
+Status: built, and tried by hand. Three readers other than its author have been through it. Stacked on go-to-just-started, which changes the same bottom bar.
 
 ## What Ash sees
 
@@ -15,7 +15,8 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 ## From InOut's main agent (forum p143)
 
 - **An agent can turn it on or off with `run_action`, when Ash asks.** `focus-project <project>` and `leave-focus` are among the actions that are only for when he asked. Like those, they wait while he's typing or in the middle of something. The answer says how to undo it, and a line in the window says which session did it.
-- **The line always counts who needs him elsewhere**: "Focus mode: Recipe app · 2 need you elsewhere". It isn't purple and makes no toast or sound. In a narrow bar the words go first and the count stays, down to "+2". A click on it leaves focus mode and lists them, and so does "Leave focus mode · 2 need you elsewhere" in the palette.
+- **While he's scrolled back** the bar's own text has the count too.
+- **The line always counts who needs him elsewhere**: "Focus mode: Recipe app · 2 need you elsewhere". The session he's on isn't counted. It isn't purple and makes no toast or sound. In a narrow bar the words go first and the count stays, down to "+2". A click on it leaves focus mode and lists them, and so does "Leave focus mode · 2 need you elsewhere" in the palette.
 
 ## Our picks
 
@@ -29,12 +30,13 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 - **A failed sign-in, a usage limit, or InOut asking him something still show**, as they're about every session.
 - **Going from one project's focus to another's** keeps the time it began, so leaving lists what asked during both.
 - **The All projects list in column 2** has only this project's sessions too, as its counts do.
-- **If it goes off without him leaving it** (another window did, the project was archived, the server restarted), a line says so and points at Notifications. No list opens, as he may be typing.
+- **If it goes off without him leaving it** (another window did, the project was archived, the server restarted), a line says so and points at Notifications, unless the bar already has a message, such as one about something a restart lost. No list opens, as he may be typing.
 - **The list doesn't say how long a settled question waited**, as InOut doesn't keep when it was settled. It says when it was asked. A session that has closed since is only in Notifications.
 
 ## Not covered
 
 - A plugin's own badge in the bottom bar still shows, and may count every project's sessions. Only the decisions count is narrowed.
+- The count is off the bar in copy mode, while renaming, in a pop-up that has the bar for its own keys, and while a long message shows. It's back as soon as that's gone.
 - While the window is reconnecting it can't be turned on or off, and says so.
 
 ## Shape

@@ -55,9 +55,9 @@ func (m *Model) barText() (string, bool) {
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
 		if len(m.promptsOf(m.termID())) > 0 {
-			return m.scrolledText() + " · [ ] your prompts · any other key goes back down", true
+			return m.scrolledText() + m.focusCount() + " · [ ] your prompts · any other key goes back down", true
 		}
-		return m.scrolledText() + " · any key goes back down", true
+		return m.scrolledText() + m.focusCount() + " · any key goes back down", true
 	}
 	return "", false
 }
@@ -196,7 +196,12 @@ func (c *barCount) add(s string, span barSpan) {
 // barCounts is what the bar says in room columns besides its hints: what an
 // agent has just opened, that focus mode is on, then what's waiting.
 func (m *Model) barCounts(room int) barCount {
-	return m.withOpened(m.withFocus(m.waitingCounts(room), room), room)
+	// How many need the user elsewhere has its room before a long name does.
+	kept := 0
+	if s := needElsewhere(m.waitingOutside()); s != "" {
+		kept = ansi.StringWidth(s) + 2
+	}
+	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)
 }
 
 // waitingCounts is how many tabs and decisions are waiting, at any width, each

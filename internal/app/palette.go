@@ -321,8 +321,8 @@ func (m *Model) paletteResults() []palItem {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
 			}
-			if n := m.waitingOutside(); a == keys.LeaveFocus && n > 0 {
-				label += " · " + needElsewhere(n)
+			if a == keys.LeaveFocus {
+				label += m.focusCount()
 			}
 			if stopped > 0 {
 				label += " · " + strconv.Itoa(stopped)

@@ -18,8 +18,9 @@ type oneLook struct {
 	sessions []waitingSession
 	unread   int
 	atWork   int
+	outside  int // waitingOutside
 
-	hasOrder, hasSessions, hasUnread, hasAtWork bool
+	hasOrder, hasSessions, hasUnread, hasAtWork, hasOutside bool
 
 	stacks     []stackAnswer
 	list       []listAnswer
