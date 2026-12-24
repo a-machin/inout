@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -189,6 +190,8 @@ type restoreRun struct {
 	told            bool
 	reopened, fresh int
 	ended           int // tabs in the bar whose programs had ended, or that couldn't be brought back
+	// aside waits for each start that macOS held up, and counts what came of it.
+	aside []func()
 }
 
 // reopens reports whether restore starts rec's program again should it
@@ -268,15 +271,58 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 	after := ""
 	for i, rec := range records {
 		run.rest = records[i+1:]
-		if !ts.startOne(rec, after, run) {
+		if !ts.startNext(rec, after, run) {
 			return
 		}
 		if rec.InBar() {
 			after = rec.ID
 		}
 	}
+	for _, wait := range run.aside {
+		wait()
+	}
 	ts.closeOrphanFloats()
 	ts.markDirty()
+}
+
+// startNext is startOne, but when macOS holds up the start of rec's program it
+// goes on without waiting for it: every other tab would wait too. What comes of
+// it is counted once it's known (see aside).
+func (ts *Tabs) startNext(rec store.TabRecord, after string, run *restoreRun) bool {
+	one := *run // its own, as the next may be going at the same time
+	one.reopened, one.fresh, one.ended, one.aside = 0, 0, 0, nil
+	held, done := make(chan struct{}), make(chan bool, 1)
+	ts.mu.Lock()
+	ts.whenHeld[rec.ID] = held
+	ts.mu.Unlock()
+	go func() { done <- ts.startOne(rec, after, &one) }()
+	count := func() {
+		ts.mu.Lock()
+		delete(ts.whenHeld, rec.ID)
+		ts.mu.Unlock()
+		run.told = run.told || one.told
+		run.reopened, run.fresh, run.ended = run.reopened+one.reopened, run.fresh+one.fresh, run.ended+one.ended
+	}
+	select {
+	case ok := <-done:
+		count()
+		return ok
+	case <-held:
+		run.told = run.told || one.told // said before its program is started
+		run.aside = append(run.aside, func() { <-done; count() })
+		return true
+	}
+}
+
+// startHeld is macOS holding up the start of tab id's program.
+func (ts *Tabs) startHeld(id string) {
+	log.Printf("server: macOS is holding up the start of tab %s", id)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if held := ts.whenHeld[id]; held != nil {
+		close(held)
+		delete(ts.whenHeld, id)
+	}
 }
 
 // tellRestore has text, what a restore did, toasted; it waits for
@@ -357,16 +403,16 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.tellEnded(saved.ID)
 		}
 	}()
-	ts.startMu.Lock()
-	defer ts.startMu.Unlock()
+	ts.startMu.RLock()
+	defer ts.startMu.RUnlock()
 	if ts.isClosed() {
 		return false
 	}
-	var starting func()
+	var turn func()
 	if saved.InBar() {
-		starting = func() { ts.claudeStarting(run) }
+		turn = func() { ts.claudeStarting(run) }
 	}
-	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
+	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), turn)
 	ts.mu.Lock()
 	if p, ok := ts.pending[saved.ID]; ok {
 		// What was closed, renamed, grouped, moved or given an emoji while it was coming back.
@@ -395,7 +441,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true
-	case (errors.Is(err, errLost) || errors.Is(err, errShut)) && ts.closed:
+	case (errors.Is(err, errLost) || errors.Is(err, errShut) || errors.Is(err, starting.ErrStuck)) && ts.closed:
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
@@ -421,6 +467,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		ts.reachedLocked(rec.ID)
 		why := saved.ClosingWhy
 		// launch says so of a program that exited at once.
+		stuck := false
 		failed := errors.Is(err, errGone) && !onlyGone(err) && !saved.Closing && ts.triesAgain(rec)
 		switch {
 		case why != "":
@@ -433,7 +480,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			}
 		default:
 			why = "it couldn't be brought back when InOut started: " + err.Error()
-			if saved.InBar() {
+			if errors.Is(err, starting.ErrStuck) {
+				stuck = saved.InBar()
+			} else if saved.InBar() {
 				run.ended++
 			}
 		}
@@ -445,6 +494,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		ts.mu.Unlock()
 		if failed {
 			ts.sayFailed(rec, false)
+		}
+		if stuck {
+			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in the tab history")
 		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
@@ -871,7 +923,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
-	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env)
+	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {

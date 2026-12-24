@@ -6,10 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/starting"
 )
 
 // waitedFor is how long a server that then exits must have run for it to
@@ -99,28 +99,11 @@ func runServer(bin string) (exited <-chan struct{}, err error) {
 	if err := os.MkdirAll(filepath.Dir(paths.ServerLog()), 0o700); err != nil {
 		return nil, err
 	}
-	// A file, never a pipe: a server writing to a pipe nobody reads would
-	// die of SIGPIPE once this app closed it.
-	logFile, err := os.OpenFile(paths.ServerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	run, err := starting.Program(func() (*exec.Cmd, error) {
+		return starting.Detached(paths.ServerLog(), nil, bin, "server")
+	}, starting.Watch{})
 	if err != nil {
-		return nil, err
-	}
-	defer logFile.Close()
-	devNull, err := os.Open(os.DevNull)
-	if err != nil {
-		return nil, err
-	}
-	defer devNull.Close()
-	cmd := exec.Command(bin, "server")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting the server: %w", err)
 	}
-	gone := make(chan struct{})
-	go func() {
-		cmd.Wait() // reap it if it exits while we are still running
-		close(gone)
-	}()
-	return gone, nil
+	return run.Exited, nil
 }

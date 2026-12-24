@@ -201,9 +201,10 @@ type Tabs struct {
 	saveTimer  *time.Timer
 	emojiRand  *mrand.Rand // under mu
 
-	startMu    sync.Mutex            // held while Start brings back one record
-	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
-	notesMu    sync.Mutex            // held while a notes tab is found or opened
+	startMu    sync.RWMutex             // held to read while Start brings back a record, of which one macOS holds up may go beside others
+	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
+	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
+	notesMu    sync.Mutex               // held while a notes tab is found or opened
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -303,6 +304,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		heldAside:   map[string]store.TabRecord{},
 		returning:   map[string]bool{},
 		floatLocks:  map[string]*floatLock{},
+		whenHeld:    map[string]chan struct{}{},
 		events:      newEventQueue(),
 		rootOf:      repos.Root,
 		finished:    make(chan struct{}),
@@ -1530,7 +1532,7 @@ func (ts *Tabs) CloseAll() {
 }
 
 // beginClosing marks the Tabs closed (no new tabs, no timed saves), then
-// waits for Start to finish the record it is on. It reports false if the
+// waits for Start to finish the record it is on, and any macOS held up. It reports false if the
 // Tabs was already closed.
 func (ts *Tabs) beginClosing() bool {
 	ts.mu.Lock()

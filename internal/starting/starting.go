@@ -172,7 +172,10 @@ func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan 
 	go func() { // should it start after all, nobody is waiting for it
 		if <-done == nil {
 			log.Printf("starting: %s started after it was given up on, so it was ended", cmd.Path)
-			syscall.Kill(cmd.Process.Pid, syscall.SIGKILL)
+			if a := cmd.SysProcAttr; a != nil && a.Setsid {
+				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // it leads its own process group
+			}
+			cmd.Process.Kill()
 			cmd.Wait()
 		}
 	}()

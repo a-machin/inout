@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/wheelstep"
@@ -57,6 +58,7 @@ type client struct {
 	// improving stops the prompt this window is having improved, nil for none,
 	// and improveID is its ID. Only the reader uses them.
 	improving context.CancelFunc
+	starting  chan struct{} // closed once a tab macOS held up is there or can't be (see handleInTime); the reader's too
 	repoSet   chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
 	improveID string
 
@@ -209,9 +211,39 @@ func (c *client) serve() {
 		case err != nil:
 			return
 		}
-		if !c.handle(m) {
+		if !c.handleInTime(m) {
 			return
 		}
+	}
+}
+
+// handleInTime is handle, but a tab that macOS holds up the start of doesn't
+// keep the reader, which every key in the window comes through: it carries on
+// without it. The window keeps what's typed for that tab until it's there.
+// Until then it can't have another, or pressing the key again would leave two.
+func (c *client) handleInTime(m protocol.Message) bool {
+	if m.Type != protocol.TypeNew && m.Type != protocol.TypeSpaceTab {
+		return c.handle(m)
+	}
+	select {
+	case <-c.starting:
+	default:
+		if c.starting != nil {
+			c.fail(m.ID, "The last tab you asked for is still starting")
+			return true
+		}
+	}
+	done, going := make(chan struct{}), true
+	go func() { defer close(done); going = c.handle(m) }()
+	late := time.NewTimer(starting.HeldAfter())
+	defer late.Stop()
+	select {
+	case <-done:
+		return going
+	case <-late.C:
+		c.starting = done
+		c.send(protocol.Message{Type: protocol.TypeInfo, Text: "macOS is slow to start the new tab. InOut is still trying"})
+		return true
 	}
 }
 
