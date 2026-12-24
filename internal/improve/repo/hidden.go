@@ -164,23 +164,27 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
 	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)(?:=|\s+=\s+)["']?[^\s"'$][^\s"']`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)(?:\s*=|\s+=\s+)["']?[^\s"'$][^\s"']`),
 	// In JSON, and in a header given to curl.
 	regexp.MustCompile(`["'](?:(?i:(?:[\w-]*[_-])?(?:pass|passphrase|passcode|auth|pat|cookie|session(?:[_-]?id)?|credentials?)|[\w-]*key)|\w*[a-z](?:Pass|Auth))\\?["']\s*:\s*(?:\\?["'][^\s"'$\\]|\d{4})`),
-	regexp.MustCompile(`\b(?:curl|wget|xh|https?)\b.*\s(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key)):\s*[^\s"'$]`),
+	regexp.MustCompile(`(?s)(?:(?i:curl)|\b(?:wget|xh|hey|https?))\b.*\s` + headerFlag),
+	regexp.MustCompile(`^` + headerFlag),                                                 // the flag and the text after it, in a list of arguments
 	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
-	regexp.MustCompile(`\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
-	regexp.MustCompile(`\b(?:mysql\w*|sshpass)\b.*\s-p\s?["']?[^\s"'$-]|\bredis-cli\b.*\s-a\s+["']?[^\s"'$]`),
+	regexp.MustCompile(`(?s)\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
+	regexp.MustCompile(`(?s)\b(?:mysql\w*|sshpass)\b.*\s-p\s?["']?[^\s"'$-]|\bredis-cli\b.*\s-a\s+["']?[^\s"'$]`),
 }
 
 // secretName is a name for a secret that record.Redact doesn't know.
 var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Key|Pass|Auth)$`)
 
+// headerFlag is a header with a secret in it, given on a command line.
+const headerFlag = `(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key)):\s*[^\s"'$]`
+
 // anyArguments is the end of a permission for a command with any arguments,
 // which would read as a name and its value: Bash(npm token:*). So would the
-// columns sort goes by.
-var anyArguments = regexp.MustCompile(`:\*\)$|\bsort(?:\s+-[\w=,.-]+)+`)
+// column sort goes by, which is a number: sort --key=2,2n.
+var anyArguments = regexp.MustCompile(`:\*\)$|(?:^|[\s(|;&])sort(?:\s+-[a-zA-Z]{1,3})*\s+--key=\d{1,3}(?:[,.]\d{1,3})*[a-zA-Z]?\b`)
 
 // tellsSecret is whether t looks like it has a secret in it, by its own text,
 // its name or the flag before it in a list of arguments.
