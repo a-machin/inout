@@ -149,6 +149,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	list.Own = numbers
 	var cur []string // the point being read
 	open := false    // there is one
+	signed := false  // "thanks" has just been read
 	extra := false   // it's a paragraph or bullet after the list, not an item of it
 	heading := ""    // "Login page:", said again before each point under it
 	head := ""       // the heading of the point being read
@@ -168,7 +169,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	}
 	start := func(text string) {
 		end()
-		cur, open, extra, head = []string{text}, true, false, heading
+		cur, open, extra, head, signed = []string{text}, true, false, heading, false
 	}
 	// more is, for each line, whether a later one carries this list on.
 	more := make([]bool, len(lines))
@@ -188,7 +189,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	}
 	runsOver := func(i int) bool {
 		l := lines[i]
-		return i > 0 && !l.plain && !l.blank && !l.bullet && l.num == 0 && l.indent <= 1 && !lines[i-1].blank && !lines[i-1].plain
+		return i > 0 && !l.plain && !l.blank && !l.bullet && l.num == 0 && l.indent <= 1 && !lines[i-1].blank && !lines[i-1].plain && !strings.HasSuffix(strings.TrimSpace(l.text), ":")
 	}
 	wrapped := false
 	for i := slices.IndexFunc(lines, item) + 1; i < lastItem; i++ {
@@ -222,19 +223,26 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			if open {
 				cur = append(cur, "")
 			}
-		case !l.plain && l.indent <= 1 && !more[i] && isHeading(l, lines[i+1:], func(l line) bool { return item(l) || gap && l.bullet }):
+		case !l.plain && l.indent <= 1 && !more[i] && isHeading(l, lines[i+1:], func(l line) bool { return item(l) || (gap || i > lastItem) && l.bullet }):
 			end()
 			heading, gap = strings.TrimSpace(l.text), false
 		case !gap && i > lastItem && open && !extra && !wrapped && runsOver(i):
-			heading = ""
-			start(strings.TrimSpace(l.text))
-			extra = true
+			if text := strings.TrimSpace(l.text); signOff.MatchString(text) {
+				intro, signed = append(intro, text), true
+				end()
+			} else {
+				heading = ""
+				start(text)
+				extra = true
+			}
 		case !gap || l.plain || l.indent > 1 || numbers && more[i]:
 			gap = false
 			switch {
 			case numbers && l.bullet && l.indent <= 1 && !more[i] && (extra || !open):
 				start(l.rest) // one of the bullets after the list
 				extra = true
+			case !open && signed:
+				intro = append(intro, l.text) // the name under "thanks"
 			case !open:
 				start(l.text)
 				extra = true
@@ -246,7 +254,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			gap = false
 			switch {
 			case signOff.MatchString(text):
-				intro = append(intro, text)
+				intro, signed = append(intro, text), true
 				end()
 			default:
 				if l.bullet {

@@ -147,6 +147,8 @@ type TabRecord struct {
 	// several things in them, oldest first, less anything that looks like a
 	// secret. It is replaced, never changed.
 	Points []protocol.PointList `json:"points,omitempty"`
+	// PointsMade is how many there have been, which the next one's Tag goes by.
+	PointsMade int `json:"pointsMade,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`

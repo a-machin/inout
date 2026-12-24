@@ -36,7 +36,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	switch e.Name {
 	case "UserPromptSubmit":
 		if !s.tabs.isHis(tab, e.Prompt) {
-			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false) })
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
 		now := s.clock()
@@ -51,23 +51,26 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 			made.Points = append(made.Points, protocol.Point{Text: record.Redact(p)})
 		}
 		note := ""
-		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList {
-			// The session may still be answering the list before by its
+		s.tabs.update(tab, func(r *store.TabRecord) bool {
+			// The session may still be answering the list before by its bare
 			// numbers, so this one's have to be told from them.
-			if n := len(lists); n > 0 {
-				made.Named = lists[n-1].Current && !lists[n-1].Named
+			if n := len(r.Points); n > 0 {
+				made.Named = !r.Points[n-1].Ended
 			}
-			note = s.spend.Text(spend.PointsNote, pointsNote(list, made.Named), "")
+			made.Tag = string(rune('A' + r.PointsMade%26))
+			r.PointsMade++
+			note = s.spend.Text(spend.PointsNote, pointsNote(list, made.Tag, made.Named), "")
 			made.Asked = note != ""
-			lists = append(nextMessage(lists, true), made)
-			return lists[max(len(lists)-pointListsKept, 0):]
+			lists := append(nextMessage(r.Points, true), made)
+			r.Points = lists[max(len(lists)-pointListsKept, 0):]
+			return true
 		})
 		return note
 	case "StopFailure", "Interrupt":
-		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false) })
+		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, false) })
 	case "SessionStart":
 		if e.Source != "compact" { // which happens part way through a turn
-			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true) })
+			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, true) })
 		}
 	case "Stop":
 		ended := !blocked && e.Running == 0
@@ -82,7 +85,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 func nextMessage(lists []protocol.PointList, listed bool) []protocol.PointList {
 	var out []protocol.PointList
 	for _, l := range lists {
-		if l.Current && (l.Ended || l.Named || listed) {
+		if l.Current && (l.Ended || l.Answered || listed) {
 			l.Current, l.Named = false, true
 		}
 		if l.Current || unsettled(l) {
@@ -93,12 +96,14 @@ func nextMessage(lists []protocol.PointList, listed bool) []protocol.PointList {
 }
 
 // onlyNamed is lists once a reply may be about something else than his last
-// message: from then on an answer has to name its point. ended is that no turn
-// is going either.
-func onlyNamed(lists []protocol.PointList, ended bool) []protocol.PointList {
+// message: from then on an answer has to name its point. answered is that the turn
+// it was sent in has replied or stopped, and ended that no turn is going.
+func onlyNamed(lists []protocol.PointList, answered, ended bool) []protocol.PointList {
 	out := slices.Clone(lists)
 	for i := range out {
-		out[i].Named, out[i].Ended = true, out[i].Ended || ended
+		out[i].Named = true
+		out[i].Answered = out[i].Answered || answered
+		out[i].Ended = out[i].Ended || ended
 	}
 	return out
 }
@@ -108,30 +113,28 @@ func unsettled(l protocol.PointList) bool {
 	return slices.ContainsFunc(l.Points, func(p protocol.Point) bool { return !p.Gone && !points.State(p.State).Settled() })
 }
 
-// replied is lists with what reply says of the newest. Its bare numbers count
-// in the first reply after the message and no other. ended is that the turn is
-// over.
+// replied is lists with what reply says of each. Bare numbers are about the
+// newest, and count in the first reply after its message and no other. ended is
+// that the turn is over.
 func replied(lists []protocol.PointList, reply string, ended bool) []protocol.PointList {
-	if len(lists) == 0 {
-		return nil
-	}
-	l := lists[len(lists)-1]
-	l.Points = slices.Clone(l.Points) // windows are sent the old ones
-	for n, a := range points.Answers(reply, len(l.Points), l.Named) {
-		p := &l.Points[n-1]
-		p.State, p.Said = string(a.State), cutText(record.Redact(a.Said), pointSaid)
-	}
-	out := onlyNamed(append(slices.Clone(lists[:len(lists)-1]), l), ended)
-	if !l.Current && !unsettled(l) {
-		out = out[:len(out)-1]
+	var out []protocol.PointList
+	for i, l := range onlyNamed(lists, true, ended) {
+		l.Points = slices.Clone(l.Points) // windows are sent the old ones
+		for n, a := range points.Answers(reply, len(l.Points), l.Tag, lists[i].Named || i < len(lists)-1) {
+			p := &l.Points[n-1]
+			p.State, p.Said = string(a.State), cutText(record.Redact(a.Said), pointSaid)
+		}
+		if l.Current || unsettled(l) {
+			out = append(out, l)
+		}
 	}
 	return out
 }
 
 // pointsNote is what a session is told with a message that is list. The points
-// are only said again when the numbers aren't the message's own. named is that
-// it has to name each point.
-func pointsNote(list points.List, named bool) string {
+// are only said again when the numbers aren't the message's own. tag is the
+// letter the list goes by, and named that it has to be used from the start.
+func pointsNote(list points.List, tag string, named bool) string {
 	var b strings.Builder
 	b.WriteString("InOut ticks off the " + strconv.Itoa(len(list.Points)) + " points in this message for the user. ")
 	if list.Own {
@@ -144,10 +147,10 @@ func pointsNote(list points.List, named bool) string {
 		b.WriteString("\n")
 	}
 	if named {
-		b.WriteString(` In your reply give each a line such as "Point 2: done - why", with done, answered, doing, not done or disagree. Say done only when all of it is.`)
+		b.WriteString(` In your reply give each a line such as "Point ` + tag + `2: done - why", with done, answered, doing, not done or disagree. Say done only when all of it is.`)
 		return b.String()
 	}
-	b.WriteString(` In your reply give each a line that starts with its number and done, answered, doing, not done or disagree, such as "2. Done - why". Say done only when all of it is. For one you finish in a later reply, write "Point 2: done".`)
+	b.WriteString(` In your reply give each a line that starts with its number and done, answered, doing, not done or disagree, such as "2. Done - why". Say done only when all of it is. For one you finish in a later reply, write "Point ` + tag + `2: done".`)
 	return b.String()
 }
 

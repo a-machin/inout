@@ -50,17 +50,22 @@ var replies = []struct {
 	{"decimals", "2.1: done\n1.5x zoom: done\n3.2 Header - done\nPoint 2.1: done\nPoint 100: done", false, "- - -", 0, false},
 	{"two on a line", "1. the map I left alone 2. colours: done\nPoint 1 is open, point 2: done", false, "- - -", 0, false},
 	{"a thing called done", "1. Done button: investigating\n2. Done screen - which one do you mean?\n3. Done", false, "- - done", 0, false},
-	{"by name, in part", "Point 1: done, but not the header\nPoint 2 done", true, "doing done -", 0, false},
+	{"by name, in part", "Point B1: done, but not the header\nPoint b2 done", true, "doing done -", 0, false},
 	{"a paragraph after", "1. Done\n2. Done\n3. Done\n\nI haven't pushed it.", false, "done done done", 0, false},
 
+	{"another list's names", "Point A1: done\nPoint C2: done\nPoint 3: done", true, "- - -", 0, false},
+	{"another list's in the first reply", "Point A1: done\n   and more\n2. Done", false, "- done -", 0, false},
+	{"under way", "1. Done - desktop; mobile in progress\n2. Done\n   - mobile: in progress\n3. Done - first 2 of 3", false, "doing doing doing", 0, false},
+	{"more to come", "1. Done - header now, footer to come\n2. Done - awaiting your OK\n3. Done - halfway through the pages", false, "doing doing doing", 0, false},
+	{"a paragraph between", "1. Done - it stays put.\n\nThe phone version isn't done yet.\n\n2. Done\n\nAll good.\n\n3. Done", false, "doing done done", 0, false},
 	{"a later reply by number", "1. Done\n2. Done\n3. Done", true, "- - -", 0, false},
-	{"a later reply by name", "That's it.\n\nPoint 2: done - four now", true, "- done -", 0, false},
+	{"a later reply by name", "That's it.\n\nPoint B2: done - four now", true, "- done -", 0, false},
 }
 
 func TestAnswers(t *testing.T) {
 	answered, missed := 0, 0
 	for _, r := range replies {
-		got := Answers(r.reply, 3, r.named)
+		got := Answers(r.reply, 3, "B", r.named)
 		var states []string
 		for i, want := range strings.Fields(r.want) {
 			state := "-"
@@ -89,7 +94,7 @@ func TestAnswers(t *testing.T) {
 }
 
 func TestAnswerKeepsWhatWasSaid(t *testing.T) {
-	got := Answers("2. **Disagree** - four is the fewest that work", 3, false)
+	got := Answers("2. **Disagree** - four is the fewest that work", 3, "B", false)
 	if got[2].Said != "Disagree - four is the fewest that work" {
 		t.Errorf("said %q", got[2].Said)
 	}

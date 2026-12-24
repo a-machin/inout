@@ -74,7 +74,7 @@ func TestPointsAreTickedOffByTheReply(t *testing.T) {
 	if l := lists()[0]; l.Current || statesOf(l) != "done disagreed -" {
 		t.Fatalf("after a later reply: %+v", l)
 	}
-	hook(itsReply("Point 3: answered - it's in the menu"))
+	hook(itsReply("Point A3: answered - it's in the menu"))
 	if l := lists(); len(l) != 0 {
 		t.Fatalf("all settled and still there: %+v", l)
 	}
@@ -116,7 +116,7 @@ func TestPointsAreNeverTickedByAnotherList(t *testing.T) {
 			if l := lists(); len(l) != 1 || statesOf(l[0]) != "- - -" {
 				t.Fatalf("ticked: %+v", l)
 			}
-			hook(itsReply("Point 2: done"))
+			hook(itsReply("Point A2: done"))
 			if l := lists(); statesOf(l[0]) != "- done -" {
 				t.Fatalf("not ticked by name: %+v", l)
 			}
@@ -128,12 +128,48 @@ func TestPointsOfTwoMessagesAtOnce(t *testing.T) {
 	_, hook, lists := pointsTab(t, false)
 	hook(hisPrompt(threeThings))
 	note := hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
-	if !strings.Contains(note, `"Point 2: done - why"`) {
+	if !strings.Contains(note, `"Point B2: done - why"`) {
 		t.Errorf("the second isn't told to name its points: %q", note)
 	}
-	hook(itsReply("1. Done\n2. Done\n\nPoint 1: done"))
-	if l := lists(); len(l) != 2 || statesOf(l[0]) != "- - -" || statesOf(l[1]) != "done - -" {
+	hook(itsReply("1. Done\n2. Done\n\nPoint B1: done\nPoint A3: done"))
+	if l := lists(); len(l) != 2 || statesOf(l[0]) != "- - done" || statesOf(l[1]) != "done - -" {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// A late answer goes to the list it names, however many have been sent since.
+func TestPointsLateAnswersGoToTheirOwnList(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(itsReply("1. Done\n2. Doing\n3. Done"))
+	hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+	hook(itsReply("Point A2: done\n\n1. Done"))
+	if l := lists(); len(l) != 1 || l[0].Tag != "B" || statesOf(l[0]) != "done - -" {
+		t.Fatalf("%+v", l)
+	}
+}
+
+// With the first list's turn still going, no later list is asked for bare
+// numbers, whatever came between.
+func TestPointsBareNumbersAreOnlyTheFirstLists(t *testing.T) {
+	for name, between := range map[string]string{"another list": "- the logo\n- the photo\n- the title", "an agent's": "/x"} {
+		_, hook, lists := pointsTab(t, false)
+		hook(hisPrompt(threeThings))
+		hook(hisPrompt(between))
+		hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+		hook(itsReply("2. Done"))
+		l := lists()
+		if got := statesOf(l[len(l)-1]); got != "- - -" {
+			t.Errorf("%s: the last list is %s", name, got)
+		}
+	}
+	// A message with no list part way through leaves the list his last one.
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(hisPrompt("/x"))
+	hook(hisPrompt("and hurry up"))
+	if l := lists(); !l[0].Current {
+		t.Errorf("no longer his last: %+v", l[0])
 	}
 }
 

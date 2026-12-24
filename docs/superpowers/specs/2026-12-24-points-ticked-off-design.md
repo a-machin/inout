@@ -21,7 +21,7 @@ Considered: the record (`ctrl+shift+o`), which is already long, and a line over 
 - **When the split isn't certain there's no list**, rather than a wrong one. A list numbered 1, 2, 4 is one such.
 - **States:** done, being done, not done, disagreed, no answer. The last is only said once the session has finished its turn.
 - **Points that aren't settled stay** above the newer list until the session settles them or he dismisses them with `x`. Done and disagreed ones go when he sends his next message.
-- **An older list can't be ticked off by a reply once a newer list has been sent**, as "2. Done" would be about the newer one. He dismisses what's left of it.
+- **Each list has a letter**, which the session is told. A late answer names it ("Point B2: done"), so it goes to the right message however many he has sent since. Bare numbers are only ever about the newest.
 
 ## 3. "it shouldn't get crazy"
 
@@ -47,15 +47,15 @@ A code block's numbers and dashes don't count, nor do quoted lines (`>`).
 The session is told once, with his message, to give each point a line with its number and a word. InOut reads the reply when the turn ends.
 
 - **Done needs the word.** "1. Done - ..." or "1. Answered - ..." counts. "1. The map no longer jumps" doesn't, and shows as no answer. That's the way round we want it: a missed tick costs him a look, a wrong one costs him the point.
-- "Done" with any doubt after it ("but", "except", "not", "after the merge", "for the login page"), on its line or under it, is being done. "Done button: ..." says nothing.
+- "Done" with any doubt after it ("but", "except", "not", "after the merge", "for the login page"), on its line, under it, or in a paragraph before the next point, is being done. "Done button: ..." says nothing.
 - When two lines for one number disagree, the one that says less is taken.
-- Bare numbers count only in the first reply after his message. From then on, and after esc, a failed request, `/clear`, or a message from an agent or a plugin, only "Point 2: done" does, because the session's own numbered list could say "2. Done" about something else.
-- A second list sent before the first is answered is asked for by name from the start ("Point 2: done").
+- Bare numbers count only in the first reply after his message. From then on, and after esc, a failed request, `/clear`, or a message from an agent or a plugin, only "Point B2: done" does, because the session's own numbered list could say "2. Done" about something else.
+- A second list sent before the first is answered is asked for by name from the start ("Point B2: done").
 - A turn that failed or that he stopped leaves the points as being done, as does one with work still running in the background.
 
 Only the first 12,000 characters of a reply are read, so an answer after that shows as no answer.
 
-**Known way to be wrong:** a session that numbers its own list "1. Done", "2. Done" in the same reply, about other things. It has been told what the numbers mean, but nothing stops it.
+**Known way to be wrong:** a session that numbers its own list "1. Done", "2. Done" in the same reply, about other things. It has been told what the numbers mean, but nothing stops it. And the doubts are a list of words, so "Done" followed by a doubt in words it hasn't got is still ticked, though what the session said shows under it.
 
 ## Token use
 
