@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -334,12 +333,12 @@ func (f *DiffFile) split(patch []byte) {
 
 var emptyBlob = blobID(nil)
 
-var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+var hunkHeader = onUse(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 // ranges reads a hunk's header: the first line and how many, before and
 // after.
 func ranges(header string) (from, count, to, after int) {
-	m := hunkHeader.FindStringSubmatch(header)
+	m := hunkHeader().FindStringSubmatch(header)
 	if m == nil {
 		return 0, 0, 0, 0
 	}
