@@ -33,6 +33,17 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 - **Tokens:** each session is told once, in 782 characters, about 195 tokens at four characters each. A main agent gets 195 characters more. Carrying on is 116 characters, or the words "carry on". The tool list doesn't grow.
 - **Time:** with nobody asked, one check of a lock on each hook. Nothing runs on a timer. git runs once as each session stops and once each when the page opens. To measure once it compiles: a hook with nobody asked should take no longer than before, to within 0.1 ms.
 
+## Does it spend tokens without being asked?
+
+No. It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and needs no check of that setting.
+
+When he does run it:
+
+- **InOut calls no model.**
+- **Text added to a hook:** about 195 tokens to each session asked, once, and about 50 more to a main agent. One told as it's about to stop takes one more turn, to commit and say where it got to.
+- **An idle main agent** isn't woken. If something else wakes it in the 15 minutes, it's told in 294 characters, about 75 tokens.
+- **Typed into a session:** only "carry on", when Ash lets them carry on, which starts a turn in each that had stopped.
+
 ## Who is asked
 
 Every Claude session that's in the middle of a turn, is waiting for Ash part way through one, or has work running in the background. One in a float counts, and so do main agents. Shells, other agents and panels don't.
@@ -96,3 +107,30 @@ After the 15 minutes, a session that Ash starts again himself goes off the page.
 
 - A session is counted as told when InOut answers the hook. If the hook had given up waiting (a second), it wasn't, and the row says "not finished in time".
 - A session that works in a second folder is only checked in the last one it was in.
+
+## When my turn comes
+
+Run from the worktree, in this order, stopping at the first failure:
+
+```
+go vet ./internal/gitstate ./internal/protocol ./internal/keys ./internal/acts ./internal/mcp ./internal/cli ./internal/server ./internal/app
+scripts/test ./internal/gitstate ./internal/keys ./internal/acts
+scripts/test ./internal/app -run 'TestFinishUpPage' -update
+scripts/test ./internal/app -run '(?i)(finishup|finishsays|help|carryon|signedout)'
+scripts/test ./internal/server -run '(?i)(finishup|finishundo|carryon|handsover|hookstop)' -bench 'FinishUpWithNobodyAsked'
+```
+
+`-update` writes only `internal/app/testdata/finish-up.golden`, which I then read against the picture above. The run after it compares against that file.
+
+By hand, in a throwaway InOut. All of its folders are in the session's scratchpad, and its Claudes are the demo script's fake one, so it spends no tokens. InOut leaves Claude Code's hooks alone while `INOUT_STATE_DIR` is set.
+
+```
+T=<scratchpad>/try
+export INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions INOUT_SOCKET=
+go build -o $T/inout ./cmd/inout
+scripts/seed-demo fakebin $T
+```
+
+Then its window opens in a tab of my own, `scripts/seed-demo` fills it, and I run the command on three fake sessions: one with everything committed, one with a file left, one that keeps working. I check the ticks, `enter`, `a` and `c`, and that a no asks nobody. Then I quit that InOut from its own palette.
+
+The agent half isn't in this turn: `finish-up-agents` only compiles once `agents-own-tab` and this are merged.

@@ -320,3 +320,13 @@ func TestFinishUpReachesTheWindows(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeFinishUndo})
 	c.next("nobody left", func(m protocol.Message) bool { return m.Type == protocol.TypeFinishUp && m.Finish == nil })
 }
+
+// What a hook costs when nobody has been asked, which is nearly always.
+func BenchmarkFinishUpWithNobodyAsked(b *testing.B) {
+	var srv Server
+	e := claude.Event{Name: "PostToolUse", SessionID: "s-1B1"}
+	for b.Loop() {
+		srv.finishTell("t", e.SessionID, e.Name)
+		srv.finishMoved("t", e, false)
+	}
+}
