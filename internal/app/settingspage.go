@@ -401,8 +401,8 @@ type settingsPage struct {
 	// entering is whether the click being handled is the one that goes into an
 	// editor, which was drawn as it is from outside.
 	entering bool
-	// giveBack puts back what was typed for a change that wasn't saved.
-	giveBack func(m *Model)
+	// giveBack puts back what was typed for changes that weren't saved.
+	giveBack []func(m *Model)
 	finder   *settings.Finder
 	find     *Input // the finding line
 	group    string // the group in the middle when nothing is typed there
@@ -461,8 +461,8 @@ var errMeanwhile = errors.New("it was changed in the file just before, so look a
 // was put in the file by hand meanwhile isn't written over.
 func (m *Model) changeWhole(c placeChange, next settings.File) error {
 	return m.settingChange(next, nil, m.writeWhole(c), func(m *Model, err error) {
-		if p := m.settingsPage; p != nil && errors.Is(err, errMeanwhile) {
-			p.giveBack = c.Refused
+		if p := m.settingsPage; p != nil && c.Refused != nil && errors.Is(err, errMeanwhile) {
+			p.giveBack = append(p.giveBack, c.Refused)
 		}
 		m.settingSaved(err)
 	})

@@ -700,3 +700,49 @@ func TestAProjectSavedAsTheWindowGoes(t *testing.T) {
 		}
 	}
 }
+
+// Save, then Cancel or more typing before the folder has been looked for: the
+// window going then doesn't save what was left.
+func TestAProjectLeftIsntSavedAsTheWindowGoes(t *testing.T) {
+	for name, leave := range map[string]func(w *realWindow){
+		"Cancel":      func(w *realWindow) { w.keys("tab", "tab", "tab", "tab", "tab", "enter") },
+		"typing more": func(w *realWindow) { w.keys("x") },
+	} {
+		seenModels(t)
+		w := realHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+		w.does(keys.Settings)
+		w.settle()
+		goToRow(t, w.harness, "+ Add a project")
+		w.keys("enter")
+		typeText(w.harness, "Garden")
+		w.settle()
+		w.keys("enter")
+		leave(w)
+		w.m.finishWork(&strings.Builder{})
+		if got := fileValue(t, w.path, "standingProjects"); got != `[{"name":"Ops"}]` {
+			t.Errorf("%s: the file has %s", name, got)
+		}
+	}
+}
+
+// What was typed for a change that's refused waits for whoever is looking for
+// another setting by then.
+func TestARefusalDoesntTakeTheKeys(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	p := h.m.settingsPage
+	backs := []string{}
+	typeText(h, "the")
+	for _, one := range []string{"one", "two"} {
+		p.giveBack = append(p.giveBack, func(*Model) { backs = append(backs, one) })
+	}
+	typeText(h, "me")
+	if p.find.Value() != "theme" || len(backs) != 0 {
+		t.Errorf("finding %q, and given back %v", p.find.Value(), backs)
+	}
+	h.press("ctrl+u", "down")
+	if !slices.Equal(backs, []string{"one", "two"}) {
+		t.Errorf("then it's %v", backs)
+	}
+}

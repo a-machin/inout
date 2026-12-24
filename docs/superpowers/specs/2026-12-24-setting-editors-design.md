@@ -16,6 +16,7 @@ Model sizes, the projects that are always there and plugins' settings can be cha
 - A save goes through `changeInPlace`, so it has the same checks, list of changes and undo as any other setting.
 - **A hand edit isn't written over.** Just before it saves, InOut looks at the table in the file again. If it has changed, nothing is saved, the row says so, and what was typed is still there to save again.
 - **A project is known by its name, not its place in the list**, so what's half typed for one stays when others are added or removed.
+- **Save on a project is kept when the window closes** while its folder is still being looked for. If the folder isn't there, that's said in the terminal. Cancelled before that, it isn't saved.
 - **No letter changes anything**, for someone who thinks they're typing. A digit on a model starts a size.
 - The roles and the models seen are read once, off the keys, as Settings opens (`placefacts.go`). A folder and a role are looked for off the keys too.
 - The list of changes names the row: "Size of claude-opus-5-5, from InOut works it out to 1,000,000 tokens".
@@ -40,7 +41,6 @@ Model sizes, the projects that are always there and plugins' settings can be cha
 
 ## Known gaps
 
-- Closing the window in the moment after Save on a project, while its folder is being looked for, loses that save without saying so.
 - If the project being changed is renamed or removed in the file, or by another window, what was typed for it goes.
 - With a server from before this, Settings can say no plugins are installed.
 - The file is looked at and then written, so an edit made by hand in the instant between is lost.

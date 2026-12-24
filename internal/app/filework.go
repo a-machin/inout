@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -56,12 +58,21 @@ type fileWork struct {
 	// then is called in Update with what do gave, once the window has taken the
 	// files as they are now. Without one, an error is said.
 	then func(m *Model, err error) tea.Cmd
-	// ending is what then would have gone on to do to the files, for when the
-	// window ends before then is called. The Model may still be in use, so it
-	// mustn't touch it either.
-	ending func() error
+	// ending is the save that then goes on to, for when the window ends before
+	// then is called.
+	ending *endingSave
 	// apart is for work after which the window takes nothing from the files.
 	apart bool
+}
+
+// endingSave is a save that waits on something being looked for first.
+type endingSave struct {
+	// wanted is asked at the end of each Update: whoever asked for the save may
+	// have left it since, or typed more.
+	wanted  func() bool
+	dropped atomic.Bool
+	// write saves it. The Model may still be in use, so it mustn't touch it.
+	write func() error
 }
 
 // changes reports whether w leaves the files different from the copy as it
@@ -91,6 +102,9 @@ type fileWorkMsg struct {
 
 // later has w done, after what's waiting already.
 func (m *Model) later(w fileWork) {
+	if w.ending != nil {
+		m.endings = append(m.endings, w.ending)
+	}
 	f := &m.worker
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -167,8 +181,8 @@ func (f *fileWorker) finish() (any bool, failed error) {
 			msg = &one
 		}
 		err := msg.err
-		if err == nil && msg.work.ending != nil {
-			err = msg.work.ending()
+		if e := msg.work.ending; err == nil && e != nil && !e.dropped.Load() {
+			err = e.write()
 		}
 		msg, any = nil, true
 		if err == nil {
@@ -233,6 +247,10 @@ func leavingWhy(err error) string {
 // startWork is the command for the next thing waiting, nil when there's none
 // or one is on its way.
 func (m *Model) startWork() tea.Cmd {
+	for _, e := range m.endings {
+		e.dropped.Store(!e.wanted())
+	}
+	m.placeGiveBack()
 	file, dir, changes, f := m.settingsFile, m.themeDir(), m.settingsLog, &m.worker
 	read := func() files { return readFiles(file, dir, changes) }
 	if !f.background {
@@ -259,9 +277,12 @@ func (m *Model) startWork() tea.Cmd {
 // made here since, which it hasn't got: that one's own answer has both.
 func (m *Model) workDone(msg fileWorkMsg) tea.Cmd {
 	m.worker.out = false
-	m.worker.mu.Lock()
-	m.worker.last = nil
-	m.worker.mu.Unlock()
+	defer func() { // once then has asked for what follows, so that it's never in neither
+		m.worker.mu.Lock()
+		m.worker.last = nil
+		m.worker.mu.Unlock()
+		m.endings = slices.DeleteFunc(m.endings, func(e *endingSave) bool { return e == msg.work.ending })
+	}()
 	if msg.read && !m.worker.changeWaits() {
 		m.takeFiles(msg.files)
 	}

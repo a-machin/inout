@@ -323,14 +323,17 @@ func (m *Model) savedOne() {
 }
 
 // placeGiveBack tells whoever asked for a change that it was refused, once no
-// other is being saved.
+// other is being saved. While something else is being typed it waits, so that
+// the keys aren't taken halfway through a word. It's asked again after each
+// key.
 func (m *Model) placeGiveBack() {
 	p := m.settingsPage
-	if p == nil || p.giveBack == nil || m.saving() {
+	if p == nil || len(p.giveBack) == 0 || m.saving() || !m.placeShowing() ||
+		p.typing() || !p.inside && p.finding() || m.unsaved() != "" {
 		return
 	}
-	back := p.giveBack
-	p.giveBack = nil
+	back := p.giveBack[0]
+	p.giveBack = p.giveBack[1:]
 	back(m)
 }
 

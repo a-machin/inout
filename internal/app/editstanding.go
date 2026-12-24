@@ -235,12 +235,13 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 	var why error
 	field := 0
 	e.looks = form
-	m.later(fileWork{apart: true, ending: func() error {
+	wanted := func() bool { return m.settingsPage == p && e.form == form && slices.Equal(form.values(), v) }
+	m.later(fileWork{apart: true, ending: &endingSave{wanted: wanted, write: func() error {
 		if why != nil {
 			return why
 		}
 		return write() // Save was pressed, so it's saved though the window went
-	}, do: func() error {
+	}}, do: func() error {
 		if field, why = standFolder, folderWrong(folder); why == nil {
 			field, why = standRole, roleWrong(role)
 		}
