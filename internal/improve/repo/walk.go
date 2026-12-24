@@ -33,6 +33,7 @@ type file struct {
 
 // found is what a walk of the listed paths came to.
 type found struct {
+	key     []byte // see hideKey
 	files   map[string]file
 	skipped map[string]string // path to reason
 	// kept are the skipped paths that are still there but couldn't be read
@@ -73,9 +74,9 @@ const (
 )
 
 // walk reads the files l lists under home. It opens only the folders the
-// list names, never the rest of home.
-func walk(home string, l list) *found {
-	f := &found{files: map[string]file{}, skipped: map[string]string{}}
+// list names, never the rest of home. key is the one for what is hidden.
+func walk(home string, l list, key []byte) *found {
+	f := &found{key: key, files: map[string]file{}, skipped: map[string]string{}}
 	for _, in := range l.include {
 		f.descend(home, l, "", in.names, in.below)
 	}
@@ -199,7 +200,7 @@ func (f *found) one(home string, l list, rel string) {
 	case !ok:
 		f.keep(rel, tooBig)
 	default:
-		b, why := hide(rel, got.data)
+		b, why := hide(rel, f.key, got.data)
 		if why != "" {
 			f.keep(rel, why)
 			return
@@ -216,8 +217,12 @@ func (f *found) hid(b blanked) {
 		if json.Unmarshal(raw, &s) != nil {
 			s = string(raw)
 		}
-		if len(s) >= shortest {
-			f.hidden = append(f.hidden, s)
+		// In "Bearer abc123" the secret is the second word. A path is in too
+		// much else, and is no secret.
+		for i, part := range append([]string{s}, strings.Fields(s)...) {
+			if len(part) >= shortest && !strings.HasPrefix(part, "/") && !strings.HasPrefix(part, "~") && (i == 0 || strings.ContainsAny(part, "0123456789")) {
+				f.hidden = append(f.hidden, part)
+			}
 		}
 	}
 	// One value can be the start of another.

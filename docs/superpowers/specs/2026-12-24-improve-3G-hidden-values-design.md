@@ -20,7 +20,13 @@ Not goals: rewriting history that is already there, changing when the history re
 
 `"API_TOKEN": "<hidden by InOut: env.API_TOKEN>"`
 
-The path is where the value was in the file. Each blank in a file is different (a name that is there twice gets a number), so a line that moves takes its own value with it. Only the value's own characters are replaced, so the lines stay the same lines and git's changes are the same changes.
+The name is where the value was in the file, so a line that moves takes its own value with it. In a list that isn't enough: two hooks can differ only in a hidden address, and one added above would give each the next one's name. There, and for a name used twice, the blank has a tag as well:
+
+`"url": "<hidden by InOut: hooks.Stop[].hooks[].url 3fa91c07be12>"`
+
+The tag is made from the value and a random key (HMAC-SHA256, cut to 12 characters). The key is in `hide-key` in the instructions repo's folder, in no commit. The same value always gets the same tag, and without the key the tag says nothing about it. A changed token under `env` leaves no trace in the history; one in a hook shows as a new tag.
+
+Only the value's own characters are replaced, so the lines stay the same lines and git's changes are the same changes.
 
 ## What is blanked in Claude's settings
 
@@ -46,7 +52,7 @@ InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. Tha
 
 `put` already reads the real file and refuses if it isn't what was committed. It now blanks what it read before comparing, which also gives it each blank's real value. Then:
 
-1. The new text has to be valid JSON, with exactly the blanks the file has now. None gone, none new, none twice. Otherwise nothing is written and the change is skipped with the reason.
+1. The new text has to be valid JSON, with exactly the blanks the file has now, no more and no fewer. Otherwise nothing is written and the change is skipped with the reason.
 2. Each blank is replaced with the real value read from the disk just now, so a token changed by hand since the run started is the one that stays.
 3. The result is blanked again and must give the same text. This stops a value moving from `env` to somewhere it would show.
 
@@ -60,6 +66,6 @@ A run can't add, change or remove a hidden value. It can move or rename one, as 
 
 - `Diff` and `Patch` blank both sides before comparing, so a run from before this can't print a value.
 - A run's branch starts from a commit with no parent, holding the blanked files. `git log -p` in the run's folder then shows only the run, not older commits that may have a value in them.
-- The digest is searched for the real hidden values (8 characters or more) before it's written.
+- The digest is searched for the real hidden values (8 characters or more, paths left out) before it's written.
 
 A session that goes looking, by reading `main` in the instructions repo or the real settings files, still can. Its role tells it not to.

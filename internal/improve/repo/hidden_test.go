@@ -3,15 +3,19 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/improve"
 )
+
+var testKey = []byte("a key for tests")
 
 const (
 	token  = "made-up-token-1111"
@@ -257,7 +261,10 @@ func TestAcceptingAChangeToTheHiddenLineItself(t *testing.T) {
 // Half of a move would leave the value nowhere, or in two places.
 func TestAcceptingHalfAMoveOfAHiddenValueWritesNothing(t *testing.T) {
 	f := newFixture(t)
-	long := strings.Repeat("    \"PAD\": \"padding\",\n", 12)
+	long := ""
+	for i := range 12 {
+		long += fmt.Sprintf("    \"PAD%d\": \"padding\",\n", i)
+	}
 	f.write(claudeSettings, "{\n  \"env\": {\n    \"MOVES\": \""+token+"\",\n"+long+"    \"END\": \"end-hidden\"\n  }\n}\n")
 	was := f.read(claudeSettings)
 	r := f.start()
@@ -307,7 +314,9 @@ func TestAcceptingAfterAHiddenValueWasAddedAboveAnother(t *testing.T) {
 	added := strings.Replace(secretSettings(token), `    "Stop": [`+"\n",
 		`    "Stop": [`+"\n"+`      {"hooks": [{"type": "http", "headers": {"Authorization": "Bearer another-made-up"}}]},`+"\n", 1)
 	r.write(claudeSettings, added)
-	r.apply(Choice{All: true})
+	if a := r.apply(Choice{All: true}); len(a.Accepted) != 2 {
+		t.Errorf("%+v", a)
+	}
 	got := r.read(claudeSettings)
 	if undone := strings.NewReplacer("sonnet", "opus", "60", "30").Replace(got); undone != added {
 		t.Errorf("the real settings are\n%s", got)
@@ -470,6 +479,19 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"extraKnownMarketplaces": {"m": {"source": {"url": "https://tok@x.test/a.git"}}}}`:         true,
 		`{"someToken": "x"}`: true,
 
+		`{"env": {"": "x"}, "": {"env": "x"}}`:                                        true,
+		`{"hooks": {"S": [{"command": "send https://api.telegram.org/bot12:ab/x"}]}}`: true,
+		`{"hooks": {"S": [{"command": "OPENAI_KEY=abc run"}]}}`:                       true,
+		`{"hooks": {"S": [{"command": "run sk-ant-madeup1"}]}}`:                       true,
+		`{"hooks": {"S": [{"command": "DB_PASS=abc run"}]}}`:                          true,
+		`{"hooks": {"S": [{"command": "curl -H 'X-Auth: abc'"}]}}`:                    true,
+		`{"hooks": {"S": [{"command": "curl -H 'Cookie: session=abc'"}]}}`:            true,
+		`{"hooks": {"S": [{"command": "mysql -pabc"}]}}`:                              true,
+		`{"hooks": {"S": [{"command": "run --key abc"}]}}`:                            true,
+
+		`{"permissions": {"allow": ["Bash(pwd:*)", "Bash(git push -u origin:*)", "Bash(psql -U postgres:*)", "Bash(sudo -u www:*)"]}}`:            false,
+		`{"permissions": {"allow": ["Bash(gh auth token:*)", "Bash(npm token:*)", "Bash(git credential:*)", "Bash(kubectl get secret:*)"]}}`:      false,
+		`{"hooks": {"S": [{"command": "docker run -u 1000:1000 x"}, {"command": "PWD=$(pwd) make"}, {"command": "echo basic validation done"}]}}`: false,
 		`{"env": {"A": null}}`: false,
 		`{"env": {}}`:          false,
 		`{"extraKnownMarketplaces": {"m": {"source": {"url": "https://x.test/a.git"}}}}`:                                      false,
@@ -480,7 +502,7 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"permissions": {"allow": ["Bash(git push:*)", "Read(~/.claude/*.env)", "mcp__x__get"]}}`:                            false,
 		`{"model": "opus", "enabledPlugins": {"a@b": true}, "cleanupPeriodDays": 30}`:                                         false,
 	} {
-		b, why := hide(claudeSettings, []byte(in))
+		b, why := hide(claudeSettings, testKey, []byte(in))
 		if why != "" || (len(b.real) > 0) != hidden {
 			t.Errorf("%s: hid %q, %s", in, b.real, why)
 			continue
@@ -491,7 +513,7 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		if !json.Valid(b.data) {
 			t.Errorf("%s became %s", in, b.data)
 		}
-		if real, kept, why := b.restore(claudeSettings, b.data); why != "" || string(real) != in || string(kept) != string(b.data) {
+		if real, kept, why := b.restore(claudeSettings, testKey, b.data); why != "" || string(real) != in || string(kept) != string(b.data) {
 			t.Errorf("%s came back as %s, kept as %s, %s", in, real, kept, why)
 		}
 	}
@@ -499,16 +521,190 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 
 func TestABlankForEachValue(t *testing.T) {
 	in := "{\"env\":{\"A\":\"one\",\"A\":\"two\",\"q\\\"<\\n\":\"th\\\"ree\"},\r\n\t\"hooks\":{\"S\":[{\"url\":\"u\"},{\"url\":\"v\"}]}}"
-	b, why := hide(".claude/settings.local.json", []byte(in))
+	b, why := hide(".claude/settings.local.json", testKey, []byte(in))
 	if why != "" || len(b.real) != 5 {
 		t.Fatalf("%q, %s", b.real, why)
 	}
-	want := "{\"env\":{\"A\":\"<hidden by InOut: env.A>\",\"A\":\"<hidden by InOut: env.A (2)>\",\"q\\\"<\\n\":\"<hidden by InOut: env.q\\\"<\\n>\"},\r\n\t\"hooks\":{\"S\":[" +
-		"{\"url\":\"<hidden by InOut: hooks.S[0].url>\"},{\"url\":\"<hidden by InOut: hooks.S[1].url>\"}]}}"
-	if string(b.data) != want {
-		t.Errorf("it is\n%s\nnot\n%s", b.data, want)
+	out := string(b.data)
+	for _, want := range []string{"\"A\":\"<hidden by InOut: env.A ", "\"<hidden by InOut: env.q\\\"<\\n>\"},\r\n\t\"hooks\"", "[{\"url\":\"<hidden by InOut: hooks.S[].url "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %s in\n%s", want, out)
+		}
 	}
-	if real, _, why := b.restore(claudeSettings, b.data); string(real) != in {
+	if u, v := b.made[3], b.made[4]; u == v {
+		t.Errorf("two values have the blank %s", u)
+	}
+	other, _ := hide(claudeSettings, []byte("another key"), []byte(in))
+	if string(other.data) == out {
+		t.Error("the tags are the same with another key")
+	}
+	if real, _, why := b.restore(claudeSettings, testKey, b.data); string(real) != in {
 		t.Errorf("it came back as\n%s, %s", real, why)
+	}
+}
+
+// hook is a hook that differs from another only in its hidden address.
+func hook(name, timeout string) string {
+	return "      {\n        \"hooks\": [\n          {\n            \"type\": \"http\",\n            \"url\": \"https://x.test/" + name +
+		"\",\n            \"timeout\": " + timeout + "\n          }\n        ]\n      }"
+}
+
+func hookFile(start, stop []string) string {
+	list := func(hooks []string) string {
+		if len(hooks) == 0 {
+			return "[]"
+		}
+		return "[\n" + strings.Join(hooks, ",\n") + "\n    ]"
+	}
+	return "{\n  \"hooks\": {\n    \"Start\": " + list(start) + ",\n    \"Stop\": " + list(stop) + "\n  }\n}\n"
+}
+
+// Hooks that differ only in what is hidden: whatever the user did to the list
+// since, a change goes to the hook it was made to or nowhere.
+func TestAChangeNeverGoesToAnotherHook(t *testing.T) {
+	a, b, c, n := hook("made-up-a", "5"), hook("made-up-b", "5"), hook("made-up-c", "5"), hook("made-up-n", "5")
+	was := []string{a, b, c}
+	slower := func(r run) {
+		at := strings.Index(r.tree(claudeSettings), `"timeout": 5`)
+		text := r.tree(claudeSettings)
+		r.propose(claudeSettings, text[:at]+`"timeout": 60`+text[at+len(`"timeout": 5`):])
+	}
+	move := func(r run) { // the first hook of Stop goes to Start
+		text := r.tree(claudeSettings)
+		from := strings.Index(text, `"Stop": [`+"\n") + len(`"Stop": [`+"\n")
+		to := from + strings.Index(text[from:], "\n      },\n") + len("\n      }")
+		block := text[from:to]
+		text = text[:from] + text[to+2:]
+		r.propose(claudeSettings, strings.Replace(text, `"Start": []`, `"Start": [`+"\n"+block+"\n    ]", 1))
+	}
+	a60 := hook("made-up-a", "60")
+	for _, x := range []struct {
+		name   string
+		change func(run)
+		mine   []string // Stop after the hand edit
+		want   string   // with the change made
+		sure   bool     // it has to be made
+	}{
+		{"timeout, one added above", slower, []string{n, a, b, c}, hookFile(nil, []string{n, a60, b, c}), true},
+		{"timeout, it was removed", slower, []string{b, c}, "", false},
+		{"timeout, swapped", slower, []string{b, a, c}, hookFile(nil, []string{b, a60, c}), false},
+		{"moved, nothing else changed", move, was, hookFile([]string{a}, []string{b, c}), true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.write(claudeSettings, hookFile(nil, was))
+			r := f.start()
+			x.change(r)
+			r.save()
+			mine := hookFile(nil, x.mine)
+			f.write(claudeSettings, mine)
+			got := r.apply(Choice{All: true})
+			if now := f.read(claudeSettings); now != x.want && (x.sure || now != mine) {
+				t.Errorf("%+v\n%s", got, now)
+			}
+		})
+	}
+}
+
+// Git can show a hook moved to another list as brackets that moved round it,
+// and then which hook goes is by where it is, hidden values or not. Each still
+// keeps its own.
+func TestAMoveKeepsEveryHooksValue(t *testing.T) {
+	a, b, c, n := hook("made-up-a", "5"), hook("made-up-b", "6"), hook("made-up-c", "7"), hook("made-up-n", "8")
+	for name, mine := range map[string][]string{"added": {n, a, b, c}, "swapped": {b, a, c}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.write(claudeSettings, hookFile(nil, []string{a, b, c}))
+			r := f.start()
+			text := r.tree(claudeSettings)
+			from := strings.Index(text, `"Stop": [`+"\n") + len(`"Stop": [`+"\n")
+			to := from + strings.Index(text[from:], "\n      },\n") + len("\n      }")
+			r.propose(claudeSettings, strings.Replace(text[:from]+text[to+2:], `"Start": []`, `"Start": [`+"\n"+text[from:to]+"\n    ]", 1))
+			r.save()
+			f.write(claudeSettings, hookFile(nil, mine))
+			r.apply(Choice{All: true})
+			for _, h := range mine {
+				if strings.Count(f.read(claudeSettings), h) != 1 {
+					t.Errorf("not there once: %s\nin\n%s", h, f.read(claudeSettings))
+				}
+			}
+		})
+	}
+}
+
+func TestSwappingHooksIsInTheHistory(t *testing.T) {
+	a, b := hook("made-up-a", "5"), hook("made-up-b", "5")
+	f := newFixture(t)
+	f.write(claudeSettings, hookFile(nil, []string{a, b}))
+	f.commit()
+	f.write(claudeSettings, hookFile(nil, []string{b, a}))
+	if c := f.commit(); c.Commit == "" {
+		t.Error("the history says nothing of it")
+	}
+}
+
+func TestAcceptingOneChangeLeavesTheNextOneFitting(t *testing.T) {
+	f := newFixture(t)
+	f.write(claudeSettings, hookFile(nil, []string{hook("made-up-a", "5"), hook("made-up-b", "5"), hook("made-up-c", "5")}))
+	r := f.start()
+	plain := "      {\"hooks\": [{\"type\": \"command\", \"command\": \"~/bin/one\"}]},\n"
+	text := r.tree(claudeSettings)
+	at := strings.LastIndex(text, `"timeout": 5`)
+	text = text[:at] + `"timeout": 60` + text[at+len(`"timeout": 5`):]
+	r.propose(claudeSettings, strings.Replace(text, `"Stop": [`+"\n", `"Stop": [`+"\n"+plain, 1))
+	r.save()
+	for n := 1; n <= 2; n++ {
+		if a := r.apply(Choice{Accept: []Pick{{claudeSettings, n}}}); len(a.Accepted) != 1 {
+			t.Errorf("change %d: %+v", n, a)
+		}
+	}
+}
+
+// The checks put and restore make for themselves, whatever Diff blocked.
+func TestAHiddenValueIsNeverWrittenOver(t *testing.T) {
+	in := []byte(`{"env": {"A": "one"}, "model": "m"}`)
+	b, _ := hide(claudeSettings, testKey, in)
+	for _, want := range []string{
+		`{"env": {"A": "two"}, "model": "m"}`,
+		`{"env": {"A": "<hidden by InOut: env.A>", "B": "two"}, "model": "m"}`,
+		`{"env": {"A": "<hidden by InOut: env.B>"}, "model": "m"}`,
+		`{"env": {"A": "<hidden by InOut: env.A>", "B": "<hidden by InOut: env.A>"}}`,
+		`{"env": {}, "model": "<hidden by InOut: env.A>"}`,
+		`{"env": {"<hidden by InOut: env.A>": "x"}}`,
+		`{"env": {}}`, `{`, ``,
+	} {
+		if real, _, why := b.restore(claudeSettings, testKey, []byte(want)); why == "" {
+			t.Errorf("%s was written as %s", want, real)
+		}
+	}
+	real, kept, why := b.restore(claudeSettings, testKey, []byte(`{"env": {"B": "<hidden by InOut: env.A>"}}`))
+	if string(real) != `{"env": {"B": "one"}}` || string(kept) != `{"env": {"B": "<hidden by InOut: env.B>"}}` || why != "" {
+		t.Errorf("%s, kept as %s, %s", real, kept, why)
+	}
+
+	f := newFixture(t)
+	f.write(claudeSettings, string(in))
+	if _, why := f.put(testKey, claudeSettings, entry{"100644", blobID(b.data)}, nil); why == "" {
+		t.Error("the file was deleted")
+	}
+	f.real(string(in))
+}
+
+// A panic or a long wait here would be the server's, every five minutes.
+func TestOddSettingsAreReadInGoodTime(t *testing.T) {
+	names := `{"env": {` + strings.Repeat(`"A": "x", `, 50000) + `"A": "x"}}`
+	deep := strings.Repeat("[", 9000) + strings.Repeat("]", 9000)
+	began := time.Now()
+	for _, in := range []string{names, deep, `"x"`, `7`, `[]`, `{"": ""}`, "{\"env\":{\"\xff\":\"\xff\"}}"} {
+		b, why := hide(claudeSettings, testKey, []byte(in))
+		if why != "" {
+			t.Errorf("%.20s: %s", in, why)
+		}
+		if real, _, why := b.restore(claudeSettings, testKey, b.data); string(real) != in {
+			t.Errorf("%.20s didn't come back: %s", in, why)
+		}
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("it took %v", took)
 	}
 }

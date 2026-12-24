@@ -298,6 +298,10 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	if err != nil {
 		return err
 	}
+	key, err := r.hideKey()
+	if err != nil {
+		return err
+	}
 	// Files that go are first: on a Mac's disk skills/foo has to go before
 	// skills/Foo can be made.
 	slices.SortStableFunc(changes, func(a, b change) int {
@@ -305,7 +309,7 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	})
 	written := map[string]*file{}
 	for _, c := range changes {
-		kept, why := r.put(c.path, current[c.path], c.want)
+		kept, why := r.put(key, c.path, current[c.path], c.want)
 		for _, n := range c.hunks {
 			if why != "" {
 				a.Skipped = append(a.Skipped, SkippedPick{Pick{c.path, n}, why})
@@ -532,7 +536,7 @@ func (r *Repo) clearFolders(l list, rel string) {
 // long as it still holds what was committed as was. Hidden values are blanks
 // in want and was, and are written as they are in the file now. It returns
 // what the file holds as it is to be committed, or why it wasn't written.
-func (r *Repo) put(rel string, was entry, want *file) (kept *file, why string) {
+func (r *Repo) put(key []byte, rel string, was entry, want *file) (kept *file, why string) {
 	names := strings.Split(rel, "/")
 	at := r.home
 	for _, n := range names[:len(names)-1] {
@@ -564,7 +568,7 @@ func (r *Repo) put(rel string, was entry, want *file) (kept *file, why string) {
 		if err != nil || !ok {
 			return nil, justChanged
 		}
-		if on, why = hide(rel, got.data); why != "" {
+		if on, why = hide(rel, key, got.data); why != "" {
 			return nil, why
 		}
 		if was != (entry{got.mode, blobID(on.data)}) {
@@ -573,7 +577,7 @@ func (r *Repo) put(rel string, was entry, want *file) (kept *file, why string) {
 		perm = info.Mode().Perm()
 	}
 	if want == nil {
-		if len(on.real) > 0 {
+		if len(on.made) > 0 {
 			return nil, changesHidden
 		}
 		if err := os.Remove(full); err != nil {
@@ -581,7 +585,7 @@ func (r *Repo) put(rel string, was entry, want *file) (kept *file, why string) {
 		}
 		return nil, ""
 	}
-	data, keep, why := on.restore(rel, want.data)
+	data, keep, why := on.restore(rel, key, want.data)
 	if why != "" {
 		return nil, why
 	}
