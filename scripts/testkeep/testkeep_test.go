@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -366,9 +367,22 @@ func (r repo) commit(what string) string {
 }
 
 // test runs go test there, and is its exit code, its output and the notes.
+// screen takes both of a run's outputs, as a terminal does. One bytes.Buffer
+// can't: exec's copy of one wipes what is written to it meanwhile.
+type screen struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (s *screen) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text.Write(b)
+}
+
 func (r repo) test(base bool, args ...string) (int, string, string) {
 	r.t.Helper()
-	var out bytes.Buffer
+	var out screen
 	run := runner{files: r.t.TempDir(), command: append([]string{"go", "test", "-count=1"}, args...), out: &out, errOut: &out}
 	code := 0
 	if base {
@@ -377,7 +391,7 @@ func (r repo) test(base bool, args ...string) (int, string, string) {
 		code = run.run()
 	}
 	notes, _ := os.ReadFile(filepath.Join(run.files, "notes"))
-	return code, out.String(), string(notes)
+	return code, out.text.String(), string(notes)
 }
 
 func TestWhereABranchStarted(t *testing.T) {
@@ -412,7 +426,7 @@ func TestAStoppedRunIsNotKept(t *testing.T) {
 	newRepo(t)
 	stopped := make(chan os.Signal, 1)
 	stopped <- os.Interrupt
-	var out bytes.Buffer
+	var out screen
 	run := runner{files: t.TempDir(), command: []string{"go", "test", "-count=1", "./app"}, out: &out, errOut: &out, stopped: stopped}
 	if code := run.run(); code != 1 {
 		t.Errorf("exit %d", code)
