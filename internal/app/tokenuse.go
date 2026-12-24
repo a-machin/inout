@@ -51,7 +51,7 @@ func summaryOff(f sessionFacts) string {
 	case f.Main && t.LastPrompt == "" && t.PromptAt == 0:
 		return spend.Off + ", so it waits for your first message"
 	}
-	return spend.Off
+	return "Summary off: token use is low"
 }
 
 // openTokenUse opens Settings on the setting.
