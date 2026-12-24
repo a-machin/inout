@@ -100,8 +100,13 @@ The line in the instructions that would teach it is the user's to add:
 
 ## Changed after review
 
-- A post for a workstream stays with the session that was its newest when it was
-  posted. Before, starting 1B2 while 1B1 had a held post meant neither got it.
+- Who a post is held for is saved as it's posted, in `delivered.json` with what
+  each session has been given. Working it out afterwards lost posts: starting 1B2
+  and closing 1B1, which had one waiting, meant neither got it.
+- If the session closes, or stops being the main agent, before it was given the
+  post, the post passes to the next one: the new main agent, or a later session
+  on that workstream. With none open, it waits for one.
+- Posts nobody holds go to the same sessions as before all this.
 - Nothing is held for Codex and other agents: only Claude's prompts bring posts,
   so another agent could have worked on without knowing one was there.
 - The wake comes 45 minutes after the post or 55 minutes after the session's last
@@ -119,3 +124,7 @@ The line in the instructions that would teach it is the user's to add:
   without typing, wakes it for the post.
 - A project with a due post for a session that can't be woken has its forum looked
   at each minute, not every ten.
+- Claude is given posts with a prompt, or just after it uses a tool. A turn that
+  starts with no prompt gets them after its first tool.
+- A post made in the moment a new session starts can reach both that one and the
+  one before it, as it could before.

@@ -307,11 +307,11 @@ func TestAHeldPostStaysWithTheSessionItNamed(t *testing.T) {
 func TestAPostForLaterWakesAnotherAgent(t *testing.T) {
 	r := store.TabRecord{Kind: agentKind, Key: "1B1"}
 	p := work.Post{ID: "p1", From: work.From{Tab: "x", Key: "1A1"}, Kind: "status", Text: "One", Affects: []string{"1B1"}, Later: []string{"1B1"}}
-	if heldFor([]work.Post{p}, r, p, true) {
+	if canHold([]work.Post{p}, r, p, true) {
 		t.Fatal("it's held for an agent whose prompts don't bring it")
 	}
 	r.Kind = "claude"
-	if !heldFor([]work.Post{p}, r, p, true) {
+	if !canHold([]work.Post{p}, r, p, true) {
 		t.Fatal("it isn't held for a Claude")
 	}
 }
@@ -362,4 +362,194 @@ func TestAnAnswerIsNeverHeld(t *testing.T) {
 	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-1B1"})
 	second := answer("No, right")
 	eventually(t, 10*time.Second, "the wake as it's posted", func() bool { return typed(out) == wakeText(first)+"\n"+wakeText(second)+"\n" })
+}
+
+// givenBy is the ids of the posts tab's hook is given, and says it gave, as
+// Claude's hook does on a prompt and after a tool.
+func givenBy(t *testing.T, srv *Server, tab string) []string {
+	t.Helper()
+	var got struct {
+		Posts []work.Post `json:"posts"`
+	}
+	opAnswer(t, srv, "forum-pending", tab, nil, &got)
+	var ids []string
+	for _, p := range got.Posts {
+		ids = append(ids, p.ID)
+	}
+	if len(ids) > 0 {
+		if _, fail := opCall(t, srv, "forum-delivered", tab, map[string]any{"ids": ids}); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	return ids
+}
+
+// A new server that takes over the tabs from what the last one saved still has
+// every held post to give, once and in order, and still wakes for one.
+func TestHeldPostsOutliveANewServer(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	due, out := sessionTab(t, ts, dir, "1C1", claude.Done)
+	var want []string
+	for _, text := range []string{"One", "Two"} {
+		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: text,
+			Affects: []string{"1B1", "1C1"}, Later: []string{"1B1", "1C1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, p.ID)
+	}
+	restart := func() {
+		t.Helper()
+		ts.DetachAll()
+		recs := saved(t)
+		ts = newTabs(t)
+		Start(ts, recs)
+		srv = newServer(ts, "")
+		t.Cleanup(srv.close)
+		if ts.Get(id) == nil || ts.Get(due) == nil {
+			t.Fatal("a tab didn't come back")
+		}
+	}
+
+	restart()
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, due, out, "a new server started")
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: "Carry on"})
+	if got := givenBy(t, srv, id); !slices.Equal(got, want) {
+		t.Fatalf("after a restart its next prompt gives it %v, want %v", got, want)
+	}
+
+	restart()
+	if got := givenBy(t, srv, id); len(got) != 0 {
+		t.Fatalf("after another restart it's given %v again", got)
+	}
+	after(srv, laterWait+time.Minute) // it came due while InOut was closed
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "1C1's wake", func() bool { return typed(out) != "" })
+	if got := givenBy(t, srv, due); !slices.Equal(got, want) {
+		t.Fatalf("its wake gives it %v, want %v", got, want)
+	}
+}
+
+// A held post comes with the next turn whoever starts it, on low too: the
+// user, another session, or Claude itself, whose first tool brings it.
+func TestAHeldPostComesWithAnyTurn(t *testing.T) {
+	for name, ev := range map[string]claude.Event{
+		"the user":        {Name: "UserPromptSubmit", Prompt: "Carry on"},
+		"another session": {Name: "UserPromptSubmit", Prompt: "From 1A1: how far have you got?"},
+		"Claude itself":   {Name: "PostToolUse"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			srv.mayWakeHeld = func() bool { return false }
+			id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+			first, second := laterPost(t, srv, "One"), laterPost(t, srv, "Two")
+			leftAlone(t, srv, id, out, "before its turn")
+			ev.SessionID = "s-1B1"
+			hookVia(t, srv, id, pidOf(ts, id), ev)
+			if got := givenBy(t, srv, id); !slices.Equal(got, []string{first.ID, second.ID}) {
+				t.Fatalf("it's given %v, want %s then %s", got, first.ID, second.ID)
+			}
+			if got := givenBy(t, srv, id); len(got) != 0 {
+				t.Fatalf("it's given %v again", got)
+			}
+		})
+	}
+}
+
+// openAt is sessionTab for a session made at at.
+func openAt(t *testing.T, ts *Tabs, dir, key string, at int64) string {
+	t.Helper()
+	id, _ := sessionTab(t, ts, dir, key, claude.Done)
+	ts.update(id, func(r *store.TabRecord) bool { r.Created = at; return true })
+	return id
+}
+
+func closeTab(t *testing.T, ts *Tabs, id string) {
+	t.Helper()
+	ts.Close(id)
+	eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil })
+}
+
+func hasWaiting(t *testing.T, srv *Server, id, who string, want ...string) {
+	t.Helper()
+	if got := waitingIDs(srv, id); !slices.Equal(got, want) {
+		t.Fatalf("%s's next prompt gives it %v, want %v", who, got, want)
+	}
+}
+
+// A session closed before it was given a held post leaves it to the next one
+// on its workstream, and to no other once that one has had it.
+func TestAHeldPostPassesToTheNextSession(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	first, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	p := laterPost(t, srv, "One")
+	next := openAt(t, ts, dir, "1B2", p.At+5)
+	hasWaiting(t, srv, next, "1B2, with 1B1 still there")
+	closeTab(t, ts, first)
+	hasWaiting(t, srv, next, "1B2", p.ID)
+	srv.markDelivered(next, []string{p.ID})
+	closeTab(t, ts, next)
+	hasWaiting(t, srv, openAt(t, ts, dir, "1B3", p.At+9), "1B3")
+}
+
+// The same for a main agent another takes over from, whose tab stays open.
+func TestAHeldPostPassesToTheNextMain(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	was, _ := sessionTab(t, ts, dir, "main", claude.Done)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
+		Affects: []string{"main"}, Later: []string{"main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(was, func(r *store.TabRecord) bool { r.Key = "0"; return true })
+	next := openAt(t, ts, dir, "main", p.At+5)
+	hasWaiting(t, srv, next, "the new main agent", p.ID)
+	hasWaiting(t, srv, was, "the old one")
+}
+
+// A newer session that was closed when the post was made, and opened again
+// since, doesn't take it from the one it was held for.
+func TestAReopenedSessionTakesNoHeldPost(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
+		Affects: []string{"1B"}, Later: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(id, func(r *store.TabRecord) bool { r.Created = p.At - 9; return true })
+	reopened := openAt(t, ts, dir, "1B3", p.At-5)
+	hasWaiting(t, srv, id, "1B2", p.ID)
+	hasWaiting(t, srv, reopened, "1B3")
+}
+
+// Posts a closed session dealt with don't go back to an older one on its
+// workstream because a newer one has started.
+func TestAnOlderSessionIsntGivenWhatAnotherHad(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	old, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	had, _ := sessionTab(t, ts, dir, "1B2", claude.Working)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One", Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.markDelivered(had, []string{p.ID})
+	openAt(t, ts, dir, "1B3", p.At+5)
+	closeTab(t, ts, had)
+	hasWaiting(t, srv, old, "1B1")
+}
+
+// A held post passed on to another agent than Claude wakes it: its prompts
+// wouldn't bring it.
+func TestAPostPassedToAnotherAgentWakesIt(t *testing.T) {
+	srv, _, _ := forumServer(t)
+	p := work.Post{ID: "p1", At: time.Now().Unix()}
+	if srv.heldStill(store.TabRecord{Kind: agentKind, Key: "1B2"}, p) {
+		t.Fatal("it waits for a prompt that won't bring it")
+	}
+	if !srv.heldStill(store.TabRecord{Kind: "claude", Key: "1B2"}, p) {
+		t.Fatal("it doesn't wait for a Claude's next prompt")
+	}
 }

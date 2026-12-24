@@ -4,7 +4,7 @@ import "regexp"
 
 // readyToMerge finds a post that hands work over to be merged, such as "ready
 // for you to merge", over a line end or bold as well.
-var readyToMerge = regexp.MustCompile(`(?i)\bready\b[^.]{0,20}\bmerg`)
+var readyToMerge = regexp.MustCompile(`(?i)\bready(\b|_)[^.]{0,40}(\b|_)merg`)
 
 // CanWait reports whether p, which names the session called key in Affects,
 // may wait for that session's next turn rather than wake it. Its author says

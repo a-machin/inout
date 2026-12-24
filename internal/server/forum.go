@@ -50,10 +50,12 @@ type projectForum struct {
 	heldReads int
 }
 
-// tabMarks is the posts one tab has been given, by id.
+// tabMarks is the posts one tab has been given, by id, and those held for it
+// with the key it had then, given since or not (see later.go).
 type tabMarks struct {
-	Delivered []string `json:"delivered,omitempty"`
-	Woken     []string `json:"woken,omitempty"`
+	Delivered []string          `json:"delivered,omitempty"`
+	Woken     []string          `json:"woken,omitempty"`
+	Held      map[string]string `json:"held,omitempty"`
 }
 
 // forumFor is project's forum, opened the first time it is asked for.
@@ -201,18 +203,24 @@ func (s *Server) wake(project string, p work.Post) {
 	pf.mu.Lock()
 	records := projectRecords(s.tabs.List(), project)
 	var woken []store.TabRecord
+	held := false
 	for _, r := range records {
-		newest := newestThen(records, r.Key, p.At)
+		newest := newestOnWorkstream(records, r.Key)
 		if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
 			continue
 		}
-		if heldFor(posts, r, p, newest) {
+		if canHold(posts, r, p, newest) {
+			pf.marksOf(r.ID).hold(p.ID, r.Key)
+			held = true
 			pf.lookBy(s.dueAt(r, p))
 			continue
 		}
 		if s.claimWake(pf, r, p) {
 			woken = append(woken, r)
 		}
+	}
+	if held {
+		pf.save()
 	}
 	pf.mu.Unlock()
 	for _, r := range woken {
@@ -248,15 +256,13 @@ func (s *Server) wakeWaiting(tab string) {
 		return
 	}
 	r := records[i]
+	pf.passOn(records)
+	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(records, r, p, newest) {
 			continue
 		}
-		newest := newestThen(records, r.Key, p.At)
-		if !work.Names(p.Affects, r.Key, newest) {
-			continue
-		}
-		if heldFor(posts, r, p, newest) && s.heldStill(r, p) {
+		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
 			if at := s.dueAt(r, p); s.now().Before(at) {
 				pf.lookBy(at)
 			}
@@ -625,15 +631,14 @@ func (s *Server) unseenPosts(tab string) []work.Post {
 		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
 		return nil
 	}
-	records := projectRecords(s.tabs.List(), rec.ProjectID)
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
+	records := projectRecords(s.tabs.List(), rec.ProjectID)
+	pf.passOn(records)
+	newest := newestOnWorkstream(records, rec.Key)
 	var out []work.Post
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < rec.Created || pf.has(tab, p.ID, false) {
-			continue
-		}
-		if slices.Contains(p.Affects, "all") || (rec.Key != "" && work.Names(p.Affects, rec.Key, newestThen(records, rec.Key, p.At))) {
+		if p.From.Tab != tab && !pf.has(tab, p.ID, false) && pf.isFor(records, rec, p, newest) {
 			out = append(out, p)
 		}
 	}
@@ -751,18 +756,36 @@ func projectRecords(tabs []*Tab, project string) []store.TabRecord {
 	return out
 }
 
-// newestThen is whether key, a session such as "1B2", was the newest on its
-// workstream ("1B") when a post was made, at at: no other open session among
-// records has the same workstream, a higher number and was there by then. A
-// session opened since doesn't take what the one before it hasn't been given
-// yet. A key that isn't a session is never newest.
-func newestThen(records []store.TabRecord, key string, at int64) bool {
+// isFor reports whether p is one for session r to be given: held for it, or
+// made since it was and naming it, unless p is another's on r's workstream.
+// newest is whether r is the newest there. pf.mu must be held.
+func (pf *projectForum) isFor(records []store.TabRecord, r store.TabRecord, p work.Post, newest bool) bool {
+	if pf.heldFor(r.ID, p.ID) {
+		return true
+	}
+	if p.At < r.Created {
+		return false
+	}
+	if slices.Contains(p.Affects, "all") {
+		return true
+	}
+	if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
+		return false
+	}
+	return work.Names(p.Affects, r.Key, false) || !pf.anothers(records, r, p.ID)
+}
+
+// newestOnWorkstream is whether key, a session such as "1B2", is the newest
+// open session on its workstream ("1B") among records: no other has the
+// same workstream and a higher number. A key that isn't a session is
+// never newest.
+func newestOnWorkstream(records []store.TabRecord, key string) bool {
 	ws, n, ok := splitSession(key)
 	if !ok {
 		return false
 	}
 	for _, r := range records {
-		if ows, on, ok := splitSession(r.Key); ok && ows == ws && on > n && r.Created <= at {
+		if ows, on, ok := splitSession(r.Key); ok && ows == ws && on > n {
 			return false
 		}
 	}
