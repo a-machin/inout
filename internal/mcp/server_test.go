@@ -481,6 +481,7 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["repo-memory"] = "## For good"
 	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
 	f.answers["move-tab"] = "moved 1 tabs"
+	f.answers["themes"] = "made"
 	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
 	f.answers["role-write"] = "/roles/tester.md"
 	f.answers["project-grow"] = "t11"

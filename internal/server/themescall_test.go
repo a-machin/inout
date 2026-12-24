@@ -108,6 +108,7 @@ func TestWhatAThemeCallRefuses(t *testing.T) {
 		"no colours":     {themesAsked{Action: "change", ID: "warm"}, "which colours"},
 		"no such theme":  {themesAsked{Action: "change", ID: "nope", Colours: map[string]string{"accent": "#ffffff"}}, "no such file"},
 		"a path":         {themesAsked{Action: "delete", ID: "../settings"}, "no such file"},
+		"the wrong case": {themesAsked{Action: "delete", ID: "Warm"}, "no such file"},
 		"no theme":       {themesAsked{Action: "delete"}, "which theme"},
 		"no name":        {themesAsked{Action: "rename", ID: "warm"}, "new name"},
 		"no such action": {themesAsked{Action: "paint"}, "no action"},
@@ -177,5 +178,63 @@ func TestAnAgentTurnsAPairOver(t *testing.T) {
 	}
 	if _, can := acts.Find("toggle-theme"); !can {
 		t.Error("an agent can't run it")
+	}
+}
+
+func TestABrokenThemeIsDeletedAndPutBack(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	path := filepath.Join(srv.themeDir(), "themes", "torn.json")
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	const torn = "{\"name\": \"Caf\xe9\", " // cut off, and not UTF-8
+	must(t, os.WriteFile(path, []byte(torn), 0o644))
+	gone, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "delete", ID: "torn"})
+	if fail != "" || themeFile(srv, "torn") != "" {
+		t.Fatalf("deleting gave %+v, %q", gone, fail)
+	}
+	if _, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "undo", Change: gone.Change}); fail != "" || themeFile(srv, "torn") != torn {
+		t.Errorf("undoing gave %q, the file is %q", fail, themeFile(srv, "torn"))
+	}
+}
+
+func TestALinkedThemeIsntDeleted(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	path := filepath.Join(srv.themeDir(), "themes", "warm.json")
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	kept := filepath.Join(t.TempDir(), "warm.json")
+	must(t, os.WriteFile(kept, []byte(`{"name": "Warm", "extends": "nord"}`), 0o644))
+	must(t, os.Symlink(kept, path))
+	if _, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "delete", ID: "warm"}); !strings.Contains(fail, "is a link") || themeFile(srv, "warm") == "" {
+		t.Errorf("gave %q", fail)
+	}
+}
+
+// One of the user's that changes InOut's own of the same name is copied whole.
+func TestACopyOfAThemeOverInOutsOwn(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	path := filepath.Join(srv.themeDir(), "themes", "nord.json")
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(t, os.WriteFile(path, []byte(`{"name": "My Nord", "extends": "nord", "colours": {"accent": "#d08770"}}`), 0o644))
+	made, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "make", ID: "nord", Name: "Copy"})
+	if fail != "" || strings.Contains(themeFile(srv, made.ID), "extends") {
+		t.Fatalf("made %+v, %q: %s", made, fail, themeFile(srv, made.ID))
+	}
+	if _, fail := themesDo(t, srv, ids["agent"], themesAsked{Action: "delete", ID: "nord"}); fail != "" {
+		t.Errorf("deleting the first gave %q", fail)
+	}
+}
+
+// The window only takes a yes to what it has room to show.
+func TestPuttingManySettingsBackIsAShortQuestion(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"vim": true, "shell": "/bin/zsh", "theme": "nord", "motion": "off", "layout": "compact", "keys": {"new-tab": "ctrl+n"}}`, "agent")
+	_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "all", Clear: true})
+	if len(asked) != 1 || strings.Contains(asked[0].Body, "\n") || len(asked[0].Body) > 500 || !strings.Contains(asked[0].Body, "/bin/zsh") || !strings.Contains(asked[0].Body, "as InOut comes") {
+		t.Errorf("asked %+v", asked)
+	}
+}
+
+func TestAPairWithABrokenSideIsntTurnedOver(t *testing.T) {
+	s := themedServer(t, `{"theme": {"light": "mine", "dark": "nord"}}`)
+	if said, err := s.turnSide(); err == nil || s.themed.light {
+		t.Errorf("gave %q, %v", said, err)
 	}
 }

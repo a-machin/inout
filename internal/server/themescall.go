@@ -59,8 +59,8 @@ type themeChange struct {
 	At     time.Time `json:"at"`
 	By     string    `json:"by"`
 	Theme  string    `json:"theme"`
-	Before *string   `json:"before"`
-	After  *string   `json:"after"`
+	Before []byte    `json:"before"`
+	After  []byte    `json:"after"`
 }
 
 // themeChangesKept is how many changes can be undone.
@@ -115,7 +115,7 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 	}
 	if a.Action == "make" {
 		set := s.tabs.cfg().Theme
-		from := cmp.Or(a.ID, set.For(theme.IsLight(theme.Current())))
+		from := cmp.Or(a.ID, set.For(s.lightSide()))
 		id, err := makeTheme(files, from, a.Name, a.Colours)
 		if err != nil {
 			return nil, err
@@ -125,14 +125,15 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 	if a.ID == "" {
 		return nil, errors.New("say which theme, by its id")
 	}
+	// By its exact name: a Mac's disk finds warm.json for Warm too.
+	if _, err := files.Read(a.ID); errors.Is(err, configfile.ErrMissing) {
+		return nil, err
+	}
 	before, err := ownTheme(files, a.ID)
 	switch {
 	case err != nil:
 		return nil, err
 	case before == nil:
-		if _, err := files.Read(a.ID); err != nil {
-			return nil, err
-		}
 		return nil, fmt.Errorf("%s comes with InOut, so it stays as it is: make one from it instead", a.ID)
 	}
 	said := ""
@@ -158,6 +159,10 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 		}
 		err = theme.Rename(files, a.ID, a.Name)
 	case "delete":
+		path := filepath.Join(files.Own, a.ID+".json")
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is a link or can't be looked at, and undo couldn't make it again: it's the user's to delete", path)
+		}
 		if err := s.themeNeeded(files, a.ID); err != nil {
 			return nil, err
 		}
@@ -211,7 +216,7 @@ func makeTheme(files configfile.Folder, from, name string, colours map[string]st
 }
 
 // ownTheme is the text of the user's file for theme id, nil for none.
-func ownTheme(files configfile.Folder, id string) (*string, error) {
+func ownTheme(files configfile.Folder, id string) ([]byte, error) {
 	text, err := files.OwnText(id)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -219,11 +224,10 @@ func ownTheme(files configfile.Folder, id string) (*string, error) {
 	case err != nil:
 		return nil, err
 	}
-	out := string(text)
-	return &out, nil
+	return append([]byte{}, text...), nil // an empty file is one
 }
 
-func sameText(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+func sameText(a, b []byte) bool { return (a == nil) == (b == nil) && bytes.Equal(a, b) }
 
 // themeInUse is whether the theme setting names id.
 func (s *Server) themeInUse(id string) bool {
@@ -273,7 +277,7 @@ func (s *Server) themeSaid(files configfile.Folder, id, change, said string) (th
 }
 
 // themeChanged notes that theme id's file was before and isn't now.
-func (s *Server) themeChanged(files configfile.Folder, id string, before *string, by, said string) (any, error) {
+func (s *Server) themeChanged(files configfile.Folder, id string, before []byte, by, said string) (any, error) {
 	after, err := ownTheme(files, id)
 	if err != nil {
 		return nil, err
@@ -329,11 +333,11 @@ func (s *Server) undoTheme(files configfile.Folder, id, by string) (any, error) 
 }
 
 // putTheme makes text the user's file for theme id, or takes it away.
-func putTheme(files configfile.Folder, id string, text *string) error {
+func putTheme(files configfile.Folder, id string, text []byte) error {
 	if text == nil {
 		return files.Remove(id)
 	}
-	return files.Write(id, []byte(*text))
+	return files.PutBack(id, text)
 }
 
 // themeChanges is the changes kept, oldest first.

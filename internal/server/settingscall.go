@@ -509,8 +509,9 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 	var names, stay []string
 	add := func(name string) {
 		had := file.Taken(name)
+		now, err := settings.RawValue(s.settingsFile, name)
 		switch {
-		case len(had) == 0:
+		case len(had) == 0 || err != nil || now == nil:
 		case settingslog.Returns(settings.Move{Name: name}, had, d):
 			names = append(names, name)
 		default:
@@ -574,6 +575,19 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 	return ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}, nil
 }
 
+// longestList is how many settings a question gives some lines each. More are
+// run together.
+const longestList = 3
+
+// shortly is an old value cut short, for a question about many. The new one
+// never is, as it's what the user says yes to.
+func shortly(value string) string {
+	if r := []rune(value); len(r) > 30 {
+		return string(r[:30]) + "…"
+	}
+	return value
+}
+
 // ownName is name as the list of InOut's own settings has it, or why it isn't
 // one of them.
 func ownName(name string) (string, error) {
@@ -630,7 +644,7 @@ func (s *Server) themesThere(to json.RawMessage) error {
 func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) error {
 	d := s.declared()
 	was := make([]json.RawMessage, len(moves))
-	var parts, wholes []string
+	var parts, wholes, shorts []string
 	var one settings.Setting
 	asks, text, secret := always, false, false // the last two are why it can't be undone
 	for i, m := range moves {
@@ -653,12 +667,24 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
 		}
 		parts, wholes = append(parts, part), append(wholes, whole)
+		if m.To == nil {
+			shorts = append(shorts, label+", now "+shortly(oldValue(d, m.Name, was[i], "InOut's default")))
+		} else {
+			shorts = append(shorts, label+" to "+newValue(d, m.Name, m.To, "InOut's default", false))
+		}
 	}
 	if !asks {
 		return nil
 	}
 	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them",
 		Body: strings.Join(parts, "\n\n"), Whole: strings.Join(wholes, "\n\n")}
+	if len(parts) > longestList {
+		// The window doesn't take a yes to more than it has room for.
+		q.Body = strings.Join(shorts, "; ") + "."
+		if !slices.ContainsFunc(moves, func(m settings.Move) bool { return m.To != nil }) {
+			q.Body = "They'd all go back as InOut comes: " + q.Body
+		}
+	}
 	if len(parts) == 1 {
 		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"
 		if one.About != "" {
