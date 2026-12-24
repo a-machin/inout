@@ -301,6 +301,7 @@ func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
 	h.m.placeTook()
 	e := editorOf(h)
 	e.done, e.means = []string{"New shell tab is now ^p any time."}, e.keysNow()
+	e.findMine(h.m) // as it does when the files are read
 	wantSaid(t, "set", room(h), "This one can't be undone")
 	if strings.Contains(room(h), "Undo") {
 		t.Error("it offers an undo")
