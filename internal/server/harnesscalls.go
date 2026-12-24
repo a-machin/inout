@@ -475,6 +475,9 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	was := p.Repo
+	if strings.TrimSpace(a.Repo) == "" {
+		was = cmp.Or(p.Repo, p.LastRepo) // clearing it forgets the one worked out from its tabs too
+	}
 	repo, err := s.setProjectRepo(p, a.Repo)
 	if err != nil {
 		return nil, err
