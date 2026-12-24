@@ -944,9 +944,10 @@ func (s *Server) takeEnded(tab string, typed bool) (text string, ids []string) {
 	return strings.Join(texts, " "), ids
 }
 
-// typedGiven forgets the ended waits that were typed into tab: a turn came of it.
-func (s *Server) typedGiven(tab string) {
-	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && w.typed })
+// typedGiven forgets the ended waits that were typed into tab before at, when
+// it started a turn or ended one.
+func (s *Server) typedGiven(tab string, at time.Time) {
+	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && w.typed && w.typedAt.Before(at) })
 }
 
 // endText is what the session is told of w, which has ended.
@@ -955,13 +956,17 @@ func (s *Server) endText(w *wait) string {
 }
 
 // leftInBox reports whether what was typed into t, for ended, is in its box
-// still with no key pressed since: its Enter didn't take.
+// still with no key pressed since: its Enter didn't take. Another agent's box
+// can't be read: there it's that the agent is at its prompt and said nothing.
 func (s *Server) leftInBox(t *Tab, ended []wait) bool {
 	var texts []string
 	for i := range ended {
 		if w := &ended[i]; w.typed && t.Keyed.Before(w.typedAt) {
 			texts = append(texts, s.endText(w))
 		}
+	}
+	if otherAgent(t) {
+		return len(texts) > 0 && enterHeld(t) == nil
 	}
 	box, open := boxOf(t)
 	bare := func(s string) string { return strings.Join(strings.Fields(s), "") } // the box wraps it
@@ -999,7 +1004,7 @@ func wakeable(r store.TabRecord) store.TabRecord {
 func (s *Server) enterAgain(id string, ended []wait) {
 	s.input(id, "a wait's Enter", func(in *tabInput) {
 		t := s.tabs.Get(id)
-		if t == nil || !s.up(id) || !claudeAtPrompt(t) || !s.leftInBox(t, ended) {
+		if t == nil || !s.up(id) || !otherAgent(t) && !claudeAtPrompt(t) || !s.leftInBox(t, ended) {
 			return
 		}
 		s.waits.mu.Lock()
@@ -1013,6 +1018,9 @@ func (s *Server) enterAgain(id string, ended []wait) {
 			s.tabs.entered(id)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
+		if otherAgent(t) { // it may never say it started, and it has them now
+			s.typedGiven(id, time.Now())
+		}
 	})
 }
 
@@ -1032,6 +1040,9 @@ func (s *Server) giveWaits(id string) {
 		if s.leftInBox(t, ended) {
 			s.enterAgain(id, ended)
 			return
+		}
+		if time.Now().Before(s.wakeFactsOf(id).GoesOn) {
+			return // it's busy with what a hook gave it, and reads this after
 		}
 	}
 	if !s.mayGive(t) {

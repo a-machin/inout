@@ -535,7 +535,7 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	if e.Name != "SessionStart" {
 		// One typed there started this turn. Any of its hooks says so, as the
 		// prompt's own can be missed on a busy Mac.
-		s.typedGiven(caller)
+		s.typedGiven(caller, time.Now())
 	}
 	// Not as a session starts: that starts no turn, so it would sit with it.
 	if e.Name != "SessionStart" {

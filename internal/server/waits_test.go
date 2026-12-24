@@ -632,3 +632,47 @@ func TestAWaitOnAShellAfterARestart(t *testing.T) {
 		t.Fatalf("the wait is %+v", w)
 	}
 }
+
+// Another agent that says nothing after a wait's end was typed gets Enter once
+// more, not the text again. Saying it's at its prompt still isn't having got it.
+func TestAWaitAnotherAgentDidNotTake(t *testing.T) {
+	was := typedGives
+	t.Cleanup(func() { typedGives = was })
+	typedGives = 500 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	out := filepath.Join(dir, "typed")
+	tab, err := ts.New("command", dir, "1A1", []string{"/bin/sh", "-c", "printf '\\033[?2004hready'; exec cat > " + out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := tab.Record.ID
+	eventually(t, busy, "it to turn on pasting", func() bool { return tab.Term.Modes().BracketedPaste })
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	since := time.Now().Add(-time.Minute)
+	says := func(state claude.State, since time.Time) {
+		ts.update(a, func(r *store.TabRecord) bool {
+			r.Kind, r.ProjectID, r.Key = agentKind, forumProject, "1A1"
+			r.Said = &store.Said{State: state, Since: since, At: time.Now(), Report: true}
+			return true
+		})
+	}
+	says(claude.Done, since)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	setState(ts, b, claude.Done)
+	eventually(t, 10*time.Second, "it to be typed", func() bool {
+		srv.lookAtWaits(time.Now())
+		return strings.Contains(typed(out), "a wait you set")
+	})
+	says(claude.Done, since)
+	time.Sleep(200 * time.Millisecond)
+	if w := srv.waits.of(a); len(w) != 1 {
+		t.Fatalf("saying the same again took it as given: %+v", w)
+	}
+	eventually(t, 10*time.Second, "Enter alone", func() bool {
+		srv.lookAtWaits(time.Now())
+		return len(srv.waits.of(a)) == 0
+	})
+	if n := strings.Count(typed(out), "a wait you set"); n != 1 {
+		t.Fatalf("typed %d times", n)
+	}
+}
