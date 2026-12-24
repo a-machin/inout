@@ -83,7 +83,7 @@ The line under a name is the session's newest note if it left one after it was a
 
 ## Sessions waiting for something
 
-A session waiting for another (`inout wait`, on its own branch) isn't woken while sessions are asked to stop, or it would start work just after Ash stopped everything. `stopsNow` says when that is. The wake is held until he lets them carry on. It's also let go once every session that was asked has closed or been started again.
+A session waiting for another (`inout wait`, on its own branch) isn't woken while sessions are asked to stop, or it would start work just after Ash stopped everything. `stopsNow` says when that is. The wake is held until he lets them carry on. It's also let go once every session that was asked has closed, has been started again by Ash himself, or has gone two hours without being told, as when a question was up. A prompt InOut typed, such as a session's report to its main agent, doesn't count as Ash starting it.
 
 ## What it leaves for a new agent
 

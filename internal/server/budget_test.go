@@ -272,13 +272,56 @@ func TestBudgetsWaitForTheTabs(t *testing.T) {
 // A budget holds its own project's sessions, even with none working when it's
 // reached, and no other's.
 func TestStopsNowForABudget(t *testing.T) {
-	srv, _, project, _, _ := budgetServer(t, "85", "finish")
+	srv, ts, project, one, _ := budgetServer(t, "85", "finish")
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
 	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	if _, asked := finishRowOf(srv, one); asked {
+		t.Fatal("one that had finished was asked")
+	}
 	if !srv.stopsNow(project) || srv.stopsNow("another") || srv.stopsNow("") {
 		t.Errorf("its own %v, another %v, the top level %v", srv.stopsNow(project), srv.stopsNow("another"), srv.stopsNow(""))
 	}
 	setBudget(t, srv, project, budgetName, "95")
 	if srv.stopsNow(project) {
 		t.Error("raising it still holds them")
+	}
+}
+
+// Asking by hand after a budget has stopped a project doesn't hold the others
+// when nobody new was asked.
+func TestAskingNobodyHoldsNoOtherProject(t *testing.T) {
+	srv, ts, project, one, _ := budgetServer(t, "85", "finish")
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	if n := srv.finishUp(); n != 0 || srv.stopsNow("another") || !srv.stopsNow(project) {
+		t.Errorf("asked %d, another held %v, its own %v", n, srv.stopsNow("another"), srv.stopsNow(project))
+	}
+}
+
+// One the user pauses, or starts again and lets finish, after a budget asked it
+// is his: raising the budget types nothing into it.
+func TestABudgetLeavesWhatTheUserTookOver(t *testing.T) {
+	for name, takes := range map[string]func(srv *Server, ts *Tabs, one string){
+		"paused": func(srv *Server, ts *Tabs, one string) {
+			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Interrupt", Source: "user"})
+		},
+		"started again": func(srv *Server, ts *Tabs, one string) {
+			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+			ts.keyed(one)
+			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
+			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, project, one, out := budgetServer(t, "85", "finish")
+			week(t, srv, 85, time.Now().Add(48*time.Hour))
+			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+			takes(srv, ts, one)
+			setBudget(t, srv, project, budgetName, "95")
+			if strings.Contains(typed(out), carryOnText) || srv.stopsNow(project) {
+				t.Errorf("typed %q, still held %v", typed(out), srv.stopsNow(project))
+			}
+		})
 	}
 }

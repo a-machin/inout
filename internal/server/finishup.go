@@ -69,7 +69,9 @@ type finishing struct {
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
 	Main, Quiet, Held, CutOff, Left  bool
-	Budget                           bool // a project's budget asked it, not A by hand
+	His                              bool // A has started it again himself since it stopped, or paused it himself
+	Budget, AtOnce                   bool // a project's budget asked it, and by pausing it
+	Hand                             bool // and A has asked by hand since
 	Asked, Told, Stopped             time.Time
 	Does, Git, Mid                   string
 	Files                            int
@@ -102,6 +104,9 @@ func (r *finishRow) goes(does string, now time.Time) (news, look bool) {
 		return true, false
 	}
 	r.Stopped, r.Git, r.Files, r.Mid = now, "", 0, ""
+	if does == protocol.FinishPaused && r.Budget && !r.AtOnce {
+		r.His = true // with esc
+	}
 	if r.Told.IsZero() && (does == protocol.FinishPaused || does == protocol.FinishError) {
 		r.CutOff = true
 	}
@@ -193,9 +198,9 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	if !atOnce {
 		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
 	}
-	if in == nil { // by hand, so a raised budget no longer starts them
+	if in == nil { // so a raised budget no longer starts them
 		for _, r := range f.rows {
-			r.Budget = false
+			r.Hand = true
 		}
 	}
 	if len(tabs) == 0 {
@@ -212,7 +217,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		his := old != nil && !old.Budget && !old.Quiet && old.Stopped.IsZero()
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
-			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, Asked: now, Does: finishDoes(r, false)})
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
 	var ids []string
@@ -309,6 +314,9 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 		r.Left = true
 		cwd := r.Cwd
 		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
+	}
+	if t := s.tabs.Get(tab); e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && t != nil && t.Keyed.After(r.Stopped) {
+		r.His = true // and not a prompt InOut typed, as for a session's report
 	}
 	news, look := r.goes(finishDoes(rec, r.Held), now)
 	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || r.CutOff && !r.info().Over() {
@@ -421,23 +429,25 @@ func (s *Server) finishAgain() {
 }
 
 // stopsNow reports whether the user has asked project's sessions to stop and
-// they haven't been let carry on, so nothing should wake one by itself. One that
-// has closed, or was started again, no longer holds the others. It reads no
-// file, and takes f.mu.
+// they haven't been let carry on, so nothing should wake one by itself. It reads
+// no file, and takes f.mu.
 func (s *Server) stopsNow(project string) bool {
 	if project != "" && s.budgetStopped(project) {
 		return true // though none of its sessions may have been working
 	}
+	now := s.now()
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project) })
+	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
 }
 
 // holds is stopsNow for one row. Asked by hand, it's every project that stops,
 // and by a budget its own.
-func (r *finishRow) holds(project string) bool {
-	return (!r.Budget || r.Project == project) && !r.waiting() && r.Does != protocol.FinishClosed && (r.Stopped.IsZero() || r.info().Over())
+// One that has closed, that A started again himself, or that was never told and
+// now won't be, no longer holds the others.
+func (r *finishRow) holds(project string, now time.Time) bool {
+	return (!r.Budget || r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || now.Sub(r.Asked) <= finishReach)
 }
 
 // finishUndo lets every session that was asked carry on, and says how that
@@ -453,7 +463,7 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	f.mu.Lock()
 	var rows, others []*finishRow
 	for _, r := range f.rows {
-		if in == nil || r.Budget && in(r.Project) {
+		if in == nil || r.Budget && !r.Hand && !r.His && in(r.Project) {
 			rows = append(rows, r)
 		} else {
 			others = append(others, r)

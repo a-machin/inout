@@ -72,6 +72,7 @@ Ash can change any of these later.
 - Stopped once a week, so a session he starts himself afterwards goes on.
 - Raising a budget or taking it away asks him first. Setting or lowering one doesn't.
 - No key.
+- A session waiting for something (`inout wait`) in a project its budget has stopped stays held until the budget is raised or taken away, he lets the sessions carry on, or a new week starts. Starting one session again himself doesn't let the others go, as the week is still at the budget.
 
 ## Known limits
 

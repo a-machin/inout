@@ -390,8 +390,23 @@ func TestStopsNow(t *testing.T) {
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "go on"})
 	srv.finishUp()
 	stop()
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "1C1 has finished"})
+	is(true, "started by something InOut typed")
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
+	ts.keyed(importing)
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
 	is(false, "started again by hand")
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
+	is(false, "and finished what it was given")
+
+	// One that never answers its question, so is never told, holds nobody up.
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "go on"})
+	srv.finishUp()
+	is(true, "asked a third time")
+	srv.finish.mu.Lock()
+	srv.finish.row(importing).Asked = time.Now().Add(-finishReach - time.Minute)
+	srv.finish.mu.Unlock()
+	is(false, "never told")
 }
 
 // Windows hear how it's going as it changes, and one that opens later does too.
