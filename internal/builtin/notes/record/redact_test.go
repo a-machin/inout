@@ -60,6 +60,18 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"jwts":               "xeyJ",
 		"private key starts": "-----BEGIN PRIVATE KEY-----!",
 		"links":              "https://x.test/?key=",
+		"link logins":        "https://a:b@",
+		"other logins":       "db://a:b@",
+		"said":               "the password is `a ",
+		"said for something": "password for a",
+		"table rows":         "| token | a1 |\n",
+		"one long row":       "| token | a ",
+		"programs":           "curl -u a:b ",
+		"programs without":   "curl a mysql b ",
+		"passwords":          "password: ",
+		"quoted flags":       "--token \"a ",
+		"stripe's":           "xsk_a1",
+		"hex":                "key 0a1b",
 		"one long word":      "a",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -70,5 +82,55 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 				t.Errorf("%d KB took %s", len(text)>>10, took.Round(time.Millisecond))
 			}
 		})
+	}
+}
+
+// Every one of these is made up, and zebra7 is the part that mustn't be left.
+// The first 21 are finish-up-and-stop's.
+func TestRedactLeavesNoSecret(t *testing.T) {
+	long := strings.Repeat("zebra7Q", 6)
+	for _, text := range []string{
+		"password=zebra7", "**Password:** zebra7", "`DB_PASSWORD`: `zebra7`", "| DB password | zebra7 |", "the password is zebra7",
+		"password: correct horse zebra7", "DB_PASS=zebra7", "passphrase: zebra7", "api key: zebra7", "bot token = zebra7", "STRIPE_KEY=zebra7",
+		"https://sam:zebra7@example.com/soup", "postgres://sam:zebra7@db/soup", "https://hooks.slack.com/" + "services/T0/B0/zebra7",
+		"sk_" + "live_zebra7zebra7", "glpat" + "-zebra7zebra7", "AIza" + long, "hf_" + long, "12345678:" + long,
+		"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nzebra7", "-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----",
+
+		"**Password**: **zebra7**", "The password for the shop is `zebra7`.", "the api key is: zebra7, for now", "The secret was \"correct zebra7\"",
+		"| Shop | sam | password | zebra7 |", "> | **Token** | `zebra7` |", "https://zebra7@example.com/a.git", "https://sam:p@zebra7@example.com",
+		"redis://:zebra7@cache:6379", "https://api.telegram.org/bot12:zebra7/send", "https://discord.com/api/webhooks/1/zebra7",
+		"sk-" + "proj-zebra7zebra7", "npm_" + long, "whsec_" + "zebra7zebra7", "https://example.com/" + "glpat" + "-zebra7zebra7",
+		"Cookie: session=zebra7", "curl -s https://example.com -u sam:zebra7", "curl https://example.com \\\n  -u sam:zebra7", "sshpass -p zebra7 ssh sam@db",
+		"mysql -u root -pzebra7 soup", "redis-cli -h cache -a zebra7", "--db-pass zebra7", "--password \"correct zebra7\"",
+		"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nzebra7\n-----END PGP PRIVATE KEY BLOCK-----", "access key: zebra7", "dbPass=zebra7", "pwd: zebra7", `password := "correct zebra7"`,
+	} {
+		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
+			t.Errorf("%q leaves %q", text, got)
+		}
+	}
+	for _, text := range []string{"key " + strings.Repeat("0a1b", 10), "The password is swordfish.", "the token is *swordfish*"} {
+		if got := Redact(text); !strings.Contains(got, "[redacted]") {
+			t.Errorf("%q leaves %q", text, got)
+		}
+	}
+}
+
+// What reads like a secret and isn't one stays, as records and the search of
+// old sessions are of little use without it.
+func TestRedactKeepsTheRest(t *testing.T) {
+	for _, text := range []string{
+		"The password reset page works. Next: the photos.", "Token use: none unasked.", "Branch login-page at 6339924a, see internal/server/finishup.go:42.",
+		"- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
+		"Pushed a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0.", "The token is expired.", "the password is checked before the reset", "The API key is missing, so it stops.",
+		"the secret is that nobody reads it", "the token is 4096 characters long", "The password is not saved", "the password is *not* saved",
+		"| Password | string | what they sign in with |", "| Password | Required |", "| Name | Token |\n| --- | --- |", "echo token | grep x",
+		"--- PASS: TestSoup (0.01s)", "PASS: 12", "PWD=/Users/sam/soup", "OLDPWD=/tmp", "primary_key: id", "key: 1B1", `DB_PASS="$X" run`,
+		"ssh://git@example.com/a.git", "https://example.com/@sam", "npm_config_cache=/tmp/x", "sk-loading-spinner", "a task-2026-12-24-notes",
+		"--ask-pass site.yml", "docker run -u 1000:1000 soup", "mysql -h db --port 3306", "Use PKCE: no client secret",
+		`if token == "" { return }`, `password = "", nil`, "TestDirectKeysPass: a direct key works", "what could be a password in the wrong box, is nowhere",
+	} {
+		if got := Redact(text); got != text {
+			t.Errorf("%q becomes %q", text, got)
+		}
 	}
 }
