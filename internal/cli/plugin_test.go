@@ -1879,3 +1879,32 @@ func TestTurningAPluginOffAndOn(t *testing.T) {
 		t.Errorf("one that isn't installed: exit %d, %s", code, errOut)
 	}
 }
+
+// One turned off while its update builds, which nothing was asked about, stays
+// off.
+func TestAPluginTurnedOffDuringItsBuildStaysOff(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally"}.folder(t)
+	if code, _, errOut := runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	off := filepath.Join(t.TempDir(), "off.json")
+	b, err := os.ReadFile(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(off, bytes.Replace(b, []byte(`"enabled": true`), []byte(`"enabled": false`), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	update := pluginFiles{id: "tally", build: fmt.Sprintf(`["cp", %q, %q]`, off, paths.PluginsFile())}.files()[plugin.ManifestFile]
+	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(update), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runPlugin(t, "", "install", dir)
+	if code != 1 || !strings.Contains(errOut, "changed during the install") || strings.Contains(out, "[y/N]") {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
+	}
+	if installed(t).Plugins["tally"].Enabled {
+		t.Error("it was turned on again")
+	}
+}

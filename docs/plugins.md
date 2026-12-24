@@ -427,13 +427,13 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question) | none |
+| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question). When an agent runs it, `tab` is that agent's tab, `window` is empty and `text` is what `agentsText` asked for | none |
 | `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own Asks list: give it back in `tab/goto`) | none |
-| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
+| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` (empty when an agent is reading the list) | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for an Ask's question) | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |

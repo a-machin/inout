@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
@@ -53,6 +54,10 @@ func (c *client) actPlugin(m protocol.Message) {
 		if err := c.srv.notItsTab(m, c.conn); err != nil {
 			return nil, err
 		}
+		// It's run on the caller's tab, unasked when the user agreed to that.
+		if !c.srv.runsIn(proc.Peer(c.conn), m.Caller) {
+			return nil, errors.New("it didn't come from a program running in that tab, and a plugin's command is run as the tab it's run in")
+		}
 		return c.srv.runPluginAct(m.Caller, m.Args, func(q questionArgs) (string, error) {
 			raw, err := json.Marshal(q)
 			if err != nil {
@@ -90,14 +95,22 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 			lines[i] = claude.OneLineWhole(l)
 		}
 		row, text = "", strings.TrimSpace(strings.Join(lines, "\n"))
+		if cmd.AgentsText != "" && text == "" {
+			return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
+		}
+		if unseen(text) {
+			return nil, errors.New("that text has characters in it that can't be seen, so nothing was done: leave them out")
+		}
 	}
-	if cmd.List == "" && s.toldTab(from.ID) == "" {
+	tab := s.toldTab(from.ID)
+	if tab == "" && (cmd.List == "" || row != "") {
 		return nil, fmt.Errorf("%s is run on a tab, and this float has none", cmd.ID)
 	}
+	on, _ := s.tabs.listedRecord(tab)
 	safe := p.AgentsMayRun(cmd)
 	name, what := claude.OneLine(p.Manifest.Name), claude.OneLine(cmd.Title)
 	if row == "" && !safe {
-		doing := "It's run on the tab " + claude.OneLine(from.Name) + "."
+		doing := "It's run on the tab " + claude.OneLine(on.Name) + "."
 		if cmd.List != "" {
 			doing = "The agent gets the list's rows to read, and some may be about your other projects."
 		}
@@ -109,11 +122,11 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 			return nil, err
 		}
 	}
-	if from, err = s.stillThere(caller, p, cmd); err != nil {
+	if from, err = s.stillThere(caller, tab, p, cmd); err != nil {
 		return nil, err
 	}
 	if cmd.List == "" {
-		if err := s.host.Send(p.Manifest.ID, "command/run", map[string]any{"command": cmd.ID, "tab": s.toldTab(from.ID), "window": "", "text": text}); err != nil {
+		if err := s.host.Send(p.Manifest.ID, "command/run", map[string]any{"command": cmd.ID, "tab": tab, "window": "", "text": text}); err != nil {
 			return nil, err
 		}
 		s.logAnAct(from, protocol.Act{Name: cmd.ID, Tab: from.ID}, false)
@@ -129,16 +142,16 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		return fromPlugin(name) + rowsText(cmd, rows), nil
 	}
 	at := slices.IndexFunc(rows, func(r protocol.ListRow) bool { return r.ID == row })
-	if at < 0 {
+	if at < 0 || !choosable(row) {
 		return nil, fmt.Errorf("%s has no row %q for you: run it with no row for the list", cmd.ID, row)
 	}
 	// Always asked: what a row does is the plugin's to say, and it may open a
 	// browser or a session.
 	if err := agreedTo(ask, questionArgs{Title: "Choose a row in “" + what + "”?", Yes: "choose it",
-		Body: "In the plugin " + name + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + claude.OneLineWhole(row)}); err != nil {
+		Body: "In the plugin " + name + ", for the tab " + claude.OneLine(on.Name) + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + row}); err != nil {
 		return nil, err
 	}
-	if from, err = s.stillThere(caller, p, cmd); err != nil {
+	if from, err = s.stillThere(caller, tab, p, cmd); err != nil {
 		return nil, err
 	}
 	now, err := s.agentRows(from, p.Manifest.ID, cmd.List, false)
@@ -152,12 +165,22 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	if w == nil {
 		return nil, errors.New("InOut's window has to be open for that")
 	}
-	if err := s.host.Send(p.Manifest.ID, "list/chosen", map[string]string{"list": cmd.List, "row": row, "key": "enter", "tab": s.toldTab(from.ID), "window": w.name}); err != nil {
+	if err := s.host.Send(p.Manifest.ID, "list/chosen", map[string]string{"list": cmd.List, "row": row, "key": "enter", "tab": tab, "window": w.name}); err != nil {
 		return nil, err
 	}
 	s.logAnAct(from, protocol.Act{Name: cmd.ID, Tab: from.ID}, false)
 	return "Chose it. The plugin " + name + " doesn't say how it went.", nil
 }
+
+// unseen is whether text has a character in it that shows as nothing, so the
+// user would say yes to more than they can see. One that joins emoji is fine.
+func unseen(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cf, r) && r != '\u200d' })
+}
+
+// choosable is whether a row's id can be shown to the user just as the plugin
+// is sent it.
+func choosable(id string) bool { return claude.OneLineWhole(id) == id && !unseen(id) }
 
 // agreedTo asks the user q, and is why it isn't to go ahead.
 func agreedTo(ask asker, q questionArgs) error {
@@ -177,13 +200,17 @@ func agreedTo(ask asker, q questionArgs) error {
 
 // stillThere is the caller's tab as it is once the user was asked, which can
 // take minutes, or why the command can't be run now: its plugin was updated or
-// turned off, or the tab closed.
-func (s *Server) stillThere(caller string, p *plugin.Plugin, cmd plugin.Command) (store.TabRecord, error) {
+// turned off, or the tab closed. tab is the one the plugin is told of.
+func (s *Server) stillThere(caller, tab string, p *plugin.Plugin, cmd plugin.Command) (store.TabRecord, error) {
 	now, _, ok := s.host.Catalogue().Command(cmd.ID)
-	if !ok || !reflect.DeepEqual(now.Manifest, p.Manifest) {
+	if !ok || !reflect.DeepEqual(now.Manifest, p.Manifest) || !reflect.DeepEqual(now.Installed, p.Installed) {
 		return store.TabRecord{}, errors.New("the plugin changed while the user was being asked, so nothing was done")
 	}
-	return s.callerRecord("act", caller)
+	r, err := s.callerRecord("act", caller)
+	if err == nil && s.toldTab(r.ID) != tab {
+		err = errors.New("the tab it was for changed while the user was being asked, so nothing was done")
+	}
+	return r, err
 }
 
 // sayAct tells the user in the window they last used what from's session did.
@@ -216,7 +243,10 @@ func (s *Server) agentRows(from store.TabRecord, id, list string, fresh bool) ([
 	now := kept() // list/set puts a new one in its place, so its rows stay as they are
 	if now == nil {
 		if state, _ := s.host.State(id); state != plugin.StateRunning {
-			return nil, errors.New("the plugin isn't running, so its list can't be read yet")
+			return nil, errors.New("the plugin isn't running, so its list can't be read")
+		}
+		if fresh {
+			return nil, errors.New("the plugin hasn't given its list yet: try again in a moment")
 		}
 		return nil, nil
 	}
@@ -238,7 +268,7 @@ func rowsText(cmd plugin.Command, rows []protocol.ListRow) string {
 	var b strings.Builder
 	for _, r := range rows {
 		id := claude.OneLineWhole(r.ID)
-		if id != r.ID || record.Redact(id) != id {
+		if !choosable(r.ID) || record.Redact(id) != id {
 			id = "(can't be chosen from here)" // what it is would be shown whole
 		}
 		b.WriteString("- " + record.Redact(r.Text))

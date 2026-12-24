@@ -447,7 +447,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	if err := c.build(m); err != nil {
 		return c.fail("%s's build failed: %v", m.Name, err)
 	}
-	return c.record(m, p, answers)
+	return c.record(m, p, answers, old, isUpdate)
 }
 
 // fits checks m against the plugins installed now and the settings s, and says
@@ -584,10 +584,14 @@ func (c *pluginCmd) build(m *plugin.Manifest) error {
 // record puts the built plugin in its place and writes what A's answers and
 // the install change: the folder or link, A's keys, plugins.json and
 // plugins.lock.
-func (c *pluginCmd) record(m *plugin.Manifest, p plan, answers map[string]string) int {
+func (c *pluginCmd) record(m *plugin.Manifest, p plan, answers map[string]string, old plugin.Installed, isUpdate bool) int {
 	reg, err := plugin.LoadRegistry(paths.PluginsFile()) // as it is now, not before the question and the build
 	if err != nil {
 		return c.fail("%v", err)
+	}
+	// It may have been turned off or removed during the build.
+	if now, there := reg.Plugins[m.ID]; there != isUpdate || !reflect.DeepEqual(now, old) {
+		return c.fail("the %s you have changed during the install, so nothing was installed: run it again", m.Name)
 	}
 	dest := paths.PluginDir(m.ID)
 	if err := os.MkdirAll(paths.Plugins(), 0o755); err != nil {

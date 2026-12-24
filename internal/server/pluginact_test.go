@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 const agentCommands = pickerList + `
@@ -102,6 +103,8 @@ func TestAnAgentIsToldWhyAPluginsCommandIsntRun(t *testing.T) {
 	for _, tc := range []struct{ action, on, want string }{
 		{"fake.page", "", "theirs to open"},
 		{"fake.line", " ", "needs the line"},
+		{"fake.line", "\u200b", "needs the line"},
+		{"fake.line", "ring the bank\U000E0061\U000E0062", "can't be seen"},
 		{"fake.reset", "tab 2", "leave out"},
 		{"fake.pick", "gone", "no row"},
 	} {
@@ -165,5 +168,44 @@ func TestTheListOfActionsHasPluginsCommands(t *testing.T) {
 	}
 	if strings.Contains(list, "fake.page") {
 		t.Error("it has a command that opens a page")
+	}
+}
+
+// A program that isn't in the tab it names runs nothing as that tab.
+func TestAPluginsCommandComesFromItsOwnTab(t *testing.T) {
+	srv, tab, msgs, _ := pluginActServer(t)
+	raw, err := json.Marshal(actArgs{"action": "fake.line", "on": "ring the bank"})
+	must(t, err)
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "act", Caller: tab, Args: raw})
+	if got := c.next("the answer", isType(protocol.TypeReply)); !strings.Contains(got.Error, "running in that tab") {
+		t.Errorf("got %+v", got)
+	}
+	if n := len(heard(msgs, "command/run")); n != 0 {
+		t.Errorf("the plugin was sent %d commands", n)
+	}
+}
+
+// A yes is to the plugin as it was when the user was asked.
+func TestAPluginTurnedOffWhileTheUserIsAskedRunsNothing(t *testing.T) {
+	srv, tab, msgs, _ := pluginActServer(t)
+	raw, err := json.Marshal(actArgs{"action": "fake.reset"})
+	must(t, err)
+	_, err = srv.runPluginAct(tab, raw, func(questionArgs) (string, error) {
+		reg, err := plugin.LoadRegistry(paths.PluginsFile())
+		must(t, err)
+		in := reg.Plugins["fake"]
+		in.Enabled = false
+		reg.Put("fake", in)
+		must(t, plugin.SaveRegistry(paths.PluginsFile(), reg))
+		_, err = srv.calls["plugins-changed"]("", nil)
+		must(t, err)
+		return askYes, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed while") {
+		t.Errorf("got %v", err)
+	}
+	if n := len(heard(msgs, "command/run")); n != 0 {
+		t.Errorf("the plugin was sent %d commands", n)
 	}
 }
