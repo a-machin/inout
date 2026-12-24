@@ -1,0 +1,64 @@
+# A budget in one sentence
+
+"Stop this project at 85% of the week." InOut holds the project there: when the week's usage reaches 85%, its sessions finish up and stop, and the project says why.
+
+Ash's words: "but we should also have a way to do this from the command pallet so you don't even need to ask an agent - both avenues, and they should stop graceusly or not graceously as a setting - i.e. wrap up, write a small file on where they are and how another toally fresh agent would pick it up (like the othe rfeature)"
+
+It's built on Finish up and stop (`finish-up-and-stop`), which does the graceful half: finish the step, commit, leave a file in `handovers/`, stop.
+
+## The figure, and what it costs
+
+- **What InOut could read before this:** nothing. It only knew a limit had been reached, from the error Claude ends on.
+- **Where it comes from:** Claude Code gives `rate_limits.seven_day.used_percentage` (0 to 100) and `resets_at` to the status line command. Its docs say the status line "does not consume API tokens".
+- **How it reaches InOut:** `inout usage`, called by a status line script with the same input on stdin. It sends the two numbers to the server, prints nothing, and never fails the script. Ash's own script is his: the line that calls it waits for his yes. If he picks another way, only this part changes.
+- **How fresh:** as each session finishes a reply. One long turn can take the week past the budget before InOut hears. It goes missing before a session's first reply, and on plans other than Pro, Max and Ultra.
+- **It's the whole account's figure**, so InOut always says "the week is at 85%", never that a project used it.
+
+## What Ash sees
+
+- **The palette:** "Set a usage budget", for the project he's in. It asks for the figure: "Stop at what % of the week?". 0 takes the budget away.
+- **An agent:** "stop this project at 85% of the week" sets the same thing with the `settings` tool, which every session has. No new tool.
+- **The project's settings** have both: "Stop at a share of the week" and "How it stops".
+- **When it's reached:** the Session block and the project say "The week is at 85%. Stopped by your budget."
+- **With no figure:** "InOut can't see your usage yet", and why: nothing has sent it, or the last figure is from a week that has ended.
+
+## How it stops
+
+| Setting | What happens |
+|---|---|
+| Finish up first (the default) | Finish up and stop, for this project's sessions only |
+| At once | Each is paused where it is, as `esc` does. Nothing is typed as a prompt, killed or closed |
+
+"At once" leaves no file and no commit, and the setting says so. A session with a question up is left alone, as `esc` would answer it.
+
+**Close to it:** with "finish up first", sessions are asked 2 points before the budget, so a step in progress ends near it and not after. The reason then says "The week is at 83%, close to your budget of 85%." With a budget of 2% or less it's at the budget itself.
+
+## Carrying on
+
+- `c` on Finish up and stop's page lets them carry on, and the budget doesn't stop them again that week.
+- Raising the budget lets them carry on too, and the new figure counts.
+- When the week resets nothing starts by itself. The page stays until he lets them carry on.
+
+## Who is asked first
+
+Setting a budget, or lowering one, saves usage, so an agent does it when told to. Raising one, taking it away, or letting sessions carry on spends more of his plan, so InOut asks him first.
+
+## Token use
+
+**Token use: none unasked.** A budget Ash set counts as asked for (settled, forum p52), so it holds with InOut's token use on low. Checking the figure costs nothing. When the budget is reached, "finish up first" costs what Finish up and stop does: about 264 tokens a session, once, about 90 more for a main agent, and the work of finishing. "At once" adds no text. With no budget set, nothing happens.
+
+## At the end of usage with no budget
+
+Nothing starts by itself. "Finish up and stop" in the palette is still there for it.
+
+## Left out
+
+Budgets in money or tokens, one per session, one across projects, forecasts, the 5-hour limit.
+
+## Tested by
+
+- A made-up figure under, close to, at and over the budget. Both ways of stopping. The same figure sent twice asks once. A new week. Carrying on, by the page and by raising it. Another project's sessions are left alone.
+- `inout usage` with no `rate_limits`, half of them, or nonsense: it prints nothing and exits 0.
+- An agent raising it asks first, and lowering it doesn't.
+- Golden screens of the Session block and the palette's question.
+- By hand in a throwaway InOut with a made-up figure piped into `inout usage`.
