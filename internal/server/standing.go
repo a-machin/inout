@@ -139,6 +139,9 @@ func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (s
 	if s.tabs.mainID(p.ID) != "" {
 		return "", nil
 	}
+	if err := s.tabs.harnessNeeds(); err != nil {
+		return "", err
+	}
 	role, err := startableRole(mainRole(e.Role, p.Home))
 	if err != nil {
 		return "", err

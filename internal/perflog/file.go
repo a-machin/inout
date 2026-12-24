@@ -52,7 +52,12 @@ type Entry struct {
 	// More is how many more keys and the like came before the first of
 	// several was answered.
 	More int `json:"more,omitempty"`
-	// Unanswered is that Ash did something else before it was on screen.
+	// Blank is how much of InOut opening had nothing on screen, and Steps where
+	// all of it went.
+	Blank float64 `json:"blank,omitempty"`
+	Steps []Step  `json:"steps,omitempty"`
+	// Unanswered is that Ash did something else before it was on screen, or that
+	// InOut ended before it had opened.
 	Unanswered bool `json:"unanswered,omitempty"`
 
 	// slow and minute
@@ -139,7 +144,7 @@ func (t Times) Under(share float64) float64 {
 	left := int(math.Ceil(share * float64(t.N)))
 	for i, n := range t.In {
 		if left -= n; left <= 0 && t.N > 0 && i < len(ranges) {
-			return ranges[i]
+			return min(ranges[i], t.Max)
 		}
 	}
 	return t.Max

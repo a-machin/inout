@@ -35,11 +35,24 @@ type timing struct {
 	felt *felt // what Ash did, until it's on screen
 	// writing is that the terminal is still taking what it was given.
 	writing bool
+	// opening times InOut opening, nil once it has. next is what the terminal
+	// is to be given next that's part of it, and going what it's taking.
+	opening     *perflog.Opening
+	next, going showing
 
 	// Only the window's own goroutine uses these.
 	busy  perflog.Mark // when it last had nothing to do
 	ended perflog.Mark // when it last finished something
 }
+
+// showing is what a drawing puts on screen while InOut opens.
+type showing int
+
+const (
+	showsNothing showing = iota
+	showsLoading         // the loading screen
+	showsWindow          // the window itself
+)
 
 // felt is something Ash did, on its way to the screen.
 type felt struct {
@@ -170,6 +183,22 @@ func (t *timing) leave() {
 	perflog.Felt(f.what, f.began, f.parts)
 }
 
+// step is what InOut waits for next while it opens.
+func (t *timing) step(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.opening.Step(name)
+}
+
+// shows notes what the drawing just made puts on screen while InOut opens.
+func (t *timing) shows(what showing) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.opening != nil {
+		t.next = max(t.next, what)
+	}
+}
+
 // drawing starts timing a drawing.
 func (t *timing) drawing() perflog.Mark {
 	from := t.begin()
@@ -205,6 +234,7 @@ func (t *timing) write() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.writing = true
+	t.going, t.next = t.next, showsNothing
 	return perflog.Now()
 }
 
@@ -214,6 +244,15 @@ func (t *timing) wrote(n int, from time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.writing = false
+	switch t.going {
+	case showsLoading:
+		t.opening.Shown()
+	case showsWindow:
+		t.opening.Shown()
+		t.opening.Done(true)
+		t.opening = nil
+	}
+	t.going = showsNothing
 	if f := t.felt; f != nil && f.drawn && !from.Before(f.at) { // else it's an earlier drawing
 		f.parts.Write = f.next(perflog.Now())
 		perflog.Felt(f.what, f.began, f.parts)

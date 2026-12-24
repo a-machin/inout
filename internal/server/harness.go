@@ -27,7 +27,8 @@ const harnessPrompt = "Read memory.md in this folder, then wait for A."
 // level when there isn't one. A harness brought back from tabs.json (or
 // still being brought back) is the harness: no second one is opened. It
 // gives "" when the harness couldn't be opened, which is logged, unless
-// there's no Claude to open it on: then nothing is tried or said.
+// there's no Claude to open it on: then nothing is tried, and noHarness
+// says so.
 func (s *Server) ensureHarness() string {
 	s.harnessOpen.Lock()
 	defer s.harnessOpen.Unlock()
@@ -91,6 +92,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		if id != "" {
+			s.tabs.onScreen(id)
 			return id // still being brought back
 		}
 		return s.ensureHarnessLocked()
@@ -266,6 +268,9 @@ func (s *Server) startMain(project, on string) (string, error) {
 					return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(got.Tab.Record.Name))
 				}
 				return id, s.work.SetMain(project, id)
+			}
+			if errors.As(err, new(noClaude)) {
+				return "", err // nor could a fresh one
 			}
 			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
 		}

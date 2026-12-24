@@ -3,6 +3,7 @@
 package machine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -89,6 +90,33 @@ func Processes() ([]Process, error) {
 		}
 	}
 	return list, nil
+}
+
+// Started is when this process was made.
+func Started() (time.Time, error) {
+	up, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return time.Time{}, err
+	}
+	b, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return time.Time{}, err
+	}
+	now, s := time.Now(), string(b)
+	f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+	secs := strings.Fields(string(up))
+	if len(f) < 20 || len(secs) == 0 {
+		return time.Time{}, errors.New("can't tell when this process was made")
+	}
+	since, err := strconv.ParseFloat(secs[0], 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	ticks, err := strconv.ParseFloat(f[19], 64) // since the computer started, 100 a second
+	if err != nil {
+		return time.Time{}, err
+	}
+	return now.Add(-time.Duration((since - ticks/100) * float64(time.Second))), nil
 }
 
 // path is where pid's executable is, "" if the system won't say.

@@ -490,6 +490,9 @@ func TestHookRefusesPkill(t *testing.T) {
 			t.Errorf("%s: %+v", tool, got)
 		}
 	}
+	if said := run("Bash", "kill $(pgrep -f x)"); !strings.Contains(said, `"deny"`) || !strings.Contains(said, "uses kill on whatever pgrep") {
+		t.Errorf("kill on what pgrep finds: %q", said)
+	}
 	if len(*calls) != 0 {
 		t.Errorf("a command that never ran was shown as running: %v", *calls)
 	}

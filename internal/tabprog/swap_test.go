@@ -123,7 +123,10 @@ func (s *moving) run(t *testing.T, view tea.Model, each func(int, *tea.Program))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ptmx.Close(); tty.Close() })
+	// Only the holder's end is closed, as when a tab closes. The view's own is
+	// its standard output, which nothing closes: newOn may still be asking it
+	// for its size after the view has ended. It's closed once nothing has it.
+	t.Cleanup(func() { ptmx.Close() })
 	go io.Copy(io.Discard, ptmx) // what it draws has to be read
 	s.Swap.program = func(m tea.Model) *tea.Program {
 		return newOn(tty, m, tea.WithInput(nil), tea.WithOutput(tty), tea.WithEnvironment([]string{"TERM=xterm-256color"}))

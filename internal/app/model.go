@@ -260,6 +260,9 @@ type Model struct {
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
+	openHeld     bool                   // what the float holds was typed while InOut started
+	backLeft     int                    // how many listed tabs are still to be brought back
+	backSince    time.Time              // since when some have been, zero for none
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
 	saver        *stateSaver // writes to it
@@ -391,6 +394,7 @@ type confirmation struct {
 	title, body       string
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
+	other             string    // the body v puts in place of this one, "" for none
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, for the dead time on its keys
 }
