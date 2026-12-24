@@ -102,7 +102,7 @@ func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 		t.Error("the question holds up an update")
 	}
 	q := answerApart(t, win, "y")
-	if q.Name != "Is this program in agent?" || !strings.Contains(q.Text, "sleep") {
+	if q.Name != "Is this program in the tab agent?" || !strings.Contains(q.Text, "sleep") {
 		t.Errorf("asked %q: %s", q.Name, q.Text)
 	}
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })

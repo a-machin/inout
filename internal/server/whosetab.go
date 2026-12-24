@@ -267,7 +267,7 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 		}
 	}()
 	answer, err := s.put(s.numbered(questionArgs{
-		Title: "Is this program in " + tabTitle(r) + "?",
+		Title: "Is this program in the tab " + tabTitle(r) + "?",
 		Yes:   "it's in that tab",
 		Body: "It says it runs in " + s.tabWords(r) + ", and InOut can't tell. That's usual inside tmux or screen.\n\n" +
 			"The program: " + programWords(pid) + ".\n\n" +
