@@ -1,0 +1,302 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// withFacts has the settings offer these, not what's on this computer.
+func withFacts(t *testing.T, f placeFacts) {
+	was := readFacts
+	readFacts = func() placeFacts { return f }
+	t.Cleanup(func() { readFacts = was })
+}
+
+func seenModels(t *testing.T) {
+	withFacts(t, placeFacts{models: []modelRow{{id: "model-a.5", now: 200_000}}, roles: []string{"builder", "standing"}})
+}
+
+func TestAModelsSizeIsPicked(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"contextWindows": {"model-b": 300000}}`)
+	wide(h)
+	goToRow(t, h, "model-a.5")
+	wantSaid(t, "its row", pageRow(t, h, "model-a.5"), "200,000 tokens")
+	wantSaid(t, "the room", pageText(t, h), "let InOut work it out (200,000 tokens now)", "1,000,000 tokens")
+	h.press("enter", "down", "down", "enter")
+	if got := fileValue(t, path, "contextWindows"); !strings.Contains(got, `"model-a.5": 1000000`) || !strings.Contains(got, `"model-b": 300000`) {
+		t.Fatalf("saved %s", got)
+	}
+	wantSaid(t, "its row", pageRow(t, h, "model-a.5"), "* model-a.5", "1,000,000 tokens")
+	h.press("ctrl+z")
+	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-a.5") {
+		t.Errorf("undone, it's %s", got)
+	}
+	h.press("esc")
+	goToRow(t, h, "model-b")
+	h.press("enter", "u")
+	if got := fileValue(t, path, "contextWindows"); got != "" {
+		t.Errorf("put back, it's %s", got)
+	}
+}
+
+func TestAModelsSizeIsTyped(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "+ Another model")
+	h.press("enter")
+	typeText(h, "model-c")
+	h.press("tab")
+	typeText(h, "200")
+	h.press("enter")
+	wantSaid(t, "a slip", foot(t, h), "Did you mean 200k?")
+	if got := fileValue(t, path, "contextWindows"); got != "" {
+		t.Fatalf("saved %s", got)
+	}
+	typeText(h, "k")
+	h.press("enter")
+	if got := fileValue(t, path, "contextWindows.model-c"); got != "200000" {
+		t.Fatalf("saved %q; %s", got, foot(t, h))
+	}
+	if r := h.m.rowNow(); r.item != "model-c" {
+		t.Errorf("then on %q", r.label)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for typed, want := range map[string]int{"200k": 200_000, "1M": 1_000_000, "1.5m": 1_500_000, "200,000": 200_000,
+		"400 000 tokens": 400_000, "": 0, "0": 0, "-5k": 0, "lots": 0, "inf": 0, "nan": 0, "0x10k": 0, "1e9k": 0, "9999999m": 0, "200": 0, "1000.5": 0} {
+		if got, err := parseSize(typed); got != want || (err == nil) != (want > 0) {
+			t.Errorf("%q is %d, %v", typed, got, err)
+		}
+	}
+}
+
+func TestAStandingProjectIsAddedChangedAndRemoved(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops", "home": false, "odd": 1}]}`)
+	wide(h)
+	goToRow(t, h, "+ Add a project")
+	wantSaid(t, "before saving", foot(t, h)+pageText(t, h), "Each time InOut starts", "uses some")
+	h.press("enter", "enter")
+	wantSaid(t, "no name", foot(t, h), "It needs a name.")
+	typeText(h, "ops")
+	h.press("enter")
+	wantSaid(t, "one that's there", foot(t, h), "Ops is in the list already.")
+	h.press("ctrl+u")
+	typeText(h, "Garden")
+	h.press("tab")
+	typeText(h, "/no/such/folder")
+	h.press("enter")
+	wantSaid(t, "no folder", foot(t, h), "There's no folder /no/such/folder.")
+	h.press("ctrl+u", "tab", "tab")
+	typeText(h, "Say hello")
+	h.press("shift+enter")
+	typeText(h, "twice")
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"Garden"`) || !strings.Contains(got, `Say hello\ntwice`) {
+		t.Fatalf("saved %s; %s", got, foot(t, h))
+	}
+	wantSaid(t, "saved", foot(t, h), "It takes effect when InOut next starts.")
+	h.press("esc")
+
+	goToRow(t, h, "Ops")
+	h.press("enter", "ctrl+u")
+	typeText(h, "Office")
+	h.press("enter")
+	got := strings.Join(strings.Fields(fileValue(t, path, "standingProjects")), "")
+	if !strings.Contains(got, `{"name":"Office","home":false,"odd":1}`) {
+		t.Fatalf("changed, it's %s", got)
+	}
+	h.press("esc")
+	goToRow(t, h, "Garden")
+	h.press("enter", "tab", "tab", "tab", "tab", "tab", "enter")
+	if got := fileValue(t, path, "standingProjects"); strings.Contains(got, "Garden") {
+		t.Fatalf("removed, it's %s", got)
+	}
+	h.press("ctrl+z", "ctrl+z", "ctrl+z")
+	if got := strings.Join(strings.Fields(fileValue(t, path, "standingProjects")), ""); got != `[{"name":"Ops","home":false,"odd":1}]` {
+		t.Errorf("all undone, it's %s", got)
+	}
+}
+
+func TestAMistakeIsOnItsOwnRow(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{
+"contextWindows": {"model-a.5": "big", "model-b": 5000},
+"standingProjects": [{"name": "Ops"}, {"cwd": "~"}]}`)
+	wide(h)
+	for _, r := range h.m.settingsPage.rows {
+		bad := r.label == "model-a.5" || r.label == "One with no name"
+		if r.key == "contextWindows" || r.key == "standingProjects" {
+			if (r.wrong != "") != bad {
+				t.Errorf("%s says %q", r.label, r.wrong)
+			}
+		}
+	}
+	goToRow(t, h, "One with no name")
+	wantSaid(t, "the mistake", foot(t, h), "line 3")
+	h.press("enter")
+	typeText(h, "Home")
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"Home"`) {
+		t.Fatalf("put right, it's %s; %s", got, foot(t, h))
+	}
+	h.press("esc")
+	goToRow(t, h, "model-a.5")
+	h.press("enter", "u")
+	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-a.5") || !strings.Contains(got, "5000") {
+		t.Errorf("put right, it's %s; %s", got, foot(t, h))
+	}
+}
+
+func havePlugins(h *harness) {
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
+		Installed: []protocol.PluginName{{ID: "tally", Name: "Tally"}, {ID: "quiet", Name: "Quiet"}},
+		Settings: []protocol.PluginSetting{
+			{Plugin: "tally", Key: "folder", Title: "Export folder", Type: "text", Shown: true},
+			{Plugin: "tally", Key: "note", Title: "A note", Type: "text"}}}})
+}
+
+func TestAPluginsOtherSettings(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"folder": "~/made-up", "deep.er": "made-up-2", "n": 4}, "gone": {"x": "made-up-3"}}}`)
+	havePlugins(h)
+	wide(h)
+	wantSaid(t, "a shown text", pageRow(t, h, "Export folder"), "~/made-up")
+	wantSaid(t, "one it doesn't declare", pageRow(t, h, "deep.er"), hiddenText)
+	wantSaid(t, "one with nothing", pageRow(t, h, "Quiet"), "nothing to set")
+	h.m.placeGroup("Plugins")
+	text := pageText(t, h)
+	if strings.Contains(text, "made-up-") {
+		t.Errorf("a value is shown:\n%s", text)
+	}
+	wantSaid(t, "the group", strings.ToLower(text), "tally", "gone, not installed")
+
+	goToRow(t, h, "n")
+	h.press("enter")
+	typeText(h, "lots")
+	h.press("enter")
+	wantSaid(t, "the wrong kind", foot(t, h), "It has to be a number.")
+	h.press("ctrl+u")
+	typeText(h, "7")
+	h.press("enter")
+	if got := fileValue(t, path, "plugins.tally.n"); got != "7" {
+		t.Fatalf("saved %q; %s", got, foot(t, h))
+	}
+	h.press("esc")
+	goToRow(t, h, "deep.er")
+	h.press("enter", "enter")
+	wantSaid(t, "nothing typed", foot(t, h), "Type a new one")
+	h.press("tab", "tab", "enter")
+	if got := fileValue(t, path, "plugins.tally"); strings.Contains(got, "deep.er") || !strings.Contains(got, "folder") {
+		t.Errorf("taken out, it's %s", got)
+	}
+
+	goToRow(t, h, "+ Set something not listed")
+	h.press("enter")
+	typeText(h, "Tally")
+	h.press("tab")
+	typeText(h, "folder")
+	h.press("tab")
+	typeText(h, "true")
+	h.press("enter")
+	wantSaid(t, "a declared one", foot(t, h), `as "Export folder"`)
+	h.press("ctrl+u")
+	typeText(h, "extra")
+	h.press("enter")
+	if got := fileValue(t, path, "plugins.tally.extra"); got != "true" {
+		t.Errorf("added %q; %s", got, foot(t, h))
+	}
+}
+
+func TestAShownTextIsUndone(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"folder": "~/one"}}}`)
+	havePlugins(h)
+	wide(h)
+	goToRow(t, h, "Export folder")
+	if strings.Contains(foot(t, h), "can't be undone") {
+		t.Error("it can be undone")
+	}
+	h.press("enter", "enter", "ctrl+u")
+	typeText(h, "~/two")
+	h.press("enter")
+	if got := fileValue(t, path, "plugins.tally.folder"); got != `"~/two"` {
+		t.Fatalf("saved %s", got)
+	}
+	h.press("ctrl+z")
+	if got := fileValue(t, path, "plugins.tally.folder"); got != `"~/one"` {
+		t.Errorf("undone, it's %s", got)
+	}
+}
+
+func TestNoPluginsInstalled(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "Plugins")
+	wantSaid(t, "with none", foot(t, h)+pageText(t, h), "none installed", "Ask Claude in any tab")
+}
+
+func TestABrokenFileCantBeChangedInAnEditor(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"contextWindows": {"model-b": 5000}}`)
+	wide(h)
+	h.press("ctrl+b", ",")
+	if err := os.WriteFile(path, []byte(`{"contextWindows": {`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.press("ctrl+b", ",")
+	goToRow(t, h, "model-b")
+	h.press("enter", "u")
+	wantSaid(t, "a change", foot(t, h), "until settings.json is put right")
+	if data, _ := os.ReadFile(path); string(data) != `{"contextWindows": {` {
+		t.Errorf("the file is %s", data)
+	}
+}
+
+func TestTheEditorsByMouseAndInASmallWindow(t *testing.T) {
+	seenModels(t)
+	for _, size := range [][2]int{{160, 45}, {80, 24}} {
+		h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+		h.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		goToRow(t, h, "model-a.5")
+		h.press("enter")
+		clickOn(t, h, "1,000,000 tokens", 1)
+		if got := fileValue(t, path, "contextWindows"); !strings.Contains(got, "1000000") {
+			t.Errorf("%v: a click saved %q in\n%s", size, got, pageText(t, h))
+		}
+		h.press("esc")
+		goToRow(t, h, "Ops")
+		h.press("enter", "tab", "tab")
+		clickOn(t, h, "builder", 1)
+		h.press("tab", "tab", "tab")
+		wantSaid(t, "the last button", pageText(t, h), "Remove it")
+		clickOn(t, h, " Save ", 2)
+		if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"builder"`) {
+			t.Errorf("%v: saved %s; %s", size, got, foot(t, h))
+		}
+	}
+}
+
+func TestFolderWrong(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for folder, want := range map[string]string{"": "", dir: "", "~": "", file: "is a file", "code": "whole folder", dir + "/no": "no folder"} {
+		err := folderWrong(folder)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v", folder, err)
+		}
+	}
+}

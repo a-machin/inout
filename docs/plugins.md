@@ -151,6 +151,8 @@ inputSchema = "schemas/tally_send.json"
 | `settings.choices` | list of strings | no | A `choice`'s values, at least two. A `bool` may give two, its off and on words |
 | `settings.min`, `settings.max` | integer | no | A `number`'s range. `min` must be less than `max` |
 | `settings.default` | bool, string or integer | no | What the row shows when it isn't set: `true` or `false` for a `bool`, one of the `choices` for a `choice`, a whole number from `min` to `max` for a `number`, a string for a `text` |
+| `settings.shown` | bool | no | Only for a `text`. `true` says its value may be shown, kept in the list of changes and undone. Left out, the person sees "set, not shown", as any text could be a password |
+| `settings.runs` | bool | no | Only for a `text`. `true` says it's a program or command the plugin runs, so a person asked to approve a change to it is shown all of it |
 | `[[claudeHooks]]` | array | no | Claude Code hooks it runs itself (see Claude Code hooks). Needs `claude.hooks` |
 | `claudeHooks.event` | string | yes | `PreToolUse`, `Stop` or `SessionStart` |
 | `claudeHooks.matcher` | string | no | The tool's name, as Claude Code gives it in `tool_name` (`AskUserQuestion`). The hook runs only for that tool. Left out, it runs for every tool. Only a PreToolUse has a tool, so a matcher on the others never matches |
@@ -172,7 +174,7 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 - a selection key that isn't one character, or is one copy mode uses itself (`y`), or a `keys.group` other than `Global`, `Project`, `Session`, `View` and the old `Tabs` and `Claude`;
 - a `keys.label` or `selections.label` over 16 characters or on more than one line;
 - a space whose icon isn't one printable character one or two columns wide, whose title is over 20 characters or that has no command;
-- a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, or a default that doesn't fit its type;
+- a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, a default that doesn't fit its type, or `shown` or `runs` on one that isn't a `text`;
 - a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
 
 ## Installing it while you work on it
@@ -210,6 +212,36 @@ The process is started in its folder with the server's environment, less every `
 | `INOUT_SETTINGS` | InOut's settings file, for panels and space tabs, to read a setting such as `vim` as it stands. Read it, never write it |
 
 A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page or by hand), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
+
+What a person sees of a `text` depends on two marks. With neither, Settings, the list of changes and `inout config` say "set, not shown", and changing it can't be undone, as InOut doesn't keep the old one. Never mark a password, key or token.
+
+| `shown` | `runs` | In Settings | Undo | When a loaded setup changes it |
+| --- | --- | --- | --- | --- |
+| | | "set, not shown" | no | "set, not shown" |
+| yes | | The value | yes | The value |
+| | yes | "set, not shown" | no | The whole new command, before they say yes |
+| yes | yes | The value | yes | The whole new command, before they say yes |
+
+```toml
+[[settings]]
+key = "folder"
+title = "Folder for exports"
+type = "text"
+shown = true
+
+[[settings]]
+key = "exporter"
+title = "Program that exports"
+type = "text"
+runs = true
+
+[[settings]]
+key = "token"
+title = "Token for the export site"
+type = "text"
+```
+
+A `shown` text that looks like a password, key or token is still "set, not shown". An InOut from before these marks refuses a manifest that has one (`unknown field settings.shown`), so say in your README which InOut your plugin needs.
 
 The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 5 s counts as a crash.
 

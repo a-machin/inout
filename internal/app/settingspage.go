@@ -114,8 +114,6 @@ func inoutRow(set settings.Setting) settingRow {
 	switch set.Kind {
 	case settings.Key:
 		r.about = set.About + " The new one needs ctrl or alt in it."
-	case settings.Table:
-		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had."
 	}
 	if set.Choices != nil {
 		for _, c := range set.Choices() {
@@ -134,6 +132,7 @@ func (m *Model) settingsRows() []settingRow {
 		if set.Name == "plugins" {
 			for _, ps := range m.plugins.Settings {
 				r := pluginRow(ps)
+				r.heading, _ = m.pluginName(ps.Plugin)
 				r.value = rowValue(p.set, r)
 				r.changed, r.usual = r.value != r.def, m.settingWords(r, r.def)
 				rows = append(rows, r)
@@ -160,6 +159,7 @@ func (m *Model) settingsRows() []settingRow {
 		}
 		rows = append(rows, m.itemRows(r)...)
 	}
+	rows = pluginsTogether(rows)
 	if p.here != "" {
 		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
 		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",
@@ -185,6 +185,25 @@ func (m *Model) settingsRows() []settingRow {
 			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back." + stay,
 			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
+	return rows
+}
+
+// pluginsTogether is rows with each plugin's under one heading, those it
+// declares first, in the order the headings first come.
+func pluginsTogether(rows []settingRow) []settingRow {
+	is := func(r settingRow) bool { return r.plugin != "" || r.key == "plugins" }
+	from := slices.IndexFunc(rows, is)
+	if from < 0 {
+		return rows
+	}
+	to := from
+	order := map[string]int{}
+	for ; to < len(rows) && is(rows[to]); to++ {
+		if _, ok := order[rows[to].heading]; !ok {
+			order[rows[to].heading] = len(order)
+		}
+	}
+	slices.SortStableFunc(rows[from:to], func(a, b settingRow) int { return order[a.heading] - order[b.heading] })
 	return rows
 }
 

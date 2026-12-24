@@ -267,7 +267,7 @@ var list = []Setting{
 		Find:  "harness fresh after reset clear context idle",
 		field: func(s *Settings) any { return &s.Harness.FreshAfterMinutes }},
 	{Name: "contextWindows", Group: "Sessions", Label: "Model sizes for the % full", Kind: Table, Unit: "models set", Unset: "InOut works them out", Applies: Now,
-		About: "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, give its size: \"contextWindows\": {\"claude-opus-5-5\": 1000000}. Only the percentage changes.",
+		About: "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, pick its size or type one, such as 200k or 1M. Only the percentage changes.",
 		Find:  "context windows tokens limit percentage full size",
 		field: func(s *Settings) any { return &s.ContextWindows }, read: readContextWindows},
 
@@ -306,11 +306,11 @@ var list = []Setting{
 		Find:  "update by itself upgrade version release",
 		field: func(s *Settings) any { return &s.AutoUpdate }},
 	{Name: "standingProjects", Group: "InOut", Label: "Projects that are always there", Kind: Table, Unit: "projects", Unset: "no projects listed", Applies: NextStart,
-		About: "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. For example, \"standingProjects\": [{\"name\": \"Admin\"}].",
+		About: "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. Each session it starts uses some of your plan, even on days you don't open it.",
 		Find:  "standing projects permanent always",
 		field: func(s *Settings) any { return &s.StandingProjects }, read: readStanding},
 	{Name: "plugins", Group: "InOut", Label: "Extra plugin settings", Kind: Table, Unit: "plugins set", Unset: "nothing extra set", Applies: Now,
-		About: "A plugin is an add-on to InOut, and its settings are usually on the settings page. A few plugins have more, which go here as their instructions say, and what those change depends on the plugin. Otherwise leave this alone.",
+		About: "A plugin is an add-on to InOut, and lists its own settings here. A few take more than they list, which you can set by the names in their instructions, and what those change depends on the plugin.",
 		Find:  "plugins' settings add-ons extensions",
 		field: func(s *Settings) any { return &s.Plugins }, read: readPlugins},
 }
