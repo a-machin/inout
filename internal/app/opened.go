@@ -7,6 +7,7 @@ package app
 // unless it's asked to.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,7 +68,9 @@ func (m *Model) openedChanges(old []protocol.TabInfo) {
 	if len(added) == 0 {
 		return
 	}
-	slices.SortStableFunc(added, func(a, b protocol.TabInfo) int { return b.Order - a.Order })
+	slices.SortStableFunc(added, func(a, b protocol.TabInfo) int {
+		return cmp.Or(cmp.Compare(b.Created, a.Created), b.Order-a.Order)
+	})
 	o := &m.opened
 	was := o.tabs
 	if !now.Before(o.until) {
@@ -142,15 +145,15 @@ func (m *Model) goToOpened() tea.Cmd {
 	return nil
 }
 
-// openedKeyed reports whether the key that goes to what needs the user would
-// go to what was just opened: only when nothing needs them, as nextNeedsYou
-// has it.
+// openedKeyed reports whether the key that goes to what needs the user goes to
+// what was just opened: only when nothing needs them, the session they're on
+// included, as the bar counts that one and says the key is for it.
 func (m *Model) openedKeyed() bool {
 	here := m.here()
 	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != here && t.kind != toastNote {
 		return false
 	}
-	return !m.notesShowing() && m.waitingElsewhere(here) == 0
+	return !m.notesShowing() && m.waiting() == 0
 }
 
 // ---- the line ----
@@ -160,7 +163,12 @@ func (m *Model) openedKeyed() bool {
 func (m *Model) openedWords(tabs []protocol.TabInfo, room int) (before, name string) {
 	room = max(min(room, openedNameMax), 0)
 	if len(tabs) == 1 {
-		return "", ansi.Truncate(cleanWhole(sessionName(m.projects, tabs[0])), room, "…")
+		t := tabs[0]
+		name = sessionName(m.projects, t)
+		if t.ProjectID != "" && t.Key == "main" {
+			name = m.projectName(t.ProjectID) // a project was opened, whatever its main agent is called
+		}
+		return "", ansi.Truncate(cleanWhole(name), room, "…")
 	}
 	noun := " sessions"
 	if slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind != "claude" && t.Kind != "agent" }) {

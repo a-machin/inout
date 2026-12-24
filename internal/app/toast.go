@@ -338,8 +338,8 @@ func (m *Model) inFloat(id string) bool {
 // showing, which hides the toast) to the top unread row of its NEEDS YOU, else
 // to the next tab waiting on A, longest first, going round from the one A is
 // on: the one the open float shows, else the one the terminal shows. From a tab
-// that isn't waiting it's the one waiting longest. With no other it goes to
-// what an agent has just opened, if anything (goToOpened).
+// that isn't waiting it's the one waiting longest. With none waiting,
+// that one included, it goes to what an agent has just opened, if anything.
 // The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
 	return m.awayFromHere(m.nextNeedsYou)
@@ -417,7 +417,10 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 			return m.goToWaitingTab(id)
 		}
 	}
-	return m.goToOpened()
+	if m.openedKeyed() {
+		return m.goToOpened()
+	}
+	return nil
 }
 
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the

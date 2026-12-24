@@ -102,6 +102,15 @@ func TestSixOpenedByAnAgentAreAListNotAJump(t *testing.T) {
 	wantBar(t, h, "just opened 5 sessions")
 }
 
+// A project goes by its own name, not its main agent's.
+func TestAProjectOpenedGoesByItsName(t *testing.T) {
+	h, _ := openedHarness(t)
+	main := h.byAgent("s1", "main Login page")
+	main.ProjectID, main.Key, main.Title = "login", "main", "Login page"
+	h.listsAlso(main)
+	wantBar(t, h, "just opened Login page ^⇧g go there")
+}
+
 // Several that come in one list are newest first too, and two projects are
 // named by neither.
 func TestOpenedInTwoProjects(t *testing.T) {
@@ -183,6 +192,14 @@ func TestAWaitingQuestionKeepsTheKey(t *testing.T) {
 	h.press("ctrl+shift+g")
 	if h.m.focused != "m" {
 		t.Fatalf("the key went to %q, want m, which waits", h.m.focused)
+	}
+	// On the one that waits it still isn't a way to anywhere else.
+	h.press("ctrl+shift+g")
+	if h.m.focused != "m" {
+		t.Fatalf("the key left the question for %q", h.m.focused)
+	}
+	if bar := shellBarText(h); strings.Contains(bar, "go there") {
+		t.Fatalf("the bar gives the key to both: %q", bar)
 	}
 	h.update(tea.MouseClickMsg{X: x, Y: at.Y, Button: tea.MouseLeft})
 	if h.m.focused != "s1" {

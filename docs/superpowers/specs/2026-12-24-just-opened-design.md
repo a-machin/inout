@@ -2,7 +2,7 @@
 
 Ash asks an agent for a prototype, it says "I've started a session", and his next message is "take me there". InOut knows which tab that is, so a key can do it. He said yes to this if it solves the case where an agent starts six sessions at once.
 
-Status: written, not compiled. No test has been run.
+Status: written, not compiled. No test has been run. A fresh reviewer has read the first version; the fixes since have only been read by their author.
 
 ## What Ash sees
 
@@ -13,11 +13,13 @@ Status: written, not compiled. No test has been run.
 
 ## Our calls
 
-- **A question wins the key.** `^b g` goes to the toast's session, then to what needs Ash, as it does today. It goes to what was just opened only when it would otherwise have done nothing. While something waits, the line shows without a key, and a click or the palette goes there.
+- **A question wins the key.** `^b g` goes to the toast's session, then to what needs Ash, as it does today. It goes to what was just opened only when it would otherwise have done nothing. While something waits, the session he's on included, the line shows without a key, and a click or the palette goes there.
 - **How long:** a minute from the last one opened, or until he's been there. Going to one of six leaves the other five.
 - **Grouping:** everything agents have opened since the line came up is one line, whichever agent it was. Two agents at once would otherwise need two lines. The project is named only when they're all in it.
 - **The list keeps its rows** while it's up: another session opening doesn't move the row he's about to pick, and the minute running out doesn't close it.
 - **The palette's highlight doesn't start on the new row.** The palette then enter goes back to the last session today, and that shouldn't change for a minute because an agent opened something. It's one press up.
+- **A project goes by its own name**, not "Project harness", which is what its session is called elsewhere.
+- **The line takes room from the hints.** In a bar of about 90 columns most of the hints and the plugins' badges go for that minute. What's waiting keeps its place.
 - **Never purple.** The line is muted, with the name in the ordinary text colour.
 - **Shells count.** An agent opens one for Ash to type a password in. With a shell among them the line says "tabs", not "sessions".
 
@@ -49,7 +51,7 @@ Once each, in this order. About 5 minutes, most of it the first compile.
 ```sh
 go vet ./internal/app ./internal/server
 scripts/test ./internal/app -run '^(TestSixOpenedByAnAgentAreAListNotAJump)$' -update
-scripts/test ./internal/app -run '(?i)(opened|toast|gotoneedsyou|palette|strip|bar|hint|hover|tabhistory)'
+scripts/test ./internal/app -run '(?i)(opened|toast|gotoneedsyou|palette|strip|bar|hint|hover|tabhistory|waiting|amongthem|decisionjump)'
 scripts/test ./internal/server -run '^(TestTheWindowIsToldWhatAnAgentOpened|TestAProjectAnAgentStartsIsSaidToBe|TestNewTabKeepsFocusAndSaysWhoOpenedIt|TestReopen.*)$'
 ```
 
