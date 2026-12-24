@@ -292,3 +292,28 @@ func TestUndoPutsAgentsBack(t *testing.T) {
 		t.Errorf("not as it was:\n%s", got)
 	}
 }
+
+// A setup's agent made from one that's here, and one here made from a
+// setup's, would run what's in a file on this computer.
+func TestAnAgentHeresPasswordIsntSaid(t *testing.T) {
+	const mine = `{"name": "Mine", "command": ["env", "API_TOKEN=Madeup-1", "goose"], "prompt": ["--key", "Madeup-2", "{prompt}"], "model": ["--model", "{model}"], "models": [{"id": "sk-Madeup-3-long", "name": "Big"}]}`
+	b := computer(t, "linux", "goose", "env")
+	b.has(t, "agents/mine.json", mine)
+	b.has(t, "agents/mine2.json", `{"extends": "given", "name": "Mine too", "command": ["goose", "--token", "Madeup-4"]}`)
+	p := load(t, b, []byte(`{"inoutSetup": 1, "agents": {
+		"theirs": {"extends": "mine", "name": "Theirs", "instructions": ["--sys", "{instructions}"]},
+		"given": {"name": "Given", "command": ["goose", "--token", "Brought-5"], "prompt": ["-t", "{prompt}"]}}}`))
+	said := ""
+	for _, r := range p.Runs {
+		said += r.What + ": " + r.Does + "\n"
+	}
+	for _, l := range p.Left {
+		said += l.What + ": " + l.Why + "\n"
+	}
+	if strings.Contains(said, "Madeup") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	saysAll(t, runOf(p, "agent theirs"), "a command that's "+NotSaid, "--sys")
+	saysAll(t, runOf(p, "agent given"), "Brought-5")
+	saysAll(t, runOf(p, "agent mine2"), "a command that's "+NotSaid)
+}

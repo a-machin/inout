@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -628,5 +631,44 @@ func TestAPluginsSwitchTakesOnAndOff(t *testing.T) {
 		if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)}); fail == "" || len(asked) != 0 || strings.Contains(fail, "made-up-word") {
 			t.Errorf("%s as %s asked %+v, %q", name, v, asked, fail)
 		}
+	}
+}
+
+// A password in one of InOut's own settings is never in an answer, an error,
+// a question, the list of changes or the log.
+func TestAPasswordInASettingIsNeverSaid(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	srv, _, ids := ownServer(t, `{"edit": ["env", "NOTES_TOKEN=Madeup-1", "vi"], "view": ["less", "--password", "Madeup-2"], "shell": "PGPASS=Madeup-3 zsh",
+		"standingProjects": [{"name": "Garden", "prompt": "The password: Madeup-4"}]}`, "agent")
+	said := ""
+	call := func(a settingsAsked) (ownSettingsAnswer, string) {
+		t.Helper()
+		got, asked, fail := ownCall(t, srv, ids["agent"], askYes, a)
+		out, _ := json.Marshal(got)
+		shown, _ := json.Marshal(asked)
+		said += fmt.Sprintf("%+v: %s, %s, %s\n", a.Name, out, shown, fail)
+		return got, fail
+	}
+	call(settingsAsked{})
+	for name, v := range map[string]string{"edit": `["vi"]`, "view": `["less"]`, "shell": "zsh", "standingProjects": `[]`} {
+		call(settingsAsked{Name: name})
+		call(settingsAsked{Name: name, Value: value(`{"not": "right"`)})
+		got, _ := call(settingsAsked{Name: name, Value: value(v)})
+		call(settingsAsked{Undo: got.Change})
+		call(settingsAsked{Name: name, Clear: true})
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	must(t, err)
+	out, _ := json.Marshal(list)
+	changes, _ := os.ReadFile(paths.SettingChanges())
+	for what, text := range map[string]string{"what's said": said, "the list": string(out), "the list's file": string(changes), "the log": logged.String()} {
+		if strings.Contains(text, "Madeup") {
+			t.Errorf("%s has one:\n%s", what, text)
+		}
+	}
+	if !strings.Contains(said, looksSecret) {
+		t.Errorf("nothing was held back:\n%s", said)
 	}
 }

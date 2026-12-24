@@ -151,20 +151,28 @@ func hasCommand(file []byte) bool {
 }
 
 // agentRun is what InOut would start for the agent id: its command, and how
-// it differs from the shipped one it's made from.
-func (c Computer) agentRun(dir, id string, _ []byte) Run {
+// it differs from the shipped one it's made from. data is its file in the
+// setup, nil when it has none. What isn't in that is from an agent on this
+// computer, so it isn't said when it looks like a password.
+func (c Computer) agentRun(dir, id string, data []byte) Run {
 	d, _, err := agentsIn(dir).Get(id)
 	if err != nil {
 		return Run{} // it was checked
 	}
+	fields, from, given := agentFields(d), shippedBase(dir, id), fileFields(data)
+	hidden := func(name string) bool {
+		return !sameJSON(given[name], fields[name]) && LooksSecret(name, fields[name])
+	}
 	does := "sessions with this agent run " + words(program(d)) + "."
+	if hidden("command") {
+		does = "sessions with this agent run a command that's " + NotSaid + "."
+	}
 	if _, _, err := agent.Shipped().Get(id); err == nil {
 		does += " It takes the place of InOut's own " + id + ", for every session that runs it."
 	}
-	if why := c.notHere(d); why != "" {
+	if why := c.notHere(d); why != "" && !hidden("command") {
 		does += " It can't start yet: " + why + "."
 	}
-	fields, from := agentFields(d), shippedBase(dir, id)
 	base := agentFields(from)
 
 	// A name InOut doesn't know is the file's own words, so it's quoted.
@@ -178,6 +186,9 @@ func (c Computer) agentRun(dir, id string, _ []byte) Run {
 		}
 		switch field.Field {
 		case "state", "models", "conversation":
+			if hidden(field.Field) {
+				continue
+			}
 			odd += " In " + field.Field + ", " + clean(field.Text) + "."
 		default:
 			unknown[field.Field] = true
@@ -189,9 +200,13 @@ func (c Computer) agentRun(dir, id string, _ []byte) Run {
 		if name == "command" || name == "state" || unknown[name] || json.Unmarshal(fields[name], &args) != nil || len(args) == 0 || sameJSON(fields[name], base[name]) {
 			continue
 		}
+		if hidden(name) {
+			does += " What it adds for " + clean(name) + " is " + NotSaid + "."
+			continue
+		}
 		does += " For " + clean(name) + " it adds " + words(args) + "."
 	}
-	if models := d.ModelChoices(); len(models) > 0 && !sameJSON(fields["models"], base["models"]) {
+	if models := d.ModelChoices(); len(models) > 0 && !hidden("models") && !sameJSON(fields["models"], base["models"]) {
 		var list []string
 		for _, m := range models {
 			list = append(list, quoted(m.ID)+" as "+quoted(m.Name))

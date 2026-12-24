@@ -416,16 +416,16 @@ func (c Computer) Save() (data []byte, f File, left []Left, err error) {
 		return nil, File{}, nil, err
 	}
 	for _, name := range unknown {
-		left = append(left, Left{clean(name), "it isn't a setting this InOut knows"})
+		left = append(left, Left{said(clean(name)), "it isn't a setting this InOut knows"})
 	}
 	declared := c.declared()
 	parts = slices.DeleteFunc(parts, func(p settings.Part) bool {
 		switch {
 		case p.Setting.Name == "plugins" && !declared.Shows(dotted(p), p.Raw):
-			left = append(left, Left{clean(strings.TrimPrefix(dotted(p), "plugins.")), MayBeSecret})
+			left = append(left, Left{said(clean(strings.TrimPrefix(dotted(p), "plugins."))), MayBeSecret})
 		case p.Wrong != "":
-			left = append(left, Left{label(p), clean(p.Wrong)})
-		case secretPart(p):
+			left = append(left, Left{label(p), said(clean(p.Wrong))})
+		case secretPart(p) || secretHere(p, p.Value()):
 			left = append(left, Left{label(p), "it looks like it has a password, key or token in it"})
 		default:
 			return false

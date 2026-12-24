@@ -235,7 +235,7 @@ func (c Computer) Back() (Back, error) {
 	}
 	var k kept
 	if err := json.Unmarshal(data, &k); err != nil {
-		return Back{}, fmt.Errorf("%s can't be read: %w", path, err)
+		return Back{}, fmt.Errorf("%s isn't a setup InOut kept, or has been changed", path) // never what's in it
 	}
 	var out Back
 	for _, w := range k.Files {
@@ -299,13 +299,13 @@ func (c Computer) between(b *Back, was, now []byte) {
 			}
 		}
 		for _, name := range unknown {
-			if name = clean(name); !slices.Contains(b.Unread, name) {
+			if name = said(clean(name)); !slices.Contains(b.Unread, name) {
 				b.Unread = append(b.Unread, name)
 			}
 		}
 		return slices.DeleteFunc(ps, func(p settings.Part) bool { return p.Wrong != "" })
 	}
-	before, after := parts(was), parts(now)
+	before, after, declared := parts(was), parts(now), c.declared()
 	in := func(ps []settings.Part, p settings.Part) int {
 		return slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) })
 	}
@@ -315,17 +315,17 @@ func (c Computer) between(b *Back, was, now []byte) {
 			old = before[i].Value()
 		}
 		if !reflect.DeepEqual(old, p.Value()) {
-			change := changed(p, old, p.Value(), c.declared())
+			change := changed(p, showHere(p, old, declared), showHere(p, p.Value(), declared))
 			b.Settings = append(b.Settings, change)
-			b.Runs = addRuns(b.Runs, p, change, c.declared())
+			b.Runs = addRuns(b.Runs, p, change, declared, true)
 		}
 	}
 	for _, p := range before {
 		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
-			change := changed(p, p.Value(), p.Default(), c.declared())
+			change := changed(p, showHere(p, p.Value(), declared), show(p, p.Default(), declared))
 			b.Settings = append(b.Settings, change)
 			if p.Setting.Name == "plugins" { // its own default can start something too
-				b.Runs = addRuns(b.Runs, p, change, nil)
+				b.Runs = addRuns(b.Runs, p, change, nil, true)
 			}
 		}
 	}
