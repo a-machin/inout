@@ -1,7 +1,10 @@
 package spend
 
 // The test here reads InOut's own code and fails when something in it could
-// spend tokens without asking the tokenUse setting first.
+// spend tokens without asking the tokenUse setting first. It goes by names, so
+// it's there to catch a slip and not somebody hiding one. It doesn't see a
+// function that asks for one thing and then spends on another, Asked where it
+// should be Start, or anything outside internal and cmd.
 
 import (
 	"fmt"
@@ -61,24 +64,28 @@ var reviewed = map[string]spot{
 	"internal/update/git.go command":                       {1, "git and the build, for an update"},
 
 	// Text in sessions.
-	"internal/cli/hook.go writeOutput":                    {2, "passes on what the server's hook answer has, and the note on flagging the tab"},
-	"internal/cli/pluginhook.go writePluginHookOutput":    {2, "passes on what plugins' hooks say: plugins are told the setting"},
-	"internal/mcp/server.go NewServer":                    {1, "how to use InOut's tools, without which they're used wrongly"},
-	"internal/server/board.go Server.typeCard":            {1, "the user starts a card"},
-	"internal/server/calls.go Server.startSession":        {1, "an agent starts a session, as part of the user's work"},
-	"internal/server/calls.go tabInput.typeText":          {1, "types what an agent or the user sends"},
-	"internal/server/client.go client.handle":             {1, "the user pastes"},
-	"internal/server/deliver.go Server.handOver":          {7, "what plugins queued, their instructions, what a main agent may do, and what the project is about; aboutAsk asks for itself"},
-	"internal/server/forum.go Server.typeWake":            {1, "types a wake that mayWake let through"},
-	"internal/server/harnesscalls.go Server.makeProject":  {1, "the user or an agent makes a project"},
-	"internal/server/harnesscalls.go Server.carryOnIn":    {1, "the user or an agent carries a session on elsewhere"},
-	"internal/server/harnesscalls.go Server.putMainAbove": {1, "the user or an agent makes a session a project"},
-	"internal/server/improve.go Server.openImprover":      {1, "the weekly run, whose Runner has asked"},
-	"internal/server/notesline.go Server.notesLine":       {1, "the user sends a line of the notes, and sends it on themselves"},
-	"internal/server/stopsall.go Server.typeCarryOn":      {1, "the user has what stopped carry on"},
-	"internal/server/tabs.go Tabs.newRecord":              {1, "the user opens a Claude"},
-	"internal/server/tabs.go Tabs.openingRecord":          {1, "what openSession was given, which is looked at where it's called"},
-	"internal/server/tabs.go Tabs.OpenFor":                {1, "the user or an agent opens a Claude"},
+	"internal/cli/hook.go writeOutput":                        {2, "passes on what the server's hook answer has, and the note on flagging the tab"},
+	"internal/cli/pluginhook.go writePluginHookOutput":        {2, "passes on what plugins' hooks say: plugins are told the setting"},
+	"internal/mcp/server.go NewServer":                        {1, "how to use InOut's tools, without which they're used wrongly"},
+	"internal/server/board.go Server.typeCard":                {1, "the user starts a card"},
+	"internal/server/calls.go Server.startSession":            {1, "an agent starts a session, as part of the user's work"},
+	"internal/server/calls.go tabInput.typeText":              {1, "types what an agent or the user sends"},
+	"internal/server/client.go client.handle":                 {1, "the user pastes"},
+	"internal/server/deliver.go Server.handOver":              {7, "what plugins queued, their instructions, what a main agent may do, and what the project is about; aboutAsk asks for itself"},
+	"internal/server/forum.go Server.typeWake":                {1, "types a wake that mayWake let through"},
+	"internal/server/harnesscalls.go Server.makeProject":      {1, "the user or an agent makes a project"},
+	"internal/server/harnesscalls.go Server.carryOnIn":        {1, "the user or an agent carries a session on elsewhere"},
+	"internal/server/harnesscalls.go Server.putMainAbove":     {1, "the user or an agent makes a session a project"},
+	"internal/server/improve.go Server.openImprover":          {1, "the weekly run, whose Runner has asked"},
+	"internal/server/notesline.go Server.notesLine":           {1, "the user sends a line of the notes, and sends it on themselves"},
+	"internal/server/stopsall.go Server.typeCarryOn":          {1, "the user has what stopped carry on"},
+	"internal/server/server.go Server.registerTabCalls":       {1, "an agent opens a tab for its own work"},
+	"internal/server/plugins.go Server.registerPluginMethods": {1, "a plugin opens a tab: plugins are told the setting"},
+	"internal/server/calls.go Server.openSession":             {1, "what openSession was given, which is looked at where it's called"},
+	"internal/server/client.go client.newTabIn":               {1, "the user opens a tab"},
+	"internal/server/tabs.go Tabs.newRecord":                  {1, "the user opens a Claude"},
+	"internal/server/tabs.go Tabs.openingRecord":              {1, "what Open was given, which is looked at where it's called"},
+	"internal/server/tabs.go Tabs.OpenFor":                    {1, "the user or an agent opens a Claude"},
 
 	"internal/claudeplugin/plugin/hooks/watch.ts": {1, "gives Claude what the server queued for it"},
 }
@@ -209,7 +216,7 @@ func look(fset *token.FileSet, rel string, file *ast.File, found map[string][]us
 	}
 	in := func(name string, node ast.Node) {
 		key := rel + " " + name
-		called := map[ast.Expr]bool{}
+		called, built := map[ast.Expr]bool{}, map[ast.Expr]bool{}
 		ast.Inspect(node, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
@@ -226,11 +233,12 @@ func look(fset *token.FileSet, rel string, file *ast.File, found map[string][]us
 					named[n.Sel.Name] = true
 				}
 				// One handed on is called somewhere this can't see.
-				if ok && (x.Name == "syscall" && n.Sel.Name == "Exec" ||
+				if ok && (x.Name == "syscall" && (n.Sel.Name == "Exec" || n.Sel.Name == "ForkExec") || x.Name == "exec" && n.Sel.Name == "Cmd" && built[n] ||
 					!called[n] && (x.Name == "exec" && (n.Sel.Name == "Command" || n.Sel.Name == "CommandContext") || x.Name == "os" && n.Sel.Name == "StartProcess")) {
 					add(key, x.Name+"."+n.Sel.Name, n.Pos())
 				}
 			case *ast.CompositeLit:
+				built[n.Type] = true
 				if s, ok := n.Type.(*ast.SelectorExpr); ok && s.Sel.Name == "ServerOptions" {
 					add(key, "instructions for every session", n.Pos())
 				}
@@ -315,11 +323,22 @@ func spends(rel string, call *ast.CallExpr) string {
 			return "starts a program"
 		case server && name == "Paste":
 			return "types text into a tab"
+		case server && (name == "Open" || name == "OpenFor") && isTabs(f.X):
+			return "opens a tab, which may have a prompt"
 		case server && name == "openSession":
 			return "opens a session with a prompt"
 		}
 	}
 	return ""
+}
+
+// isTabs is whether x is the server's tabs: tabs, s.tabs or c.srv.tabs.
+func isTabs(x ast.Expr) bool {
+	if s, ok := x.(*ast.SelectorExpr); ok {
+		return s.Sel.Name == "tabs"
+	}
+	id, ok := x.(*ast.Ident)
+	return ok && id.Name == "tabs"
 }
 
 // gateCall is whether call asks a Gate, or goes through what does.

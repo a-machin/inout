@@ -79,7 +79,10 @@ type Runner struct {
 	// is to end. nil is one that's always high.
 	Spend *spend.Gate
 	// End ends a run's session, whatever it's doing, and leaves its tab.
-	End func(tab string)
+	// The error is that it may still be going: it's tried again next Tick.
+	End func(tab string) error
+	// wasLow is whether token use was low when last looked at. mu guards it.
+	wasLow bool
 
 	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
 
@@ -111,12 +114,21 @@ func (r *Runner) Tick(ctx context.Context) {
 		}
 		return
 	}
+	if low := r.low(); low != r.wasLow {
+		if r.wasLow = low; !low {
+			// Whatever fell due on low went by, even if its time is moved now.
+			if err := l.skipTo(now); err != nil {
+				log.Printf("improve: %v", err)
+				return
+			}
+		}
+	}
 	// Settings that can't be read may be ones that switch the run off.
 	if setErr != nil || !set.Improvements.Enabled || !l.due(now, set.Improvements) {
 		return
 	}
 	if r.low() {
-		if err := r.skip(&l, now, set); err != nil {
+		if err := l.skipTo(now); err != nil {
 			log.Printf("improve: %v", err)
 		}
 		return
@@ -168,29 +180,23 @@ func (r *Runner) Start(ctx context.Context, force, byHand bool) (string, error) 
 	if err := r.follow(ctx, &l, now, set, setErr); err != nil {
 		return "", err
 	}
+	asked := l
+	if byHand {
+		asked.Skipped = time.Time{} // one that low let go by is theirs to start
+	}
 	switch state := l.Current.State; {
 	case state == improve.Digesting || state == improve.Analysing:
 		return "", fmt.Errorf("run %s is still going", l.Current.ID)
 	case force:
 	case state == improve.Ready:
 		return "", fmt.Errorf("run %s is still waiting for you to review it (--force starts another anyway)", l.Current.ID)
-	case !l.owed(now, set.Improvements):
+	case !asked.owed(now, set.Improvements):
 		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", dueAt(l.next(now, set.Improvements), "Monday 2 January"))
 	}
 	return r.start(ctx, &l, now, set, setErr, byHand)
 }
 
 func (r *Runner) low() bool { return r.Spend != nil && r.Spend.Level() == spend.Low }
-
-// skip lets the latest due time go by for good.
-func (r *Runner) skip(l *Last, now time.Time, set settings.Settings) error {
-	slot := Slot(now, set.Improvements)
-	if l.Skipped.Equal(slot) {
-		return nil
-	}
-	l.Skipped = slot
-	return l.save()
-}
 
 // leave is a Permit for a run, which is to be done with once its session has
 // been started: from then on follow ends it.
@@ -323,9 +329,11 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		// What it has made so far stays in its own copy of the files.
 		why = whyLow
 		if run.Session.Tab != "" && r.End != nil {
-			r.End(run.Session.Tab)
+			if err := r.End(run.Session.Tab); err != nil {
+				return fmt.Errorf("ending it as token use is low: %w", err)
+			}
 		}
-		if err := r.skip(l, now, set); err != nil {
+		if err := l.skipTo(now); err != nil {
 			return err
 		}
 	}
@@ -562,11 +570,16 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 	if err := claudewire.WriteFileAtomically(filepath.Join(dir, "digest.md"), text, 0o600); err != nil {
 		return err
 	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir)})
 	if err != nil {
 		return fmt.Errorf("couldn't start its session: %w", err)
 	}
-	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+	// It has started, so it's noted whatever has ended meanwhile, or nothing
+	// could end it.
+	err = improve.UpdateRun(context.WithoutCancel(ctx), id, func(run *improve.Run) error {
 		run.State, run.Session = improve.Analysing, session
 		return nil
 	})

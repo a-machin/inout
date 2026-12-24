@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
@@ -61,20 +62,29 @@ func TestLowPutsOffAskingWhatAProjectIsAbout(t *testing.T) {
 	}
 }
 
-// An agent can't start the weekly run on low, and is told who can. The user can.
+// An agent can't start the weekly run on low, whatever tab it says it's in,
+// and is told who can. The user can.
 func TestOnlyTheUserStartsTheWeeklyRunOnLow(t *testing.T) {
-	srv, ts, _, _ := improveServer(t)
+	srv, _, _, _ := improveServer(t)
+	srv.registerImprove()
 	srv.spend.Set(spend.Low)
-	tab, err := ts.Open("", Opening{Kind: "claude", Key: "main", Project: "p", Root: true})
-	if err != nil {
-		t.Fatal(err)
-	}
 	raw, _ := json.Marshal(map[string]bool{"force": true})
-	if _, err := srv.calls["improve-run"](tab.Record.ID, raw); err == nil || !strings.Contains(err.Error(), "only the user") {
+	if _, err := srv.calls[improveRunOp]("", raw); err == nil || !strings.Contains(err.Error(), "only the user") {
 		t.Errorf("an agent's start gave %v", err)
 	}
-	if _, err := improveRun(t, srv, true); err != nil {
+	if _, err := srv.calls[improveRunOwn]("", raw); err != nil {
 		t.Errorf("the user's start gave %v", err)
+	}
+}
+
+// Whose it is goes by the process, so nothing can ask for the user's own.
+func TestNobodyCanSayTheWeeklyRunIsTheUsers(t *testing.T) {
+	srv, _, _, _ := improveServer(t)
+	srv.registerImprove()
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: improveRunOwn})
+	if m := c.next("the answer", isType(protocol.TypeReply)); !strings.Contains(m.Error, "whose a call is") {
+		t.Errorf("it was answered %+v", m)
 	}
 }
 
@@ -90,9 +100,11 @@ func TestEndingTheImproverKeepsItsTab(t *testing.T) {
 		r.Claude = &claude.Session{ID: "sess-1", State: claude.Working}
 		return true
 	})
-	srv.endImprover(s.Tab)
+	if err := srv.endImprover(s.Tab); err != nil {
+		t.Fatal(err)
+	}
 	tab := ts.Get(s.Tab)
-	if tab == nil || !tab.Record.Asleep || tab.Record.ClaudeSession != "sess-1" {
+	if tab == nil || !tab.Record.Asleep || tab.Record.ClaudeSession != "sess-1" || tab.Record.Claude.State != claude.Paused {
 		t.Fatalf("after ending it: %+v", tab)
 	}
 }

@@ -246,9 +246,12 @@ func TestLowStartsNoWeeklyRun(t *testing.T) {
 	}
 	w.Spend.Set(spend.High)
 	w.pass(3 * time.Minute)
+	w.set.Improvements.Time = "09:02" // which has gone by too
+	w.pass(3 * time.Minute)
 	if len(w.opened) != 0 {
 		t.Fatal("high made up for the run low had skipped")
 	}
+	w.set.Improvements.Time = "09:00"
 	w.now = at(t, "UTC", "2026-12-28 09:00")
 	w.tick()
 	if len(w.opened) != 1 {
@@ -260,7 +263,15 @@ func TestLowEndsTheRunInOutStarted(t *testing.T) {
 	w := newWorld(t)
 	w.Spend = spend.New(spend.High)
 	var ended []string
-	w.End = func(tab string) { ended = append(ended, tab) }
+	stuck := true
+	w.End = func(tab string) error {
+		if stuck {
+			stuck = false
+			return errors.New("its tab isn't back yet")
+		}
+		ended = append(ended, tab)
+		return nil
+	}
 	w.tick()
 	w.now = at(t, "UTC", "2026-12-21 09:00")
 	w.tick()
@@ -285,7 +296,7 @@ func TestLowEndsTheRunInOutStarted(t *testing.T) {
 func TestLowLeavesARunTheUserStarted(t *testing.T) {
 	w := newWorld(t)
 	w.Spend = spend.New(spend.Low)
-	w.End = func(string) { t.Error("ended the user's own run") }
+	w.End = func(string) error { t.Error("ended the user's own run"); return nil }
 	if _, err := w.Start(context.Background(), true, false); !errors.Is(err, spend.ErrLow) {
 		t.Fatalf("an agent's start gave %v", err)
 	}
@@ -296,5 +307,17 @@ func TestLowLeavesARunTheUserStarted(t *testing.T) {
 	w.pass(3 * time.Minute)
 	if r := w.run(id); r.State != improve.Analysing {
 		t.Fatalf("the run is %s, %q", r.State, r.Error)
+	}
+}
+
+// One that low let go by can be started by hand without --force.
+func TestTheUserStartsTheRunLowSkipped(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	if _, err := w.Start(context.Background(), false, true); err != nil {
+		t.Fatal(err)
 	}
 }

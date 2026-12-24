@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/textbox"
 )
 
@@ -773,6 +774,9 @@ func (m *Model) projectSaid(r settingRow, v any) {
 // "".
 func (m *Model) idleWhy(r settingRow) string {
 	set, by := m.settingsPage.set, ""
+	if r.project == "" && r.key == "improvements.enabled" && set.Improvements.Enabled && set.TokenUse == string(spend.Low) {
+		return spend.Off + ", so none starts by itself."
+	}
 	switch {
 	case r.project != "":
 	case strings.HasPrefix(r.key, "notifications.") && !set.Notify:

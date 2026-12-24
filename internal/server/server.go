@@ -108,6 +108,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	srv.spend.Log = paths.TokenUse()
+	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
+		log.Printf("server: couldn't shorten the count of tokens: %v", err)
+	}
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -151,10 +155,6 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		go srv.runUpdater()
 	}
 	srv.startReading()
-	srv.spend.Log = paths.TokenUse()
-	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
-		log.Printf("server: couldn't shorten the count of tokens: %v", err)
-	}
 	srv.startImprove() // before accept: it adds a call
 	srv.wg.Add(1)
 	go srv.accept(ln)

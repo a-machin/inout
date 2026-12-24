@@ -990,7 +990,7 @@ Writing a plugin that adds a count there is covered in `docs/plugins.md`, under 
 
 Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them in Settings or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
 
-A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, as you may have meant to save tokens), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off in case you had switched it off. A file still being saved is left until it's whole.
+A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, in case you had set it), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off and `tokenUse` at `low`, in case that's how you had them. A file still being saved is left until it's whole.
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
@@ -1112,6 +1112,7 @@ What each setting does, by its name in `settings.json`:
   - A session that asks you something in its reply is flagged only when the reply's last line ends in a question mark, so you can miss one that's put another way.
   - The weekly improvements don't start by themselves, and one InOut had started ends. `inout improve run` still starts one, and that one carries on.
   - The harness and your standing projects' main agents open without their first message, and wait for yours. A main agent isn't asked to write what its project is about.
+  - Forum posts still wake the sessions they're for, as they do on `high`.
   - Everything you ask for still goes ahead, such as improving a prompt. So does what keeps your work safe: a main agent is still told when a session under it stops part way.
   - A plugin is told the setting, and what it spends is up to whoever wrote it.
 - **`sleepAfterHours`**: how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168. 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, needs you, is flagged or showing, holds something half typed or runs something it started. Nor does a project's main agent.

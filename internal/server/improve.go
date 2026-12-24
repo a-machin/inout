@@ -120,7 +120,15 @@ func (t *commitTrouble) look(err error, now time.Time) bool {
 	return false
 }
 
-// registerImprove adds the improve-run op and gives the Runner behind it.
+// improveRunOp starts a weekly run for an agent, or whoever isn't known to be
+// the user, and improveRunOwn for the user. Which it is goes by the process
+// that asked (client.answer), as anything can say it's from another tab.
+const (
+	improveRunOp  = "improve-run"
+	improveRunOwn = "improve-run-own"
+)
+
+// registerImprove adds the ops that start a run and gives the Runner behind them.
 func (s *Server) registerImprove() *weekly.Runner {
 	runner := &weekly.Runner{
 		Now:      s.clock,
@@ -134,7 +142,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		End:      s.endImprover,
 	}
 	ctx := s.untilClosed()
-	s.calls["improve-run"] = func(caller string, raw json.RawMessage) (any, error) {
+	start := func(byHand bool, raw json.RawMessage) (any, error) {
 		var a struct {
 			Force bool `json:"force"`
 		}
@@ -144,7 +152,6 @@ func (s *Server) registerImprove() *weekly.Runner {
 		if err := othersFiles(); err != nil {
 			return nil, err
 		}
-		byHand := !s.agentsTab(caller)
 		id, err := runner.Start(ctx, a.Force, byHand)
 		if errors.Is(err, spend.ErrLow) && !byHand {
 			return nil, errors.New("token use is low, so only the user can start a run: tell them, and they can run inout improve run in a shell")
@@ -154,6 +161,8 @@ func (s *Server) registerImprove() *weekly.Runner {
 		}
 		return id, nil
 	}
+	s.calls[improveRunOp] = func(_ string, raw json.RawMessage) (any, error) { return start(false, raw) }
+	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, raw) }
 	return runner
 }
 

@@ -78,6 +78,8 @@ What it prints says what was called, to call `Start`, `Asked`, `Text` or `MayWak
 - Nothing that calls a model can be on the list as carrying on: `Start` and `Asked` refuse such an entry. Only text and waking a session can be.
 - An agent that starts the weekly run or anything else on the list is InOut asking, not the user, so it's refused on `low` and told who can.
 - The number beside the setting gives calls as well as tokens, leaves out text the model had read before, and is only for what `low` turns off. There's none until a full day has been counted.
+- A weekly session that hasn't begun has its tab closed when it's ended, as there is no conversation to keep.
+- Whether the user or an agent started the weekly run goes by the process that asked, not by the tab it says it's in.
 - A question in a reply still flags the session on `low` when the reply's last line ends in a question mark. That takes no model, and misses one put another way.
 
 ## Left out

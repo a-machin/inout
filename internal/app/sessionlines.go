@@ -570,7 +570,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			}
 			doing = append(doing, styledLine{{text: r, style: text}})
 		}
-	case a.Old && a.Summary != "":
+	case a.Old && a.Summary != "" && summaryOff(f) == "":
 		doing = plain("As of "+clockTime(a.At, f.Now), 1, muted)
 	}
 	var plan []styledLine

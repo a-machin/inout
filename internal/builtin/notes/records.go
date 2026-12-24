@@ -3,9 +3,11 @@ package notes
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +59,12 @@ func (p *plugin) setTokenUse(l spend.Level) {
 	p.spend.Set(l)
 	if p.spend.Level() == spend.Low {
 		p.sched.DropUnasked()
+		p.recMu.Lock()
+		ids := slices.Collect(maps.Keys(p.refreshing))
+		p.recMu.Unlock()
+		for _, id := range ids {
+			p.doneRefreshing(id) // what was dropped may be all it waited for
+		}
 	}
 }
 

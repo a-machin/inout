@@ -5,8 +5,9 @@ package server
 
 import (
 	"context"
-	"log"
+	"fmt"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -22,28 +23,32 @@ func (s *Server) firstMessage(text string) string {
 	return text
 }
 
-// agentsTab is whether tab caller has an agent in it, whose asking isn't the
-// user's. One an agent was started in by hand counts.
-func (s *Server) agentsTab(caller string) bool {
-	t := s.tabs.Get(caller)
-	return t != nil && (t.Record.Kind != "shell" || t.Record.Claude != nil)
-}
-
 // endImprover ends the program of a weekly run's session, leaving its tab and
 // conversation as sleep does. One that hasn't begun has nothing to keep, so its
-// tab closes.
-func (s *Server) endImprover(id string) {
+// tab closes. The error is that it may still be going, and is to be tried again.
+func (s *Server) endImprover(id string) error {
 	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
-	if tab == nil || tab.Record.Role != improverRole {
-		return
+	if tab == nil {
+		if s.lookImprover(id).Open {
+			return fmt.Errorf("its tab %s isn't back yet", id)
+		}
+		return nil
+	}
+	if tab.Record.Role != improverRole {
+		return nil
 	}
 	if tab.Record.Claude == nil {
 		s.tabs.Close(id)
-		return
+		return nil
 	}
-	err := s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord { return asleepRecord(r) })
-	if err != nil {
-		log.Printf("server: couldn't end the weekly improvements in tab %s: %v", id, err)
-	}
+	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
+		if r.Claude == nil {
+			return r
+		}
+		r = asleepRecord(r)
+		// It was stopped, and may have been in the middle of something.
+		r.Claude.State, r.Claude.Since = claude.Paused, s.clock()
+		return r
+	})
 }
