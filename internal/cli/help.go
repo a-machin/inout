@@ -143,7 +143,7 @@ var commands = []command{
 	{"settings", "List InOut's settings or a project's, change one, or undo a change"},
 	{"goto", "Take the window the user last typed in to a tab"},
 	{"notes-path", "Print the full path of this tab's notes file"},
-	{"plugin", "Install, list, remove or check plugins"},
+	{"plugin", "Install, list, remove or check plugins, or turn one off or on"},
 	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
 	{"config", "Save your settings, themes, agents and roles as one file, or load one from another computer"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
