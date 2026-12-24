@@ -558,3 +558,33 @@ func TestARenameUndoneStaysOnItsProject(t *testing.T) {
 		t.Errorf("saved %s; %s", got, foot(t, h))
 	}
 }
+
+// A plugin's table that it doesn't declare is never shown, nor the names in
+// it. That a change to it can't be undone is said beforehand, and it stays when
+// everything is put back.
+func TestAPluginsTableItDoesntDeclare(t *testing.T) {
+	seenModels(t)
+	for _, table := range []string{`{}`, `{"made-up-1":{}}`} {
+		h, path := settingsPageHarness(t, `{"motion": "off", "plugins": {"tally": {"accounts": `+table+`}}}`)
+		havePlugins(h)
+		wide(h)
+		wantSaid(t, table, pageRow(t, h, "accounts"), hiddenText)
+		goToRow(t, h, "accounts")
+		h.press("enter")
+		text := pageText(t, h)
+		wantSaid(t, table, strings.Join(strings.Fields(text), " "), "can't be undone")
+		h.press("esc", "esc")
+		h.m.placeGroup(groupChanged)
+		if text += pageText(t, h); strings.Contains(text, "made-up-1") {
+			t.Errorf("a name in it is shown:\n%s", text)
+		}
+		h.m.placeReset()
+		h.m.startWork()
+		if got := fileValue(t, path, "motion"); got != "" {
+			t.Errorf("motion is still %s", got)
+		}
+		if got := fileValue(t, path, "plugins.tally.accounts"); got != table {
+			t.Errorf("%s became %q", table, got)
+		}
+	}
+}
