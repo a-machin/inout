@@ -1,0 +1,93 @@
+# Finish up and stop
+
+One command in the palette asks every working session to finish the step it's on, commit it, write down where it got to and stop. A page ticks them off, going by git rather than by what the session says. "Let them carry on" starts them again.
+
+Ash's words: "yes, I like this - it should be a pallet command only (or an agent tool so the user can ask for it). This would be good if we're reaching end of usage, especially!"
+
+Example: it's Friday at 16:00 and five sessions are working in the Recipe app. Ash picks "Finish up and stop · 5" and presses y. By 16:12 four rows are ticked. The fifth says "3 files not committed", so he presses enter on it and looks. On Monday he opens the page and presses `c`.
+
+## What Ash sees
+
+- **The palette:** "Finish up and stop · 5", with how many sessions would be asked. It asks y or n first. It isn't listed when nothing is working and nobody has been asked.
+- **The page** fills the session panel, as Changes does. Picking the command again opens it, for as long as there's anyone on it.
+
+```
+╭ Global › Finish up and stop ─────────────────────────────── esc × ╮
+│ 2 of 5 have stopped. 1 has work that isn't committed.             │
+│                                                                   │
+│ ✓ Import recipes · Recipe app                       all committed │
+│   The import works, the photos are next                           │
+│ ✗ Offline mode · Recipe app                 3 files not committed │
+│   Stopped half way through the sync test                          │
+│ ◌ Login page · Recipe app                  finishing its step · 4m │
+│ ● Photo upload · Recipe app                  waiting for you · 9m │
+│ ◌ Release notes · Recipe app             not finished in time · 22m │
+╰───────────────────────────────────────────────────────────────────╯
+```
+
+- **Keys on it:** enter goes to the session, `c` lets them carry on, `a` asks sessions that have started working since, esc closes. All are clickable in the bottom bar.
+- **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything.
+
+## Who is asked
+
+Every Claude session that's in the middle of a turn, is waiting for Ash part way through one, or has work running in the background. One in a float counts, and so do main agents. Shells, other agents and panels don't.
+
+An idle main agent isn't asked, but it's left a note that it only gets if something wakes it in the time allowed. Without that, a session's last report would wake it and it could start the next piece of work.
+
+## How they're told
+
+InOut answers Claude's own hooks, so a session is told after the tool call it's on, in the middle of a turn. If it was about to stop, it's told then, and goes on for long enough to commit. Nothing is typed, so half a prompt in its box doesn't matter.
+
+What a session is told is in `finishText` (internal/server/finishup.go). In short: finish the step you're on and no more, commit what's yours the way this repo does it, don't push, say where you got to with `session_notes`, stop. A main agent is also told that its sessions have been asked, to take their reports, and to start nothing.
+
+A session waiting on Ash is told once he answers it. One that hasn't been reached two hours after it was asked never is, so that answering it on Monday doesn't tell it to stop.
+
+## What a row says
+
+| Row | When |
+|---|---|
+| ✓ all committed | it has stopped, and git has nothing uncommitted in its folder |
+| ✓ stopped · not in git | it has stopped, and its folder isn't in a repo |
+| ✗ 3 files not committed | it has stopped, and git lists files. New files count |
+| ✗ in the middle of a merge | it has stopped part way through a merge, rebase, cherry-pick or revert, whatever else git says |
+| ◌ still to be told | it hasn't used a tool or stopped since |
+| ◌ finishing its step · 4m | it has been told and is working |
+| ◌ work running in the background | its turn is over but a command or agent of its own isn't |
+| ● waiting for you | it has a question up |
+| ◌ not finished in time · 22m | 15 minutes have gone. Nothing is done to it |
+| ◌ working again | it had stopped and something started it |
+
+A session that hit an error, that Ash stopped with esc or whose tab has closed says that before what git says.
+
+The line under a name is the session's newest note if it left one after it was asked, else what its record says it's doing.
+
+## The git check
+
+`internal/gitstate` runs `git status` in the folder the session's last hook came from, or its tab's folder. It's run when the session stops and again each time the page opens, on the server and away from what draws. At most four run at once, each for up to 30 seconds. In the home folder new files aren't looked for, as that reads all of it. If git doesn't answer the row says "git didn't answer", never that it's committed.
+
+## Carrying on
+
+`c` types "carry on" into each session that was told and has stopped, by the rules "Carry on stopped sessions" already has: its prompt box has to be empty. An asleep one is woken and given it as a prompt. One that's still going, or has something half typed, is told by its next hook that Ash says to carry on. One that was never told just isn't. The bottom bar says how many.
+
+After the 15 minutes, a session that Ash starts again himself goes off the page.
+
+## Our calls
+
+- **It asks y or n in the palette.** It's one key, and it interrupts every session.
+- **An agent running it asks Ash in the window.** An agent that misread him would stop everything, and `finish-up-undo` types into every session.
+- **15 minutes, with no setting.** A constant, `finishTime`.
+- **Main agents are asked at the same time as their sessions.** A stopped main agent is woken by a report, so it doesn't have to outlast them.
+- **The page is in the session panel.** Only Overview and Catch me up have the whole window (rule 6 of the design guidelines). It has no key of its own, as Ash asked, though that rule gives a page one.
+- **It's kept over a restart**, in `finishing.json` in the state folder, as `c` may be pressed days later.
+- **"All committed" is about the folder.** Two sessions in one folder both show its uncommitted files, and so do edits Ash made there himself.
+
+## Left out
+
+- **Starting it by itself near the end of usage.** InOut can't see that coming: it only learns of a limit from the session that hits it (2026-12-24-limit-once-design.md), and by then nobody can commit. For the same reason there's no warning today to offer this from. Claude Code gives its status line how much of the limit is used, for a claude.ai login. Reading that is where this would hook on: at a set percentage, a notification that offers the command. To check when it's built: what the status line is sent in the version then current, and that InOut can read it without replacing a status line Ash has set.
+- **"Nothing new starts until Monday"** from the picture. It would mean refusing new sessions, scheduled runs and wakes.
+- **A notification once they've all stopped.**
+
+## Known limits
+
+- A session is counted as told when InOut answers the hook. If the hook had given up waiting (a second), it wasn't, and the row says "not finished in time".
+- A session that works in a second folder is only checked in the last one it was in.
