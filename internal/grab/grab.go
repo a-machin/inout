@@ -4,7 +4,6 @@
 package grab
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -97,7 +96,7 @@ func (s Screen) lines() []line {
 	var out []line
 	for i := 0; i < len(s.Rows); i++ {
 		l := line{text: s.Rows[i].Text, segs: []seg{{row: i, n: len(s.Rows[i].Text)}}}
-		if s.Agent && toolRow.MatchString(l.text) {
+		if s.Agent && toolRow().MatchString(l.text) {
 			i = s.joinCommand(&l, i)
 			out = append(out, l)
 			continue
@@ -152,20 +151,20 @@ func (s Screen) joinCommand(l *line, i int) int {
 const agentMargin = 6
 
 var (
-	linkToEnd  = regexp.MustCompile("https?://[^\\s<>\"'`]+$")
-	linkGoesOn = regexp.MustCompile(`^[\w/?=&%#~+][^\s]*`)
-	listNumber = regexp.MustCompile(`^\d+[.)]$`)
+	linkToEnd  = onUse("https?://[^\\s<>\"'`]+$")
+	linkGoesOn = onUse(`^[\w/?=&%#~+][^\s]*`)
+	listNumber = onUse(`^\d+[.)]$`)
 )
 
 // runsOn reports whether row i runs on into the next, and from which byte of
 // that one.
 func (s Screen) runsOn(i int) (from int, on bool) {
 	row, next := s.Rows[i], s.Rows[i+1].Text
-	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd.MatchString(row.Text) {
+	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd().MatchString(row.Text) {
 		rest := strings.TrimLeft(next, " ")
-		word := linkGoesOn.FindString(rest)
+		word := linkGoesOn().FindString(rest)
 		if strings.ContainsAny(strings.TrimRight(word, ".,:;"), "/?=&%#_.-0123456789") &&
-			!strings.Contains(word, "://") && !listNumber.MatchString(word) && !linkEnds(row.Text, word) {
+			!strings.Contains(word, "://") && !listNumber().MatchString(word) && !linkEnds(row.Text, word) {
 			return len(next) - len(rest), true
 		}
 	}
@@ -180,7 +179,7 @@ func (s Screen) runsOn(i int) (from int, on bool) {
 // linkEnds reports whether the link at the end of text stops there, with word
 // next: a sentence or a bracket does.
 func linkEnds(text, word string) bool {
-	link := linkToEnd.FindString(text)
+	link := linkToEnd().FindString(text)
 	if strings.HasSuffix(link, "?") && strings.Contains(word, "=") {
 		return false
 	}
@@ -251,14 +250,14 @@ func (f *finder) rootAt(n int) bool {
 // full stop ends a sentence unless a word follows it at once.
 func (f *finder) endsAt(n int, joins string) bool {
 	r, _ := utf8.DecodeRuneInString(f.text[n:])
-	return !partOf(r, joins) && !goesOn.MatchString(f.text[n:])
+	return !partOf(r, joins) && !goesOn().MatchString(f.text[n:])
 }
 
 func partOf(r rune, joins string) bool {
 	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || strings.ContainsRune(joins, r))
 }
 
-var localRe = regexp.MustCompile("(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):\\d+(?:/[^\\s<>\"'`]*)?")
+var localRe = onUse("(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):\\d+(?:/[^\\s<>\"'`]*)?")
 
 func (f *finder) links() {
 	for _, l := range linkscan.Spans(string(f.rest)) {
@@ -266,7 +265,7 @@ func (f *finder) links() {
 			f.take(Link, l.Start, l.End)
 		}
 	}
-	for _, m := range localRe.FindAllIndex(f.rest, -1) {
+	for _, m := range localRe().FindAllIndex(f.rest, -1) {
 		end := m[0] + len(strings.TrimRight(f.text[m[0]:m[1]], ".,:;!?*)]"))
 		if f.startsAt(m[0], "-./") {
 			f.take(Link, m[0], end)
@@ -276,12 +275,12 @@ func (f *finder) links() {
 
 var (
 	// rootedRe is a full path, which needs no ending.
-	rootedRe = regexp.MustCompile(`(?:~|/[\w.@+-]+)(?:/[\w.@+-]+)+/?(?::\d+(?::\d+)?)?`)
+	rootedRe = onUse(`(?:~|/[\w.@+-]+)(?:/[\w.@+-]+)+/?(?::\d+(?::\d+)?)?`)
 	// nameRe is a file's name with no folder, known by its ending.
-	nameRe = regexp.MustCompile(`[\w@+-][\w.@+-]*\.(?:bash|cjs|conf|cpp|css|csv|diff|env|gif|go|gradle|graphql|h|hcl|hpp|html|ini|java|jpg|js|json|jsonl|jsx|kt|lock|log|lua|md|mjs|mod|patch|pdf|php|plist|png|proto|py|rb|rs|scss|sh|sql|sum|svelte|svg|swift|tf|tfvars|toml|ts|tsx|txt|vue|xml|yaml|yml|zsh)\b(?::\d+(?::\d+)?)?|(?:Makefile|Dockerfile|\.env|\.gitignore)\b`)
+	nameRe = onUse(`[\w@+-][\w.@+-]*\.(?:bash|cjs|conf|cpp|css|csv|diff|env|gif|go|gradle|graphql|h|hcl|hpp|html|ini|java|jpg|js|json|jsonl|jsx|kt|lock|log|lua|md|mjs|mod|patch|pdf|php|plist|png|proto|py|rb|rs|scss|sh|sql|sum|svelte|svg|swift|tf|tfvars|toml|ts|tsx|txt|vue|xml|yaml|yml|zsh)\b(?::\d+(?::\d+)?)?|(?:Makefile|Dockerfile|\.env|\.gitignore)\b`)
 	// library is a name that ends as a file's does: Node.js.
-	library = regexp.MustCompile(`^[A-Z][a-z]+\.js$`)
-	goesOn  = regexp.MustCompile(`^\.\w`)
+	library = onUse(`^[A-Z][a-z]+\.js$`)
+	goesOn  = onUse(`^\.\w`)
 )
 
 func (f *finder) files() {
@@ -290,50 +289,50 @@ func (f *finder) files() {
 		if l.Link.Kind != linkscan.File || !f.startsAt(start, "$}") || f.text[start] == '/' && !f.rootAt(start) {
 			continue
 		}
-		if diffSide.MatchString(f.text) && start+2 < l.End && sideName.MatchString(f.text[start:l.End]) {
+		if diffSide().MatchString(f.text) && start+2 < l.End && sideName().MatchString(f.text[start:l.End]) {
 			start += 2 // git's own a/ or b/
 		}
 		f.take(File, start, l.End)
 	}
-	for _, m := range rootedRe.FindAllIndex(f.rest, -1) {
+	for _, m := range rootedRe().FindAllIndex(f.rest, -1) {
 		end := m[0] + len(strings.TrimRight(f.text[m[0]:m[1]], "."))
 		if f.rootAt(m[0]) {
 			f.take(File, m[0], end)
 		}
 	}
-	for _, m := range nameRe.FindAllIndex(f.rest, -1) {
+	for _, m := range nameRe().FindAllIndex(f.rest, -1) {
 		name := f.text[m[0]:m[1]]
-		if f.startsAt(m[0], "/.:~$}@+-") && f.endsAt(m[1], "/@+-(") && !library.MatchString(name) {
+		if f.startsAt(m[0], "/.:~$}@+-") && f.endsAt(m[1], "/@+-(") && !library().MatchString(name) {
 			f.take(File, m[0], m[1])
 		}
 	}
 }
 
 var (
-	diffSide = regexp.MustCompile(`^\s*(?:diff --git a/|--- a/|\+\+\+ b/)`)
-	sideName = regexp.MustCompile(`^[ab]/`)
+	diffSide = onUse(`^\s*(?:diff --git a/|--- a/|\+\+\+ b/)`)
+	sideName = onUse(`^[ab]/`)
 )
 
 const branchName = `([\w][\w./+#@-]*)`
 
 var (
 	// saidRe is what only ever has a branch's name in it.
-	saidRe = []*regexp.Regexp{
-		regexp.MustCompile(`^\s*On branch ` + branchName),
-		regexp.MustCompile(`\bgit:\(` + branchName + `\)`),
-		regexp.MustCompile(`^\s*\[` + branchName + `(?: \(root-commit\))? [0-9a-f]{7,40}\]`),
-		regexp.MustCompile(`\(HEAD -> ` + branchName),
-		regexp.MustCompile("\\bbranch ['\"`]" + branchName + "['\"`]"),
+	saidRe = []pattern{
+		onUse(`^\s*On branch ` + branchName),
+		onUse(`\bgit:\(` + branchName + `\)`),
+		onUse(`^\s*\[` + branchName + `(?: \(root-commit\))? [0-9a-f]{7,40}\]`),
+		onUse(`\(HEAD -> ` + branchName),
+		onUse("\\bbranch ['\"`]" + branchName + "['\"`]"),
 	}
 	// likelyRe has one when it looks like a name and not a word.
-	likelyRe = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\bbranch(?: called| named| is)? ` + branchName),
-		regexp.MustCompile(`((?:origin|upstream)/[\w][\w./+#@-]*)`),
-		regexp.MustCompile(`((?:feature|feat|fix|bugfix|hotfix|chore|refactor|release|perf|wip|spike|revert|dependabot|renovate|claude|codex)/[\w][\w./+#@-]*)`),
+	likelyRe = []pattern{
+		onUse(`(?i)\bbranch(?: called| named| is)? ` + branchName),
+		onUse(`((?:origin|upstream)/[\w][\w./+#@-]*)`),
+		onUse(`((?:feature|feat|fix|bugfix|hotfix|chore|refactor|release|perf|wip|spike|revert|dependabot|renovate|claude|codex)/[\w][\w./+#@-]*)`),
 	}
 	// wordPair is two kinds of work with a slash between them, not a branch.
-	wordPair = regexp.MustCompile(`^(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)/(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)$`)
-	hexRe    = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	wordPair = onUse(`^(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)/(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)$`)
+	hexRe    = onUse(`^[0-9a-f]{7,40}$`)
 )
 
 // branchJoins are what a branch's name can have in it, so it isn't one on its
@@ -341,12 +340,12 @@ var (
 const branchJoins = "/-.@~"
 
 func (f *finder) branches(known []string) {
-	each := func(res []*regexp.Regexp, sure bool) {
+	each := func(res []pattern, sure bool) {
 		for _, re := range res {
-			for _, m := range re.FindAllSubmatchIndex(f.rest, -1) {
+			for _, m := range re().FindAllSubmatchIndex(f.rest, -1) {
 				start := m[2]
 				name := strings.TrimRight(f.text[start:m[3]], "./")
-				if !sure && (!likelyName(name) || wordPair.MatchString(name) || !f.startsAt(start, branchJoins)) {
+				if !sure && (!likelyName(name) || wordPair().MatchString(name) || !f.startsAt(start, branchJoins)) {
 					continue
 				}
 				f.take(Branch, start, start+len(name))
@@ -356,7 +355,7 @@ func (f *finder) branches(known []string) {
 	each(saidRe, true)
 	each(likelyRe, false)
 	for _, name := range known {
-		if !likelyName(name) || hexRe.MatchString(name) {
+		if !likelyName(name) || hexRe().MatchString(name) {
 			continue // "main" is too often a word, and a hash is a commit
 		}
 		for from := 0; ; {
@@ -379,15 +378,15 @@ func likelyName(name string) bool {
 }
 
 var (
-	commitRe = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
-	blobs    = regexp.MustCompile(`^\s*index [0-9a-f]+\.\.`) // of files, in a diff
+	commitRe = onUse(`\b[0-9a-f]{7,40}\b`)
+	blobs    = onUse(`^\s*index [0-9a-f]+\.\.`) // of files, in a diff
 )
 
 func (f *finder) commits() {
-	if blobs.MatchString(f.text) {
+	if blobs().MatchString(f.text) {
 		return
 	}
-	for _, m := range commitRe.FindAllIndex(f.rest, -1) {
+	for _, m := range commitRe().FindAllIndex(f.rest, -1) {
 		text, before := f.text[m[0]:m[1]], f.text[:m[0]]
 		said := strings.HasSuffix(strings.ToLower(before), "commit ")
 		if !said && (!strings.ContainsAny(text, "0123456789") || !strings.ContainsAny(text, "abcdef")) {
