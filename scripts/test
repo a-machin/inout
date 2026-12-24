@@ -264,17 +264,20 @@ while [ $waited -lt "$memory_wait" ] && [ "$(memory)" = critical ]; do
 	waited=$((waited + 5))
 done
 
-# -buildvcs=false is for speed in a worktree: see scripts/build.
+# -buildvcs=false is for speed in a worktree: see scripts/build. -trimpath lets
+# worktrees with the same code share one copy of it in Go's build cache.
+GOFLAGS="${GOFLAGS:-} -buildvcs=false -trimpath"
+export GOFLAGS
 # Run from a tab, the tests would find the InOut the tab is in.
 tests() {
-	env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
+	env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY nice go test -timeout "$limit" "$@"
 }
 
 if [ $# -gt 0 ]; then
 	tests "$@"
 	code=$?
 	case " $*" in *" -run"* | *" --run"* | *" -skip"* | *" --skip"* | *" -test."* | *" --test."*)
-		GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go run ./scripts/testpick "$@" ;;
+		nice go run ./scripts/testpick "$@" ;;
 	esac
 	exit $code
 fi
