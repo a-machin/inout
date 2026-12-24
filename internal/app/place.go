@@ -225,6 +225,10 @@ func (m *Model) placeTook() {
 	if p.sel != was {
 		p.drop() // its row has gone, and what was being typed in it
 	}
+	if back := p.giveBack; back != nil && !m.saving() {
+		p.giveBack = nil
+		back(m)
+	}
 }
 
 // editor is who changes the setting called name of project, made the first
