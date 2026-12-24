@@ -57,10 +57,10 @@ func nothingHeld(t *testing.T, h *harness) {
 func TestARightClickOnAShortcutOpensIt(t *testing.T) {
 	h, _ := settingsHarness(t, `{"vim": false}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
-	if !hasHint(h, "prefix") {
+	if !hasHint(h, "more keys") {
 		t.Fatal("the bar has no prefix to click")
 	}
-	x, y := findOnScreen(t, h, "prefix", h.m.shellLayout().Bar.Y)
+	x, y := findOnScreen(t, h, "more keys", h.m.shellLayout().Bar.Y)
 	h.rightOnly(x, y)
 	if !h.m.placeShowing() || h.m.settingsPage.sel != "/prefix/" {
 		t.Fatalf("it didn't open the first key: %+v", h.m.settingsPage)
