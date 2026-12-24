@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/desktop"
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 const (
@@ -83,6 +84,7 @@ func systemReduceMotion() bool {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "defaults", "read", "com.apple.universalaccess", "reduceMotion")
 	cmd.WaitDelay = reduceMotionWait
+	defer perflog.Ran("defaults")()
 	out, err := cmd.Output()
 	if err != nil {
 		return false
@@ -103,6 +105,7 @@ func linuxReduceMotion() bool {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.WaitDelay = reduceMotionWait
+		defer perflog.Ran("asking the desktop")()
 		out, err := cmd.Output()
 		return string(out), err
 	}

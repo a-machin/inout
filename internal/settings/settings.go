@@ -132,6 +132,9 @@ type Settings struct {
 	// improvements. Notifications has which of them.
 	Notify        bool          `json:"notify"`
 	Notifications Notifications `json:"notifications"`
+	// MemoryNotice is whether the window says when the computer is very short
+	// of memory, and what would free the most.
+	MemoryNotice bool `json:"memoryNotice"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -239,25 +242,26 @@ func plainDefaults() Settings {
 		shell = "/bin/zsh"
 	}
 	return Settings{
-		Prefix:      "ctrl+b",
-		Shell:       shell,
-		Scrollback:  10000,
-		View:        []string{"nvim", "-R"},
-		Edit:        []string{"nvim"},
-		Keys:        map[string]string{},
-		Vim:         true,
-		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
-		LineNumbers: "copy",
-		TabIcons:    "emoji",
-		Notify:      true,
-		Motion:      "auto",
-		Theme:       NamedTheme("dark"),
-		Layout:      "full",
-		Frames:      "focused",
-		Harness:     Harness{FreshAfterMinutes: 30},
-		TopBar:      true,
-		KeyHints:    true,
-		ReopenTabs:  true,
+		Prefix:       "ctrl+b",
+		Shell:        shell,
+		Scrollback:   10000,
+		View:         []string{"nvim", "-R"},
+		Edit:         []string{"nvim"},
+		Keys:         map[string]string{},
+		Vim:          true,
+		KeyPopup:     KeyPopup{Corner: "bottom-left", DelayMs: 300},
+		LineNumbers:  "copy",
+		TabIcons:     "emoji",
+		Notify:       true,
+		MemoryNotice: true,
+		Motion:       "auto",
+		Theme:        NamedTheme("dark"),
+		Layout:       "full",
+		Frames:       "focused",
+		Harness:      Harness{FreshAfterMinutes: 30},
+		TopBar:       true,
+		KeyHints:     true,
+		ReopenTabs:   true,
 
 		ArchiveAfterHours: 24,
 		Clock:             "24h",

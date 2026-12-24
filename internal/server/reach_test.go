@@ -310,8 +310,20 @@ func TestWhatMovesWithATab(t *testing.T) {
 	_, fail = opCall(t, srv, "project-close", ids["m"], map[string]any{"confirmed": "yes, close it all"})
 	wantFail(t, "closing it, confirmed", fail, "")
 	b, _ := os.ReadFile(paths.MainAgentActs())
-	if n := strings.Count(string(b), "yes, close it all"); n != 2 {
-		t.Errorf("%d closes logged, want the 2 other tabs in it:\n%s", n, b)
+	closed, archived := 0, 0
+	for line := range strings.Lines(string(b)) {
+		if !strings.Contains(line, "yes, close it all") {
+			continue
+		}
+		if strings.Contains(line, `"did":"closed"`) {
+			closed++
+		}
+		if strings.Contains(line, `"did":"archived"`) {
+			archived++
+		}
+	}
+	if closed != 2 || archived != 1 {
+		t.Errorf("%d closes and %d archives logged with what was said, want the 2 other tabs in it and the project:\n%s", closed, archived, b)
 	}
 }
 

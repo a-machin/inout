@@ -23,6 +23,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -396,6 +397,7 @@ func (f *changesFloat) askGit(m *Model, ctx context.Context, roots []string, hom
 	}
 	limited, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
+	defer perflog.Ran("git")()
 	cmd := exec.CommandContext(limited, "git", "-C", root, "--no-optional-locks", "status", "--porcelain", "-z", untracked)
 	// It never goes on to a repo above root, and says what's wrong in English.
 	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root), "LC_ALL=C")
