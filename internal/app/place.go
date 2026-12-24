@@ -224,6 +224,7 @@ func (m *Model) placeTook() {
 	p.stays = ""
 	if p.sel != was {
 		p.drop() // its row has gone, and what was being typed in it
+		m.placeGone()
 	}
 }
 
@@ -303,6 +304,7 @@ func (p *settingsPage) changedIn(group string) (n int) {
 // relist works out the lines in the middle, and has the selection in them: on
 // the best match with best, else on the row it was on when that's still there.
 func (p *settingsPage) relist(best bool) {
+	before := p.list
 	p.list = nil
 	last := ""
 	add := func(heading string, row int) {
@@ -329,6 +331,23 @@ func (p *settingsPage) relist(best bool) {
 				order = append(order, g)
 			}
 			by[g] = append(by[g], i)
+		}
+		// The selected one stays, in its place, though a change to it means it's
+		// no longer found.
+		if i := slices.IndexFunc(p.rows, func(r settingRow) bool { return p.stays != "" && r.id() == p.stays }); i >= 0 && !slices.Contains(found, i) {
+			g, at := groupOf(p.rows[i]), 0
+			for _, l := range before {
+				if l.row == i {
+					break
+				}
+				if l.row >= 0 && l.row < len(p.rows) && groupOf(p.rows[l.row]) == g {
+					at++
+				}
+			}
+			if by[g] == nil {
+				order = append(order, g)
+			}
+			by[g] = slices.Insert(by[g], min(at, len(by[g])), i)
 		}
 		p.lastSwitch(by["Notifications"])
 		if len(order) > 0 {
@@ -541,6 +560,7 @@ func (m *Model) placeGroup(group string) {
 	p.drop()
 	p.find, p.group = NewInput("", false), group
 	p.relist(p.group != groupChanged)
+	m.placeGone()
 }
 
 // placeStep goes to the next group that way, round the ends. From what typing

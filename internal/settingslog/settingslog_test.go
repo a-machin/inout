@@ -655,6 +655,13 @@ func TestShortcutsAndSizesAreKept(t *testing.T) {
 		{"keys", `{"vault.copy-credential": "prefix P", "zoom": "ctrl+g"}`, true},
 		{"keys", `{"vault.copy-credential": "none prefix none"}`, true},
 		{"keys", `{"zoom": "ctlr+g", "vault.copy-credential": "prefix P"}`, true}, // a slip of the finger
+		{"keys", `{"help": "bar 5", "zoom": "ctrl+a ctrl+b"}`, true},
+		{"keys", `{"zoom": "hunter2"}`, false},
+		{"keys", `{"zoom": "escpe"}`, false},
+		{"keys", `{"zoom": "P+ssw0rd"}`, false},
+		{"keys", `{"zoom": 5}`, false},
+		{"keys", `"hunter2"`, false},
+		{"contextWindows", `{"opus": "hunter2"}`, false},
 		{"keys", `{"zoom": "sk-ant-REDACTED"}`, false},
 		{"keys", `{"zoom": "sk-ant-REDACTED", "zoom": "ctrl+g"}`, false},
 		{"keys", `{"sk-ant-REDACTED": "ctrl+g"}`, false},

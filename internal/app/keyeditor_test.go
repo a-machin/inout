@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -333,6 +334,179 @@ func TestAShortcutIsntAPassword(t *testing.T) {
 	wantFile(t, path, "keys", before)
 }
 
+// A row's Undo is of the change made there, whatever has changed since.
+func TestARowsUndoIsItsOwn(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("enter", "ctrl+p")
+	h.update(nil)
+	if err := h.m.changeInPlace(placeChange{Name: "clock", To: "12h"}); err != nil {
+		t.Fatal(err)
+	}
+	h.update(nil)
+	choose(t, h, "Undo")
+	h.update(nil)
+	wantFile(t, path, "keys", "")
+	wantFile(t, path, "clock", `"12h"`)
+}
+
+// Three entries with one key: the one that has it can still be changed.
+func TestAKeyThatThreeAreGiven(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false, "keys": {"board": "ctrl+y", "forum": "ctrl+y", "zoom": "ctrl+y"}}`, keys.Zoom)
+	a, _ := h.m.keymap.Direct("ctrl+y")
+	toKeys(t, h, a)
+	h.press("enter", "ctrl+p")
+	h.update(nil)
+	if now, _ := h.m.keymap.Direct("ctrl+p"); now != a {
+		t.Fatalf("ctrl+p does %q, not %q: %s", now, a, foot(t, h))
+	}
+	wantFile(t, path, "keys."+string(a), `"ctrl+p"`)
+	wantSaid(t, "the next one", room(h), "has ^y now.")
+}
+
+// The same key again puts right an entry mistyped while InOut runs.
+func TestTheSameKeyPutsAMistakeRight(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false, "keys": {"zoom": "ctrl+g"}}`, keys.Zoom)
+	writeSettings(t, path, `{"vim": false, "keys": {"zoom": "ctlr+g"}}`)
+	_ = h.m.reloadSettings(false)
+	h.m.settingsRead()
+	toKeys(t, h, keys.Zoom)
+	h.press("enter", "ctrl+g")
+	h.update(nil)
+	wantFile(t, path, "keys.zoom", `"ctrl+g"`)
+}
+
+func TestAnOldNameIsSaidAsTheActionItIs(t *testing.T) {
+	h, _ := keysPage(t, `{"vim": false}`, keys.Notes)
+	label, before, after, item := h.m.keyMove([]byte(`{"notes.open":"ctrl+o"}`), []byte(`{"notes":"ctrl+p"}`))
+	if !strings.HasPrefix(label, "Shortcut for ") || strings.Contains(label, "nothing here") || before != "^o any time" || after != "^p any time" || item != string(keys.Notes) {
+		t.Errorf("%q, %q, %q, %q", label, before, after, item)
+	}
+}
+
+// The last way to send a key to a session isn't taken without a word.
+func TestTheLastWayToSendAKey(t *testing.T) {
+	h, _ := keysPage(t, `{"vim": false, "keys": {"zoom": "ctrl+r"}}`, keys.Forum)
+	h.press("right", "ctrl+r")
+	wantSaid(t, "^b ^r", room(h), "Your sessions can't get ^r at all now")
+}
+
+func TestAKeyItAlreadyHasIsntOffered(t *testing.T) {
+	h, _ := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("enter", "t")
+	if e := editorOf(h); e.other != "" || strings.Contains(room(h), "instead") {
+		t.Errorf("it offers %q: %s", e.other, room(h))
+	}
+}
+
+// A slip in a shortcut is quoted. Anything else could be a password, so it's
+// neither shown nor kept, and the row says which one to put right.
+func TestWhatIsntAShortcutIsntShownOrKept(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		shown bool
+	}{{"ctlr+g", true}, {"hunter2", false}} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		writeSettings(t, path, `{"vim": false, "keys": {"zoom": "`+c.text+`"}}`)
+		set, err := settings.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := startWith(t, Options{Settings: set, SettingsFile: path}, 160, 45, slices.Clone(threeTabs))
+		if got := strings.Contains(start.m.notice, c.text); got != c.shown || !strings.Contains(start.m.notice, "isn't a key InOut knows") {
+			t.Errorf("%s: at the start it says %q", c.text, start.m.notice)
+		}
+		h, path := keysPage(t, `{"vim": false, "keys": {"zoom": "`+c.text+`"}}`, keys.Zoom)
+		if text := pageText(t, h); strings.Contains(text, c.text) != c.shown || !strings.Contains(text, "a key InOut knows") {
+			t.Errorf("%s: the row says\n%s", c.text, text)
+		}
+		toKeys(t, h, keys.NewTab)
+		h.press("enter", "ctrl+p")
+		h.update(nil)
+		if got := strings.Contains(room(h), "Undo"); got != c.shown {
+			t.Errorf("%s: undo is offered: %v in %q", c.text, got, room(h))
+		}
+		if !c.shown {
+			wantSaid(t, "no undo", room(h), "This one can't be undone, as what settings.json has for", "Put that right")
+		}
+		toKeys(t, h, keys.Zoom)
+		h.press("enter", "ctrl+g")
+		h.update(nil)
+		toKeys(t, h, keys.NewTab)
+		h.press("enter", "ctrl+y")
+		h.update(nil)
+		wantSaid(t, "put right", room(h), "Undo")
+		if strings.Contains(room(h), "can't be undone") {
+			t.Errorf("%s: %q", c.text, room(h))
+		}
+		h.press("ctrl+z")
+		h.update(nil)
+		wantFile(t, path, "keys.new-tab", `"ctrl+p"`)
+		log, _ := os.ReadFile(h.m.settingsLog)
+		if len(log) == 0 || strings.Contains(string(log), c.text) != c.shown {
+			t.Errorf("%s: the list of changes has %s", c.text, log)
+		}
+	}
+}
+
+// Giving a shortcut that was found by its key another leaves you on it, though
+// it's no longer what's typed.
+func TestAChangedKeyStaysOnItsRow(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("esc")
+	for _, r := range "ctrl+x" {
+		h.press(string(r))
+	}
+	r := h.m.rowNow()
+	if r.key != "keys" {
+		t.Fatalf("on %+v", r)
+	}
+	h.press("enter", "enter")
+	if editorOf(h).step != keyWait {
+		t.Fatalf("it isn't waiting: %q", room(h))
+	}
+	h.press("ctrl+shift+y")
+	h.update(nil)
+	if now := h.m.rowNow(); now.item != r.item || !h.m.settingsPage.inside {
+		t.Errorf("on %q, not %q", now.item, r.item)
+	}
+	wantSaid(t, "the row", room(h), " is now ^⇧y")
+	wantFile(t, path, "keys."+r.item, `"ctrl+shift+y"`)
+}
+
+// A shortcut added to the file by hand just before a change here isn't lost,
+// and the row says why the change wasn't saved.
+func TestAHandEditIsntWrittenOver(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false, "keys": {"zoom": "ctrl+g"}}`, keys.NewTab)
+	h.press("enter")
+	writeSettings(t, path, `{"vim": false, "keys": {"zoom": "ctrl+g", "board": "ctrl+y"}}`)
+	h.press("ctrl+p")
+	h.update(nil)
+	wantFile(t, path, "keys.board", `"ctrl+y"`)
+	wantFile(t, path, "keys.new-tab", "")
+	if text := pageText(t, h); strings.Contains(text, "is now") || !strings.Contains(text, "changed in the file") {
+		t.Errorf("it says\n%s", text)
+	}
+	h.press("enter", "ctrl+p")
+	h.update(nil)
+	wantFile(t, path, "keys.board", `"ctrl+y"`)
+	wantFile(t, path, "keys.new-tab", `"ctrl+p"`)
+}
+
+// A save that fails leaves the old key, and doesn't say otherwise.
+func TestAKeyThatCantBeSaved(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("enter")
+	if err := os.Chmod(filepath.Dir(path), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(path), 0o700) })
+	h.press("ctrl+p")
+	h.update(nil)
+	if a, _ := h.m.keymap.Direct("ctrl+t"); a != keys.NewTab || strings.Contains(room(h), "is now") {
+		t.Errorf("^t does %q: %q", a, room(h))
+	}
+}
+
 func TestChangingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+p"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
@@ -436,6 +610,7 @@ func TestWaysOutOfWaiting(t *testing.T) {
 	ways := map[string]func(h *harness){
 		"another row": func(h *harness) { clickOn(t, h, "Next tab", 1) },
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
+		"a heading":   func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
 		"the room":    func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
 		"the search":  func(h *harness) { clickOn(t, h, "Find a setting", 1) },
 		"the float":   func(h *harness) { h.m.CloseFloat() },
@@ -556,6 +731,9 @@ func TestEveryKeyChoiceCanBeClicked(t *testing.T) {
 			clickOn(t, h, label, 2)
 			if set := fileValue(t, path, "keys") != ""; set != (i < 2) || editorOf(h).step == keyAsk {
 				t.Errorf("at %v, clicking %q: set %v, step %d", size, label, set, editorOf(h).step)
+			}
+			if swapped := strings.Contains(fileValue(t, path, "keys"), "\"prefix F\"") || strings.Contains(fileValue(t, path, "keys"), "\"prefix f\""); swapped != (i == 1) {
+				t.Errorf("at %v, clicking %q wrote %s", size, label, fileValue(t, path, "keys"))
 			}
 		}
 	}

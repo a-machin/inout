@@ -55,6 +55,23 @@ func (e *keyEditor) sessionsLose(a keys.Action, k string, now keys.Keymap) strin
 	return say
 }
 
+// sessionsLoseAfter is what's said when k after the prefix was the only way
+// left to send it to a session, as k by itself does something.
+func (e *keyEditor) sessionsLoseAfter(k string, now keys.Keymap) string {
+	if does, _ := e.km.AfterPrefix(k); k == "" || does != keys.SendToTab {
+		return ""
+	}
+	does, taken := now.Direct(k)
+	if !taken {
+		return ""
+	}
+	say := "Your sessions can't get " + shortKey(k) + " at all now, as by itself it does " + e.name(does) + "."
+	if used := sessionKeys[k]; used != "" {
+		say += " " + used
+	}
+	return say
+}
+
 // refusal is why k can't be a's key, in words.
 func (e *keyEditor) refusal(a keys.Action, kind keys.Kind, k, why string) string {
 	key, prefix := shortKey(k), shortKey(e.km.Prefix())
@@ -64,7 +81,7 @@ func (e *keyEditor) refusal(a keys.Action, kind keys.Kind, k, why string) string
 			return key + " on its own can't be used here. You couldn't type it in a session any more. Add ctrl or alt."
 		}
 		say := key + " on its own can't be used here. You couldn't type it in a session any more. Add ctrl, alt or cmd"
-		if e.setup.Try(a, keys.AfterKey, k).Why == "" {
+		if after := e.setup.Try(a, keys.AfterKey, k); after.Why == "" && !after.Same {
 			say += ", or use " + key + " after " + prefix + " instead"
 		}
 		return say + "."
@@ -347,8 +364,12 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 	default:
 		if p.inside {
 			says := e.done
-			if says != nil && p.hiddenLast() != "" {
-				says = append(slices.Clone(says), "This one can't be undone, as something in your shortcuts could be a password.")
+			if says != nil && e.lost {
+				why := "This one can't be undone, as what was there before could have been a password. What you change next can be."
+				if len(e.odd) > 0 {
+					why = "This one can't be undone, as what settings.json has for " + e.odd[0] + " could be a password. Put that right, and what you change after that can be."
+				}
+				says = append(slices.Clone(says), why)
 			}
 			for i, one := range says {
 				style := text
@@ -464,7 +485,11 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 	if c.none != nil {
 		out = append(out, Hint{Key: "x", Label: "no key", Press: "x"})
 	}
-	if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.hiddenLast() == "" && m.settingsPage.canUndo(u) {
+	if e.done != nil {
+		if e.mine != "" {
+			out = append(out, Hint{Key: "^z", Label: "undo", Press: "ctrl+z"})
+		}
+	} else if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.hiddenLast() == "" && m.settingsPage.canUndo(u) {
 		out = append(out, Hint{Key: "^z", Label: "undo", Press: "ctrl+z"})
 	}
 	return out

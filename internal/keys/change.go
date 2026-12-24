@@ -461,8 +461,9 @@ func (u Setup) free(a Action, kind Kind, k string) Setup {
 }
 
 // settle is u with nothing in it that no longer holds: an entry of another
-// action for a key it has just lost, and what the entries of changed say that
-// is so without them. The file then has only what differs.
+// action for a key it has just lost, all but one of those for a key that's let
+// go, and what the entries of changed say that is so without them. The file
+// then has only what differs.
 func (u Setup) settle(was Keymap, changed ...Action) Setup {
 	for _, l := range was.losses(u.Keymap(), "", "") {
 		if slices.Contains(changed, l.Action) {
@@ -476,6 +477,22 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 			u = u.without(was, l.Action, kind, k)
 		}
 		changed = append(changed, l.Action)
+	}
+	now := u.Keymap()
+	for _, a := range slices.Clone(changed) {
+		for _, kind := range []Kind{DirectKey, AfterKey} {
+			for _, k := range was.keysOf(a, kind) {
+				if len(others(now.keysOf(a, kind), k)) < len(now.keysOf(a, kind)) {
+					continue // it still has it
+				}
+				gets := now.holder(kind, k)
+				for _, h := range u.wanting(a, kind, k) {
+					if gets != "" && h != gets && slices.Contains(was.actions(), h) {
+						u, changed = u.without(was, h, kind, k), append(changed, h)
+					}
+				}
+			}
+		}
 	}
 	return u.trim(changed...)
 }

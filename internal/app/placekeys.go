@@ -489,6 +489,9 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	defer m.placeScroll()
+	if ed, ok := m.editorNow().(*keyEditor); ok && ed.step == keyWait {
+		ed.back() // a click anywhere stops it, not only one in its room
+	}
 	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {
 		keep := p.leaving
 		p.said, p.kept, p.news = "", false, ""

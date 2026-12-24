@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 func init() {
@@ -64,9 +65,15 @@ type keyEditor struct {
 	other string    // that key, when it would do after the prefix
 	asked func() (ask keyAsking, still bool)
 	ask   keyAsking
-	done  []string // what the last change here means
-	means string   // the keys it was about, as done goes once they are others
-	w, h  int      // as last drawn, which is what a click was on
+	done  []string        // what the last change here means
+	means string          // the keys it was about, as done goes once they are others
+	wrote json.RawMessage // what that change made the setting
+	mine  string          // that change in the list of them, "" until it's saved
+	odd   []string        // what has an entry that could be a password, by name
+	lost  bool            // it isn't kept there, so it can't be undone
+	none  [2]bool         // whether each of the row's two keys can be taken away
+	noned keys.Action     // the row none is of, "" for not worked out
+	w, h  int             // as last drawn, which is what a click was on
 }
 
 // keyAsking is what's asked before a change that costs something.
@@ -88,8 +95,15 @@ func (e *keyEditor) Took(m *Model) {
 	e.setup = m.keySetup()
 	var written map[string]json.RawMessage
 	_ = json.Unmarshal(m.asWritten("keys"), &written) // what isn't a table has no entries
-	for name := range written {
-		if _, ok := e.setup.Settings.Keys[name]; !ok {
+	for name, raw := range written {
+		// One mistyped while InOut runs has its old key until the next start.
+		var text string
+		_, ok := e.setup.Settings.Keys[name]
+		if ok = ok && json.Unmarshal(raw, &text) == nil; ok && !keys.BarKey(text) {
+			_, err := keyname.ParseOwn(text)
+			ok = err == nil
+		}
+		if !ok {
 			e.setup.Written = append(e.setup.Written, name)
 		}
 	}
@@ -121,12 +135,46 @@ func (e *keyEditor) Took(m *Model) {
 	if e.done != nil && e.means != e.keysNow() {
 		e.done = nil // it's been undone, or changed somewhere else
 	}
+	e.odd, e.noned = nil, ""
+	for _, name := range slices.Sorted(maps.Keys(written)) {
+		one, err := json.Marshal(map[string]json.RawMessage{name: written[name]})
+		if err != nil || !settingslog.Keeps(settings.Move{Name: "keys", To: one}, nil) {
+			e.odd = append(e.odd, cmp.Or(e.label[keys.ActionOf(name)], cleanWhole(name)))
+		}
+	}
+	e.findMine(m)
 	if e.step == keyAsk {
 		// What it would do may be different now.
 		if ask, still := e.asked(); still {
 			e.ask, e.at = ask, min(e.at, len(ask.choices)-1)
 		} else {
 			e.step, e.at = keyRow, 0
+		}
+	}
+}
+
+// findMine finds the last change made here in the list of changes, so that its
+// Undo never takes back somebody else's.
+func (e *keyEditor) findMine(m *Model) {
+	e.mine, e.lost = "", false
+	if e.done == nil {
+		return
+	}
+	name := "keys"
+	if e.prefix {
+		name = "prefix"
+	}
+	for _, c := range m.files.changes {
+		if c.Name != name || c.Project != "" || c.Undone || c.Undoes != "" || len(c.With) > 0 {
+			continue
+		}
+		if c.Hidden {
+			e.lost = true
+			return
+		}
+		if len(c.To) == 0 && len(e.wrote) == 0 || len(c.To) > 0 && len(e.wrote) > 0 && settings.SameValue(c.To, e.wrote) {
+			e.mine = c.ID
+			return
 		}
 	}
 }
@@ -223,12 +271,21 @@ func (e *keyEditor) back() {
 }
 
 func (e *keyEditor) undo(m *Model) {
-	if m.settingsPage.hiddenLast() != "" { // it'd take back the one before
+	id := ""
+	if e.done != nil && !m.saving() {
+		if id = e.mine; id == "" && !e.lost {
+			m.settingsPage.said = "That change isn't in the list of changes, so it can't be undone here."
+			return
+		}
+	}
+	if e.done != nil && e.lost || id == "" && m.settingsPage.hiddenLast() != "" { // it'd take back the one before
 		m.settingsPage.said = "Your last change can't be undone, as something in it could be a password. Changed has the ones before it."
 		return
 	}
-	e.done = nil
-	m.placeUndo("")
+	if !m.saving() {
+		e.done = nil
+	}
+	m.placeUndo(id)
 }
 
 // pressed is the new key being pressed.
@@ -246,7 +303,7 @@ func (e *keyEditor) pressed(m *Model, k string) {
 		return
 	case t.Why != "":
 		e.no = e.refusal(a, kind, k, t.Why)
-		if t.Why == keys.WhyTyping && e.setup.Try(a, keys.AfterKey, k).Why == "" {
+		if after := e.setup.Try(a, keys.AfterKey, k); t.Why == keys.WhyTyping && after.Why == "" && !after.Same {
 			e.other = k
 		}
 		return
@@ -283,6 +340,8 @@ func (e *keyEditor) trying(a keys.Action, kind keys.Kind, k string) (ask keyAski
 	lost := ""
 	if kind == keys.DirectKey {
 		lost = e.sessionsLose(a, t.Key, t.Use.Keymap)
+	} else {
+		lost = e.sessionsLoseAfter(t.Key, t.Use.Keymap)
 	}
 	if t.Holder == "" && len(t.Use.Loses) == 0 && len(t.Use.Drops) == 0 && !(lost != "" && (t.Key == "ctrl+d" || t.Key == "ctrl+z")) {
 		return ask, t.Use
@@ -377,6 +436,21 @@ func (e *keyEditor) take(m *Model, w *keys.Way, others ...keys.Action) {
 			lost = append(lost, say)
 		}
 	}
+	for _, k := range gained(was, w.Keymap, a, keys.AfterKey) {
+		if say := e.sessionsLoseAfter(k, w.Keymap); say != "" {
+			lost = append(lost, say)
+		}
+	}
+	for _, r := range e.rows { // what this lets go of can be another's
+		if r.Action == a || slices.Contains(others, r.Action) {
+			continue
+		}
+		for _, kind := range []keys.Kind{keys.DirectKey, keys.AfterKey} {
+			for _, k := range gained(was, w.Keymap, r.Action, kind) {
+				lost = append(lost, e.name(r.Action)+" has "+keyWords(w.Keymap, kind, k)+" now.")
+			}
+		}
+	}
 	e.changed(m, placeChange{Name: "keys", To: to}, func() []string {
 		var out []string
 		for _, one := range append([]keys.Action{a}, others...) {
@@ -389,11 +463,16 @@ func (e *keyEditor) take(m *Model, w *keys.Way, others ...keys.Action) {
 // changed makes the change c, and has the row say what it means.
 func (e *keyEditor) changed(m *Model, c placeChange, say func() []string) {
 	e.back()
+	c.Refused = func(*Model) { e.done = nil } // the row then says why it wasn't saved
 	if err := m.changeInPlace(c); err != nil {
 		m.settingsPage.said = err.Error()
 		return
 	}
-	e.done, e.means = say(), e.keysNow()
+	e.done, e.means, e.wrote = say(), e.keysNow(), nil
+	if c.To != nil {
+		e.wrote, _ = json.Marshal(c.To)
+	}
+	e.findMine(m)
 }
 
 // keysNow is the keys of what it's on, the prefix included.
@@ -513,8 +592,7 @@ func (e *keyEditor) choices(m *Model) []keyChoice {
 			if len(has) > 0 {
 				c.keys = &[2]string{keyList(has), how}
 			}
-			// The search keeps the key that's always a way back.
-			if e.setup.Try(r.Action, kind, "").Use != nil && len(has) > 0 {
+			if e.canNone(kind) && len(has) > 0 {
 				c.none = func(m *Model) {
 					e.kind = kind
 					e.offer(m, func() (keyAsking, *keys.Way) { return e.trying(r.Action, kind, "") })
@@ -528,12 +606,23 @@ func (e *keyEditor) choices(m *Model) []keyChoice {
 			}})
 		}
 	}
-	if e.done != nil {
-		if p := m.settingsPage; len(p.moves) > 0 && p.hiddenLast() == "" {
-			out = append(out, keyChoice{label: "Undo", do: e.undo})
-		}
+	if e.done != nil && e.mine != "" {
+		out = append(out, keyChoice{label: "Undo", do: e.undo})
 	}
 	return out
+}
+
+// canNone reports whether the row's key of that kind can be taken away: the
+// search keeps the one that's always a way back. It's worked out once a row,
+// as it's asked at every drawing.
+func (e *keyEditor) canNone(kind keys.Kind) bool {
+	if a := e.row().Action; e.noned != a {
+		e.noned = a
+		for i := range e.none {
+			e.none[i] = e.setup.Try(a, keys.Kind(i), "").Use != nil
+		}
+	}
+	return e.none[kind]
 }
 
 // gained is the keys a has in now that it hadn't in was.
@@ -550,9 +639,19 @@ func only(all []keys.Loss, a keys.Action) []keys.Loss {
 // keyMove is a change to the shortcuts in words: whose it is, and its keys
 // before and after. Item is its row, when it's one action's.
 func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item string) {
-	var was, now map[string]string
-	_ = json.Unmarshal(from, &was) // an entry that isn't words is as good as none
-	_ = json.Unmarshal(to, &now)
+	read := func(raw json.RawMessage) map[string]string {
+		var all map[string]string
+		_ = json.Unmarshal(raw, &all) // an entry that isn't words is as good as none
+		out := map[string]string{}
+		for name, text := range all {
+			now := string(keys.ActionOf(name))
+			if _, both := all[now]; name == now || !both { // an old name for it
+				out[now] = text
+			}
+		}
+		return out
+	}
+	was, now := read(from), read(to)
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(was)) {
 		if is, ok := now[name]; !ok || is != was[name] {

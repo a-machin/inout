@@ -164,29 +164,22 @@ func Keeps(m settings.Move, declared settings.PluginSettings) bool {
 	return keeps(m.Name, m.From) && keeps(m.Name, m.To)
 }
 
-// keeps is Keeps for one value of a setting that isn't a plugin's. A shortcut
-// or a model's size can't be a password, whatever words are in the name it's
-// for, so those tables go by each entry. A name that is itself like a real key
-// still counts as one.
+// keeps is Keeps for one value of a setting that isn't a plugin's. A shortcut,
+// or a slip in one, and a model's size can't be a password, whatever words are
+// in the name it's for. Anything else in those tables may be one. So may a
+// name that is itself like a real key.
 func keeps(name string, raw json.RawMessage) bool {
 	plain := map[string]func(json.RawMessage) bool{"keys": isShortcut, "contextWindows": isSize}[name]
-	if plain != nil {
-		if all, table := everyEntry(raw, func(of string, v json.RawMessage) bool {
-			return !secretName(of) && (plain(v) || !setupfile.LooksSecret(name+"."+of, v)) // a mistake may be anything
-		}); table {
-			return all
-		}
+	if plain == nil {
+		return !setupfile.LooksSecret(name, raw)
 	}
-	return !setupfile.LooksSecret(name, raw)
+	all, table := everyEntry(raw, func(of string, v json.RawMessage) bool { return !secretName(of) && plain(v) })
+	return table && all
 }
 
 func isShortcut(v json.RawMessage) bool {
-	var text string
-	if json.Unmarshal(v, &text) != nil {
-		return false
-	}
-	_, err := keyname.ParseOwn(text)
-	return err == nil
+	var text *string
+	return json.Unmarshal(v, &text) == nil && text != nil && keyname.Nearly(*text)
 }
 
 func isSize(v json.RawMessage) bool {
