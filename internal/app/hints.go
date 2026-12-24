@@ -470,8 +470,9 @@ func (m *Model) pressHint(name string) tea.Cmd {
 		return tea.Batch(m.key(keyPress("esc")), m.key(keyPress("esc")))
 	}
 	field := m.openField()
+	stops := m.escStops(field) // else what's still there has said why
 	cmd := m.key(keyPress(name))
-	if name == "esc" && field != nil && m.openField() == field {
+	if name == "esc" && stops && m.openField() == field {
 		cmd = tea.Batch(cmd, m.key(keyPress(name)))
 	}
 	return cmd

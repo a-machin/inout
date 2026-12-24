@@ -83,11 +83,7 @@ func TestJumpingToTheEndOfASetupIsntReadingIt(t *testing.T) {
 	for _, jump := range []string{"end", "r"} {
 		h, path, home := setupHarness(t, `{}`)
 		h.resize(80, 20)
-		roles := ""
-		for i := range 30 {
-			roles += fmt.Sprintf(`"critic%d": ["---", "name: critic%d", "description: Says what is weak.", "---", "Say it."], `, i, i)
-		}
-		putFile(t, filepath.Join(home, "s.json"), strings.Replace(aSetup, `"roles": {`, `"roles": {`+roles, 1))
+		putFile(t, filepath.Join(home, "s.json"), longSetup())
 		h.palettePick("load a setup")
 		typeText(h, "~/s.json")
 		h.press("enter")
@@ -255,4 +251,86 @@ func TestAProjectsSettingsOpenFromThePalette(t *testing.T) {
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 	goToRow(t, h, "Colour")
 	wantSaid(t, "a project's", pageText(t, h), "Right-click a project's name to get here.")
+}
+
+func longSetup() string {
+	roles := ""
+	for i := range 30 {
+		roles += fmt.Sprintf(`"critic%d": ["---", "name: critic%d", "description: Says what is weak.", "---", "Say it."], `, i, i)
+	}
+	return strings.Replace(aSetup, `"roles": {`, `"roles": {`+roles, 1)
+}
+
+// Too narrow to read a setup in, the keys still scroll it and y says why not.
+// Wider or narrower part way through, it's read again from its top.
+func TestASetupInANarrowWindowAndOneThatChanges(t *testing.T) {
+	h, path, home := setupHarness(t, `{}`)
+	h.resize(80, 24)
+	putFile(t, filepath.Join(home, "s.json"), longSetup())
+	h.palettePick("load a setup")
+	typeText(h, "~/s.json")
+	h.press("enter", "pgdown")
+	e := h.m.setupUp()
+	if e.top == 0 {
+		t.Fatal("pgdown didn't scroll")
+	}
+	h.resize(100, 24)
+	if e.top != 0 {
+		t.Errorf("at another width it's still %d down", e.top)
+	}
+	for w := 78; w > 30 && !e.small; w-- {
+		h.resize(w, 24)
+	}
+	if !e.small {
+		t.Fatal("no width is too narrow")
+	}
+	if h.press("pgdown"); e.top == 0 {
+		t.Error("too narrow, pgdown doesn't scroll")
+	}
+	h.press("y")
+	if e.said != "Make the window bigger to read it." || fileValue(t, path, "motion") != "" {
+		t.Errorf("y said %q", e.said)
+	}
+}
+
+// A click on Put it back from outside goes in, and works out again what would
+// come back.
+func TestUndoFromOutsideWorksItOutAgain(t *testing.T) {
+	h, path, home := setupHarness(t, `{"motion":"on"}`)
+	putFile(t, filepath.Join(home, "s.json"), aSetup)
+	h.palettePick("load a setup")
+	typeText(h, "~/s.json")
+	h.press("enter", "end", "y")
+	if fileValue(t, path, "motion") != `"off"` {
+		t.Fatal("it didn't load")
+	}
+	h.palettePick("undo the last setup")
+	h.press("esc")
+	if h.m.setupUp() != nil {
+		t.Fatal("still in it")
+	}
+	clickOn(t, h, "Put it back", 2)
+	if fileValue(t, path, "motion") != `"off"` || !h.m.setupUp().asks() {
+		t.Fatalf("the click from outside: motion %s\n%s", fileValue(t, path, "motion"), h.setupRoom())
+	}
+	clickOn(t, h, "Put it back", 2)
+	if fileValue(t, path, "motion") != `"on"` || !h.m.setupUp().done {
+		t.Errorf("the next: motion %s\n%s", fileValue(t, path, "motion"), h.setupRoom())
+	}
+}
+
+// A click on esc cancel warns before it drops what's typed, as the key does.
+func TestAClickOnCancelWarnsFirst(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false}`)
+	goToRow(t, h, "Quiet hours")
+	h.press("enter")
+	typeText(h, "22")
+	clickHint(t, h, "cancel")
+	if p := h.m.settingsPage; !p.typing() || !strings.Contains(p.said, "isn't saved") {
+		t.Fatalf("one click dropped it, saying %q", p.said)
+	}
+	clickHint(t, h, "cancel")
+	if h.m.settingsPage.typing() {
+		t.Error("the second didn't leave")
+	}
 }

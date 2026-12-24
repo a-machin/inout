@@ -73,6 +73,7 @@ type setupsEditor struct {
 	read  int  // how many lines have been in view, from the first on with none missed
 	readW int  // how wide they were
 	seen  bool // all of them have
+	small bool // there's no room to read them in
 }
 
 func newSetupsEditor(m *Model, key string) *setupsEditor {
@@ -310,10 +311,13 @@ func (m *Model) setupsFollow() {
 	n := len(e.lines(m, r.W))
 	h := e.listH(m, r.H)
 	e.top = max(min(e.top, n-h), 0)
-	if r.W != e.readW {
-		e.read, e.readW = 0, r.W // the lines aren't the same ones
+	if r.W != e.readW { // the lines aren't the same ones
+		if e.readW > 0 && !e.seen {
+			e.top = 0
+		}
+		e.read, e.readW = 0, r.W
 	}
-	if r.W >= 20 && e.top <= e.read {
+	if e.small = r.W < 20 || r.H < 4; !e.small && e.top <= e.read {
 		e.read = max(e.read, e.top+h)
 	}
 	e.seen = e.seen || e.read >= n
@@ -586,7 +590,9 @@ func (e *setupsEditor) readKey(m *Model, k string) bool {
 	switch k {
 	case "y":
 		switch {
-		case !e.asks():
+		case !e.asks(), e.key == undoSetupKey && !e.asked: // it's worked out again first
+		case !e.seen && e.small:
+			e.say("Make the window bigger to read it.", false)
 		case !e.seen:
 			e.say("Read to the end of it first.", false)
 		case e.back != nil:
@@ -604,7 +610,7 @@ func (e *setupsEditor) readKey(m *Model, k string) bool {
 		}
 		return true
 	case "pgdown", "space", " ":
-		if e.top += page; e.asks() && !e.seen {
+		if e.top += page; e.asks() && !e.seen && !e.small {
 			e.top = min(e.top, e.read) // back to what was jumped over
 		}
 		return true

@@ -249,7 +249,7 @@ func (m *Model) paletteListAgain(msg tea.Msg) {
 		return
 	}
 	m.paletteKept = paletteRowsKept{}
-	if len([]rune(m.paletteQuery())) >= paletteSettingsFrom || m.palette.choosing != nil {
+	if len([]rune(m.paletteQuery())) >= 2 || m.palette.choosing != nil {
 		m.settingsListed()
 	}
 }
