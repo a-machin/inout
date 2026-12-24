@@ -57,6 +57,9 @@ type Last struct {
 	// Skipped is when token use was last known to be low: a run due by then
 	// went by, and isn't made up for once it's high.
 	Skipped time.Time `json:"skipped,omitzero"`
+	// Low is whether token use was low when last looked at, kept so that one
+	// changed while InOut was closed is seen.
+	Low bool `json:"low,omitempty"`
 	// Project is the id of the project the sessions are in.
 	Project string `json:"project,omitempty"`
 }

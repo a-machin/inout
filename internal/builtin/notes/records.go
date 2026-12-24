@@ -63,7 +63,9 @@ func (p *plugin) setTokenUse(l spend.Level) {
 		ids := slices.Collect(maps.Keys(p.refreshing))
 		p.recMu.Unlock()
 		for _, id := range ids {
-			p.doneRefreshing(id) // what was dropped may be all it waited for
+			if !p.sched.Running(id) { // or its own end says so
+				p.doneRefreshing(id) // what was dropped may be all it waited for
+			}
 		}
 	}
 }

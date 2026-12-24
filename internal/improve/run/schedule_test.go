@@ -310,6 +310,22 @@ func TestLowLeavesARunTheUserStarted(t *testing.T) {
 	}
 }
 
+// Token use put back to high while InOut was closed makes up for nothing.
+func TestARunLowSkippedStaysSkippedAfterARestart(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.Low)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 08:00")
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 10:00") // closed when it fell due
+	w.Runner = &Runner{Now: w.Now, Settings: w.Settings, Open: w.Open, Look: w.Look, Close: w.Close, Notify: w.Notify,
+		CanStart: w.CanStart, End: w.End, Spend: spend.New(spend.High)}
+	w.pass(3 * time.Minute)
+	if len(w.opened) != 0 {
+		t.Fatal("high made up for the run low had skipped")
+	}
+}
+
 // One that low let go by can be started by hand without --force.
 func TestTheUserStartsTheRunLowSkipped(t *testing.T) {
 	w := newWorld(t)
