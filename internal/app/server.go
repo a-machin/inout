@@ -229,6 +229,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
+	case protocol.TypeFinished:
+		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:

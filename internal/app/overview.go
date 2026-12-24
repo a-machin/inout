@@ -41,6 +41,7 @@ type overviewPage struct {
 	sel   string   // the session highlighted
 	at    int      // its place in cards(), for when its card goes
 	picks overviewPicks
+	done  finishedSessions
 	// lent is that the top bar's working button set the filter, which goes
 	// back to was as the page closes.
 	lent bool
@@ -50,6 +51,7 @@ type overviewPage struct {
 func (m *Model) openOverview() tea.Cmd {
 	p := &overviewPage{order: m.overviewOrder()}
 	p.askClosed(m)
+	p.askFinished(m, nil)
 	return m.OpenFloat(p)
 }
 
@@ -262,6 +264,8 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		p.filter(m, m.overviewFilter+1)
 	case "F":
 		p.filter(m, m.overviewFilter-1)
+	case "x":
+		return true, p.openFinished(m)
 	case "enter":
 		if id := p.selected(m); id != "" {
 			return true, m.openSession(id)
@@ -282,7 +286,7 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 	}
 	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
 		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
-	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)
+	return slices.Insert(hints, len(hints)-1, append(p.pickHints(m), p.finishedHints(m)...)...)
 }
 
 // filterNames is what each filter's button says: its name, and how many
@@ -334,6 +338,9 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			}
 		}
 		return nil
+	}
+	if y == 1 && p.finishedLine(m) != "" {
+		return p.openFinished(m)
 	}
 	i, ok := p.cardAt(m, e.X, e.Y)
 	if !ok {
@@ -406,7 +413,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 	cols, pages := p.columns(m), p.pageNumber(m)
 	inner := max(w-2, 1)
 	top := fitStyled(head.String(), max(inner-ansi.StringWidth(pages), 0), lipgloss.NewStyle()) + muted.Render(pages)
-	body := []string{top, ""}
+	body := []string{top, p.finishedLine(m)}
 	if len(cards) == 0 {
 		body = append(body, muted.Render(" No sessions"+map[bool]string{true: "", false: " that are " + strings.ToLower(overviewFilters[m.overviewFilter])}[m.overviewFilter == 0]))
 	}

@@ -132,6 +132,14 @@ const (
 	// the window's last ask again if that finds more. Only sent to a server
 	// whose welcome has TakesFind.
 	TypeFind = "find"
+	// TypeFinished asks for the sessions that may be closed (ID pairs the
+	// reply), which can take seconds. The reply, to the window that asked, has
+	// the same type, with Finished. With Finished set the window asks to close
+	// those, as it showed them: each is looked at again and only closed if
+	// nothing is left to do in it that wasn't shown. The reply is then what's
+	// still open, with Text saying how it went. Only sent to a server whose
+	// welcome has TakesFinished.
+	TypeFinished = "finished"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -451,6 +459,10 @@ type Message struct {
 	TakesActive bool `json:"takesActive,omitempty"`
 	// TakesFind, in welcome, says the server understands find messages.
 	TakesFind bool `json:"takesFind,omitempty"`
+	// TakesFinished, in welcome, says the server understands finished messages.
+	TakesFinished bool `json:"takesFinished,omitempty"`
+	// finished: the sessions that may be closed, or to close.
+	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
@@ -1176,6 +1188,17 @@ type ClosedTab struct {
 	Reason string `json:"reason,omitempty"`
 	// LastRan is what last ran in it, for a shell, as TabInfo.RanBefore is.
 	LastRan string `json:"lastRan,omitempty"`
+}
+
+// FinishedSession is an open session with nothing left to do in it, as far as
+// InOut can tell: Unsure is what may be left and it can't, "" for nothing.
+// Memory is what closing it frees, in bytes, and Last when its conversation
+// last gained anything (unix seconds).
+type FinishedSession struct {
+	Tab    string `json:"tab"`
+	Memory uint64 `json:"memory,omitempty"`
+	Last   int64  `json:"last,omitempty"`
+	Unsure string `json:"unsure,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

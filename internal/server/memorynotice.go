@@ -158,7 +158,7 @@ func memoryText(f freeable) (brief, whole string) {
 			tabs, sessions, them = "tab", "A session idle for two hours or more takes", "it"
 		}
 		return fmt.Sprintf("Memory short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
-			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most.", sessions, gb(f.idleBytes), them)
+			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most: the Overview says which are finished, and x there lists them.", sessions, gb(f.idleBytes), them)
 	case f.other != "":
 		return fmt.Sprintf("Memory short. %s: %s", upperFirst(ansi.Truncate(f.other, 20, "…")), gb(f.otherSize)),
 			fmt.Sprintf("Memory is very short. %s takes %s, the most of anything outside InOut.", upperFirst(f.other), gb(f.otherSize))
