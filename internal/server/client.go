@@ -642,7 +642,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
-		go c.carryOnSignedOut()
+		go c.carryOnStopped()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:
