@@ -53,7 +53,7 @@ func twoSessions(t *testing.T) (p *samePlaces, login, photo string, changes func
 		low:  func() bool { return false },
 		in:   map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{},
 	}
-	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, photo)) }
+	p.tabs = func() []*Tab { return sessionsIn(login, photo) }
 	t.Cleanup(func() { mu.Lock(); closed = true; mu.Unlock(); close(done); reads.Wait() })
 	return p, login, photo, func() int { mu.Lock(); defer mu.Unlock(); return n }
 }
@@ -164,7 +164,7 @@ func TestSamePlaceGoesOnceMerged(t *testing.T) {
 // With one session in the repo, git is never asked.
 func TestOneSessionIsntRead(t *testing.T) {
 	p, login, photo, _ := twoSessions(t)
-	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, photo)[:1]) }
+	p.tabs = func() []*Tab { return sessionsIn(login, photo)[:1] }
 	changeKeys(t, p, "login", login, "a := 1", "a := 10")
 	eventually(t, 10*time.Second, "the read to end", func() bool {
 		p.mu.Lock()
@@ -180,13 +180,13 @@ func TestOneSessionIsntRead(t *testing.T) {
 func TestSessionWorksWhereItEdits(t *testing.T) {
 	p, login, photo, _ := twoSessions(t)
 	p.in["login"] = filepath.Join(photo, "keys.go")
-	for _, o := range p.sessions() {
+	for _, o := range p.openIn(p.tabs()) {
 		if o.root != photo {
 			t.Errorf("%s is in %s, want %s", o.name, o.root, photo)
 		}
 	}
 	p.in["login"] = filepath.Join(t.TempDir(), "notes.md")
-	if got := p.sessions()[0].root; got != login {
+	if got := p.openIn(p.tabs())[0].root; got != login {
 		t.Errorf("after an edit outside git it's in %s, want %s", got, login)
 	}
 }
@@ -222,8 +222,8 @@ func TestSamePlaceGoesOnceMergedFromTheMainCheckout(t *testing.T) {
 	p, login, photo, _ := twoSessions(t)
 	_, repo := sameplace.Find(login)
 	repo = filepath.Dir(repo)
-	p.sessions = func() []openSession {
-		return p.openIn(append(sessionsIn(login, photo), &Tab{Record: store.TabRecord{ID: "main", Name: "Recipe app", Kind: "claude", Cwd: repo}}))
+	p.tabs = func() []*Tab {
+		return append(sessionsIn(login, photo), &Tab{Record: store.TabRecord{ID: "main", Name: "Recipe app", Kind: "claude", Cwd: repo}})
 	}
 	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
 	known(t, p, photo)
@@ -254,12 +254,12 @@ func TestSamePlaceOnASharedBranch(t *testing.T) {
 func TestMainCheckoutCountsOnceEdited(t *testing.T) {
 	p, login, _, _ := twoSessions(t)
 	_, repo := sameplace.Find(login)
-	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, filepath.Dir(repo))) }
-	if got := p.sessions(); len(got) != 2 || got[0].apart || !got[1].apart {
+	p.tabs = func() []*Tab { return sessionsIn(login, filepath.Dir(repo)) }
+	if got := p.openIn(p.tabs()); len(got) != 2 || got[0].apart || !got[1].apart {
 		t.Errorf("before it edits: %+v", got)
 	}
 	p.in["photo"] = filepath.Join(filepath.Dir(repo), "keys.go")
-	if got := p.sessions(); len(got) != 2 || got[1].apart {
+	if got := p.openIn(p.tabs()); len(got) != 2 || got[1].apart {
 		t.Errorf("after: %+v", got)
 	}
 }

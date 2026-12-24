@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 const (
@@ -45,15 +46,15 @@ type openSession struct {
 
 // samePlaces is what the server knows of what sessions have changed.
 type samePlaces struct {
-	sessions func() []openSession // in the tabs' order, less those outside git
-	changed  func()               // called when a mark comes or goes
-	begin    func() bool          // counts a read among what the server waits for as it closes
-	end      func()
-	done     <-chan struct{}
-	now      func() time.Time
-	edit     time.Duration // afterEdit, or a test's
-	other    time.Duration // afterOther, or a test's
-	low      func() bool   // whether token use is low, when no session is told
+	tabs    func() []*Tab // the open ones, in order
+	changed func()        // called when a mark comes or goes
+	begin   func() bool   // counts a read among what the server waits for as it closes
+	end     func()
+	done    <-chan struct{}
+	now     func() time.Time
+	edit    time.Duration // afterEdit, or a test's
+	other   time.Duration // afterOther, or a test's
+	low     func() bool   // whether token use is low, when no session is told
 
 	mu    sync.Mutex
 	in    map[string]string // the file each tab last edited, for the folder it's in
@@ -77,7 +78,7 @@ type sameRepo struct {
 func newSamePlaces(s *Server) *samePlaces {
 	p := &samePlaces{changed: s.resendTabs, begin: s.begin, end: s.wg.Done, done: s.done, now: time.Now, edit: afterEdit, other: afterOther,
 		in: map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{}}
-	p.sessions = func() []openSession { return p.openIn(s.tabs.Listed()) }
+	p.tabs = s.tabs.Listed
 	// TOKEN USE: the setting's one check goes here, in place of true, and the
 	// windows are sent the tabs again when it changes (resendTabs). Until it
 	// does nothing is told, as nothing may be spent unchecked.
@@ -85,9 +86,16 @@ func newSamePlaces(s *Server) *samePlaces {
 	return p
 }
 
+// comparable is whether r is a Claude session that's open.
+func comparable(r store.TabRecord) bool {
+	return r.Kind == "claude" && r.InBar() && !r.Closing
+}
+
 // openIn is the Claude sessions among tabs, each with the folder it works in:
 // the working tree it last edited a file in, when that's of the repo it
-// started in or it started outside git, else the one it started in.
+// started in or it started outside git, else the one it started in. It opens a
+// few files for each, which can take milliseconds, so what Claude waits for
+// never asks it about more than one session.
 func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 	p.mu.Lock()
 	edited := make([]string, len(tabs))
@@ -98,7 +106,7 @@ func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 	var out []openSession
 	for i, t := range tabs {
 		r := t.Record
-		if r.Kind != "claude" || !r.InBar() || r.Closing {
+		if !comparable(r) {
 			continue
 		}
 		o := openSession{tab: r.ID, name: claude.OneLine(r.Name)}
@@ -144,22 +152,22 @@ func (p *samePlaces) hook(tab string, e claude.Event) string {
 // touched has the folder of tab's session read again, at least rest after its
 // repo was last read.
 func (p *samePlaces) touched(tab string, rest time.Duration) {
-	all := p.sessions()
-	i := slices.IndexFunc(all, func(o openSession) bool { return o.tab == tab })
-	if i < 0 {
+	its := p.openIn(slices.DeleteFunc(p.tabs(), func(t *Tab) bool { return t.Record.ID != tab }))
+	if len(its) == 0 {
 		return
 	}
+	o := its[0]
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	r := p.repos[all[i].repo]
+	r := p.repos[o.repo]
 	if r == nil {
 		r = &sameRepo{failed: map[string]bool{}}
-		p.repos[all[i].repo] = r
+		p.repos[o.repo] = r
 	}
 	if r.stale == nil {
 		r.stale = map[string]bool{}
 	}
-	r.stale[all[i].root] = true
+	r.stale[o.root] = true
 	for repo, other := range p.repos {
 		// It has moved here from another repo, whose marks it's still in.
 		if other != r && other.due.IsZero() && slices.ContainsFunc(other.sessions, func(o openSession) bool { return o.tab == tab }) {
@@ -173,7 +181,7 @@ func (p *samePlaces) touched(tab string, rest time.Duration) {
 	}
 	if r.due.IsZero() || at.Before(r.due) {
 		r.due = at
-		p.arm(all[i].repo, r)
+		p.arm(o.repo, r)
 	}
 }
 
@@ -216,7 +224,7 @@ func (p *samePlaces) read(repo string) {
 		case <-ctx.Done():
 		}
 	}()
-	sessions := slices.DeleteFunc(p.sessions(), func(o openSession) bool { return o.repo != repo || o.apart })
+	sessions := slices.DeleteFunc(p.openIn(p.tabs()), func(o openSession) bool { return o.repo != repo || o.apart })
 	known, failed := readChanges(ctx, sessions, had, stale)
 	marks := marksOf(sessions, known)
 
@@ -486,7 +494,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	}
 	file = filepath.ToSlash(file)
 
-	low, open := p.low(), p.sessions()
+	low, open := p.low(), p.tabs()
 	p.mu.Lock()
 	p.in[tab] = edit.File
 	r := p.repos[repo]
@@ -509,7 +517,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 		}
 		mine, theirs := r.known.pair(root, o.root)
 		// It may have closed, or been renamed, since it was last read.
-		i := slices.IndexFunc(open, func(x openSession) bool { return x.tab == o.tab })
+		i := slices.IndexFunc(open, func(t *Tab) bool { return t.Record.ID == o.tab && comparable(t.Record) })
 		if mine == nil || theirs == nil || i < 0 {
 			continue
 		}
@@ -519,7 +527,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 		}
 		if fn, ok := mine.Meets(theirs, file, edit.Spans); ok {
 			p.told[pair] = true
-			clashes = append(clashes, clash{open[i].name, o.root, sameplace.FuncTitle(fn), theirs.Edited(file)})
+			clashes = append(clashes, clash{claude.OneLine(open[i].Record.Name), o.root, sameplace.FuncTitle(fn), theirs.Edited(file)})
 		}
 	}
 	now := p.now()
