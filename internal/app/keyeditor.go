@@ -306,7 +306,7 @@ func (e *keyEditor) trying(a keys.Action, kind keys.Kind, k string) (ask keyAski
 			gets := oneKey(gained(e.km, t.Swap.Keymap, t.Holder, kind))
 			under := holder + " gets " + keyWords(e.km, kind, gets)
 			under = strings.Join(append([]string{under}, e.lossWords(t.Swap.Loses, t.Holder)...), ". ")
-			ask.choices = append(ask.choices, keyChoice{label: "Swap them", under: under, do: e.taking(t.Swap)})
+			ask.choices = append(ask.choices, keyChoice{label: "Swap them", under: under, do: func(m *Model) { e.take(m, t.Swap, t.Holder) }})
 		}
 		leave.label = "Leave both as they were"
 		ask.choices = append(ask.choices, other, leave)
@@ -340,8 +340,9 @@ func (e *keyEditor) putBack(a keys.Action) (ask keyAsking, free *keys.Way) {
 func (e *keyEditor) taking(w *keys.Way) func(m *Model) { return func(m *Model) { e.take(m, w) } }
 
 // take makes the change w. Only the entries it changes are different in the
-// file: a mistake in another is left as it's written.
-func (e *keyEditor) take(m *Model, w *keys.Way) {
+// file: a mistake in another is left as it's written. Others are the actions
+// that get a key as well.
+func (e *keyEditor) take(m *Model, w *keys.Way, others ...keys.Action) {
 	table := map[string]json.RawMessage{}
 	_ = json.Unmarshal(m.asWritten("keys"), &table) // what isn't a table is replaced by one
 	if table == nil {
@@ -365,7 +366,11 @@ func (e *keyEditor) take(m *Model, w *keys.Way) {
 		}
 	}
 	e.changed(m, placeChange{Name: "keys", To: to}, func() []string {
-		return append([]string{e.label[a] + " is now " + e.bothKeys(e.km, a) + "."}, lost...)
+		var out []string
+		for _, one := range append([]keys.Action{a}, others...) {
+			out = append(out, e.name(one)+" is now "+e.bothKeys(e.km, one)+".")
+		}
+		return append(out, lost...)
 	})
 }
 

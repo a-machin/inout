@@ -485,7 +485,7 @@ func (u Setup) trim(changed ...Action) Setup {
 	km := u.Keymap()
 	now, here := km.bindings(), km.actions()
 	for _, a := range changed {
-		if !slices.Contains(here, a) {
+		if !slices.Contains(here, a) && !slices.ContainsFunc(u.Commands, func(c PluginCommand) bool { return Action(c.ID) == a }) {
 			continue // a plugin's that isn't here has its keys only in the file
 		}
 		for _, kind := range []Kind{DirectKey, AfterKey} {

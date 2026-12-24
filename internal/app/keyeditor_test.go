@@ -160,6 +160,7 @@ func TestAKeyThatIsTaken(t *testing.T) {
 
 	h, path = start()
 	choose(t, h, "Swap")
+	wantSaid(t, "swapped", room(h), "Forum is now t after ^b.", "New shell tab is now ^t any time, f after ^b.")
 	a, _ := h.m.keymap.AfterPrefix("t")
 	b, _ := h.m.keymap.AfterPrefix("f")
 	if a != keys.Forum || b != keys.NewTab {

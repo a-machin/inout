@@ -348,6 +348,9 @@ func (m *Model) placeValue(r settingRow) string {
 	if text, ok := v.(string); ok && r.kind == rowLong && text != "" && !hides(r, text) {
 		return cleanWhole(text)
 	}
+	if text, ok := v.(string); ok && r.kind == rowKey {
+		return shortKey(text) // as the shortcuts under it are drawn
+	}
 	return m.settingWords(r, v)
 }
 
