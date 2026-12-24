@@ -1741,6 +1741,7 @@ func (in *tabInput) resize(s *Server, cols, rows int) {
 		return
 	}
 	in.cols, in.rows = cols, rows
+	s.tabs.redrawing(in.id)
 	tab.Term.Resize(cols, rows)
 	for _, c := range s.clientsNow() {
 		c.redraw(in.id)
