@@ -109,6 +109,8 @@ func (e *standingEditor) Took(m *Model) {
 	if form := e.form; form == nil || !form.changed() {
 		e.Goto(m, e.name)
 		e.form.again(form)
+	} else if i := slices.IndexFunc(e.list, func(one json.RawMessage) bool { return settings.SameValue(one, e.was) }); i >= 0 {
+		e.was = e.list[i] // as the file writes it, which saving looks for: a broken one's list isn't written so
 	}
 }
 
