@@ -503,7 +503,7 @@ func Parse(data []byte) (File, error) {
 			return File{}, errors.New("this file stops before its end, so it wasn't copied or saved whole")
 		case errors.As(err, &syntax):
 			line := 1 + bytes.Count(data[:min(int(syntax.Offset), len(data))], []byte("\n"))
-			return File{}, fmt.Errorf("there's a mistake on line %d, so it can't be read", line) // not what's there, which may be a password
+			return File{}, fmt.Errorf("line %d isn't JSON, so none of it was used", line) // not what's there, which may be a password
 		}
 		return File{}, ErrNotSetup
 	}

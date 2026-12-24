@@ -37,12 +37,12 @@ func (d PluginSettings) Shows(name string, value json.RawMessage) bool {
 	}
 	set, ok := d[name]
 	if !ok {
-		var in map[string]json.RawMessage
-		if json.Unmarshal(value, &in) != nil {
+		in, err := parseObject(value) // with both of a name that's there twice
+		if err != nil {
 			return false
 		}
-		for key, v := range in {
-			if !d.Shows(name+"."+key, v) {
+		for _, e := range in {
+			if !d.Shows(name+"."+e.key, e.value) {
 				return false
 			}
 		}
