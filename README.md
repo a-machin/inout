@@ -354,7 +354,8 @@ Whatever a click would act on lights up under the pointer.
 | Wheel | Scroll the block under the pointer, without moving focus, by `wheelLines` |
 | Drag a session onto a project in column 1 | Move it there |
 | Drag a row with an open tab onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
-| Drag a pane by its title | Move it to another side of a pane |
+| Drag a pane by its title | Move it to another side of a pane, or onto column 2 or Projects to take it out of the split |
+| Click `▯ ▯` at the right of a pane's title | Take it out of the split. Its tab stays open |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
@@ -415,7 +416,9 @@ With the mouse, drag the tab's row from column 2 onto the panel. The part it wil
 
 You carry on typing where you were. A tab is in one split at a time, so one that's already in another leaves it.
 
-To take out the pane you're in, press `ctrl+b` then `!`. For another one, press `ctrl+b` then `s` and pick its "Take out" row at the top, or type its name.
+To take a pane out with the mouse, click `▯ ▯ unsplit` at the right end of its title, or drag it by its title onto column 2. In a narrow pane only the `▯ ▯` shows, and with the pointer on it, it says "Take out of the split". The tab stays open and what's in it goes on running. With two panes, taking either out ends the split.
+
+With the keyboard, press `ctrl+b` then `!` to take out the pane you're in. For another one, press `ctrl+b` then `s` and pick its "Take out" row at the top, or type its name.
 
 A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
 
