@@ -163,7 +163,9 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
 	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)["']?=["']?[^\s"'$]{3}`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)\s*=\s*["']?[^\s"'$][^\s"']`),
+	regexp.MustCompile(`(?i)["'](?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|[\w-]*key)\\?["']\s*:\s*\\?["']?[^\s"'$]`), // in JSON
+	regexp.MustCompile(`(?i)-H\s*["']?[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key):\s*[^\s"'$]`),
 	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
@@ -529,7 +531,7 @@ func (v view) hiddenChange(now view, p string) string {
 	if ruleFor(p) == nil || v.files[p] == now.files[p] {
 		return ""
 	}
-	if v.oldKey {
+	if v.oldKey && slices.ContainsFunc(v.settings[p].had, tagged.MatchString) {
 		return otherKey
 	}
 	if why := now.hiddenSet(v, p); why != "" {
@@ -538,8 +540,19 @@ func (v view) hiddenChange(now view, p string) string {
 	if !slices.Equal(v.settings[p].blanks(), now.settings[p].blanks()) {
 		return changesHidden
 	}
+	// A run that began before a value was hidden has it, and could have put it
+	// where it shows. A very short one is in too much else to tell.
+	for _, raw := range v.settings[p].real {
+		text := bytes.Trim(raw, `"`)
+		if len(text) >= 4 && bytes.Count(now.settings[p].data, text) > bytes.Count(v.settings[p].data, text) {
+			return setsHidden
+		}
+	}
 	return ""
 }
+
+// tagged is the name of a blank with a tag.
+var tagged = regexp.MustCompile(` [0-9a-f]{12}$`)
 
 // blanks is the name of every blank in b.data, sorted.
 func (b blanked) blanks() []string {

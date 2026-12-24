@@ -485,6 +485,11 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"hooks": {"S": [{"command": "curl https://hc-ping.com/made-up"}]}}`:      true,
 		`{"hooks": {"S": [{"command": "run AIzaMadeUp1234"}]}}`:                    true,
 		`{"permissions": {"allow": ["Bash(sort --key=2 x)", "Bash(stripe webhook:*)", "Bash(~/bin/webhook-test:*)", "Bash(mysql -u root -p:*)", "Bash(git commit -m \"auth: fix\")"]}}`: false,
+		`{"hooks": {"S": [{"command": "curl -d '{\"key\":\"hunter22\"}'"}]}}`:         true,
+		`{"hooks": {"S": [{"command": "curl -d '{\"auth\": \"hunter22\"}'"}]}}`:       true,
+		`{"hooks": {"S": [{"command": "curl -H 'key: hunter22'"}]}}`:                  true,
+		`{"hooks": {"S": [{"command": "DB_PASS=ab run"}]}}`:                           true,
+		`{"hooks": {"S": [{"command": "DB_PASS = hunter22"}]}}`:                       true,
 		`{"env": {"": "x"}, "": {"env": "x"}}`:                                        true,
 		`{"hooks": {"S": [{"command": "send https://api.telegram.org/bot12:ab/x"}]}}`: true,
 		`{"hooks": {"S": [{"command": "OPENAI_KEY=abc run"}]}}`:                       true,
@@ -746,6 +751,34 @@ func TestARunFromBeforeTheKeyChangedCantChangeSettings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// With nothing in a list hidden, another key makes no difference.
+func TestAnotherKeyLeavesOtherSettingsToARun(t *testing.T) {
+	f := newFixture(t)
+	f.write(claudeSettings, "{\n  \"env\": {\"A\": \"made-up-1\"},\n  \"model\": \"opus\"\n}\n")
+	r := f.start()
+	r.edit("opus", "sonnet")
+	os.Remove(filepath.Join(paths.Instructions(), "hide-key"))
+	if a := r.apply(Choice{All: true}); len(a.Accepted) != 1 {
+		t.Errorf("%+v", a)
+	}
+	f.real("{\n  \"env\": {\"A\": \"made-up-1\"},\n  \"model\": \"sonnet\"\n}\n")
+}
+
+// A run from before InOut hid values has them, so it could put one anywhere.
+func TestAnOldRunCantCopyAValueToWhereItShows(t *testing.T) {
+	f := newFixture(t)
+	f.write(claudeSettings, secretSettings(token))
+	f.commit()
+	f.raw(secretSettings(token))
+	main := strings.TrimSpace(f.git("rev-parse", "main"))
+	r := f.start()
+	f.git("update-ref", baseRef(r.ID), main)
+	f.raw(strings.Replace(secretSettings(token), "opus", token, 1))
+	f.git("update-ref", runRef(r.ID), "main")
+	r.apply(Choice{All: true})
+	f.real(secretSettings(token))
 }
 
 func TestTheKeyIsNeverTracked(t *testing.T) {

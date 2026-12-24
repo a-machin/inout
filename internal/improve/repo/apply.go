@@ -583,7 +583,7 @@ func (r *Repo) put(key []byte, rel string, was entry, want *file) (kept *file, w
 		}
 	}
 	full := filepath.Join(r.home, filepath.FromSlash(rel))
-	if rel == inoutSettings {
+	if strings.EqualFold(rel, inoutSettings) { // a Mac's disk takes any case
 		// InOut saves its settings under this lock. Without it, a token saved
 		// between the read and the write here would be lost for good.
 		if dir, err := os.Open(filepath.Dir(full)); err == nil {
