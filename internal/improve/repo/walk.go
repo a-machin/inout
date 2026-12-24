@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -22,7 +24,8 @@ type Skipped struct {
 	Reason string `json:"reason"`
 }
 
-// file is a tracked file as it is on disk.
+// file is a tracked file as it is on disk, or as it is kept: with what is
+// hidden in it blanked.
 type file struct {
 	mode string // git's: 100644 or 100755
 	data []byte
@@ -35,6 +38,9 @@ type found struct {
 	// kept are the skipped paths that are still there but couldn't be read
 	// this time, so what was last committed for them stands.
 	kept []string
+	// hidden are the values blanked in files, longest first, less the short
+	// ones: see Scrub.
+	hidden []string
 }
 
 // keeps is whether rel is at or below a path in kept.
@@ -193,8 +199,29 @@ func (f *found) one(home string, l list, rel string) {
 	case !ok:
 		f.keep(rel, tooBig)
 	default:
-		f.files[rel] = got
+		b, why := hide(rel, got.data)
+		if why != "" {
+			f.keep(rel, why)
+			return
+		}
+		f.files[rel] = file{got.mode, b.data}
+		f.hid(b)
 	}
+}
+
+// hid notes the values blanked in a file.
+func (f *found) hid(b blanked) {
+	for _, raw := range b.real {
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			s = string(raw)
+		}
+		if len(s) >= shortest {
+			f.hidden = append(f.hidden, s)
+		}
+	}
+	// One value can be the start of another.
+	slices.SortFunc(f.hidden, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 }
 
 // readFile reads a file that isn't a symlink. ok is false when it is too big

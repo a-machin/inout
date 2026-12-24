@@ -47,7 +47,7 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	if len(refused) > 0 {
 		tree := filepath.Join(dir, "tree")
 		why := fmt.Sprintf("these can't be changed by a run, and mustn't stay in its commits. Run git -C %s reset --soft %s, delete each from tree/ "+
-			"(or put it back, if it was there when the run started), then git add -A and commit the rest again:", tree, d.Base)
+			"(or put it back, if it was there when the run started, or take out just what is wrong with it), then git add -A and commit the rest again:", tree, d.Base)
 		for _, f := range refused {
 			why += "\n" + f.Path + ": " + f.Reason
 		}

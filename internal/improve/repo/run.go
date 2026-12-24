@@ -15,7 +15,7 @@ import (
 // Started is a run StartRun made.
 type Started struct {
 	ID   string // the ISO week, such as 2026-W52, then 2026-W52-2 and on
-	Base string // the commit on main it starts from
+	Base string // the commit it starts from: main's files, with no history
 	Tree string // the folder to edit, holding a copy of every tracked file
 }
 
@@ -36,7 +36,12 @@ func (r *Repo) StartRun(ctx context.Context, now time.Time) (Started, error) {
 	if _, err := r.commit(ctx); err != nil {
 		return Started{}, err
 	}
-	base, err := r.tip(ctx, mainRef)
+	main, err := r.tip(ctx, mainRef)
+	if err != nil {
+		return Started{}, err
+	}
+	// What main has from before InOut hid values stays out of the run's files.
+	files, err := r.view(ctx, main)
 	if err != nil {
 		return Started{}, err
 	}
@@ -62,11 +67,17 @@ func (r *Repo) StartRun(ctx context.Context, now time.Time) (Started, error) {
 		}
 		id = fmt.Sprintf("%s-%d", first, n)
 	}
-	s := Started{ID: id, Base: base, Tree: filepath.Join(paths.ImprovementRun(id), "tree")}
-	if _, err := r.git(ctx, "update-ref", baseRef(id), base); err != nil {
+	s := Started{ID: id, Tree: filepath.Join(paths.ImprovementRun(id), "tree")}
+	// And with no commit before this one, git log in its folder shows none of
+	// main's, which may have one too.
+	s.Base, err = r.commitTree(ctx, files.tree+"^{tree}", "", "The files run "+id+" started from")
+	if err == nil {
+		_, err = r.git(ctx, "update-ref", baseRef(id), s.Base)
+	}
+	if err != nil {
 		return Started{}, errors.Join(err, os.Remove(paths.ImprovementRun(id)))
 	}
-	if _, err := r.git(ctx, "worktree", "add", "--quiet", "-b", "run/"+id, s.Tree, base); err != nil {
+	if _, err := r.git(ctx, "worktree", "add", "--quiet", "-b", "run/"+id, s.Tree, s.Base); err != nil {
 		return Started{}, err
 	}
 	// Over the home folder git status leaves untracked files out. In a run's
