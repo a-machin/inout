@@ -39,5 +39,9 @@ pkg=github.com/AaronMachin/inout/internal/version
 # written among the source.
 mkdir -p bin
 go build -buildvcs=false -trimpath -ldflags "-s -w -X $pkg.Version=$version" -o bin/inout-hold ./cmd/inout-hold
-printf '{"Replace": {"%s": "%s"}}\n' "$repo/internal/holderbin/built/inout-hold" "$repo/bin/inout-hold" >bin/overlay.json
+echo '{"Replace": {"internal/holderbin/built/inout-hold": "bin/inout-hold"}}' >bin/overlay.json
+go list -overlay bin/overlay.json -f '{{.EmbedFiles}}' ./internal/holderbin | grep -q inout-hold || {
+	echo "The small holder didn't go into the build (bin/overlay.json)." >&2
+	exit 1
+}
 go build -buildvcs=false -overlay bin/overlay.json -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout

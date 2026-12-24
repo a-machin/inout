@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -48,53 +50,70 @@ const inHere = "built/inout-hold"
 
 func dir() string { return filepath.Join(paths.StateDir(), "bin") }
 
-// what is what this build carries: a sum of the small holder and its size, or
-// "" for none. It's worked out once, as the server asks at each new tab.
-var what = sync.OnceValues(readWhat)
+// what is a sum of the small holder this build carries, or "" for none. It's worked out once, as the server asks at each new tab.
+var what = sync.OnceValue(readWhat)
 
-func readWhat() (string, int64) {
+func readWhat() string {
 	f, err := carried.Open(inHere)
 	if err != nil {
-		return "", 0
+		return ""
 	}
 	defer f.Close()
 	return sum(f)
 }
 
-// sum gives what's in r a name, "" when it can't be read, and its size.
-func sum(r io.Reader) (string, int64) {
+// sum gives what's in r a name, "" when it can't be read.
+func sum(r io.Reader) string {
 	h := sha256.New()
-	n, err := io.Copy(h, r)
-	if err != nil {
-		return "", 0
+	if _, err := io.Copy(h, r); err != nil {
+		return ""
 	}
-	return hex.EncodeToString(h.Sum(nil)[:8]), n
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // file is where the small holder with that sum goes. It's named by what is in
 // it, so two builds never share one.
 func file(sum string) string { return filepath.Join(dir(), prefix+sum) }
 
-// Path is this build's small holder, or "" when it isn't there to be used:
-// this build has none, or it hasn't been written and tried yet.
-func Path() string {
-	name, size := what()
+// installed is the file Install found or made good in this process, "" until
+// then: its name alone doesn't say a power cut left it whole.
+var installed atomic.Pointer[string]
+
+// Installed is this build's small holder once Install has checked it, or "".
+func Installed() string {
+	if p := installed.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// Usable is this build's small holder for a process that hasn't installed it,
+// tried now, or "" when there's none that runs.
+func Usable() string {
+	name := what()
 	if name == "" {
 		return ""
 	}
 	p := file(name)
-	if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() || info.Size() != size {
+	if !holds(p, name) || Try(p) != nil {
 		return ""
 	}
 	return p
 }
 
-// Install writes this build's small holder, tries it, and only then gives it
-// the name Path looks for. The ones other builds left are deleted: a holder
-// still running from one keeps its file until it ends. It does nothing in a
-// build without one.
-func Install(ctx context.Context) error {
-	name, _ := what()
+// Discard has nothing use the small holder at p again until the server next
+// starts. Holders running from it aren't affected.
+func Discard(p string) {
+	installed.Store(nil)
+	os.Remove(p)
+}
+
+// Install puts this build's small holder in place, unless it's there and
+// whole, and has Installed give it. The ones other builds left are deleted: a
+// holder still running from one keeps its file until it ends. It does nothing
+// in a build without one.
+func Install() error {
+	name := what()
 	if name == "" {
 		return nil
 	}
@@ -103,10 +122,11 @@ func Install(ctx context.Context) error {
 	}
 	p := file(name)
 	if !holds(p, name) {
-		if err := write(ctx, p); err != nil {
+		if err := write(p); err != nil {
 			return err
 		}
 	}
+	installed.Store(&p)
 	entries, err := os.ReadDir(dir())
 	if err != nil {
 		return err
@@ -119,6 +139,34 @@ func Install(ctx context.Context) error {
 	return err
 }
 
+// InPlace is whether Install has nothing to write, so takes no time: the file
+// is there and whole, or this build has none.
+func InPlace() bool {
+	name := what()
+	return name == "" || holds(file(name), name)
+}
+
+// Try runs the small holder at p and has it say which build it is, which has
+// to be this one.
+func Try(p string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), tryLimit)
+	defer cancel()
+	var out []byte
+	var err error
+	// Linux won't run a file that's open for writing, as it is for a moment in
+	// another program this process was starting when the file was written.
+	for range 20 {
+		if out, err = exec.CommandContext(ctx, p, "version").CombinedOutput(); !errors.Is(err, syscall.ETXTBSY) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if said := strings.TrimSpace(string(out)); err != nil || said != version.Version {
+		return fmt.Errorf("the small holder doesn't run: it said %q (%v), not %q", said, err, version.Version)
+	}
+	return nil
+}
+
 // holds is whether the file at p is there, whole.
 func holds(p, name string) bool {
 	f, err := os.Open(p)
@@ -126,13 +174,12 @@ func holds(p, name string) bool {
 		return false
 	}
 	defer f.Close()
-	is, _ := sum(f)
-	return is == name
+	return sum(f) == name
 }
 
 // write puts the small holder at p by way of another name, under which it's
 // tried first.
-func write(ctx context.Context, p string) error {
+func write(p string) error {
 	from, err := carried.Open(inHere)
 	if err != nil {
 		return err
@@ -145,14 +192,11 @@ func write(ctx context.Context, p string) error {
 	tmp := f.Name()
 	defer os.Remove(tmp) // gone already once it's in place
 	_, err = io.Copy(f, from)
-	if err := errors.Join(err, f.Chmod(0o700), f.Close()); err != nil {
+	if err := errors.Join(err, f.Chmod(0o700), f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, tryLimit)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, tmp, "version").CombinedOutput()
-	if said := strings.TrimSpace(string(out)); err != nil || said != version.Version {
-		return fmt.Errorf("the small holder doesn't run: it said %q (%v), not %q", said, err, version.Version)
+	if err := Try(tmp); err != nil {
+		return err
 	}
 	return os.Rename(tmp, p)
 }

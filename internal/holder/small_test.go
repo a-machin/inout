@@ -112,11 +112,11 @@ func TestACopyOfTheOutputIsHandedBack(t *testing.T) {
 	was := freeMemory
 	freeMemory = func() { freed <- true }
 	t.Cleanup(func() { freeMemory = was })
-	r := start(t, "", "sh", "-c", "head -c 1000000 /dev/zero | tr '\\0' x; echo done; exec cat")
-	readUntil(t, dial(t, r.opts.Socket), "done")
-	for len(freed) > 0 {
-		<-freed
-	}
+	// It prints once asked, so the first to connect is sent no copy.
+	r := start(t, "", "sh", "-c", "read x; head -c 1000000 /dev/zero | tr '\\0' x; echo done; exec cat")
+	c := dial(t, r.opts.Socket)
+	c.Send(Input, []byte("go\r"))
+	readUntil(t, c, "done")
 	dial(t, r.opts.Socket)
 	waitFor(t, func() bool { return len(freed) == 1 }, "the copy to be handed back")
 

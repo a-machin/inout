@@ -60,11 +60,12 @@ func Run(args []string) error {
 }
 
 // becomeSmall turns this process into the small holder, when this build has
-// one that works, and otherwise returns. What a holder swapping itself left
+// one that works, and otherwise returns. It's tried first, as past the exec
+// there's no way back, and a tab being reloaded would lose its program. What a holder swapping itself left
 // open for the next stays open, and the tab's program stays this process's
 // child.
 func becomeSmall(args []string) {
-	small := holderbin.Path()
+	small := holderbin.Usable()
 	if small == "" {
 		return
 	}

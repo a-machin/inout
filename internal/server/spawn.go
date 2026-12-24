@@ -2,7 +2,6 @@ package server
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -64,11 +63,13 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	if small := smallHolder(bin, self); small != "" {
 		from := append(slices.Clone(env), holderbin.FromEnv+"="+bin)
 		pid, err := startHolder(id, logPath, append([]string{small}, args...), from, w)
-		if err == nil || !errors.Is(err, errHolderStopped) || exists(paths.HolderExit(id)) {
+		// Stuck, or slow, it may have the program running. So may one that
+		// stopped, unless it's the kind that never runs at all.
+		if err == nil || errors.Is(err, starting.ErrStuck) || errors.Is(err, errHolderSlow) || errors.Is(err, errHolderStopped) && holderbin.Try(small) == nil {
 			return pid, err
 		}
-		// It ended before it had a socket, which comes before the program.
-		log.Printf("server: the small holder didn't run for tab %s, so inout holds it itself: %v", id, err)
+		log.Printf("server: the small holder doesn't run, so inout holds tab %s and later ones itself: %v", id, err)
+		holderbin.Discard(small) // or inout would become it
 	}
 	return startHolder(id, logPath, append([]string{bin}, args...), env, w)
 }
@@ -80,22 +81,33 @@ var smallHolder = func(bin, self string) string {
 	if bin != self {
 		return ""
 	}
-	return holderbin.Path()
+	return installedHolder()
 }
+
+// installedHolder is a variable so tests can stand in for it.
+var installedHolder = holderbin.Installed
 
 // installSmallHolder writes and tries the small holder this build carries,
 // away from the server's start. Tabs opened before it's ready are held by
 // inout itself.
 func installSmallHolder() {
-	go func() {
-		if err := holderbin.Install(context.Background()); err != nil {
-			log.Printf("server: tabs are held by inout itself, which takes more memory: %v", err)
+	install := func() {
+		if err := holderbin.Install(); err != nil {
+			log.Printf("server: installing the small holder: %v", err)
 		}
-	}()
+	}
+	if holderbin.InPlace() {
+		install() // now, so tabs started again after a reboot have it
+		return
+	}
+	go install()
 }
 
 // errHolderStopped is a holder that ended before it had a socket.
 var errHolderStopped = errors.New("stopped before it was ready")
+
+// errHolderSlow is one that had no socket in time.
+var errHolderSlow = errors.New("wasn't ready")
 
 // startHolder starts argv, a holder for tab id, and returns its pid once its
 // socket is there. env is as in spawnHolder.
@@ -122,7 +134,7 @@ func startHolder(id, logPath string, argv, env []string, w starting.Watch) (int,
 		}
 		if time.Now().After(deadline) {
 			syscall.Kill(-run.Pid, syscall.SIGKILL) // the holder leads its own process group
-			return 0, fmt.Errorf("the holder for tab %s wasn't ready after %v (see %s)", id, spawnWait, logPath)
+			return 0, fmt.Errorf("the holder for tab %s %w after %v (see %s)", id, errHolderSlow, spawnWait, logPath)
 		}
 	}
 	return run.Pid, nil

@@ -1,9 +1,9 @@
 package holderbin
 
 import (
-	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -15,8 +15,9 @@ import (
 func carry(t *testing.T, script string) {
 	t.Helper()
 	was := carried
-	carried, what = fstest.MapFS{inHere: {Data: []byte(script)}}, sync.OnceValues(readWhat)
-	t.Cleanup(func() { carried, what = was, sync.OnceValues(readWhat) })
+	carried, what = fstest.MapFS{inHere: {Data: []byte(script)}}, sync.OnceValue(readWhat)
+	installed.Store(nil)
+	t.Cleanup(func() { carried, what = was, sync.OnceValue(readWhat); installed.Store(nil) })
 }
 
 func says(what string) string { return "#!/bin/sh\necho " + what + "\n" }
@@ -36,8 +37,8 @@ func names(t *testing.T) []string {
 
 func TestAPlainBuildHasNone(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
-	if err := Install(context.Background()); err != nil || Path() != "" {
-		t.Fatalf("%v, path %q", err, Path())
+	if err := Install(); err != nil || Installed() != "" {
+		t.Fatalf("%v, path %q", err, Installed())
 	}
 	if _, err := os.Stat(dir()); !os.IsNotExist(err) {
 		t.Fatalf("it made its folder: %v", err)
@@ -47,13 +48,13 @@ func TestAPlainBuildHasNone(t *testing.T) {
 func TestInstall(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	carry(t, says(version.Version))
-	if Path() != "" {
+	if Installed() != "" {
 		t.Fatal("it's there before it's been tried")
 	}
-	if err := Install(context.Background()); err != nil {
+	if err := Install(); err != nil {
 		t.Fatal(err)
 	}
-	first := Path()
+	first := Installed()
 	if first == "" {
 		t.Fatal("it isn't there")
 	}
@@ -63,11 +64,11 @@ func TestInstall(t *testing.T) {
 
 	// Another build has a file of its own, and the old one goes.
 	carry(t, says(version.Version)+"# newer\n")
-	if err := Install(context.Background()); err != nil {
+	if err := Install(); err != nil {
 		t.Fatal(err)
 	}
-	if got := names(t); Path() == first || len(got) != 1 || got[0] != filepath.Base(Path()) {
-		t.Fatalf("%q, at %s", got, Path())
+	if got := names(t); Installed() == first || len(got) != 1 || got[0] != filepath.Base(Installed()) {
+		t.Fatalf("%q, at %s", got, Installed())
 	}
 }
 
@@ -80,26 +81,34 @@ func TestOneThatFailsItsTryIsntUsed(t *testing.T) {
 	} {
 		t.Setenv("INOUT_STATE_DIR", t.TempDir())
 		carry(t, script)
-		if err := Install(context.Background()); err == nil || Path() != "" || len(names(t)) != 0 {
-			t.Errorf("%s: %v, at %q with %q", name, err, Path(), names(t))
+		if err := Install(); err == nil || Installed() != "" || len(names(t)) != 0 {
+			t.Errorf("%s: %v, at %q with %q", name, err, Installed(), names(t))
 		}
 	}
 }
 
+// A power cut can leave a file of the right length with something else in it.
 func TestADamagedFileIsWrittenAgain(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	carry(t, says(version.Version))
-	if err := Install(context.Background()); err != nil {
+	if err := Install(); err != nil {
 		t.Fatal(err)
 	}
-	p := Path()
-	if err := os.WriteFile(p, []byte("cut sh"), 0o700); err != nil {
+	p := Installed()
+	if Usable() != p || !InPlace() {
+		t.Fatalf("a good one isn't used: %q", Usable())
+	}
+	if err := os.WriteFile(p, []byte(strings.Repeat("x", len(says(version.Version)))), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if Path() != "" {
-		t.Fatal("a file cut short is used")
+	if Usable() != "" || InPlace() {
+		t.Fatal("a damaged file is used")
 	}
-	if err := Install(context.Background()); err != nil || Path() != p {
-		t.Fatalf("%v, at %q", err, Path())
+	if err := Install(); err != nil || Usable() != p {
+		t.Fatalf("%v, at %q", err, Usable())
+	}
+	Discard(p)
+	if Installed() != "" || Usable() != "" {
+		t.Fatal("it's used after it was discarded")
 	}
 }

@@ -5,9 +5,9 @@ Every tab has a holder: a process that keeps the tab's program and its last 8 MB
 ## What happens now
 
 - **`scripts/build` builds `cmd/inout-hold` first and puts it inside `inout`** (go build's `-overlay`, so nothing is written among the source). There's still one file to install. A plain `go build` has none inside, and works as before.
-- **The server writes it to `bin/` in the state folder,** away from its own start. It goes under another name first and is run once. Only if it says this build's version does it get its real name, `inout-hold-<sum of its contents>`. Other builds' files are deleted. A holder that's running keeps its file until it ends.
-- **New tabs start it directly.** If it ends before it has a socket, which comes before the tab's program, `inout` holds the tab itself.
-- **`inout hold` becomes it** (exec: same process, same arguments), which is how a reload moves a tab to it.
+- **The server writes it to `bin/` in the state folder,** away from its own start. It goes under another name first and is run once. Only if it says this build's version does it get its real name, `inout-hold-<sum of its contents>`. Other builds' files are deleted. A holder that's running keeps its file until it ends. A reload never looks for another build's file, and an older build writes its own again when its server starts. A file that's there already is checked before any tab is brought back, as a power cut can leave one damaged.
+- **New tabs start it directly.** If it can't be started, or stops before it has a socket and then doesn't run when tried again, `inout` holds the tab itself and the file is deleted, so no other tab meets it. One that is stuck or slow isn't replaced, as the tab's program may be running.
+- **`inout hold` becomes it** (exec: same process, same arguments), which is how a reload moves a tab to it. It checks the file's contents and tries it first: past the exec there's no way back, and the tab would lose its program.
 - **A holder always swaps itself for the installed `inout`,** never for its own file. So going back to an older build works as it did.
 - **Memory is given back** once a copy of a long history has been sent to a server. Go kept it: a busy tab's holder went from 29 to 45 MB at a restart.
 
