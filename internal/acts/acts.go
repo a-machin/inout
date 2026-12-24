@@ -94,6 +94,7 @@ const (
 	inList     = "it's a key inside a list"
 	asksFirst  = "InOut asks the user first, and an agent can't answer for them"
 	aNew       = "new_tab or start_session opens one, or inout tab new"
+	thePins    = "the pins tool lists, adds, opens and removes them"
 	aSplit     = "split-pane, swap-panes and take-out-pane do that for the tabs you name"
 )
 
@@ -114,7 +115,7 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
+	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
 	"float": needsHands, "global-float": needsHands,
 
 	// The quick keys for a split.
