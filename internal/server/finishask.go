@@ -18,7 +18,7 @@ func (s *Server) finishAsked() string {
 	if n == 0 {
 		return "No session is working that hasn't been asked"
 	}
-	return "Asked " + count(n, "session") + ` to finish up and stop. "Finish up and stop" in the palette shows how they're getting on`
+	return "Asked " + plural(n, "session") + ` to finish up and stop. "Finish up and stop" in the palette shows how they're getting on`
 }
 
 func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
