@@ -56,7 +56,11 @@ func whyNot(err error, files ...[]byte) string {
 			return "what's wrong with it is " + NotSaid
 		}
 	}
-	return Said(clean(reason(err)))
+	text := clean(reason(err))
+	if i := strings.Index(text, "invalid character"); i >= 0 {
+		text = text[:i] + "it isn't JSON that can be read" // Go's words have a letter of the file
+	}
+	return Said(text)
 }
 
 // fileSecret is whether a file looks like it has a password in it.

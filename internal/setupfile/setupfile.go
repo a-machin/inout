@@ -364,7 +364,11 @@ func allOf(dec *json.Decoder) any {
 		}
 	case json.Delim('['):
 		for dec.More() {
+			at := dec.InputOffset()
 			list = append(list, allOf(dec))
+			if dec.InputOffset() == at {
+				return list // it can't be read, and there would always be more
+			}
 		}
 	default:
 		return t

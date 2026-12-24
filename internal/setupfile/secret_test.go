@@ -2,6 +2,7 @@ package setupfile
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -16,5 +17,12 @@ func TestWhatLooksLikeAPassword(t *testing.T) {
 		if got := LooksSecret("", raw); got != want {
 			t.Errorf("%q: %v", text, got)
 		}
+	}
+}
+
+// A file that can't be read is looked through too, as far as it goes.
+func TestABrokenFileIsLookedThroughAndLeft(t *testing.T) {
+	for _, text := range []string{`{"command": ["--token", Madeup-1]}`, `[[[x`, `[{"a": [1, ,]}`, `["a" "b"]`, `[tru`, `{"a": [`} {
+		allOf(json.NewDecoder(strings.NewReader(text)))
 	}
 }
