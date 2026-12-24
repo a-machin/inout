@@ -20,12 +20,13 @@ const (
 	secretWord = `(?:password|passphrase|passwd|passcode|pwd|secret|credential|(?:api|access|private|secret|signing|encryption)[ _-]?key|(?:api|access|auth|bearer|bot|refresh|deploy|personal)[ _-]?token|[a-z0-9]_(?:key|token))s?`
 	// quoting is what can stand around the word or the value.
 	quoting = "[ \\t*`\"'_]*"
-	// saidFor is what can come between the word and "is": "for staging".
-	saidFor = `(?:[ \t]+(?:for|of|to|on|in|at)\b(?:[^\n:=|.;,]|\.\S){0,60}?)?`
+	// saidFor is what can come between the word and "is": "for staging",
+	// "(staging)", "we use".
+	saidFor = `(?:[ \t]+(?:for|of|to|on|in|at|we|you|they|I)\b(?:[^\n:=|.;,]|\.\S){0,60}?|[ \t]*\([^)\n]{0,40}\))?`
 	// givesIt is what comes right before the value.
-	givesIt = `(?:[:=|]|\bis\b|(?:\w+[ \t]+){0,3}(?:changed|set|reset|updated)[ \t]+to\b)`
+	givesIt = `(?:[:=|]|->|→|\bis\b|(?:\w+[ \t]+){0,3}(?:changed|set|reset|updated)[ \t]+to\b)`
 	// someList and fenced are a value below the word, on lines of its own.
-	someList = `[ \t]*[-*][ \t][^\n]*(?:\n[ \t]*[-*][ \t][^\n]*)*`
+	someList = `[ \t]*(?:[-*]|\d+[.)])[ \t][^\n]*(?:\n[ \t]*(?:[-*]|\d+[.)])[ \t][^\n]*)*`
 	fenced   = "[ \\t]*```[^`]*(?:```|\\z)"
 	// below is the lines a word with nothing after it is about: the next one,
 	// or, past a blank line, only what can't be the text going on.
@@ -50,10 +51,12 @@ var cleaning = sync.OnceValue(func() (c struct {
 		{regexp.MustCompile(`://[^/\s@]+@`), "://" + cleaned + "@"},
 		{regexp.MustCompile(`https://hooks\.slack\.com/\S+`), cleaned},
 		// A table with a column of them: every row under its heading goes.
-		{regexp.MustCompile(`(?im)^([ \t]*\|[^\n]*(?:` + secretWord + `|\bpass)` + quoting + `(?:\([^|\n]*\)[ \t]*)?(?:\|[^\n]*)?\n[ \t]*\|?[ \t]*:?-{2,}[^\n]*)(?:\n[ \t]*\|[^\n]*)+`), "${1}\n| " + cleaned + " |"},
+		{regexp.MustCompile(`(?im)^([ \t]*\|[^\n]*(?:` + secretWord + `|\bpass)` + saidFor + quoting + `(?:\|[^\n]*)?\n[ \t]*\|?[ \t]*:?-{2,}[^\n]*)(?:\n[ \t]*\|[^\n]*)+`), "${1}\n| " + cleaned + " |"},
 		// The word, then :, =, | or "is": the rest of the line goes, or what's
 		// below it when nothing follows.
 		{regexp.MustCompile(`(?i)(` + secretWord + saidFor + quoting + givesIt + `)` + quoting + `(?:` + below + `|[^\n]*)`), "${1} " + cleaned},
+		// Set the password to soup.
+		{regexp.MustCompile(`(?i)(\b(?:set|change|changed|reset|update|updated)\b[^\n:=|.;,]{0,30}` + secretWord + saidFor + `[ \t]+to)\b[^\n]*`), "${1} " + cleaned},
 		// One in quotes right after the word: password `soup`.
 		{regexp.MustCompile("(?i)(" + secretWord + "[ \\t]+)[`\"'][^\\s`\"'][^\\n`\"']*[`\"']"), "${1}" + cleaned},
 		// Keys known by how they start.
@@ -63,7 +66,7 @@ var cleaning = sync.OnceValue(func() (c struct {
 	}
 	c.pass = regexp.MustCompile(`(?i)(?:\b\w+[ \t,]+)?\w*pass` + quoting + `(?:[:=|]|\bis\b)`)
 	// Tests that pass, how many did, a first pass, and words ending in pass.
-	c.passes = regexp.MustCompile(`(?i)^(?:(?:tests?|checks?|all|both|they|these|first|second|third|last|next|final|this|another|one|\d+)[ \t,]+pass\b|[^:=|]*[:=][ \t]*\d{1,4}(?:[ \t]*(?:of\b|[/,;)])|\.(?:\s|$)|[ \t]*$)|(?:\w+[ \t,]+)?(?:by|com|encom|sur|over|under|tres)pass\b)`)
+	c.passes = regexp.MustCompile(`(?i)^(?:(?:tests|checks|review|read|build|all|both|they|these|first|second|third|last|next|final|this|another|one|\d+)[ \t,]+pass\b|[^:=|]*[:=][ \t]*\d{1,4}(?:[ \t]*(?:of\b|[/,;)])|\.(?:\s|$))|(?:\w+[ \t,]+)?(?:by|com|encom|sur|over|under|tres)pass\b)`)
 	return c
 })
 

@@ -413,6 +413,20 @@ func TestStopsNow(t *testing.T) {
 	srv.finish.row(importing).Asked = time.Now().Add(-finishReach - time.Minute)
 	srv.finish.mu.Unlock()
 	is(false, "never told")
+
+	// One he stopped with esc before it was told still does, until he says.
+	srv.finish.mu.Lock()
+	srv.finish.rows = nil
+	srv.finish.mu.Unlock()
+	srv.finishUp()
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Interrupt", Source: "user"})
+	srv.finish.mu.Lock()
+	srv.finish.row(importing).Asked = time.Now().Add(-finishReach - time.Minute)
+	srv.finish.mu.Unlock()
+	srv.finishAgain() // the page opens
+	is(true, "stopped with esc")
+	srv.finishUndo()
+	is(false, "let carry on after that")
 }
 
 // Windows hear how it's going as it changes, and one that opens later does too.

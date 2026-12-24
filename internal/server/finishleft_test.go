@@ -120,7 +120,8 @@ func TestCleanSecrets(t *testing.T) {
 		"sk_" + "live_zebra7zebra7", "glpat" + "-zebra7zebra7", "AIza" + long, "hf_" + long, "12345678:" + long,
 		"Password:\nzebra7", "**API key:**\n\n```\nzebra7\n```", "The password for staging is zebra7", "password `zebra7`", "user/pass: zebra7", "pass = zebra7",
 		"DB pass: zebra7", "sudo pass is zebra7", "DBPASS=zebra7", `{"user":"sam","pass":"zebra7"}`, "`pass`: zebra7", "| DB pass | zebra7 |", "All tests pass: 42. DB pass: zebra7",
-		"API keys: zebra7", "Passwords:\n- staging: zebra7\n- live: zebra7", "The password was changed to zebra7", "password for db.example.com is zebra7", "Password:\n\nzebra7",
+		"Password (staging): zebra7", "the password we use is zebra7", "set the password to zebra7", "Password -> zebra7", "Password:\n1. staging zebra7\n2. live zebra7",
+		"| Password for staging | Site |\n|---|---|\n| zebra7 | Soup |", "Test pass: zebra7", "API keys: zebra7", "Passwords:\n- staging: zebra7\n- live: zebra7", "The password was changed to zebra7", "password for db.example.com is zebra7", "Password:\n\nzebra7",
 		"| Site | Pass |\n|---|---|\n| Soup | zebra7 |",
 		"| Site | Password |\n|---|---|\n| Soup | zebra7 |\n| Bread | zebra7 |",
 		"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nzebra7", "-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----",
@@ -138,7 +139,7 @@ func TestCleanSecrets(t *testing.T) {
 	for _, text := range []string{
 		"The password reset page works. Next: the photos.", "Token use: none unasked.", "Branch login-page at 6339924a, see internal/server/finishup.go:42.",
 		"All tests pass: 42 of 42. Next: the photos.", "The first pass is done. Next: the photos.", "fail: 0, pass: 42. Next: the photos.",
-		"Moved credentials to the vault. Next is the photos.", "Added password to the form; the branch is login. Next: the photos.", "The bypass is gone.",
+		"Moved credentials to the vault. Next is the photos.", "Added password to the form; the branch is login. Next: the photos.", "The bypass is gone.", "The review pass is done. Next: the photos.", "Second read pass: two findings. Next: the photos.",
 		"| Page | Password page |\n|---|---|\n| Soup | done |", "- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
 	} {
 		if got := cleanSecrets(text); got != text {
