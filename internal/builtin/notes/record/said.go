@@ -14,9 +14,11 @@ const secretWords = `(?i:pass(?:word|wd|phrase|code)|secret|token|(?:api|access|
 
 var (
 	// "the password is", "the token for the shop was", up to what it is.
-	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was):? +([*`\"']*)([^\\s*`\"']+)")
-	// The cell after one that ends in what a secret is called.
-	inTable = onUse("(?m)^([ \\t>]*\\|(?:[^|\\n]*\\|)*?[^|\\n]*?" + secretWords + "[ \\t*`]*\\|[ \\t*`]*)([^|\\n]+)")
+	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was)(?: now| set to)?:? +([*`\"']*)([^\\s*`\"']+)")
+	// A cell of a table that ends in what a secret is called.
+	namesIt = onUse(secretWords + "[ \\t*`:]*$")
+	// The line under a table's headings.
+	underHeadings = onUse(`^[ \t>]*\|[ \t|:-]*-[ \t|:-]*\r?\n?$`)
 )
 
 // plainWords are what a sentence or a table says of a secret without giving it,
@@ -28,6 +30,7 @@ var plainWords = sync.OnceValue(func() map[string]bool {
 		set unset wrong right correct incorrect empty blank optional valid invalid visible safe secure secret public private fine ok okay ready
 		kept sent given true false null nil unknown known back good bad old new same different yours mine theirs
 		random long short weak strong temporary read written lost found left taken gone hidden shown broken
+		absent present stale opaque fresh unique simple per-user one-time hers his ours
 		string text number boolean type value description notes default example status name length format`) {
 		words[w] = true
 	}
@@ -36,38 +39,42 @@ var plainWords = sync.OnceValue(func() map[string]bool {
 
 func isPlain(word string) bool {
 	low := strings.ToLower(word)
-	return plainWords()[low] || low[1:] == word[1:] && (strings.HasSuffix(word, "ed") || strings.HasSuffix(word, "ing"))
+	return plainWords()[low] || low[1:] == word[1:] && (strings.HasSuffix(word, "ed") || strings.HasSuffix(word, "ing") || strings.HasSuffix(word, "able"))
 }
 
 // givesIt says whether word, said of a secret, is likely to be the secret: it
-// has a number or a sign in it, or capitals past its first letter. Any other
+// has a number or a sign in it, or capitals and small letters mixed. Any other
 // word is only when it's the last one, as in "the password is swordfish".
 func givesIt(word string, last bool) bool {
-	letters, digits, odd := 0, 0, false
+	lower, upper, digits, odd := 0, 0, 0, false
 	for i := 0; i < len(word); i++ {
 		switch c := word[i]; {
 		case isDigit(c):
 			digits++
-		case isLower(c), isUpper(c) && i == 0:
-			letters++
-		case isUpper(c), strings.IndexByte("@#$%^&*!+=~_", c) >= 0:
+		case isLower(c):
+			lower++
+		case isUpper(c):
+			upper++
+			odd = odd || lower > 0
+		case strings.IndexByte("@#$%^&*!+=~_", c) >= 0:
 			odd = true
 		}
 	}
 	switch {
-	case letters+digits == 0 || isPlain(word):
+	case lower+upper+digits == 0 || isPlain(word):
 		return false
-	case digits > 0 && letters > 0 || odd:
+	case (digits > 0 || odd) && lower+upper > 0:
 		return true
 	}
-	return last
+	return last && (lower > 0 || digits > 0) // JSON is no password
 }
 
 // anyGives says whether words, in quotes or in a cell of a table, are likely to
-// be a secret. Longer ones are about it.
-func anyGives(words string) bool {
+// be a secret. Longer ones are about it, and a link set aside is none.
+func anyGives(words string, quoted bool) bool {
 	all := strings.Fields(words)
-	return len(all) <= 4 && slices.ContainsFunc(all, func(w string) bool { return givesIt(w, len(all) == 1) })
+	return len(all) <= 4 && !strings.HasPrefix(words, "\x01") &&
+		slices.ContainsFunc(all, func(w string) bool { return givesIt(w, quoted && len(all) == 1) })
 }
 
 // redactSaid redacts the secrets text gives in a sentence or a table.
@@ -85,7 +92,7 @@ func redactSaid(text string) string {
 			if n := strings.IndexAny(text[start:], "\n"+quote); n >= 0 {
 				word = text[start : start+n]
 			}
-			gives = anyGives(word)
+			gives = anyGives(word, true)
 		} else {
 			after := text[start+len(word):]
 			gives = word != "" && givesIt(word, after == "" || strings.IndexByte(".,;:!?)\r\n", after[0]) >= 0)
@@ -98,8 +105,39 @@ func redactSaid(text string) string {
 		from = start + len(word)
 	}
 	out.WriteString(text[from:])
-	return replaceSubmatch(inTable(), out.String(), func(m []string) (string, bool) {
-		cell := strings.TrimRight(m[2], " \t\r*`")
-		return m[1] + redacted + m[2][len(cell):], anyGives(cell)
-	})
+	return redactTables(out.String())
+}
+
+// redactTables redacts the secrets in tables: the cell after one that names a
+// secret, and those under a heading that does.
+func redactTables(text string) string {
+	if !strings.Contains(text, "|") {
+		return text
+	}
+	lines := strings.SplitAfter(text, "\n")
+	var under map[int]bool // the columns with such a heading, in the table it's in
+	for n, line := range lines {
+		if !strings.HasPrefix(strings.TrimLeft(line, " \t>"), "|") {
+			under = nil
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if n+1 < len(lines) && underHeadings().MatchString(lines[n+1]) {
+			under = map[int]bool{}
+			for i, c := range cells {
+				under[i] = namesIt().MatchString(c)
+			}
+			continue
+		}
+		named := false // the cell before names one
+		for i, c := range cells {
+			given := strings.Trim(c, " \t\r\n*`")
+			if (named || under[i]) && anyGives(given, false) {
+				cells[i] = strings.Replace(c, given, redacted, 1)
+			}
+			named = namesIt().MatchString(c)
+		}
+		lines[n] = strings.Join(cells, "|")
+	}
+	return strings.Join(lines, "")
 }

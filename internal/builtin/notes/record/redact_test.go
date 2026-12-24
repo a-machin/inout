@@ -68,7 +68,11 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"one long row":       "| token | a ",
 		"programs":           "curl -u a:b ",
 		"programs without":   "curl a mysql b ",
+		"programs together":  "mysql redis-cli -a p ",
+		"flags in a flag":    "--a \"b --c 'd ",
+		"headings":           "| token |\n| --- |\n",
 		"passwords":          "password: ",
+		"passwords in words": "password: a b c ",
 		"quoted flags":       "--token \"a ",
 		"stripe's":           "xsk_a1",
 		"hex":                "key 0a1b",
@@ -103,6 +107,12 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"Cookie: session=zebra7", "curl -s https://example.com -u sam:zebra7", "curl https://example.com \\\n  -u sam:zebra7", "sshpass -p zebra7 ssh sam@db",
 		"mysql -u root -pzebra7 soup", "redis-cli -h cache -a zebra7", "--db-pass zebra7", "--password \"correct zebra7\"",
 		"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nzebra7\n-----END PGP PRIVATE KEY BLOCK-----", "access key: zebra7", "dbPass=zebra7", "pwd: zebra7", `password := "correct zebra7"`,
+		// What a first version let through.
+		`deploy --command "run --token zebra7 now"`, `"{""password"":""zebra7""}"`, "password = ''zebra7'';", "Bearer glpat" + "-abcdefgh12345678.01.zebra7",
+		"Bearer eyJhbGciOiJ.eyJzdWIi.sigsig.zebra7.tag", "id sk" + "-Ab3dE5fG7hJ9+Zq8Rt2LmXp4Vn7KdBw3Hs9JfGa6Yc1zebra7", "ghp_token=zebra7",
+		"| User | Password |\n| --- | --- |\n| ann | b4 |\n| sam | zebra7 |", "| password | abc7 | token | zebra7 |", `{"text": "keys\nsk` + `-ant-zebra7zebra7"}`,
+		"the password is now zebra7", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
+		"CREATE USER sam IDENTIFIED BY 'zebra7'", "https://sam:zebra7@dev.example.com/a",
 	} {
 		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
 			t.Errorf("%q leaves %q", text, got)
@@ -122,16 +132,18 @@ func TestRedactKnowsKeysByTheirStart(t *testing.T) {
 	for _, start := range []string{
 		"sk-" + "ant-", "sk-" + "ant-api-", "sk-" + "proj-", "sk-" + "or-", "sk_" + "live_", "rk_" + "live_", "sk_" + "test_",
 		"gh" + "p_", "gh" + "o_", "gh" + "u_", "gh" + "s_", "gh" + "r_", "github" + "_pat_", "gl" + "pat-",
-		"xox" + "b-", "xox" + "p-", "xox" + "e-", "xa" + "pp-", "AI" + "za", "GOC" + "SPX-", "ya" + "29.", "np" + "m_", "hf" + "_", "wh" + "sec_",
+		"xox" + "b-", "xox" + "p-", "xox" + "e-", "xa" + "pp-1-", "AI" + "za", "GOC" + "SPX-", "ya" + "29.", "np" + "m_", "hf" + "_", "wh" + "sec_", "PM" + "AK-", "shp" + "at_", "dop" + "_v1_", "sk" + "-",
+		"glp" + "tt-", "AGE-SECRET-" + "KEY-1", "ATA" + "TT3", "gs" + "k_", "xa" + "i-", "hv" + "s.", "fig" + "d_", "lin" + "_api_", "dckr" + "_pat_", "py" + "pi-", "ya" + "29.c.",
 	} {
-		for _, text := range []string{"%s", "it's %s, for now", "https://example.com/%s/a", `{"a": "%s"}`, "a_%s"} {
+		for _, text := range []string{"%s", "it's %s, for now", "https://example.com/%s/a", `{"a": "%s"}`, `{"a": "b\n%s\t%s\u0020%s"}`, "%s, %s", "a_%s"} {
 			if got := Redact(strings.ReplaceAll(text, "%s", start+letters)); strings.Contains(got, letters) {
 				t.Errorf("%s in %q leaves %q", start, text, got)
 			}
 		}
 	}
 	for _, id := range []string{"AK" + "IA", "AS" + "IA"} {
-		if got := Redact("it's " + id + strings.Repeat("A", 16) + "."); got != "it's [redacted]." {
+		id += strings.Repeat("A", 16)
+		if got := Redact("it's " + id + `.\n` + id); got != `it's [redacted].\n[redacted]` {
 			t.Errorf("%s leaves %q", id, got)
 		}
 	}
@@ -150,6 +162,10 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		"ssh://git@example.com/a.git", "https://example.com/@sam", "npm_config_cache=/tmp/x", "sk-loading-spinner", "a task-2026-12-24-notes",
 		"--ask-pass site.yml", "docker run -u 1000:1000 soup", "mysql -h db --port 3306", "Use PKCE: no client secret",
 		`if token == "" { return }`, `password = "", nil`, "TestDirectKeysPass: a direct key works", "what could be a password in the wrong box, is nowhere",
+		"| Token | Purpose |", "| Max token | 4096 |", "| cost per token | 0.003 |", "| API key | https://example.com/keys |", "  | grep token | sort",
+		"| Password | Notes |\n| --- | --- |\n| what they type | at least 12 |", "Stop if the token is absent.", "If the password is present, go on", "The token is JSON.",
+		"the token is per-user", "- First-pass: read the diff", "renderPass := begin()", "CACHE_KEY: v2-linux", "private key: ~/.ssh/id_ed25519",
+		"https://git@example.com/a/b.git", "apiKeys: []", "sk-admin-dashboard", "my_sk_test_helper", "use-xapp-mode", "Keys start sk-" + "ant-api03-.", "pypi-publish-to-the-test-index",
 	} {
 		if got := Redact(text); got != text {
 			t.Errorf("%q becomes %q", text, got)
