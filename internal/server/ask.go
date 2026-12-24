@@ -26,6 +26,8 @@ type questionArgs struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Yes   string `json:"yes"` // what y does: "install it"
+	// Whole is Body with what it leaves out, which shows once A presses v.
+	Whole string `json:"whole,omitempty"`
 	// Page is the plugin's tab, "<plugin id>/<space id>", where A has said yes
 	// already when the call comes from a program in it.
 	Page string `json:"page,omitempty"`
@@ -85,8 +87,12 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	if s.answeredThere(pid, a.Page) {
 		return askYes, nil
 	}
+	by := "\n\nAsked by " + s.whoAsks(pid)
 	q := &asked{answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
-		Text: a.Body + "\n\nAsked by " + s.whoAsks(pid), Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
+		Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
+	if a.Whole != "" {
+		q.msg.Whole = a.Whole + by
+	}
 	s.askMu.Lock()
 	shown := false
 	for _, w := range s.windows() {

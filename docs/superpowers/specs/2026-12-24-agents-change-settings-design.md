@@ -36,6 +36,16 @@ The question guards against a mistake or a misled agent. An agent with a shell r
 
 A value that looks like a password or key is left out of answers, and the list of changes doesn't keep it, so that change can't be undone. The question leaves out an old one too, but always has the new value whole: otherwise a made-up token in a command would hide the command you're saying yes to.
 
+### Plugins' own settings
+
+A plugin can keep a password under a name that doesn't say so. So its value is only shown, returned or listed when it's a switch or a number, and otherwise it's "set, not shown". `pluginValueShown` is the one place that decides, and is to be package setupfile's rule, which also knows a plugin's choices and what it marks as safe.
+
+- An agent can still set one. The question says it can't be undone.
+- The question starts with "a new text of 34 characters, not shown · v shows it". `v` shows the whole of it, in that question only, and `v` again hides it. It isn't in an answer, the list of changes, a log or a notification.
+- `y` works without pressing `v`, as you may be on a shared screen and know what it is.
+- InOut's own settings that are programs are whole from the start. A plugin can't say yet that one of its settings is a command, so those start hidden too.
+- A character that can't be seen, or turns the text round, is shown as its number: `\n`, `\x1b`, `\u202e`.
+
 ## Asked once
 
 A main agent whose project says nothing about itself is asked once to write it, with a prompt you've given it anyway. See `2026-12-23-project-about-design.md`.

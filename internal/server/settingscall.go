@@ -13,7 +13,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/keys"
@@ -353,7 +356,7 @@ func (s *Server) themesThere(to json.RawMessage) error {
 // they may change. The error is why it isn't to go ahead.
 func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 	was := make([]json.RawMessage, len(moves))
-	var parts []string
+	var parts, wholes []string
 	var one settings.Setting
 	asks := false
 	for i, m := range moves {
@@ -366,22 +369,33 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 		}
 		asks = asks || settings.AsksFirst(m.Name)
 		set, known := settings.Named(m.Name)
-		label := m.Name
+		label := visible(m.Name)
 		if known {
 			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
 		}
 		one = set
-		parts = append(parts, label+"\n"+wasAndWouldBe(m.Name, was[i], m.To))
+		part, whole := label+"\n"+wasAndWouldBe(m.Name, was[i], m.To, false), label+"\n"+wasAndWouldBe(m.Name, was[i], m.To, true)
+		_, old := showable(m.Name, was[i])
+		_, new := showable(m.Name, m.To)
+		if aPluginsSetting(m.Name) && old+new != "" {
+			const kept = "\nThis can't be undone, as InOut doesn't keep a plugin's text."
+			part, whole = part+kept, whole+kept
+		}
+		parts, wholes = append(parts, part), append(wholes, whole)
 	}
 	if !asks {
 		return nil
 	}
-	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them", Body: strings.Join(parts, "\n\n")}
+	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them",
+		Body: strings.Join(parts, "\n\n"), Whole: strings.Join(wholes, "\n\n")}
 	if len(parts) == 1 {
 		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"
 		if one.About != "" {
-			q.Body += "\n\n" + one.About
+			q.Body, q.Whole = q.Body+"\n\n"+one.About, q.Whole+"\n\n"+one.About
 		}
+	}
+	if q.Whole == q.Body {
+		q.Whole = ""
 	}
 	answer, err := ask(q)
 	switch {
@@ -406,9 +420,10 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 }
 
 // wasAndWouldBe is a setting's old and new value for the question. Of a table
-// it's only the entries that differ. The new one is always whole, as it's what
-// the user says yes to. An old one that looks like a password isn't shown.
-func wasAndWouldBe(name string, was, to json.RawMessage) string {
+// it's only the entries that differ. The new one is whole, as it's what the user
+// says yes to, but a plugin's text is only that with whole. An old one that
+// mayn't be shown never is.
+func wasAndWouldBe(name string, was, to json.RawMessage, whole bool) string {
 	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
 	table := func(raw json.RawMessage, into *map[string]json.RawMessage) bool {
 		return raw == nil || json.Unmarshal(raw, into) == nil
@@ -421,26 +436,68 @@ func wasAndWouldBe(name string, was, to json.RawMessage) string {
 			if settings.SameValue(before[key], after[key]) {
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", key, oldValue(name+"."+key, before[key], "not there now"), newValue(after[key], "taken out")))
+			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", visible(key), oldValue(name+"."+key, before[key], "not there now"),
+				newValue(name+"."+key, after[key], "taken out", whole)))
 		}
 		return strings.Join(lines, "\n")
 	}
-	return "Now: " + oldValue(name, was, "InOut's default") + "\nIt would be: " + newValue(to, "InOut's default")
+	return "Now: " + oldValue(name, was, "InOut's default") + "\nIt would be: " + newValue(name, to, "InOut's default", whole)
 }
 
 func oldValue(name string, v json.RawMessage, none string) string {
-	if v != nil && setupfile.LooksSecret(name, v) {
-		return "something that looks like a password or key"
+	safe, why := showable(name, v)
+	if v != nil && safe == nil {
+		if why == looksSecret {
+			return "something that looks like a password or key"
+		}
+		return notShown
 	}
-	return newValue(v, none)
+	return oneLine(safe, none)
 }
 
-func newValue(v json.RawMessage, none string) string {
+// newValue is v for the question. A plugin's text says how long it is until the
+// user has pressed the key that shows it, which is whole.
+func newValue(name string, v json.RawMessage, none string, whole bool) string {
+	if v == nil || !aPluginsSetting(name) {
+		return oneLine(v, none)
+	}
+	safe, why := showable(name, v)
+	switch {
+	case why == "":
+		return oneLine(v, none)
+	case whole:
+		return oneLine(v, none) + " · v hides it"
+	case safe != nil:
+		return oneLine(safe, none) + " · v shows it"
+	}
+	var text string
+	if json.Unmarshal(v, &text) != nil {
+		text = oneLine(v, none)
+	}
+	return fmt.Sprintf("a new text of %s, not shown · v shows it", plural(utf8.RuneCountInString(text), "character"))
+}
+
+// oneLine is v on one line, with nothing in it that can't be seen.
+func oneLine(v json.RawMessage, none string) string {
 	var line bytes.Buffer
 	if v == nil || json.Compact(&line, v) != nil {
 		return none
 	}
-	return line.String()
+	return visible(line.String())
+}
+
+// visible is text with each character that has no mark of its own, or turns
+// others round, as its number: a line break, an escape, a zero-width space.
+func visible(text string) string {
+	var out strings.Builder
+	for _, r := range text {
+		if unicode.IsPrint(r) {
+			out.WriteRune(r)
+		} else {
+			out.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
+		}
+	}
+	return out.String()
 }
 
 // newMistakes is why c would put a mistake in the settings file that isn't
@@ -530,12 +587,77 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 	return out, nil
 }
 
-// hide leaves the value out when raw, what the file has, looks like a password
-// or key: an answer goes to a model.
+// hide leaves out of the value what isn't to be shown: raw is what the file has,
+// and an answer goes to a model.
 func (o *ownSetting) hide(raw json.RawMessage) {
-	if raw != nil && setupfile.LooksSecret(o.Name, raw) {
-		o.Value, o.NotShown = nil, looksSecret
+	safe, left := showable(o.Name, raw)
+	switch {
+	case left == "":
+		return
+	case safe == nil:
+		o.Value = nil
+	default:
+		o.Value = safe
 	}
+	o.NotShown = left
+}
+
+// notShown stands for a value that isn't shown.
+const notShown = "set, not shown"
+
+// showable is raw, the value of the setting called name, with notShown for each
+// part that mayn't be shown, and why, "" when all of it may. It's nil when none
+// of it may.
+func showable(name string, raw json.RawMessage) (safe json.RawMessage, why string) {
+	if raw == nil {
+		return nil, ""
+	}
+	if !aPluginsSetting(name) {
+		if setupfile.LooksSecret(name, raw) {
+			return nil, looksSecret
+		}
+		return raw, ""
+	}
+	const pluginText = "only a switch, a number or a choice of a plugin's is shown, and changing any other can't be undone"
+	var table map[string]json.RawMessage
+	if json.Unmarshal(raw, &table) == nil && table != nil {
+		for key, v := range table {
+			part, left := showable(name+"."+key, v)
+			if left != "" {
+				why = pluginText
+			}
+			if part == nil {
+				part, _ = settings.Raw(notShown)
+			}
+			table[key] = part
+		}
+		safe, _ = settings.Raw(table)
+		return safe, why
+	}
+	if pluginValueShown(name, raw) {
+		return raw, ""
+	}
+	return nil, pluginText
+}
+
+func aPluginsSetting(name string) bool {
+	return name == "plugins" || strings.HasPrefix(name, "plugins.")
+}
+
+// pluginValueShown is whether raw, what a plugin's own setting has, can be
+// shown. This is the one place that says so here: a switch and a number can
+// until package setupfile's rule, which knows the plugin's choices and what it
+// marks as safe, takes its place.
+func pluginValueShown(_ string, raw json.RawMessage) bool {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	switch v.(type) {
+	case bool, float64, nil:
+		return true
+	}
+	return false
 }
 
 // settingChange is one line of the list of changes.
@@ -568,10 +690,23 @@ func (s *Server) settingChanges(r store.TabRecord) (any, error) {
 				continue
 			}
 		}
+		with := slices.Clone(c.With)
+		for i, m := range with {
+			with[i].From, with[i].To = listed(m.Name, m.From), listed(m.Name, m.To)
+		}
 		out = append(out, settingChange{ID: c.ID, At: c.At.Format("2006-01-02 15:04:05"), By: cmp.Or(c.By, "the user"), Project: c.Project,
-			Name: c.Name, From: c.From, To: c.To, With: c.With, Undone: c.Undone, Undoes: c.Undoes})
+			Name: c.Name, From: listed(c.Name, c.From), To: listed(c.Name, c.To), With: with, Undone: c.Undone, Undoes: c.Undoes})
 	}
 	return out, nil
+}
+
+// listed is a value as the list of changes gives it.
+func listed(name string, v json.RawMessage) json.RawMessage {
+	safe, _ := showable(name, v)
+	if v != nil && safe == nil {
+		safe, _ = settings.Raw(notShown)
+	}
+	return safe
 }
 
 // undoSetting puts back the change id, whoever made it, asking first when the

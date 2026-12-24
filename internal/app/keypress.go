@@ -755,6 +755,10 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 			m.answerAsk("y")
 		case "n", "esc":
 			m.answerAsk("n")
+		case "v":
+			if c := m.confirm; c.other != "" {
+				c.body, c.other = c.other, c.body
+			}
 		}
 		return nil
 	}

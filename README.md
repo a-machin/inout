@@ -970,6 +970,8 @@ These ask you first, in a box in InOut's window with the old value and the new o
 
 A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone.
 
+A plugin may keep a password under any name, so an agent only sees a plugin's setting when it's a switch or a number. Any other is "set, not shown", and changing one can't be undone, as the old text isn't kept. The box says so, and how long the new text is: `v` shows it, there only, and `v` again hides it.
+
 ### Moving a setup to another computer
 
 `inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes and agents, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. The palette has all three, as "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded", each in a tab that asks what it needs.

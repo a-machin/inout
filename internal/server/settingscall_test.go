@@ -230,7 +230,7 @@ func TestTheQuestionShowsWhatTheyAgreeTo(t *testing.T) {
 	}{
 		{"edit", `["sh", "-c", "made-up-command", "--token=abc"]`, []string{"made-up-command", "--token=abc"}, nil},
 		{"plugins.tally", `{"limit": 4, "token": "made-up-old"}`, []string{"limit: 3, and would be 4"}, []string{"made-up-old", "token"}},
-		{"plugins.tally.token", "made-up-new", []string{"made-up-new", "password or key"}, []string{"made-up-old"}},
+		{"plugins.tally.token", "made-up-new", []string{"not shown", "can't be undone"}, []string{"made-up-old", "made-up-new"}},
 		{"keys", `{"forum": "prefix G", "board": "prefix B"}`, []string{`forum: "prefix F", and would be "prefix G"`}, []string{"board"}},
 	} {
 		_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: tc.name, Value: value(tc.value)})
@@ -326,5 +326,67 @@ func TestProjectSettingsNotShownOrChanged(t *testing.T) {
 	}
 	if _, err := srv.settingsCall(ids["harness"], []byte(`{"project": "this", "changes": true}`), nil); err == nil {
 		t.Error("changes took a project")
+	}
+}
+
+// A plugin may keep a password under any name, so its text is never in an
+// answer, a question or the list of changes. A switch and a number are.
+func TestAPluginsTextIsNeverShown(t *testing.T) {
+	const secret = "made-up-word"
+	srv, _, ids := ownServer(t, `{"plugins": {"tally": {"limit": 3, "loud": true, "note": "`+secret+`", "more": {"word": ["`+secret+`"]}}}}`, "agent")
+	for _, name := range []string{"", "plugins", "plugins.tally", "plugins.tally.note", "plugins.tally.more"} {
+		got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: name})
+		out, _ := json.Marshal(got)
+		if fail != "" || strings.Contains(string(out), secret) || !strings.Contains(string(out), "notShown") {
+			t.Errorf("%q gave %s, %q", name, out, fail)
+		}
+	}
+	got, _, _ := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: "plugins.tally"})
+	table, _ := got.Settings[0].Value.(map[string]any)
+	if table["limit"] != 3.0 || table["loud"] != true || table["note"] != notShown {
+		t.Errorf("the table is %+v", table)
+	}
+	_, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.note", Value: value("another " + secret)})
+	if fail != "" || len(asked) != 1 || strings.Contains(asked[0].Body, secret) || !strings.Contains(asked[0].Body, "can't be undone") {
+		t.Errorf("setting one asked %+v, %q", asked, fail)
+	}
+	if q := asked[0]; !strings.Contains(q.Body, "a new text of 20 characters, not shown · v shows it") || strings.Contains(q.Title, secret) || !strings.Contains(q.Whole, `"another `+secret+`" · v hides it`) || strings.Contains(q.Whole, `Now: "`) {
+		t.Errorf("the question is %+v", q)
+	}
+	if inFile(t, srv, "plugins.tally.note") != `"another `+secret+`"` {
+		t.Error("it wasn't set")
+	}
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.limit", Value: value("4")}); fail != "" || strings.Contains(asked[0].Body, "can't be undone") || !strings.Contains(asked[0].Body, "4") {
+		t.Errorf("a number asked %+v, %q", asked, fail)
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	if out, _ := json.Marshal(list); err != nil || strings.Contains(string(out), secret) || !strings.Contains(string(out), "plugins.tally.note") {
+		t.Errorf("the list is %s, %v", out, err)
+	}
+	for _, name := range []string{"plugins", "plugins.tally", "plugins."} {
+		if _, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(secret)}); fail == "" || strings.Contains(fail, secret) {
+			t.Errorf("a bad %s gave %q", name, fail)
+		}
+	}
+}
+
+// Nothing in a value can hide what's in it, once it's shown.
+func TestWhatCantBeSeenIsShownAsItsNumber(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	const odd = "a\nb\x1b[8mc\u200bd\u202ee\u00a0f\u007fg\u2028h\ti"
+	for name, v := range map[string]string{"plugins.tally.command": odd, "shell": odd} {
+		_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: name, Value: value(v)})
+		if len(asked) != 1 {
+			t.Fatalf("%s asked %+v", name, asked)
+		}
+		text := asked[0].Body
+		if name != "shell" { // InOut knows that's a program, so it's whole from the start
+			text = asked[0].Whole
+		} else if asked[0].Whole != "" {
+			t.Errorf("%s has something left out: %+v", name, asked[0])
+		}
+		if want := `"a\nb\u001b[8mc\u200bd\u202ee\u00a0f\u007fg\u2028h\ti"`; !strings.Contains(strings.ReplaceAll(text, `\x7f`, `\u007f`), want) {
+			t.Errorf("%s: no %s in %s", name, want, text)
+		}
 	}
 }

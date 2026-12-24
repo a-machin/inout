@@ -316,7 +316,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
-	addWithin(m, s, "settings", "InOut's own settings (theme, keys, notifications and quiet hours, sleep and more), or with project a project's (name, repo, about, colour, agent, model and more). Lists them, says more of the one named, and when the user asks sets it to value, clears it, or undoes a change by its id (yours or theirs, from changes). A few ask the user in InOut's window first, so it can take minutes.",
+	addWithin(m, s, "settings", "InOut's own settings (theme, keys, notifications and quiet hours, sleep and more), or with project a project's (name, repo, about, colour, agent, model and more): lists them, says more of the one named, and when the user asks sets it to value, clears it or undoes a change by its id (yours or theirs, from changes), first asking them in InOut's window for a few, which can take minutes.",
 		settingsWait, func(a settingsArgs) (string, any) { return "settings", a })
 	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
