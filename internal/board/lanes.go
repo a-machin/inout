@@ -67,8 +67,8 @@ func LastChange(cards []Card) int64 {
 // was called on b, project's board. Keys are a project's own, so whoever was
 // on it is taken off, unless that is the user and it doesn't go back to todo, and its adder's key says which
 // project it is from. It is written to to before it is taken off b, so a stop
-// between the two leaves two of it and never none.
-func (b *Board) MoveTo(to *Board, id, project, column string, now time.Time) (Card, error) {
+// between the two leaves two of it and never none. may is as for Delete.
+func (b *Board) MoveTo(to *Board, id, project, column string, may func(Card) error, now time.Time) (Card, error) {
 	if b.path == to.path {
 		return Card{}, errors.New("the card is on that board already")
 	}
@@ -96,6 +96,11 @@ func (b *Board) MoveTo(to *Board, id, project, column string, now time.Time) (Ca
 		return Card{}, ErrNoCard
 	}
 	c := old.Cards[i]
+	if may != nil {
+		if err := may(c); err != nil {
+			return Card{}, err
+		}
+	}
 	c.ID, c.Was = "b"+strconv.Itoa(next.Next), Ref(project, id)
 	c.Moved = now.Unix()
 	toTodo := column == Todo && c.Column != Todo

@@ -21,10 +21,7 @@ import (
 // each. The cards stay in each project's own board.json. This file is which
 // projects those are, and which of them an op is about.
 
-var (
-	errOnlyBoardMoves = errors.New("Only A can move cards between projects, from the board.")
-	errOnlyBoardLanes = errors.New("only the board itself asks for this")
-)
+var errOnlyBoardLanes = errors.New("only the board itself asks for this")
 
 // boardNotes is what the server remembers for the boards, in boards.json:
 // the projects whose lanes are folded, and the repo each project was last
@@ -291,19 +288,19 @@ func (s *Server) whatTheyDo(lanes []board.Lane) {
 // board's own: A's, that is, and not a float's over it.
 func isBoardTab(caller string, r store.TabRecord) bool { return r.Kind == "board" && r.ID == caller }
 
-// boardTarget is the project and the card an op from tab caller, speaking for
-// r, is about: ref is "b1" or "<project>/b1", and named a project by id or
-// name. With neither it is the caller's own project, never another's that
+// boardTarget is the project and the card an op from r is about: ref is "b1"
+// or "<project>/b1", and named a project by id or name. With neither it is the caller's own project, never another's that
 // has a card of the same id. Only a project of the same repo can be named,
-// and only the board tab reaches an archived one.
-func (s *Server) boardTarget(caller string, r store.TabRecord, named, ref string) (project, id string, err error) {
+// or by the harness, which has to name one, any project. An archived one can
+// be named only with old set.
+func (s *Server) boardTarget(r store.TabRecord, named, ref string, old bool) (project, id string, err error) {
 	of, id := board.SplitRef(ref)
 	project = r.ProjectID
 	for _, name := range []string{of, strings.TrimSpace(named)} {
 		if name == "" {
 			continue
 		}
-		p, err := s.boardNamed(caller, r, name)
+		p, err := s.boardNamed(r, name, old)
 		if err != nil {
 			return "", "", err
 		}
@@ -312,17 +309,32 @@ func (s *Server) boardTarget(caller string, r store.TabRecord, named, ref string
 		}
 		project = p
 	}
+	if project == "" {
+		return "", "", errNameTheProject
+	}
 	return project, id, nil
 }
 
 // boardNamed is the id of the project name says, by id or else by name, among
 // those boardTarget allows.
-func (s *Server) boardNamed(caller string, r store.TabRecord, name string) (string, error) {
-	if name == r.ProjectID {
+func (s *Server) boardNamed(r store.TabRecord, name string, old bool) (string, error) {
+	if name != "" && name == r.ProjectID {
 		return name, nil
 	}
-	live, archived := s.boardProjects(r.ProjectID)
-	if isBoardTab(caller, r) {
+	var live, archived []work.Project
+	of, how := "of this repo ", "board_list with repo true gives them"
+	if r.ProjectID != "" {
+		live, archived = s.boardProjects(r.ProjectID)
+	} else if of, how = "", "projects_list gives them"; s.work != nil {
+		for _, p := range s.work.List() {
+			if p.Archived {
+				archived = append(archived, p)
+			} else {
+				live = append(live, p)
+			}
+		}
+	}
+	if old {
 		live = append(live, archived...)
 	}
 	for _, same := range []func(p work.Project) bool{
@@ -336,16 +348,16 @@ func (s *Server) boardNamed(caller string, r store.TabRecord, name string) (stri
 			}
 		}
 		if len(found) > 1 {
-			return "", fmt.Errorf("more than one project of this repo is called %q, so give its id", name)
+			return "", fmt.Errorf("more than one project %sis called %q, so give its id", of, name)
 		}
 		if len(found) == 1 {
 			return found[0].ID, nil
 		}
 	}
-	return "", fmt.Errorf("no open project of this repo is called %q (board_list with repo true gives them)", name)
+	return "", fmt.Errorf("no open project %sis called %q (%s)", of, name, how)
 }
 
-// registerLaneCalls adds the ops only the board tab uses.
+// registerLaneCalls adds the ops only the board tab uses, and board-move.
 func (s *Server) registerLaneCalls() {
 	fromBoard := func(op, caller string, raw json.RawMessage, a any, refusal error) (store.TabRecord, error) {
 		if len(raw) > 0 {
@@ -391,7 +403,7 @@ func (s *Server) registerLaneCalls() {
 		if err != nil {
 			return nil, err
 		}
-		project, _, err := s.boardTarget(caller, r, a.Project, "")
+		project, _, err := s.boardTarget(r, a.Project, "", true)
 		if err != nil {
 			return nil, err
 		}
@@ -411,33 +423,41 @@ func (s *Server) registerLaneCalls() {
 			Project string `json:"project"`
 			Column  string `json:"column"`
 		}
-		r, err := fromBoard("board-move", caller, raw, &a, errOnlyBoardMoves)
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		r, err := s.boardCaller("board-move", caller)
 		if err != nil {
 			return nil, err
 		}
-		from, id, err := s.boardTarget(caller, r, "", a.ID)
+		from, id, err := s.boardTarget(r, "", a.ID, isBoardTab(caller, r))
 		if err != nil {
 			return nil, err
 		}
-		live, _ := s.boardProjects(r.ProjectID)
-		if !slices.ContainsFunc(live, func(p work.Project) bool { return p.ID == a.Project }) {
-			return nil, fmt.Errorf("no open project of this repo is called %q", a.Project)
+		dest, err := s.boardNamed(r, strings.TrimSpace(a.Project), false)
+		if err != nil {
+			return nil, err
 		}
 		b, err := s.boardFor(from)
 		if err != nil {
 			return nil, err
 		}
-		to, err := s.boardFor(a.Project)
+		to, err := s.boardFor(dest)
 		if err != nil {
 			return nil, err
 		}
-		card, err := b.MoveTo(to, id, from, a.Column, s.clock())
+		card, err := b.MoveTo(to, id, from, a.Column, s.itsCard(caller, r), s.clock())
 		if err != nil {
 			return nil, err
 		}
 		s.dropHeld(from, id)
 		s.boardChanged(from)
-		s.boardChanged(a.Project)
-		return card, nil
+		s.boardChanged(dest)
+		return struct {
+			board.Card
+			Undo string `json:"undo"`
+		}{card, fmt.Sprintf("board_move with id %s and project %s moves it back, with a new id", board.Ref(dest, card.ID), from)}, nil
 	}
 }
