@@ -395,7 +395,8 @@ var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
 	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
-	"act": true,
+	"act":           true,
+	"sessions-find": true, "session-open": true, "notifications-list": true,
 }
 
 // notItsTab is why call m is refused when it says it's from a main agent's
