@@ -219,6 +219,7 @@ func TestAPluginsOtherSettings(t *testing.T) {
 	if got := fileValue(t, path, "plugins.tally.n"); got != "7" {
 		t.Fatalf("saved %q; %s", got, foot(t, h))
 	}
+	wantSaid(t, "saved", foot(t, h), "Saved.")
 	h.press("esc")
 	goToRow(t, h, "deep.er")
 	h.press("enter", "enter")

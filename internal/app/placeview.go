@@ -291,7 +291,7 @@ func (r settingRow) whose() string {
 	switch {
 	case r.item == "" || r.item == addItem:
 	case r.key == "contextWindows":
-		return " · model size"
+		return " · size"
 	case r.key == "standingProjects":
 		return " · always there"
 	case r.key == "plugins" && r.heading != r.label:

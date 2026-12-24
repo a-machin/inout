@@ -216,7 +216,9 @@ func (e *pluginsEditor) save(m *Model) tea.Cmd {
 		m.settingsPage.said, e.form.on = err.Error(), 0
 		return nil
 	}
-	e.put(m, of.id, of.key, raw)
+	if e.put(m, of.id, of.key, raw) {
+		e.saved(m, "Saved.")
+	}
 	return nil
 }
 
@@ -227,6 +229,7 @@ func (e *pluginsEditor) remove(m *Model) tea.Cmd {
 	}
 	if e.put(m, of.id, of.key, nil) {
 		m.settingsPage.inside = false
+		e.saved(m, "Taken out.")
 	}
 	return nil
 }
@@ -263,6 +266,7 @@ func (e *pluginsEditor) add(m *Model) tea.Cmd {
 		}
 		if e.put(m, id, key, raw) {
 			m.placeGoToItem("plugins", id+"."+key)
+			e.saved(m, "Saved.")
 		}
 	}
 	return nil
@@ -299,6 +303,11 @@ func (e *pluginsEditor) put(m *Model, id, key string, raw json.RawMessage) bool 
 		return false
 	}
 	return true
+}
+
+// saved says so, as the value itself isn't shown.
+func (e *pluginsEditor) saved(m *Model, what string) {
+	m.settingsPage.said, m.settingsPage.kept = what, true
 }
 
 func (e *pluginsEditor) room(m *Model, w, h int) *room {
