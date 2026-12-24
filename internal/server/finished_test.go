@@ -80,6 +80,7 @@ func finisher(t *testing.T) (srv *Server, ts *Tabs, id, transcript, main, tree s
 	t.Helper()
 	srv, ts, id, transcript = sleeper(t)
 	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	transcripts(t, ts, "s-1B1")
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -227,6 +228,13 @@ func TestWhatIsLeft(t *testing.T) {
 		{"a plan part done", write("session-s-1B1.json", `{"plan":[{"text":"a","status":"done"},{"text":"b","status":"todo"}]}`), "1 of 2 steps", ""},
 		{"a post for it", func(t *testing.T, s setup) { postFor(t, s.srv, "1B1") }, "1 forum post", ""},
 		{"a post for all", func(t *testing.T, s setup) { postFor(t, s.srv, "all") }, "", ""},
+		{"a post for it and all", func(t *testing.T, s setup) { postFor(t, s.srv, "1B1", "all") }, "1 forum post", ""},
+		{"cleared and back in its first conversation", record(func(r *store.TabRecord) { r.SwitchedPID = r.Claude.PID }), "", "another conversation"},
+		{"a conversation reopening can't find", record(func(r *store.TabRecord) { r.ClaudeSession = "s-gone" }), "couldn't be opened again", ""},
+		{"a new file where git hides those", func(t *testing.T, s setup) {
+			gitAt(t, s.main, "config", "status.showUntrackedFiles", "no")
+			appendTo(t, filepath.Join(s.worktree, "c.txt"), "two\n")
+		}, "1 file not committed in shop-basket", ""},
 		{"a session under it", func(t *testing.T, s setup) {
 			under, _ := sessionTab(t, s.ts, t.TempDir(), "1B2", claude.Done)
 			s.ts.update(under, func(r *store.TabRecord) bool { r.Parent = s.id; return true })
@@ -351,14 +359,14 @@ func TestWhatIsLeft(t *testing.T) {
 	}
 }
 
-// postFor puts a post for key in ab-616's forum.
-func postFor(t *testing.T, srv *Server, key string) {
+// postFor puts a post for keys in ab-616's forum.
+func postFor(t *testing.T, srv *Server, keys ...string) {
 	t.Helper()
 	pf, err := srv.forumFor(forumProject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pf.forum.Post(work.Post{From: work.From{Key: "main"}, Kind: "note", Text: "Have a look", Affects: []string{key}}, time.Now()); err != nil {
+	if _, err := pf.forum.Post(work.Post{From: work.From{Key: "main"}, Kind: "note", Text: "Have a look", Affects: keys}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -454,15 +462,24 @@ func TestLookingFurtherIsRare(t *testing.T) {
 	}
 }
 
+// What there wasn't time for is still looked at, for whoever asks next.
 func TestOutOfTimeSaysSo(t *testing.T) {
 	srv, _, id, _, _, _ := finisher(t)
+	was, asked, held := listProcesses, 0, make(chan bool)
+	t.Cleanup(func() { listProcesses = was })
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	listProcesses = func() ([]process, error) {
+		asked++
+		cancel()
+		<-held
+		return was()
+	}
 	if l := srv.leftovers(ctx, []string{id}, false)[id]; !slices.Equal(l.Unsure, []string{noTime}) {
 		t.Fatalf("left %q, unsure %q", l.Holds, l.Unsure)
 	}
-	if l := srv.leftovers(context.Background(), []string{id}, false)[id]; !l.finished() {
-		t.Fatalf("then left %q, unsure %q", l.Holds, l.Unsure)
+	close(held)
+	if l := srv.leftovers(context.Background(), []string{id}, false)[id]; !l.finished() || asked != 1 {
+		t.Fatalf("then left %q, unsure %q, looked %d times", l.Holds, l.Unsure, asked)
 	}
 }
 

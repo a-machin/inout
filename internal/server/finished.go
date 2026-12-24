@@ -35,6 +35,9 @@ const (
 	// statusWait is how long project-status spends on finding it, less than a
 	// caller waits for the answer.
 	statusWait = 6 * time.Second
+	// lookWait is how long looking goes on for once nobody waits for it, so
+	// that asking again finds what there wasn't time for.
+	lookWait = time.Minute
 	// mostFolders is how many folders a session changed files in are looked at.
 	mostFolders = 12
 	// timerDue is the longest a timer of Claude's can be set for.
@@ -96,7 +99,7 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 			further, before[id] = append(further, t), seenAs(t.Record)
 		}
 	}
-	for id, l := range s.lookFurther(ctx, further, fresh) {
+	for id, l := range s.lookUntil(ctx, further, fresh) {
 		o := out[id]
 		// Looking can take seconds, and it may have been given something
 		// meanwhile.
@@ -151,7 +154,7 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		// be drawn in a way InOut doesn't know.
 		unsure = append(unsure, "its screen doesn't show an empty prompt with nothing running")
 	}
-	if r.Claude != nil && r.Claude.ID != "" && !r.Asleep && !firstConversation(r) {
+	if c := r.Claude; c != nil && c.ID != "" && !r.Asleep && (!firstConversation(r) || c.PID != 0 && r.SwitchedPID == c.PID) {
 		unsure = append(unsure, "it moved to another conversation, and InOut looks only at the one it's in")
 	}
 	for _, o := range s.tabs.List() {
@@ -164,12 +167,14 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 			hold(!slices.Contains(holds, hasUnder), hasUnder)
 		}
 	}
-	// A post to all isn't for it in particular, and wakes nobody.
+	// A post only to all isn't for it in particular.
 	unseen, err := s.readUnseen(id)
 	if err != nil {
 		unsure = append(unsure, "its project's forum can't be read")
 	}
-	posts := slices.DeleteFunc(unseen, func(p work.Post) bool { return slices.Contains(p.Affects, "all") })
+	posts := slices.DeleteFunc(unseen, func(p work.Post) bool {
+		return !slices.ContainsFunc(p.Affects, func(to string) bool { return to != "all" })
+	})
 	hold(len(posts) > 0, counted(len(posts), "forum post")+" for it that it hasn't been given")
 	hold(s.deliveries.hasVisible(id), "an answer for it that it hasn't been given")
 	for _, path := range recordFiles(decisionsDir(), r.Conversation()) {
@@ -325,15 +330,40 @@ func seenAs(r store.TabRecord) string {
 	return fmt.Sprint(r.Claude.Transcript, size, r.Claude.State, r.Claude.PID, r.Asleep)
 }
 
-// lookFurther is what the processes, conversations and folders of tabs say is
-// left. One caller looks at a time, and they take turns by the tab, so a long
-// list for a window doesn't use up another caller's time.
-func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[string]looked {
-	out := map[string]looked{}
-	if len(tabs) == 0 {
+// lookUntil is what lookFurther finds of tabs before ctx ends. The rest say
+// there wasn't time, and are still looked at, for whoever asks next.
+func (s *Server) lookUntil(ctx context.Context, tabs []*Tab, fresh bool) map[string]looked {
+	type one struct {
+		id string
+		looked
+	}
+	out, found := map[string]looked{}, make(chan one, len(tabs))
+	for _, t := range tabs {
+		out[t.Record.ID] = looked{unsure: []string{noTime}}
+	}
+	if len(tabs) == 0 || ctx.Err() != nil {
 		return out
 	}
-	now := time.Now()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookWait)
+		defer cancel()
+		s.lookFurther(ctx, tabs, fresh, func(id string, l looked) { found <- one{id, l} })
+	}()
+	for range tabs {
+		select {
+		case o := <-found:
+			out[o.id] = o.looked
+		case <-ctx.Done():
+			return out
+		}
+	}
+	return out
+}
+
+// lookFurther is what the processes, conversations and folders of tabs say is
+// left, given to found as each is known. One caller looks at a time, and they take turns by the tab, so a long
+// list for a window doesn't use up another caller's time.
+func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool, found func(string, looked)) {
 	var procs []process
 	var procsErr error
 	listed, open, unread := false, map[string][]decisionFile{}, ""
@@ -346,7 +376,7 @@ func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[s
 			return looked{unsure: []string{noTime}}
 		}
 		r, id, as := t.Record, t.Record.ID, seenAs(t.Record)
-		if l, ok := s.lookedAt[id]; ok && !fresh && l.as == as && now.Sub(l.at) < lookedFor {
+		if l, ok := s.lookedAt[id]; ok && !fresh && l.as == as && time.Since(l.at) < lookedFor {
 			return l
 		}
 		if ctx.Err() != nil {
@@ -377,14 +407,13 @@ func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[s
 		if ctx.Err() != nil {
 			return looked{unsure: []string{noTime}}
 		}
-		l.at, l.as = now, as
+		l.at, l.as = time.Now(), as
 		s.lookedAt[id] = l
 		return l
 	}
 	for _, t := range tabs {
-		out[t.Record.ID] = look(t)
+		found(t.Record.ID, look(t))
 	}
-	return out
 }
 
 // look1 is lookFurther for one tab. Git is only run for one that nothing else
@@ -415,7 +444,7 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 	switch {
 	case ctx.Err() != nil:
 		return l
-	case err != nil:
+	case err != nil || !s.reopens(r):
 		l.holds = append(l.holds, "its conversation can't be read, so it couldn't be opened again")
 		return l
 	}
@@ -443,6 +472,13 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 	holds, unsure := leftInFolders(ctx, r.Cwd, d, folders)
 	l.holds, l.unsure = append(l.holds, holds...), append(l.unsure, unsure...)
 	return l
+}
+
+// reopens reports whether r, once closed, opens again in its conversation. A
+// closed tab doesn't keep where that was, so it's looked for by its id.
+func (s *Server) reopens(r store.TabRecord) bool {
+	r.Claude = nil
+	return resumable(r) && r.ClaudeSession != "" && s.tabs.hasConversation(r)
 }
 
 // timer is a call that set or ended a timer or watch.

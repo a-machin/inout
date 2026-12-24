@@ -30,7 +30,7 @@ var mainRefs = []string{"refs/remotes/origin/HEAD", "refs/heads/main", "refs/hea
 type folderState struct {
 	changed  []string // the files changed and not committed, in full. A new folder is one, with a / at its end
 	unmerged int      // the commits in none of mainRefs
-	mains    []string // those of mainRefs it has
+	mains    []string // those of mainRefs it has, one for each commit they are at
 	branch   string
 	why      string // what git couldn't say, "" when it said it all
 }
@@ -167,7 +167,10 @@ func leftInFolders(ctx context.Context, cwd string, d deeds, known map[string]fo
 				}
 				continue // deleted, which git refuses for one that isn't merged
 			}
-			n, err := unmergedOn(ctx, root, ref, st.mains, "--since="+d.first.Format(time.RFC3339), "--until="+d.last.Add(time.Minute).Format(time.RFC3339))
+			n, err := commitsOn(ctx, root, ref, st.mains, "--since="+d.first.Format(time.RFC3339), "--until="+d.last.Add(time.Minute).Format(time.RFC3339))
+			if n > 0 && ref != "HEAD" && squashed(ctx, root, ref, st.mains) { // lookAt asked that of HEAD
+				n = 0
+			}
 			if err != nil {
 				maybe("git couldn't say what is merged in " + name)
 			} else if n > 0 {
@@ -254,7 +257,7 @@ func checkout(dir string) (root string, linked bool) {
 
 // lookAt asks git about the checkout at root.
 func lookAt(ctx context.Context, root string) (st folderState) {
-	out, err := gitSays(ctx, root, "status", "--porcelain", "-z")
+	out, err := gitSays(ctx, root, "status", "--porcelain", "-z", "--untracked-files=normal")
 	if err != nil {
 		return folderState{why: "git couldn't say what has changed"}
 	}
@@ -273,31 +276,40 @@ func lookAt(ctx context.Context, root string) (st folderState) {
 			i++ // the name it had
 		}
 	}
-	refs, err := gitSays(ctx, root, append([]string{"for-each-ref", "--format=%(refname)"}, mainRefs...)...)
+	refs, err := gitSays(ctx, root, append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, mainRefs...)...)
 	if err != nil || strings.TrimSpace(refs) == "" {
 		return folderState{why: "there's no main branch to tell what is merged"}
 	}
-	st.mains = strings.Fields(refs)
-	if st.unmerged, err = unmergedOn(ctx, root, "HEAD", st.mains); err != nil {
+	seen := map[string]bool{}
+	for line := range strings.Lines(refs) {
+		if at, ref, ok := strings.Cut(strings.TrimSpace(line), " "); ok && !seen[at] {
+			seen[at], st.mains = true, append(st.mains, ref)
+		}
+	}
+	if st.unmerged, err = commitsOn(ctx, root, "HEAD", st.mains); err != nil {
 		return folderState{why: "git couldn't say what is merged"}
+	}
+	if st.unmerged > 0 && squashed(ctx, root, "HEAD", st.mains) {
+		st.unmerged = 0
 	}
 	st.branch = branchOf(root)
 	return st
 }
 
-// unmergedOn is how many commits of ref are in none of mains, of those that
-// only asks for. It's none when one of mains has every file as the branch left
-// it, which is how a branch looks once it was squashed into one commit.
-func unmergedOn(ctx context.Context, root, ref string, mains []string, only ...string) (int, error) {
+// commitsOn is how many commits of ref are in none of mains, of those that
+// only asks for.
+func commitsOn(ctx context.Context, root, ref string, mains []string, only ...string) (int, error) {
 	args := append(append([]string{"rev-list", "--count"}, only...), ref, "--not")
 	out, err := gitSays(ctx, root, append(args, mains...)...)
 	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(out))
-	if n == 0 || err != nil {
-		return 0, err
-	}
+	return strconv.Atoi(strings.TrimSpace(out))
+}
+
+// squashed reports whether one of mains has every file as the branch ref left
+// it, which is how it looks once the branch was squashed into one commit.
+func squashed(ctx context.Context, root, ref string, mains []string) bool {
 	for _, in := range mains {
 		names, err := gitSays(ctx, root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", in+"..."+ref)
 		if err != nil {
@@ -308,13 +320,13 @@ func unmergedOn(ctx context.Context, root, ref string, mains []string, only ...s
 			continue
 		}
 		if len(files) == 0 {
-			return 0, nil
+			return true
 		}
 		if _, err := gitSays(ctx, root, append([]string{"--literal-pathspecs", "diff", "--no-ext-diff", "--quiet", in, ref, "--"}, files...)...); err == nil {
-			return 0, nil
+			return true
 		}
 	}
-	return n, nil
+	return false
 }
 
 // gitSays runs git in root without writing anything there, or starting the
