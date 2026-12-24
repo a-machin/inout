@@ -561,6 +561,9 @@ func TestAWarningThatHasGoneIsAskedAgain(t *testing.T) {
 	kept("a key it has no use for")
 	h.m.CloseFloat()
 	h.press("ctrl+b", ",")
+	if p.said != "" {
+		t.Errorf("opened again, it still says %q", p.said)
+	}
 	h.press("esc")
 	kept("esc, once it has been closed")
 	p.aside = true

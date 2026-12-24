@@ -144,8 +144,8 @@ func (f *scopeFloat) Dims() bool  { return true }
 // follows tells the server its tab isn't shown, and the tab's program keeps
 // running.
 func (f *scopeFloat) Closed(m *Model) {
-	if m.settingsPage != nil {
-		m.settingsPage.leaving = false // what was asked isn't there to read any more
+	if p := m.settingsPage; p != nil && p.leaving {
+		p.leaving, p.said = false, "" // closing isn't what was asked about
 	}
 	if f.scope == GlobalFloat && f.on == settingsTab && m.settingsPage != nil && (m.unsaved() != "" || len(m.settingsPage.formsBack) > 0) {
 		m.notice = "What you typed in Settings is kept, and isn't saved yet."
