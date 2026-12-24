@@ -119,7 +119,7 @@ func (p *Paced) drawFor(msg tea.Msg, passed bool) time.Time {
 			p.owed = m.inputTab
 			return now.Add(frame)
 		}
-		if m.themes != nil {
+		if m.themesUp() {
 			return soon
 		}
 		return now

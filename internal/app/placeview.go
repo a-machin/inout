@@ -466,8 +466,10 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		say()
 		return d
 	}
-	if m.editorNow() != nil {
-		wrapped(r.about, muted)
+	if e := m.editorNow(); e != nil {
+		if f, ok := e.(placeFills); !ok || !f.Fills() || !p.inside || !l.stacked {
+			wrapped(r.about, muted)
+		}
 		if r.wrong != "" {
 			wrapped(r.wrong, red)
 		}
@@ -519,9 +521,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 				wrapped("Looks like the theme's colour for \""+p.mixLike+"\".", muted)
 			}
 		}
-	case r.listsThemes() && !p.stuck(r):
-		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemesFor(r); return nil })
-		add(text.Render(m.placeValue(r))+"  "+b, hit)
 	case r.picks():
 		columns, cell := choiceCells(r, w)
 		cur := choiceAt(r, v)
@@ -700,6 +699,9 @@ func (m *Model) placeType() tea.Cmd {
 
 // placeStripHit is what's to click at x, y of the strip.
 func (m *Model) placeStripHit(w, x, y int) (placeHit, bool) {
+	if e := m.stripEditor(); e != nil && m.settingsPage.inside {
+		return e.StripHit(m, w, x, y)
+	}
 	if r, ok := m.settingsPage.row(); ok && y == 1 {
 		for _, c := range m.placeStripChoices(r, w) {
 			if x >= c.x && x < c.x+c.w {

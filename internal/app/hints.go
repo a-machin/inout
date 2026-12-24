@@ -186,8 +186,6 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pluginListHints(), true
 	case modePluginInput:
 		return fieldHints("ok"), true
-	case modeThemes:
-		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -486,8 +484,6 @@ func (m *Model) openField() *Input {
 		return m.copy.search
 	case m.mode == modePluginInput:
 		return m.plugInput.input
-	case m.mode == modeThemes:
-		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():
@@ -495,6 +491,9 @@ func (m *Model) openField() *Input {
 	case m.helpUp():
 		return m.help.search
 	case m.placeShowing():
+		if in := m.themesField(); in != nil {
+			return in
+		}
 		return m.settingsPage.field()
 	}
 	return nil

@@ -74,6 +74,21 @@ type placeEditor interface {
 	Unsaved() string
 }
 
+// placeStrip is an editor that can be used with the settings moved aside.
+type placeStrip interface {
+	Strip(m *Model, w int) []string // three lines at most
+	StripHit(m *Model, w, x, y int) (placeHit, bool)
+}
+
+// placeFills is an editor that needs the room its setting's sentence takes in
+// a small window, once it has been gone into.
+type placeFills interface{ Fills() bool }
+
+// placeHover is an editor that says what a click at x, y of its room would act on.
+type placeHover interface {
+	Hover(m *Model, x, y int) hoverSpot
+}
+
 // placeItem is a row of an editor's.
 type placeItem struct {
 	settings.Entry        // Name is its own within the setting
@@ -111,6 +126,31 @@ func (m *Model) openSettings() tea.Cmd {
 		p.group = "Look"
 	}
 	return m.OpenScope(GlobalFloat, settingsTab)
+}
+
+// openPlaceOn opens the place with the row id selected, and gone into when into.
+// Something typed there that isn't saved keeps it where it is, and says so.
+func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
+	var cmd tea.Cmd
+	if !m.placeShowing() {
+		if cmd = m.OpenScope(GlobalFloat, settingsTab); !m.placeShowing() {
+			return cmd
+		}
+	}
+	p := m.settingsPage
+	i := slices.IndexFunc(p.rows, func(r settingRow) bool { return r.id() == id })
+	if i < 0 || p.sel == id && p.inside {
+		return cmd
+	}
+	m.placeGroup(cmp.Or(groupOf(p.rows[i]), p.group))
+	if p.at(id) < 0 || !m.placeSelect(id) {
+		return cmd
+	}
+	if into {
+		m.placeInto()
+	}
+	m.placeScroll()
+	return cmd
 }
 
 // openProjectSettings opens the place on project id's own settings, and closes

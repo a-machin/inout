@@ -81,7 +81,6 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
-	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 )
@@ -299,7 +298,9 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	agents         *agentPicker                  // the list of agents, while it shows
 	agentsSeq      int                           // counts the asks for them
-	themes         *themesPop                    // the themes pop-up, while it shows
+	themes         *themesPop                    // the list of themes, while its row has been gone into (themesplace.go)
+	themesKept     themesList                    // every theme, worked out
+	themesShown    int                           // how many lines of the list are in view
 	settingsPage   *settingsPage                 // the settings place, from when it first opens
 	settingsShut   time.Time                     // when esc closed it, until another key
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
@@ -492,6 +493,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
+	if follow := m.themesFollow(); follow != nil {
+		cmd = tea.Batch(cmd, follow)
+	}
 	if work := m.startWork(); work != nil {
 		cmd = tea.Batch(cmd, work)
 	}
@@ -543,9 +547,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// A view that waited for that shows now, so the session is sized once.
 		// One that waits for a copy's rows or the program's mouse still does.
 		m.takeSides()
-		if m.themes != nil {
-			m.themesResized()
-		}
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
 			if m.shell.focus != BlockSide {
@@ -582,7 +583,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case copiedMsg:
 		m.copied(msg)
 	case themePastedMsg:
-		return m.themeClipboard(msg)
+		m.themeClipboard(msg)
+		return nil
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:
@@ -596,9 +598,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeThemes {
-			return m.themesWheel(msg.Button == tea.MouseWheelUp)
-		}
 		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
@@ -648,8 +647,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeThemes:
-			return m.themesPaste(msg.Content)
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:

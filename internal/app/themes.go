@@ -1,10 +1,10 @@
 package app
 
-// This file is the pop-up of themes: a narrow list at the right of the tab
-// area, with the window changing to each theme as you move, so the columns
-// and bars show what it looks like. Enter keeps the theme and esc puts back
-// the one there was. themeedit.go changes a theme's colours in the same box,
-// and themename.go names one.
+// This file is the list of themes in the settings place, in the room of the
+// theme's row. The window changes to each theme as you move, and enter keeps
+// it. Leaving any other way puts back the one there was. themeedit.go changes a
+// theme's colours in the same room, themename.go names one, and
+// themesplace.go is how it's part of the place.
 //
 // Every theme is worked out as the list is read, not as it's moved through or
 // drawn. A preview is this window's alone: settings.json and the other
@@ -38,26 +38,34 @@ type themeRow struct {
 	notes  []string      // what to know about it, in words
 }
 
+// mode is which of the computer's modes r is like.
+func (r themeRow) mode() string {
+	if theme.IsLight(r.Theme) {
+		return "light"
+	}
+	return "dark"
+}
+
 // themeLine is a line of the list: a heading, or a row.
 type themeLine struct {
 	heading string
 	row     int
 }
 
-// themesPop is the pop-up while it's up.
+// themesPop is the list while its row has been gone into.
 type themesPop struct {
 	dropList             // top counts lines, headings too
 	all      []themeRow  // in the order they're listed
 	lines    []themeLine // and drawn
 	base     theme.Theme // what the window has when nothing is previewed
-	from     mode        // what to go back to
+	key      string      // the row it's for: theme, or a side of a pair
+	away     bool        // the settings were closed over something unsaved, so nothing is previewed
 	said     string      // what the last key did, or why it couldn't
 	deleting bool        // y deletes the selected one
-	asked    string      // askedDrop when esc needs pressing again
 	moves    int         // previews so far
+	tried    bool        // it has been moved in, so a click on the selected one keeps it
 	edit     *themeEdit
 	name     *themeName
-	side     string // lightKey or darkKey when it's one side of a pair that's chosen
 	// waiting is while a file is written, whose answer says what shows next.
 	// The keys pressed meanwhile are held for it.
 	waiting bool
@@ -68,14 +76,10 @@ type themesPop struct {
 type heldKey struct{ k, text string }
 
 const (
-	// themesInner is the width the rows are drawn to. themesLeast and
-	// themesLeastH are the least room the colours and their dials fit in.
-	themesInner  = 42
-	themesLeast  = 40
-	themesLeastH = 16
-	// themesNotes is the lines under the list: the sample and what there is
-	// to know.
-	themesNotes = 5
+	// themesLeast and themesLeastH are the least room the colours and their
+	// dials fit in.
+	themesLeast  = 36
+	themesLeastH = 13
 	// themesSettle is how long a preview stays before what's slow to draw
 	// again, a side view's text, is.
 	themesSettle = 120 * time.Millisecond
@@ -104,24 +108,10 @@ type (
 	}
 )
 
-// openThemes shows the pop-up on the theme in use. Opened from the settings
-// page, it goes back there.
-func (m *Model) openThemes() {
-	p := &themesPop{dropList: newDropList(m.set.Vim), base: m.theme, from: modeTab}
-	if _, _, ok := m.themesSize(); !ok {
-		m.notice = "The window is too small to show the themes"
-		return
-	}
-	m.themes = p
-	m.themesRead(m.look.id)
-	m.mode, m.popupShown = modeThemes, false
-	m.later(fileWork{}) // a file may have changed since they were read
-}
-
 // themesDo has do write a theme's file, and then calls done, once the window
 // has the files again and with the list read. The keys pressed meanwhile come
-// after it. When it fails the pop-up is as it was, and says why after failed.
-func (m *Model) themesDo(failed string, do func() error, done func() tea.Cmd) {
+// after it. When it fails the list is as it was, and says why after failed.
+func (m *Model) themesDo(failed string, do func() error, done func()) {
 	p := m.themes
 	p.waiting = true
 	m.savesDue++ // it may set the theme
@@ -139,25 +129,38 @@ func (m *Model) themesDo(failed string, do func() error, done func() tea.Cmd) {
 		case m.themes != p:
 			return nil
 		}
-		cmds := []tea.Cmd{done()}
+		done()
+		var cmds []tea.Cmd
 		for _, key := range keys {
-			if m.themes != p {
-				break
-			}
 			if key.k == "" {
-				cmds = append(cmds, m.themesPaste(key.text))
+				m.themesPaste(key.text)
 				continue
 			}
-			cmds = append(cmds, m.themesKey(key.k, key.text))
+			cmd, back := m.themesKey(key.k, key.text)
+			if cmds = append(cmds, cmd); back {
+				m.settingsPage.inside = false
+				break
+			}
 		}
 		return tea.Batch(cmds...)
 	}})
 }
 
-// themesRead works every theme out from the copy of its file, and selects the one with id.
-func (m *Model) themesRead(id string) {
-	p := m.themes
-	p.all, p.lines = nil, nil
+// themesList is every theme there is, worked out, and the lines they're listed
+// in. It's kept until their files change.
+type themesList struct {
+	of    configfile.Folder
+	read  bool
+	all   []themeRow
+	lines []themeLine
+}
+
+func (m *Model) themesListed() *themesList {
+	l := &m.themesKept
+	if l.read && l.of.Same(m.files.themes) {
+		return l
+	}
+	*l = themesList{of: m.files.themes, read: true}
 	var groups [3][]themeRow
 	names := [3]string{"YOURS", "DARK", "LIGHT"}
 	for _, e := range m.files.themes.List() {
@@ -188,16 +191,27 @@ func (m *Model) themesRead(id string) {
 		slices.SortStableFunc(g, func(a, b themeRow) int {
 			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		})
-		p.lines = append(p.lines, themeLine{heading: names[i], row: -1})
+		l.lines = append(l.lines, themeLine{heading: names[i], row: -1})
 		for _, r := range g {
-			p.lines = append(p.lines, themeLine{row: len(p.all)})
-			p.all = append(p.all, r)
+			l.lines = append(l.lines, themeLine{row: len(l.all)})
+			l.all = append(l.all, r)
 		}
 	}
-	if i := slices.IndexFunc(p.all, func(r themeRow) bool { return r.ID == id }); i >= 0 {
+	return l
+}
+
+// themesRead has the list as the files are now, and selects the theme with id.
+func (m *Model) themesRead(id string) {
+	p, l := m.themes, m.themesListed()
+	p.all, p.lines = l.all, l.lines
+	if i := themeAt(l.all, id); i >= 0 {
 		p.sel = i
 	}
 	m.themesClamp()
+}
+
+func themeAt(all []themeRow, id string) int {
+	return slices.IndexFunc(all, func(r themeRow) bool { return r.ID == id })
 }
 
 // keyStrip is t's key colours, in order.
@@ -277,26 +291,13 @@ func (m *Model) wear(t theme.Theme) {
 	}
 }
 
-// previewTheme shows t in this window until something else is. What's kept
-// drawn in the old colours goes once t has stayed a moment, as drawing a side
-// view's text again for every theme passed would hold up the keys.
-func (m *Model) previewTheme(t theme.Theme) tea.Cmd {
-	if t == m.theme {
-		return nil
-	}
-	m.theme = t
-	m.themes.moves++
-	moves := m.themes.moves
-	return tea.Tick(themesSettle, func(time.Time) tea.Msg { return themeSettledMsg{moves} })
-}
-
 func (m *Model) themeSettled(msg themeSettledMsg) {
 	if p := m.themes; p != nil && p.moves == msg.moves {
 		m.dropDrawn()
 	}
 }
 
-// themeShown is the theme the pop-up has the window in.
+// themeShown is the theme the list has the window in.
 func (p *themesPop) themeShown() theme.Theme {
 	switch {
 	case p.name != nil && p.name.shows != nil:
@@ -309,118 +310,75 @@ func (p *themesPop) themeShown() theme.Theme {
 	return p.base
 }
 
-// themeShown is the theme the window is in: the one in use when it's too small
-// for the pop-up, as a preview with nothing to say so would look kept.
-func (m *Model) themeShown() theme.Theme {
-	if _, _, ok := m.themesSize(); !ok {
-		return m.themes.base
-	}
-	return m.themes.themeShown()
-}
-
-// themesResized follows the window's size.
-func (m *Model) themesResized() {
-	m.themesClamp()
-	m.wear(m.themeShown())
-}
-
-// themesTook follows the settings being taken while the pop-up is up, here or
+// themesTook follows the settings being taken while the list is up, here or
 // in another window: they may name another theme, or one that has changed.
 func (m *Model) themesTook() {
 	p := m.themes
-	if p.asked != "" {
-		p.said = "" // the question
-	}
-	p.base, p.deleting, p.asked = m.theme, false, ""
+	p.base, p.deleting = m.theme, false
 	id := ""
 	if p.sel < len(p.all) {
 		id = p.all[p.sel].ID
 	}
 	m.themesRead(id)
-	m.wear(m.themeShown())
 }
 
-// closeThemes takes the pop-up down and puts back the theme in use.
-func (m *Model) closeThemes() {
-	p := m.themes
-	if p == nil {
-		return
-	}
-	m.themes = nil
-	m.theme = p.base
-	if p.moves > 0 {
-		m.dropDrawn()
-	}
-	if m.mode == modeThemes {
-		if m.mode = p.from; m.placeShowing() {
-			m.settingsRead()
-		}
-	}
-}
-
-// themesKey is a key while the pop-up is up.
-func (m *Model) themesKey(k, text string) tea.Cmd {
+// themesKey is a key while the list is up. back is that it was esc with
+// nothing here to take it.
+func (m *Model) themesKey(k, text string) (cmd tea.Cmd, back bool) {
 	p := m.themes
 	if p.waiting {
 		p.held = append(p.held, heldKey{k, text})
-		return nil
+		return nil, false
 	}
 	p.said = ""
-	asked := p.asked
-	p.asked = ""
-	if _, _, ok := m.themesSize(); !ok { // nothing shows what a key would do
-		if k == "esc" {
-			if p.unsaved() && asked != askedDrop {
-				p.asked = askedDrop
-				return nil
-			}
-			m.closeThemes()
-		}
-		return nil
+	if !m.themesFit() { // nothing shows what a key would do
+		return nil, k == "esc"
 	}
 	switch {
 	case p.name != nil:
-		return m.themeNameKey(k, text)
+		return m.themeNameKey(k, text), false
 	case p.edit != nil:
-		return m.themeEditKey(k, text)
+		return m.themeEditKey(k, text), false
 	case p.deleting:
 		if p.deleting = false; k == "y" {
-			return m.themeDelete()
+			m.themeDelete()
 		}
-		return nil
+		return nil, false
 	}
-	if !p.prefixed && !p.nav.Pending() {
+	if !p.nav.Pending() {
 		switch k {
 		case "c":
-			return m.themeChange()
+			m.themeChange()
+			return nil, false
 		case "y":
 			m.themeCopy()
-			return nil
+			return nil, false
 		case "p", "ctrl+v", "super+v":
-			return m.themeReadClipboard()
+			return m.themeReadClipboard(), false
 		case "a":
-			return m.themeForSide()
+			m.themeForSide()
+			return nil, false
 		case "r":
 			m.themeRename()
-			return nil
+			return nil, false
 		case "x":
 			m.themeAskDelete()
-			return nil
+			return nil, false
+		case "space", " ":
+			m.settingsPage.aside = !m.settingsPage.aside
+			return nil, false
+		case "esc":
+			if m.settingsPage.aside {
+				m.settingsPage.aside = false
+				return nil, false
+			}
 		}
 	}
-	var cmd tea.Cmd
-	p.shown = func() int { _, shown, _ := m.themesSize(); return shown }
-	m.dropKey(&p.dropList, k, len(p.all), keys.Themes, func(int) { cmd = m.themeKeep() }, m.closeThemes)
-	if m.themes != p {
-		return cmd
-	}
+	p.shown = func() int { return m.themesShown }
+	m.dropKey(&p.dropList, k, len(p.all), keys.Themes, func(int) { m.themeKeep() }, func() { back = true })
 	m.themesClamp()
-	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
+	return nil, back
 }
-
-// askedDrop is asked when what's unsaved goes with another esc, in a window
-// too small to show it. No theme has an id like it.
-const askedDrop = "drop changes"
 
 // unsaved reports whether closing would lose something the person made.
 func (p *themesPop) unsaved() bool {
@@ -432,62 +390,65 @@ func (p *themesPop) unsaved() bool {
 func (m *Model) themesClamp() {
 	p := m.themes
 	p.sel = max(min(p.sel, len(p.all)-1), 0)
-	_, shown, _ := m.themesSize()
-	at := slices.IndexFunc(p.lines, func(l themeLine) bool { return l.row == p.sel })
-	first := at
-	if at > 0 && p.lines[at-1].row < 0 && shown > 1 {
-		first--
-	}
-	p.top = max(min(p.top, first), at-shown+1)
-	p.top = max(min(p.top, len(p.lines)-shown), 0)
+	p.top = themesTop(p, max(m.themesShown, 1))
 }
 
-// themeKeep is enter: the selected theme is the window's, whatever the
-// computer's light and dark, and settings.json says so. Opened for one side of
-// a pair, it's that side's.
-func (m *Model) themeKeep() tea.Cmd {
+// themeKeep is enter: the selected theme is the window's, and settings.json
+// says so. For one side of a pair it's that side's.
+func (m *Model) themeKeep() {
 	p := m.themes
 	r := p.all[p.sel]
 	if r.err != nil {
 		p.said = r.Name + " can't be used until its file is put right."
-		return nil
+		return
 	}
-	c := settings.NamedTheme(r.ID)
-	if now := m.set.Theme; now.Pair() && p.side != "" {
-		if c = now; p.side == lightKey {
-			c.Light = r.ID
-		} else {
-			c.Dark = r.ID
+	if m.settingsSave(m.rowNow(), settings.NamedTheme(r.ID)); m.settingsPage.said == "" && m.themeInUse(r.ID) {
+		p.said = r.Name + " is what InOut uses now."
+		if p.key != "theme" {
+			p.said = r.Name + " is for when your computer is " + p.when() + "."
 		}
 	}
-	if m.useTheme(c) {
-		m.closeThemes()
-	}
-	return nil
 }
 
-// useTheme takes c, and has it written to settings.json. When it can't, the bottom
-// bar says why and it reports false.
+// when is the computer's mode the list is for, "" for both.
+func (p *themesPop) when() string {
+	return map[string]string{lightKey: "light", darkKey: "dark"}[p.key]
+}
+
+// themeInUse reports whether the row the list is for has the theme with id.
+func (m *Model) themeInUse(id string) bool {
+	return m.themeOf(m.themes.key) == id
+}
+
+// useTheme takes c, and has it written to settings.json. When it can't, that's
+// said and it reports false.
 func (m *Model) useTheme(c settings.ThemeChoice) bool {
-	s := m.set
-	s.Theme = c
-	m.toggle("theme", c, s)
+	p := m.settingsPage
+	from := m.placeValue(m.rowNow())
+	r := m.rowNow()
+	if err := m.changeInPlace(placeChange{Name: "theme", To: c}); err != nil {
+		p.said = sentence(err.Error())
+		return false
+	}
+	if p.broken == nil {
+		m.placeSaid(r, from, m.settingWords(r, c))
+	}
 	return m.set.Theme == c && m.look.id == c.For(m.light)
 }
 
 // themeForSide uses the selected theme for when the computer is light, if
 // it's a light one, or else dark. From one theme that makes a pair, with the last
 // theme of the other kind that showed.
-func (m *Model) themeForSide() tea.Cmd {
+func (m *Model) themeForSide() {
 	p := m.themes
 	r := p.all[p.sel]
 	if r.err != nil {
-		return nil
+		return
 	}
 	c, err := m.themePair(r.ID, theme.IsLight(r.Theme))
 	if err != nil {
 		p.said = err.Error()
-		return nil
+		return
 	}
 	when, other := "dark", "light"
 	if theme.IsLight(r.Theme) {
@@ -496,7 +457,6 @@ func (m *Model) themeForSide() tea.Cmd {
 	if m.useTheme(c) {
 		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.files.themes, c.For(when == "dark")) + " for when it's " + other + "."
 	}
-	return nil
 }
 
 // themeCopy puts the selected theme on the clipboard as text.
@@ -510,9 +470,9 @@ func (m *Model) themeCopy() {
 			return
 		case err != nil:
 			p.said = "Couldn't copy it: " + sentence(err.Error())
-			p.deleting, p.asked = false, "" // a question it takes the place of
+			p.deleting = false // a question it takes the place of
 			return
-		case p.said != "" || p.asked != "" || p.deleting || p.name != nil || p.edit != nil:
+		case p.said != "" || p.deleting || p.name != nil || p.edit != nil:
 			return // it has something else to say by now
 		}
 		p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
@@ -539,60 +499,61 @@ func (m *Model) themeReadClipboard() tea.Cmd {
 	})
 }
 
-func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
+func (m *Model) themeClipboard(msg themePastedMsg) {
 	// What was read is for the place it was asked for in.
 	p := m.themes
-	if p == nil || m.mode != modeThemes || p != msg.pop || p.edit != msg.edit || p.name != nil ||
+	if p == nil || p != msg.pop || p.edit != msg.edit || p.name != nil ||
 		p.waiting && p.edit != nil || // being saved without it
 		p.edit != nil && (p.edit.input != nil || p.edit.sel != msg.colour) {
-		return nil
+		return
 	}
 	if msg.err != nil {
 		m.themes.said = "Couldn't read the clipboard. Paste with your terminal's own key instead."
 		if !errors.Is(msg.err, clipboard.ErrNoTool) {
 			m.themes.said = "Couldn't read the clipboard: " + sentence(msg.err.Error())
 		}
-		return nil
+		return
 	}
-	return m.themesPaste(msg.text)
+	m.themesPaste(msg.text)
 }
 
-// themesPaste is text pasted while the pop-up is up: into its text box, as
+// themesPaste is text pasted while the list is up: into its text box, as
 // the colour being changed, or a theme someone sent, which shows with its
 // name to accept.
-func (m *Model) themesPaste(text string) tea.Cmd {
+func (m *Model) themesPaste(text string) {
 	p := m.themes
-	if _, _, ok := m.themesSize(); !ok {
-		return nil
+	if !m.themesFit() {
+		return
 	}
 	if p.waiting {
 		p.held = append(p.held, heldKey{text: text})
-		return nil
+		return
 	}
-	p.said, p.deleting, p.asked = "", false, ""
+	p.said, p.deleting = "", false
 	if p.name != nil || p.edit != nil {
 		text = pastedLine(text)
 	}
 	switch {
 	case p.name != nil:
 		p.name.input.Insert(text)
-		return nil
+		return
 	case p.edit != nil && p.edit.input != nil:
 		p.edit.input.Insert(text)
-		return nil
+		return
 	case p.edit != nil:
-		return m.themeTyped(text)
+		m.themeTyped(text)
+		return
 	}
 	got, err := theme.ReadShared(m.files.themes, text)
 	if err != nil {
 		p.said = "Can't use what you pasted. " + sentence(err.Error())
-		return nil
+		return
 	}
 	note := ""
 	if got.Asked != "" && got.Asked != got.Name {
 		note = "There's already a theme called " + got.Asked + ". "
 	}
-	return m.nameTheme(&themeName{
+	m.nameTheme(&themeName{
 		title: "A theme someone sent", note: note + alikeNote(got.Theme), shows: &got.Theme,
 		save: got.Save, use: true,
 	}, got.Name)
@@ -628,11 +589,12 @@ func (m *Model) themeAskDelete() {
 		return
 	}
 	p.deleting = true
+	m.settingsPage.aside = false
 }
 
 // themeDelete deletes the selected theme's file. When it's in use, what it
 // was made from takes its place.
-func (m *Model) themeDelete() tea.Cmd {
+func (m *Model) themeDelete() {
 	p := m.themes
 	r := p.all[p.sel]
 	then := r.origin
@@ -658,26 +620,20 @@ func (m *Model) themeDelete() tea.Cmd {
 			notSet = makeSetting(file, log, "theme", c, nil)
 		}
 		return nil
-	}, func() tea.Cmd {
+	}, func() {
 		if used {
 			m.settingSaved(notSet)
 		}
 		p.said = "Deleted " + r.Name + "."
 		m.themesRead(then)
-		return m.previewTheme(m.themeShown())
 	})
-	return nil
 }
 
-// themesHints are the bottom bar's buttons while the pop-up is up.
+// themesHints are the bottom bar's buttons while the list is up.
 func (m *Model) themesHints() []Hint {
 	p := m.themes
-	if _, _, ok := m.themesSize(); !ok {
-		label := "close Themes: the window is too small for it"
-		if p.asked == askedDrop {
-			label = "again drops what you haven't saved. Make the window bigger to keep it"
-		}
-		return []Hint{{Key: "esc", Label: label, Press: "esc"}}
+	if !m.themesFit() {
+		return []Hint{{Key: "esc", Label: "back: the window is too small for the themes", Press: "esc"}}
 	}
 	switch {
 	case p.name != nil:
@@ -688,18 +644,19 @@ func (m *Model) themesHints() []Hint {
 		return []Hint{{Key: "y", Label: "delete it", Press: "y"}, {Key: "esc", Label: "keep it", Press: "esc"}}
 	}
 	r := p.all[p.sel]
-	out := []Hint{{Key: m.dropMoves(), Label: "move"}}
+	out := []Hint{{Key: m.dropMoves(), Label: "try"}}
+	see := Hint{Key: "space", Label: "see the window", Press: "space"}
+	if m.settingsPage.aside {
+		see.Label = "bring settings back"
+		return []Hint{{Key: "⏎", Label: "use", Press: "enter"}, out[0], see}
+	}
 	if r.err == nil {
-		when := "use in dark mode"
-		if theme.IsLight(r.Theme) {
-			when = "use in light mode"
-		}
 		change, copies, paste := "change colours", "copy as text", "paste one"
 		if m.w < 100 {
-			change, copies, paste = "colours", "copy", "paste"
+			change, copies, paste, see.Label = "colours", "copy", "paste", "window"
 		}
-		out = append([]Hint{{Key: "⏎", Label: "use", Press: "enter"}}, append(out, Hint{Key: "c", Label: change, Press: "c"},
-			Hint{Key: "y", Label: copies, Press: "y"}, Hint{Key: "p", Label: paste, Press: "p"}, Hint{Key: "a", Label: when, Press: "a"})...)
+		out = append([]Hint{{Key: "⏎", Label: "use", Press: "enter"}}, append(out, see, Hint{Key: "c", Label: change, Press: "c"},
+			Hint{Key: "y", Label: copies, Press: "y"}, Hint{Key: "p", Label: paste, Press: "p"}, Hint{Key: "a", Label: "use in " + r.mode() + " mode", Press: "a"})...)
 	}
 	if r.Own {
 		if r.err == nil {
@@ -707,78 +664,17 @@ func (m *Model) themesHints() []Hint {
 		}
 		out = append(out, Hint{Key: "x", Label: "delete", Press: "x"})
 	}
-	esc := "close"
+	esc := "back to the list"
+	if m.w < 100 {
+		esc = "back"
+	}
 	if r.ID != m.look.id { // it's only being looked at
 		esc = "go back"
-		for _, u := range p.all {
-			if u.ID == m.look.id && ansi.StringWidth(u.Name) <= 16 {
-				esc = "keep " + u.Name
-			}
+		if i := themeAt(p.all, m.look.id); i >= 0 && ansi.StringWidth(p.all[i].Name) <= 16 {
+			esc = "keep " + p.all[i].Name
 		}
 	}
 	return append(out, Hint{Key: "esc", Label: esc, Press: "esc"})
-}
-
-// themesSize is the width the rows are drawn to, how many lines of the list
-// show, and false when the tab area has no room.
-func (m *Model) themesSize() (inner, shown int, ok bool) {
-	tabW, tabH := m.tabArea()
-	inner = min(themesInner, tabW-4)
-	if inner < themesLeast || tabH < themesLeastH {
-		return 0, 1, false
-	}
-	n := tabH
-	if p := m.themes; p != nil {
-		n = len(p.lines)
-	}
-	return inner, max(min(n, tabH-3-themesNotes), 1), true
-}
-
-// themesBox draws the pop-up, and says where its top left goes: the top
-// right of the tab area, so what a theme changes stays in view beside it.
-func (m *Model) themesBox() (box string, x, y int) {
-	p := m.themes
-	inner, shown, ok := m.themesSize()
-	if p == nil || !ok {
-		return "", 0, 0
-	}
-	title, rows, notes := " Themes ", []string(nil), ""
-	more := "" // the themes out of view
-	switch {
-	case p.name != nil:
-		title, rows, notes = m.themeNameRows(inner)
-	case p.edit != nil:
-		title, rows, notes = m.themeEditRows(inner)
-	default:
-		rows, notes = m.themesRows(inner, shown), m.themesNote()
-		more = moreThemes("↑", p.lines[:p.top]) + moreThemes("↓", p.lines[min(p.top+shown, len(p.lines)):])
-	}
-	t := m.theme
-	base := lipgloss.NewStyle().Background(t.Raised)
-	rules := []int{len(rows)}
-	rows = append(rows, "", m.themeSample(base))
-	_, tabH := m.tabArea()
-	for _, l := range noteLines(notes, inner, max(min(themesNotes-1, tabH-2-len(rows)), 1)) {
-		rows = append(rows, base.Foreground(t.Text).Render(l))
-	}
-	if p.edit != nil && p.name == nil {
-		rules = append(rules, len(theme.KeyNames()))
-	}
-	box = m.raisedBox(ansi.Truncate(title, inner, "…"), "", rows)
-	lines := strings.Split(box, "\n")
-	w := lipgloss.Width(box)
-	for i, at := range rules {
-		say := ""
-		if i == 0 {
-			say = more
-		}
-		edge := base.Foreground(t.Focus)
-		lines[1+at] = edge.Render(t.Edge.Left+strings.Repeat(t.Edge.Top, w-3-ansi.StringWidth(say))) +
-			base.Foreground(t.Muted).Render(say) + edge.Render(t.Edge.Top+t.Edge.Right)
-	}
-	tabW, _ := m.tabArea()
-	ox, oy := m.tabOrigin()
-	return strings.Join(lines, "\n"), ox + max(tabW-w, 0), oy
 }
 
 // moreThemes says how many themes the lines out of view hold, or nothing.
@@ -838,170 +734,4 @@ func (m *Model) themesNote() string {
 		}
 	}
 	return strings.Join(notes, " ")
-}
-
-// themesRows are the lines of the list that show.
-func (m *Model) themesRows(inner, shown int) []string {
-	p, t := m.themes, m.theme
-	base := lipgloss.NewStyle().Background(t.Raised)
-	nameW := inner - 2*len(theme.KeyNames()) - 1
-	var out []string
-	for _, l := range p.lines[p.top:min(p.top+shown, len(p.lines))] {
-		if l.row < 0 {
-			out = append(out, base.Foreground(t.Muted).Render(l.heading))
-			continue
-		}
-		r, bg := p.all[l.row], base
-		if l.row == p.sel {
-			bg = lipgloss.NewStyle().Background(t.Selected)
-		}
-		mark := "  "
-		if c := m.set.Theme; r.ID == m.look.id || c.Pair() && r.ID == c.Light {
-			mark = "✓ "
-		}
-		words := bg.Foreground(t.Text)
-		if r.err != nil {
-			words = bg.Foreground(t.Muted)
-		}
-		name := ansi.Truncate(mark+r.Name, nameW, "…")
-		row := words.Render(name + strings.Repeat(" ", nameW+1-ansi.StringWidth(name)))
-		if r.err != nil {
-			row += bg.Foreground(t.Red).Render("can't be read")
-		}
-		for _, c := range r.strip {
-			row += bg.Foreground(c).Render("██")
-		}
-		out = append(out, fitStyled(row, inner, bg))
-	}
-	return out
-}
-
-// themesAt is where in the pop-up x, y is: the column and row inside its
-// frame, or in false when it's outside the box, frame and all.
-func (m *Model) themesAt(x, y int) (col, row int, in bool) {
-	box, bx, by := m.themesBox()
-	if box == "" || !within(Rect{X: bx, Y: by, W: lipgloss.Width(box), H: lipgloss.Height(box)}, x, y) {
-		return 0, 0, false
-	}
-	return x - bx - 2, y - by - 1, true
-}
-
-// themesClick is a click while the pop-up is up: a theme shows, and clicked
-// again is kept. Outside the box is esc.
-func (m *Model) themesClick(x, y int) tea.Cmd {
-	p := m.themes
-	if _, _, ok := m.themesSize(); !ok {
-		return nil // there's no box for it to be in or out of
-	}
-	if p.waiting {
-		return nil
-	}
-	p.said, p.asked = "", ""
-	col, row, in := m.themesAt(x, y)
-	switch {
-	case p.name != nil:
-		if !in {
-			m.themeUnname()
-			return m.previewTheme(m.themeShown())
-		}
-		return nil
-	case p.edit != nil:
-		if !in {
-			return m.themeUnedit()
-		}
-		return m.themeEditClick(col, row)
-	case !in:
-		m.closeThemes()
-		return nil
-	case p.deleting:
-		p.deleting = false
-		return nil
-	}
-	i := m.themeRowAt(row)
-	if i < 0 {
-		return nil
-	}
-	if i == p.sel {
-		return m.themeKeep()
-	}
-	p.sel = i
-	m.themesClamp()
-	return m.previewTheme(m.themeShown())
-}
-
-// themeRowAt is which theme is on a row of the box, or -1.
-func (m *Model) themeRowAt(row int) int {
-	p := m.themes
-	_, shown, _ := m.themesSize()
-	if row < 0 || row >= shown || p.top+row >= len(p.lines) {
-		return -1
-	}
-	return p.lines[p.top+row].row
-}
-
-// themesWheel moves through the list.
-func (m *Model) themesWheel(up bool) tea.Cmd {
-	p := m.themes
-	if _, _, ok := m.themesSize(); !ok || p.name != nil || p.edit != nil || p.deleting || p.waiting {
-		return nil
-	}
-	if p.sel++; up {
-		p.sel -= 2
-	}
-	p.said, p.asked = "", ""
-	m.themesClamp()
-	return m.previewTheme(m.themeShown())
-}
-
-// themesHover is what a click at x, y would act on. The colours beside a name
-// aren't lit, as that would change them.
-func (m *Model) themesHover(x, y int) hoverSpot {
-	p := m.themes
-	col, row, in := m.themesAt(x, y)
-	if !in || p.name != nil {
-		return hoverSpot{}
-	}
-	inner, _, _ := m.themesSize()
-	if col < 0 || col >= inner {
-		return hoverSpot{}
-	}
-	if p.edit != nil {
-		if w := m.themeEditSpot(row); w > 0 {
-			return rowSpot(x-col, y, w)
-		}
-		return hoverSpot{}
-	}
-	if m.themeRowAt(row) < 0 {
-		return hoverSpot{}
-	}
-	return rowSpot(x-col, y, inner-2*len(theme.KeyNames())-1)
-}
-
-// themesField is the text box that has the keys, or nil.
-func (m *Model) themesField() *Input {
-	switch p := m.themes; {
-	case p == nil:
-	case p.name != nil:
-		return p.name.input
-	case p.edit != nil:
-		return p.edit.input
-	}
-	return nil
-}
-
-// themesCursor is where the terminal's cursor goes: in the text box, if one
-// is up.
-func (m *Model) themesCursor() *tea.Cursor {
-	in := m.themesField()
-	box, bx, by := m.themesBox()
-	if in == nil || box == "" {
-		return nil
-	}
-	inner, _, _ := m.themesSize()
-	if p := m.themes; p.name != nil {
-		_, cur := settingsInputView(in, inner)
-		return tea.NewCursor(bx+2+cur, by+2)
-	}
-	_, cur := settingsInputView(in, hexW)
-	return tea.NewCursor(bx+2+keyLabelW+3+cur, by+1+m.themes.edit.sel)
 }

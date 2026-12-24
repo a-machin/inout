@@ -5,6 +5,7 @@ package app
 // a setting has been gone into, with enter or a click, letters are keys.
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -39,7 +40,7 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case name == "ctrl+z" && !p.capture && !p.typing() && !(p.inside && m.editorNow() != nil):
 		m.placeUndo("")
 		return true, nil
-	case p.aside:
+	case p.aside && !(p.inside && m.stripEditor() != nil):
 		m.placeStripKey(name)
 		return true, nil
 	case p.capture:
@@ -204,8 +205,6 @@ func (m *Model) placeEnter() tea.Cmd {
 		return nil
 	}
 	switch {
-	case r.listsThemes():
-		m.openThemesFor(r)
 	case r.key == brokenKey:
 		m.settingsEditFile()
 	case r.key == projectKey:
@@ -612,7 +611,12 @@ func (settingsPlace) HoverAt(m *Model, x, y int) hoverSpot {
 		}
 		return hoverSpot{}
 	}
-	if m.editorNow() != nil && within(l.editor(m), x, y) {
+	if e := m.editorNow(); e != nil && within(l.editor(m), x, y) {
+		if e, ok := e.(placeHover); ok {
+			room := l.editor(m)
+			spot := e.Hover(m, x-room.X, y-room.Y)
+			return spot.moved(room.X, room.Y)
+		}
 		return hoverSpot{}
 	}
 	if h, ok := m.placeHitAt(l, x, y); ok {
@@ -635,7 +639,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		esc.Label = "back"
 	}
 	switch {
-	case p.aside:
+	case p.aside && !(p.inside && m.stripEditor() != nil):
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
 	case p.capture:
 		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
@@ -644,7 +648,11 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	case p.typing():
 		return fieldHints("save")
 	case p.inside && m.editorNow() != nil:
-		return append(m.editorNow().Hints(m), esc)
+		out := m.editorNow().Hints(m)
+		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" }) {
+			out = append(out, esc)
+		}
+		return out
 	case p.inside && r.kind == rowChange:
 		var out []Hint
 		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden && p.canUndo(c) {
