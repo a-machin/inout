@@ -270,7 +270,7 @@ func (s *Server) awayPage() *protocol.Away {
 	s.away.save()
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
 	var missing []string
-	list := s.tabs.List()
+	list, coming := s.awayTabs()
 	in.Projects = append(in.Projects, away.Project{Name: "Top level", About: "Sessions in no project", Stays: true})
 	for _, p := range s.projects() {
 		if p.Archived && (p.ArchivedAt < from || p.ArchivedAt > to) {
@@ -282,7 +282,7 @@ func (s *Server) awayPage() *protocol.Away {
 		about, _ := s.projectAbout(p.ID)
 		repo, _, _ := projectRepo(p, list)
 		ap := away.Project{ID: p.ID, Name: awayLine(s.projectLabel(p.ID)), About: awayLine(about), Repo: repo,
-			Archived: p.Archived, ArchivedAt: p.ArchivedAt, Quiet: p.TabsKept, Stays: s.staysOpen(p)}
+			Archived: p.Archived, ArchivedAt: p.ArchivedAt, Quiet: p.TabsKept, Stays: s.staysOpen(p), Unread: coming[p.ID]}
 		pf, err := s.forumFor(p.ID)
 		if err == nil {
 			in.Posts[p.ID], err = pf.forum.Read("", "")
@@ -321,6 +321,26 @@ func (s *Server) awayPage() *protocol.Away {
 	out := away.Build(in)
 	out.None, out.Missing = none, missing
 	return &out
+}
+
+// awayTabs is every open tab, those the server is still bringing back after a
+// start included, as their records left them. A page opened in a window's first
+// moments would otherwise miss most of them. coming is the projects with one
+// still on its way, which can't be said to have nothing left.
+func (s *Server) awayTabs() (list []*Tab, coming map[string]bool) {
+	records := s.tabs.allRecords() // first: one that comes back meanwhile is then in list
+	list, coming = s.tabs.List(), map[string]bool{}
+	here := map[string]bool{}
+	for _, t := range list {
+		here[t.Record.ID] = true
+	}
+	for _, r := range records {
+		if !here[r.ID] && !r.Closing {
+			list = append(list, &Tab{Record: r})
+			coming[r.ProjectID] = true
+		}
+	}
+	return list, coming
 }
 
 // clean makes the texts that come from cards and posts safe to draw. The rest

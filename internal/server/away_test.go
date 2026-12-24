@@ -231,6 +231,39 @@ func TestAwayPage(t *testing.T) {
 	}
 }
 
+// A window opened as the server starts asks before its sessions are back.
+func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
+	srv, ts, _, _, _, p := lifeServer(t)
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	ts.mu.Lock()
+	if ts.pending == nil {
+		ts.pending = map[string]store.TabRecord{}
+	}
+	for id, state := range map[string]claude.State{"t1": claude.Working, "t2": claude.NeedsYou, "t3": claude.Done} {
+		ts.pending[id] = store.TabRecord{ID: id, Name: id, Kind: "claude", ProjectID: p.ID, Claude: &claude.Session{ID: "s" + id, State: state}}
+	}
+	ts.mu.Unlock()
+	t.Cleanup(func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		clear(ts.pending)
+	})
+	for _, pr := range srv.awayPage().Projects {
+		if pr.ID == p.ID && (len(pr.Left) != 1 || len(pr.Questions) != 1 || pr.Finished) {
+			t.Fatalf("%+v", pr)
+		}
+	}
+	ts.mu.Lock()
+	delete(ts.pending, "t1")
+	delete(ts.pending, "t2")
+	ts.mu.Unlock()
+	for _, pr := range srv.awayPage().Projects {
+		if pr.Finished {
+			t.Fatalf("finished, with a session still on its way: %+v", pr)
+		}
+	}
+}
+
 func TestAwayIsOfferedToAWindowAndNotAgain(t *testing.T) {
 	dir := setup(t)
 	left := time.Now().Add(-15 * 24 * time.Hour).Unix()

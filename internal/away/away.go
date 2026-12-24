@@ -50,7 +50,7 @@ type Project struct {
 	ArchivedAt            int64
 	Quiet                 bool // it archived itself, for being quiet
 	Stays                 bool // it's never finished: a standing one, or a repo's home
-	Unread                bool // its board or forum couldn't be read, so what's left isn't known
+	Unread                bool // its board, forum or a session couldn't be read yet, so what's left isn't known
 }
 
 // Session is a session in a tab, open or closed. Times are unix seconds.

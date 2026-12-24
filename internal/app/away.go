@@ -69,10 +69,11 @@ func (m *Model) openAway() tea.Cmd {
 
 func (m *Model) askAway() { m.send(protocol.Message{Type: protocol.TypeAway}) }
 
-// awayAgain asks again for a page the last connection never answered.
+// awayAgain asks again for a page that's up, on a new connection: the last may
+// never have answered, or what it said is from before.
 func (m *Model) awayAgain() {
 	for _, f := range append(slices.Clone(m.shell.under), m.shell.float) {
-		if p, ok := f.(*awayPage); ok && p.what == nil {
+		if _, ok := f.(*awayPage); ok {
 			m.askAway()
 		}
 	}
