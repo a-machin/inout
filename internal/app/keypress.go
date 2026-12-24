@@ -749,6 +749,15 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 	if m.now().Sub(m.confirm.shown) < offerArm {
 		return nil
 	}
+	if m.confirm.asked != "" {
+		switch k {
+		case "y":
+			m.answerAsk("y")
+		case "n", "esc":
+			m.answerAsk("n")
+		}
+		return nil
+	}
 	switch k {
 	case "y":
 		c := m.confirm

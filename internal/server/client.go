@@ -77,6 +77,7 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
+	takesAsks    bool // its hello said it shows InOut's own questions
 	takesActs    bool // and that it does what an agent asks of it (act.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
@@ -263,6 +264,10 @@ func (c *client) handle(m protocol.Message) bool {
 			c.watchTheme()
 			return true
 		}
+		if m.Op == "ask" {
+			c.askUser(m)
+			return true
+		}
 		c.answer(m)
 		return false
 	}
@@ -284,6 +289,7 @@ func (c *client) handle(m protocol.Message) bool {
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
+		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
@@ -292,6 +298,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
+		c.srv.sendAsksTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
@@ -485,6 +492,9 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
+	case protocol.TypeAsk:
+		c.srv.used(c)
+		c.askAnswer(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
 	case protocol.TypeListChosen:
