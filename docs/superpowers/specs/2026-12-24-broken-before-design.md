@@ -1,0 +1,76 @@
+# Was it broken before I touched it?
+
+When a test fails in `scripts/test`, the output ends by saying whether that test also fails without the session's change, and how often it has failed in other sessions. A finished session whose last run had failures says the same in a line of its Session block.
+
+Nothing kept test results before this, so the store is new.
+
+Token use: none unasked. A failing run's output is longer by about 100 tokens a failing test, for at most 10 tests. The session was reading that output anyway. No model is called, nothing is typed into a session and no hook says more. On low it stays as it is.
+
+## What a session reads
+
+```
+What earlier runs say about these failures. It goes by the test's name, so the cause can differ, and a failure is still a failure.
+  TestSaveDraft (./internal/app)
+    Without your change: passed, 3 of 3 runs on batch-6 where this branch started, most recently 20 minutes ago. Look at your change first.
+    Other sessions: failed in 0 of their last 30 runs.
+  TestMapZoom (./internal/app)
+    Without your change: not known, as nobody has run it on batch-6 where this branch started. To find out: scripts/test -base ./internal/app -run '^TestMapZoom$'
+    Other sessions: failed in 4 of their last 30 runs, in 3 sessions. It has both passed and failed on the same commit.
+```
+
+It never says a failure is fine, never runs a test again by itself, and the run exits with go's own code whatever the notes say.
+
+## How it works
+
+`scripts/test` runs go test through `scripts/testkeep`, which uses only Go's standard library, so it builds whatever state the rest of the code is in. It asks go for its results as JSON, prints what go test would have printed, and keeps which tests passed and failed.
+
+- **What prints differently:** in a package that failed, what a passing test printed is left out. If a package fails without naming a test, everything is shown.
+- **Not kept:** a result go answered from its cache, a skipped test, and runs with `-json`, `-c`, `-list`, `-bench`, `-fuzz`, `-exec` or `-n`, which go straight to go test. When several tests were still going as a run was stopped, none of them counts as failed.
+- **If testkeep can't start,** go test is run without it. If it dies part way, the run counts as failed.
+
+**The store** is `inout-tests` in the repo's git folder, so all worktrees share it and it's never committed. One small compressed file a run: when, commit, branch, tab, whether there were uncommitted changes, and the tests by package. The oldest go after 30 days, 1,000 runs or 10 MB, whichever comes first.
+
+**The commit it started from.** The branch's own line of commits (first parents) is followed back to where it meets that of `main` or a `batch-` branch, and the nearest is used. A branch that was merged into a batch still starts from where it left. On `main` itself it's the last commit, or the one before when nothing is uncommitted.
+
+**Without your change** counts only runs with nothing uncommitted. With none on that exact commit, the nearest one before it on the same branch is used, then the nearest after, and it says how many commits away.
+
+**Parts of a test.** When subtest `b` of a test fails, and only `a` failed before, that isn't the same failure, and it says so.
+
+**`scripts/test -base <package> -run <test>`** runs the test on that commit in a worktree of its own in the temporary folder, always at the same path so Go's one build cache is used again, and removes it. It takes its turn like any other run. Its result is kept.
+
+**The Session block** shows the line under the state once the session isn't working: `Tests at 14:02: TestSaveDraft failed, and passes without its change`. testkeep sends it to InOut as the `tests` call. The next run in that tab replaces it, and one that passes clears it.
+
+## What it may cost
+
+| | At most | How it's measured |
+|---|---|---|
+| Added to a run that passes | 0.5 s | the same small package with `INOUT_TEST_KEEP=off` and without, 10 times each |
+| Added to a run that fails, with 1,000 runs kept | 1 s | the same, with a store filled by `TestAFullStoreIsSmallAndQuick` |
+| Store after 1,000 runs | 10 MB | kept to by the code; that test says the size |
+| Text for one failing test | 600 characters | `TestWhatASessionReads` |
+
+## Our calls
+
+- The session is told in the output alone. A tool would cost tokens in every session and has to be thought of.
+- The store is in the git folder, not InOut's state folder: it's about the repo, and `scripts/test` runs without InOut too.
+- Other sessions' runs count whatever they had changed. Their own breakages are in there, which is why it says how many sessions, and says when a test both passed and failed on one commit.
+- A narrowed run that passes clears the line in the Session block: it's about the last run.
+
+## Limits
+
+- A branch that a batch was fast-forwarded to, rather than merged, looks as if it started where it is now. Merges here make a merge commit.
+- A run with `-race` and one without count the same.
+- The program in the tab needs an InOut that knows the call. An older one ignores it.
+
+## Left out
+
+Marking, skipping or retrying tests that fail now and then, and projects that don't use `scripts/test`. A page of such tests would take a reader for the store in the server (it's under each repo's git folder), a list by how often each both passed and failed on one commit, and a place to show it: about two days.
+
+## Tests to run
+
+Once, when nothing else is compiling:
+
+- `scripts/test ./scripts/testkeep ./scripts/testqueue ./scripts/testpick`
+- `scripts/test ./internal/server ./internal/app -run '^(TestATabHasWhatItsTestsSaid|TestARestoredShellSaysWhatLastRan|TestTheBlockSaysWhatIsKnownOfFailedTests|TestARestoredShellSaysWhatRan|TestReport.*)$'`
+
+Then by hand, in a made-up repo with one test that always fails and one that fails every third run, and the times in the table above.

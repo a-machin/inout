@@ -833,6 +833,11 @@ type TabInfo struct {
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
 	// out), until something else runs in it.
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Tests is what's known of the failures in the tab's last run of
+	// scripts/test ("TestX failed, and passes without its change"), and TestsAt
+	// when that ended (unix seconds). "" when it had none.
+	Tests   string `json:"tests,omitempty"`
+	TestsAt int64  `json:"testsAt,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`

@@ -401,6 +401,7 @@ const (
 	nowRows      = 2
 	questionRows = 3
 	noteTextRows = 2
+	testRows     = 3
 )
 
 // actedName is the fewest cells of whose main agent it was worth showing.
@@ -524,6 +525,16 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	withActed(f, w, muted, &state, &last)
 	if len(state) > 0 {
 		head = append(head, state)
+	}
+	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
+		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
+		for i, r := range wrapTo(label+ran, w, testRows) {
+			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+				head = append(head, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+				continue
+			}
+			head = append(head, styledLine{{text: r, style: text}})
+		}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)

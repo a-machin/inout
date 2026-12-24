@@ -153,6 +153,10 @@ type TabRecord struct {
 	// lost, until something runs in the shell it came back as.
 	LastRan   string `json:"lastRan,omitempty"`
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Tests is what's known of the failures in the last run of scripts/test in
+	// the tab, "" with none, and TestsAt when that ended (unix seconds).
+	Tests   string `json:"tests,omitempty"`
+	TestsAt int64  `json:"testsAt,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
