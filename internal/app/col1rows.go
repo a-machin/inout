@@ -215,7 +215,7 @@ func emptyColumn(w int) []string {
 	out := []string{"No projects yet.", ""}
 	line := ""
 	// By words: wrapping at hyphens would split AB-901.
-	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one.") {
+	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one. Or name one yourself with n here.") {
 		if line != "" && ansi.StringWidth(line+" "+word) > w {
 			out = append(out, line)
 			line = ""

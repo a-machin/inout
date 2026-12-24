@@ -504,3 +504,82 @@ func TestLeavingTakesNothing(t *testing.T) {
 		t.Errorf("only the mistake goes: %+v", got.Use)
 	}
 }
+
+// A key can be given to more than one action in the file. Only one gets it, so
+// the others are in the way too, or are said not to have it, once that one
+// lets go.
+func TestAKeyTheFileGivesToMoreThanOne(t *testing.T) {
+	problems := func(u Setup) (out []string) {
+		for _, p := range append(OwnProblems(u.Settings), u.Keymap().PluginProblems...) {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	usual := setup(nil).Keymap()
+	for _, own := range []map[string]string{
+		{"board": "prefix f", "global-float": "prefix f"},
+		{"forum": "prefix f", "board": "prefix f"},
+		{"forum": "prefix f", "board": "prefix f", "global-float": "prefix f"},
+	} {
+		d := setup(own).Default("forum")
+		if d.Use == nil {
+			t.Fatalf("%q: the default changes nothing: %+v", own, d)
+		}
+		then := setup(made(own, d.Use))
+		if got, want := then.Keymap().keysOf("forum", AfterKey), usual.keysOf("forum", AfterKey); !slices.Equal(got, want) {
+			t.Errorf("%q: forum is back to %q, not %q: %+v", own, got, want, d.Use.Edits)
+		}
+		if p := problems(then); len(p) > 0 {
+			t.Errorf("%q: still wrong after: %q", own, p)
+		}
+	}
+
+	// A plugin's key after the prefix does nothing while anything has it as a
+	// direct key, and here two are given it.
+	three := map[string]string{"board": "ctrl+n prefix h", "forum": "ctrl+y prefix ctrl+t", "settings": "ctrl+y"}
+	if got := setup(made(three, setup(three).Default("tally.add").Use)).Keymap(); !got.has("tally.add", AfterKey, "ctrl+y") {
+		t.Errorf("tally.add isn't back on prefix ctrl+y")
+	}
+
+	own := map[string]string{"gone.cmd": `ctrl+shift+\ prefix ctrl+y`}
+	swap := setup(own).Try("tally.add", AfterKey, "|").Swap
+	if swap == nil {
+		t.Fatal("no swap for prefix |")
+	}
+	then := setup(made(own, swap))
+	if !then.Keymap().has("global-float", AfterKey, "ctrl+y") || slices.Contains(problems(then), "gone.cmd") && !slices.Contains(problems(setup(own)), "gone.cmd") {
+		t.Errorf("swapped: %+v, wrong: %q", swap.Edits, problems(then))
+	}
+	if !strings.Contains(loses(swap), "gone.cmd") {
+		t.Errorf("gone.cmd isn't said to lose its key: %+v", swap.Loses)
+	}
+
+	own = map[string]string{"tally.reset": "ctrl+shift+h"}
+	use := setup(own).Try("tally.show", DirectKey, "ctrl+shift+h").Use
+	if use == nil {
+		t.Fatal("tally.show can't have ctrl+shift+h")
+	}
+	if then = setup(made(own, use)); !then.Keymap().has("tally.show", DirectKey, "ctrl+shift+h") || len(problems(then)) > 0 {
+		t.Errorf("given: %+v, wrong: %q", use.Edits, problems(then))
+	}
+}
+
+// A key three are given can be moved off the one that has it, and one that two
+// are given by other names of the press can be taken by a third.
+func TestLettingGoOfASharedKey(t *testing.T) {
+	own := map[string]string{"board": "ctrl+y", "forum": "ctrl+y", "zoom": "ctrl+y"}
+	has, _ := setup(own).Keymap().Direct("ctrl+y")
+	w := setup(own).Try(has, DirectKey, "ctrl+p").Use
+	if w == nil {
+		t.Fatal("it can't be moved")
+	}
+	then := setup(made(own, w))
+	if gets, _ := then.Keymap().Direct("ctrl+y"); gets == has || own[string(gets)] == "" || len(OwnProblems(then.Settings)) > 0 {
+		t.Errorf("ctrl+y does %q after %+v: %v", gets, w.Edits, OwnProblems(then.Settings))
+	}
+
+	own = map[string]string{"close-tab": "ctrl+?", "forum": "ctrl+shift+/"}
+	if got := setup(own).Try("focus-left", DirectKey, "ctrl+shift+?"); got.Use == nil || !got.Use.Keymap.has("focus-left", DirectKey, got.Key) {
+		t.Errorf("focus-left can't have it: %+v", got)
+	}
+}

@@ -65,7 +65,7 @@ func (m *Model) catchupRows() []catchupRow {
 	for _, g := range []struct {
 		title, mark string
 		rows        []catchupRow
-	}{{"WAITING FOR YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}, {"PAUSED", "‖", paused}} {
+	}{{"NEEDS YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}, {"PAUSED", "‖", paused}} {
 		if len(g.rows) == 0 {
 			continue
 		}
@@ -191,9 +191,9 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (p *catchupPage) Hints(*Model) []Hint {
+func (p *catchupPage) Hints(m *Model) []Hint {
 	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "t", Label: "timeline", Press: "t"}, {Key: "c", Label: "changes", Press: "c"}, {Key: "esc", Label: "close", Press: "esc"}}
+		{Key: "t", Label: "timeline", Press: "t"}, {Key: "c", Label: "changes", Press: "c"}, {Key: m.dropMoves(), Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 // catchupTop is the lines of the page above its rows: the headline and a
@@ -257,9 +257,9 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	}
 	rows, sel := p.lines(m), p.selected(m)
 	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })
-	headline := "Nothing blocking your agents."
+	headline := "Nothing needs you."
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
-		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
+		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " " + needYou(len(waiting)) + "."
 	}
 	headline = cmp.Or(m.togetherHeadline(keys.CarryOn.Label()), headline)
 	inner := max(w-2, 1)

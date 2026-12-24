@@ -13,7 +13,7 @@
 │                              │ It moves onto the newer InOut build and keeps running. │                              │
 │                              │ Claude resumes the same session.                       │                              │
 │                              │                                                        │                              │
-│                              │ y reload   n / esc keep it                             │                              │
+│                              │ y reload   n / esc not now                             │                              │
 │                              ╰────────────────────────────────────────────────────────╯                              │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -27,4 +27,4 @@
 │                                                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-y reload · n/esc keep it                                                                                      InOut Term
+y reload · n/esc not now                                                                                      InOut Term

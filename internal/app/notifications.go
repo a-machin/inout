@@ -417,7 +417,7 @@ func (notesPage) Hints(m *Model) []Hint {
 	if noteEntries(m.notesLines()) == 0 {
 		return []Hint{esc}
 	}
-	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: m.dropMoves(), Label: "move"}, esc}
+	return []Hint{{Key: "⏎", Label: "go to it", Press: "enter"}, {Key: m.dropMoves(), Label: "move"}, esc}
 }
 
 // noteParts are the words of row r: its glyph, who and what it says (the

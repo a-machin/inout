@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -57,7 +58,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "17:")
 	writeSettings(t, path, `{"notify": false}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
@@ -163,10 +164,16 @@ func TestThePageFindsMistakesAgain(t *testing.T) {
 	if !strings.HasPrefix(h.m.notice, "settings.json line 4: tabIcon isn't a setting") {
 		t.Errorf("notice %q", h.m.notice)
 	}
-	for label, want := range map[string]string{"Your own shortcuts": "settings.json line 5: ", "Start a new harness conversation": "settings.json line 3: harness has to be"} {
-		goToRow(t, h, label)
-		if text := foot(t, h); !strings.Contains(text, want) {
-			t.Errorf("%s doesn't say %q:\n%s", label, want, text)
+	goToRow(t, h, "Start a new harness conversation")
+	if text, want := foot(t, h), "settings.json line 3: harness has to be"; !strings.Contains(text, want) {
+		t.Errorf("it doesn't say %q:\n%s", want, text)
+	}
+	// Of two shortcuts with one key, the one that hasn't got it says so.
+	for _, a := range []keys.Action{keys.Zoom, keys.Palette} {
+		has, _ := h.m.keymap.Direct("ctrl+n")
+		toKeys(t, h, a)
+		if text := foot(t, h); strings.Contains(text, "settings.json line 5: ") != (a != has) {
+			t.Errorf("%s has ctrl+n, and %s says:\n%s", has, a, text)
 		}
 	}
 }
@@ -276,7 +283,7 @@ func TestATypedValueSavesWithAThemeThatIsWrong(t *testing.T) {
 	writeSettings(t, path, `{"theme": "mine"}`) // not yet seen, so saving brings a notice
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "17:30")
 	h.press("enter")
 	if v := fileValue(t, path, "improvements.time"); v != `"17:30"` || h.m.settingsPage.input != nil {

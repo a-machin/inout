@@ -80,9 +80,7 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 	}
 	prefixed = append(prefixed, km.Prefix())
 	var list []string
-	for _, a := range []keys.Action{keys.ListOpen, keys.ListFold, keys.ListBack, keys.Search, keys.NewProject, keys.MoveTab,
-		keys.Archive, keys.Restore, keys.CloseTab, keys.RenameTab, keys.Record, keys.NextLink, keys.PrevLink,
-		keys.MoveTabLater, keys.MoveTabEarlier} {
+	for _, a := range keys.ListActions() {
 		list = append(list, km.ListKeys(a)...)
 	}
 	if len(list) == 0 {
@@ -154,7 +152,7 @@ func TestReadmeITerm2SequencesAreTheirKeys(t *testing.T) {
 
 // The palette's cmd+k is never on its own in the README's text.
 func TestReadmeShowsCmdKBesideCtrlAltP(t *testing.T) {
-	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`)") {
+	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`)") {
 		t.Error("the README's section on the palette doesn't have both its direct keys")
 	}
 }
