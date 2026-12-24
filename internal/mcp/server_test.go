@@ -176,7 +176,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	slices.Sort(names)
 	want := []string{"board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
 		"notes_path", "offer_file", "open_side_view", "project_close", "project_create", "project_grow", "project_path", "project_restore", "project_set_repo", "project_status", "projects_list", "read_tab",
-		"repo_home_create", "repo_memory", "role_write", "roles_list", "run_action", "send_to_tab", "session_notes", "settings", "start_session", "update_tab", "whoami"}
+		"repo_home_create", "repo_memory", "role_write", "roles_list", "run_action", "send_to_tab", "session_notes", "settings", "start_session", "themes", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
@@ -530,6 +530,7 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 			`{"project":"sd-901","tab":"t10"}`, "project-create",
 			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
 		{"move_tab", map[string]any{"id": "t3", "project": ""}, "moved 1 tabs", "move-tab", `{"id":"t3","project":""}`},
+		{"themes", map[string]any{"action": "make", "id": "nord", "colours": map[string]any{"accent": "#d08770"}}, "made", "themes", `{"action":"make","id":"nord","colours":{"accent":"#d08770"}}`},
 		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
 		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},
 		{"project_grow", map[string]any{"brief": "Bigger."}, "t11", "project-grow", `{"brief":"Bigger."}`},

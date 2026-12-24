@@ -415,7 +415,7 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		}
 		return nil
 	}
-	if m.Op == "settings" { // every session may change some, and the list says who did
+	if m.Op == "settings" || m.Op == "themes" { // every session may change some, and the list says who did
 		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
 			return errors.New("it didn't come from a program running in that tab, and settings are changed as the tab it's run in")
 		}

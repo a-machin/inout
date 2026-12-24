@@ -370,6 +370,7 @@ type Server struct {
 	notTold       *client // the last window to save, which isn't told of its own save
 	notToldAt     time.Time
 	themed        themeState
+	themeFilesMu  sync.Mutex // held through a themes call
 	// computerLight asks the computer whether it's light, and computerFiles
 	// are where it keeps that; tests have their own.
 	computerLight func() (light, ok bool)
@@ -700,6 +701,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerClosedCalls()
 	s.calls["act"] = s.act
 	s.registerAlwaysAsked()
+	s.calls["themes"] = s.themesCall
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()

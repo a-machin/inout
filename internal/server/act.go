@@ -307,6 +307,12 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if was.InBar() && !ownKind(was) {
 			got.Undo = "act " + acts.ReopenTab + " " + ask.Tab
 		}
+	case acts.ToggleTheme:
+		said, err := s.turnSide()
+		if err != nil {
+			return got, err
+		}
+		got = protocol.Act{Said: said, Undo: "act " + acts.ToggleTheme}
 	case acts.ReloadTab, acts.ReloadAll, acts.CarryOn:
 		op := map[string]string{acts.ReloadTab: "reload-tab", acts.ReloadAll: "reload-all", acts.CarryOn: "carry-on"}[ask.Name]
 		said, err := s.asCall(op, from.ID, map[string]string{"id": ask.Tab})

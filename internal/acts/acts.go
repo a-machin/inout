@@ -36,6 +36,7 @@ const (
 	ReloadTab   = "reload-tab"
 	ReloadAll   = "reload-all-tabs"
 	CarryOn     = "carry-on"
+	ToggleTheme = "toggle-theme"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -68,6 +69,7 @@ var all = []Act{
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
 	{Name: ReloadTab, On: Tab, Server: true, What: "moves a tab onto the InOut now installed, once the user has said yes to InOut's question"},
 	{Name: ReloadAll, Server: true, What: "does that for every tab, asking the same way"},
+	{Name: ToggleTheme, Server: true, What: "shows the other one of a light and dark pair of themes, until the computer next changes"},
 	{Name: CarryOn, Server: true, What: "types \"carry on\" into the sessions a failed sign-in or a usage limit stopped, asking the same way"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
@@ -109,7 +111,7 @@ var whyNot = map[string]string{
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 
-	"toggle-motion": aSetting, "toggle-theme": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
+	"toggle-motion": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 
 	"new-tab": aNew, "new-claude-tab": aNew, "new-agent-tab": aNew,
 	"new-shell-right": aNew + ", then split-pane", "new-shell-below": aNew + ", then split-pane", "new-claude-beside": aNew + ", then split-pane",

@@ -173,6 +173,8 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.undoSetting(r, a.Undo, who, ask)
 	case a.Changes:
 		return s.settingChanges(r)
+	case a.Project == "" && a.Clear && a.Name == allSettings:
+		return s.clearSettings(who, ask)
 	case a.Project == "":
 		return s.ownSettings(a, who, ask)
 	}
@@ -447,7 +449,7 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 	if err := s.newMistakes(c); err != nil {
 		return nil, err
 	}
-	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...)); err != nil {
+	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...), false); err != nil {
 		return nil, err
 	}
 	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(), c))
@@ -457,6 +459,83 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 	s.settingsChanged(nil)
 	s.tellSettingsNoted()
 	return s.ownAnswer(c.Name, madeOf(c))
+}
+
+// allSettings is what clear is given in place of a setting's name to put them
+// all back.
+const allSettings = "all"
+
+// clearSettings takes every setting of InOut's own out of the file as one
+// change, which one undo brings back, as the settings page does. One that undo
+// couldn't bring back stays. The user is always asked.
+func (s *Server) clearSettings(who by, ask asker) (any, error) {
+	d, file := s.declared(), settings.Read(s.settingsFile)
+	var names, stay []string
+	add := func(name string) {
+		had := file.Taken(name)
+		switch {
+		case len(had) == 0:
+		case settingslog.Returns(settings.Move{Name: name}, had, d):
+			names = append(names, name)
+		default:
+			stay = append(stay, visible(name))
+		}
+	}
+	for _, v := range settings.List() {
+		if v.Name != "plugins" {
+			add(v.Name)
+		}
+	}
+	raw, err := settings.RawValue(s.settingsFile, "plugins")
+	if err != nil {
+		return nil, err
+	}
+	var plugins map[string]json.RawMessage
+	if raw != nil && json.Unmarshal(raw, &plugins) != nil {
+		stay = append(stay, "plugins")
+	}
+	for _, id := range slices.Sorted(maps.Keys(plugins)) {
+		var its map[string]json.RawMessage
+		if json.Unmarshal(plugins[id], &its) != nil {
+			stay = append(stay, visible("plugins."+id))
+			continue
+		}
+		for _, key := range slices.Sorted(maps.Keys(its)) {
+			if strings.Contains(id+key, ".") { // a name with one can't be said
+				stay = append(stay, visible("plugins."+id+"."+key))
+				continue
+			}
+			add("plugins." + id + "." + key)
+		}
+	}
+	left := ""
+	if len(stay) > 0 {
+		left = "left as they are, as undo couldn't bring them back: " + strings.Join(stay, ", ")
+	}
+	if len(names) == 0 {
+		return nil, errors.New(cmp.Or(left, "every setting is as InOut comes already"))
+	}
+	var moves []settings.Move
+	for _, name := range names {
+		moves = append(moves, settings.Move{Name: name})
+	}
+	if err := s.askSettings(ask, moves, true); err != nil {
+		return nil, err
+	}
+	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(),
+		settingslog.Change{By: who.name, Tab: who.tab, Move: moves[0], With: moves[1:], Declared: d, Backable: true}))
+	if err != nil {
+		return nil, err
+	}
+	s.settingsChanged(nil)
+	s.tellSettingsNoted()
+	made := madeOf(c)
+	for _, more := range []string{fmt.Sprintf("%d put back as InOut comes", len(names)), left} {
+		if more != "" {
+			made.Note = strings.TrimPrefix(made.Note+"; "+more, "; ")
+		}
+	}
+	return ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}, nil
 }
 
 // ownName is name as the list of InOut's own settings has it, or why it isn't
@@ -511,13 +590,13 @@ func (s *Server) themesThere(to json.RawMessage) error {
 }
 
 // askSettings puts moves, one change, to the user when any is of a setting only
-// they may change. The error is why it isn't to go ahead.
-func (s *Server) askSettings(ask asker, moves []settings.Move) error {
+// they may change, or always. The error is why it isn't to go ahead.
+func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) error {
 	d := s.declared()
 	was := make([]json.RawMessage, len(moves))
 	var parts, wholes []string
 	var one settings.Setting
-	asks, text, secret := false, false, false // the last two are why it can't be undone
+	asks, text, secret := always, false, false // the last two are why it can't be undone
 	for i, m := range moves {
 		var err error
 		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
@@ -964,7 +1043,7 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
 			}
 		}
-		if err := s.askSettings(ask, back); err != nil {
+		if err := s.askSettings(ask, back, false); err != nil {
 			return nil, err
 		}
 	}
