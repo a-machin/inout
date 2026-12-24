@@ -517,7 +517,7 @@ To keep some text from a tab where you can find it again, select it in copy mode
 
 The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top centre of the terminal: newest first, each with its time, its first line and how many more lines it has. The arrows (or `j`/`k` with vim on) move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens in the float of its tab's project (the global float for a tab in none), under the shells, as a tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that tab. Closing it doesn't ask, since it only shows the pin, which stays in the list. Pins are kept with the tab across restarts and go when the tab closes.
 
-A session can use its own tab's pins too, so you can say "pin that plan to this session". The harness and main agents can use any tab's. When a session opens a pin, it's added to the float without bringing it up. One a session removes can be put back until InOut restarts.
+A session can use its own tab's pins too, so you can say "pin that plan to this session". The harness and main agents can use any tab's. When a session opens a pin, it's added to the float without bringing it up. The last 20 that sessions removed can be put back, until InOut restarts.
 
 ## Copy mode and scrolling back
 

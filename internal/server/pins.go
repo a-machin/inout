@@ -80,6 +80,9 @@ func (ts *Tabs) addPin(tab, text string) (store.Pin, error) {
 			full = true
 			return false
 		}
+		if n := len(r.Pins); n > 0 { // no two at one time, which a restored one goes by
+			pin.At = max(pin.At, r.Pins[n-1].At+1)
+		}
 		r.Pins = append(slices.Clone(r.Pins), pin)
 		return true
 	})

@@ -1,11 +1,18 @@
 package server
 
 import (
+	"encoding/json"
 	"maps"
+	"net"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -103,12 +110,12 @@ func TestAPinAshDeletesIsGone(t *testing.T) {
 func TestAMainAgentsPinsReachAnySession(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	main, _ := mainTab(t, ts, dir, claude.Done)
-	if err := srv.work.SetMain("ab-616", main); err != nil {
-		t.Fatal(err)
-	}
 	other, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
 	float, _ := sessionTab(t, ts, dir, "", claude.Done)
-	ts.update(float, func(r *store.TabRecord) bool { r.FloatOf, r.ProjectID, r.Title = main, "", ""; return true })
+	ts.update(float, func(r *store.TabRecord) bool {
+		r.FloatOf, r.ProjectID, r.Title, r.Role = main, "", "", roles.Harness
+		return true
+	})
 	var got pinAnswer
 	if fail := pinCall(t, srv, "add", main, map[string]any{"tab": other, "text": "For you"}, &got); fail != "" || got.Tab != other {
 		t.Fatalf("%+v %q", got, fail)
@@ -140,5 +147,149 @@ func TestALongPinIsCut(t *testing.T) {
 	pinCall(t, srv, "add", me, map[string]any{"text": strings.Repeat("é", maxPinRead+1)}, &got)
 	if fail := pinCall(t, srv, "list", me, map[string]any{"id": got.Pin.ID}, &got); fail != "" || !got.Cut || got.Text != strings.Repeat("é", maxPinRead) {
 		t.Errorf("cut %v, %d long, %q", got.Cut, len(got.Text), fail)
+	}
+}
+
+func TestARestoredPinGoesBackInItsPlace(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	ids := map[string]string{}
+	do := func(action, name string) {
+		t.Helper()
+		args := map[string]any{"id": ids[name]}
+		if action == "add" {
+			args = map[string]any{"text": name}
+		}
+		var got pinAnswer
+		if fail := pinCall(t, srv, action, me, args, &got); fail != "" {
+			t.Fatalf("%s %s: %s", action, name, fail)
+		}
+		ids[name] = got.Pin.ID
+	}
+	order := func(want string) {
+		t.Helper()
+		got := ""
+		for _, p := range ts.Get(me).Record.Pins {
+			got += p.Text
+		}
+		if got != want {
+			t.Errorf("order %s, want %s", got, want)
+		}
+	}
+	do("add", "A")
+	do("add", "B")
+	do("add", "C")
+	do("remove", "B")
+	do("restore", "B")
+	order("ABC")
+	do("remove", "C")
+	do("remove", "B")
+	do("restore", "C")
+	do("restore", "B")
+	order("ABC")
+	do("remove", "C")
+	do("add", "D")
+	do("restore", "C")
+	order("ABCD")
+}
+
+func TestHowManyPinsAreKept(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	var ids []string
+	add := func(n int) string {
+		var got pinAnswer
+		fail := pinCall(t, srv, "add", me, map[string]any{"text": strconv.Itoa(n)}, &got)
+		ids = append(ids, got.Pin.ID)
+		return fail
+	}
+	by := func(action string, n int) string {
+		return pinCall(t, srv, action, me, map[string]any{"id": ids[n]}, nil)
+	}
+	for n := range maxPins {
+		if fail := add(n); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	if fail := add(maxPins); !strings.Contains(fail, "remove one first") {
+		t.Errorf("one too many: %q", fail)
+	}
+	for n := range maxUnpinned + 1 {
+		if fail := by("remove", n); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	if by("restore", 0) == "" || by("restore", 1) != "" {
+		t.Error("the last 20 removed are the ones kept")
+	}
+	// One there's no room for is kept for when there is.
+	for n := len(ts.Get(me).Record.Pins); n < maxPins; n++ {
+		add(n)
+	}
+	if fail := by("restore", 2); !strings.Contains(fail, "remove one first") {
+		t.Errorf("restored to a full tab: %q", fail)
+	}
+	if by("remove", 50) != "" || by("restore", 2) != "" {
+		t.Error("it can't be put back once there's room")
+	}
+}
+
+// A tab closed and reopened has another id, and is still where its pin was.
+func TestAPinIsPutBackOnAReopenedTab(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	was, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	now, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	var got pinAnswer
+	pinCall(t, srv, "add", was, map[string]any{"text": "x"}, &got)
+	id := map[string]any{"id": got.Pin.ID}
+	pinCall(t, srv, "remove", was, id, nil)
+	if pinCall(t, srv, "restore", now, id, nil) == "" {
+		t.Fatal("put on another tab")
+	}
+	ts.record.Reopened(ts.Get(was).Record, now)
+	if fail := pinCall(t, srv, "restore", now, id, nil); fail != "" {
+		t.Error(fail)
+	}
+}
+
+func TestTabsWithNoPins(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	for name, change := range map[string]func(*store.TabRecord){
+		"a shell in a float": func(r *store.TabRecord) { r.FloatShell = true },
+		"a plugin's panel":   func(r *store.TabRecord) { r.PanelOf = "someone" },
+	} {
+		id, _ := sessionTab(t, ts, dir, "", claude.Done)
+		ts.update(id, func(r *store.TabRecord) bool { change(r); return true })
+		if fail := pinCall(t, srv, "add", id, map[string]any{"text": "x"}, nil); !strings.Contains(fail, "can't have pins") {
+			t.Errorf("%s: %q", name, fail)
+		}
+	}
+}
+
+// Whose pins they are goes by the tab, so the call has to come from it.
+func TestPinsAreUsedFromTheirTab(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	ln, err := net.Listen("unix", filepath.Join(dir, "s.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		if nc, err := ln.Accept(); err == nil {
+			srv.addClient(nc)
+		}
+	}()
+	nc, err := net.Dial("unix", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	must(t, protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "pins", Caller: me, Args: json.RawMessage(`{}`)}))
+	nc.SetReadDeadline(time.Now().Add(busy))
+	var reply protocol.Message
+	must(t, json.NewDecoder(nc).Decode(&reply))
+	if !strings.Contains(reply.Error, "running in that tab") {
+		t.Errorf("answered %+v", reply)
 	}
 }

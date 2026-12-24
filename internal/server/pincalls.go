@@ -18,12 +18,10 @@ const maxPinRead = 20_000
 // maxUnpinned is how many pins an agent removed can be put back.
 const maxUnpinned = 20
 
-// unpinned is a pin an agent removed, the tab it was on and the pins that came
-// after it there.
+// unpinned is a pin an agent removed, and the tab it was on.
 type unpinned struct {
-	tab   string
-	pin   store.Pin
-	after []store.Pin
+	tab string
+	pin store.Pin
 }
 
 // pinShown is a pin as an answer gives it. Open is the tab showing it.
@@ -42,6 +40,7 @@ func shownPin(p store.Pin) *pinShown {
 
 var (
 	errNotItsPins = errors.New("only the harness and a project's main agent may use another tab's pins: leave tab out for this one's")
+	errNotRemoved = errors.New("no pin removed from there has that id: the last 20 that sessions removed are kept, until InOut restarts, and none that the user deleted")
 	errNoSuchPin  = errors.New("no pin there has that id: list gives them")
 )
 
@@ -56,7 +55,7 @@ func (ts *Tabs) takePin(tab, id string) (store.Pin, error) {
 			return false
 		}
 		pin, found = r.Pins[i], true
-		ts.unpinned = append(ts.unpinned, unpinned{tab, pin, r.Pins[i+1:]}) // update holds ts.mu
+		ts.unpinned = append(ts.unpinned, unpinned{tab, pin}) // update holds ts.mu
 		ts.unpinned = ts.unpinned[max(len(ts.unpinned)-maxUnpinned, 0):]
 		r.Pins = slices.Delete(slices.Clone(r.Pins), i, i+1)
 		return true
@@ -67,13 +66,24 @@ func (ts *Tabs) takePin(tab, id string) (store.Pin, error) {
 	return pin, nil
 }
 
-// putPinBack puts pin id back on tab where it was: before the first pin still
-// there of those that came after it.
+// putPinBack puts pin id back on tab, in its place by when it was made. The
+// tab it was on may have been closed and reopened since, with another id.
 func (ts *Tabs) putPinBack(tab, id string) (store.Pin, error) {
+	was := ""
+	ts.mu.Lock()
+	for _, u := range ts.unpinned {
+		if u.pin.ID == id {
+			was = u.tab
+		}
+	}
+	ts.mu.Unlock()
+	if was == "" || was != tab && ts.record.Now(was) != tab {
+		return store.Pin{}, errNotRemoved
+	}
 	var pin store.Pin
-	err := errors.New("no pin removed from there has that id: they're kept until InOut restarts, the last few of them, and one Ash deletes isn't")
+	err := errNotRemoved
 	ts.update(tab, func(r *store.TabRecord) bool {
-		i := slices.IndexFunc(ts.unpinned, func(u unpinned) bool { return u.tab == tab && u.pin.ID == id })
+		i := slices.IndexFunc(ts.unpinned, func(u unpinned) bool { return u.pin.ID == id })
 		switch {
 		case i < 0:
 			return false
@@ -82,10 +92,7 @@ func (ts *Tabs) putPinBack(tab, id string) (store.Pin, error) {
 			return false
 		}
 		pin, err = ts.unpinned[i].pin, nil
-		after := ts.unpinned[i].after
-		at := slices.IndexFunc(r.Pins, func(p store.Pin) bool {
-			return slices.ContainsFunc(after, func(a store.Pin) bool { return a.ID == p.ID })
-		})
+		at := slices.IndexFunc(r.Pins, func(p store.Pin) bool { return p.At > pin.At })
 		if at < 0 {
 			at = len(r.Pins)
 		}
@@ -114,7 +121,7 @@ func (s *Server) pinTab(op, caller, named string) (store.TabRecord, error) {
 		own = s.tabs.pinOwner(named)
 	}
 	tab := s.tabs.Get(own)
-	if own == "" || tab == nil {
+	if own == "" || tab == nil || tab.Record.PanelOf != "" {
 		return r, errors.New("that tab can't have pins")
 	}
 	return tab.Record, nil
@@ -174,13 +181,16 @@ func (s *Server) registerPinCalls() {
 		case "remove":
 			var pin store.Pin
 			pin, err = s.tabs.takePin(tab.ID, a.ID)
-			out.Pin, out.Undo = shownPin(pin), "restore with this id puts it back, until InOut restarts"
+			out.Pin, out.Undo = shownPin(pin), "restore with this id puts it back, until InOut restarts or 20 more are removed"
 		case "restore":
 			var pin store.Pin
 			pin, err = s.tabs.putPinBack(tab.ID, a.ID)
 			out.Pin = shownPin(pin)
 		default:
 			err = fmt.Errorf("there's no action %q: it's list, add, open, remove or restore", a.Action)
+		}
+		if err == errTooManyPins {
+			err = fmt.Errorf("that tab has %d pins already, so remove one first", maxPins)
 		}
 		if err != nil {
 			return nil, err

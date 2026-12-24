@@ -117,7 +117,7 @@ type (
 		Action string `json:"action,omitempty" jsonschema:"list (unless given; with id, one pin's text), add, open (in its project's float, without moving their window), remove, or restore one removed"`
 		ID     string `json:"id,omitempty" jsonschema:"the pin, from list"`
 		Text   string `json:"text,omitempty" jsonschema:"for add"`
-		Tab    string `json:"tab,omitempty" jsonschema:"another tab's, for the harness and a project's main agent"`
+		Tab    string `json:"tab,omitempty" jsonschema:"another tab's id, for the harness and a project's main agent"`
 	}
 	sendArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
