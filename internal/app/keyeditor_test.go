@@ -482,7 +482,7 @@ func TestAHandEditIsntWrittenOver(t *testing.T) {
 	h.update(nil)
 	wantFile(t, path, "keys.board", `"ctrl+y"`)
 	wantFile(t, path, "keys.new-tab", "")
-	if text := pageText(t, h); strings.Contains(text, "is now") || !strings.Contains(text, "changed in the file") {
+	if text := foot(t, h); strings.Contains(text, "is now") || !strings.Contains(text, "changed in the file") {
 		t.Errorf("it says\n%s", text)
 	}
 	h.press("enter", "ctrl+p")
