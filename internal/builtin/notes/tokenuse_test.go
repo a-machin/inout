@@ -108,6 +108,18 @@ func TestLowStillFlagsAQuestion(t *testing.T) {
 	}
 	h.notify("claude/stop", map[string]any{"tab": "t1", "session": "s1", "cwd": project, "transcriptPath": path})
 	h.wait("the flag", "tab/flag", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Shall I push it?" })
+	again := func() int {
+		h.notify("claude/stop", map[string]any{"tab": "t1", "session": "s1", "cwd": project, "transcriptPath": path})
+		time.Sleep(200 * time.Millisecond)
+		return h.count("tab/flag", nil)
+	}
+	if n := again(); n != 1 {
+		t.Fatalf("%d flags for one turn", n)
+	}
+	h.prompt("t1", "not yet", "")
+	if n := again(); n != 2 {
+		t.Fatalf("%d flags once it's asked again, want 2", n)
+	}
 	if ran(logs) {
 		t.Fatal("it ran a model")
 	}
