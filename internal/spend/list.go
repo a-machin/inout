@@ -51,7 +51,7 @@ var list = []Entry{
 	{AboutAsk, "A main agent is asked once to write what its project is about", Stops,
 		"The user can write it in the project's settings."},
 	{ForumWake, "A forum post starts a turn in the session it names", Held,
-		"Posts that need no answer are to wait and arrive together. Until that's built they wake it as ever."},
+		"Posts marked as able to wait are to be held, and the others still wake it. Until holding is built they all do."},
 	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
 		"The work would stay stopped, with nobody told."},
 }
