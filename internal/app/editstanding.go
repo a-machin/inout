@@ -70,7 +70,9 @@ func (e *standingEditor) Took(m *Model) {
 	p := m.settingsPage
 	raw := m.asWritten("standingProjects")
 	if p.broken != nil {
-		raw, _ = settings.Raw(p.set.StandingProjects)
+		if raw, _ = settings.Raw(p.set.StandingProjects); e.list != nil {
+			raw, _ = json.Marshal(e.list) // as they were read last, one with a mistake too
+		}
 	}
 	list, ok := settings.Items(raw)
 	names := standingItems(list)
@@ -107,6 +109,8 @@ func (e *standingEditor) Took(m *Model) {
 	if form := e.form; form == nil || !form.changed() {
 		e.Goto(m, e.name)
 		e.form.again(form)
+	} else if i := slices.IndexFunc(e.list, func(one json.RawMessage) bool { return settings.SameValue(one, e.was) }); i >= 0 {
+		e.was = e.list[i] // as the file writes it, which saving looks for: a broken one's list isn't written so
 	}
 }
 
@@ -182,6 +186,17 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	if e.lost(json.RawMessage("null")) {
 		e.form.note += " " + standingLost
 	}
+}
+
+func (e *standingEditor) Add(*Model) func(m *Model) {
+	form := e.form
+	return func(*Model) { e.toAdd(form) }
+}
+
+// toAdd has form, made for a project that isn't in the list any more, add it.
+func (e *standingEditor) toAdd(form *placeForm) {
+	e.form, e.was, form.buttons, form.note = form, nil, form.buttons[:2], standingUse
+	form.on = min(form.on, len(form.fields)) // Save, when it was on Remove it
 }
 
 // save is Save. The folder and the role are looked for first, off the keys.
@@ -297,7 +312,7 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	c := tableChange("standingProjects", raw)
 	c.Refused = m.formBack("standingProjects", e.name, form, func() {
 		if e.form = form; e.at() < 0 {
-			e.was, form.buttons = nil, form.buttons[:2] // to be added again
+			e.toAdd(form)
 		}
 	})
 	if to == nil {

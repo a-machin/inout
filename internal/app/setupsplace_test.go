@@ -181,7 +181,7 @@ func TestUndoASetup(t *testing.T) {
 		t.Fatalf("not loaded:\n%s", h.setupRoom())
 	}
 	h.palettePick("undo the last setup")
-	if room := h.setupRoom(); !strings.Contains(room, "settings.json put back") || strings.Contains(room, "made-up") {
+	if room := h.setupRoom(); !strings.Contains(room, "settings.json put back") || !strings.Contains(room, "Animation: off → on") || strings.Contains(room, "made-up") {
 		t.Fatalf("\n%s", room)
 	}
 	if fileValue(t, path, "motion") != `"off"` {
