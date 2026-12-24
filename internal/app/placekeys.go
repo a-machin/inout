@@ -44,6 +44,10 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case p.aside && !(p.inside && m.stripEditor() != nil):
 		m.placeStripKey(name)
 		return true, nil
+	case name == "tab" && m.tabPutsBack(r):
+		p.input, p.box = nil, nil
+		m.settingsBack()
+		return true, nil
 	case p.box != nil:
 		if name == "esc" || name == "tab" || name == "shift+tab" {
 			p.leaving = leaving
@@ -319,7 +323,17 @@ func (m *Model) placeChoices(r settingRow) int {
 func (m *Model) placeAct(r settingRow) {
 	p := m.settingsPage
 	v := p.now(r)
-	defer func() { p.opened, p.leaving = p.typed(), false }()
+	defer func() {
+		p.opened, p.leaving = p.typed(), false
+		if a, ok := p.refusedText[r.id()]; ok && p.typing() { // so what was typed counts as not saved
+			delete(p.refusedText, r.id())
+			if a.box != nil {
+				p.box = aboutBox(a.box.Value())
+			} else {
+				p.input = NewInput(a.input.Value(), m.set.Vim)
+			}
+		}
+	}()
 	switch r.kind {
 	case rowChange:
 		if c, ok := p.moveOf(r); ok && !c.Undone {
@@ -792,6 +806,13 @@ func (m *Model) emptyPutsBack(r settingRow) bool {
 		return r.key != "name" && r.key != "model" && r.kind != rowLong
 	}
 	return r.kind == rowNumber || r.kind == rowWords || r.empty == ""
+}
+
+// tabPutsBack reports whether tab puts r back. It does in the empty box of a
+// project's setting that can be empty, where enter means that it's to have none.
+func (m *Model) tabPutsBack(r settingRow) bool {
+	p := m.settingsPage
+	return p.typing() && r.project != "" && (r.key == "model" || r.kind == rowLong) && strings.TrimSpace(p.typed()) == "" && m.canPutBack(r)
 }
 
 // colourNames are what the short set of colours are called.

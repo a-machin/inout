@@ -136,7 +136,7 @@ func TestChangedHasWhatChanged(t *testing.T) {
 	}
 	h.m.placeGroup(groupChanged)
 	text := pageText(t, h)
-	wantSaid(t, "Changed", text, "WHAT CHANGED, LATEST FIRST", "2 older ones", "just now", "DIFFERENT FROM THE DEFAULT", "Put every setting back")
+	wantSaid(t, "Changed", text, "WHAT CHANGED, LATEST FIRST", "2 older ones", "just now", "DIFFERENT FROM THE DEFAULT", "Put all back to how InOut comes")
 	clickOn(t, h, "older ones", 1)
 	if strings.Contains(pageText(t, h), "older ones") {
 		t.Error("the older ones didn't show")

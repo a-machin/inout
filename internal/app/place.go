@@ -563,7 +563,7 @@ func (m *Model) unsaved() string {
 	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !p.beingSaved() {
 		return "What you typed"
 	}
-	if p.input != nil && p.typed() != p.opened {
+	if p.input != nil && p.typed() != p.opened && !p.beingSaved() {
 		return "What you typed"
 	}
 	if e := m.editor(r.project, r.key); e != nil && p.inside {

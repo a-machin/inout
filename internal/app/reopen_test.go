@@ -34,7 +34,9 @@ func TestSettingsOpenWithNothingTyped(t *testing.T) {
 func TestAPairChangedByHandMeanwhile(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":{"light":"light","dark":"nord"}}`)
 	h.resize(160, 45)
-	h.palettePick("light theme")
+	h.press("ctrl+b", ",")
+	goToRow(t, h, "Theme in light mode")
+	h.press("enter")
 	if r := h.m.rowNow(); r.key != lightKey || h.m.themes == nil {
 		t.Fatalf("it's on %s", r.key)
 	}
@@ -45,7 +47,5 @@ func TestAPairChangedByHandMeanwhile(t *testing.T) {
 	if got := strings.Join(strings.Fields(fileValue(t, path, "theme")), ""); got != `{"light":"light","dark":"dracula"}` {
 		t.Errorf("the file has %s", got)
 	}
-	if !strings.Contains(h.plain(), "changed in the file") {
-		t.Errorf("nothing says so:\n%s", h.plain())
-	}
+	wantSaid(t, "beside it", foot(t, h), "it was changed in the file just before")
 }

@@ -281,8 +281,11 @@ func TestAFailedSaveGoesBack(t *testing.T) {
 		t.Fatal("it isn't the window's at once")
 	}
 	w.settle()
-	if w.m.look.id != "nord" || w.m.theme != loaded(t, "nord") || w.m.set.Theme.Name != "nord" || !strings.HasPrefix(w.m.notice, "Couldn't save settings.json: ") {
-		t.Errorf("showing %s, saying %q", w.m.look.id, w.m.notice)
+	said := w.m.settingsPage.said // beside the theme
+	w.m.CloseFloat()              // the list tries on the one it's on
+	w.send(themeSettledMsg{-1})   // the end of the Update that's in
+	if w.m.look.id != "nord" || w.m.theme != loaded(t, "nord") || w.m.set.Theme.Name != "nord" || !strings.HasPrefix(said, "Couldn't save settings.json: ") {
+		t.Errorf("showing %s, saying %q", w.m.look.id, said)
 	}
 	if w.toldServer() {
 		t.Error("the server was told of a change that isn't there")

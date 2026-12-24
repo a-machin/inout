@@ -168,9 +168,9 @@ func (m *Model) settingsRows() []settingRow {
 		if len(stays) > 0 {
 			about += " Not " + strings.Join(stays, ", ") + ": undo couldn't bring back a value that isn't kept, as it could be a password."
 		}
-		rows = append(rows, settingRow{key: resetKey, label: "Put every setting back to how InOut comes…", kind: rowReset, group: groupChanged,
+		rows = append(rows, settingRow{key: resetKey, label: "Put all back to how InOut comes…", kind: rowReset, group: groupChanged,
 			about: about, idle: len(goes) == 0,
-			entry: settings.Entry{Name: resetKey, Label: "Put every setting back to how InOut comes", Find: "reset defaults factory restore clear all"}})
+			entry: settings.Entry{Name: resetKey, Label: "Put all back to how InOut comes", Find: "every setting reset defaults factory restore clear all"}})
 	}
 	return rows
 }
@@ -404,16 +404,17 @@ type settingsPage struct {
 	on       int    // and on this one of its choices
 	nav      *keys.Nav
 
-	input   *Input       // the text box on the selected setting
-	box     *textbox.Box // the text box for one of a few lines
-	asks    []settingAsk // what the server has been asked and hasn't answered, oldest first
-	said    string       // why the last one was refused, or when it counts, until the next key
-	kept    bool         // it's the second
-	opened  string       // what the text box opened with
-	mixed   bool         // a colour's box was the last thing used, not its choices
-	leaving bool         // leaving has been asked for once, with something unsaved
-	mix     colourDials  // the dials while a colour is typed
-	mixLike string       // the state the colour on them could be taken for
+	input       *Input                // the text box on the selected setting
+	box         *textbox.Box          // the text box for one of a few lines
+	asks        []settingAsk          // what the server has been asked and hasn't answered, oldest first
+	said        string                // why the last one was refused, or when it counts, until the next key
+	kept        bool                  // it's the second
+	opened      string                // what the text box opened with
+	refusedText map[string]settingAsk // by row, what was typed and left while it was being saved, and then wasn't
+	mixed       bool                  // a colour's box was the last thing used, not its choices
+	leaving     bool                  // leaving has been asked for once, with something unsaved
+	mix         colourDials           // the dials while a colour is typed
+	mixLike     string                // the state the colour on them could be taken for
 
 	moves   []placeMove       // what has been changed, newest first (placechanges.go)
 	stays   string            // the row kept in Changed though it's back at its default, until it's left

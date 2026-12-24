@@ -524,6 +524,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		for _, one := range strings.Split(ansi.Strip(p.box.View(w)), "\n") {
 			add(text.Render(one))
 		}
+		if m.tabPutsBack(r) {
+			wrapped("With nothing typed, enter leaves it empty, and tab takes it off, so that an agent can write one.", muted)
+		}
 	case p.input != nil:
 		shown, at := settingsInputView(p.input, w-2)
 		d.x, d.y, d.cursor = at+3, len(d.lines), true
@@ -537,6 +540,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		}
 		if r.usual != "" && p.input.Value() == "" && m.emptyPutsBack(r) {
 			wrapped("With nothing typed, enter puts it back to "+r.usual+".", muted)
+		} else if m.tabPutsBack(r) {
+			wrapped("With nothing typed, enter leaves it to the agent, and tab goes back to "+r.usual+".", muted)
 		}
 		if p.mixing(r) {
 			for i, dial := range p.mix.rows(t, w) {
