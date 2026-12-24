@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -158,5 +159,134 @@ func TestAskShowsWhatItLeavesOutWithV(t *testing.T) {
 	h.press("v")
 	if p := h.plain(); strings.Contains(p, "made-up-word") || !strings.Contains(p, "It may type into any tab.") {
 		t.Errorf("the next one is\n%s", p)
+	}
+}
+
+// A word with a y or an n in it, typed as an agent's question opens, never
+// answers it, however slowly, nor does one that's pasted.
+func TestAWordTypedAsAnAsksOpensDoesntAnswerIt(t *testing.T) {
+	for _, gap := range []time.Duration{0, 80 * time.Millisecond, 600 * time.Millisecond, 999 * time.Millisecond} {
+		for _, word := range []string{"yesterday", "any", "no way"} {
+			h, now := noteHarness(t)
+			h.server(askMsg("q1", true))
+			for _, r := range word {
+				*now = now.Add(gap)
+				h.press(string(r))
+			}
+			h.srv.none(t, protocol.TypeAsk)
+			h.srv.none(t, protocol.TypeKey)
+			if !strings.Contains(h.plain(), "Install Tally") {
+				t.Fatalf("%q every %v took it away", word, gap)
+			}
+			*now = now.Add(typingPause)
+			h.press("y")
+			if a := h.srv.last(t, protocol.TypeAsk); a.Choice != "y" {
+				t.Errorf("%q every %v, then y sent %+v", word, gap, a)
+			}
+		}
+	}
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	*now = now.Add(typingPause)
+	for range 2 {
+		h.update(tea.PasteMsg{Content: "yesterday\ny"})
+	}
+	h.press("y") // too soon after the paste
+	h.srv.none(t, protocol.TypeAsk)
+	h.srv.none(t, protocol.TypePaste)
+	*now = now.Add(typingPause)
+	h.press("esc")
+	if a := h.srv.last(t, protocol.TypeAsk); a.Choice != "n" {
+		t.Errorf("esc sent %+v", a)
+	}
+}
+
+// Nor does a word begun once it would take a key, unless it starts with one.
+func TestAWordTypedAtAnAskDoesntAnswerIt(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	*now = now.Add(time.Minute)
+	for _, k := range []string{"e", "v", "e", "r", "y"} {
+		h.press(k)
+	}
+	h.srv.none(t, protocol.TypeAsk)
+}
+
+// It says it's waiting, and nothing moves when that goes, which it does by
+// itself. The window's own questions keep their short wait and say nothing.
+func TestAnAskSaysItsWaiting(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	before := h.plain()
+	if !strings.Contains(before, pauseToAnswer) || !h.m.pauseTicking {
+		t.Fatalf("it doesn't say so, or nothing wakes the window:\n%s", before)
+	}
+	*now = now.Add(typingPause)
+	h.update(pauseOverMsg{})
+	after := h.plain()
+	if after != strings.Replace(before, pauseToAnswer, strings.Repeat(" ", len(pauseToAnswer)), 1) {
+		t.Errorf("more than the words went:\n%s\n%s", before, after)
+	}
+	h.press("e")
+	if !strings.Contains(h.plain(), pauseToAnswer) || !h.m.pauseTicking {
+		t.Error("a key doesn't start the wait again")
+	}
+	own, now := noteHarness(t)
+	own.m.ask("Quit?", "Your tabs keep running.", "quit", "stay", func() tea.Cmd { return nil })
+	if strings.Contains(own.plain(), pauseToAnswer) {
+		t.Error("the window's own question says it")
+	}
+	*now = now.Add(offerArm)
+	own.press("y")
+	if own.m.mode == modeConfirm {
+		t.Error("the window's own question waits longer")
+	}
+}
+
+// A click on an answer, in the box or the bottom bar, can't be typing.
+func TestAClickAnswersAnAskAtOnce(t *testing.T) {
+	for where, label := range map[string]string{"the box": "y install it", "the bar": "n/esc don't"} {
+		h, _ := noteHarness(t)
+		h.server(askMsg("q1", true))
+		h.press("y") // and right after a key
+		x, y := -1, -1
+		for i, row := range strings.Split(h.plain(), "\n") {
+			if at := strings.Index(row, label); at >= 0 {
+				x, y = ansi.StringWidth(row[:at]), i
+				break // the bar says it too, lower down
+			}
+		}
+		if x < 0 {
+			t.Fatalf("%s has no %q:\n%s", where, label, h.plain())
+		}
+		h.clicked(x, y)
+		if a := h.srv.last(t, protocol.TypeAsk); a.Choice != label[:1] {
+			t.Errorf("a click in %s sent %+v", where, a)
+		}
+	}
+}
+
+// The second press of a double-click that it opened in the middle of isn't.
+func TestADoubleClickAsAnAskOpensDoesntAnswerIt(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	x, y := -1, -1
+	for i, row := range strings.Split(h.plain(), "\n") {
+		if at := strings.Index(row, "y install it"); at >= 0 {
+			x, y = ansi.StringWidth(row[:at]), i
+			break
+		}
+	}
+	h.server(askMsg("q1", false))
+	*now = now.Add(time.Minute)
+	h.clicked(x, y)
+	h.server(askMsg("q2", true))
+	*now = now.Add(200 * time.Millisecond)
+	h.clicked(x, y)
+	h.srv.none(t, protocol.TypeAsk)
+	*now = now.Add(doubleClick)
+	h.clicked(x, y)
+	if a := h.srv.last(t, protocol.TypeAsk); a.ID != "q2" || a.Choice != "y" {
+		t.Errorf("a click after it sent %+v", a)
 	}
 }

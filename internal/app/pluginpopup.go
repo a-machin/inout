@@ -337,12 +337,25 @@ func (m *Model) confirmBox() string {
 	room := m.confirmRoom()
 	answers := m.confirmAnswers(room)
 	rows := bodyRows(c.body, text, min(popupBodyWidth, room), tabH-3-len(answers))
+	if c.asked != "" && len(rows) == 0 {
+		rows = []string{""}
+	}
+	gap := len(rows) - 1
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
 			parts = append(parts, keyStyle.Background(t.KeyCap).Render(a.shown)+text.Background(t.Button).Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
+	}
+	if m.askPausing() {
+		// In the gap over the answers and no wider than the rest, so nothing
+		// moves when it goes.
+		wide := 0
+		for _, row := range rows {
+			wide = max(wide, ansi.StringWidth(row))
+		}
+		rows[gap] = muted.Render(ansi.Truncate(pauseToAnswer, wide, "…"))
 	}
 	return m.raisedBox(" "+cutQuestion(c.title, room)+" ", "", rows)
 }
