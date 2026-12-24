@@ -6,6 +6,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"strings"
@@ -13,7 +14,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 // listen waits for the server's next message. The window is drawn once after
@@ -27,12 +30,13 @@ func (m *Model) listen() tea.Cmd {
 		if !ok {
 			return serverGoneMsg{gen}
 		}
+		came := perflog.Now()
 		var before []protocol.Message
 		for onlyRows(msg) {
 			select {
 			case next, ok := <-ch:
 				if !ok {
-					return serverMsg{gen, before, msg} // the next listen finds it closed
+					return serverMsg{gen, before, msg, came} // the next listen finds it closed
 				}
 				before, msg = append(before, msg), next
 				continue
@@ -40,7 +44,7 @@ func (m *Model) listen() tea.Cmd {
 			}
 			break
 		}
-		return serverMsg{gen, before, msg}
+		return serverMsg{gen, before, msg, came}
 	}
 }
 
@@ -167,7 +171,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeProjectSet:
-		m.projectSetAnswered(msg.ID, "")
+		var err error
+		if msg.Text != "" {
+			err = settingslog.ErrNotNoted
+		}
+		m.projectSetAnswered(msg.ID, err)
+	case protocol.TypeSettingsNoted:
+		m.later(fileWork{})
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
 		// take it here too, without telling the server again.
@@ -234,6 +244,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.closedTabs(msg)
 	case protocol.TypePopup:
 		m.popupArrived(msg)
+	case protocol.TypeAsk:
+		m.askArrived(msg)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
@@ -258,7 +270,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
 		}
-		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, msg.Text) {
+		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, errors.New(msg.Text)) {
 			return
 		}
 		if m.agentsRefused(msg.ID) {

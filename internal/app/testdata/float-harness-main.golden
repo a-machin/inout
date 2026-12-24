@@ -6,10 +6,10 @@
 ╭ PROJECTS ─────│                            │> what's everyone waiting on?                                                                                                            │               │
 │▎1 ✳ Main harne│ 1 ✳ Main harness   ^⇧space │                                                                                                                                         │               │
 │ ⌂ Top level   │ 2 🔔 Notifications    ^b N │⏺ Two sessions need you:                                                                                                                 │               │
-│ ▾ inout       │                            │                                                                                                                                         │               │
-│   2 InOut     │ SHELLS                     │  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.                                                                   │               │
-│▎  3 Decisions │ + New shell                │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
-│   4 InOut plug│                            │                                                                                                                                         │               │
+│ ▾ inout       │ 3 ⚙ Settings           ^⇧, │                                                                                                                                         │               │
+│   2 InOut     │                            │  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.                                                                   │               │
+│▎  3 Decisions │ SHELLS                     │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
+│   4 InOut plug│ + New shell                │                                                                                                                                         │               │
 │   5 InOut rede│                            │  Eleven others are working and don't need anything.                                                                                     │               │
 │ ▾ kitchen-time│                            │                                                                                                                                         │               │
 │   6 AB-616 Ses│                            │> tell R1 the tag is v2.4.1                                                                                                              │               │

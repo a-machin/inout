@@ -15,12 +15,12 @@ func TestAnOldFileReadsAsBefore(t *testing.T) {
 		"theme": "nord", "layout": "compact", "frames": "all", "topBar": false, "keyHints": false,
 		"motion": "off", "tabIcons": "symbols", "lineNumbers": "always", "clock": "12h", "column1Width": 40, "column2Width": 50,
 		"vim": false, "prefix": "ctrl+a", "keyPopup": {"corner": "top-right", "delayMs": 0}, "keys": {"help": "f1"}, "wheelLines": 5,
-		"notify": false, "notifications": {"needsYou": false, "finished": false, "stopped": false, "sound": "Frog", "quiet": "22:00-07:00"},
+		"notify": false, "notifications": {"needsYou": false, "finished": false, "stopped": false, "sound": "Frog", "quiet": "22:00-07:00"}, "memoryNotice": false,
 		"agent": "codex", "model": "big", "reopenTabs": false, "scrollback": 11000, "sleepAfterHours": 24, "archiveAfterHours": 48,
 		"harness": {"freshAfterMinutes": 0}, "contextWindows": {"some-model": 300000},
 		"shell": "/bin/sh", "view": ["less", "-R"], "edit": ["code", "--wait"],
 		"improvements": {"enabled": false, "day": "friday", "time": "17:30", "excerpts": true},
-		"standingProjects": [{"name": "Garden"}], "plugins": {"notes": {"record": false}}, "autoUpdate": false}`
+		"standingProjects": [{"name": "Garden"}], "plugins": {"notes": {"record": false}}, "autoUpdate": false, "stopPkill": false}`
 	s := load(t, file)
 	if len(s.Problems) > 0 {
 		t.Fatalf("it has problems: %v", s.Problems)

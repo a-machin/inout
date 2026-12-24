@@ -461,6 +461,7 @@ func TestMouse(t *testing.T) {
 	// Text isn't for clicking, and neither is the space under the rows.
 	for _, y := range []int{1, len(colRows(h)) + 3} {
 		h.clicked(40, y)
+		h.m.CloseFloat() // the project's name opens its settings
 		if s := h.m.Selection(); s.Tab != "c" {
 			t.Fatalf("a click on row %d opened %q", y, s.Tab)
 		}

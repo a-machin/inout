@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/layout"
@@ -132,6 +133,9 @@ type Settings struct {
 	// improvements. Notifications has which of them.
 	Notify        bool          `json:"notify"`
 	Notifications Notifications `json:"notifications"`
+	// MemoryNotice is whether the window says when the computer is very short
+	// of memory, and what would free the most.
+	MemoryNotice bool `json:"memoryNotice"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -182,6 +186,9 @@ type Settings struct {
 	// AutoUpdate is whether InOut looks for a new release and installs it by
 	// itself. `inout update` works either way.
 	AutoUpdate bool `json:"autoUpdate"`
+	// StopPkill is whether inout hook refuses an agent's command that uses
+	// pkill or killall.
+	StopPkill bool `json:"stopPkill"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
 	// empty for the agent's own default. One that can't be used is in
@@ -217,13 +224,34 @@ const MaxWheelLines = 20
 
 func defaults() Settings {
 	s := plainDefaults()
-	if !hasNvim() {
+	if there := nvim.Load(); there == nvimGone || there == nvimUnknown && !lookForNvim() {
 		s.View, s.Edit = withoutNvim(true), withoutNvim(false)
 	}
 	return s
 }
 
-// hasNvim looks through PATH, so nothing that draws may ask it.
+// nvim is whether there was an nvim when a settings file was last read from the
+// disk. The defaults go by it, as they're asked for while a key is handled,
+// when nothing may be read.
+var nvim atomic.Int32
+
+const (
+	nvimUnknown = iota
+	nvimHere
+	nvimGone
+)
+
+// lookForNvim looks for it again.
+func lookForNvim() bool {
+	if hasNvim() {
+		nvim.Store(nvimHere)
+		return true
+	}
+	nvim.Store(nvimGone)
+	return false
+}
+
+// hasNvim looks through PATH, so only what reads the disk may ask it.
 var hasNvim = func() bool {
 	_, err := exec.LookPath("nvim")
 	return err == nil
@@ -236,25 +264,26 @@ func plainDefaults() Settings {
 		shell = "/bin/zsh"
 	}
 	return Settings{
-		Prefix:      "ctrl+b",
-		Shell:       shell,
-		Scrollback:  10000,
-		View:        []string{"nvim", "-R"},
-		Edit:        []string{"nvim"},
-		Keys:        map[string]string{},
-		Vim:         true,
-		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
-		LineNumbers: "copy",
-		TabIcons:    "emoji",
-		Notify:      true,
-		Motion:      "auto",
-		Theme:       NamedTheme("dark"),
-		Layout:      "full",
-		Frames:      "focused",
-		Harness:     Harness{FreshAfterMinutes: 30},
-		TopBar:      true,
-		KeyHints:    true,
-		ReopenTabs:  true,
+		Prefix:       "ctrl+b",
+		Shell:        shell,
+		Scrollback:   10000,
+		View:         []string{"nvim", "-R"},
+		Edit:         []string{"nvim"},
+		Keys:         map[string]string{},
+		Vim:          true,
+		KeyPopup:     KeyPopup{Corner: "bottom-left", DelayMs: 300},
+		LineNumbers:  "copy",
+		TabIcons:     "emoji",
+		Notify:       true,
+		MemoryNotice: true,
+		Motion:       "auto",
+		Theme:        NamedTheme("dark"),
+		Layout:       "full",
+		Frames:       "focused",
+		Harness:      Harness{FreshAfterMinutes: 30},
+		TopBar:       true,
+		KeyHints:     true,
+		ReopenTabs:   true,
 
 		ArchiveAfterHours: 24,
 		Clock:             "24h",
@@ -262,6 +291,7 @@ func plainDefaults() Settings {
 		Column2Width:      layout.Col2Max,
 		WheelLines:        3,
 		AutoUpdate:        true,
+		StopPkill:         true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},

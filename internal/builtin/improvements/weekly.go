@@ -4,6 +4,7 @@ package improvements
 // M turns it on once the user has said yes.
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 // Runs is the weekly run as the settings have it.
@@ -51,7 +53,14 @@ func (weeklySettings) Runs() Runs {
 }
 
 func (weeklySettings) TurnOn() error {
-	return settings.Set(paths.Settings(), "improvements.enabled", true)
+	to, err := settings.Raw(true)
+	if err == nil {
+		_, err = settingslog.Make(paths.Settings(), paths.SettingChanges(), settingslog.Change{Move: settings.Move{Name: "improvements.enabled", To: to}})
+	}
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		return nil // it's on, though it can't be undone
+	}
+	return err
 }
 
 // canTurnOn says the weekly run is off and M can turn it on.

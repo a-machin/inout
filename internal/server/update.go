@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/update"
 	"github.com/AaronMachin/inout/internal/version"
@@ -73,6 +74,7 @@ func withUpdater(u *updater) func(*Server) {
 func binaryProtocol(bin string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	defer perflog.Ran("inout")()
 	out, err := exec.CommandContext(ctx, bin, "version", "--protocol").Output()
 	if err != nil {
 		return 0, fmt.Errorf("asking %s its protocol: %w", bin, err)
@@ -233,7 +235,7 @@ func (s *Server) idle() bool {
 	if !last.IsZero() && s.clock().Sub(last) < s.upd.quiet {
 		return false
 	}
-	return !s.popupOpen()
+	return !s.popupOpen() && !s.asksWaiting()
 }
 
 // popupOpen says whether a plugin popup or input is waiting on an answer

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -64,10 +63,28 @@ type Computer struct {
 	Program func(name string) bool
 	// Plugin reports whether a plugin is installed.
 	Plugin func(id string) bool
-	Now    func() time.Time
+	// Declared is what the plugins here say their settings can be.
+	Declared func() settings.PluginSettings
+	Now      func() time.Time
 }
 
 func (c Computer) settingsFile() string { return filepath.Join(c.ConfigDir, "settings.json") }
+
+func (c Computer) declared() settings.PluginSettings {
+	if c.Declared == nil {
+		return nil
+	}
+	return c.Declared()
+}
+
+// dotted is p's name with dots, as plugins.tally.step.
+func dotted(p settings.Part) string {
+	return strings.Join(append([]string{p.Setting.Name}, p.Entry...), ".")
+}
+
+// MayBeSecret is Left's Why for a plugin's value that isn't known to be safe
+// to show. Its What is the setting's name.
+const MayBeSecret = "it could be a password"
 
 // Left is something that wasn't saved or won't be loaded, and why.
 type Left struct{ What, Why string }
@@ -223,7 +240,7 @@ func marshal(v any) ([]byte, error) {
 
 // goodID is a file's name before its ending. No separator and no dot at the
 // front, so nothing in a setup is written outside its folder.
-var goodID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
+var goodID = onUse(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
 
 // own is the user's files in f, and what is there and can't be saved.
 func (c Computer) own(f folder) (items []Item, left []Left, err error) {
@@ -241,7 +258,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			continue
 		}
 		what := f.one + " " + id
-		if !goodID.MatchString(id) {
+		if !goodID().MatchString(id) {
 			left = append(left, Left{what, "its name can only have letters, digits, -, _ and ."})
 			continue
 		}
@@ -319,12 +336,12 @@ func secretPart(p settings.Part) bool {
 // secretish is a program's option or variable that is likely to be given a
 // secret, such as --access-key abc or PGPASS=abc, a password in an address,
 // and a key by its usual start.
-var secretish = regexp.MustCompile(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
 
 // secretArg is whether a command line looks like it has a secret in it.
 // Codex's env_key is the name of a variable, not what's in it.
 func secretArg(line string) bool {
-	return slices.ContainsFunc(secretish.FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
+	return slices.ContainsFunc(secretish().FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
 }
 
 // allOf is the next JSON value with every entry of an object, each on its
@@ -401,8 +418,11 @@ func (c Computer) Save() (data []byte, f File, left []Left, err error) {
 	for _, name := range unknown {
 		left = append(left, Left{clean(name), "it isn't a setting this InOut knows"})
 	}
+	declared := c.declared()
 	parts = slices.DeleteFunc(parts, func(p settings.Part) bool {
 		switch {
+		case p.Setting.Name == "plugins" && !declared.Shows(dotted(p), p.Raw):
+			left = append(left, Left{clean(strings.TrimPrefix(dotted(p), "plugins.")), MayBeSecret})
 		case p.Wrong != "":
 			left = append(left, Left{label(p), clean(p.Wrong)})
 		case secretPart(p):
@@ -482,7 +502,7 @@ func Parse(data []byte) (File, error) {
 			return File{}, errors.New("this file stops before its end, so it wasn't copied or saved whole")
 		case errors.As(err, &syntax):
 			line := 1 + bytes.Count(data[:min(int(syntax.Offset), len(data))], []byte("\n"))
-			return File{}, fmt.Errorf("line %d isn't JSON: %w", line, err)
+			return File{}, fmt.Errorf("line %d isn't JSON, so none of it was used", line) // not what's there, which may be a password
 		}
 		return File{}, ErrNotSetup
 	}
@@ -519,7 +539,7 @@ func Parse(data []byte) (File, error) {
 		}
 		seen := map[string]bool{}
 		for _, id := range sorted(files) {
-			if !goodID.MatchString(id) {
+			if !goodID().MatchString(id) {
 				return File{}, fmt.Errorf("it has a %s called %q, which can't be the name of a file here", kind.one, clean(id))
 			}
 			if seen[strings.ToLower(id)] {

@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // lightWait is how long a program asked for the computer's setting has.
@@ -22,6 +24,7 @@ func Light() (light, ok bool) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.WaitDelay = lightWait
+		defer perflog.Ran("asking the desktop")()
 		out, err := cmd.Output()
 		return string(out), err
 	}

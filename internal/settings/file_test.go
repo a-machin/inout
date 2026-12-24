@@ -90,3 +90,17 @@ func TestABrokenFileInMemory(t *testing.T) {
 		t.Errorf("vim %v, %v", s.Vim, err)
 	}
 }
+
+// A window asks for these while it handles a key, when nothing may be read.
+func TestOnlyReadingTheFileLooksForNvim(t *testing.T) {
+	was, looked := hasNvim, 0
+	t.Cleanup(func() { hasNvim = was; lookForNvim() })
+	hasNvim = func() bool { looked++; return false }
+	f := Read(write(t, `{"vim": true}`))
+	read := looked
+	s, err := f.Settings(Settings{})
+	edit, _ := Named("edit")
+	if err != nil || !reflect.DeepEqual(s.Edit, edit.Default()) || looked != read || read == 0 {
+		t.Errorf("%v, %q, looked %d times and then %d", err, s.Edit, read, looked-read)
+	}
+}

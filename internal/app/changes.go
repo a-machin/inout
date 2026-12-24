@@ -23,6 +23,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -318,7 +319,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 // be copied copied.
 func (m *Model) Left() {
 	m.saver.save()
-	m.finishWork()
+	m.finishWork(os.Stderr)
 	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {
@@ -396,6 +397,7 @@ func (f *changesFloat) askGit(m *Model, ctx context.Context, roots []string, hom
 	}
 	limited, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
+	defer perflog.Ran("git")()
 	cmd := exec.CommandContext(limited, "git", "-C", root, "--no-optional-locks", "status", "--porcelain", "-z", untracked)
 	// It never goes on to a repo above root, and says what's wrong in English.
 	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root), "LC_ALL=C")

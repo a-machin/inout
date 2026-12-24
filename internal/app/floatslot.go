@@ -450,7 +450,7 @@ func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // floatLayer is layers with float f drawn over them, what's under dimmed when
 // it asks.
 func (m *Model) floatLayer(layers []*lipgloss.Layer, f Float) []*lipgloss.Layer {
-	if f.Dims() {
+	if s, is := f.(*scopeFloat); f.Dims() && !(is && s.aside(m)) {
 		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme))}
 	}
 	if r := m.slotRect(f); r.W > 0 && r.H > 0 {

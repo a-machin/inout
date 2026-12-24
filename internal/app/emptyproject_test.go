@@ -39,7 +39,7 @@ func TestEmptyProjectStaysEmpty(t *testing.T) {
 
 	// A page over the terminal and off it again.
 	h = emptyWindow(t)
-	h.m.mode = modeSettings
+	h.m.openSettings()
 	h.m.syncCovered()
 	wantShows(t, h, "under the settings", ":")
 }

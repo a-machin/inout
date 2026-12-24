@@ -42,7 +42,8 @@ const (
 	// ReloadAllTabs every tab; both ask first.
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
-	// CarryOn starts again the sessions that a failed sign-in stopped.
+	// CarryOn starts again the sessions that a failed sign-in stopped, or that
+	// are still stopped after a usage limit has lifted.
 	CarryOn  Action = "carry-on"
 	CopyMode Action = "copy-mode"
 	Palette  Action = "palette"
@@ -260,7 +261,7 @@ var labels = map[Action]string{
 	RenameTab:        "Rename tab",
 	ReloadTab:        "Reload tab",
 	ReloadAllTabs:    "Reload all tabs",
-	CarryOn:          "Carry on after signing in",
+	CarryOn:          "Carry on stopped sessions",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Zoom",
@@ -550,8 +551,14 @@ type Keymap struct {
 	// refused why one they gave it won't do.
 	ownAfter map[Action]string
 	refused  map[Action]string
+	// noneAfter is the actions the settings leave without a key after the
+	// prefix.
+	noneAfter map[Action]bool
+	// quiet is a keymap made to see what a change would do: it logs nothing.
+	quiet bool
 	// PluginProblems is the keys the settings give plugins' commands that
-	// WithPlugins couldn't, another plugin having one too.
+	// WithPlugins couldn't, another plugin having one too, or that take
+	// ordinary typing.
 	PluginProblems []OwnProblem
 	// added is the action of each default key marked added, unless the
 	// settings gave that action a key.
@@ -681,7 +688,9 @@ func Resolve(s settings.Settings) Keymap {
 				continue
 			}
 			for _, k := range d.keys {
-				km.direct[k] = d.action
+				if k != km.prefix { // it starts the prefix, whatever has it by default
+					km.direct[k] = d.action
+				}
 			}
 		}
 	}
@@ -699,17 +708,17 @@ const paletteKey = ":"
 // keys it had.
 func (km *Keymap) resolveAfter(wants map[Action]string) {
 	km.after, km.ownAfter, km.refused = map[string]Action{}, map[Action]string{}, map[Action]string{}
+	km.noneAfter = map[Action]bool{}
 	by := map[string]Action{}
 	for _, a := range slices.Sorted(maps.Keys(wants)) {
 		k := wants[a]
 		holder, taken := by[k]
+		why := km.neverAfter(a, k)
 		switch {
-		case k == km.prefix:
-			km.refused[a] = "it's the prefix"
-		case k == "esc":
-			km.refused[a] = "it lets go of the prefix"
-		case k == paletteKey && a != Palette:
-			km.refused[a] = "the palette always keeps it"
+		case k == "":
+			km.noneAfter[a] = true
+		case why != "":
+			km.refused[a] = why
 		case taken:
 			km.refused[a] = string(holder) + " has it"
 		default:
@@ -719,7 +728,7 @@ func (km *Keymap) resolveAfter(wants map[Action]string) {
 	for _, items := range afterPrefix {
 		for _, it := range items {
 			for i, k := range it.keys {
-				if _, moved := km.ownAfter[it.actions[i]]; !moved {
+				if _, moved := km.ownAfter[it.actions[i]]; !moved && !km.noneAfter[it.actions[i]] {
 					km.after[k] = it.actions[i]
 				}
 			}
@@ -802,8 +811,13 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.plugins = slices.Clone(km.plugins)
 	out.menu = slices.Clone(km.menu)
 	out.PluginProblems = nil
+	logf := func(format string, args ...any) {
+		if !km.quiet {
+			log.Printf(format, args...)
+		}
+	}
 	refuse := func(p PluginKey, bySettings bool, key, why string) {
-		log.Printf("keys: %s can't have %q: %s", p.Command, key, why)
+		logf("keys: %s can't have %q: %s", p.Command, key, why)
 		if bySettings {
 			out.PluginProblems = append(out.PluginProblems, OwnProblem{p.Command, fmt.Sprintf("%s can't have %s: %s", p.Command, key, why)})
 		}
@@ -818,17 +832,24 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 		switch {
 		case direct == out.prefix:
-			refuse(p, bySettings, direct, "it's the prefix")
+			refuse(p, bySettings, direct, WhyPrefix)
 		case held:
 			refuse(p, bySettings, direct, string(holder)+" has it")
 		default:
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
+			if text := costs(p.Command, direct); bySettings && text != "" {
+				out.PluginProblems = append(out.PluginProblems, OwnProblem{p.Command, text})
+			}
 		}
 	}
 	keptAfter := map[Action]bool{} // the commands whose key after the prefix is the settings'
 	bindAfter := func(p PluginKey, pc *pluginCommand, k string, bySettings bool) {
+		if k == "" { // the settings leave it without one
+			keptAfter[Action(p.Command)] = true
+			return
+		}
 		if why := out.noAfter(k); why != "" {
 			refuse(p, bySettings, "prefix "+k, why)
 			return
@@ -847,10 +868,10 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 		used[c.ID] = true
 		if km.indexOf(a) >= 0 {
-			log.Printf("keys: plugin command %q has the same id as an action", c.ID)
+			logf("keys: plugin command %q has the same id as an action", c.ID)
 			return
 		}
-		if override.Direct == "" && !override.HasAfter {
+		if override.Direct == "" && override.After == "" {
 			return
 		}
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
@@ -894,7 +915,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			continue
 		}
 		if km.indexOf(a) >= 0 {
-			log.Printf("keys: plugin command %q has the same id as an action", p.Command)
+			logf("keys: plugin command %q has the same id as an action", p.Command)
 			used[p.Command] = true
 			skipped[p.Command] = true
 			continue
@@ -938,7 +959,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		log.Printf("keys: settings name an action %q that doesn't exist", name)
+		logf("keys: settings name an action %q that doesn't exist", name)
 	}
 	return out
 }
@@ -946,14 +967,8 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 // noAfter is why a plugin's command can't have k after the prefix, "" when it
 // can.
 func (km Keymap) noAfter(k string) string {
-	if k == km.prefix {
-		return "it's the prefix"
-	}
-	if k == "esc" {
-		return "it lets go of the prefix"
-	}
-	if k == paletteKey {
-		return "the palette always keeps it"
+	if why := km.neverAfter("", k); why != "" {
+		return why
 	}
 	if holder, taken := km.after[k]; taken {
 		return string(holder) + " has it"
@@ -1268,8 +1283,6 @@ func (km Keymap) DirectKey(a Action) string {
 	return ""
 }
 
-// modifiers are the names of the modifiers, in the order the decoder writes
-// them.
 // CanonKey is k as a key press is named (see keyname.Canon).
 func CanonKey(k string) string { return keyname.Canon(k) }
 

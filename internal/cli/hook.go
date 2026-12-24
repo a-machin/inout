@@ -13,7 +13,10 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/shellcmd"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -36,7 +39,7 @@ const postLines = 40
 // says so. Every piece of text InOut gives Claude about
 // flagging says the same as this (and the MCP server's instructions).
 func sessionStartNote(inout, restarted string) string {
-	note := `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run ` + shellQuote(inout) + ` tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and ` + shellQuote(inout) + ` help lists the rest.`
+	note := `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run ` + shellQuote(inout) + ` tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and ` + shellQuote(inout) + ` help lists the rest.`
 	switch restarted {
 	case "reload":
 		note += "\n\nInOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
@@ -130,7 +133,8 @@ type hookAnswer struct {
 // plugins have queued for Claude, or a reason to keep going on a Stop. On
 // SessionStart it also prints the note telling Claude how to flag the tab,
 // and, when InOut started its program again, that it did; the note goes out
-// even when the server can't be reached. It always returns 0, gives up on the
+// even when the server can't be reached. A command that uses pkill or killall
+// is refused before it runs (see refusal). It always returns 0, gives up on the
 // server after a second, never starts one, and prints nothing else: anything
 // on stdout changes what Claude does.
 func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
@@ -147,6 +151,10 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	ev, err := claude.ParseEvent(stdin)
 	if err != nil {
 		return 0
+	}
+	if why := refusal(ev); why != "" {
+		writeRefusal(stdout, ev.Name, why)
+		return 0 // it never runs, so the tab doesn't show it running
 	}
 	// INOUT_RESTARTED lasts as long as Claude's environment does, so only a
 	// resume (not a /clear or compaction after it) is news.
@@ -180,6 +188,35 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}{given}, nil)
 	}
 	return 0
+}
+
+// refusal is why Claude may not run the command in ev, "" when it may. The
+// settings are read only for a command that would be refused, so every other
+// one costs nothing.
+func refusal(ev claude.Event) string {
+	name := shellcmd.KillsByName(ev.Command)
+	if name == "" {
+		return ""
+	}
+	if set, _ := settings.Load(paths.Settings()); !set.StopPkill {
+		return ""
+	}
+	return "InOut stopped this before any of it ran, as it uses " + name + ". That ends every program its pattern matches, which has ended the user's own sessions. " +
+		"To stop programs you started, list them (ps -axo pid,command), check each one is running from your own folder, and stop those with kill and their process ids. Don't give kill whatever a pattern finds without looking at it first. " +
+		"Turning this off (stopPkill in InOut's settings) is for the user to do, not you."
+}
+
+// writeRefusal prints Claude Code's hook output that stops a tool call, with
+// why for Claude to read.
+func writeRefusal(w io.Writer, event, why string) {
+	type specific struct {
+		HookEventName            string `json:"hookEventName"`
+		PermissionDecision       string `json:"permissionDecision"`
+		PermissionDecisionReason string `json:"permissionDecisionReason"`
+	}
+	json.NewEncoder(w).Encode(struct {
+		HookSpecificOutput specific `json:"hookSpecificOutput"`
+	}{specific{event, "deny", why}})
 }
 
 // forumPending mirrors what the server's forum-pending op answers: the
