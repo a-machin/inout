@@ -100,6 +100,7 @@ offline-mode to reach main                      frees 1
 
 ## Limits
 
+- A Claude that InOut hasn't heard from since it started, as its start hook was lost, isn't typed into by anything of InOut's. A wait's end stays in the list and goes with its next hook.
 - A session that's told something as it stops (its own wait's end, or what a plugin sent) counts as still going until its next hook, for 10 minutes at most. One that says nothing for longer than that would read as finished.
 - Claude Code cuts what InOut tells a session as it starts when it's long. The new sentence is near the top, so the same number of characters goes from the end, which is the part on decisions. That part is given again in full by the hook at the start.
 

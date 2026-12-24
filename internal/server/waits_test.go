@@ -608,3 +608,27 @@ func TestAWaitWhoseEnterDidNotTake(t *testing.T) {
 		t.Fatalf("typed %d times", n)
 	}
 }
+
+// A shell that has run nothing since the wait was set isn't taken to have, when
+// InOut has just started and doesn't know what runs there.
+func TestAWaitOnAShellAfterARestart(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Done)
+	sh, err := ts.New("shell", dir, "Build", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sh.Record.ID
+	ts.update(id, func(r *store.TabRecord) bool { r.Name = "Build"; return true })
+	eventually(t, busy, "the shell's prompt", func() bool { return !ts.Get(id).Busy && atPrompt(ts.Get(id)) })
+	mustWait(t, srv, a, waitArgs{Do: "session", What: id, For: 3600})
+	if !srv.waits.young() {
+		t.Skip("this took longer than InOut takes to start")
+	}
+	srv.lookAtWaits(time.Now())
+	srv.waits.started = time.Now().Add(-time.Hour)
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Began || w[0].Answer != "" {
+		t.Fatalf("the wait is %+v", w)
+	}
+}

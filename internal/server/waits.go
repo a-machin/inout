@@ -601,9 +601,6 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 			return false, ""
 		}
 	case c == nil && t.Record.Kind == "shell":
-		if s.waits.young() {
-			return false, "" // what runs in it isn't known yet
-		}
 		return !t.Busy, "The command in " + name + " has ended. InOut can't say whether it worked: read_tab shows what it printed."
 	}
 	switch {
@@ -627,6 +624,9 @@ func (s *Server) lookAtSession(w wait) (string, bool) {
 			return "", false
 		}
 		return "It can't happen any more: " + w.Name + " has closed.", true
+	}
+	if t.Record.Kind == "shell" && s.waits.young() {
+		return "", false // what runs in it isn't known yet
 	}
 	over, answer := s.sessionOver(t)
 	since := time.Unix(w.Since, 0)
