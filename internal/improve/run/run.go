@@ -211,9 +211,6 @@ func (r *Runner) leave(ctx context.Context, byHand bool) (*spend.Permit, error) 
 	return gate.Start(ctx, spend.Weekly)
 }
 
-// whyLow is why a run InOut started ended when token use became low.
-const whyLow = "token use was set to low"
-
 // last is last-run.json, made when it isn't there. One that can't be read is
 // started afresh rather than taken to mean a run is due.
 func (r *Runner) last(now time.Time) (Last, error) {
@@ -327,7 +324,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	}
 	if r.low() && !run.ByHand && (run.State == improve.Digesting || run.State == improve.Analysing) {
 		// What it has made so far stays in its own copy of the files.
-		why = whyLow
+		why = improve.StoppedByLow
 		if run.Session.Tab != "" && r.End != nil {
 			if err := r.End(run.Session.Tab); err != nil {
 				return fmt.Errorf("ending it as token use is low: %w", err)

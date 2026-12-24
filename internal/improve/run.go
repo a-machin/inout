@@ -27,6 +27,19 @@ const (
 	Failed    = "failed"
 )
 
+// StoppedByLow is the Error of a run InOut started that ended because token
+// use became low. Nothing went wrong, so it's said to have stopped, though its
+// State is Failed, which every InOut can read.
+const StoppedByLow = "token use was set to low"
+
+// EndedAs is how a run that's Failed is said to have ended, given its Error.
+func EndedAs(why string) string {
+	if why == StoppedByLow {
+		return "stopped"
+	}
+	return "failed"
+}
+
 // The verdicts on a change.
 const (
 	Accepted = "accepted"
