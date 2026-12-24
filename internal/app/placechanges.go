@@ -459,7 +459,7 @@ func (m *Model) placeReset() {
 	var names []string
 	for _, r := range p.rows {
 		// A plugin's that's hidden stays, as undo couldn't bring it back.
-		if r.changed && r.project == "" && r.key != "plugins" && !hides(r, r.value) && !slices.Contains(names, r.fileKey()) {
+		if r.changed && r.project == "" && r.key != "plugins" && !r.hidden() && !slices.Contains(names, r.fileKey()) {
 			names = append(names, r.fileKey())
 		}
 	}

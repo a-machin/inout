@@ -693,3 +693,36 @@ func TestAPluginsTextIsNotShown(t *testing.T) {
 	}
 	never("put back")
 }
+
+// What the file has isn't what the plugin takes, so it's not shown as if it
+// were, and nothing offers an undo that can't bring it back.
+func TestAPluginsValueThatDoesntFit(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"wheelLines": 5, "plugins": {"notes": {"askHours": 900, "record": "Qwerty"}}}`)
+	h.m.settingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for _, label := range []string{"Asks' hours", "Claude's record"} {
+		wantSaid(t, label, pageRow(t, h, label), hiddenText)
+	}
+	h.m.placeReset()
+	h.m.startWork()
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "900") || !strings.Contains(v, "Qwerty") || fileValue(t, path, "wheelLines") != "" {
+		t.Errorf("putting everything back left %s", v)
+	}
+	if c, ok := h.m.settingsPage.toUndo(); !ok || c.Hidden {
+		t.Error("it can't be undone")
+	}
+	goToRow(t, h, "Asks' hours")
+	h.press("left")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"askHours":23`) {
+		t.Errorf("a step down gave %s", v)
+	}
+	if lead, _, _ := h.m.barParts(); strings.Contains(lead, "undo") {
+		t.Errorf("the bar says %q", lead)
+	}
+	goToRow(t, h, "Claude's record")
+	h.press("left") // on, which is what InOut would have shown
+	if v := fileValue(t, path, "plugins"); strings.Contains(v, "Qwerty") {
+		t.Errorf("choosing on left %s", v)
+	}
+}
