@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -94,7 +95,8 @@ func TestClaudeStartsAsItDoesToday(t *testing.T) {
 	same(t, argv(t, c, agent.Launch{Session: "s1", Instructions: "Answer briefly.\nNo tools.", Folders: []string{"/tmp/notes", "/tmp"}}), with(started, plugin...))
 }
 
-// Every role InOut ships, and one with everything, against Role.Argv itself.
+// Every role InOut ships, and one with everything, against the command InOut
+// put together by hand before it had definitions.
 func TestClaudeRolesStartAsTheyDoToday(t *testing.T) {
 	was := roles.InstalledPlugins
 	t.Cleanup(func() { roles.InstalledPlugins = was })
@@ -116,11 +118,11 @@ func TestClaudeRolesStartAsTheyDoToday(t *testing.T) {
 		}
 		l := agent.Launch{Session: "s1", Role: asRole(r, off...), Prompt: "Build it."}
 		t.Run(r.Name, func(t *testing.T) {
-			same(t, argv(t, claude(t), l), append(r.Argv(""), "--session-id", "s1", "--", "Build it."))
+			same(t, argv(t, claude(t), l), append(handMade(r, off, ""), "--session-id", "s1", "--", "Build it."))
 			l.Resume, l.Prompt = true, ""
-			same(t, argv(t, claude(t), l), r.Argv("s1"))
+			same(t, argv(t, claude(t), l), handMade(r, off, "s1"))
 			l.Extra, l.Name = []string{"--model", "opus"}, "Lee"
-			same(t, argv(t, claude(t), l), append(r.Argv("s1"), "--model", "opus", "--name=Lee"))
+			same(t, argv(t, claude(t), l), append(handMade(r, off, "s1"), "--model", "opus", "--name=Lee"))
 		})
 	}
 }
@@ -403,5 +405,72 @@ func TestStartsLikeAndResumes(t *testing.T) {
 	}
 	if a.Resumes([]string{"a", "resume", ""}, "") || parse(`{"command": ["a"]}`).Resumes([]string{"a"}, "s1") {
 		t.Error("nothing to resume, yet it does")
+	}
+}
+
+// handMade is how InOut made the command for a Claude in role r, with the
+// plugins off turned off, before it came from the definition. It's kept to
+// compare with, so don't change it.
+func handMade(r roles.Role, off []string, resume string) []string {
+	model := r.Model
+	if r.Agent != "" && r.Agent != "claude" {
+		model = ""
+	}
+	type entry struct {
+		Description string `json:"description"`
+		Prompt      string `json:"prompt"`
+		Model       string `json:"model,omitempty"`
+	}
+	agents := marshal(map[string]entry{r.Name: {r.Description, r.Prompt, model}})
+	argv := []string{"claude", "--agents", agents, "--agent", r.Name}
+	settings := map[string]any{}
+	if ids := off; len(ids) > 0 {
+		turned := map[string]bool{}
+		for _, id := range ids {
+			turned[id] = false
+		}
+		settings["enabledPlugins"] = turned
+	}
+	if len(settings) > 0 {
+		argv = append(argv, "--settings", marshal(settings))
+	}
+	if resume != "" {
+		argv = append(argv, "--resume", resume)
+	}
+	return argv
+}
+
+// marshal is v as JSON without HTML escaping, so a prompt's < and & stay
+// readable in the saved command.
+func marshal(v any) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		panic(err) // maps of strings and string lists always encode
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func TestModelInArguments(t *testing.T) {
+	c := claude(t).Agent
+	for _, tt := range []struct{ args, want []string }{
+		{nil, nil},
+		{[]string{"--add-dir", "/x"}, nil},
+		{[]string{"--model"}, nil},
+		{[]string{"--add-dir", "/x", "--model", "opus", "--model", "haiku"}, []string{"--model", "opus"}},
+	} {
+		same(t, c.ModelIn(tt.args), tt.want)
+	}
+	same(t, c.ModelArgs("opus"), []string{"--model", "opus"})
+	same(t, c.ModelArgs(""), nil)
+	same(t, c.NameArgs("--x y"), []string{"--name=--x y"})
+	one, _, err := agent.Parse("one", []byte(`{"command": ["one"], "model": ["-m={model}!"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, one.ModelIn([]string{"-m=", "-m=a", "-m=b!"}), []string{"-m=b!"})
+	if one.NameArgs("x") != nil {
+		t.Error("it has no way to be named")
 	}
 }

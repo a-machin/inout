@@ -158,6 +158,12 @@ func checkAbout(v any) error {
 	return nil
 }
 
+// ForProject is nil when a project can have the setting called name, or why not.
+func ForProject(name string) error {
+	_, err := projectSettingNamed(name)
+	return err
+}
+
 // projectSettingNamed is the setting a project can have called name, or why
 // it can't have it.
 func projectSettingNamed(name string) (Setting, error) {
@@ -338,17 +344,21 @@ func readValues(path string, problem func(Problem)) (map[string]any, error) {
 const NotJSON = "it isn't JSON InOut can read: "
 
 // unreadable is err, from parsing data, as an error that wraps ErrUnreadable
-// and the Problem with its line.
+// and the Problem with its line. It has none of the file's own text, not even
+// the character Go names, as what's there may be a password or key.
 func unreadable(path string, data []byte, err error) error {
 	p := &Problem{Path: path, Text: NotJSON + err.Error()}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		p.Text = NotJSON + "it stops before its end"
-	}
+	cut := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "unexpected end")
 	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
+	var v any
+	if whole := json.Unmarshal(data, &v); errors.As(whole, &syntax) || errors.As(err, &syntax) { // read in parts, where it is can be a line out
+		p.Text = NotJSON + "there's a mistake in it"
 		p.Line = lineAt(data, int(syntax.Offset)-1)
 	} else if len(bytes.TrimSpace(data)) > 0 {
 		p.Line = lineAt(data, len(bytes.TrimRight(data, " \t\r\n"))-1)
+	}
+	if cut {
+		p.Text = NotJSON + "it stops before its end"
 	}
 	return fmt.Errorf("%w: %w", ErrUnreadable, p)
 }

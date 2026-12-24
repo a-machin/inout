@@ -186,8 +186,6 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pluginListHints(), true
 	case modePluginInput:
 		return fieldHints("ok"), true
-	case modeSettings:
-		return m.settingsHints(), true
 	case modeThemes:
 		return m.themesHints(), true
 	}
@@ -354,6 +352,12 @@ func (m *Model) hintAt(x int) (Hint, bool) {
 	}
 	lead, hints, _ := m.barParts()
 	at := bar.X + ansi.StringWidth(lead)
+	if before, _, ok := strings.Cut(lead, undoTail); ok && m.placeShowing() {
+		undo := Hint{Key: "^z", Label: "undo", Press: "ctrl+z"}
+		if from := bar.X + ansi.StringWidth(before+hintSep); x >= from && x < from+undo.width() {
+			return undo, true
+		}
+	}
 	for _, h := range hints {
 		if x >= at && x < at+h.width() {
 			return h, true
@@ -482,8 +486,6 @@ func (m *Model) openField() *Input {
 		return m.copy.search
 	case m.mode == modePluginInput:
 		return m.plugInput.input
-	case m.mode == modeSettings:
-		return m.settingsPage.input
 	case m.mode == modeThemes:
 		return m.themesField()
 	case m.mode != modeTab:
@@ -492,6 +494,8 @@ func (m *Model) openField() *Input {
 		return m.palette.input
 	case m.helpUp():
 		return m.help.search
+	case m.placeShowing():
+		return m.settingsPage.field()
 	}
 	return nil
 }

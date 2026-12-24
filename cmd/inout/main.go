@@ -164,7 +164,7 @@ func runApp() error {
 	if c, ok := conn.(*client.Conn); ok {
 		needsYou, light = c.NeedsYou(), c.Light()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings()})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings(), SettingsLog: paths.SettingChanges()})
 	defer perflog.Start(paths.Perf(), perflog.Window)()
 	window := app.NewPaced(m)
 	_, err = tea.NewProgram(window, tea.WithFilter(app.Filter), tea.WithOutput(window.Terminal(os.Stdout))).Run()

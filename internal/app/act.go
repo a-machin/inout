@@ -48,7 +48,11 @@ const actThere = "that's where the window was already"
 func (m *Model) actOpen(a protocol.Act) bool {
 	switch a.Name {
 	case "settings", "project-settings":
-		return m.mode == modeSettings && m.settingsPage.project == a.Project
+		if !m.placeShowing() || m.settingsPage.finding() {
+			return false
+		}
+		own := m.settingsPage.group == groupProject
+		return own == (a.Project != "") && (!own || m.settingsPage.here == a.Project)
 	case "help":
 		_, up := m.shell.float.(helpFloat)
 		return up
@@ -67,7 +71,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.placeShowing() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
@@ -216,6 +220,7 @@ func (m *Model) actFold(name string, fold bool) protocol.Act {
 // actPlace is what tells one place in the window from another.
 type actPlace struct {
 	tab, here, asked string
+	on               string // the open float's tab
 	picked           bool
 	float            Float
 	mode             mode
@@ -224,7 +229,8 @@ type actPlace struct {
 }
 
 func (m *Model) placeNow() actPlace {
-	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
+	_, on, _ := m.ScopeOpen()
+	return actPlace{m.focused, m.here(), m.forumAsked, on, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
 }
 
 // actGoes does an action that goes somewhere. What the bottom bar would say of
@@ -301,14 +307,16 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 	case "catch-up":
 		return m.openPage(lrCatchUp), ""
 	case "settings":
-		m.openSettings()
-		return nil, ""
+		return m.openSettings(), ""
 	case "project-settings":
 		if a.Project == "" {
 			return nil, "the top level has no settings of its own: settings opens the main ones"
 		}
-		m.openProjectSettings(a.Project)
-		return nil, ""
+		cmd = m.openProjectSettings(a.Project)
+		if p := m.settingsPage; m.placeShowing() && p.here != a.Project {
+			return cmd, "the settings have something typed for " + m.projectName(p.here) + " that isn't saved"
+		}
+		return cmd, ""
 	case "help":
 		return m.openHelp(), ""
 	case "previous-session", "last-project", "go-to-needs-you", "go-back":
