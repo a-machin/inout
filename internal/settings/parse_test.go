@@ -21,7 +21,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"plugins.tally.limit", "3", "plugins.tally.limit", "3"},
 		{"plugins.tally.word", "hello there", "plugins.tally.word", `"hello there"`},
 	} {
-		as, raw, err := Parse(tc.name, tc.text)
+		as, raw, err := Parse(tc.name, tc.text, nil)
 		if err != nil || as != tc.as || !SameValue(raw, []byte(tc.want)) {
 			t.Errorf("%s %q: %s, %s, %v", tc.name, tc.text, as, raw, err)
 		}
@@ -37,7 +37,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"plugins.", "1", "changed as a whole"},
 		{"notifications.quiet", "late", "24-hour"},
 	} {
-		if _, raw, err := Parse(tc.name, tc.text); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "is used") {
+		if _, raw, err := Parse(tc.name, tc.text, nil); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "is used") {
 			t.Errorf("%s %q gave %s, %v, want %q", tc.name, tc.text, raw, err, tc.want)
 		}
 	}

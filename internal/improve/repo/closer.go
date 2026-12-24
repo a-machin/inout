@@ -32,7 +32,7 @@ func (r *Repo) closerLook(ctx context.Context, f DiffFile) (bool, error) {
 	switch {
 	case f.now.mode == "100755" && f.was.mode != "100755":
 		return true, nil
-	case name == claudeSettings || name == ".config/inout/settings.json":
+	case name == claudeSettings || name == inoutSettings:
 		return true, nil
 	case !strings.HasPrefix(name, ".claude/skills/"):
 		return false, nil

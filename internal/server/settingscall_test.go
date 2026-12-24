@@ -614,3 +614,19 @@ func TestTurningOffASafeguardAsks(t *testing.T) {
 		t.Errorf("undoing it gave %+v, %q", asked, fail)
 	}
 }
+
+// On is a switch's true, and not a new text of 2 characters. What doesn't fit is
+// refused before anyone is asked.
+func TestAPluginsSwitchTakesOnAndOff(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	withTally(t, srv)
+	got, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.loud", Value: value("on")})
+	if fail != "" || len(asked) != 1 || !strings.Contains(asked[0].Body, "It would be: true") || asked[0].Whole != "" || inFile(t, srv, "plugins.tally.loud") != "true" || got.Change == "" {
+		t.Errorf("on asked %+v and gave %+v, %q", asked, got, fail)
+	}
+	for name, v := range map[string]string{"plugins.tally.loud": "made-up-word", "plugins.tally.limit": "10", "plugins.tally.mode": "made-up-word", "plugins.tally": `{"loud": "on"}`} {
+		if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)}); fail == "" || len(asked) != 0 || strings.Contains(fail, "made-up-word") {
+			t.Errorf("%s as %s asked %+v, %q", name, v, asked, fail)
+		}
+	}
+}
