@@ -156,7 +156,7 @@ func TestToldAfterAServerRestart(t *testing.T) {
 		})
 	}
 	for kind, c := range map[string]struct{ why, want string }{
-		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one of them"},
+		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one, then \"Carry on stopped sessions\" in the palette"},
 		protocol.NotifyLimit:     {"usage limit until 9pm", "InOut: Usage limit until 9pm: 1 session stopped so far. They should carry on by themselves when it lifts"},
 	} {
 		writeTelling(kind, []string{c.why})

@@ -527,7 +527,7 @@ func TestPrefixSInAFloat(t *testing.T) {
 		t.Fatal("no project float")
 	}
 	h.press("ctrl+b", "s")
-	if h.m.paletteUp() || h.m.mode != modeTab || h.m.notice != "That key is for a session, not a tab of a float" {
+	if h.m.paletteUp() || h.m.mode != modeTab || h.m.notice != "That key works on a session, not in a float" {
 		t.Fatalf("notice %q", h.m.notice)
 	}
 }

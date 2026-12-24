@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -271,7 +270,21 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 
 // noTabsText is what an empty window says: how to open something in it.
 func (m *Model) noTabsText() string {
-	key := func(a keys.Action) string { return cmp.Or(m.keymap.KeyFor(a), "the palette") }
-	k := []rune(key(keys.NewTab))
-	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, " + key(keys.NewClaudeTab) + " for Claude, or " + key(keys.NewAgentTab) + " for another agent."
+	var ways []string
+	for _, w := range []struct {
+		action keys.Action
+		opens  string
+	}{{keys.NewTab, "a shell"}, {keys.NewClaudeTab, "Claude"}, {keys.NewAgentTab, "another agent"}} {
+		if k := m.rowKey(w.action); k != "" {
+			ways = append(ways, k+" for "+w.opens)
+		}
+	}
+	switch says := "Nothing open. " + strings.Join(ways, ", "); len(ways) {
+	case 0:
+		return "Nothing open. The palette opens a shell, Claude or another agent."
+	case 3:
+		return says + "."
+	default:
+		return says + ". The palette has the rest."
+	}
 }

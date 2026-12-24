@@ -25,7 +25,7 @@ import (
 
 // errOnlyBoardDeletes is why a delete from anywhere but the board tab is
 // refused.
-var errOnlyBoardDeletes = errors.New("Only A can delete cards, from the board.")
+var errOnlyBoardDeletes = errors.New("Only the user can delete cards, from the board.")
 
 // boardState is a project's card counts as a tabs message says them, with
 // the file's time, size and mode when they were read, so the file is read
@@ -130,7 +130,7 @@ func boardActor(caller string, r store.TabRecord, project string) (board.From, e
 		return board.From{}, errors.New("the notes don't act on the board")
 	}
 	if strings.EqualFold(r.Key, aKey) {
-		return board.From{}, errors.New("only A acts as A")
+		return board.From{}, errors.New("only the user acts as A")
 	}
 	from := board.From{Tab: r.ID, Key: r.Key, Title: r.Title}
 	if project != r.ProjectID && from.Key != "" {
@@ -296,7 +296,7 @@ func (s *Server) registerBoardCalls() {
 
 // Why a card isn't sent to the main agent, as the board's status line.
 var (
-	errOnlyBoardSends = errors.New("Only A can send cards, from the board.")
+	errOnlyBoardSends = errors.New("Only the user can send cards, from the board.")
 	errNoMain         = errors.New("No main agent is running in this project, so nothing was sent.")
 	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
 	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")

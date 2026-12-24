@@ -61,20 +61,20 @@ func TestClearAgentNotes(t *testing.T) {
 	t.Run("the hint shows only with notes", func(t *testing.T) {
 		h := sessionWindow(t, "k", sessionTabs())
 		h.m.Focus(BlockSession)
-		if got := shellBarText(h); strings.Contains(got, "clear notes") {
+		if got := shellBarText(h); strings.Contains(got, "clear Claude's notes") {
 			t.Errorf("the bar has the hint with no notes: %q", got)
 		}
 		h = sessionWindow(t, "k", notesTabs())
 		h.m.Focus(BlockSession)
 		got := shellBarText(h)
-		if !strings.Contains(got, "^b X clear notes") || strings.Index(got, "x close") > strings.Index(got, "clear notes") {
-			t.Errorf("the bar is %q, want ^b X clear notes after x close", got)
+		if !strings.Contains(got, "^b X clear Claude's notes") || strings.Index(got, "x close") > strings.Index(got, "clear Claude's notes") {
+			t.Errorf("the bar is %q, want ^b X clear Claude's notes after x close", got)
 		}
 	})
 	t.Run("a click on the hint does what the key does", func(t *testing.T) {
 		h := sessionWindow(t, "k", notesTabs())
 		h.m.Focus(BlockSession)
-		h.clicked(barX(t, h, "clear notes"), h.m.shellLayout().Bar.Y)
+		h.clicked(barX(t, h, "clear Claude's notes"), h.m.shellLayout().Bar.Y)
 		if got := clearsSent(h.srv.take()); len(got) != 1 || got[0] != "k" {
 			t.Errorf("clears sent for %v, want one for k", got)
 		}
@@ -106,8 +106,8 @@ func TestClearAgentNotesNeedsAClaude(t *testing.T) {
 	tabs[5].AgentNotes = []string{"left from a lost Claude"}
 	h := sessionWindow(t, "z", tabs)
 	h.m.Focus(BlockSession)
-	if got := shellBarText(h); strings.Contains(got, "clear notes") {
-		t.Errorf("the bar offers to clear notes on a shell: %q", got)
+	if got := shellBarText(h); strings.Contains(got, "clear Claude's notes") {
+		t.Errorf("the bar offers to clear Claude's notes on a shell: %q", got)
 	}
 	h.srv.take()
 	h.press("ctrl+b", "X")

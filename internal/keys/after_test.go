@@ -128,7 +128,7 @@ func TestTheMenuFollowsTheKeys(t *testing.T) {
 		"one of two for the same":  {map[string]string{"zoom": "prefix /"}, map[string]string{":": "Global: : = palette"}},
 		"one with no key till now": {map[string]string{"toggle-theme": "prefix T"}, map[string]string{"T": "View: T = toggle light an…"}},
 		"the palette's own":        {map[string]string{"palette": "prefix ;"}, map[string]string{":": "Global: : ; = palette", ";": "Global: : ; = palette"}},
-		"shift and tab":            {map[string]string{"project-picker": "prefix j"}, map[string]string{"j": "Global: j ⇧tab = switch, last"}},
+		"shift and tab":            {map[string]string{"project-picker": "prefix j"}, map[string]string{"j": "Global: j ⇧tab = projects, last"}},
 	} {
 		km := Resolve(own(tc.own))
 		for k, want := range tc.lines {

@@ -186,7 +186,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
 		t.Error("the instructions don't say when to use open_side_view and when offer_file")
 	}
-	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
+	if !strings.Contains(Instructions, "or work still running in the background. Clear it once it's settled.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
 		t.Errorf("instructions lack the session_notes line after flag's")
 	}
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
@@ -203,6 +203,7 @@ func TestToolsAndInstructions(t *testing.T) {
 		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
 		"tell them the tab's number and project",
 		"Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id.",
+		"Clear it once it's settled.",
 	} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("instructions lack %q", want)
@@ -473,20 +474,20 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["board-add"] = "b12"
 	f.answers["board-list"] = []map[string]any{{"id": "b12", "column": "todo"}}
 	f.answers["board-update"] = "b12"
-	f.answers["project-path"] = "/state/projects/sd-616"
-	f.answers["projects-list"] = []map[string]any{{"id": "sd-616"}}
-	f.answers["project-status"] = map[string]any{"id": "sd-616"}
-	f.answers["project-set-repo"] = map[string]any{"project": "sd-616", "repo": "/src/control-plane"}
+	f.answers["project-path"] = "/state/projects/ab-616"
+	f.answers["projects-list"] = []map[string]any{{"id": "ab-616"}}
+	f.answers["project-status"] = map[string]any{"id": "ab-616"}
+	f.answers["project-set-repo"] = map[string]any{"project": "ab-616", "repo": "/src/kitchen-timer"}
 	f.answers["repo-home-create"] = "made"
 	f.answers["repo-memory"] = "## For good"
-	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
+	f.answers["project-create"] = map[string]any{"project": "ab-901", "tab": "t10"}
 	f.answers["move-tab"] = "moved 1 tabs"
 	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
 	f.answers["role-write"] = "/roles/tester.md"
 	f.answers["project-grow"] = "t11"
-	f.answers["harness-history"] = "2026-12-01 A: SD-616"
-	f.answers["project-restore"] = "restored sd-616"
-	f.answers["project-close"] = "closed sd-616: 3 tabs"
+	f.answers["harness-history"] = "2026-12-01 A: AB-616"
+	f.answers["project-restore"] = "restored ab-616"
+	f.answers["project-close"] = "closed ab-616: 3 tabs"
 	dir := t.TempDir()
 	t.Chdir(dir)
 	cs := connect(t, "tab1")
@@ -516,27 +517,27 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		{"board_update", map[string]any{"id": "b12", "title": "New", "notes": "More", "take": true}, "b12",
 			"board-update", `{"id":"b12","title":"New","notes":"More","take":true}`},
 		{"board_update", map[string]any{"id": "b12", "take": false}, "b12", "board-update", `{"id":"b12"}`},
-		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
-		{"projects_list", nil, `[{"id":"sd-616"}]`, "projects-list", ``},
-		{"project_status", map[string]any{"project": "sd-616"}, `{"id":"sd-616"}`, "project-status", `{"project":"sd-616"}`},
-		{"project_set_repo", map[string]any{"repo": "control-plane"}, `{"project":"sd-616","repo":"/src/control-plane"}`,
-			"project-set-repo", `{"repo":"control-plane"}`},
-		{"repo_home_create", map[string]any{"repo": "control-plane"}, "made",
-			"repo-home-create", `{"repo":"control-plane"}`},
-		{"repo_home_create", map[string]any{"repo": "./sub", "project": "sd-616"}, "made",
-			"repo-home-create", `{"repo":"` + filepath.Join(dir, "sub") + `","project":"sd-616"}`},
+		{"project_path", nil, "/state/projects/ab-616", "project-path", ``},
+		{"projects_list", nil, `[{"id":"ab-616"}]`, "projects-list", ``},
+		{"project_status", map[string]any{"project": "ab-616"}, `{"id":"ab-616"}`, "project-status", `{"project":"ab-616"}`},
+		{"project_set_repo", map[string]any{"repo": "kitchen-timer"}, `{"project":"ab-616","repo":"/src/kitchen-timer"}`,
+			"project-set-repo", `{"repo":"kitchen-timer"}`},
+		{"repo_home_create", map[string]any{"repo": "kitchen-timer"}, "made",
+			"repo-home-create", `{"repo":"kitchen-timer"}`},
+		{"repo_home_create", map[string]any{"repo": "./sub", "project": "ab-616"}, "made",
+			"repo-home-create", `{"repo":"` + filepath.Join(dir, "sub") + `","project":"ab-616"}`},
 		{"repo_memory", nil, "## For good", "repo-memory", ``},
-		{"project_create", map[string]any{"name": "SD-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
-			`{"project":"sd-901","tab":"t10"}`, "project-create",
-			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
+		{"project_create", map[string]any{"name": "AB-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
+			`{"project":"ab-901","tab":"t10"}`, "project-create",
+			`{"name":"AB-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
 		{"move_tab", map[string]any{"id": "t3", "project": ""}, "moved 1 tabs", "move-tab", `{"id":"t3","project":""}`},
 		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
 		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},
 		{"project_grow", map[string]any{"brief": "Bigger."}, "t11", "project-grow", `{"brief":"Bigger."}`},
-		{"project_restore", map[string]any{"project": "sd-616"}, "restored sd-616", "project-restore", `{"project":"sd-616"}`},
-		{"project_close", map[string]any{"project": "sd-616"}, "closed sd-616: 3 tabs", "project-close", `{"project":"sd-616"}`},
-		{"project_close", nil, "closed sd-616: 3 tabs", "project-close", `{}`},
-		{"harness_history", map[string]any{"query": "SD-616"}, "2026-12-01 A: SD-616", "harness-history", `{"query":"SD-616"}`},
+		{"project_restore", map[string]any{"project": "ab-616"}, "restored ab-616", "project-restore", `{"project":"ab-616"}`},
+		{"project_close", map[string]any{"project": "ab-616"}, "closed ab-616: 3 tabs", "project-close", `{"project":"ab-616"}`},
+		{"project_close", nil, "closed ab-616: 3 tabs", "project-close", `{}`},
+		{"harness_history", map[string]any{"query": "AB-616"}, "2026-12-01 A: AB-616", "harness-history", `{"query":"AB-616"}`},
 	} {
 		before := len(f.got())
 		if got, isErr := callTool(t, cs, tc.tool, tc.args); got != tc.answer || isErr {

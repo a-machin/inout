@@ -236,7 +236,7 @@ func TestNoToastForTheTabYoureOn(t *testing.T) {
 // An info message from the server shows in the strip until the next key.
 func TestInfoShowsInTheStrip(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.server(protocol.Message{Type: protocol.TypeInfo, Tab: "a", Text: "Ctrl+Z suspends with no shell to resume it - carried on"})
+	h.server(protocol.Message{Type: protocol.TypeInfo, Tab: "a", Text: "Ctrl+Z can't pause this tab, so it was carried on"})
 	lines := strings.Split(h.plain(), "\n")
 	if !strings.Contains(lines[len(lines)-1], "carried on") {
 		t.Fatalf("strip %q", lines[len(lines)-1])
@@ -247,7 +247,7 @@ func TestInfoShowsInTheStrip(t *testing.T) {
 func TestStripShowsTheGoToKeyWithTheCount(t *testing.T) {
 	h, _ := toastHarness(t)
 	lines := strings.Split(h.plain(), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "● 2 waiting ^⇧g next") {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "● 2 need you ^⇧g go to next") {
 		t.Fatalf("strip %q", last)
 	}
 }

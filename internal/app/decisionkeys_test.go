@@ -92,7 +92,7 @@ func TestDecisionsBarCounts(t *testing.T) {
 	wantSession(t, h)
 
 	h = stripKeys(t)
-	h.clickHint("waiting")
+	h.clickHint("needs you")
 	if h.m.focused != "b3" {
 		t.Errorf("the waiting count went to %q, want b3", h.m.focused)
 	}

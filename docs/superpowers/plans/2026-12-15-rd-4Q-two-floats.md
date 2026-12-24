@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **Nothing is built until** `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds. 4R's key-tables commit has to be in `redesign` too before Task 4, as `Board` and the swap of prefix `space` and `S` come with it. Then `git merge redesign` here, and `make test` before the first task.
+- **Nothing is built until** `git -C ~/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds. 4R's key-tables commit has to be in `redesign` too before Task 4, as `Board` and the swap of prefix `space` and `S` come with it. Then `git merge redesign` here, and `make test` before the first task.
 - **A task that deletes something moves its callers in the same commit**, so every commit builds and passes. Task 10 is only what's left.
 - The floats' key hints come out of the drawing and stay in `Hints()` (p325).
 - Margin 8% of the window each side; 200x50 gives 168x42. Side margin shrinks evenly from 120 columns to 2 at 80. Top and bottom never under 1.

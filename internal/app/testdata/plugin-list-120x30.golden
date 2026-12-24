@@ -1,5 +1,5 @@
 ╭ Top level › zsh ───────────────────────────────────────────────────────────────────────────── keys go to the program ╮
-│                             ╭ Tab history ─────────────────────────────────────────────╮                             │
+│                             ╭ Closed tabs ─────────────────────────────────────────────╮                             │
 │                             │ 10:04      deploy       ~/inout                          │                             │
 │                             │ yesterday  Plan review  ~/cp/docs                        │                             │
 │                             │ 1 Dec      logs         /var/log                         │                             │
@@ -27,4 +27,4 @@
 │                                                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ open · j/k move · esc close                                                                    InOut Term  ● 2 waiting
+⏎ open · j/k move · esc close                                                                   InOut Term  ● 2 need you

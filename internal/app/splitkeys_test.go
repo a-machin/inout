@@ -266,7 +266,7 @@ func TestSplitKeysWithNoSplit(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs)
 	for _, k := range []string{"F", "!", "=", ";", "{", "}"} {
 		h.press("ctrl+b", k)
-		h.wantSaid(k, notSplit)
+		h.wantSaid(k, notSplit+" · ^b s splits it")
 	}
 	h.wantAlone("still", "a")
 	h.wantNoKeys()
@@ -601,7 +601,7 @@ func TestPrefixThenAPaneKey(t *testing.T) {
 	h := apart(builderWindow(t, 200, 50))
 	h.press("ctrl+b", "ctrl+alt+l")
 	h.wantNoKeys()
-	h.wantSaid("no split", "Prefix then ctrl+alt+l does nothing")
+	h.wantSaid("no split", "^b ^⌥l does nothing. ^⇧? shows every key")
 	h = apart(splitWindow(t))
 	h.press("ctrl+b", "ctrl+alt+l")
 	h.srv.last(t, protocol.TypeKey)

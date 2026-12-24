@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work only in `/Users/aaronmachin/inout-dr-popover` on branch `dr-popover`. Never run against A's live InOut: no `make install`, no `inout restart`, no `inout` command without temporary `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR`.
+- Work only in `~/inout-dr-popover` on branch `dr-popover`. Never run against A's live InOut: no `make install`, no `inout restart`, no `inout` command without temporary `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR`.
 - Files you may change: `internal/plugin/manifest.go`, `internal/plugin/catalogue.go`, `internal/protocol/protocol.go`, `internal/server/spaces.go`, `internal/server/plugins.go`, `internal/app/float.go`, `internal/app/view.go`, `internal/app/plugins.go`, `plugins/tally/**`, and their `_test.go` files. If a task genuinely needs another file (most likely `internal/app/model.go` for a field, or `internal/app/keypress.go`), stop and report back instead of editing it.
 - `kind` is `""`, `"space"` or `"popover"`. `width` 20 to 200, `height` 3 to 60, required on a popover, refused on a space. `icon` optional on a popover only.
 - Geometry (tab area `tw x th`): content width `cw = min(width, tw-4)`, terminal rows `ch = min(height, th-3)`; doesn't fit if `cw < 20` or `ch < 3`; drawn rows `dh` = last row with non-space text after `ansi.Strip`, plus one, clamped to `3..ch`; box `cw+2` by `dh+2` at `x = (tw-cw-2)/2`, `y = 1` relative to the tab area; terminal at box `x+1, y+1`.

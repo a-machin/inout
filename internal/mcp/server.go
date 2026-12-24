@@ -94,10 +94,10 @@ type (
 		Action    string `json:"action,omitempty" jsonschema:"its name, from the list"`
 		On        string `json:"on,omitempty" jsonschema:"the tab (id, number or name), project or heading it's about"`
 		Beside    string `json:"beside,omitempty" jsonschema:"the other tab, for panes"`
-		Side      string `json:"side,omitempty"`
-		Name      string `json:"name,omitempty"`
-		Project   string `json:"project,omitempty"`
-		Confirmed string `json:"confirmed,omitempty"`
+		Side      string `json:"side,omitempty" jsonschema:"where split-pane puts it: right, left, up or down"`
+		Name      string `json:"name,omitempty" jsonschema:"the new name, for rename-tab"`
+		Project   string `json:"project,omitempty" jsonschema:"where to, for move-tab (the top level without it)"`
+		Confirmed string `json:"confirmed,omitempty" jsonschema:"what the user said to allow it, when close-tab asks for that"`
 	}
 	closeArgs struct {
 		ID        string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -107,7 +107,7 @@ type (
 		ID       string  `json:"id,omitempty" jsonschema:"the tab's id, from list_tabs (this tab by default)"`
 		Name     *string `json:"name,omitempty" jsonschema:"its new name"`
 		Group    *string `json:"group,omitempty" jsonschema:"the group to move it into, or empty to take it out of its group"`
-		Position int     `json:"position,omitempty" jsonschema:"its new place in the bar, from 1 at the top"`
+		Position int     `json:"position,omitempty" jsonschema:"its new place in the list, from 1 at the top"`
 	}
 	readArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -121,7 +121,7 @@ type (
 	startArgs struct {
 		Role     string `json:"role" jsonschema:"the role to start it as, by name"`
 		Prompt   string `json:"prompt,omitempty" jsonschema:"its first prompt"`
-		Key      string `json:"key,omitempty" jsonschema:"its workstream key and session number, such as 1B1"`
+		Key      string `json:"key,omitempty" jsonschema:"its workstream key and session number, such as 1B1 (never main: project_create makes a main agent)"`
 		Title    string `json:"title,omitempty" jsonschema:"a few words on what it's doing, such as Expired sign-in"`
 		Cwd      string `json:"cwd,omitempty" jsonschema:"the folder to start in (this tab's by default)"`
 		Worktree string `json:"worktree,omitempty" jsonschema:"a new branch to start on, in a git worktree made beside this repo (instead of cwd)"`
@@ -146,8 +146,8 @@ type (
 		Project   string `json:"project,omitempty" jsonschema:"another project's forum to read, by its id or name (projects_list has them); this tab's own project when left out"`
 	}
 	boardAddArgs struct {
-		Title   string `json:"title" jsonschema:"one line saying what it is"`
-		Notes   string `json:"notes,omitempty" jsonschema:"a few lines of detail"`
+		Title   string `json:"title" jsonschema:"one line saying what it is, at most 200 characters"`
+		Notes   string `json:"notes,omitempty" jsonschema:"a few lines of detail, at most 2,000 characters"`
 		Column  string `json:"column,omitempty" jsonschema:"todo (default), doing or done"`
 		Project string `json:"project,omitempty" jsonschema:"another project of the same repo to add it to, by its id or name; this tab's own project when left out"`
 	}
@@ -161,7 +161,7 @@ type (
 	// the title or notes, and an unset take doesn't clear who is on the card.
 	boardUpdateArgs struct {
 		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
-		Column  string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Column  string `json:"column,omitempty" jsonschema:"move it to todo, doing or done: doing puts you on it if nobody is, and todo takes everyone off it"`
 		Title   string `json:"title,omitempty" jsonschema:"a new title"`
 		Notes   string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
 		Take    bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
@@ -186,7 +186,7 @@ type (
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
 		Project string `json:"project,omitempty" jsonschema:"an existing project to make its home, by id or name"`
-		Name    string `json:"name,omitempty" jsonschema:"a new project's name (the repo's folder name by default)"`
+		Name    string `json:"name,omitempty" jsonschema:"a new project's name (the repo's folder name by default; not with project)"`
 	}
 	projectCreateArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
@@ -194,10 +194,10 @@ type (
 		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as AB-901 Reply to Acme (not needed with project)"`
 		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as AB-901"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
-		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
+		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name (needed for single)"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
 		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (a main agent's own repo by default, else the project's folder)"`
-		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
+		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a main agent has to give it for a new project; a project that already has one keeps it)"`
 		Agent   string `json:"agent,omitempty" jsonschema:"the agent the project's other sessions run, by its id, such as codex (its main agent always runs Claude)"`
 		Model   string `json:"model,omitempty" jsonschema:"the model those sessions start on"`
 	}
@@ -217,7 +217,7 @@ type (
 	}
 	projectCloseArgs struct {
 		Project   string `json:"project,omitempty" jsonschema:"the project's id or name, from projects_list (a main agent's own project when left out)"`
-		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing it with something half typed in a session, only once they have said it"`
+		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing it with something half typed in a session, or with one InOut can't see the state of, only once they have said it"`
 	}
 	historyArgs struct {
 		Query string `json:"query" jsonschema:"the words to look for, any case"`
@@ -242,9 +242,9 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, or paused for one the user stopped), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, paused for one the user stopped, or asleep for one InOut put to sleep while it was idle), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (the harness and main agents can light up or clear another tab, with id).",
+	add(m, s, "flag", "Flags this tab for the user, lighting it up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (the harness and main agents can light up or clear another tab, with id).",
 		func(a flagArgs) (string, any) {
 			if a.ID != "" && a.ID != s.tab {
 				return "flag-tab", a
@@ -272,17 +272,17 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "new-tab", a
 		})
-	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
+	add(m, s, "goto_tab", "Takes the window the user last typed in to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
+	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them (the same as inout act).",
 		func(a actArgs) (string, any) { return "act", a })
-	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
+	add(m, s, "update_tab", "Changes a tab's name, group or place in the list: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
 	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
-	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell, and leaves out Enter, saying so, in a tab running an agent other than Claude.",
+	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing into an asleep session but wakes it (try again in half a minute), nor while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell, and leaves out Enter, saying so, in a tab running an agent other than Claude.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
@@ -293,7 +293,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "start-session", a
 		})
-	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, as yourself and marked with your project when it isn't the one posted to, and gives the post's id, saying which names in affects no open session has (a post to another project is for its main agent only, which it wakes to decide what to do, so affects is main there whatever you give, and a reply goes back the same way).",
+	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, as yourself and marked with your project when it isn't the one posted to, and gives the post's id, saying which names in affects no open session has (a post to another project is for its main agent only, which it wakes to decide what to do, so leave affects out there or give main, as anything else is refused, and a reply goes back the same way).",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole; the oldest are left out, and before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
@@ -305,7 +305,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user or stopped on an error, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state (as list_tabs has it, with stopped and background), seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
@@ -343,7 +343,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-create", a
 		})
-	add(m, s, "move_tab", "The harness or a project's main agent only, when the user asks: moves any tab but its own, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
+	add(m, s, "move_tab", "The harness or a project's main agent only, when the user asks: moves any tab but its own, and the tabs under it, into a project or to the top level, though not a forum, board or notes tab, nor into an archived project (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
 	add(m, s, "roles_list", "The harness and main agents: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
@@ -353,11 +353,11 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
 	add(m, s, "project_restore", "The harness or a project's main agent, when the user asks: brings an archived project back.",
 		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
-	add(m, s, "project_close", "The harness or a project's main agent: archives a project, closing its forum and session tabs (your own last), your own project once it's finished or any other when the user asks, and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
+	add(m, s, "project_close", "The harness or a project's main agent: archives a project, closing its forum and session tabs (your own last), your own project once it's finished or any other when the user asks, and refuses while a session in it is working, starting, stopped part way or waiting on the user, or without confirmed while one has something half typed or InOut can't see what it's doing.",
 		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
-	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},
+	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked (viewed, edited, copied or not opened), or that it is still waiting after 10 seconds."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
 			a.Path = absolute(a.Path)
 			var id string

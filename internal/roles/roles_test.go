@@ -272,7 +272,7 @@ func TestArgvNoToolsLeavesThemOut(t *testing.T) {
 
 func TestDescribe(t *testing.T) {
 	r := loadWriter(t)
-	want := "Writer: Opus, all tools, plugins: decisions, workstream-planning (and A's own skills)"
+	want := "Writer: Opus, all tools, plugins: decisions, workstream-planning (and the user's own skills)"
 	if got := r.Describe(); got != want {
 		t.Fatalf("Describe() = %q\nwant         %q", got, want)
 	}

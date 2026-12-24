@@ -54,7 +54,7 @@ func TestSignedOutIsToldOnce(t *testing.T) {
 	if got := n.take(); len(got) != 0 {
 		t.Fatalf("told before the rest had time to stop: %q", got)
 	}
-	want := []string{"InOut: Signed out: 2 sessions stopped so far. Type /login in one of them"}
+	want := []string{"InOut: Signed out: 2 sessions stopped so far. Type /login in one, then \"Carry on stopped sessions\" in the palette"}
 	var got []string
 	eventually(t, busy, "the notification", func() bool { got = append(got, n.take()...); return len(got) > 0 })
 	signOut(t, srv, ts, three)

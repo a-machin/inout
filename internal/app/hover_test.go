@@ -57,8 +57,8 @@ func TestHoverLightsWhatAClickActsOn(t *testing.T) {
 	for _, c := range []struct{ at, want string }{
 		{"Overview", "▦ Overview  ^b w"},
 		{"Release", ""}, // set below: a whole row
-		{"^b prefix", "^b prefix"},
-		{"1 waiting", "● 1 waiting"},
+		{"^b more keys", "^b more keys"},
+		{"1 needs you", "● 1 needs you"},
 	} {
 		x, y := h.pointAt(c.at)
 		got := h.lit()

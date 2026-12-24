@@ -116,7 +116,7 @@ func TestMouseCopyOffersPin(t *testing.T) {
 	h.fill(screenRows("abcdef", "ghijkl"), protocol.Cursor{})
 	h.mouseCopy()
 	h.wantCopied("bcdef\nghi")
-	if p := h.plain(); !strings.Contains(p, "Copied 2 lines · ^b P to pin") {
+	if p := h.plain(); !strings.Contains(p, "Copied 2 lines · ^b P then ⏎ pins it") {
 		t.Fatalf("after a mouse copy:\n%s", p)
 	}
 	if h.m.lastCopy == nil || h.m.lastCopy.tab != "a" || h.m.lastCopy.text != "bcdef\nghi" {
@@ -329,7 +329,7 @@ func TestPinsEmpty(t *testing.T) {
 	h.press("ctrl+b", "P")
 	rows := pinRows(t, h)
 	said := strings.Join(strings.Fields(strings.NewReplacer("│", "", "╭", "", "╰", "").Replace(strings.Join(rows[1:len(rows)-1], " "))), " ")
-	if said != "No pins yet. Select text in copy mode (ctrl+x) and press p." {
+	if said != "No pins yet. Select text with the mouse, then open this again to pin it. In copy mode (^x), p pins what's selected." {
 		t.Fatalf("empty list:\n%s", strings.Join(rows, "\n"))
 	}
 }

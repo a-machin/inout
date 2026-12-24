@@ -6,7 +6,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-15-rd-5U-global-tabs-design.md`. Read it before any task.
 
-**Repos:** P = `/Users/aaronmachin/inout-term-plugin-agent-decisions-rd-global-tab` (branch `rd-global-tab`). I = `/Users/aaronmachin/inout-rd-globaltabs` (branch `rd-globaltabs`).
+**Repos:** P = `~/inout-term-plugin-agent-decisions-rd-global-tab` (branch `rd-global-tab`). I = `~/inout-rd-globaltabs` (branch `rd-globaltabs`).
 
 **Order:** P1 to P4 now, in order. I1 to I4 once 4Q is merged into `redesign` and `redesign` into this branch. I3 doesn't depend on I1 and I2 and can run beside them. E1 last.
 

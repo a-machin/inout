@@ -131,11 +131,11 @@ var (
 	errNotClaude    = errors.New("isn't an agent's session")
 	errStateUnknown = errors.New("hasn't said what it's doing")
 	errOwnPost      = errors.New("wrote the post")
-	errWaitsOnA     = errors.New("is waiting on A")
+	errWaitsOnA     = errors.New("is waiting on the user")
 	errNotStopped   = errors.New("hasn't stopped")
 	errStarting     = errors.New("was just woken and hasn't started yet")
 	errHeld         = errors.New("is in use in a window")
-	errDraft        = errors.New("has something A typed and didn't send")
+	errDraft        = errors.New("has something the user typed and didn't send")
 	errWokenAlready = errors.New("was already woken for this post")
 )
 

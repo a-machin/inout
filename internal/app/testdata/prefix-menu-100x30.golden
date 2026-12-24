@@ -1,30 +1,30 @@
 ╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
+│                                                                                                  │
+│                                                                                                  │
 ╭────────────────────────────────────────────────────────────────────────────╮                     │
 │ GLOBAL                    SESSION                 VIEW                     │                     │
 │ space   main harness      n p  next, previous     b       column 2         │                     │
 │ |       global float      tab  previous session   arrows  focus a block    │                     │
 │ N       notifications     1-9  go to session      [       copy mode        │                     │
-│ w y     overview/recap    t    new shell          z       zoom             │                     │
-│ g G     needs me, back    c    new Claude                                  │                     │
-│ : /     palette           C    new, pick agent    SPLIT                    │                     │
-│ J K     step projects     x    close              s       split with a tab │                     │
-│ o ⇧tab  switch, last      r    rename             - M     last tab, main   │                     │
-│ ? ,     help, settings    X    clear notes        % "     new shell beside │                     │
-│ d Q     detach, quit      m    move to project    +       Claude beside    │                     │
-│ I       improvements      < >  move up, down      F ! =   fill, out, even  │                     │
-│                           L    reload             ; { }   last pane, swap  │                     │
-│ PROJECT                   H    closed tabs        Z       arrange panes    │                     │
-│ S       project harness   u    reopen closed                               │                     │
-│ e       notes             R    record                                      │                     │
-│ f       forum             Y i  log, decisions                              │                     │
-│ B V     board, changes    W    improve prompt                              │                     │
-│ .       its settings      P    pins                                        │                     │
-│ \       project float     v    side view                                   │                     │
-│ O       all notes         l    links                                       │                     │
-│                           E    add a note                                  │                     │
-│                           a    ask a question                              │                     │
-│                           A    asks                                        │                     │
+│ w       overview          t    new shell          z       hide columns     │                     │
+│ y       catch me up       c    new Claude         v       side view        │                     │
+│ g G     needs you, back   C    new, pick agent                             │                     │
+│ : /     palette           x r  close, rename      SPLIT                    │                     │
+│ J K     step projects     X    clear its notes    s       split with a tab │                     │
+│ o ⇧tab  projects, last    m    move to project    - M     split last, main │                     │
+│ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │
+│ d Q     leave, stop all   L    reload tab         +       Claude beside    │                     │
+│ I       improvements      H u  closed, reopen     F ! =   fill, out, even  │                     │
+│                           R Y  record, timeline   ; { }   last pane, swap  │                     │
+│ PROJECT                   i    its decisions      Z       arrange panes    │                     │
+│ S       project harness   W    improve prompt                              │                     │
+│ e       notes             P    pins                                        │                     │
+│ f       forum             l    links                                       │                     │
+│ B V     board, changes    E    add a note                                  │                     │
+│ .       its settings      a    ask a question                              │                     │
+│ \       project float     A    asks                                        │                     │
+│ O       all notes                                                          │                     │
 │                                                                            │                     │
-│ ctrl+b again, or a direct key, goes to the program                         │                     │
+│ ctrl+b again sends ctrl+b to the program                                   │                     │
 ╰────────────────────────────────────────────────────────────────────────────╯─────────────────────╯
 prefix › waiting for a key · esc cancel                                                   InOut Term

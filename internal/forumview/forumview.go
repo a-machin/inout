@@ -361,7 +361,7 @@ func (m *Model) landOn(id string) {
 // open one, and is the first of it.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
-	if strings.HasPrefix(m.status, "open it") || strings.HasPrefix(m.status, "Posted") {
+	if strings.HasPrefix(m.status, "Couldn't open") || strings.HasPrefix(m.status, "Posted") {
 		m.status = ""
 	}
 	switch k {
@@ -506,7 +506,7 @@ func (m *Model) enter() {
 
 func (m *Model) openDecision(d string) {
 	if err := m.srv.OpenSpace(decisionsPlugin, decisionsSpace, d); err != nil {
-		m.status = "open it with ^⇧d"
+		m.status = "Couldn't open " + d + ". It's in the Decisions tab"
 	}
 }
 
@@ -647,7 +647,7 @@ func (m *Model) View() tea.View {
 	case !m.loaded && m.status == "":
 		body = []string{m.st.muted.Render("Reading the forum…")}
 	case len(m.posts) == 0:
-		body = []string{m.st.muted.Render("No posts yet.")}
+		body = []string{m.st.muted.Render("No posts yet. Type to write one.")}
 	case m.open != "":
 		body = m.drawOpen(rows)
 	default:

@@ -21,7 +21,7 @@ var actUsage = usage{
 	flags: actFlags,
 	examples: []string{
 		"inout act split-pane 4 --beside 2",
-		"inout act fold control-plane",
+		"inout act fold kitchen-timer",
 		"inout act board",
 		"inout act reopen-tab",
 	},

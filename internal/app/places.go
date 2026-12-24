@@ -158,7 +158,7 @@ func (m *Model) asksToStart(project, which string) bool {
 	m.closeFloats()
 	m.ask("Start "+p.Name+"'s harness again?",
 		"An agent closed it. If the project is finished, a on its row in column 1 archives it.",
-		"start it", "leave it closed", func() tea.Cmd { return m.goToFixed(project, which) })
+		"start it", "not now", func() tea.Cmd { return m.goToFixed(project, which) })
 	return true
 }
 

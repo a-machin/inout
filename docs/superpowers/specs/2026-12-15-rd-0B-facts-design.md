@@ -123,7 +123,7 @@ Cost: one more short process per tool call (`inout hook` sends one socket call a
 `scripts/seed-demo` is a small shell wrapper around a Go program in `scripts/seeddemo/` (built into the throwaway's folder on first use). The same binary is the fake Claude when it's run as `claude`.
 
 ```
-R=/Users/aaronmachin/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
+R=~/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
 T=/private/tmp/inout-redesign/<key>
 PATH="$(scripts/seed-demo fakebin "$T")":$PATH INOUT_DECISIONS_DIR=$T/decisions $R <key> $PWD start 200 50
 INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions scripts/seed-demo

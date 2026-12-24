@@ -20,6 +20,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -275,9 +276,9 @@ func (s *Server) tellStopped(o *stopsAll, k *cause) {
 	text := ": " + plural(len(stopped), "session") + " stopped so far. "
 	switch {
 	case o == &s.signOut:
-		text = "Signed out" + text + "Type /login in one of them"
+		text = "Signed out" + text + "Type /login in one, then \"" + keys.CarryOn.Label() + "\" in the palette"
 	case leftAtLimit(stopped[0].Record, s.now()): // the server was down until then
-		text = "Usage limit over: " + plural(len(stopped), "session") + " still stopped. Carry on stopped sessions is in the palette"
+		text = "Usage limit over: " + plural(len(stopped), "session") + " still stopped. \"" + keys.CarryOn.Label() + "\" is in the palette"
 	case k.lifts.IsZero():
 		text = limitName(k.why) + text + "They should carry on by themselves when it lifts"
 	default:

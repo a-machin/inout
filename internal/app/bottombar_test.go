@@ -35,17 +35,17 @@ func shellWindow(t *testing.T) *harness {
 
 func TestBarHintsFollowFocus(t *testing.T) {
 	h := shellWindow(t)
-	const back = " · esc back to terminal"
+	const back = " · esc back to session"
 	const list = "j/k move · h/l block · ⏎ open · esc back"
 	for _, c := range []struct {
 		focus BlockID
 		want  string
 	}{
-		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
+		{BlockTerminal, "^b more keys · ^⌥p palette · ^⇧? help"},
 		{BlockEverything, "⏎ open · j/k move" + back},
-		{BlockProjects, "⏎ open · n new · j/k switch" + back},
-		{BlockList, "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back"},
-		{BlockSession, "⏎ open · o record · x close · k back to list · esc terminal"},
+		{BlockProjects, "⏎ open · n new project · j/k move" + back},
+		{BlockList, "⏎ open · o record · space peek · x close · r rename · m to project · j/k move · esc back"},
+		{BlockSession, "⏎ open · o record · x close · k back to list · esc back to session"},
 	} {
 		h.m.Focus(c.focus)
 		if h.m.FocusedBlock() != c.focus {
@@ -98,10 +98,10 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	h := shellWindow(t)
 	withBadges(h)
 	got := shellBarText(h)
-	if !strings.HasPrefix(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+	if !strings.HasPrefix(got, "^b more keys · ^⌥p palette · ^⇧? help") {
 		t.Errorf("the hints don't lead the bar: %q", got)
 	}
-	if !strings.Contains(got, "4 turns · rain 3pm  ● 1 waiting") {
+	if !strings.Contains(got, "4 turns · rain 3pm  ● 1 needs you") {
 		t.Errorf("the plugin badges aren't at the bar's right, before the counts: %q", got)
 	}
 	if strings.Contains(got, "◆3") {
@@ -115,15 +115,15 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 
 	// With no room for all of them, the hints keep theirs and the badges
 	// go from the left: the rightmost stays.
-	hints := "^b prefix · ^⌥p palette · ^⇧? help"
+	hints := "^b more keys · ^⌥p palette · ^⇧? help"
 	// The notice and its two spaces, the hints, two spaces, then 10 columns
 	// for the badges: rain 3pm fits, 4 turns · rain 3pm doesn't.
-	count := "● 1 waiting ^⇧g next  ◆ 3"
-	const before = "  ● 1 waiting"
+	count := "● 1 needs you ^⇧g go to it  ◆ 3"
+	const before = "  ● 1 needs you"
 	room := 200 - ansi.StringWidth(hints) - 2 - 2 - 2 - ansi.StringWidth(count)
 	h.m.notice = strings.Repeat("n", room-10)
 	got = shellBarText(h)
-	if !strings.Contains(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+	if !strings.Contains(got, "^b more keys · ^⌥p palette · ^⇧? help") {
 		t.Errorf("the hints lost their room to the badges: %q", got)
 	}
 	if !strings.Contains(got, "rain 3pm"+before) || strings.Contains(got, "4 turns") {
@@ -143,11 +143,11 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 // columns showing as well as hidden.
 func TestBarWaitingCountAtEveryWidth(t *testing.T) {
 	h := shellWindow(t)
-	if got := shellBarRow(h); !strings.Contains(got, "● 1 waiting") {
+	if got := shellBarRow(h); !strings.Contains(got, "● 1 needs you") {
 		t.Errorf("the bar has no waiting count with the columns showing: %q", got)
 	}
 	h.press("ctrl+b", "z")
-	if got := shellBarRow(h); !strings.Contains(got, "● 1 waiting") {
+	if got := shellBarRow(h); !strings.Contains(got, "● 1 needs you") {
 		t.Errorf("zoomed, the bar lost the waiting count: %q", got)
 	}
 }
@@ -390,7 +390,7 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 	for _, tc := range []struct {
 		w    int
 		want bool
-	}{{120, true}, {90, true}, {80, false}, {56, false}, {40, false}} {
+	}{{120, true}, {94, true}, {80, false}, {56, false}, {40, false}} {
 		h := start(t, testSettings(t), tc.w, 30, lookTabs)
 		h.press("ctrl+alt+p")
 		if !h.m.paletteUp() {

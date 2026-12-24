@@ -1742,7 +1742,7 @@ func TestSideHintsWhileTheSessionIsBack(t *testing.T) {
 	if !h.m.scrolledBack() || h.m.scroll.top != top {
 		t.Error("the back button moved the session")
 	}
-	if b := h.bar(); !strings.Contains(b, "12 lines back · any key returns") {
+	if b := h.bar(); !strings.Contains(b, "12 lines back · [ ] your prompts · any other key goes back down") {
 		t.Errorf("in the session the bar is %q", b)
 	}
 }

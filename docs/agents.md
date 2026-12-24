@@ -13,7 +13,7 @@ Your own go in `~/.config/inout/agents/<id>.json`. The file's name is the agent'
 }
 ```
 
-That's a tab that starts Aider. InOut can't give it a first message, resume it or tell when it's working, because the file doesn't say how. Each field you add turns one of those on.
+That's a tab that starts Aider. InOut can't give it a first prompt, resume it or tell when it's working, because the file doesn't say how. Each field you add turns one of those on.
 
 `command` is a list: the program, then any arguments every start should have. It isn't run through a shell, so `"aider --dark"` doesn't work but `["aider", "--dark"]` does.
 
@@ -39,7 +39,7 @@ What InOut does differently in another agent's tab, for now:
 - `send_to_tab` presses Enter only when the agent has said it's idle, finished, failed or paused, nothing is half typed there and it has turned on pasting. Otherwise it types the text, leaves out Enter and says why. It types nothing while the agent is asking something, or when pasting is off and InOut can't tell the agent is idle, as a letter could answer a menu.
 - A forum post waits until the agent is idle in the same way, then it's typed in and sent.
 - `project_close` refuses while one is working or asking, or has failed or paused part way. When InOut can't tell, it needs `confirmed`.
-- It carries on its conversation after a restart only if InOut knows the conversation's id. See [Carrying on after a restart](#carrying-on-after-a-restart). The first message is never sent again.
+- It carries on its conversation after a restart only if InOut knows the conversation's id. See [Carrying on after a restart](#carrying-on-after-a-restart). The first prompt is never sent again.
 - InOut can't read its conversation, so there's no timeline, record, context figure or prompt to improve, and search finds it by name only. Changes lists what git sees, not its edits. The keys for these say so.
 - A `claude` you run inside it doesn't change the tab.
 
@@ -120,7 +120,7 @@ InOut never picks the latest conversation in the folder, as that could be anothe
 }
 ```
 
-With the first message "Fix the login page" and the model `some-model`, that runs this, with the `-c` options for InOut's tools before `--model` when it's given those:
+With the first prompt "Fix the login page" and the model `some-model`, that runs this, with the `-c` options for InOut's tools before `--model` when it's given those:
 
 ```
 codex --model some-model -- "Fix the login page"
@@ -153,7 +153,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
 
 2. In Codex, type `/hooks`, read the hook and trust it. Codex skips it until you do, and asks again if the command changes.
 
-It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
+It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first prompt, so a Codex you never typed anything to has no id, and nothing to carry on.
 
 This comes from Codex's documentation and the source of 0.178.0. It hasn't been tried with a real Codex session.
 
@@ -173,7 +173,7 @@ This comes from Codex's documentation and the source of 0.178.0. It hasn't been 
 | `model` | starting on a model | `{model}` |
 | `models` | the models to choose from: `[{"id": "opus", "name": "Opus"}]`. A model that isn't listed still works | |
 | `sessionName` | telling it the tab's name | `{name}` |
-| `prompt` | the first message | `{prompt}` |
+| `prompt` | the first prompt | `{prompt}` |
 | `state` | how InOut knows it's working or waiting, best first: `signal` (it prints OSC 7501), `report` (`inout report`), `claude-hooks` | |
 | `conversation` | how InOut reads its conversation. Only `claude` so far | |
 
@@ -181,7 +181,7 @@ The arguments always go in this order: command, role, rolePlugins, session or re
 
 A field is left out of the command when there's nothing to put in it, so `["--model", "{model}"]` adds nothing when no model was chosen.
 
-An agent with no `role` gets a role's text in `instructions`. With no `instructions` either, it goes at the top of the first message.
+An agent with no `role` gets a role's text in `instructions`. With no `instructions` either, it goes at the top of the first prompt.
 
 In every field but `command`, a word in braces has to be one of the placeholders above, so a typo is an error rather than a missing option. Write a shell variable there as `$NAME`, not `${NAME}`. In `command`, braces are left as they are, unless they hold one of those placeholders, which is an error.
 
@@ -197,7 +197,7 @@ Some agents want a value written as TOML or JSON. Put the format after a colon a
 
 ## Messages that start with a dash
 
-A first message of `-n is wrong` could be read as an option. `["--", "{prompt}"]` or `["--message={prompt}"]` avoid that, so use one of those if the agent takes them. Otherwise InOut puts a space in front of the message.
+A first prompt of `-n is wrong` could be read as an option. `["--", "{prompt}"]` or `["--message={prompt}"]` avoid that, so use one of those if the agent takes them. Otherwise InOut puts a space in front of the prompt.
 
 ## Starting from another agent
 

@@ -159,7 +159,7 @@ func TestMainAgentLine(t *testing.T) {
 		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Main agent: s"},
 		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
 		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
-		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Main agent: waiting on you"},
+		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Main agent: needs you"},
 		{"done", &protocol.TabInfo{State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}, "Main agent: idle, last spoke 11:42"},
 		{"none", nil, "No main agent running."},
 	}
@@ -451,7 +451,7 @@ func TestEmptyProject(t *testing.T) {
 		}
 		note = append(note, r.Left)
 	}
-	if got := strings.Join(note, " "); got != "Nothing yet. The harness starts the first ones." {
+	if got := strings.Join(note, " "); got != "No sessions yet. The harness starts the first ones, or ^t opens a shell." {
 		t.Errorf("note %q", got)
 	}
 }
@@ -518,7 +518,7 @@ func TestEverythingListRows(t *testing.T) {
 			}
 		}
 	}
-	if fmt.Sprint(heads) != "[WAITING ON YOU WORKING FINISHED SINCE YOU LOOKED]" {
+	if fmt.Sprint(heads) != "[NEEDS YOU WORKING FINISHED SINCE YOU LOOKED]" {
 		t.Errorf("headings %q", heads)
 	}
 	if h1 := rowWith(t, rows, "Project harness · Decisions"); h1.Kind != lrHarness || h1.Tab != "h1" || h1.Group != "working" || h1.Symbol != "◌" || h1.Right != "3m" || !h1.Selectable {
@@ -638,7 +638,7 @@ func TestNoProjects(t *testing.T) {
 		}
 		note = append(note, r.Left)
 	}
-	want := "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
+	want := "Once there is work, this lists what needs you, what is working and what finished since you last looked."
 	if got := strings.Join(note, " "); got != want {
 		t.Errorf("note %q", got)
 	}
@@ -656,7 +656,7 @@ func TestNoProjectsListsTopLevel(t *testing.T) {
 			{ID: "d", Name: "ready", Kind: "claude", State: "done", Since: ago(4)},
 		}, projects, "")
 		h.m.SelectEverything()
-		want := []string{"Everything", "No projects yet.", "◌1 ●1", "Overview", "Catch me up", "WAITING ON YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
+		want := []string{"Everything", "No projects yet.", "◌1 ●1", "Overview", "Catch me up", "NEEDS YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
 		if got := colLefts(colRows(h)); !slices.Equal(got, want) {
 			t.Errorf("with %d archived: rows %q, want %q", len(projects), got, want)
 		}

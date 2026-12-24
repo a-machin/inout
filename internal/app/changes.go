@@ -296,17 +296,17 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 			msg.status = "Edits are listed for Claude sessions only"
 		}
 		if partial {
-			msg.status += " · partial history"
+			msg.status += " · some is missing"
 		}
 		switch {
 		case len(sources) == 0 && others:
 			msg.unavailable, msg.status = true, "Edits are listed for Claude sessions only"
 		case len(sources) == 0:
-			msg.unavailable, msg.status = true, "No Claude session connected"
+			msg.unavailable, msg.status = true, "There's no Claude session here"
 		case missing == len(sources):
-			msg.unavailable, msg.status = true, "Local transcript unavailable · r to retry"
+			msg.unavailable, msg.status = true, "Can't read the sessions' history · r tries again"
 		case missing > 0:
-			msg.status += fmt.Sprintf(" · %d unavailable", missing)
+			msg.status += fmt.Sprintf(" · %d couldn't be read", missing)
 		}
 		return msg
 	}
@@ -432,7 +432,7 @@ func (f *changesFloat) gitNotes() (notes []string) {
 		notes = append(notes, "Asking git…")
 	}
 	if len(f.git.failed) > 0 {
-		notes = append(notes, "git didn't answer for "+strings.Join(f.git.failed, ", ")+" · r to retry")
+		notes = append(notes, "git didn't answer for "+strings.Join(f.git.failed, ", ")+" · r tries again")
 	}
 	if f.git.home {
 		notes = append(notes, "New files in the home folder aren't listed")
@@ -542,7 +542,7 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 			text: base.Render("  ") + text.Render(mark+" "+path+gap) + muted.Background(base.GetBackground()).Render(note+counts) + base.Render(" ")})
 		if open {
 			if e.Written {
-				out = append(out, changeLine{text: "  " + muted.Render("written · previous content unknown"), entry: i})
+				out = append(out, changeLine{text: "  " + muted.Render("written whole, so there's no before to show"), entry: i})
 			}
 			for _, l := range p.lines(m, w, s.split && w+2 >= splitFrom) {
 				out = append(out, changeLine{text: l, entry: i})
@@ -550,16 +550,16 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 		}
 	}
 	if len(shown) == 0 && !f.unavailable {
-		empty := "No successful edits recorded"
+		empty := "No edits yet"
 		if len(f.entries) > 0 {
-			empty = "No matches · / to change the filter"
+			empty = "No matches · / to change the search"
 		}
 		plain("")
 		plain("  " + muted.Render(empty))
 	}
 	if notes := f.gitNotes(); len(f.unrecorded)+len(notes) > 0 {
 		plain("")
-		plain(" " + muted.Bold(true).Render("CHANGED IN THE CHECKOUT, NOT RECORDED"))
+		plain(" " + muted.Bold(true).Render("ALSO CHANGED, BY A COMMAND OR ANOTHER EDITOR"))
 		for _, l := range f.unrecorded {
 			plain("  " + lipgloss.NewStyle().Foreground(m.theme.Text).Render(l))
 		}
@@ -597,18 +597,29 @@ func (f *changesFloat) Closed(*Model) {
 
 func (f *changesFloat) Hints(m *Model) []Hint {
 	if f.filter != nil {
-		return []Hint{{Key: "⏎", Label: "apply", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
+		return []Hint{{Key: "⏎", Label: "find", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
-	hints := []Hint{{Key: "⏎", Label: "expand", Press: "enter"}}
+	open, again, leave := "open", "read again", "close"
+	if s := f.state(m); s.open != "" && s.open == s.pick {
+		open = "fold"
+	}
+	if f.unavailable || len(f.git.failed) > 0 {
+		again = "try again"
+	}
+	if f.from != nil {
+		leave = "back"
+	}
+	hints := []Hint{{Key: "⏎", Label: open, Press: "enter"}}
 	if w, _ := f.size(m); w+2 >= splitFrom {
-		label := "split"
+		label := "side by side"
 		if f.state(m).split {
-			label = "unified"
+			label = "one column"
 		}
 		hints = append(hints, Hint{Key: "s", Label: label, Press: "s"})
 	}
-	return append(hints, Hint{Key: "/", Label: "filter", Press: "/"}, Hint{Key: "t", Label: "timeline", Press: "t"},
-		Hint{Key: "o", Label: "session", Press: "o"}, Hint{Key: "r", Label: "refresh", Press: "r"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+	return append(hints, Hint{Key: "/", Label: "search", Press: "/"}, Hint{Key: "t", Label: "timeline", Press: "t"},
+		Hint{Key: "o", Label: "go to session", Press: "o"}, Hint{Key: "r", Label: again, Press: "r"},
+		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: leave, Press: "esc"})
 }
 
 // step moves the highlight n entries, or, with one too tall to see, scrolls
@@ -787,14 +798,14 @@ func (f *changesFloat) View(m *Model, w, h int) string {
 	s := f.state(m)
 	title := "Changes · " + cleanWhole(m.projectName(f.project))
 	if f.busy {
-		return m.frameBox(title, "", w, h, " "+muted.Render("Reading local transcripts…"), true)
+		return m.frameBox(title, "", w, h, " "+muted.Render("Reading what the sessions did…"), true)
 	}
 	count := " " + plural(len(f.shown(m)), "edit") + " "
 	status := f.status
 	if len(f.git.failed) > 0 {
 		status = "git didn't answer · " + status // its own line is below the edits
 	}
-	head := muted.Render(" / Filter by file, session or branch  ·  " + status)
+	head := muted.Render(" / Search by file, session or branch  ·  " + status)
 	if s.query != "" {
 		head = accent.Render(" / "+cleanWhole(s.query)) + muted.Render("  ·  "+status)
 	}

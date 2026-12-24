@@ -44,7 +44,7 @@ func TestHelpListsEveryCommand(t *testing.T) {
 				t.Errorf("inout help has no line for %q:\n%s", n, list)
 			}
 		}
-		for _, want := range []string{"Run by InOut or Claude Code, not by hand:", `Run "inout <command> --help"`} {
+		for _, want := range []string{"Run by InOut or Claude Code, not by hand:", `Run "inout help <command>"`} {
 			if !strings.Contains(list, want) {
 				t.Errorf("inout help lacks %q", want)
 			}
@@ -132,7 +132,13 @@ func TestEveryCommandHelpAndUnknownFlag(t *testing.T) {
 		"plugin": func(a []string, o, e *bytes.Buffer) int {
 			return Plugin(a, strings.NewReader(""), o, e, envOf(nil))
 		},
-		"install-claude": func(a []string, o, e *bytes.Buffer) int { return InstallClaude(a, o, e, envOf(nil)) },
+		"act":        func(a []string, o, e *bytes.Buffer) int { return Act(a, o, e, envOf(nil)) },
+		"deliveries": func(a []string, o, e *bytes.Buffer) int { return Deliveries(a, o, e, envOf(nil)) },
+		"setup":      func(a []string, o, e *bytes.Buffer) int { return Setup(a, o, e, envOf(nil)) },
+		"config":     func(a []string, o, e *bytes.Buffer) int { return Config(a, strings.NewReader(""), o, e) },
+		"improve":    func(a []string, o, e *bytes.Buffer) int { return Improve(a, o, e) },
+		"perf":       func(a []string, o, e *bytes.Buffer) int { return Perf(a, o, e) },
+		"update":     func(a []string, o, e *bytes.Buffer) int { return runUpdate(a, updateEnv{}, o, e) },
 	}
 	for name, f := range run {
 		if name == "look" {
@@ -180,7 +186,6 @@ func TestParsedFlagsAreInTheUsage(t *testing.T) {
 		flags []string
 	}{
 		"offer":          {offerUsage, []string{"--line"}},
-		"install-claude": {installUsage, []string{"--uninstall"}},
 		"plugin install": {pluginInstallUsage, []string{"--yes"}},
 		"plugin remove":  {pluginRemoveUsage, []string{"--yes", "--data"}},
 	} {

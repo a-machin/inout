@@ -310,10 +310,12 @@ func TestUpdateFailures(t *testing.T) {
 	if srv.checkForUpdate() {
 		t.Fatal("a failed build stopped the updater")
 	}
-	if m := c.next("the toast", isType(protocol.TypeToast)); m.Text != "InOut v0.2.0 didn't build, see update.log" {
+	home, _ := os.UserHomeDir()
+	didnt := "InOut v0.2.0 didn't build, so this one stays. Why is in " + tildePath(srv.upd.logPath, home)
+	if m := c.next("the toast", isType(protocol.TypeToast)); m.Text != didnt {
 		t.Errorf("toast %q", m.Text)
 	}
-	if got := historyTexts(srv); len(got) != 1 || got[0] != "InOut v0.2.0 didn't build, see update.log" {
+	if got := historyTexts(srv); len(got) != 1 || got[0] != didnt {
 		t.Errorf("history %q", got)
 	}
 	if how := stoppedHow(srv); how != -1 {

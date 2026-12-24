@@ -216,7 +216,7 @@ func TestSafeName(t *testing.T) {
 }
 
 func TestWordsHaveNoFirstNames(t *testing.T) {
-	for _, name := range []string{"mark", "grace", "bill", "jane", "ash", "aaron", "aaronmachin", "jack", "rose", "smith", "baker", "green", "dev", "hung", "boss", "love"} {
+	for _, name := range []string{"mark", "grace", "bill", "jane", "ash", "jack", "rose", "smith", "baker", "green", "dev", "hung", "boss", "love"} {
 		if ordinary()[name] {
 			t.Errorf("%q is on the list of ordinary words", name)
 		}

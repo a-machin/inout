@@ -280,7 +280,7 @@ func (m *Model) unfoldFor(r col1Row) {
 // backHint is what esc's hint says in column 1: shorter in the strip,
 // whose bar is short.
 func (m *Model) backHint() Hint {
-	h := Hint{Key: "esc", Label: "back to terminal", Action: keys.ListBack}
+	h := Hint{Key: "esc", Label: "back to session", Action: keys.ListBack}
 	if m.narrow() {
 		h.Label = "back"
 	}

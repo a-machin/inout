@@ -520,7 +520,7 @@ func TestHints(t *testing.T) {
 	for _, hint := range newListBlock().Hints(keysWindow(t, "b").m) {
 		got = append(got, hint.Key+" "+hint.Label)
 	}
-	want := "[⏎ open o record space peek x close r rename m move j/k switch esc back]"
+	want := "[⏎ open o record space peek x close r rename m to project j/k move esc back]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("hints %v, want %s", got, want)
 	}
@@ -530,7 +530,7 @@ func TestHints(t *testing.T) {
 func TestHintsVimOff(t *testing.T) {
 	h := moveWindow(t, "5K1")
 	h.m.set.Vim = false
-	if got := hintLine(h.m.barHints()); !strings.Contains(got, "↑/↓ switch") || strings.Contains(got, "j/k") {
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "↑/↓ move") || strings.Contains(got, "j/k") {
 		t.Errorf("column 2's hints are %q", got)
 	}
 	h.press("m")
@@ -715,7 +715,7 @@ func TestFirstRowsAfterNone(t *testing.T) {
 	}
 	tabs[1].Look = "look"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	if r := onRow(t, h); r.Left != "WAITING ON YOU" {
+	if r := onRow(t, h); r.Left != "NEEDS YOU" {
 		t.Fatalf("the cursor is on %+v, want the first row", r)
 	}
 }

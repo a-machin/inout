@@ -830,7 +830,7 @@ func (s *Server) goToFor(id, ask string) error {
 		w.showShell(r)
 		return nil
 	} else if ok && r.SpaceTab() {
-		return fmt.Errorf("%s is a tab of a float: A opens it with its own key", r.Name)
+		return fmt.Errorf("%s is a tab of a float: the user opens it with its own key", r.Name)
 	}
 	// A window shows a float over its tab, so it goes to the tab.
 	id = s.lookTab(id)

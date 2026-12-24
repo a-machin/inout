@@ -160,7 +160,7 @@
 
 ### Task 8: Real run and evidence
 
-- [ ] **Step 1:** `R=.../wt-run.sh; $R 1G /Users/aaronmachin/inout-rd-attention start 200 50`, seed with `scripts/seed-demo`, focus 5K1, flip 5J1 to needs-you with seed-demo.
+- [ ] **Step 1:** `R=.../wt-run.sh; $R 1G ~/inout-rd-attention start 200 50`, seed with `scripts/seed-demo`, focus 5K1, flip 5J1 to needs-you with seed-demo.
 - [ ] **Step 2:** Capture `S07-toast` (text and shot) within 4s; `W2-1-row` (1C's 🔔 row if merged), `W2-2-list` after ctrl+b N, `W2-3-went` after ctrl+shift+g, `W2-4-toast-finished` after flipping a session to done.
 - [ ] **Step 3:** Try a click on the toast and on a list row (tmux mouse), ctrl+b N twice; confirm keys typed with the list up reach the terminal.
 - [ ] **Step 4:** Write `evidence/1G/README.md`: each capture beside its board, what differs and why (toast top-right not W2 panel 4's bottom-right; macOS click-through not built, d241; anything 0B didn't supply).

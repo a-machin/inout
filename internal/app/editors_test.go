@@ -845,7 +845,7 @@ func TestVimKeysOverFirstMessage(t *testing.T) {
 // them goes into an editor or changes what it has: the right arrow and enter
 // go in.
 func TestNoLetterGoesIntoAnEditorFromTheList(t *testing.T) {
-	for _, label := range []string{"First key of a shortcut", "Zoom", "made-up-large", "+ Another model", "Ops", "+ Add a project", "extra", "+ Set something not listed"} {
+	for _, label := range []string{"First key of a shortcut", "Hide or show the columns", "made-up-large", "+ Another model", "Ops", "+ Add a project", "extra", "+ Set something not listed"} {
 		on := func() (*harness, string) {
 			seenModels(t)
 			h, path := settingsPageHarness(t, `{"vim": true, "keys": {"zoom": ["ctrl+b f"]}, "contextWindows": {"made-up-large": 400000}, "standingProjects": [{"name": "Ops"}], "plugins": {"notes": {"extra": 5}}}`)

@@ -152,7 +152,7 @@ func TestUpdateOwnBuildWithoutCloneSaysHow(t *testing.T) {
 	r.env.source = own
 	os.RemoveAll(r.clone)
 	_, errs, code := r.run()
-	if code != 1 || !strings.Contains(errs, "git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source") || len(r.asks) != 0 {
+	if code != 1 || !strings.Contains(errs, "git clone https://github.com/a-machin/inout ~/.local/share/inout/source") || len(r.asks) != 0 {
 		t.Errorf("exit %d asks %v\n%s", code, r.asks, errs)
 	}
 }

@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back                                                                                                     ● 1 waiting ^⇧g next
+⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back                                                                                          ● 1 needs you ^⇧g go to it

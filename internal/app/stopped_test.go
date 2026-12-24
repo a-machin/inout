@@ -29,7 +29,7 @@ func TestStoppedAndPausedSessions(t *testing.T) {
 	}
 	h.press("ctrl+b", "y")
 	out := h.plain()
-	waiting, paused := strings.Index(out, "WAITING FOR YOU · 3"), strings.Index(out, "PAUSED · 1")
+	waiting, paused := strings.Index(out, "NEEDS YOU · 3"), strings.Index(out, "PAUSED · 1")
 	line, name := strings.Index(out, "stopped: usage limit until 9pm"), strings.LastIndex(out, "teapot")
 	if waiting < 0 || line < waiting || paused < line || name < paused {
 		t.Errorf("Catch me up:\n%s", out)

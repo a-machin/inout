@@ -12,34 +12,24 @@ import (
 // ones a plugin's claudeHooks can name.
 var pluginHookEvents = claudewire.PluginHookEvents
 
-var installFlags = []flagDoc{
-	{"--uninstall", "", "Take the hook and the MCP server out again"},
-}
-
-var installUsage = usage{
-	what:     "Adds inout hook to Claude Code's user settings for each event the floatterm's hook is on, adds inout plugin-hook (which runs plugins' own hooks) for PreToolUse, Stop and SessionStart, and registers inout mcp as the inout MCP server. The settings file is ~/.claude/settings.json unless CLAUDE_SETTINGS_FILE is set. Run it again after moving inout.",
-	forms:    []string{"inout install-claude " + synopsis(installFlags)},
-	flags:    installFlags,
-	examples: []string{"inout install-claude", "inout install-claude --uninstall"},
-}
-
-// InstallClaude is `inout install-claude [--uninstall]`: it puts inout hook
-// into Claude Code's user settings beside the floatterm's hook, and
+// InstallClaude is the Claude Code part of `inout setup`, and all of
+// `inout setup --uninstall` (install-claude is another name for setup). It puts
+// inout hook into Claude Code's user settings beside the floatterm's hook, and
 // registers inout mcp with `claude mcp add`, or takes both out. Everything
 // else in the settings is left byte for byte as it was.
 func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	uninstall := false
 	for _, a := range args {
 		if isHelp(a) {
-			return showHelp(stdout, installUsage)
+			return showHelp(stdout, setupUsage)
 		}
-		if _, ok := findFlag(installFlags, a); !ok {
-			return refuse(stderr, "install-claude", "don't know "+a, installUsage)
+		if a != "--uninstall" {
+			return refuse(stderr, "setup", "don't know "+a, setupUsage)
 		}
 		uninstall = true // --uninstall is its only flag
 	}
 	fail := func(err error) int {
-		fmt.Fprintln(stderr, "inout install-claude:", err)
+		fmt.Fprintln(stderr, "inout setup:", err)
 		return 1
 	}
 	inout := inoutPath()

@@ -62,7 +62,7 @@ func TestOpenSpaceSendsTheCall(t *testing.T) {
 }
 
 // The server's reason comes back as the error, which the view answers with
-// "open it with ^⇧d".
+// where to find it.
 func TestOpenSpaceReturnsTheServersError(t *testing.T) {
 	answerOnce(t, protocol.Message{Error: "no window is showing that tab"})
 	err := (socketServer{tab: "t7"}).OpenSpace("decisions", "decisions.overlay", "d201")

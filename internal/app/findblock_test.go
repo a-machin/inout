@@ -198,7 +198,7 @@ func TestSlashOpensSearch(t *testing.T) {
 		if h.m.focusable(BlockEverything) {
 			t.Errorf("from %d Everything can take focus while search is up", from)
 		}
-		if got := shellBarText(h); !strings.HasPrefix(got, "⏎ go · tab next group · esc clear") {
+		if got := shellBarText(h); !strings.HasPrefix(got, "⏎ go to it · tab next group · ↑/↓ move · esc cancel") {
 			t.Errorf("from %d the bar is %q", from, got)
 		}
 		r, _ := h.m.blockRect(BlockProjects)

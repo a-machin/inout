@@ -135,7 +135,7 @@ var commands = []command{
 	{"keys", "Show what InOut receives for each key you press, for checking a rebind"},
 	{"version", "Print this build's version"},
 	{"restart", "Swap a running server for the installed build; tabs carry on"},
-	{"look", `Flag this tab as needing the user, with one line saying why`},
+	{"look", `Flag this tab as needing the user, with one line saying why, or clear the flag`},
 	{"report", "Say what the agent in this tab is doing, for one that isn't Claude"},
 	{"offer", "Show the user a file in a pop-up and print what they picked"},
 	{"tab", "Open a tab (a shell, or a Claude session with a first prompt), or reopen one that closed"},
@@ -176,7 +176,7 @@ func helpList() string {
 	writeCommands(&b, commands)
 	b.WriteString("\nRun by InOut or Claude Code, not by hand:\n")
 	writeCommands(&b, internalCommands)
-	b.WriteString("\nRun \"inout <command> --help\" for a command's flags and an example.\n")
+	b.WriteString("\nRun \"inout help <command>\" for a command's flags and an example.\n")
 	return b.String()
 }
 

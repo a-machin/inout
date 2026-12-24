@@ -120,7 +120,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. ` + neverPkill + ` To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
+	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple with that line; clear it (look --clear) once it's settled. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. ` + neverPkill + ` To open a tab, use the inout MCP server's new_tab tool, or run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -164,6 +164,7 @@ func TestHookNoteSaysHowToOpenATab(t *testing.T) {
 		`/opt/x/inout tab new --under --claude "<prompt>" --label "<name>"`,
 		"leave out --claude for a shell",
 		"/opt/x/inout help lists the rest.",
+		"clear it (look --clear) once it's settled",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("note lacks %q:\n%s", want, got)
@@ -366,9 +367,9 @@ func forumServerSays(t *testing.T, f string, wait time.Duration) *[]string {
 }
 
 func TestHookDeliversPendingPosts(t *testing.T) {
-	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p17","from":{"key":"1C1","title":"Session policy"},"kind":"contract","text":"Use the new rule."},{"id":"p18","from":{"key":"A"},"kind":"note","text":"Heads up"}]}`, 0)
+	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p17","from":{"key":"1C1","title":"Session policy"},"kind":"contract","text":"Use the new rule."},{"id":"p18","from":{"key":"A"},"kind":"note","text":"Heads up"}]}`, 0)
 	for _, event := range []string{"UserPromptSubmit", "PostToolUse"} {
-		want := `{"hookSpecificOutput":{"hookEventName":"` + event + `","additionalContext":"New in the SD-616 forum:\n- 1C1 Session policy, contract (p17): Use the new rule.\n- A, note (p18): Heads up"}}` + "\n"
+		want := `{"hookSpecificOutput":{"hookEventName":"` + event + `","additionalContext":"New in the AB-616 forum:\n- 1C1 Session policy, contract (p17): Use the new rule.\n- A, note (p18): Heads up"}}` + "\n"
 		if got := runHook(event); got != want {
 			t.Errorf("%s output\n%q\nwant\n%q", event, got, want)
 		}
@@ -384,7 +385,7 @@ func TestHookCutsLongPost(t *testing.T) {
 		lines = append(lines, "line "+strconv.Itoa(i))
 	}
 	text, _ := json.Marshal(strings.Join(lines, "\n"))
-	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p17","from":{"key":"1C1"},"kind":"note","text":`+string(text)+`}]}`, 0)
+	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p17","from":{"key":"1C1"},"kind":"note","text":`+string(text)+`}]}`, 0)
 	var got struct {
 		HookSpecificOutput struct {
 			AdditionalContext string `json:"additionalContext"`
@@ -400,7 +401,7 @@ func TestHookCutsLongPost(t *testing.T) {
 }
 
 func TestHookSilentWhenServerSlow(t *testing.T) {
-	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 5*time.Second)
+	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 5*time.Second)
 	start := time.Now()
 	got := runHook("UserPromptSubmit")
 	if d := time.Since(start); d > 500*time.Millisecond {
@@ -420,7 +421,7 @@ func TestHookNothingOutsideProject(t *testing.T) {
 
 // The forum text is added to what plugins queued, in one output.
 func TestHookMergesForumWithQueuedText(t *testing.T) {
-	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
+	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
 	oldCall := call
 	call = func(ctx context.Context, op, caller string, args, out any) error {
 		if op == "hook" {
@@ -429,7 +430,7 @@ func TestHookMergesForumWithQueuedText(t *testing.T) {
 		}
 		return oldCall(ctx, op, caller, args, out)
 	}
-	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the SD-616 forum:\n- A, note (p1): x"}}` + "\n"
+	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the AB-616 forum:\n- A, note (p1): x"}}` + "\n"
 	if got := runHook("PostToolUse"); got != want {
 		t.Fatalf("output %q, want %q", got, want)
 	}
@@ -438,7 +439,7 @@ func TestHookMergesForumWithQueuedText(t *testing.T) {
 // A subagent's hook gets no posts and doesn't use them up; the main
 // Claude's hook acknowledges what it printed, after printing it.
 func TestHookSubagentSkipsForumAndAcknowledges(t *testing.T) {
-	ops := forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
+	ops := forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"A"},"kind":"note","text":"x"}]}`, 0)
 	if got := runHookWith("PostToolUse", `,"agent_id":"sub1"`); got != "" {
 		t.Fatalf("a subagent's hook printed %q", got)
 	}

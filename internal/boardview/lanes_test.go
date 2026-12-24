@@ -414,11 +414,11 @@ func TestLaneHints(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	if got := labels(); got != "⏎ open, a add, e edit, s send to main, H/L move, / search, D all done, v archived" {
+	if got := labels(); got != "⏎ open, a add, e edit, s send to main, H/L move, / search, D show all done, v show archived" {
 		t.Errorf("on a card: %s", got)
 	}
 	m.goToLane("wk")
-	if got := labels(); got != "a add, / search, v archived" {
+	if got := labels(); got != "a add, / search, v show archived" {
 		t.Errorf("on an empty lane: %s", got)
 	}
 	m.goToLane("inout")
