@@ -110,8 +110,11 @@ func TestSettingAFreeKey(t *testing.T) {
 	if m := h.m.settingsPage.moves[0]; !strings.HasPrefix(m.label, "Shortcut for New shell") || m.from != "as it comes" || m.to != "^p any time" {
 		t.Errorf("the change is %q from %q to %q", m.label, m.from, m.to)
 	}
-	h.press("ctrl+z")
+	h.m.placeUndo("") // as the Undo along the bottom does
 	wantFile(t, path, "keys", "")
+	if says := room(h); strings.Contains(says, "is now") {
+		t.Errorf("undone, the row still says %q", says)
+	}
 	if a, _ := h.m.keymap.Direct("ctrl+t"); a != keys.NewTab {
 		t.Errorf("undone, ctrl+t does %q", a)
 	}
@@ -353,6 +356,10 @@ func TestWaysOutOfWaiting(t *testing.T) {
 		}
 		if e, ok := h.m.editorNow().(*keyEditor); ok && h.m.settingsPage.inside && e.step == keyWait {
 			t.Errorf("%s: it's still waiting", name)
+		}
+		if name == "the search" || name == "the float" {
+			toKeys(t, h, keys.NewTab)
+			wantSaid(t, name+", and the row", room(h), "Any time ^t", "After ^b t")
 		}
 		wantFile(t, path, "keys", "")
 	}

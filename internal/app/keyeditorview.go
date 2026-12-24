@@ -253,10 +253,6 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 	gap := func() { out = append(out, keyLine{spare: spareGap}) }
 	button := func(s string) string { return plain.Background(t.Button).Foreground(t.Text).Render(" " + s + " ") }
 	prefix := shortKey(e.km.Prefix())
-	step := e.step
-	if !p.inside {
-		step = keyRow
-	}
 	from, to := 0, 0 // the lines of the choice the keys are on
 	choose := func(all []keyChoice, apart bool) {
 		at := max(min(e.at, len(all)-1), 0)
@@ -300,7 +296,7 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			}
 		}
 	}
-	switch step {
+	switch e.stepNow(m) {
 	case keyWait:
 		name := e.label[e.row().Action]
 		title := "Press the new key for " + name
@@ -421,7 +417,7 @@ func (e *keyEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
 			}
 		}
 	}
-	if e.step == keyWait {
+	if e.stepNow(m) == keyWait {
 		e.back() // a click anywhere stops it
 	}
 	return nil

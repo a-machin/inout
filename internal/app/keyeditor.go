@@ -64,7 +64,8 @@ type keyEditor struct {
 	other string    // that key, when it would do after the prefix
 	asked func() (ask keyAsking, still bool)
 	ask   keyAsking
-	done  []string // what the last change here means, till the next key
+	done  []string // what the last change here means
+	means string   // the keys it was about, as done goes once they are others
 	w, h  int      // as last drawn, which is what a click was on
 }
 
@@ -116,6 +117,9 @@ func (e *keyEditor) Took(m *Model) {
 	}
 	if e.on >= len(e.rows) || !e.prefix && e.row().Action != was {
 		e.on, e.step = 0, keyRow
+	}
+	if e.done != nil && e.means != e.keysNow() {
+		e.done = nil // it's been undone, or changed somewhere else
 	}
 	if e.step == keyAsk {
 		// What it would do may be different now.
@@ -381,7 +385,20 @@ func (e *keyEditor) changed(m *Model, c placeChange, say func() []string) {
 		m.settingsPage.said = err.Error()
 		return
 	}
-	e.done = say()
+	e.done, e.means = say(), e.keysNow()
+}
+
+// keysNow is the keys of what it's on, the prefix included.
+func (e *keyEditor) keysNow() string {
+	return e.km.Prefix() + " " + e.bothKeys(e.km, e.row().Action)
+}
+
+// stepNow is where it is: on the row, once the keys are back in the list.
+func (e *keyEditor) stepNow(m *Model) keyStep {
+	if !m.settingsPage.inside {
+		return keyRow
+	}
+	return e.step
 }
 
 // tryPrefix is a new prefix being pressed. It always asks, as it moves nearly
@@ -458,9 +475,9 @@ func (e *keyEditor) choices(m *Model) []keyChoice {
 	switch {
 	case m.settingsPage.broken != nil:
 		return nil // the file has to be put right first
-	case e.step == keyAsk:
+	case e.stepNow(m) == keyAsk:
 		return e.ask.choices
-	case e.step == keyWait:
+	case e.stepNow(m) == keyWait:
 		return nil
 	}
 	var out []keyChoice
