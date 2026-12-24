@@ -358,7 +358,11 @@ func (m *Model) undone(c placeMove, err error) {
 	switch {
 	case p == nil:
 	case err == nil:
-		p.refused = nil // one it stood in the way of may do now
+		// Those of the same setting may do now, as it was in their way.
+		p.refused = slices.DeleteFunc(p.refused, func(id string) bool {
+			was, ok := p.moveOf(settingRow{key: changeKey + id})
+			return ok && was.shares(c)
+		})
 	case !passing(c, err):
 		p.refused = append(p.refused, c.ID)
 	}
@@ -379,11 +383,24 @@ func (m *Model) undone(c placeMove, err error) {
 	}
 }
 
+// shares reports whether c and d changed a setting they have in common.
+func (c placeMove) shares(d placeMove) bool {
+	if c.Project != d.Project {
+		return false
+	}
+	theirs := append([]settings.Move{d.Move}, d.With...)
+	return slices.ContainsFunc(append([]settings.Move{c.Move}, c.With...), func(m settings.Move) bool {
+		return slices.ContainsFunc(theirs, func(n settings.Move) bool { return n.Name == m.Name })
+	})
+}
+
 // passing reports whether taking c back may do another time: err isn't about
 // the change. The server gives only words for a project's.
 func passing(c placeMove, err error) bool {
 	if c.Project != "" {
-		return err.Error() == settings.ErrLocked.Error() || err.Error() == settingslog.ErrStepped.Error()
+		return !slices.ContainsFunc([]string{"has been changed since", "its project has gone", "isn't in the list any more",
+			settingslog.ErrNotNoted.Error(), settingslog.ErrUndone.Error(), settingslog.ErrHidden.Error(), settingslog.ErrRecorded.Error()},
+			func(settled string) bool { return strings.Contains(err.Error(), settled) })
 	}
 	var since *settingslog.Since
 	var moved *settings.MovedOn

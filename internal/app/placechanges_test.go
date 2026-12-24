@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -457,16 +458,38 @@ func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 func TestARefusedUndoIsOfferedAgain(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	wide(h)
-	goToRow(t, h, "Animation")
-	h.press("right")
-	goToRow(t, h, "Mouse wheel speed")
-	h.press("right")
+	other := func(name string, to any) settingslog.Change {
+		t.Helper()
+		v, _ := settings.Raw(to)
+		c, err := settingslog.Make(h.m.settingsFile, h.m.settingsLog, settingslog.Change{By: "Helper", Move: settings.Move{Name: name, To: v}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	gone, first, second := other("clock", "12h"), other("motion", "off"), other("motion", "on")
+	_ = h.m.reloadSettings(true)
 	p := h.m.settingsPage
-	first := p.moves[1]
-	h.m.undone(first, &settingslog.Since{Name: "motion"})
-	h.press("ctrl+z")
-	if c, ok := p.toUndo(); !ok || c.ID != first.ID {
+	p.refused = []string{gone.ID, first.ID}
+	h.press("ctrl+z") // the second of motion
+	if c, ok := p.toUndo(); !ok || c.ID != first.ID || second.ID == first.ID {
 		t.Errorf("next is %+v, %v", c, ok)
+	}
+	if !slices.Contains(p.refused, gone.ID) {
+		t.Error("one it had nothing to do with is offered again")
+	}
+}
+
+// A project's undo that failed for a reason that passes is offered again.
+func TestAProjectsUndoThatMayWorkLater(t *testing.T) {
+	c := placeMove{Change: settingslog.Change{Project: "p", Move: settings.Move{Name: "colour"}}}
+	for why, want := range map[string]bool{
+		"settings.json line 3: it isn't JSON InOut can read": true, "git didn't say, so try again": true, settings.ErrLocked.Error(): true, settingslog.ErrStepped.Error(): true,
+		"colour has been changed since, by Helper": false, settingslog.ErrUndone.Error(): false, "that change isn't in the list any more": false,
+	} {
+		if got := passing(c, errors.New(why)); got != want {
+			t.Errorf("%s: %v", why, got)
+		}
 	}
 }
 

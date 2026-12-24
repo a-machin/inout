@@ -575,7 +575,11 @@ func (c *client) handle(m protocol.Message) bool {
 			switch {
 			case err != nil:
 				c.fail(m.ID, err.Error())
-			case m.Type == protocol.TypeProjectSet:
+			case m.Type == protocol.TypeRenameProject:
+				if kept != "" {
+					c.fail("", "The project's new name is saved, but it can't be undone.")
+				}
+			default:
 				c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name, Text: kept})
 			}
 		}()

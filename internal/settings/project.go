@@ -344,55 +344,23 @@ func readValues(path string, problem func(Problem)) (map[string]any, error) {
 const NotJSON = "it isn't JSON InOut can read: "
 
 // unreadable is err, from parsing data, as an error that wraps ErrUnreadable
-// and the Problem with its line.
+// and the Problem with its line. It has none of the file's own text, not even
+// the character Go names, as what's there may be a password or key.
 func unreadable(path string, data []byte, err error) error {
 	p := &Problem{Path: path, Text: NotJSON + err.Error()}
 	cut := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "unexpected end")
-	if cut {
-		p.Text = NotJSON + "it stops before its end"
-	}
 	var syntax *json.SyntaxError
 	var v any
 	if whole := json.Unmarshal(data, &v); errors.As(whole, &syntax) || errors.As(err, &syntax) { // read in parts, where it is can be a line out
+		p.Text = NotJSON + "there's a mistake in it"
 		p.Line = lineAt(data, int(syntax.Offset)-1)
-		if !cut {
-			at := int(syntax.Offset) - 1
-			if strings.Contains(syntax.Error(), "in literal") {
-				at-- // the end of the word that's wrong
-			}
-			p.Near = wordAt(data, at)
-		}
 	} else if len(bytes.TrimSpace(data)) > 0 {
 		p.Line = lineAt(data, len(bytes.TrimRight(data, " \t\r\n"))-1)
 	}
+	if cut {
+		p.Text = NotJSON + "it stops before its end"
+	}
 	return fmt.Errorf("%w: %w", ErrUnreadable, p)
-}
-
-// wordAt is the word that byte at of data is in, without quotes, or the one
-// character there when it isn't in a word.
-func wordAt(data []byte, at int) string {
-	if at < 0 || at >= len(data) {
-		return ""
-	}
-	in := func(b byte) bool {
-		return b == '_' || b == '.' || b == '-' || b >= 0x80 || b >= '0' && b <= '9' || b|0x20 >= 'a' && b|0x20 <= 'z'
-	}
-	from, to := at, at+1
-	if data[at] == '"' && to < len(data) && in(data[to]) { // the start of a text
-		from, to = to, to+1
-	} else if !in(data[at]) {
-		return strings.TrimSpace(string(data[at:to]))
-	}
-	for from > 0 && in(data[from-1]) {
-		from--
-	}
-	for to < len(data) && in(data[to]) {
-		to++
-	}
-	if word := string(data[from:to]); len(word) <= 40 {
-		return word
-	}
-	return ""
 }
 
 // lineAt is the line, from 1, that byte at of data is on.
