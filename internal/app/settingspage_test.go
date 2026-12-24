@@ -40,9 +40,11 @@ func pageLines(t *testing.T, h *harness) []string {
 // pageRow is the line in the middle for the setting labelled label.
 func pageRow(t *testing.T, h *harness, label string) string {
 	t.Helper()
-	for i, r := range h.m.settingsPage.rows {
-		if r.label == label {
-			return ansi.Strip(h.m.placeListLine(placeLine{row: i}, 50))
+	for _, shortcut := range []bool{false, true} { // one may be called the same as a setting
+		for i, r := range h.m.settingsPage.rows {
+			if r.label == label && (r.item != "") == shortcut {
+				return ansi.Strip(h.m.placeListLine(placeLine{row: i}, 50))
+			}
 		}
 	}
 	t.Fatalf("no setting %q", label)

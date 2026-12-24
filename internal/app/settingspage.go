@@ -92,6 +92,12 @@ func (r settingRow) picks() bool {
 	return r.kind == rowChoice || r.kind == rowBool || r.kind == rowColour
 }
 
+// typed reports whether r's value is typed. Going into one opens its box, so
+// that no letter is a key there.
+func (r settingRow) typed() bool {
+	return r.kind == rowNumber || r.kind == rowText || r.kind == rowWords || r.kind == rowLong
+}
+
 // whenApplies is when a change counts, for one that isn't at once.
 var whenApplies = map[settings.Applies]string{
 	settings.NewTabs:   "in new tabs",
@@ -415,6 +421,7 @@ type settingsPage struct {
 	said    string       // why the last one was refused, or when it counts, until the next key
 	kept    bool         // it's the second
 	opened  string       // what the text box opened with
+	mixed   bool         // a colour's box was the last thing used, not its choices
 	leaving bool         // leaving has been asked for once, with something unsaved
 	mix     colourDials  // the dials while a colour is typed
 	mixLike string       // the state the colour on them could be taken for
@@ -547,6 +554,15 @@ func (m *Model) settingsTyped(r settingRow) {
 		m.projectTyped(r, typed)
 		return
 	}
+	if typed == strings.TrimSpace(p.opened) && r.wrong == "" && !r.misfit {
+		p.input = nil // untouched: a change made meanwhile stands
+		return
+	}
+	if typed == "" && m.emptyPutsBack(r) {
+		p.input = nil
+		m.settingsBack()
+		return
+	}
 	var v any = typed
 	switch r.kind {
 	case rowNumber:
@@ -620,7 +636,7 @@ func (m *Model) settingsSave(r settingRow, v any) {
 func (m *Model) settingsBack() {
 	r, ok := m.settingsPage.row()
 	switch {
-	case !ok || r.item != "":
+	case !ok || r.item != "" || !m.shutBox():
 	case r.project != "" && r.back:
 		m.askSetting(r.project, r.key, "", true)
 	case r.project == "" && (r.changed || r.wrong != ""):

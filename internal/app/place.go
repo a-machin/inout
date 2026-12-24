@@ -111,7 +111,7 @@ func (m *Model) openSettings() tea.Cmd {
 		}
 		return m.CloseFloat()
 	}
-	if p := m.settingsPage; p != nil && p.group == groupProject && !p.typing() {
+	if p := m.settingsPage; p != nil && p.group == groupProject && !m.holdsText() {
 		p.group = "Look"
 	}
 	return m.OpenScope(GlobalFloat, settingsTab)
@@ -141,6 +141,9 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 		if p.here != id && !m.mayLeave() {
 			return cmd // it's another project's that something is typed for
 		}
+		if p.here == id && p.beingSaved() {
+			return cmd // it's kept until it's known to be saved
+		}
 		p.here = id
 		m.placeTook()
 		m.placeGroup(groupProject)
@@ -163,8 +166,8 @@ func (settingsPlace) Shown(m *Model) {
 	}
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
-	if m.unsaved() == "" && !p.typing() {
-		p.inside = false // letters find again
+	if _, ok := p.row(); m.unsaved() == "" && !p.beingSaved() && (ok || !p.typing()) {
+		p.drop() // letters find again
 	}
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
@@ -306,6 +309,7 @@ func (p *settingsPage) changedIn(group string) (n int) {
 // relist works out the lines in the middle, and has the selection in them: on
 // the best match with best, else on the row it was on when that's still there.
 func (p *settingsPage) relist(best bool) {
+	before := p.list
 	p.list = nil
 	last := ""
 	add := func(heading string, row int) {
@@ -324,6 +328,9 @@ func (p *settingsPage) relist(best bool) {
 	case p.finding():
 		// The groups in the order of the best thing found in each.
 		found := slices.DeleteFunc(p.finder.Find(p.find.Value()), func(i int) bool { return p.rows[i].kind == rowChange || p.rows[i].key == olderKey })
+		if has := p.keyRows(p.find.Value()); len(has) > 0 {
+			found = append(has, slices.DeleteFunc(found, func(i int) bool { return slices.Contains(has, i) })...)
+		}
 		var order []string
 		by := map[string][]int{}
 		for _, i := range found {
@@ -332,6 +339,23 @@ func (p *settingsPage) relist(best bool) {
 				order = append(order, g)
 			}
 			by[g] = append(by[g], i)
+		}
+		// The selected one stays, in its place, though a change to it means it's
+		// no longer found.
+		if i := slices.IndexFunc(p.rows, func(r settingRow) bool { return p.stays != "" && r.id() == p.stays }); i >= 0 && !slices.Contains(found, i) {
+			g, at := groupOf(p.rows[i]), 0
+			for _, l := range before {
+				if l.row == i {
+					break
+				}
+				if l.row >= 0 && l.row < len(p.rows) && groupOf(p.rows[l.row]) == g {
+					at++
+				}
+			}
+			if by[g] == nil {
+				order = append(order, g)
+			}
+			by[g] = slices.Insert(by[g], min(at, len(by[g])), i)
 		}
 		p.lastSwitch(by["Notifications"])
 		if len(order) > 0 {
@@ -443,7 +467,7 @@ func (p *settingsPage) called() string {
 func (m *Model) placeInto() {
 	p := m.settingsPage
 	if r, ok := p.row(); ok {
-		p.inside, p.on = true, max(choiceAt(r, p.now(r)), 0)
+		p.inside, p.on, p.mixed = true, max(choiceAt(r, p.now(r)), 0), false
 		p.nav = keys.NewNav(m.set.Vim)
 	}
 }
@@ -464,7 +488,7 @@ func (m *Model) rowNow() settingRow {
 
 // drop lets go of the selected row: out of it, with nothing being typed.
 func (p *settingsPage) drop() {
-	p.inside, p.input, p.box = false, nil, nil
+	p.inside, p.input, p.box, p.mixed = false, nil, nil, false
 	p.said, p.leaving = "", false
 }
 
@@ -487,6 +511,13 @@ func (m *Model) unsaved() string {
 	return ""
 }
 
+// holdsText reports whether the open text box has something in it that isn't
+// saved yet, on its way or not.
+func (m *Model) holdsText() bool {
+	p := m.settingsPage
+	return p.typing() && (m.unsaved() != "" || p.beingSaved())
+}
+
 // mayLeave reports whether the selected row can be left. The first time that
 // would lose something it says so instead, and the second time it's let go.
 func (m *Model) mayLeave() bool {
@@ -495,6 +526,21 @@ func (m *Model) mayLeave() bool {
 		p.leaving, p.said = true, upperFirst(lost)+" isn't saved. The same again leaves without it."
 		return false
 	}
+	return true
+}
+
+// shutBox closes the open text box, when there is one, as something else is
+// changing the setting it's for. It reports false for one with something in it
+// that would be lost, which it says the first time.
+func (m *Model) shutBox() bool {
+	p := m.settingsPage
+	if !p.typing() {
+		return true
+	}
+	if !m.mayLeave() {
+		return false
+	}
+	p.input, p.box, p.leaving, p.said = nil, nil, false, ""
 	return true
 }
 

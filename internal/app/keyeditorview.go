@@ -55,6 +55,44 @@ func (e *keyEditor) sessionsLose(a keys.Action, k string, now keys.Keymap) strin
 	return say
 }
 
+// sessionsMiss is what the row's any-time key keeps from sessions that they'd
+// use, for someone wondering why it does nothing there. "" when it comes with it.
+func (e *keyEditor) sessionsMiss() string {
+	r := e.row()
+	if e.prefix {
+		return ""
+	}
+	for _, k := range r.Direct {
+		used := sessionKeys[k]
+		if own, _ := e.usual.Direct(k); used == "" || own == r.Action {
+			continue
+		}
+		say := "While this has " + shortKey(k) + ", your sessions don't get it. " + used
+		if does, _ := e.km.AfterPrefix(k); does == keys.SendToTab {
+			say += " " + keyWords(e.km, keys.AfterKey, k) + " still sends it."
+		}
+		return say
+	}
+	return ""
+}
+
+// sessionsLoseAfter is what's said when k after the prefix was the only way
+// left to send it to a session, as k by itself does something.
+func (e *keyEditor) sessionsLoseAfter(k string, now keys.Keymap) string {
+	if does, _ := e.km.AfterPrefix(k); k == "" || does != keys.SendToTab {
+		return ""
+	}
+	does, taken := now.Direct(k)
+	if !taken {
+		return ""
+	}
+	say := "Your sessions can't get " + shortKey(k) + " at all now, as by itself it does " + e.name(does) + "."
+	if used := sessionKeys[k]; used != "" {
+		say += " " + used
+	}
+	return say
+}
+
 // refusal is why k can't be a's key, in words.
 func (e *keyEditor) refusal(a keys.Action, kind keys.Kind, k, why string) string {
 	key, prefix := shortKey(k), shortKey(e.km.Prefix())
@@ -64,7 +102,7 @@ func (e *keyEditor) refusal(a keys.Action, kind keys.Kind, k, why string) string
 			return key + " on its own can't be used here. You couldn't type it in a session any more. Add ctrl or alt."
 		}
 		say := key + " on its own can't be used here. You couldn't type it in a session any more. Add ctrl, alt or cmd"
-		if e.setup.Try(a, keys.AfterKey, k).Why == "" {
+		if after := e.setup.Try(a, keys.AfterKey, k); after.Why == "" && !after.Same {
 			say += ", or use " + key + " after " + prefix + " instead"
 		}
 		return say + "."
@@ -335,8 +373,18 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 		gap()
 		say("Nothing happens when you press it? The Mac or your terminal is keeping that key for itself, so pick another.", muted, spareTell)
 		gap()
-		out = append(out, keyLine{text: button("Cancel") + muted.Render(ansi.Truncate(" or esc, which can't be a key itself", max(w-8, 0), "…")),
-			hits: []placeHit{{0, 8, func(*Model) tea.Cmd { e.back(); return nil }}}})
+		end := keyLine{text: button("Cancel"), hits: []placeHit{{0, 8, func(*Model) tea.Cmd { e.back(); return nil }}}}
+		at := 8
+		if a, kind := e.row().Action, e.kind; !e.prefix && w >= 17 && e.canNone(kind) && len(e.km.KeysOf(a, kind)) > 0 {
+			end.text += " " + button("No key")
+			end.hits = append(end.hits, placeHit{9, 8, func(m *Model) tea.Cmd {
+				e.offer(m, func() (keyAsking, *keys.Way) { return e.trying(a, kind, "") })
+				return nil
+			}})
+			at = 17
+		}
+		end.text += muted.Render(ansi.Truncate(" or esc, which can't be a key itself", max(w-at, 0), "…"))
+		out = append(out, end)
 	case keyAsk:
 		say(e.ask.title, text.Bold(true), 0)
 		for _, c := range e.ask.costs {
@@ -345,10 +393,14 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 		gap()
 		choose(e.ask.choices, true)
 	default:
-		if p.inside {
+		if p.inside && !p.entering { // a click from outside is on what was drawn then
 			says := e.done
-			if says != nil && p.hiddenLast() != "" {
-				says = append(slices.Clone(says), "This one can't be undone, as something in your shortcuts could be a password.")
+			if says != nil && e.lost {
+				why := "This one can't be undone, as what was there before could have been a password. What you change next can be."
+				if len(e.odd) > 0 {
+					why = "This one can't be undone, as what settings.json has for " + e.odd[0] + " could be a password. Put that right, and what you change after that can be."
+				}
+				says = append(slices.Clone(says), why)
 			}
 			for i, one := range says {
 				style := text
@@ -363,6 +415,10 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 		}
 		choose(e.choices(m), false)
 		gap()
+		if took := e.sessionsMiss(); took != "" && (e.done == nil || !p.inside || p.entering) {
+			say(took, text, 0)
+			gap()
+		}
 		switch {
 		case p.broken != nil:
 		case e.prefix:
@@ -462,9 +518,13 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 		out[0].Label = "press a new key"
 	}
 	if c.none != nil {
-		out = append(out, Hint{Key: "x", Label: "no key", Press: "x"})
+		out = append(out, Hint{Key: "⌫", Label: "no key", Press: "backspace"})
 	}
-	if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.hiddenLast() == "" && m.settingsPage.canUndo(u) {
+	if e.done != nil {
+		if e.mine != "" {
+			out = append(out, Hint{Key: "^z", Label: "undo", Press: "ctrl+z"})
+		}
+	} else if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.hiddenLast() == "" && m.settingsPage.canUndo(u) {
 		out = append(out, Hint{Key: "^z", Label: "undo", Press: "ctrl+z"})
 	}
 	return out
