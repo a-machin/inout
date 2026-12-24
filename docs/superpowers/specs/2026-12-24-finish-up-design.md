@@ -35,7 +35,7 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 
 ## Does it spend tokens without being asked?
 
-**Token use: none unasked.** It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and needs no check of that setting.
+**Token use: none unasked.** It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and is on InOut's token use list (`internal/spend/list.go`) as kept on low.
 
 A budget Ash has set counts as him asking (settled by the main agent, forum p52), so it holds on low too.
 
