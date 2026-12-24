@@ -588,7 +588,7 @@ func (m *Model) settingsTyped(r settingRow) {
 	case rowWords:
 		v = strings.Fields(typed)
 	}
-	if typed == "" && hides(r, p.now(r)) {
+	if typed == "" && (r.misfit || hides(r, p.now(r))) {
 		p.input = nil // what it has stays: "Use default" is what clears it
 		return
 	}
