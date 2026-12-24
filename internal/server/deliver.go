@@ -533,9 +533,7 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	for _, x := range now {
 		texts = append(texts, x.Text)
 	}
-	if text := s.finishTell(caller, session, e.Name); text != "" {
-		texts = append(texts, text)
-	}
+	texts = s.withFinish(texts, caller, session, e.Name)
 	if e.Name == "Stop" {
 		ans.Block = strings.Join(texts, "\n\n")
 	} else {

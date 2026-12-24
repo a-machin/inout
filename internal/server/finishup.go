@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/gitstate"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -212,6 +213,15 @@ func (f *finishing) sweep(now time.Time) {
 		late := now.Sub(r.Asked)
 		return r.Told.IsZero() && !r.CutOff && (late > finishReach || r.Quiet && late > finishTime)
 	})
+}
+
+// withFinish is texts, for the answer to hook event, and what finishTell adds.
+func (s *Server) withFinish(texts []string, tab, session, event string) []string {
+	text := s.finishTell(tab, session, event)
+	if text = s.spend.Text(spend.FinishUp, text, ""); text != "" {
+		return append(texts, text)
+	}
+	return texts
 }
 
 // finishTell is what the session in tab is to be told in the answer to hook
