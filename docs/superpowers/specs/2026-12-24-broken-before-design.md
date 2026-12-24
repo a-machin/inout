@@ -4,7 +4,7 @@ When a test fails in `scripts/test`, the output ends by saying whether that test
 
 Nothing kept test results before this, so the store is new.
 
-Token use: none unasked. A failing run's output is longer by about 100 tokens a failing test, for at most 10 tests. The session was reading that output anyway. No model is called, nothing is typed into a session and no hook says more. On low it stays as it is.
+Token use: none unasked. A failing run's output is longer by about 100 tokens a failing test, for at most 10 tests (30 in a full run, which is three runs of go test). The session was reading that output anyway. No model is called, nothing is typed into a session and no hook says more. On low it stays as it is.
 
 ## What a session reads
 
@@ -24,15 +24,14 @@ It never says a failure is fine, never runs a test again by itself, and the run 
 
 `scripts/test` runs go test through `scripts/testkeep`, which uses only Go's standard library, so it builds whatever state the rest of the code is in. It asks go for its results as JSON, prints what go test would have printed, and keeps which tests passed and failed.
 
-- **What prints differently:** in a package that failed, what a passing test printed is left out. If a package fails without naming a test, everything is shown.
-- **Not kept:** a result go answered from its cache, a skipped test, and runs with `-json`, `-c`, `-list`, `-bench`, `-fuzz`, `-exec` or `-n`, which go straight to go test. When several tests were still going as a run was stopped, none of them counts as failed.
-- **If testkeep can't start,** go test is run without it. If it dies part way, the run counts as failed.
+- **Not kept:** a run that was stopped, a result go answered from its cache, a skipped test, and runs with `-json`, `-c`, `-list`, `-bench`, `-fuzz`, `-exec` or `-n`, which go straight to go test. When several tests were still going as a run was stopped, none of them counts as failed.
+- **If testkeep can't start,** go test is run without it. If it dies part way, the run counts as failed and nothing is run again.
 
 **The store** is `inout-tests` in the repo's git folder, so all worktrees share it and it's never committed. One small compressed file a run: when, commit, branch, tab, whether there were uncommitted changes, and the tests by package. The oldest go after 30 days, 1,000 runs or 10 MB, whichever comes first.
 
-**The commit it started from.** The branch's own line of commits (first parents) is followed back to where it meets that of `main` or a `batch-` branch, and the nearest is used. A branch that was merged into a batch still starts from where it left. On `main` itself it's the last commit, or the one before when nothing is uncommitted.
+**The commit it started from.** The branch's own line of commits (first parents) is followed back to where it meets that of `main` or a `batch-` branch, and the nearest is used. A branch that was merged into a batch still starts from where it left. A clean run of that very commit has nothing to compare, and it says so. On `main` itself it's the last commit, or the one before when nothing is uncommitted.
 
-**Without your change** counts only runs with nothing uncommitted. With none on that exact commit, the nearest one before it on the same branch is used, then the nearest after, and it says how many commits away.
+**Without your change** counts only runs with nothing uncommitted. With none on that exact commit, the nearest one before it on the same branch is used, and it says how many commits away. One after it never counts, as the change may have been merged by then. The Session block only says "fails without its change too" when it failed every time on that exact commit; otherwise it "has failed without its change before".
 
 **Parts of a test.** When subtest `b` of a test fails, and only `a` failed before, that isn't the same failure, and it says so.
 
@@ -58,7 +57,7 @@ It never says a failure is fine, never runs a test again by itself, and the run 
 
 ## Limits
 
-- A branch that a batch was fast-forwarded to, rather than merged, looks as if it started where it is now. Merges here make a merge commit.
+- A branch that a batch was fast-forwarded to, rather than merged, looks as if it started where it is now, so its own change counts as what was there. Merges here make a merge commit.
 - A run with `-race` and one without count the same.
 - The program in the tab needs an InOut that knows the call. An older one ignores it.
 

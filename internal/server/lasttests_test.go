@@ -23,7 +23,7 @@ func TestATabHasWhatItsTestsSaid(t *testing.T) {
 	}
 	shown := func() protocol.TabInfo { return srv.tabsMessage(ts.forWindows()).Tabs[0] }
 
-	if err := send(id, "TestSave failed,\x1b[31m\nand passes without its change"); err != nil {
+	if err := send(id, "TestSave failed,\nand passes without its change"); err != nil {
 		t.Fatal(err)
 	}
 	if got := shown(); got.Tests != "TestSave failed, and passes without its change" || got.TestsAt == 0 {

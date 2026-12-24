@@ -27,7 +27,7 @@ echo "a note" >"$2/notes"
 func TestScriptEndsWithGosCodeAndTheNote(t *testing.T) {
 	s := newScript(t)
 	s.env = append(s.env, "TMPDIR="+s.dir)
-	for code, want := range map[string]int{"0": 0, "1": 1, "2": 2, "started": 1} {
+	for code, want := range map[string]int{"0": 0, "1": 1, "2": 2, "started": 1, "": 1} {
 		s.keeper(t, code)
 		out, got := s.run("./internal/some", "-run", "X")
 		if got != want || !strings.HasSuffix(out, "a note\n") || strings.Contains(out, "\ngo test") {

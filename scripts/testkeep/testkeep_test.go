@@ -34,7 +34,7 @@ func ran(session, commit string, clean bool, fails ...string) record {
 }
 
 func batch() start {
-	return start{name: "batch-2", commit: "base", away: map[string]int{"later": -1, "base": 0, "older": 3}}
+	return start{name: "batch-2", commit: "base", away: map[string]int{"base": 0, "older": 3}}
 }
 
 func told(this record, runs ...record) string {
@@ -55,9 +55,9 @@ func TestWhatASessionReads(t *testing.T) {
 			[]string{"TestSave (./app)", "Without your change: passed, 2 of 2 runs on batch-2 where this branch started, most recently 1 hour ago. Look at your change first.",
 				"Other sessions: failed in 0 of their last 2 runs."}, []string{"This session"}},
 		{"it fails there", mine, []record{ran("a", "base", true, "TestSave")},
-			[]string{"Without your change: it fails too, 1 of 1 run on batch-2 where", "failed in 1 of their last 1 run, in 1 session."}, []string{"Look at your change"}},
+			[]string{"Without your change: it failed too, 1 of 1 run on batch-2 where", "failed in 1 of their last 1 run, in 1 session."}, []string{"Look at your change"}},
 		{"it fails there sometimes", mine, []record{ran("a", "base", true, "TestSave"), ran("b", "base", true)},
-			[]string{"it fails sometimes, 1 of 2 runs on batch-2", "It has both passed and failed on the same commit."}, nil},
+			[]string{"it failed sometimes, 1 of 2 runs on batch-2", "It has both passed and failed on the same commit."}, nil},
 		{"nobody ran it there", mine, nil,
 			[]string{"not known, as nobody has run it on batch-2 where this branch started. To find out: scripts/test -base ./app -run '^TestSave$'",
 				"Other sessions: none has run it lately."}, nil},
@@ -65,14 +65,14 @@ func TestWhatASessionReads(t *testing.T) {
 			[]string{"Without your change: not known"}, nil},
 		{"only on one before", mine, []record{ran("a", "older", true), ran("a", "later", true, "TestSave")},
 			[]string{"passed, 1 of 1 run on batch-2, 3 commits before this branch started"}, nil},
-		{"only on one after", mine, []record{ran("a", "later", true, "TestSave")},
-			[]string{"it fails too, 1 of 1 run on batch-2, 1 commit after this branch started"}, nil},
+		{"only on one after, which may have the change in it", mine, []record{ran("a", "later", true, "TestSave")},
+			[]string{"Without your change: not known"}, []string{"failed too"}},
 		{"now and then, elsewhere", mine, []record{ran("a", "x", false, "TestSave"), ran("b", "y", false, "TestSave"), ran("b", "y", false), ran("c", "z", false)},
 			[]string{"failed in 2 of their last 4 runs, in 2 sessions."}, []string{"same commit"}},
 		{"its own runs are apart", mine, []record{ran("me", "mine", false, "TestSave"), ran("me", "mine", false)},
 			[]string{"none has run it lately", "This session before now: failed in 1 of 2 runs."}, nil},
 		{"with nothing changed", ran("me", "base", true, "TestSave"), nil,
-			[]string{"it fails: this run is of batch-2 where this branch started, with nothing changed."}, []string{"-base"}},
+			[]string{"can't be told: this run is of batch-2 where this branch started, with nothing uncommitted."}, []string{"-base", "failed too"}},
 	} {
 		got := told(c.this, c.runs...)
 		for _, want := range append(c.want, "a failure is still a failure") {
@@ -135,6 +135,10 @@ func TestTheLineForAFinishedSession(t *testing.T) {
 	too.test, not.test = "TestMap", "TestSave"
 	flaky := not
 	flaky.both = true
+	once, old := too, too
+	once.base.failed = 1
+	old.baseAway = 40
+	same := finding{failure: too.failure, now: true, base: too.base}
 	unknown := finding{failure: failure{test: "TestNew"}}
 	for _, c := range []struct {
 		found  []finding
@@ -146,7 +150,10 @@ func TestTheLineForAFinishedSession(t *testing.T) {
 		{[]finding{too}, true, "TestMap failed, and fails without its change too"},
 		{[]finding{not}, true, "TestSave failed, and passes without its change"},
 		{[]finding{flaky}, true, "TestSave failed, and passes without its change. It fails now and then"},
-		{[]finding{unknown}, true, "TestNew failed, and nobody has run it without its change"},
+		{[]finding{unknown}, true, "TestNew failed, and it isn't known whether it does without its change"},
+		{[]finding{same}, true, "TestMap failed, and it isn't known whether it does without its change"},
+		{[]finding{once}, true, "TestMap failed, and has failed without its change before"},
+		{[]finding{old}, true, "TestMap failed, and has failed without its change before"},
 		{[]finding{too, not, flaky, unknown}, true, "4 tests failed: 1 without its change too, 2 only with its change, 1 not known. 1 of them now and then"},
 	} {
 		var s summary
@@ -175,18 +182,18 @@ func said(action, test, output string) string {
 
 func TestResultsFromTheOutput(t *testing.T) {
 	out, r := relayed(false,
-		said("start", "", ""), said("run", "TestA", ""), said("output", "TestA", "=== RUN   TestA\n"), said("output", "TestA", "a said\n"), said("pass", "TestA", ""),
+		said("start", "", ""), said("run", "TestA", ""), said("output", "TestA", "=== RUN   TestA\n"), said("output", "TestA", "    a_test.go:9: logged\n"), said("output", "TestA", "        and more\n"), said("output", "TestA", "panic: a clue\n"), said("output", "TestA", "--- PASS: TestA (0.00s)\n"), said("pass", "TestA", ""),
 		said("run", "TestB", ""), said("run", "TestB/x", ""), said("output", "TestB/x", "    b_test.go:3: no\n"), said("fail", "TestB/x", ""), said("run", "TestB/y", ""), said("pass", "TestB/y", ""), said("fail", "TestB", ""),
 		said("run", "TestC", ""), said("skip", "TestC", ""),
 		said("output", "", "FAIL\n"), said("output", "", "FAIL\tp\t0.1s\n"), said("fail", "", ""), "FAIL")
-	if want := "    b_test.go:3: no\nFAIL\nFAIL\tp\t0.1s\nFAIL\n"; out != want {
+	if want := "panic: a clue\n    b_test.go:3: no\nFAIL\nFAIL\tp\t0.1s\nFAIL\n"; out != want {
 		t.Errorf("printed %q, want %q", out, want)
 	}
 	if want := (result{Pass: []string{"TestA"}, Fail: map[string][]string{"TestB": {"x"}}}); !reflect.DeepEqual(r.results["p"], want) {
 		t.Errorf("%+v, want %+v", r.results["p"], want)
 	}
 
-	// With no test to blame, everything is shown.
+	// With no test to blame, what was printed is still shown.
 	out, _ = relayed(false, said("run", "TestA", ""), said("output", "TestA", "WARNING: a clue\n"), said("pass", "TestA", ""), said("output", "", "exit status 3\n"), said("fail", "", ""))
 	if out != "WARNING: a clue\nexit status 3\n" {
 		t.Errorf("printed %q", out)
@@ -201,6 +208,11 @@ func TestResultsFromTheOutput(t *testing.T) {
 	_, r = relayed(false, said("run", "TestA", ""), said("output", "TestA", "panic: timed out\n"), said("fail", "", ""))
 	if _, ok := r.results["p"].Fail["TestA"]; !ok {
 		t.Errorf("the test that hung: %+v", r.results)
+	}
+	// One that was only waiting while another failed isn't to blame.
+	_, r = relayed(false, said("run", "TestA", ""), said("run", "TestB", ""), said("fail", "TestA", ""), said("fail", "", ""))
+	if _, ok := r.results["p"].Fail["TestB"]; ok {
+		t.Errorf("one that was waiting: %+v", r.results)
 	}
 	if _, r = relayed(false, said("run", "TestA", ""), said("run", "TestB", ""), said("fail", "", "")); len(r.results) != 0 {
 		t.Errorf("two were going: %+v", r.results)
@@ -395,6 +407,21 @@ func TestWhereABranchStarted(t *testing.T) {
 	is("main, with a change", "main", second)
 }
 
+// A run that was stopped isn't kept, as go calls the test it was in failed.
+func TestAStoppedRunIsNotKept(t *testing.T) {
+	newRepo(t)
+	stopped := make(chan os.Signal, 1)
+	stopped <- os.Interrupt
+	var out bytes.Buffer
+	run := runner{files: t.TempDir(), command: []string{"go", "test", "-count=1", "./app"}, out: &out, errOut: &out, stopped: stopped}
+	if code := run.run(); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if got := load(storeDir(readState("").common)); len(got) != 0 {
+		t.Errorf("kept %+v", got)
+	}
+}
+
 // The whole of it: a run on the base commit, then the change, with go's exit
 // code each time.
 func TestARunSaysWhatFailedBefore(t *testing.T) {
@@ -425,7 +452,7 @@ func TestARunSaysWhatFailedBefore(t *testing.T) {
 	code, _, notes = r.test(false, "./app")
 	_, save, _ := strings.Cut(notes, "TestSave (./app)")
 	mapped, _, _ := strings.Cut(notes, "TestSave (./app)")
-	if code != 1 || !strings.Contains(mapped, "it fails too, 1 of 1 run on main where") || !strings.Contains(save, "passed, 1 of 1 run on main where") {
+	if code != 1 || !strings.Contains(mapped, "it failed too, 1 of 1 run on main where") || !strings.Contains(save, "passed, 1 of 1 run on main where") {
 		t.Errorf("exit %d:\n%s", code, notes)
 	}
 
