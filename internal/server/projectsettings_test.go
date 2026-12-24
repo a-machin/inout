@@ -174,8 +174,11 @@ func TestWindowsHearOfProjectSettings(t *testing.T) {
 	if _, fail := projectSettingsCall(t, srv, ids["harness"], map[string]any{"project": p.ID, "name": "colour", "value": "#88c0d0"}); fail != "" {
 		t.Fatal(fail)
 	}
-	if got := next("the colour set"); colour(got) != "#88c0d0" {
-		t.Fatalf("got %+v", got)
+	// What it was may come first, as setting one reads it to say how to undo it.
+	for got := next("the colour set"); colour(got) != "#88c0d0"; got = next("the colour set") {
+		if colour(got) != "" {
+			t.Fatalf("got %+v", got)
+		}
 	}
 	// A window that comes later is told too.
 	late := pipeClient(t, srv)
