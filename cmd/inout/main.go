@@ -59,6 +59,9 @@ func main() {
 			fmt.Println(protocol.Version)
 			break
 		}
+		if len(os.Args) == 3 && os.Args[2] == "--holders" {
+			os.Exit(cli.Holders(os.Stdout, os.Stderr))
+		}
 		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
 			os.Exit(code)
 		}
