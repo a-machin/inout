@@ -468,3 +468,125 @@ func TestAPluginsSwitchCanBeUndoneTwice(t *testing.T) {
 		t.Errorf("a plugin that isn't here shows %s", safe)
 	}
 }
+
+// A name that's there twice has two values, and only the last one counts. The
+// other could still be a password.
+func TestAPluginsNameThatsThereTwice(t *testing.T) {
+	const secret = "made-up-word"
+	for _, tally := range []string{`{"note": "` + secret + `", "note": null}`, `{"mode": "` + secret + `", "mode": "calm"}`} {
+		srv, _, ids := ownServer(t, `{"plugins": {"tally": `+tally+`}}`, "agent")
+		withTally(t, srv)
+		for _, name := range []string{"", "plugins", "plugins.tally"} {
+			got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: name})
+			if out, _ := json.Marshal(got); fail != "" || strings.Contains(string(out), secret) {
+				t.Errorf("%q of %s gave %s, %q", name, tally, out, fail)
+			}
+		}
+		_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "plugins.tally", Value: value(`{"limit": 2}`)})
+		if len(asked) != 1 || strings.Contains(asked[0].Body+asked[0].Whole, secret) || !strings.Contains(asked[0].Body, "can't be undone") {
+			t.Errorf("replacing %s asked %+v", tally, asked)
+		}
+		for name, v := range map[string]string{"plugins.tally": tally, "plugins": `{"tally": ` + tally + `}`} {
+			_, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)})
+			if len(asked) != 0 || !strings.Contains(fail, "twice") || strings.Contains(fail, secret) {
+				t.Errorf("setting %s to %s asked %+v, %q", name, v, asked, fail)
+			}
+		}
+	}
+}
+
+// Below a plugin only what it declares is known, so not even the names in
+// anything else are shown.
+func TestTheNamesInAPluginsTableArentShown(t *testing.T) {
+	const secret = "made-up-word"
+	for _, inside := range []string{`{"` + secret + `": "x"}`, `{"` + secret + `": {}}`, `{"` + secret + `": null}`} {
+		for _, key := range []string{"accounts", "note", "limit"} {
+			srv, _, ids := ownServer(t, `{"plugins": {"tally": {"`+key+`": `+inside+`}}}`, "agent")
+			withTally(t, srv)
+			for _, name := range []string{"plugins", "plugins.tally", "plugins.tally." + key} {
+				got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: name})
+				if out, _ := json.Marshal(got); fail != "" || strings.Contains(string(out), secret) || !strings.Contains(string(out), "notShown") {
+					t.Errorf("%s of %s gave %s, %q", name, inside, out, fail)
+				}
+			}
+			_, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally." + key, Clear: true})
+			if fail != "" || len(asked) != 1 || strings.Contains(asked[0].Body+asked[0].Whole, secret) || !strings.Contains(asked[0].Body, "can't be undone") {
+				t.Errorf("clearing %s of %s asked %+v, %q", key, inside, asked, fail)
+			}
+			if log, _ := os.ReadFile(paths.SettingChanges()); strings.Contains(string(log), secret) {
+				t.Errorf("the list on disk has the name:\n%s", log)
+			}
+		}
+	}
+}
+
+// A new value that isn't text says so, not how long its JSON is.
+func TestAPluginsNewValueThatIsntText(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	withTally(t, srv)
+	_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "plugins.tally.accounts", Value: value(`{"made-up-word": 1}`)})
+	if len(asked) != 1 || !strings.Contains(asked[0].Body, "a new value, not shown · v shows it") || strings.Contains(asked[0].Body, "made-up-word") || !strings.Contains(asked[0].Whole, `{"made-up-word":1}`) {
+		t.Errorf("it asked %+v", asked)
+	}
+}
+
+// Whatever keeps a change from being undone, the question says so first.
+func TestTheQuestionSaysWhatCantBeUndone(t *testing.T) {
+	const secret = `["made-up-editor", "--token=made-up-3f9a1c"]`
+	for file, to := range map[string]string{`{}`: secret, `{"edit": ` + secret + `}`: `["vi"]`} {
+		srv, _, ids := ownServer(t, file, "agent")
+		got, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "edit", Value: value(to)})
+		if fail != "" || len(asked) != 1 || !strings.Contains(asked[0].Body, "can't be undone") || got.Change != "" {
+			t.Errorf("%s to %s asked %+v and gave %+v, %q", file, to, asked, got, fail)
+		}
+	}
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	if _, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "edit", Value: value(`["vi"]`)}); len(asked) != 1 || strings.Contains(asked[0].Body, "undone") {
+		t.Errorf("one that can be asked %+v", asked)
+	}
+}
+
+// Some characters are blank though Unicode has them as letters or marks, and
+// JSON can spell any letter as a number.
+func TestTheQuestionReadsAsTheCommandWill(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	for text, want := range map[string]string{
+		`["sh", "-c", "\u0072\u006d made-up"]`: `"rm made-up"`,
+		`["sh", "-c", "a\\u0072 <b> & c"]`:     `"a\\u0072 <b> & c"`,
+		"[\"a\u2800b\"]":                       `"a\u2800b"`,
+		"[\"a\u3164b\"]":                       `"a\u3164b"`,
+		"[\"a\uffa0b\"]":                       `"a\uffa0b"`,
+		"[\"a\ufe0fb\"]":                       `"a\ufe0fb"`,
+		"[\"a\u034fb\"]":                       `"a\u034fb"`,
+		"[\"a\U000e0100b\"]":                   `"a\U000e0100b"`,
+	} {
+		_, asked, fail := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "edit", Value: value(text)})
+		if len(asked) != 1 || !strings.Contains(asked[0].Body, want) {
+			t.Errorf("%q asked %+v, %q", text, asked, fail)
+		}
+	}
+}
+
+// An agent's undo is the agent's in the list, not the user's.
+func TestAnAgentsUndoIsListedAsItsOwn(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: "wheelLines", Value: value("5")})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	if _, _, fail = ownCall(t, srv, ids["agent"], "", settingsAsked{Undo: got.Change}); fail != "" {
+		t.Fatal(fail)
+	}
+	all, err := settingslog.Changes(paths.SettingChanges(), 0)
+	if err != nil || len(all) != 2 || all[0].Undoes != got.Change || all[0].By == "" || all[0].Tab != ids["agent"] {
+		t.Errorf("the list is %+v, %v", all, err)
+	}
+}
+
+// What didn't get in the list was still made.
+func TestAChangeThatCouldntBeNotedWasMade(t *testing.T) {
+	c, err := noted(settingslog.Change{}, settingslog.ErrNotNoted)
+	if got := madeOf(c); err != nil || !strings.Contains(got.Note, "couldn't be noted") {
+		t.Errorf("%+v, %v", got, err)
+	}
+}

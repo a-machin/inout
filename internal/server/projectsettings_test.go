@@ -254,7 +254,8 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		}
 		return got.Settings[0].Value.Value, got.Change
 	}
-	if err := srv.work.SetLastRepo(p.ID, "/made/up/timer"); err != nil {
+	repo := gitRepo(t, "timer")
+	if err := srv.work.SetLastRepo(p.ID, repo); err != nil {
 		t.Fatal(err)
 	}
 	set(map[string]any{"name": "agent", "value": "codex"})
@@ -266,7 +267,7 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		{"about", "Rings when the eggs are done.", "Rings when the eggs are done.", ""},
 		{"notify", "off", false, true},
 		{"agent", "claude", "claude", "codex"},
-		{"repo", "", "", "/made/up/timer"},
+		{"repo", "", "", repo},
 	} {
 		args := map[string]any{"name": tc.name, "value": tc.value}
 		if tc.value == "" {

@@ -2,12 +2,16 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -193,5 +197,38 @@ func TestAskInATabNeedsAWindow(t *testing.T) {
 	answer, err := srv.ask(protocol.Message{Args: raw}, ts.Get(ids["agent"]).Term.ProgramPID(), nil)
 	if err == nil || !strings.Contains(err.Error(), "open InOut's window") {
 		t.Errorf("it was told %q, %v", answer, err)
+	}
+}
+
+// The window has the whole text to show at a key. The desktop's notification and
+// the server's log have none of it.
+func TestAskKeepsTheWholeTextToTheWindow(t *testing.T) {
+	const secret = "made-up-word"
+	srv, _, ids, _, win := askServer(t)
+	win.greetAsking()
+	var logged logBuffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	srv.notify = func(title, text, _ string) { fmt.Fprintln(&logged, title, text) }
+	srv.settingsFile = paths.Settings()
+	raw, _ := json.Marshal(settingsAsked{Name: "plugins.tally.note", Value: value(secret)})
+	done := make(chan error, 1)
+	go func() {
+		_, err := srv.settingsCall(ids["agent"], raw, func(q questionArgs) (string, error) {
+			args, _ := json.Marshal(q)
+			return srv.ask(protocol.Message{Args: args}, 0, nil)
+		})
+		done <- err
+	}()
+	q := win.next("the question", isType(protocol.TypeAsk))
+	if strings.Contains(q.Text+q.Name, secret) || !strings.Contains(q.Whole, secret) || !strings.Contains(q.Whole, "Asked by") {
+		t.Errorf("the window has %+v", q)
+	}
+	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "n"})
+	if err := <-done; err == nil {
+		t.Error("it went ahead")
+	}
+	if got := logged.String(); strings.Contains(got, secret) || !strings.Contains(got, "InOut asks") {
+		t.Errorf("the notification and log are: %s", got)
 	}
 }

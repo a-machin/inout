@@ -972,7 +972,7 @@ Tell any session what you want: "make my theme Nord", "no notifications after te
 
 These ask you first, in a box in InOut's window with the old value and the new one, because they decide which programs run, let an agent do more, send more of your words to a model, or could leave you without your shortcuts: `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
-A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone.
+A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says.
 
 A plugin may keep a password under any name, so an agent only sees a plugin's setting when the plugin says it's a switch, a number or one of a list of choices. Any other is "set, not shown", and changing one can't be undone, as the old text isn't kept. The box says so, and how long the new text is: `v` shows it, there only, and `v` again hides it.
 

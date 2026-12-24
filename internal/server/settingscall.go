@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -94,6 +96,9 @@ type changeMade struct {
 func noted(c settingslog.Change, err error) (settingslog.Change, error) {
 	if errors.Is(err, settingslog.ErrNotNoted) {
 		c.ID, err = "", nil
+		if c.At.IsZero() {
+			c.At = time.Now()
+		}
 	}
 	return c, err
 }
@@ -274,6 +279,9 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if twice(to) {
+			return nil, fmt.Errorf("a name is in that value for %s twice, and only one would count", name)
+		}
 		if name == "theme" {
 			if err := s.themesThere(to); err != nil {
 				return nil, err
@@ -359,7 +367,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 	was := make([]json.RawMessage, len(moves))
 	var parts, wholes []string
 	var one settings.Setting
-	asks := false
+	asks, text, secret := false, false, false // the last two are why it can't be undone
 	for i, m := range moves {
 		var err error
 		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
@@ -376,11 +384,8 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 		}
 		one = set
 		part, whole := label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, false), label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, true)
-		_, old := showable(d, m.Name, was[i])
-		_, new := showable(d, m.Name, m.To)
-		if aPluginsSetting(m.Name) && old+new != "" {
-			const kept = "\nThis can't be undone, as InOut doesn't keep a plugin's text."
-			part, whole = part+kept, whole+kept
+		if !settingslog.Keeps(settings.Move{Name: m.Name, From: was[i], To: m.To}, d) {
+			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
 		}
 		parts, wholes = append(parts, part), append(wholes, whole)
 	}
@@ -395,6 +400,14 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 			q.Body, q.Whole = q.Body+"\n\n"+one.About, q.Whole+"\n\n"+one.About
 		}
 	}
+	kept := ""
+	switch {
+	case secret:
+		kept = "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
+	case text:
+		kept = "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
+	}
+	q.Body, q.Whole = q.Body+kept, q.Whole+kept
 	if q.Whole == q.Body {
 		q.Whole = ""
 	}
@@ -427,9 +440,9 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 func wasAndWouldBe(d settings.PluginSettings, name string, was, to json.RawMessage, whole bool) string {
 	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
 	table := func(raw json.RawMessage, into *map[string]json.RawMessage) bool {
-		return raw == nil || json.Unmarshal(raw, into) == nil
+		return raw == nil || !twice(raw) && json.Unmarshal(raw, into) == nil
 	}
-	if (was != nil || to != nil) && table(was, &before) && table(to, &after) && len(before)+len(after) > 0 {
+	if !insideAPlugin(name) && (was != nil || to != nil) && table(was, &before) && table(to, &after) && len(before)+len(after) > 0 {
 		all := maps.Clone(before)
 		maps.Copy(all, after)
 		var lines []string
@@ -465,7 +478,7 @@ func newValue(d settings.PluginSettings, name string, v json.RawMessage, none st
 	safe, why := showable(d, name, v)
 	switch {
 	case why == "":
-		return oneLine(v, none)
+		return oneLine(safe, none)
 	case whole:
 		return oneLine(v, none) + " · v hides it"
 	case safe != nil:
@@ -473,26 +486,40 @@ func newValue(d settings.PluginSettings, name string, v json.RawMessage, none st
 	}
 	var text string
 	if json.Unmarshal(v, &text) != nil {
-		text = oneLine(v, none)
+		return "a new value, not shown · v shows it"
 	}
 	return fmt.Sprintf("a new text of %s, not shown · v shows it", plural(utf8.RuneCountInString(text), "character"))
 }
 
-// oneLine is v on one line, with nothing in it that can't be seen.
+// inQuotes is each text in JSON, names included.
+var inQuotes = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// oneLine is v on one line, with nothing in it that can't be seen. A letter it
+// has as a number, as JSON may, is the letter.
 func oneLine(v json.RawMessage, none string) string {
 	var line bytes.Buffer
 	if v == nil || json.Compact(&line, v) != nil {
 		return none
 	}
-	return visible(line.String())
+	return visible(inQuotes.ReplaceAllStringFunc(line.String(), func(quoted string) string {
+		var text string
+		var out bytes.Buffer
+		plain := json.NewEncoder(&out)
+		plain.SetEscapeHTML(false)
+		if json.Unmarshal([]byte(quoted), &text) != nil || plain.Encode(text) != nil {
+			return quoted
+		}
+		return strings.TrimSuffix(out.String(), "\n")
+	}))
 }
 
 // visible is text with each character that has no mark of its own, or turns
-// others round, as its number: a line break, an escape, a zero-width space.
+// others round, as its number: a line break, an escape, a zero-width space, or
+// a letter or mark that is blank.
 func visible(text string) string {
 	var out strings.Builder
 	for _, r := range text {
-		if unicode.IsPrint(r) {
+		if unicode.IsPrint(r) && r != '\u2800' && !unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
 			out.WriteRune(r)
 		} else {
 			out.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
@@ -622,7 +649,7 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 	}
 	const pluginText = "only a switch, a number or a choice of a plugin's is shown, and changing any other can't be undone"
 	var table map[string]json.RawMessage
-	if json.Unmarshal(raw, &table) == nil && table != nil {
+	if !insideAPlugin(name) && !twice(raw) && json.Unmarshal(raw, &table) == nil && table != nil {
 		for key, v := range table {
 			part, left := showable(d, name+"."+key, v)
 			if left != "" {
@@ -644,6 +671,48 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 
 func aPluginsSetting(name string) bool {
 	return name == "plugins" || strings.HasPrefix(name, "plugins.")
+}
+
+// insideAPlugin is whether name is something in a plugin's table, and not the
+// table: plugins.<id>.<key>.
+func insideAPlugin(name string) bool {
+	return aPluginsSetting(name) && strings.Count(name, ".") > 1
+}
+
+// twice is whether raw has a table anywhere in it with a name there twice, of
+// which reading it as a map would only give the last.
+func twice(raw json.RawMessage) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	found := false
+	var read func() error
+	read = func() error {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		open, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		names := map[any]bool{}
+		for dec.More() {
+			if open == '{' {
+				name, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				found = found || names[name]
+				names[name] = true
+			}
+			if err := read(); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	return read() == nil && found
 }
 
 // declared is what the plugins here say their settings can be, which is what
@@ -758,10 +827,14 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 	s.tellSettingsNoted()
 	made := madeOf(undo)
 	if n := len(undo.With); n > 0 {
-		made.Note = fmt.Sprintf("%d other settings that changed with it were put back too", n)
+		with := fmt.Sprintf("%d other settings that changed with it were put back too", n)
 		if n == 1 {
-			made.Note = undo.With[0].Name + " changed with it, and was put back too"
+			with = undo.With[0].Name + " changed with it, and was put back too"
 		}
+		if made.Note != "" {
+			with = made.Note + "; " + with
+		}
+		made.Note = with
 	}
 	return s.ownAnswer(c.Name, made)
 }

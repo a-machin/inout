@@ -20,6 +20,7 @@ func TestSettingsArguments(t *testing.T) {
 		{[]string{"theme", "nord"}, `{"name":"theme","value":"nord"}`},
 		{[]string{"--changes"}, `{"changes":true}`},
 		{[]string{"--undo", "ab12"}, `{"undo":"ab12"}`},
+		{[]string{"shell", "--", "--made-up", "--clear"}, `{"name":"shell","value":"--made-up --clear"}`},
 	} {
 		a, why := readSettingsArgs(tc.args)
 		if got, _ := json.Marshal(a); why != "" || string(got) != tc.sent {
@@ -30,6 +31,13 @@ func TestSettingsArguments(t *testing.T) {
 		if a, why := readSettingsArgs(args); why == "" {
 			t.Errorf("%q was taken: %+v", args, a)
 		}
+	}
+}
+
+// A value taken for a flag isn't said back, as it could be a password.
+func TestSettingsDoesntRepeatAValue(t *testing.T) {
+	if _, why := readSettingsArgs([]string{"plugins.tally.note", "--made-up-word"}); why == "" || strings.Contains(why, "made-up-word") {
+		t.Errorf("it says %q", why)
 	}
 }
 

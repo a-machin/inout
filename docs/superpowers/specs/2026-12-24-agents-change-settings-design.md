@@ -34,7 +34,7 @@ The question guards against a mistake or a misled agent. An agent with a shell r
 
 ## What isn't shown
 
-A value that looks like a password or key is left out of answers, and the list of changes doesn't keep it, so that change can't be undone. The question leaves out an old one too, but always has the new value whole: otherwise a made-up token in a command would hide the command you're saying yes to.
+A value that looks like a password or key is left out of answers, and the list of changes doesn't keep it, so that change can't be undone. The question says so. It leaves out an old one too, but always has the new value whole: otherwise a made-up token in a command would hide the command you're saying yes to.
 
 ### Plugins' own settings
 
@@ -44,7 +44,9 @@ A plugin can keep a password under a name that doesn't say so. So its value is o
 - The question starts with "a new text of 34 characters, not shown · v shows it". `v` shows the whole of it, in that question only, and `v` again hides it. It isn't in an answer, the list of changes, a log or a notification.
 - `y` works without pressing `v`, as you may be on a shared screen and know what it is.
 - InOut's own settings that are programs are whole from the start. A plugin can't say yet that a text setting is safe to show, or is a command, so those start hidden too. Its `shown` and `runs` marks come with the `setting-editors` branch.
-- A character that can't be seen, or turns the text round, is shown as its number: `\n`, `\x1b`, `\u202e`.
+- A character that can't be seen, or turns the text round, is shown as its number: `\n`, `\x1b`, `\u202e`. So is one that is blank though Unicode has it as a letter or mark, such as `\u3164`. A letter JSON has as a number, such as `\u0072`, is shown as the letter.
+- Below a plugin's own table, only a setting it declares is looked into. Anything else is one value, "set, not shown", as the names inside it could be private too.
+- A value with a name in it twice is refused, as only one would count. If the file has one already, none of that plugin's table is shown.
 
 ## Asked once
 

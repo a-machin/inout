@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // PluginSetting is what a plugin's manifest says one of its settings can be.
@@ -27,6 +28,9 @@ func (d PluginSettings) Shows(name string, value json.RawMessage) bool {
 	}
 	set, ok := d[name]
 	if !ok {
+		if strings.Count(name, ".") > 1 {
+			return false // not a plugin's table but something in it, whose names are text too
+		}
 		in, err := parseObject(value) // with both of a name that's there twice
 		if err != nil {
 			return false

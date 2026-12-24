@@ -17,7 +17,7 @@ var settingsFlags = []flagDoc{
 
 var settingsUsage = usage{
 	what:  "Lists InOut's settings or a project's, says more of the one you name, or changes it and gives the change's id, which undoes it. A few settings, such as the programs InOut starts, ask in InOut's window first. Main agents can change any project's, and other sessions their own project's. It prints JSON.",
-	forms: []string{"inout settings [--project <project>] [<name> [<value>]] [--clear]", "inout settings --changes", "inout settings --undo <id>"},
+	forms: []string{"inout settings [--project <project>] [<name> [[--] <value>]] [--clear]", "inout settings --changes", "inout settings --undo <id>"},
 	flags: settingsFlags,
 	examples: []string{
 		"inout settings",
@@ -60,6 +60,10 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 				return a, "--project needs a project"
 			}
 			a.Project = args[i]
+		case args[i] == "--":
+			words, i = append(words, args[i+1:]...), len(args)
+		case strings.HasPrefix(args[i], "--") && len(words) > 0: // it isn't said back, as it could be a password
+			return a, "a value that starts with -- goes after a -- by itself"
 		case strings.HasPrefix(args[i], "--"):
 			return a, "don't know " + args[i]
 		default:

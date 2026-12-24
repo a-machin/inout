@@ -16,6 +16,10 @@ func TestSettingsToolSendsWhatIsGiven(t *testing.T) {
 		{map[string]any{"name": "model", "value": ""}, `{"name":"model","value":""}`},
 		{map[string]any{"project": "one", "name": "agent", "clear": true}, `{"project":"one","name":"agent","clear":true}`},
 		{map[string]any{"undo": "ab12"}, `{"undo":"ab12"}`},
+		// Taken as JSON, as refusing one would say the value back.
+		{map[string]any{"name": "edit", "value": []string{"vi", "<f>"}}, `{"name":"edit","value":"[\"vi\",\"\u003cf\u003e\"]"}`},
+		{map[string]any{"name": "vim", "value": true}, `{"name":"vim","value":"true"}`},
+		{map[string]any{"name": "wheelLines", "value": 5}, `{"name":"wheelLines","value":"5"}`},
 		{map[string]any{"changes": true}, `{"changes":true}`},
 	} {
 		before := len(f.got())
