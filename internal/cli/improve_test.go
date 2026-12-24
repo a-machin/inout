@@ -37,7 +37,22 @@ func putFile(t *testing.T, path, text string) {
 	}
 }
 
+// runImprove is inout improve with args, where the user says yes in InOut's
+// window to whatever is asked.
 func runImprove(args ...string) (int, string, string) {
+	was := call
+	defer func() { call = was }()
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if op != "ask" {
+			return was(ctx, op, caller, args, out)
+		}
+		return json.Unmarshal([]byte(`"yes"`), out)
+	}
+	return runImproveAsIs(args...)
+}
+
+// runImproveAsIs is runImprove with nobody to ask but what the test has.
+func runImproveAsIs(args ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
 	code := Improve(args, &out, &errOut)
 	return code, out.String(), errOut.String()
