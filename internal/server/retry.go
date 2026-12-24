@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -42,7 +43,7 @@ func (ts *Tabs) sayFailed(r store.TabRecord, again bool) {
 		ts.tellRestore(name + "'s Claude stopped straight away again, so InOut won't try it any more")
 		return
 	}
-	ts.tellRestore(name + "'s Claude stopped straight away. It's in the tab history, and InOut tries it once more the next time it starts")
+	ts.tellRestore(name + "'s Claude stopped straight away. \"" + keys.TabHistory.Label() + "\" in the palette has it, and InOut tries it once more the next time it starts")
 }
 
 // takeRetries is the ids of the closed tabs an earlier start left to be tried

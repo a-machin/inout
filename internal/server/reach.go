@@ -269,7 +269,7 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 	answer := s.closesMain(tab.Record)
 	s.tabs.CloseFor(id, s.closedBy(caller))
 	if !tab.Record.InBar() || ownKind(tab.Record) {
-		return "closed, and the tab history doesn't keep this kind of tab, so it can't be reopened from there", nil
+		return "closed, and Closed tabs doesn't keep this kind of tab, so it can't be reopened from there", nil
 	}
 	return answer, nil
 }

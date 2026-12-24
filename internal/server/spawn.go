@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/starting"
 )
 
 // spawnWait is how long SpawnHolder waits for a new holder's socket. A busy
@@ -23,14 +24,15 @@ const spawnWait = 10 * time.Second
 // log), and returns once its socket is there. The binary is INOUT_BIN when
 // set, otherwise this executable.
 func SpawnHolder(id string, argv []string, cwd string, cols, rows int) error {
-	_, err := spawnHolder(id, argv, cwd, cols, rows, nil)
+	_, err := spawnHolder(id, argv, cwd, cols, rows, nil, starting.Watch{})
 	return err
 }
 
 // spawnHolder is SpawnHolder, also returning the holder's pid, which is
 // its process group too. env (KEY=value) is added to the holder's
-// environment, which its program inherits.
-func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []string) (int, error) {
+// environment, which its program inherits. w is told of a start macOS holds up
+// (see starting.Program).
+func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []string, w starting.Watch) (int, error) {
 	socket := paths.HolderSocket(id)
 	if answers(socket) {
 		return 0, fmt.Errorf("a holder for tab %s is already running", id)
@@ -51,32 +53,17 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 		}
 	}
 	logPath := paths.HolderLog(id)
-	// A file, never a pipe: a holder writing to a pipe the server has
-	// closed would die of SIGPIPE.
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return 0, err
-	}
-	defer logFile.Close()
-	devNull, err := os.Open(os.DevNull)
-	if err != nil {
-		return 0, err
-	}
-	defer devNull.Close()
-
 	args := []string{"hold", "--id", id, "--cols", strconv.Itoa(cols), "--rows", strconv.Itoa(rows),
 		"--cwd", cwd, "--server-socket", paths.Socket(), "--"}
-	cmd := exec.Command(bin, append(args, argv...)...)
+	args = append([]string{bin}, append(args, argv...)...)
+	var all []string // nil for this process's own
 	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
+		all = append(os.Environ(), env...)
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	run, err := starting.Program(func() (*exec.Cmd, error) { return starting.Detached(logPath, all, args...) }, w)
+	if err != nil {
 		return 0, err
 	}
-	stopped := make(chan struct{})
-	go func() { cmd.Wait(); close(stopped) }() // reap it while it's our child
 
 	// Wait for the socket file rather than connecting to it: a holder takes
 	// the newest connection as its server, and a probe whose attach ran
@@ -84,16 +71,16 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	deadline := time.Now().Add(spawnWait)
 	for !exists(socket) {
 		select {
-		case <-stopped:
+		case <-run.Exited:
 			return 0, fmt.Errorf("the holder for tab %s stopped before it was ready (see %s)", id, logPath)
 		case <-time.After(20 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // the holder leads its own process group
+			syscall.Kill(-run.Pid, syscall.SIGKILL) // the holder leads its own process group
 			return 0, fmt.Errorf("the holder for tab %s wasn't ready after %v (see %s)", id, spawnWait, logPath)
 		}
 	}
-	return cmd.Process.Pid, nil
+	return run.Pid, nil
 }
 
 func exists(path string) bool {

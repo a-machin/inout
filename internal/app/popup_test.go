@@ -184,7 +184,7 @@ func TestNoKeyAfterThePrefixIsMissingFromTheMenu(t *testing.T) {
 	did := func(k string) string {
 		h.press("ctrl+b")
 		cmd := h.update(keyPress(k))
-		if h.m.notice == "Prefix then "+k+" does nothing" {
+		if strings.Contains(h.m.notice, " does nothing. ") {
 			h.m.notice = "" // saying so isn't doing something
 		}
 		_, direct := h.m.keymap.Direct(k)
@@ -305,7 +305,7 @@ func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 	}
 	// What's cut comes off the end: at 73x25 the first two columns are whole.
 	lines := popupLines(t, menuWindow(t, 73, 25, "", info))
-	for _, it := range []keys.MenuItem{{Shown: "S", Label: "project harness"}, {Shown: "n p", Label: "next, previous"}, {Shown: "P", Label: "pins"}} {
+	for _, it := range []keys.MenuItem{{Shown: "I", Label: "improvements"}, {Shown: "S", Label: "project harness"}, {Shown: `\`, Label: "project float"}} {
 		if !hasItem(lines, it) {
 			t.Errorf("%q isn't in the popup:\n%s", it.Label, strings.Join(lines, "\n"))
 		}
@@ -314,7 +314,7 @@ func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 
 func TestPopupSaysWhatGoesThrough(t *testing.T) {
 	lines := popupLines(t, menuWindow(t, 100, 30, "", builtinsOn(t)))
-	if last := lines[len(lines)-1]; last != "ctrl+b again, or a direct key, goes to the program" {
+	if last := lines[len(lines)-1]; last != "ctrl+b again sends ctrl+b to the program" {
 		t.Errorf("the last line is %q", last)
 	}
 	s := testSettings(t)
@@ -338,7 +338,7 @@ func TestPopupShortensTheLastLineWhenNothingIsCut(t *testing.T) {
 			}
 		}
 	}
-	if last := lines[len(lines)-1]; last != "ctrl+b again goes to the program" {
+	if last := lines[len(lines)-1]; last != "ctrl+b again sends ctrl+b to the program" {
 		t.Errorf("the last line is %q", last)
 	}
 }

@@ -146,7 +146,7 @@ func TestLookMain(t *testing.T) {
 	wantCell(t, buf, "the frame's title", x, y, th.Text, nil)
 	x, y = at(t, h, "keys go to the program")
 	wantCell(t, buf, "the focus note", x, y, th.Muted, nil)
-	x, y = at(t, h, "^b prefix")
+	x, y = at(t, h, "^b more keys")
 	wantCell(t, buf, "a key in the bottom bar", x, y, th.Focus, nil)
 	wantCell(t, buf, "its label", x+len("^b "), y, th.Muted, nil)
 

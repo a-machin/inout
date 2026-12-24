@@ -884,7 +884,7 @@ func TestSendOnlyFromBoardTab(t *testing.T) {
 	ts.update(float, func(r *store.TabRecord) bool { r.Claude, r.FloatOf = nil, tab; return true })
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 	for _, from := range []string{session, main, float} {
-		if fail := boardCall(t, srv, "board-send", from, map[string]any{"id": card.ID}, nil); fail != "Only A can send cards, from the board." {
+		if fail := boardCall(t, srv, "board-send", from, map[string]any{"id": card.ID}, nil); fail != "Only the user can send cards, from the board." {
 			t.Errorf("a send from another tab gave %q", fail)
 		}
 	}
