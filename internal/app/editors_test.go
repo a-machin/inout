@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestAModelsSizeIsPicked(t *testing.T) {
 	}
 	h.press("esc")
 	goToRow(t, h, "model-b")
-	h.press("enter", "u")
+	h.press("enter", "up", "up", "up", "enter")
 	if got := fileValue(t, path, "contextWindows"); got != "" {
 		t.Errorf("put back, it's %s", got)
 	}
@@ -179,7 +180,7 @@ func TestAMistakeIsOnItsOwnRow(t *testing.T) {
 		t.Errorf("then on %q", r.label)
 	}
 	goToRow(t, h, "model-a.5")
-	h.press("enter", "u")
+	h.press("enter", "up", "up", "up", "enter")
 	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-a.5") || !strings.Contains(got, "5000") {
 		t.Errorf("put right, it's %s; %s", got, foot(t, h))
 	}
@@ -295,7 +296,7 @@ func TestABrokenFileCantBeChangedInAnEditor(t *testing.T) {
 	}
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "model-b")
-	h.press("enter", "u")
+	h.press("enter", "up", "up", "up", "enter")
 	wantSaid(t, "a change", foot(t, h), "until settings.json is put right")
 	if data, _ := os.ReadFile(path); string(data) != `{"contextWindows": {` {
 		t.Errorf("the file is %s", data)
@@ -375,7 +376,7 @@ func TestAModelThatHasGoneIsntChanged(t *testing.T) {
 		t.Errorf("one with no name is saved: %s", got)
 	}
 	goToRow(t, h, "model-b")
-	h.press("enter", "u") // which takes its row away
+	h.press("enter", "up", "up", "up", "enter") // which takes its row away
 	h.press("enter", "down", "enter")
 	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-b") {
 		t.Errorf("the one that went is back: %s", got)
@@ -556,5 +557,58 @@ func TestARenameUndoneStaysOnItsProject(t *testing.T) {
 	h.press("enter")
 	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"prompt":"Hi"`) {
 		t.Errorf("saved %s; %s", got, foot(t, h))
+	}
+}
+
+// Someone who goes into a row and types a sentence changes nothing and opens
+// nothing: it's in a box, or nowhere.
+func TestASentenceTypedOnAnEditorsRowDoesNothing(t *testing.T) {
+	seenModels(t)
+	const file = `{"contextWindows": {"model-b": 300000}, "standingProjects": [{"name": "Ops"}], "plugins": {"tally": {"folder": "~/x", "n": 4}, "gone": {"x": "y"}, "odd": 3}}`
+	for _, vim := range []bool{true, false} {
+		h, path := settingsPageHarness(t, file)
+		havePlugins(h)
+		h.m.set.Vim = vim
+		wide(h)
+		rows := 0
+		for _, r := range slices.Clone(h.m.settingsPage.rows) {
+			if r.item == "" || r.key == "keys" {
+				continue
+			}
+			rows++
+			h.m.placeGroup(groupOf(r))
+			h.m.placeSelect(r.id())
+			h.srv.take()
+			h.press("enter")
+			typeText(h, "use a sentence here, please")
+			if data, _ := os.ReadFile(path); string(data) != file {
+				t.Fatalf("on %s, vim keys %v, the file is now %s", r.label, vim, data)
+			}
+			if now := h.m.rowNow(); !h.m.placeShowing() || now.id() != r.id() || !h.m.settingsPage.inside {
+				t.Fatalf("on %s, vim keys %v, it's on %q", r.label, vim, now.label)
+			}
+			for _, sent := range h.srv.take() {
+				t.Errorf("on %s it asked the server for %s", r.label, sent.Type)
+			}
+			h.m.editorNow().Goto(h.m, r.item) // without what was typed
+			h.m.settingsPage.inside = false
+		}
+		if rows < 7 {
+			t.Fatalf("only %d rows", rows)
+		}
+	}
+}
+
+// A number typed on a model is its new size.
+func TestANumberTypedOnAModelIsItsSize(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "model-b")
+	h.press("enter")
+	typeText(h, "400k")
+	h.press("enter")
+	if got := fileValue(t, path, "contextWindows"); got != `{"model-b":400000}` {
+		t.Errorf("it's %s; %s", got, foot(t, h))
 	}
 }

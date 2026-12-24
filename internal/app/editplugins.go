@@ -355,7 +355,7 @@ func (e *pluginsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	}
 	if e.form == nil {
-		return false, nil
+		return k.Text != "", nil
 	}
 	return e.form.key(m, k)
 }

@@ -259,11 +259,7 @@ func (e *modelsEditor) Hints(m *Model) []Hint {
 	if e.form != nil {
 		return e.form.hints(m)
 	}
-	out := []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
-	if r, _ := e.model(); r.inFile {
-		out = append(out, Hint{Key: "u", Label: "use default", Press: "u"})
-	}
-	return out
+	return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 }
 
 func (e *modelsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -281,17 +277,18 @@ func (e *modelsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return took, cmd
 	}
-	switch name {
-	case "up", "k":
+	// No letter changes anything: whoever presses one may think they're typing.
+	switch vim := m.set.Vim; {
+	case name == "up", name == "k" && vim:
 		e.on = max(e.on-1, 0)
-	case "down", "j":
+	case name == "down", name == "j" && vim:
 		e.on = min(e.on+1, len(e.sizes()))
-	case "enter":
+	case name == "enter":
 		return true, e.pick(m, e.on)
-	case "u":
-		if r, _ := e.model(); r.inFile {
-			e.save(m, e.name, 0)
-		}
+	case len(k.Text) == 1 && k.Text >= "0" && k.Text <= "9": // a size being typed
+		e.on = len(e.sizes())
+		e.pick(m, e.on)
+		return e.form.key(m, k)
 	default:
 		return k.Text != "", nil
 	}

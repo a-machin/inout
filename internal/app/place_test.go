@@ -701,8 +701,12 @@ func TestAPluginsValueThatDoesntFit(t *testing.T) {
 	h.m.settingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
 	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	for _, label := range []string{"Asks' hours", "Claude's record"} {
-		wantSaid(t, label, pageRow(t, h, label), hiddenText)
+	// By name in the file, as the shortcut for Claude's record is called that too.
+	of := func(key string) int {
+		return slices.IndexFunc(h.m.settingsPage.rows, func(r settingRow) bool { return r.key == key })
+	}
+	for _, key := range []string{"plugins.notes.askHours", "plugins.notes.record"} {
+		wantSaid(t, key, ansi.Strip(h.m.placeListLine(placeLine{row: of(key)}, 50)), hiddenText)
 	}
 	h.m.placeReset()
 	h.m.startWork()
@@ -720,7 +724,8 @@ func TestAPluginsValueThatDoesntFit(t *testing.T) {
 	if lead, _, _ := h.m.barParts(); strings.Contains(lead, "undo") {
 		t.Errorf("the bar says %q", lead)
 	}
-	goToRow(t, h, "Claude's record")
+	h.m.placeGroup(groupOf(h.m.settingsPage.rows[of("plugins.notes.record")]))
+	h.m.placeSelect(h.m.settingsPage.rows[of("plugins.notes.record")].id())
 	h.press("left") // on, which is what InOut would have shown
 	if v := fileValue(t, path, "plugins"); strings.Contains(v, "Qwerty") {
 		t.Errorf("choosing on left %s", v)
