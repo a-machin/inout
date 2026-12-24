@@ -152,7 +152,9 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 		return cmd
 	}
 	if into {
-		m.placeInto()
+		if m.placeInto(); p.rows[i].typed() && m.editorNow() == nil {
+			m.placeAct(p.rows[i])
+		}
 	}
 	m.placeScroll()
 	return cmd

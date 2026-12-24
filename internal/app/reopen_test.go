@@ -34,7 +34,10 @@ func TestSettingsOpenWithNothingTyped(t *testing.T) {
 func TestAPairChangedByHandMeanwhile(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":{"light":"light","dark":"nord"}}`)
 	h.resize(160, 45)
-	h.m.openPlaceOn(settingRow{key: lightKey}.id(), true)
+	h.palettePick("light theme")
+	if r := h.m.rowNow(); r.key != lightKey || h.m.themes == nil {
+		t.Fatalf("it's on %s", r.key)
+	}
 	h.toTheme("solarized-light")
 	const byHand = `{"theme":{"light":"light","dark":"dracula"}}`
 	writeSettings(t, path, byHand)

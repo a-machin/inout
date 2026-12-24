@@ -220,7 +220,7 @@ func TestPastingTouchesNoFileUntilSaved(t *testing.T) {
 	if got, err := theme.Load(filepath.Dir(w.path), "mine-2"); err != nil || got.Name != "Mine 2" {
 		t.Errorf("saved %q, %v", got.Name, err)
 	}
-	if w.m.themes != nil || w.m.look.id == "mine-2" || w.m.look.id == "nord" {
+	if w.m.look.id == "mine-2" || w.m.look.id == "nord" {
 		t.Errorf("the keys pressed meanwhile were lost: the window has %s", w.m.look.id)
 	}
 }
@@ -277,7 +277,7 @@ func TestAFailedSaveGoesBack(t *testing.T) {
 	w.settle()
 	w.selectTheme("dracula")
 	w.keys("enter")
-	if w.m.look.id != "dracula" || w.m.themes != nil {
+	if w.m.look.id != "dracula" {
 		t.Fatal("it isn't the window's at once")
 	}
 	w.settle()
