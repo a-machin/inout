@@ -525,6 +525,7 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 			return card, errMainWorking
 		}
 		s.dropHeld(project, id)
+		s.tabs.typedFor(main, boardPrompt(card))
 		tab.Term.Paste(boardPrompt(card))
 		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 		return card, nil

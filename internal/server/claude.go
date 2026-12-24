@@ -76,7 +76,11 @@ func (s *Server) registerClaudeCalls() {
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
-		return s.handOver(caller, a.Event), nil
+		ans := s.handOver(caller, a.Event)
+		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
+			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
+		return ans, nil
 	}
 	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a lookArgs

@@ -30,6 +30,10 @@ type Event struct {
 	// LastMessage what Claude said last, which then says what went wrong.
 	Error       string
 	LastMessage string
+	// Reply is Claude's last reply as its turn ends on a Stop. It's only for
+	// the file a session asked to finish up leaves (the server's
+	// finishleft.go), and is kept nowhere else.
+	Reply string `json:",omitempty"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
@@ -41,6 +45,9 @@ type Event struct {
 
 // SummaryLength is the most characters ToolSummary keeps, "…" included.
 const SummaryLength = 40
+
+// replyLength is the most characters Reply keeps.
+const replyLength = 12000
 
 // text is a payload field read as text: a string as it is, a number as
 // written, anything else (an object, null) as empty. A field of an
@@ -133,6 +140,9 @@ func ParseEvent(r io.Reader) (Event, error) {
 	if e.Name == "StopFailure" {
 		e.Error, e.LastMessage = string(p.Error), string(p.LastMessage)
 	}
+	if e.Name == "Stop" {
+		e.Reply = cutWords(string(p.LastMessage), replyLength)
+	}
 	e.Running = running(p.BackgroundTasks)
 	return e, nil
 }
@@ -209,4 +219,15 @@ func cut(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// cutWords is cut, less the word it cuts through: half a key can't be told
+// from any other text.
+func cutWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	s = string(r[:n-2])
+	return s[:strings.LastIndexAny(s, " \t\n")+1] + "\n…"
 }

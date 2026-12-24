@@ -66,6 +66,8 @@ const (
 	actDecisions
 	actClose
 	actKeep
+	actPoints    // opens the user's points
+	actPointsLow // opens Settings, as token use is why no session was asked
 )
 
 // lineSeg is a piece of a line in one style.
@@ -667,6 +669,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return out
 	}
+	// His points: what they come to, then as many rows of them as fit.
+	points := pointLines(th, t)
+	pointCount := max(len(points)-1, 0)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// build is the block with sum rows of summary, now of Now or the
@@ -676,6 +681,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		var mid []styledLine
 		mid = append(mid, summary[:min(sum, len(summary))]...)
 		mid = append(mid, doing[:min(now, len(doing))]...)
+		mid = append(mid, points[:min(1+pointCount, len(points))]...)
 		mid = append(mid, plan...)
 		mid = append(mid, stepRows(stepCount)...)
 		mid = append(mid, notesAt(keep)...)
@@ -688,13 +694,19 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then each note is cut to noteTextRows.
+	// first, from the ends; then his points, down to what they come to; then
+	// each note is cut to noteTextRows.
 	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
 	stepCount = 0
+	for ; pointCount > 0; pointCount-- {
+		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+			return fit(out)
+		}
+	}
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
 	// end down to the row that counts them, the summary, Now or the question,

@@ -432,6 +432,7 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	pointsLow    func() bool        // whether token use is low (see points.go)
 	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	watchersBack time.Time          // until then hooks leave visible deliveries to the watchers (see handOver)
 	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
@@ -680,6 +681,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		Say:      s.say,
 		Gone:     s.pluginGone,
 	})
+	s.pointsLow = pointsLow
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onSaid(s.saidMoved)
@@ -1357,7 +1359,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: startsOf(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}

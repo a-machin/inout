@@ -229,6 +229,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell {
 		out = append(out, Hint{Key: "o", Label: "record", Action: keys.Record})
 	}
+	if kind != kindShell && len(f.Tab.Points) > 0 {
+		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
@@ -242,11 +245,14 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "back to session", Action: keys.ListBack})
 }
 
-// Key takes every key while the close question is up: y closes, n and esc
-// keep, the rest do nothing.
+// Key opens his points, and takes every key while the close question is up: y
+// closes, n and esc keep, the rest do nothing.
 func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	b.sync(m)
 	if !b.asking {
+		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
+			return true, m.openPoints(f.Tab.ID)
+		}
 		return false, nil
 	}
 	switch k.String() {
@@ -323,6 +329,12 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actPoints:
+		m.unpress()
+		return m.openPoints(b.tab)
+	case actPointsLow:
+		m.unpress()
+		return m.openSettings()
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:

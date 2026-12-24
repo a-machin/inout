@@ -762,6 +762,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.askAgents() // the old server won't say
 		}
 		m.recordReconnected()
+		m.pointsReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()

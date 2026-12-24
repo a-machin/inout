@@ -511,7 +511,7 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 }
 
 // sessionRight is what is at the right of a session row: sideMark while its
-// side view isn't on screen, the plugins' badges as they draw them, then the state with its time, then how full
+// side view isn't on screen, the plugins' badges as they draw them, his points with no answer, then the state with its time, then how full
 // the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
@@ -520,6 +520,9 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	}
 	badges, state := badgesAndState(m, t, state)
 	parts = append(parts, badges...)
+	if left := pointsRight(t); left != "" {
+		parts = append(parts, left)
+	}
 	if state != "" {
 		parts = append(parts, state)
 	}

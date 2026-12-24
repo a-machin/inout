@@ -1,0 +1,178 @@
+package server
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const threeThings = "good! but\n1. the map jumps\n2. fewer colours\n3. where did search go"
+
+// pointsTab is a tab whose Claude can be sent hooks, with token use high unless
+// low.
+func pointsTab(t *testing.T, low bool) (srv *Server, hook func(e claude.Event) string, lists func() []protocol.PointList) {
+	t.Helper()
+	srv, tab, _, _ := hookTab(t)
+	srv.pointsLow = func() bool { return low }
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	hook = func(e claude.Event) string {
+		e.SessionID = "s1"
+		return hookReply(t, srv, id, pid, e).Context
+	}
+	return srv, hook, func() []protocol.PointList { return srv.tabs.Get(id).Record.Points }
+}
+
+func hisPrompt(text string) claude.Event { return claude.Event{Name: "UserPromptSubmit", Prompt: text} }
+
+func itsReply(text string) claude.Event { return claude.Event{Name: "Stop", Reply: text} }
+
+// statesOf is l's states, "-" for none and "x" for one dismissed.
+func statesOf(l protocol.PointList) string {
+	var out []string
+	for _, p := range l.Points {
+		switch {
+		case p.Gone:
+			out = append(out, "x")
+		case p.State == "":
+			out = append(out, "-")
+		default:
+			out = append(out, p.State)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestPointsAreTickedOffByTheReply(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	note := hook(hisPrompt(threeThings))
+	if !strings.Contains(note, "the 3 points") || strings.Contains(note, "the map jumps") {
+		t.Errorf("the note is %q", note)
+	}
+	if len(note) > 400 {
+		t.Errorf("the note is %d characters, over 100 tokens", len(note))
+	}
+	hook(claude.Event{Name: "Stop", Running: 1})
+	if l := lists()[0]; l.Ended || !l.Current || !l.Asked || l.Message != threeThings {
+		t.Fatalf("with work in the background: %+v", l)
+	}
+	hook(itsReply("1. Done - it stays put\n2. Disagree - four is the fewest"))
+	if l := lists()[0]; !l.Ended || statesOf(l) != "done disagreed -" || l.Points[1].Said != "Disagree - four is the fewest" {
+		t.Fatalf("after the reply: %+v", l)
+	}
+	// His next message: a numbered list in the reply to it is about something else.
+	if note := hook(hisPrompt("ok, carry on")); note != "" {
+		t.Errorf("a message with no list got %q", note)
+	}
+	hook(itsReply("1. Done\n2. Done\n3. Done"))
+	if l := lists()[0]; l.Current || statesOf(l) != "done disagreed -" {
+		t.Fatalf("after a later reply: %+v", l)
+	}
+	hook(itsReply("Point 3: answered - it's in the menu"))
+	if l := lists(); len(l) != 0 {
+		t.Fatalf("all settled and still there: %+v", l)
+	}
+}
+
+func TestPointsAllSettledGoWithTheNextMessage(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(hisPrompt("and be quick")) // sent while it's still answering
+	hook(itsReply("1. Done\n2. Done\n3. Done"))
+	if l := lists(); len(l) != 1 || statesOf(l[0]) != "done done done" {
+		t.Fatalf("after the reply: %+v", l)
+	}
+	hook(hisPrompt("thanks"))
+	if l := lists(); len(l) != 0 {
+		t.Fatalf("still there: %+v", l)
+	}
+}
+
+func TestPointsOnLowTokenUseAddNothing(t *testing.T) {
+	_, hook, lists := pointsTab(t, true)
+	if note := hook(hisPrompt(threeThings)); note != "" {
+		t.Errorf("on low the session was told %q", note)
+	}
+	hook(itsReply("2. Done"))
+	if l := lists(); len(l) != 1 || l[0].Asked || statesOf(l[0]) != "- done -" {
+		t.Fatalf("on low: %+v", l)
+	}
+	if !pointsLow() {
+		t.Error("token use isn't low before the setting's check is here")
+	}
+}
+
+func TestPointsAreOnlyHisOwn(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	srv.tabs.typedFor(id, "yes")
+	srv.tabs.typedFor(id, threeThings)
+	for _, text := range []string{threeThings, "/plan " + threeThings, "<task-notification>\n" + threeThings} {
+		if note := hook(hisPrompt(text)); note != "" || len(lists()) != 0 {
+			t.Errorf("%.20q made a list", text)
+		}
+	}
+	const brief = "Build it:\n- one\n- two\n- three"
+	srv.tabs.update(id, func(r *store.TabRecord) bool {
+		r.OpenedBy, r.Argv = &store.Opener{Tab: "main"}, []string{"claude", brief}
+		return true
+	})
+	if hook(hisPrompt(brief)); len(lists()) != 0 {
+		t.Error("the brief an agent started it with made a list")
+	}
+	// The same words from him do, and so does a message with "yes" in it.
+	if hook(hisPrompt("yes, and " + threeThings)); len(lists()) != 1 {
+		t.Error("his own message made no list")
+	}
+}
+
+func TestPointsDismissed(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	hook(itsReply("1. Done"))
+	hook(hisPrompt("- the header\n- the footer\n- the logo"))
+	l := lists()
+	if len(l) != 2 || l[0].Current || !l[1].Current {
+		t.Fatalf("two lists: %+v", l)
+	}
+	was := l[0].Points[1].Gone
+	srv.tabs.dismissPoint(id, l[0].ID, 2)
+	if got := lists(); statesOf(got[0]) != "done x -" || l[0].Points[1].Gone != was {
+		t.Fatalf("one dismissed: %+v", got)
+	}
+	srv.tabs.dismissPoint(id, l[0].ID, 3)
+	if got := lists(); len(got) != 1 || got[0].ID != l[1].ID {
+		t.Fatalf("its last dismissed: %+v", got)
+	}
+	srv.tabs.dismissPoint(id, l[1].ID, 0)
+	if got := lists(); len(got) != 0 {
+		t.Fatalf("a whole list dismissed: %+v", got)
+	}
+}
+
+func TestPointsNoteWithItsOwnNumbersIsShort(t *testing.T) {
+	_, hook, _ := pointsTab(t, false)
+	note := hook(hisPrompt(strings.Repeat("- "+strings.Repeat("a long point ", 30)+"\n", 20)))
+	if !strings.Contains(note, "\n20. a long point") {
+		t.Errorf("the points aren't numbered: %q", note)
+	}
+	if n := len([]rune(note)); n > 1800 {
+		t.Errorf("the note for 20 points is %d characters, over 450 tokens", n)
+	}
+}
+
+func TestPointsHoldNoSecretsAndWindowsGetTheirStarts(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt("1. use password=hunter2hunter2 there\n2. " + strings.Repeat("long ", 60) + "\n3. search"))
+	full := lists()
+	if s := full[0].Message + full[0].Points[0].Text; strings.Contains(s, "hunter2") {
+		t.Errorf("a password was kept: %q", s)
+	}
+	short := startsOf(full)
+	if short[0].Message != "" || len([]rune(short[0].Points[1].Text)) > pointStart || len(full[0].Points[1].Text) < 250 {
+		t.Errorf("windows get %+v", short)
+	}
+}

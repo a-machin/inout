@@ -320,6 +320,7 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	if s.watchers.claims == nil {
 		s.watchers.claims = map[string]claim{}
 	}
+	s.tabs.typedFor(tab, x.Text)
 	s.watchers.claims[a.Token] = claim{tab: tab, text: x.Text, changed: changed}
 	time.AfterFunc(claimWait, func() { s.settleClaim(tab, a.Token, true) })
 	return reply{true, x.Text, changed}, nil

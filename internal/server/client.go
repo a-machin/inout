@@ -505,6 +505,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
 	case protocol.TypeClearAgentNotes:
 		c.srv.tabs.ClearAgentNotes(m.Tab)
+	case protocol.TypePoints:
+		c.points(m)
+	case protocol.TypePointsDismiss:
+		c.srv.used(c)
+		c.srv.tabs.dismissPoint(m.Tab, m.Name, m.Index)
 	case protocol.TypeImprove:
 		c.improve(m)
 	case protocol.TypeRecord:

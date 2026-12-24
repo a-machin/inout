@@ -113,6 +113,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.applyTabs(msg.Tabs, was)
 		m.programHintsChanged(hints)
 		m.recordTabs()
+		m.pointsTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -231,6 +232,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.overviewFound(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypePoints:
+		m.pointsArrived(msg)
 	case protocol.TypeToast:
 		if msg.Name == "InOut" && m.reopenTab == "" && !strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.reopenAsked = "" // how the server says there's nothing to open again
