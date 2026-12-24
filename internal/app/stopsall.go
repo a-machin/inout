@@ -87,12 +87,17 @@ func togetherText(t protocol.TabInfo, n int, now time.Time) string {
 }
 
 // togetherHeadline is what Catch me up starts with while a failed sign-in or
-// else a limit has sessions stopped, and what to do about it, "" for none.
+// a limit has sessions stopped, and what to do about it, "" for none. Those A
+// can start again come first.
 func (m *Model) togetherHeadline(carryOn string) string {
 	is := signedOut
 	n, t, _ := m.stoppedTogether(is, nil)
 	if n == 0 {
-		if _, t, _ = m.stoppedTogether(atLimit, nil); t.ID == "" {
+		_, t, _ = m.stoppedTogether(func(o protocol.TabInfo) bool { return leftAtLimit(o, m.now()) }, nil)
+		if t.ID == "" {
+			_, t, _ = m.stoppedTogether(atLimit, nil)
+		}
+		if t.ID == "" {
 			return ""
 		}
 		n, t, _ = m.stoppedTogether(func(o protocol.TabInfo) bool { return atLimit(o) && causeOf(o) == causeOf(t) }, nil)

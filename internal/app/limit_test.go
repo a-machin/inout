@@ -106,3 +106,20 @@ func TestLimitCatchUpAndPalette(t *testing.T) {
 		}
 	}
 }
+
+// With one limit running and another lifted, Catch me up starts with those
+// the lifted one left behind, though they stopped later.
+func TestCatchUpStartsWithThoseToCarryOn(t *testing.T) {
+	now := col1Now.Unix()
+	tabs := limitTabs(limitTabs(catchupTabs(), "9pm", now+3600, "g", "d"), "3pm", now-600, "seen")
+	for i := range tabs {
+		if tabs[i].ID == "seen" {
+			tabs[i].Since = now - 50
+		}
+	}
+	h := col1Window(t, overviewProjects, tabs, "o")
+	h.press("ctrl+b", "y")
+	if out := h.plain(); !strings.Contains(out, "Usage limit over: 1 session still stopped.") {
+		t.Errorf("Catch me up:\n%s", out)
+	}
+}

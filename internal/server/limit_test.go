@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"os"
 	"slices"
 	"strings"
@@ -128,7 +129,7 @@ func TestCarryOnNamesTheOneLeftOut(t *testing.T) {
 		ts.update(id, func(r *store.TabRecord) bool { r.Name, r.ProjectID = name, project; return true })
 	}
 	project := ts.Get(half).Record.ProjectID
-	title := srv.projectName(project)
+	title := cmp.Or(srv.projectName(project), project)
 	why := ": it has something typed and not sent"
 	for _, c := range []struct{ other, in, want string }{
 		{"shell", project, "claude"},
@@ -156,7 +157,7 @@ func TestToldAfterAServerRestart(t *testing.T) {
 	}
 	for kind, c := range map[string]struct{ why, want string }{
 		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one of them"},
-		protocol.NotifyLimit:     {"usage limit until 9pm", "InOut: Usage limit until 9pm: 1 session stopped so far. They should carry on by themselves then"},
+		protocol.NotifyLimit:     {"usage limit until 9pm", "InOut: Usage limit until 9pm: 1 session stopped so far. They should carry on by themselves when it lifts"},
 	} {
 		writeTelling(kind, []string{c.why})
 		srv.tellNoted()

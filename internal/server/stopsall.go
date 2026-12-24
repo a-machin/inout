@@ -5,6 +5,7 @@ package server
 // and one action starts them all again.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -356,10 +357,10 @@ func (s *Server) whichTab(r store.TabRecord) string {
 	if slices.ContainsFunc(same, func(t *Tab) bool { return t.Record.ProjectID == r.ProjectID }) {
 		name += ", tab " + s.numberOf(r.ID)
 	}
-	if project := claude.OneLine(s.projectName(r.ProjectID)); project != "" {
-		return name + " in " + project
+	if r.ProjectID == "" {
+		return name + " at the top level"
 	}
-	return name + " at the top level"
+	return name + " in " + claude.OneLine(cmp.Or(s.projectName(r.ProjectID), r.ProjectID))
 }
 
 // typeCarryOn types carryOnText into tab and presses Enter, if its Claude is
