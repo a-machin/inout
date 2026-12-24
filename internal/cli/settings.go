@@ -11,13 +11,14 @@ import (
 var settingsFlags = []flagDoc{
 	{"--project", "<project>", "Whose settings, by id or name, or this for the project this tab is in. Without it, InOut's own"},
 	{"--clear", "", "Take the setting out, so its default counts, or for a project your main settings"},
+	{"--if-empty", "", "Set it only when the project has none of its own, and leave one that's there"},
 	{"--changes", "", "List the last changes, by you and by agents, with their ids"},
 	{"--undo", "<id>", "Put back what that change changed"},
 }
 
 var settingsUsage = usage{
 	what:  "Lists InOut's settings or a project's, says more of the one you name, or changes it and gives the change's id, which undoes it. A few settings, such as the programs InOut starts, ask in InOut's window first. Main agents can change any project's, and other sessions their own project's. It prints JSON.",
-	forms: []string{"inout settings [--project <project>] [<name> [[--] <value>]] [--clear]", "inout settings --changes", "inout settings --undo <id>"},
+	forms: []string{"inout settings [--project <project>] [<name> [[--] <value>]] [--clear] [--if-empty]", "inout settings --changes", "inout settings --undo <id>"},
 	flags: settingsFlags,
 	examples: []string{
 		"inout settings",
@@ -38,6 +39,7 @@ type settingsArgs struct {
 	Clear   bool    `json:"clear,omitempty"`
 	Undo    string  `json:"undo,omitempty"`
 	Changes bool    `json:"changes,omitempty"`
+	IfEmpty bool    `json:"ifEmpty,omitempty"`
 }
 
 // readSettingsArgs is args as the settings op takes them, or why they make no
@@ -48,6 +50,8 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		switch {
 		case args[i] == "--clear":
 			a.Clear = true
+		case args[i] == "--if-empty":
+			a.IfEmpty = true
 		case args[i] == "--changes":
 			a.Changes = true
 		case args[i] == "--undo":
@@ -82,6 +86,8 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		return a, "say which setting to clear"
 	case a.Clear && a.Value != nil:
 		return a, "give a value or --clear, not both"
+	case a.IfEmpty && (a.Value == nil || a.Project == ""):
+		return a, "--if-empty goes with a value and a --project"
 	case (a.Undo != "" || a.Changes) && (a.Name != "" || a.Project != "" || a.Clear || a.Undo != "" && a.Changes):
 		return a, "--undo and --changes go by themselves"
 	}

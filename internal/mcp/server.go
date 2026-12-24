@@ -181,6 +181,7 @@ type (
 		Clear   bool   `json:"clear,omitempty" jsonschema:"true to take it out, so its default (or for a project the main setting) counts"`
 		Undo    string `json:"undo,omitempty" jsonschema:"the id of a change to put back"`
 		Changes bool   `json:"changes,omitempty" jsonschema:"true to list the last changes, who made each and its id"`
+		IfEmpty bool   `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
 	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`

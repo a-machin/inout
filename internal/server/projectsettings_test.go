@@ -327,3 +327,23 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		}
 	}
 }
+
+// One that changed and couldn't go in the list of changes did change, so the
+// agent isn't told it failed.
+func TestASettingThatCouldntBeNotedWasSet(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "")
+	if err := os.MkdirAll(paths.SettingChanges(), 0o700); err != nil { // so it can't be written
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"about": "Rings.", "name": "Egg timer"} {
+		got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": name, "value": value})
+		if fail != "" || len(got.Settings) != 1 || got.Settings[0].Value.Value != value {
+			t.Errorf("%s gave %+v, %q", name, got, fail)
+		}
+	}
+}

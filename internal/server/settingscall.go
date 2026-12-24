@@ -43,6 +43,7 @@ type settingsAsked struct {
 	Clear   bool    `json:"clear"`   // take Name out
 	Undo    string  `json:"undo"`    // the id of a change to put back
 	Changes bool    `json:"changes"` // list the last changes
+	IfEmpty bool    `json:"ifEmpty"` // only when the project has none of its own
 }
 
 const looksSecret = "something in it looks like a password or key"
@@ -156,6 +157,8 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return nil, errors.New("give one of a value, clear, undo and changes, not both")
 	case (a.Undo != "" || a.Changes) && (a.Name != "" || a.Project != ""):
 		return nil, errors.New("undo and changes go by themselves, with no project or name")
+	case a.IfEmpty && (a.Value == nil || a.Project == ""):
+		return nil, errors.New("ifEmpty goes with a value for a project's setting")
 	case (a.Value != nil || a.Clear) && a.Name == "":
 		return nil, errors.New("say which setting to change, by its name")
 	}
@@ -183,7 +186,12 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
-		c, err := noted(s.setForProjectAs(p.ID, a.Name, text, a.Clear, who))
+		var c settingslog.Change
+		if a.IfEmpty {
+			c, err = noted(s.fillProjectSetting(p.ID, a.Name, text, who))
+		} else {
+			c, err = noted(s.setForProjectAs(p.ID, a.Name, text, a.Clear, who))
+		}
 		if err != nil {
 			return nil, err
 		}

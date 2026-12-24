@@ -20,6 +20,7 @@ func TestSettingsArguments(t *testing.T) {
 		{[]string{"theme", "nord"}, `{"name":"theme","value":"nord"}`},
 		{[]string{"--changes"}, `{"changes":true}`},
 		{[]string{"--undo", "ab12"}, `{"undo":"ab12"}`},
+		{[]string{"about", "Rings", "--if-empty", "--project", "p"}, `{"project":"p","name":"about","value":"Rings","ifEmpty":true}`},
 		{[]string{"shell", "--", "--made-up", "--clear"}, `{"name":"shell","value":"--made-up --clear"}`},
 	} {
 		a, why := readSettingsArgs(tc.args)
@@ -27,7 +28,7 @@ func TestSettingsArguments(t *testing.T) {
 			t.Errorf("%q: %s, %q; want %s", tc.args, got, why, tc.sent)
 		}
 	}
-	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}, {"--undo"}, {"--undo", "a", "--changes"}, {"--undo", "a", "theme"}, {"--changes", "--project", "p"}} {
+	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}, {"about", "Rings", "--if-empty"}, {"--undo"}, {"--undo", "a", "--changes"}, {"--undo", "a", "theme"}, {"--changes", "--project", "p"}} {
 		if a, why := readSettingsArgs(args); why == "" {
 			t.Errorf("%q was taken: %+v", args, a)
 		}

@@ -365,6 +365,19 @@ func (s *Server) changeProjectSettings(id, name string, value *string, who by) e
 // makeForProject is changeProjectSettings, and is the change, with no ID when
 // nothing did. The error can be settingslog.ErrNotNoted, with it made.
 func (s *Server) makeForProject(id, name string, value *string, who by) (settingslog.Change, error) {
+	return s.putProjectSetting(id, name, value, who, false)
+}
+
+// errSetAlready is why fillProjectSetting left a setting as it is.
+var errSetAlready = errors.New("there's one already, so it's left as it is")
+
+// fillProjectSetting is makeForProject for a setting the project has none of.
+// One set by then stays, even one set to nothing, and it's errSetAlready.
+func (s *Server) fillProjectSetting(id, name, text string, who by) (settingslog.Change, error) {
+	return s.putProjectSetting(id, name, &text, who, true)
+}
+
+func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmpty bool) (settingslog.Change, error) {
 	c := settingslog.Change{Project: id, By: who.name, Tab: who.tab, Move: settings.Move{Name: name}}
 	if value != nil {
 		v, err := settings.ParseProject(name, *value)
@@ -379,6 +392,13 @@ func (s *Server) makeForProject(id, name string, value *string, who by) (setting
 	}
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
+	if ifEmpty { // read now, as every window's change waits for projectSetMu
+		if own, err := settings.RawValue(paths.ProjectSettings(id), name); err != nil {
+			return c, err
+		} else if own != nil {
+			return c, errSetAlready
+		}
+	}
 	made, err := settingslog.Make(paths.ProjectSettings(id), paths.SettingChanges(), c)
 	if err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 		return c, err
