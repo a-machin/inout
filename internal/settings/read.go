@@ -24,6 +24,7 @@ import (
 // the defaults, but with the weekly improvement run off: it may be one the
 // user switched off. So is a run whose own setting can't be read.
 func Load(path string) (Settings, error) {
+	lookForNvim()
 	data, err := os.ReadFile(path)
 	return read(path, data, err, nil)
 }
@@ -31,6 +32,7 @@ func Load(path string) (Settings, error) {
 // Reload is Load while InOut runs on was: a setting that can't be used keeps
 // what it is in was, and so does every one when the file can't be read.
 func Reload(path string, was Settings) (Settings, error) {
+	lookForNvim()
 	data, err := os.ReadFile(path)
 	return read(path, data, err, &was)
 }

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 )
@@ -16,6 +17,7 @@ type File struct {
 
 // Read is the settings file at path as it is now, or why it can't be read.
 func Read(path string) File {
+	lookForNvim()
 	data, err := os.ReadFile(path)
 	return File{path, data, err}
 }
@@ -44,6 +46,16 @@ func (f File) Without(key string) (File, error) {
 		return f, nil
 	}
 	return f.edited(clearing(key))
+}
+
+// Taken is every value Without would take out of f for key: more than one when
+// it's there twice, or by an old name too.
+func (f File) Taken(key string) []json.RawMessage {
+	entries, err := parseObject(f.data)
+	if err != nil {
+		return nil
+	}
+	return taken(entries, key)
 }
 
 func (f File) edited(edit func([]entry) ([]entry, error)) (File, error) {

@@ -461,8 +461,10 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	case rowReset:
 		wrapped(r.about, muted)
 		gap()
-		b, hit := button(0, "Put them all back", func(m *Model) tea.Cmd { m.placeReset(); return nil })
-		add(b, hit)
+		if !r.idle {
+			b, hit := button(0, "Put them all back", func(m *Model) tea.Cmd { m.placeReset(); return nil })
+			add(b, hit)
+		}
 		say()
 		return d
 	}

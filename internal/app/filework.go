@@ -410,6 +410,8 @@ func (m *Model) sayNotSaved(err error) {
 		err = at.Err
 	} else if at := (*os.LinkError)(nil); errors.As(err, &at) {
 		err = at.Err
+	} else if no := (*settings.NoWayBack)(nil); errors.As(err, &no) {
+		err = no
 	}
 	m.saySaving("Couldn't save settings.json: "+err.Error(), false)
 }
