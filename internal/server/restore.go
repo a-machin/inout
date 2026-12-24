@@ -808,7 +808,7 @@ func launchArgv(rec store.TabRecord) []string {
 		}
 	}
 	argv := slices.Clone(rec.Argv[:end])
-	argv = append(argv, "--name="+rec.Name)
+	argv = append(argv, shippedClaude().NameArgs(rec.Name)...)
 	return append(argv, rec.Argv[end:]...)
 }
 

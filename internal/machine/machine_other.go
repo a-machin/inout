@@ -1,0 +1,114 @@
+//go:build !darwin
+
+package machine
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Read is the computer now.
+func Read() (Reading, error) {
+	r := Reading{At: time.Now(), Cores: runtime.NumCPU(), Pressure: OK}
+	load, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return Reading{}, err
+	}
+	if f := strings.Fields(string(load)); len(f) > 0 {
+		r.Load, _ = strconv.ParseFloat(f[0], 64)
+	}
+	mem, err := figures("/proc/meminfo")
+	if err != nil {
+		return Reading{}, err
+	}
+	const kb = 1024
+	r.Total, r.SwapTotal = mem["MemTotal"]*kb, mem["SwapTotal"]*kb
+	r.SwapUsed = r.SwapTotal - min(r.SwapTotal, mem["SwapFree"]*kb)
+	if available := mem["MemAvailable"] * kb; r.Total > 0 {
+		r.Free = int(available * 100 / r.Total)
+		switch { // as scripts/test has them
+		case available*20 < r.Total:
+			r.Pressure = Critical
+		case available*10 < r.Total:
+			r.Pressure = Warning
+		}
+	}
+	if vm, err := figures("/proc/vmstat"); err == nil {
+		page := uint64(os.Getpagesize())
+		r.SwappedIn, r.SwappedOut = vm["pswpin"]*page, vm["pswpout"]*page
+	}
+	return r, nil
+}
+
+// figures is a file of names and whole numbers, one pair a line.
+func figures(path string) (map[string]uint64, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]uint64{}
+	for line := range strings.Lines(string(b)) {
+		if f := strings.Fields(line); len(f) > 1 {
+			if n, err := strconv.ParseUint(f[1], 10, 64); err == nil {
+				out[strings.TrimSuffix(f[0], ":")] = n
+			}
+		}
+	}
+	return out, nil
+}
+
+// Processes is every running program.
+func Processes() ([]Process, error) {
+	dirs, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var list []Process
+	for _, d := range dirs {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil {
+			continue // it has gone
+		}
+		// pid (name) state parent: the name can have anything in it.
+		s := string(b)
+		open, shut := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+		if open < 0 || shut < open {
+			continue
+		}
+		if f := strings.Fields(s[shut+1:]); len(f) > 1 {
+			parent, _ := strconv.Atoi(f[1])
+			list = append(list, Process{pid, parent, s[open+1 : shut]})
+		}
+	}
+	return list, nil
+}
+
+// path is where pid's executable is, "" if the system won't say.
+func path(pid int) string {
+	p, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	return strings.TrimSuffix(p, " (deleted)")
+}
+
+// Memory is the memory that is only pid's, with what is swapped out. ok is
+// false for one that has gone or belongs to someone else.
+func Memory(pid int) (bytes uint64, ok bool) {
+	f, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps_rollup", pid))
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(f)) {
+		if w := strings.Fields(line); len(w) > 1 && (strings.HasPrefix(w[0], "Private_") || w[0] == "Swap:") {
+			kb, _ := strconv.ParseUint(w[1], 10, 64)
+			bytes += kb * 1024
+		}
+	}
+	return bytes, true
+}
