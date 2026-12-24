@@ -136,7 +136,7 @@ func TestGoingIntoASetting(t *testing.T) {
 func TestTypingANumber(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Wait before the shortcut list")
-	h.press("enter", "enter")
+	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
 		t.Fatalf("the box isn't open on 300: %+v", p.input)
 	}
@@ -162,20 +162,24 @@ func TestTypingANumber(t *testing.T) {
 func TestTypingText(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Open files to edit with")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "code -w")
 	h.press("enter")
 	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
 		t.Fatalf("wrote %s", v)
 	}
 	h.press("enter", "ctrl+u", "enter")
-	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
+	if v := fileValue(t, path, "edit"); v != "" {
+		t.Fatalf("emptied, it should go back, not to %s", v)
+	}
+	h.press("enter", "ctrl+u", "enter")
+	if v := fileValue(t, path, "edit"); v != "" {
 		t.Fatalf("empty wrote %s", v)
 	}
 	wantSaid(t, "empty", foot(t, h), `"Open files to edit with" can't be empty`)
-	h.press("esc", "esc") // vim: to normal, then out
+	h.press("esc", "esc", "esc") // vim: to normal, then asked, then out
 	if h.m.settingsPage.input != nil || !h.m.placeShowing() {
-		t.Error("esc esc should only leave the box")
+		t.Error("esc should only leave the box")
 	}
 }
 
@@ -220,8 +224,11 @@ func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 		t.Fatalf("the broken file changed to %s", after)
 	}
 	h.press("e")
+	h.srv.none(t, protocol.TypeNew)
+	h.m.placeSelect(settingRow{key: brokenKey}.id())
+	h.press("esc", "esc", "enter")
 	if got := h.srv.last(t, protocol.TypeNew); got.Argv[len(got.Argv)-1] != path {
-		t.Errorf("e opened %+v", got)
+		t.Errorf("it opened %+v", got)
 	}
 	if h.m.placeShowing() {
 		t.Error("it's still open over the file")
@@ -288,7 +295,7 @@ func TestSettingsIsTheLastPermanentTab(t *testing.T) {
 func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Program for a shell tab")
-	h.press("enter", "enter")
+	h.press("enter")
 	typeText(h, "XYZ")
 	clickOn(t, h, "XYZ", 1)
 	if in := h.m.settingsPage.input; in == nil || !strings.HasSuffix(in.Value(), "XYZ") {
@@ -305,7 +312,7 @@ func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
 	}
 	// Closed and opened again, it's where it was.
 	goToRow(t, h, "Program for a shell tab")
-	h.press("enter", "enter")
+	h.press("enter")
 	typeText(h, "XYZ")
 	h.press("ctrl+b", ",")
 	h.press("ctrl+b", ",")
@@ -460,7 +467,7 @@ func TestAPluginsSettingsAreInThePlace(t *testing.T) {
 	if v := fileValue(t, path, "plugins"); v != `{"notes":{"recordModel":"sonnet","askHours":6},"other":{"x":1}}` {
 		t.Fatalf("plugins %s", v)
 	}
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "30")
 	h.press("enter")
 	wantSaid(t, "30", foot(t, h), "\"Asks' hours\" must be 1 to 24")
@@ -562,6 +569,9 @@ func TestThePlaceFitsWhateverTheRoom(t *testing.T) {
 		}
 		p := h.m.settingsPage
 		h.press([]string{"down", "tab", "enter", "enter", "esc", "esc", "down", "right", "shift+tab"}[i%9])
+		if !h.m.placeShowing() { // an esc from the list closes it
+			h.press("ctrl+b", ".")
+		}
 		in := h.m.openScope().Inner(h.m)
 		lines := strings.Split(settingsPlace{}.View(h.m, in.W, in.H), "\n")
 		if len(lines) != in.H {
@@ -680,7 +690,7 @@ func TestAPluginsTextIsNotShown(t *testing.T) {
 	goToRow(t, h, "Note")
 	wantSaid(t, "before it's changed", strings.Join(strings.Fields(pageText(t, h)), " "), "can't be undone")
 	never("at first")
-	h.press("enter", "enter")
+	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "" {
 		t.Fatalf("the box has %+v", p.input)
 	}

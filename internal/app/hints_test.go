@@ -189,10 +189,10 @@ func modeStates() []hintState {
 func placeStates() []hintState {
 	return []hintState{
 		{"settings, a choice", settingsOn("Icons in notifications and history"), "type to find · ↑/↓ move · ←/→ change · ⏎ go into it · ⇥ next group"},
-		{"settings, a text", settingsOn("Program for a shell tab"), "type to find · ↑/↓ move · ⏎ go into it · ⇥ next group"},
+		{"settings, a text", settingsOn("Program for a shell tab"), "type to find · ↑/↓ move · ⏎ type it · ⇥ next group"},
 		{"settings, in a choice", settingsOn("Icons in notifications and history", "enter"), "⏎ "},
-		{"settings, in a text", settingsOn("Program for a shell tab", "enter"), "⏎ type it"},
-		{"settings, typing", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ save"},
+		{"settings, a text saved", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ type it"},
+		{"settings, typing", settingsOn("Program for a shell tab", "enter"), "⏎ save"},
 		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter"), "⏎ set a new key"},
 		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter", "enter"), "esc "},
 	}

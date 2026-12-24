@@ -941,18 +941,18 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 | Letters | Type in the finding line |
 | `up` / `down`, `ctrl+k` / `ctrl+j` | Move |
 | `left` / `right` | Change the selected one: the next choice, or a step up or down. A theme is chosen from its list, with `enter` |
-| `enter` | Go into it, where letters are keys |
+| `enter` | Go into it. One that's typed (a number, a name, a description) opens its box, ready to type in. In one with choices, letters are keys |
 | `tab` / `shift+tab` | The next group or the one before. From what you've found, the group it's in |
-| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` goes back to the default, `e` opens the file, and `i` or `/` types again |
+| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` puts one with choices back to the default, and `i` or `/` types again |
 
 | Inside a setting | |
 |---|---|
-| Arrows (`hjkl` with vim keys) | Move between its choices, or change a number |
-| `enter` | Use that choice, or type a new value |
-| `u` | Use the default |
+| Arrows (`hjkl` with vim keys) | Move between its choices. A number changes with `left` and `right` in the list, and with its `‹ ›` |
+| `enter` | Use that choice, or save what's typed. For one that can't be empty, `enter` on an empty box puts it back to the default |
+| `shift+enter` | In a description, a new line |
+| `u` | In one with choices, use the default. For any other there's a button |
 | `space` | For one with choices to pick from, move Settings to a strip at the bottom to see the window. `left` and `right` go on changing it, `up` and `down` go to another setting, and `space` or `esc` brings Settings back |
-| `e` | Open the file it's in |
-| `esc` | Back to the list |
+| `esc` | Back to the list. If something's typed and not saved it says so first, and a second `esc` leaves without it. With vim keys on, the first one in a line only stops the typing |
 
 By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
 
@@ -960,7 +960,7 @@ By mouse, a click on a value in the list turns over one that has two choices, an
 
 If you close the window while another InOut is saving settings, it waits up to 10 seconds to save yours, says so, and tells you if it couldn't.
 
-Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. Putting one back takes it out of the file. If a change can't be saved, it says why beside the setting and the old value comes back. A number out of range is refused, and so is a change that would put a mistake in the file. A `settings.json` that doesn't parse is never written: Settings shows what InOut is using and says why. For the prefix, `enter` twice then the new key sets it, and it needs ctrl or alt. `keys`, `contextWindows`, `standingProjects` and `plugins` say how many they hold, and `e` opens the file in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. Closing Settings keeps what you were typing, and going to another setting asks before it drops it. Once `esc` has closed Settings, another within half a second is dropped, so that one too many doesn't stop a session.
+Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. Putting one back takes it out of the file. If a change can't be saved, it says why beside the setting and the old value comes back. A number out of range is refused, and so is a change that would put a mistake in the file. A `settings.json` that doesn't parse is never written: Settings shows what InOut is using and says why. For the prefix, `enter` twice then the new key sets it, and it needs ctrl or alt. `keys`, `contextWindows`, `standingProjects` and `plugins` say how many they hold, and their "Open settings.json" button (or `enter` twice) opens the file in the `edit` program as a new tab to change them. So does a click on "In settings.json" at the foot of a setting, where there's room for it. No letter opens it. "Reload settings" in the palette applies a hand edit at once. Closing Settings keeps what you were typing, and going to another setting asks before it drops it. Once `esc` has closed Settings, another within half a second is dropped, so that one too many doesn't stop a session.
 
 "Switch with light and dark mode", beside Theme, makes `theme` a pair. Your theme goes on the side it's like, with the last one you used on the other, and each side then has its own row. Off, it's the theme that's showing.
 
@@ -989,7 +989,7 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Setting | What it is | When it's left out |
 | --- | --- | --- |
 | Name | What the project is called. A repo's own project is named after the repo's folder and can't be renamed | It always has one |
-| What it's for (`about`) | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
+| What it's for (`about`) | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box for it, where `shift+enter` is a new line and `enter` saves | "No description yet" |
 | Colour (`colour`) | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
 | Git repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
 | Agent for new sessions (`agent`) | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
@@ -998,7 +998,7 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
 
-What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` inside one of them opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
+What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and a click on "In this project's settings.json" at the foot of one opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 
 `about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. Set to `""`, it stays empty.
 
