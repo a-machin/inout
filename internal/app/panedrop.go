@@ -23,6 +23,7 @@ type heldPress struct {
 	session  bool   // Projects takes it too
 	float    Float  // what was open then
 	dragging bool   // the pointer has left the row or title
+	unsplit  bool   // it's on the button that takes tab out of its split
 }
 
 // holdPress keeps press c when it's on a tab that can be dragged, and reports
@@ -112,6 +113,16 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 		m.endDrag()
 		return nil
 	}
+	if held.unsplit {
+		if released {
+			m.endDrag()
+			if m.unsplitAt(e.X, e.Y) == held.tab {
+				m.unsplit(held.tab)
+				m.clickedAt = m.now() // a second click would be on the pane that has grown there
+			}
+		}
+		return nil
+	}
 	if !held.dragging && !m.stillOn(held, e.X, e.Y) && !m.notMoved(held, e.X, e.Y) {
 		held.dragging = true
 		if held.session {
@@ -122,11 +133,14 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	d, onPane := m.dropPane()
+	_, out := m.unsplitDrop()
 	session := m.shell.dragged
 	m.endDrag()
 	switch {
 	case !held.dragging:
 		return m.letGo(held, msg)
+	case out:
+		m.unsplit(held.tab)
 	case onPane && d.why != "":
 		m.notice = d.why
 	case onPane:
@@ -257,8 +271,12 @@ func (m *Model) landing(tab, at string, side layout.Side) Rect {
 }
 
 // dropLayers is layers with where the tab being dragged would go lit over
-// them, its name in the middle, or why there's no room for it there.
+// them, its name in the middle, or why there's no room for it there. A column
+// that would take it out of its split says that.
 func (m *Model) dropLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
+	if r, out := m.unsplitDrop(); out {
+		return append(layers, m.litDrop(r, unsplitSays).Z(1)) // over a column that has slid out
+	}
 	d, ok := m.dropPane()
 	if !ok || d.why == samePane {
 		return layers
@@ -272,11 +290,16 @@ func (m *Model) dropLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 			lipgloss.NewLayer(text).X(x+1).Y(y+1))
 	}
 	t, _ := m.tabInfo(m.shell.list.held.tab)
+	return append(layers, m.litDrop(d.rect, m.paneName(t)))
+}
+
+// litDrop is r lit as the place a drag would end, with words in the middle.
+func (m *Model) litDrop(r Rect, words string) *lipgloss.Layer {
 	lit := lipgloss.NewStyle().Background(m.theme.Open).Foreground(m.theme.Focus)
-	name := lit.Bold(true).Render(ansi.Truncate(m.paneName(t), d.rect.W-4, "…"))
 	box := lit.Border(m.theme.Edge).BorderForeground(m.theme.Focus).BorderBackground(m.theme.Open).
-		Width(d.rect.W).Height(d.rect.H).Align(lipgloss.Center, lipgloss.Center).Render(name)
-	return append(layers, lipgloss.NewLayer(box).X(d.rect.X).Y(d.rect.Y))
+		Width(r.W).Height(r.H).Align(lipgloss.Center, lipgloss.Center).
+		Render(lit.Bold(true).Render(ansi.Truncate(words, r.W-4, "…")))
+	return lipgloss.NewLayer(box).X(r.X).Y(r.Y)
 }
 
 // dropWords is what the bottom bar says while a tab is dragged, "" when it
@@ -289,8 +312,14 @@ func (m *Model) dropWords() string {
 	if _, ok := m.dropTarget(); ok {
 		return ""
 	}
+	if _, out := m.unsplitDrop(); out {
+		t, _ := m.tabInfo(held.tab)
+		return "Take " + m.paneName(t) + " out of the split · esc cancels"
+	}
 	d, ok := m.dropPane()
 	switch {
+	case !ok && held.row == "" && m.shellLayout().Col2.W > 0:
+		return "Let go on a pane to move it, or on column 2 or Projects to take it out · esc cancels"
 	case !ok && held.session:
 		return "Let go on a pane or a project · esc cancels"
 	case !ok:

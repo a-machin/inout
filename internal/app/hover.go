@@ -110,9 +110,15 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if m.w <= 0 || m.h <= 0 || m.link != linkUp || m.overPrefixMenu(x, y) {
 		return hoverSpot{}
 	}
+	if _, out := m.unsplitDrop(); out {
+		return hoverSpot{} // the whole column is lit
+	}
 	sh := m.shellLayout()
 	if within(sh.Bar, x, y) {
 		return m.barHover(x)
+	}
+	if s := m.unsplitHover(x, y); s.W > 0 {
+		return s
 	}
 	if m.popupMode() {
 		return m.popupHover(x, y)

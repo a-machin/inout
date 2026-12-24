@@ -434,9 +434,10 @@ func (m *Model) onSideMark(x, y int) bool {
 	if !m.framed() || y != t.Y {
 		return false
 	}
-	head, mark, _ := m.frameEdge(t.W - 2)
+	room := t.W - 2 - ansi.StringWidth(m.unsplitButton(m.focused, t.W-2))
+	head, mark, _ := m.frameEdge(room)
 	from := t.X + 2 + ansi.StringWidth(head) + 1 // after the corner and a space
-	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+t.W-1)
+	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+1+room)
 }
 
 // withSideMark is head, and the mark with title and key to go after it. When

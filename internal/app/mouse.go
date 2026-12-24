@@ -59,6 +59,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if press && m.holdUnsplit(c) {
+		return nil // while arranging too, for its release
+	}
 	if m.popupMode() {
 		return nil
 	}
@@ -115,7 +118,7 @@ func (m *Model) offerTop() int {
 }
 
 // afterAnswer reports whether the mouse does nothing as a click has just
-// answered a y/n question: the rest of that click, and any press within
+// answered a y/n question, or taken a pane out of its split: the rest of that click, and any press within
 // doubleClick with what follows it, as it may be the second of one. The first
 // took the box away, so they'd be on whatever was under it.
 func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
