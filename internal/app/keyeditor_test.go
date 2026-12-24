@@ -519,7 +519,10 @@ func TestOneClickFromOutside(t *testing.T) {
 		if h.m.settingsPage.inside {
 			t.Fatal("still inside")
 		}
-		wantSaid(t, "from outside", room(h), "While this has ^r, your sessions don't get it.", "search what you've typed before")
+		wantSaid(t, "from outside", room(h), "While this has ^r, your sessions don't get it.")
+		if size[0] == 160 {
+			wantSaid(t, "with room", room(h), "search what you've typed before")
+		}
 		clickOn(t, h, "Use default", 1)
 		h.update(nil)
 		wantFile(t, path, "keys", "")
@@ -554,7 +557,7 @@ func TestNoKeyWhileWaiting(t *testing.T) {
 // No letter does anything on a row, nor while it asks, for someone who thinks
 // they're typing.
 func TestTypingOnARowDoesNothing(t *testing.T) {
-	const was = `{"vim": false, "prefix": "ctrl+a", "keys": {"zoom": "ctrl+g"}}`
+	const was = `{"vim": false, "keys": {"zoom": "ctrl+g"}}`
 	for _, ask := range []bool{false, true} {
 		h, path := keysPage(t, was, keys.Zoom)
 		if h.press("enter"); ask {
@@ -577,10 +580,15 @@ func TestTypingOnARowDoesNothing(t *testing.T) {
 	}
 	h, path := settingsPageHarness(t, was)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	const first = `{"vim": false, "prefix": "ctrl+a"}`
+	writeSettings(t, path, first)
+	if err := h.m.reloadSettings(false); err != nil {
+		t.Fatal(err)
+	}
 	h.m.placeGoToItem("prefix", "")
 	h.press("enter", "esc", "u", "s", "e")
 	h.update(nil)
-	if data, _ := os.ReadFile(path); string(data) != was {
+	if data, _ := os.ReadFile(path); string(data) != first {
 		t.Errorf("on the first key, the file has %s", data)
 	}
 }

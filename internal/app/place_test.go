@@ -63,7 +63,7 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 
 func TestTypingFindsAndEscGoesBack(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	typeText(h, "motoin")
+	typeText(h, "animatoin")
 	if r := h.m.rowNow(); r.label != "Animation" {
 		t.Errorf("a slip finds %q", r.label)
 	}

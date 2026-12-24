@@ -128,7 +128,7 @@ func (e *keyEditor) Took(m *Model) {
 			e.on = i
 		}
 		e.items = append(e.items, placeItem{
-			Entry:   settings.Entry{Name: string(r.Action), Label: r.Label, About: r.About, Find: r.Find},
+			Entry:   settings.Entry{Name: string(r.Action), Label: r.Label, About: r.About, Find: r.Find, Last: true},
 			Heading: string(r.Group) + "\t" + keyColumns("ANY TIME", "AFTER "+shortKey(e.km.Prefix())),
 			Value:   keyValue(r.Direct, r.After), Changed: r.Changed})
 	}
