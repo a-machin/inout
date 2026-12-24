@@ -434,7 +434,7 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
 	m := c.next("the notice", isType(protocol.TypeInfo))
-	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
+	if m.Text != "Ctrl+Z can't pause this tab, so it was carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}
 	c.waitScreen(id, "the program continued", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "woke up") })
@@ -467,7 +467,7 @@ func TestCtrlZCarriesOnMoreThanOnce(t *testing.T) {
 	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
 	m := c.next("the notice", isType(protocol.TypeInfo))
-	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
+	if m.Text != "Ctrl+Z can't pause this tab, so it was carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}
 	c.waitScreen(id, "the program continued twice", func(rows []string) bool { return hasRow(rows, "continued 2") })

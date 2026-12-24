@@ -150,7 +150,7 @@ func (m *Model) popup() string {
 		}
 	}
 	prefix := m.keymap.Prefix()
-	last := prefix + " again, or a direct key, goes to the program"
+	last := prefix + " again sends " + prefix + " to the program"
 	switch {
 	case !all:
 		last = "help, in the palette, has every key"

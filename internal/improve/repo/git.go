@@ -266,6 +266,40 @@ func (r *Repo) store(ctx context.Context, files map[string]*file) error {
 // commitFiles commits changes on top of main, whose tip is parent, and moves
 // main to it. A nil file is one that is gone.
 func (r *Repo) commitFiles(ctx context.Context, parent string, changes map[string]*file, message string) (string, error) {
+	tree, err := r.writeTree(ctx, parent, changes)
+	if err != nil {
+		return "", err
+	}
+	commit, err := r.commitTree(ctx, tree, parent, message)
+	if err != nil {
+		return "", err
+	}
+	old := parent
+	if parent == "" {
+		old = strings.Repeat("0", 40)
+	}
+	if _, err := r.git(ctx, "update-ref", "-m", message, mainRef, commit, old); err != nil {
+		return "", err
+	}
+	// The repo's own index is only for the user running git by hand, so the
+	// commit stands even if it can't be brought up to date.
+	_, _ = r.git(ctx, "read-tree", commit)
+	return commit, nil
+}
+
+// commitTree makes a commit of tree on top of parent, or with none before it
+// when parent is "". No branch is moved to it.
+func (r *Repo) commitTree(ctx context.Context, tree, parent, message string) (string, error) {
+	args := []string{"commit-tree", tree}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	out, err := r.run(ctx, command{in: []byte(message + "\n")}, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// writeTree is the files of the commit parent with changes made to them.
+func (r *Repo) writeTree(ctx context.Context, parent string, changes map[string]*file) (string, error) {
 	index, done, err := r.scratchIndex(ctx, parent)
 	if err != nil {
 		return "", err
@@ -290,24 +324,5 @@ func (r *Repo) commitFiles(ctx context.Context, parent string, changes map[strin
 		return "", err
 	}
 	tree, err := r.run(ctx, command{env: env}, "write-tree")
-	if err != nil {
-		return "", err
-	}
-	args := []string{"commit-tree", strings.TrimSpace(string(tree))}
-	old := strings.Repeat("0", 40)
-	if parent != "" {
-		args, old = append(args, "-p", parent), parent
-	}
-	out, err := r.run(ctx, command{in: []byte(message + "\n")}, args...)
-	if err != nil {
-		return "", err
-	}
-	commit := strings.TrimSpace(string(out))
-	if _, err := r.git(ctx, "update-ref", "-m", message, mainRef, commit, old); err != nil {
-		return "", err
-	}
-	// The repo's own index is only for the user running git by hand, so the
-	// commit stands even if it can't be brought up to date.
-	_, _ = r.git(ctx, "read-tree", commit)
-	return commit, nil
+	return strings.TrimSpace(string(tree)), err
 }

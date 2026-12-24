@@ -443,16 +443,16 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	}
 	switch {
 	case a.Role == "":
-		return nil, errors.New("start-session needs a role")
+		return nil, errors.New("start_session needs a role")
 	case strings.EqualFold(claude.OneLine(a.Key), "main"):
 		// Key main is what makes a tab its project's main agent.
 		return nil, errors.New("a project's main agent is made with project_create, not start_session")
 	case strings.EqualFold(claude.OneLine(a.Key), aKey):
 		// Key A is who A's forum posts come from.
-		return nil, errors.New("key A is A's own")
+		return nil, errors.New("key A is the user's own")
 	case claude.OneLine(a.Key) == "" && strings.EqualFold(strings.TrimSpace(claude.OneLine(a.Title)), aKey):
 		// With no key, the title is the session's name in the forum.
-		return nil, errors.New("a session with no key can't be titled A, A's own name")
+		return nil, errors.New("a session with no key can't be titled A, the user's own name in the forum")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
@@ -585,7 +585,7 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 		return work.From{}, errors.New("the notes don't post to the forum")
 	}
 	if strings.EqualFold(r.Key, aKey) {
-		return work.From{}, errors.New("only A posts as A")
+		return work.From{}, errors.New("only the user posts as A")
 	}
 	return work.From{Tab: r.ID, Key: r.Key, Title: r.Title}, nil
 }

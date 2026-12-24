@@ -31,7 +31,7 @@ var tabNewFlags = []flagDoc{
 	{"--claude", "<prompt>", "Start Claude in the tab with this first prompt (a shell without it)"},
 	{"--agent", "<id>", "Start this agent in the tab (codex, or one with a file in ~/.config/inout/agents)"},
 	{"--model", "<name>", "Start the agent, or Claude, on this model"},
-	{"--prompt", "<text>", "Start the agent with this first message (the default agent without --agent)"},
+	{"--prompt", "<text>", "Start the agent with this first prompt (the default agent without --agent)"},
 	{"--label", "<name>", "Name the tab"},
 	{"--cwd", "<dir>", "Start in this folder (this tab's folder without it)"},
 	{"--group", "<name>", "Put the tab in the group with this name, making it if needed"},
@@ -169,14 +169,14 @@ var helpFlag = []flagDoc{{"--help", "", "Show this usage"}}
 var tabClosedFlags = append([]flagDoc{{"--all", "", "List every tab closed in the last 90 days, each with its id instead of a number"}}, helpFlag...)
 
 var tabClosedUsage = usage{
-	what:     "Lists the tabs that closed recently, newest first, each with its number for inout tab reopen, when it closed, its name, its folder and why it closed. With --all, those that have dropped off that list too, each with its id. It needs an InOut tab to run in, and never starts a server.",
+	what:     "Lists the tabs that closed recently, newest first, each with its number for inout tab reopen (0 is the newest), when it closed, its name, its folder and why it closed. With --all, those that have dropped off that list too, each with its id. It needs an InOut tab to run in, and never starts a server.",
 	forms:    []string{"inout tab closed [--all]"},
 	flags:    tabClosedFlags,
 	examples: []string{"inout tab closed", "inout tab closed --all | grep deploy"},
 }
 
 var tabReopenUsage = usage{
-	what:     "Reopens a tab that closed recently: the newest, or number n from inout tab closed, or the one with that id from inout tab closed --all. A Claude tab resumes its conversation; any other tab comes back as a fresh shell in its folder. It goes back where it was, without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
+	what:     "Reopens a tab that closed recently: the newest, or number n from inout tab closed (0 is the newest), or the one with that id from inout tab closed --all. A Claude tab carries on its conversation, and so does another agent's when InOut knows which it was. Any other tab comes back as a fresh shell in its folder. It goes back where it was, without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
 	forms:    []string{"inout tab reopen [<n>|<id>]"},
 	flags:    helpFlag,
 	examples: []string{"inout tab reopen", "inout tab reopen 2", "inout tab reopen 53da8ac9b83397df"},

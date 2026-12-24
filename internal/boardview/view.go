@@ -357,7 +357,10 @@ func (m *Model) drawBoard() string {
 		}
 	}
 	if none && !m.multi() && m.loaded && m.failed == "" {
-		blocks[0] = []string{muted.Render("no cards yet")}
+		blocks[0] = nil
+		for _, line := range strings.Split(ansi.Wordwrap("No cards yet. Make one with a.", cw, ""), "\n") {
+			blocks[0] = append(blocks[0], muted.Render(line))
+		}
 	}
 
 	var heads []string

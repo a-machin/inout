@@ -19,7 +19,7 @@ func (m *Model) Hints() []protocol.TabHint {
 		return hints
 	}
 	if len(m.marks) > 0 {
-		hints = append(hints, protocol.TabHint{Key: "⏎", Label: "apply", Press: "enter"})
+		hints = append(hints, protocol.TabHint{Key: "⏎", Label: "apply what's marked", Press: "enter"})
 	}
 	if c := m.list[m.cur]; c.cant("") == "" {
 		hints = append(hints, protocol.TabHint{Key: "a", Label: "accept", Press: "a"}, protocol.TabHint{Key: "r", Label: "reject", Press: "r"})

@@ -142,12 +142,13 @@ func (*recordFloat) Dims() bool                            { return true }
 func (*recordFloat) Closed(m *Model)                       {}
 
 // Hints are the record's keys, in the bottom bar and nowhere else.
-func (*recordFloat) Hints(m *Model) []Hint {
-	return []Hint{
-		{Key: "tab", Label: "links", Press: "tab"}, {Key: "⏎", Label: "open", Press: "enter"},
-		{Key: "d", Label: "decision", Press: "d"}, {Key: "y", Label: "copy", Press: "y"},
-		{Key: "esc", Label: "close", Action: keys.RecordFloat},
+func (f *recordFloat) Hints(m *Model) []Hint {
+	hints := []Hint{{Key: "tab", Label: "links", Press: "tab"}, {Key: "⏎", Label: "open", Press: "enter"}}
+	if m.Selection().Tab == f.tab { // d opens the open session's
+		hints = append(hints, Hint{Key: "d", Label: "decisions", Press: "d"})
 	}
+	return append(hints, Hint{Key: "y", Label: "copy it all", Press: "y"},
+		Hint{Key: m.dropMoves(), Label: "scroll"}, Hint{Key: "esc", Label: "close", Action: keys.RecordFloat})
 }
 
 // recordRow is one row of the record: its line, and the link it's for,
