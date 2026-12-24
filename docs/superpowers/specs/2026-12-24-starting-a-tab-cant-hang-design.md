@@ -14,15 +14,20 @@ A copy that stops between the two steps leaves both waits going for ever. Freezi
 - A restart or quit, which waits for the tab being brought back.
 - A window, when the start was a new tab it asked for: all its keys, in every tab.
 - `repos.Root`, when its pipe was held.
+- The next server, had this one gone: a frozen copy has the server's lock file open too, and closing the file didn't let the lock go while another had it open.
+- A window that starts the server itself: it stayed on "Starting InOut".
 
 No start holds `ts.mu`, so other tabs' programs, screens and windows carried on.
 
 ## What happens now
 
-- **A start has 10 s.** After that the server kills its own children that have been copied but haven't become a program (macOS marks those that have), and that are old enough to be this one. A child killed there never ran any of the holder, so starting again can't leave two.
-- **It's tried again once,** only when the first is known to be dead. If the start still hasn't come back 2 s after the kill, InOut gives up, and ends that holder if it ever does start.
+- **A start has 5 s, and a second try 10 s.** The window waits 10 s for a new tab, so a second try normally lands in time. `internal/starting` does this for a tab's holder and for the server.
+- **Only a frozen copy is killed:** a child of this process, that macOS says has never become a program (`P_EXEC`), and that is about as old as the wait. It's paused and looked at again first, so one that starts in between carries on.
+- **It's tried again only when the first is known to be dead,** so there are never two. If the start still hasn't ended 2 s after the kill, or no frozen copy was found, InOut gives up, and ends the program if it ever does start.
 - **After 2 s nothing else waits:** the restore goes on to the next tab, and the window's keys are read. A server that is stopping gives up on the start then, and the tab stays saved for the next one.
-- **The tab says so:** a new tab's window gets the error. One being brought back goes to the tab history with the reason, and a toast names it.
+- **The window keeps what's typed for the new tab** until it's there, as it did before. Asking for another meanwhile is refused, or both would come.
+- **It says so:** the window that asked for a tab, and the loading screen, say macOS is slow and InOut is still trying. A tab being brought back that never starts goes to the tab history with the reason, and a toast names it.
+- **The server unlocks its lock file** before closing it.
 - **`git` lookups end** even if something else holds their pipe (`Cmd.WaitDelay`) or `git` itself never starts.
 
 The longest ordinary start seen was 1.2 s, at a load of 19 to 30.
