@@ -317,7 +317,22 @@ func (m *Model) saving() bool {
 }
 
 // savedOne is a save having come to its end, with the copy as it now is.
-func (m *Model) savedOne() { m.savesDue-- }
+func (m *Model) savedOne() {
+	m.savesDue--
+	m.placeGiveBack() // the rows were made again before it was known to be refused
+}
+
+// placeGiveBack tells whoever asked for a change that it was refused, once no
+// other is being saved.
+func (m *Model) placeGiveBack() {
+	p := m.settingsPage
+	if p == nil || p.giveBack == nil || m.saving() {
+		return
+	}
+	back := p.giveBack
+	p.giveBack = nil
+	back(m)
+}
 
 // placeUndo takes back the change id, or the latest for "". While one is being
 // saved, which takes a moment, the latest isn't known, so it says so instead.
