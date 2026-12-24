@@ -108,7 +108,7 @@ var actionWords = map[Action]words{
 	GoToNeedsYou:  {"Goes to a session that is waiting for you.", "waiting blocked purple question"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
 	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
-	Palette:       {"Opens the search for every command, session and project.", "search find run command menu"},
+	Palette:       {"Opens the palette, which finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in column 1, such as the next project.", "step project down"},
 	PrevPlace:     {"Goes to the row before in column 1, such as the project before.", "step project up"},
 	ProjectPicker: {"Lists your projects, to switch to one.", "change open"},

@@ -224,7 +224,7 @@ func TestKeysThatWontDo(t *testing.T) {
 		wantSaid(t, k, room(h), want, "Cancel")
 	}
 	h.press("esc", "down", "enter")
-	for k, want := range map[string]string{":": "always opens the search", "ctrl+b": "Press only the key that comes after ^b."} {
+	for k, want := range map[string]string{":": "always opens the palette", "ctrl+b": "Press only the key that comes after ^b."} {
 		h.press(k)
 		wantSaid(t, "after: "+k, room(h), want)
 	}
@@ -611,7 +611,7 @@ func TestChangingThePrefix(t *testing.T) {
 	wantFile(t, path, "prefix", "")
 	h.press("enter")
 	wantFile(t, path, "prefix", `"ctrl+a"`)
-	wantSaid(t, "set", room(h), "Shortcuts start with ^a now.", "^a then : opens the search")
+	wantSaid(t, "set", room(h), "Shortcuts start with ^a now.", "^a then : opens the palette")
 	if a, _ := h.m.keymap.AfterPrefix(":"); a != keys.Palette || h.m.keymap.Prefix() != "ctrl+a" {
 		t.Errorf("the prefix is %q, and : does %q", h.m.keymap.Prefix(), a)
 	}
