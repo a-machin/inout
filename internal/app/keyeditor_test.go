@@ -452,7 +452,6 @@ func TestWhatIsntAShortcutIsntShownOrKept(t *testing.T) {
 // it's no longer what's typed.
 func TestAChangedKeyStaysOnItsRow(t *testing.T) {
 	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
-	h.press("esc")
 	for _, r := range "ctrl+x" {
 		h.press(string(r))
 	}
