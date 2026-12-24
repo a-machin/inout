@@ -118,7 +118,8 @@ passes on upstream's fixed buffer.
 
 Files: `wrap.go` (new), and in `emulator.go` the `wrap` field, and in
 `utf8.go` `printASCIICells` and `handleGrapheme` asking `wrapWidth` instead of
-the screen for where a row ends.
+the screen for where a row ends, and in `csi_cursor.go` `nextTab`,
+`moveCursor`, `setCursor` and `setCursorPosition` calling `stopAtWrap`.
 
 Why: InOut rebuilds a tab's screen after a restart by writing the program's
 output again. A shell that drew its prompt while its window was narrow goes up
@@ -126,7 +127,7 @@ as many rows as it took there to draw it again. Written at today's width it
 took fewer, so that went up over the last of the output. Resizing the screen
 to each width in turn would put that right, but a resize cuts the ends of
 lines and the lowest rows, which the restart otherwise brings back. So the
-screen keeps its size, and only where text wraps changes.
+screen keeps its size, and only where text wraps and the cursor stops changes.
 
 Covered by `wrap_test.go` in this directory, and by `widths_test.go` in
 `internal/term`.

@@ -311,6 +311,9 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 	hello.Widths = h.replayWidths()
 	if sz, err := pty.GetsizeFull(h.ptmx); err == nil {
 		hello.Cols, hello.Rows = int(sz.Cols), int(sz.Rows)
+		if n := len(hello.Widths); n > 0 {
+			hello.Widths[n-1].Cols = hello.Cols // the program can have changed it, as stty does
+		}
 	}
 	c.wmu.Lock()
 	h.mu.Unlock()

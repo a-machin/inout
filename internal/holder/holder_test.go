@@ -770,6 +770,16 @@ func TestHelloSaysHowWideThePtyWas(t *testing.T) {
 	}
 }
 
+// A program can change the pty's size itself, as stty does.
+func TestHelloSaysTheWidthAProgramSet(t *testing.T) {
+	r := start(t, "", "sh", "-c", "stty cols 200; echo ready; exec cat")
+	readUntil(t, dial(t, r.opts.Socket), "ready")
+	h := dial(t, r.opts.Socket).Hello()
+	if n := len(h.Widths); h.Cols != 200 || n == 0 || h.Widths[n-1].Cols != 200 {
+		t.Fatalf("%d wide, with widths %v", h.Cols, h.Widths)
+	}
+}
+
 func TestWidthsGoWithTheOutputTheyWereFor(t *testing.T) {
 	h := &holder{ring: NewRing(10)}
 	h.noteWidth(80)
