@@ -235,8 +235,7 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	case to == nil:
 		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are"+undo, true
 	case was == nil:
-		m.placeSelect(settingRow{key: "standingProjects", item: strconv.Itoa(len(e.list) - 1)}.id())
-		m.placeScroll()
+		m.placeGoToItem("standingProjects", strconv.Itoa(len(e.list)-1))
 		fallthrough
 	default:
 		p.said, p.kept = "Saved. It takes effect when InOut next starts.", true

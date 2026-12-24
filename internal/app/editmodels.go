@@ -214,8 +214,7 @@ func (e *modelsEditor) add(m *Model) tea.Cmd {
 		p.said, e.form.on = err.Error(), 1
 	default:
 		if e.save(m, id, size) {
-			m.placeSelect(settingRow{key: "contextWindows", item: id}.id())
-			m.placeScroll()
+			m.placeGoToItem("contextWindows", id)
 		}
 	}
 	return nil

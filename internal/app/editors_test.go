@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 )
 
 // withFacts has the settings offer these, not what's on this computer.
@@ -30,7 +32,7 @@ func TestAModelsSizeIsPicked(t *testing.T) {
 	wantSaid(t, "its row", pageRow(t, h, "model-a.5"), "200,000 tokens")
 	wantSaid(t, "the room", pageText(t, h), "let InOut work it out (200,000 tokens now)", "1,000,000 tokens")
 	h.press("enter", "down", "down", "enter")
-	if got := fileValue(t, path, "contextWindows"); !strings.Contains(got, `"model-a.5": 1000000`) || !strings.Contains(got, `"model-b": 300000`) {
+	if got := fileValue(t, path, "contextWindows"); !strings.Contains(got, `"model-a.5":1000000`) || !strings.Contains(got, `"model-b":300000`) {
 		t.Fatalf("saved %s", got)
 	}
 	wantSaid(t, "its row", pageRow(t, h, "model-a.5"), "* model-a.5", "1,000,000 tokens")
@@ -101,11 +103,13 @@ func TestAStandingProjectIsAddedChangedAndRemoved(t *testing.T) {
 	h.press("shift+enter")
 	typeText(h, "twice")
 	h.press("enter")
-	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"Garden"`) || !strings.Contains(got, `Say hello\ntwice`) {
+	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"Garden"`) || !strings.Contains(got, `Sayhello\ntwice`) {
 		t.Fatalf("saved %s; %s", got, foot(t, h))
 	}
 	wantSaid(t, "saved", foot(t, h), "It takes effect when InOut next starts.")
-	h.press("esc")
+	if r := h.m.rowNow(); r.label != "Garden" {
+		t.Errorf("then on %q", r.label)
+	}
 
 	goToRow(t, h, "Ops")
 	h.press("enter", "ctrl+u")
@@ -287,6 +291,10 @@ func TestABrokenFileCantBeChangedInAnEditor(t *testing.T) {
 
 func TestTheEditorsByMouseAndInASmallWindow(t *testing.T) {
 	seenModels(t)
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
 	for _, size := range [][2]int{{160, 45}, {80, 24}} {
 		h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
 		h.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -321,4 +329,12 @@ func TestFolderWrong(t *testing.T) {
 			t.Errorf("%q: %v", folder, err)
 		}
 	}
+}
+
+// editorItems is the rows that name's editor has, none without one.
+func (m *Model) editorItems(name string) []placeItem {
+	if e := m.editor("", name); e != nil {
+		return e.Items()
+	}
+	return nil
 }

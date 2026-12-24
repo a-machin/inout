@@ -262,8 +262,7 @@ func (e *pluginsEditor) add(m *Model) tea.Cmd {
 			raw, _ = settings.Raw(text)
 		}
 		if e.put(m, id, key, raw) {
-			m.placeSelect(settingRow{key: "plugins", item: id + "." + key}.id())
-			m.placeScroll()
+			m.placeGoToItem("plugins", id+"."+key)
 		}
 	}
 	return nil

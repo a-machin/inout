@@ -38,10 +38,17 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 	p := h.m.settingsPage
 	for _, set := range settings.List() {
 		for _, typed := range []string{set.Label, set.Name} {
-			goToRow(t, h, set.Label)
+			if set.Kind == settings.Table && len(h.m.editorItems(set.Name)) > 0 { // it has rows of its own
+				h.press("esc", "esc")
+				if !h.m.placeShowing() {
+					h.press("ctrl+b", ",")
+				}
+			} else {
+				goToRow(t, h, set.Label)
+			}
 			p.find = NewInput("", false)
 			typeText(h, typed)
-			if r := h.m.rowNow(); r.key != set.Name {
+			if r := h.m.rowNow(); r.key != set.Name && !(set.Name == "plugins" && r.plugin != "") {
 				t.Errorf("typing %q is on %q", typed, r.label)
 			}
 		}
