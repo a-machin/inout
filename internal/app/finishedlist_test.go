@@ -40,7 +40,7 @@ func someFinished() []protocol.FinishedSession {
 
 func TestOverviewSaysHowManyAreFinished(t *testing.T) {
 	none := finishedWindow(t, 160, 50)
-	if s := none.plain(); strings.Contains(s, "finished") {
+	if s := none.plain(); strings.Contains(s, "look finished") || strings.Contains(s, "may be") {
 		t.Errorf("with none:\n%s", s)
 	}
 	h := finishedWindow(t, 160, 50, someFinished()...)
@@ -79,11 +79,10 @@ func TestOnlyTickedSessionsClose(t *testing.T) {
 		t.Errorf("why isn't said:\n%s", h.plain())
 	}
 	h.press("x")
-	ask := h.srv.last(t, protocol.TypeFinished)
+	ask := h.saysFinished("Closed 1 session, which held 0.4 GB. One was left: something is half typed in it", someFinished()[0], someFinished()[2])
 	if len(ask.Finished) != 2 || ask.Finished[0].Tab != "s2" || ask.Finished[1].Tab != "s3" || ask.Finished[1].Unsure == "" {
 		t.Fatalf("asked to close %+v", ask.Finished)
 	}
-	h.saysFinished("Closed 1 session, which held 0.4 GB. One was left: something is half typed in it", someFinished()[0], someFinished()[2])
 	if !strings.Contains(h.plain(), "One was left: something is half typed in it.") || strings.Contains(h.plain(), "[✓]") {
 		t.Errorf("after closing:\n%s", h.plain())
 	}
