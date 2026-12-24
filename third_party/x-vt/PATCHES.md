@@ -174,3 +174,12 @@ The scrollback now notes for each line whether it filled its screen
 that ran on into the next, and copying joined the two.
 
 Covered by `narrower_test.go` in this directory.
+
+## A wide character over half of another leaves no stray half
+
+`Screen.SetCell` blanks a wide character when the second half of a new one lands
+on its first half, keeping its background. The buffer does this only for the
+cell the new one starts at, so the old one's second half was left with no
+character, and the rest of the row was drawn a column too far left.
+
+Covered by `wide_test.go` in this directory.

@@ -84,6 +84,17 @@ func (s *Screen) CellAt(x int, y int) *uv.Cell {
 
 // SetCell sets the cell at the given x, y position.
 func (s *Screen) SetCell(x, y int, c *uv.Cell) {
+	if c != nil {
+		// InOut patch, see PATCHES.md: a wide character that ends on the first
+		// half of another blanks the whole of that one.
+		for i := 1; i < c.Width; i++ {
+			if under := s.buf.CellAt(x+i, y); under != nil && under.Width > 1 {
+				blank := *under
+				blank.Empty()
+				s.buf.SetCell(x+i, y, &blank)
+			}
+		}
+	}
 	s.buf.SetCell(x, y, c)
 	s.forget(y, y+1)
 	if c != nil {
