@@ -392,7 +392,14 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 	}
 	if len(out) > h { // the choice the keys are on is what has to be seen
 		top := min(max(to-h, 0), from)
-		out = out[top:min(top+h, len(out))]
+		all := out
+		out = slices.Clone(all[top:min(top+h, len(all))])
+		if last := len(out) - 1; top+h < len(all) && top+last >= to {
+			out[last] = keyLine{text: muted.Render(ansi.Truncate("↓ more", w, ""))}
+		}
+		if top > 0 && top < from {
+			out[0] = keyLine{text: muted.Render(ansi.Truncate("↑ more", w, ""))}
+		}
 	}
 	return out
 }

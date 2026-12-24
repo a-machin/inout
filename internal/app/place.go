@@ -74,6 +74,10 @@ type placeEditor interface {
 	Unsaved() string
 }
 
+// placeFills is an editor that needs the room its setting's sentence takes in a
+// small window, once it has been gone into.
+type placeFills interface{ Fills() bool }
+
 // placeItem is a row of an editor's.
 type placeItem struct {
 	settings.Entry        // Name is its own within the setting

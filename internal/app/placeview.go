@@ -481,8 +481,10 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		say()
 		return d
 	}
-	if m.editorNow() != nil {
-		wrapped(r.about, muted)
+	if e := m.editorNow(); e != nil {
+		if f, ok := e.(placeFills); !ok || !f.Fills() || !l.stacked || !p.inside {
+			wrapped(r.about, muted)
+		}
 		if r.wrong != "" {
 			wrapped(r.wrong, red)
 		}

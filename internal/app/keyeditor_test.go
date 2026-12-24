@@ -273,6 +273,17 @@ func TestBackToTheUsualKeys(t *testing.T) {
 	wantFile(t, path, "keys.new-tab", "")
 }
 
+// Two shortcuts set one after the other are two changes, however quickly.
+func TestTwoQuickShortcutsAreTwoUndos(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("enter", "ctrl+p", "esc")
+	toKeys(t, h, keys.Zoom)
+	h.press("enter", "ctrl+y", "ctrl+z")
+	wantFile(t, path, "keys", `{"new-tab":"ctrl+p"}`)
+	h.press("ctrl+z")
+	wantFile(t, path, "keys", "")
+}
+
 func TestChangingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+p"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
@@ -300,6 +311,39 @@ func TestChangingThePrefix(t *testing.T) {
 	wantFile(t, path, "prefix", "")
 	h.press("enter", "ctrl+t")
 	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Use ^t")
+}
+
+// In a small window what a new first key costs, and every choice, are on
+// screen at once, or it says there's more.
+func TestAPrefixThatCostsKeysFitsASmallWindow(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false}`)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.m.placeGoToItem("prefix", "")
+	h.press("enter", "ctrl+t")
+	page := strings.Join(strings.Fields(pageText(t, h)), " ")
+	for _, want := range []string{"^t instead of ^b", "New shell tab loses ^t", "Use ^t", "Press a different key", "Leave it as ^b"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in\n%s", want, pageText(t, h))
+		}
+	}
+	if strings.Contains(page, "called the prefix") {
+		t.Error("what the setting is takes the room")
+	}
+	e := editorOf(h)
+	h.press("esc", "enter", "ctrl+a") // one that sessions use, and two that lose a key
+	e.ask.costs = append(e.ask.costs, "New shell tab loses ^t. It still has ^a then t.", "Zoom loses ^⌥z. It still has ^a then z.")
+	text := pageText(t, h)
+	for _, want := range []string{"line", "New shell tab loses", "Zoom loses", "Use ^a", "Press a different key", "Leave it as ^b"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	for range 6 {
+		e.ask.costs = append(e.ask.costs, "Another shortcut loses its key.")
+	}
+	if text := pageText(t, h); !strings.Contains(text, "more") || !strings.Contains(text, "Use ^a") {
+		t.Errorf("nothing says there's more in\n%s", text)
+	}
 }
 
 func TestKeysYourSessionsUse(t *testing.T) {

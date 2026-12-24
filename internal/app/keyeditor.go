@@ -174,6 +174,10 @@ func (e *keyEditor) wait(kind keys.Kind) {
 	e.step, e.kind, e.at, e.no, e.other, e.done = keyWait, kind, 0, "", "", nil
 }
 
+// Fills is while it asks: what the setting is has been read by then, and what
+// the change costs has to be.
+func (e *keyEditor) Fills() bool { return e.step == keyAsk }
+
 func (e *keyEditor) Unsaved() string                { return "" } // a change is made at once or not at all
 func (e *keyEditor) Paste(*Model, string)           {}            // only a key that's pressed is one
 func (e *keyEditor) Wheel(*Model, int)              {}
