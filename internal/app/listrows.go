@@ -34,7 +34,7 @@ const (
 	lrNotes                        // ✎ Notes
 	lrOverview                     // ▦ Overview, in Everything's lists
 	lrCatchUp                      // ◎ Catch me up, with it
-	lrHeading                      // SESSIONS, WAITING ON YOU: folds
+	lrHeading                      // SESSIONS, NEEDS YOU: folds
 	lrRepoAgent                    // ✳ <repo> main agent
 	lrRepoOffer                    // + No main agent yet
 	lrSession                      // a session (or an Everything row)
@@ -235,7 +235,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	}
 	rows = append(rows, heading)
 	if len(list) == 0 {
-		return append(rows, wrapRows(lrNote, "Nothing yet. The harness starts the first ones.", w, 0, true)...)
+		return append(rows, wrapRows(lrNote, "No sessions yet. The harness starts the first ones, or "+m.keyOr(keys.NewTab)+" opens a shell.", w, 0, true)...)
 	}
 	return append(rows, listSessionRows(m, list, now)...)
 }
@@ -301,7 +301,7 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 	case a.Summary != "":
 		return a.Summary, false
 	case t.State == "needs_you" || t.NeedsYou != "":
-		return "waiting on you", false
+		return "needs you", false
 	case t.State == "error":
 		return stoppedText(t), false
 	case t.State == "paused":
@@ -344,7 +344,7 @@ func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	case set:
 		return nil
 	}
-	return wrapRows(lrText, noAbout+" "+m.rowKey(keys.ProjectSettings)+" adds one", w, lines, true)
+	return wrapRows(lrText, noAbout+" "+m.keyOr(keys.ProjectSettings)+" adds one", w, lines, true)
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them
@@ -668,9 +668,8 @@ func stoppedText(t protocol.TabInfo) string {
 // newShellClick ends the SESSIONS heading; a click on it opens a new shell.
 const newShellClick = "+new"
 
-// globalFloatRow is Top level's row that opens the global float, with its key
-// after the prefix.
-const globalFloatRow = "| Global float"
+// globalFloatRow is Top level's row that opens the global float.
+const globalFloatRow = "Global float"
 
 // topLevelRows is its notes, the loose tabs, numbered, then Global float when
 // it has any shells or pins.
@@ -687,7 +686,7 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 	}
 	rows = append(rows, listSessionRows(m, tabs, m.now())...)
 	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
-		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
+		r := listRow{Kind: lrText, Left: globalFloatRow, Right: m.rowKey(keys.GlobalFloat), Selectable: true}
 		for _, t := range shells {
 			if t.State == "working" {
 				r.Symbol = "◌"
@@ -699,7 +698,7 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 }
 
 // everythingNote is the board's sentence for an empty Everything.
-const everythingNote = "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
+const everythingNote = "Once there is work, this lists what needs you, what is working and what finished since you last looked."
 
 // everythingRows is what is waiting on A, working and finished since A
 // last looked, across every project. Text is wrapped to w cells.
@@ -725,7 +724,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				break
 			}
 		}
-		line := "No harness running."
+		line := "No harness running. " + m.keyOr(keys.TopHarness) + " starts it."
 		if top != nil {
 			text, _ := doingNow(*top, now)
 			line = "Harness: " + text
@@ -792,7 +791,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	for _, g := range []struct {
 		id, title string
 		tabs      []protocol.TabInfo
-	}{{"waiting", "WAITING ON YOU", waiting}, {"working", "WORKING", working}, {"finished", "FINISHED SINCE YOU LOOKED", finished}} {
+	}{{"waiting", "NEEDS YOU", waiting}, {"working", "WORKING", working}, {"finished", "FINISHED SINCE YOU LOOKED", finished}} {
 		if len(g.tabs) == 0 {
 			continue
 		}

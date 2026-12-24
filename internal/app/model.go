@@ -106,9 +106,10 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	settingsLog  string // Options.SettingsLog
-	savesDue     int    // changes to settings made here that aren't in the copy of that yet
-	light        bool   // a light and dark pair of themes shows its light side, as the server says
+	settingsLog  string        // Options.SettingsLog
+	endings      []*endingSave // saves that wait on something being looked for
+	savesDue     int           // changes to settings made here that aren't in the copy of that yet
+	light        bool          // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -268,6 +269,7 @@ type Model struct {
 	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
+	zoomSaid    bool                // how to get the columns back has been said
 	dock        dockState           // the plugin strip under the open session's terminal
 	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
 	dockExits   []time.Time         // when the strip's program was last started again
@@ -490,6 +492,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
 		m.noJump() // before it is handled, which may ask again
+		m.settingsPage.pressed(msg)
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)

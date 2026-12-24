@@ -121,7 +121,7 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 		ts.mu.Unlock()
 	}()
 	if !tm.HasHolder() {
-		return "", errors.New("it has no holder")
+		return "", errors.New("InOut isn't connected to its program")
 	}
 	program := tm.ProgramPID()
 	tab := ts.Get(id)
@@ -130,7 +130,7 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 		// One that has never sent its keys can't be told, and would have no
 		// other way to a new build.
 		if begun && len(tab.Record.Hints) > 0 {
-			return "", errors.New("something is half written in it, and its holder is too old to leave it running. Send it or clear it first")
+			return "", errors.New("something is half written in it, and it would be lost. Send it or clear it first")
 		}
 		return ts.restart(e, tm, program, restartRecord)
 	}
@@ -209,7 +209,7 @@ func (ts *Tabs) Renew(id string, next func(store.TabRecord) store.TabRecord) err
 		ts.mu.Unlock()
 	}()
 	if !tm.HasHolder() {
-		return errors.New("it has no holder")
+		return errors.New("InOut isn't connected to its program")
 	}
 	_, err := ts.restart(e, tm, tm.ProgramPID(), next)
 	return err

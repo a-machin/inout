@@ -1,6 +1,6 @@
 # Agents can run InOut's actions
 
-Ash asks an agent for something in InOut's window ("put these two side by side", "fold control-plane", "open the board", "go back to the session I was in", "bring back the session I closed") and it happens.
+Ash asks an agent for something in InOut's window ("put these two side by side", "fold kitchen-timer", "open the board", "go back to the session I was in", "bring back the session I closed") and it happens.
 
 ## One call
 

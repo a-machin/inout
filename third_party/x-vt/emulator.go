@@ -263,7 +263,7 @@ func (e *Emulator) Resize(width int, height int) {
 		x = width - 1
 	}
 
-	e.scrs[0].Resize(width, height)
+	e.scrs[0].resizeKeeping(width, height) // InOut patch, see narrower.go
 	e.scrs[1].Resize(width, height)
 	e.tabstops = uv.DefaultTabStops(width)
 

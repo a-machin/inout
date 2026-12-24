@@ -128,6 +128,13 @@ choices = ["haiku", "sonnet"]
 default = "haiku"
 
 [[settings]]
+key = "claude"
+title = "Program that writes the record"
+about = "The Claude program that writes the record of each session and improves a prompt. Leave it empty to use the claude you have. Give only the program, with no options after it."
+type = "text"
+runs = true
+
+[[settings]]
 key = "askHours"
 title = "Hours before an Ask closes"
 about = "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."

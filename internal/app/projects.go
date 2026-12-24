@@ -366,20 +366,20 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if !ok || r.Kind != col1Project {
-			m.notice = "r renames a project"
+			m.notice = "Only a project can be renamed"
 			return true, nil
 		}
 		m.unfoldFor(r)
 		return true, b.startRename(r)
 	case keys.ProjectSettings:
 		if ok && r.Kind == col1Repo && !r.isProject() && r.Repo != "" {
-			m.notice = r.Label + " has no project of its own yet, so it has no settings"
+			m.notice = r.Label + " has no settings yet. ⏎ adds a main agent, which makes a project of it"
 			return true, nil
 		}
 		return true, m.openProjectSettings(r.Project)
 	case keys.Restore:
 		if !ok || r.Kind != col1ArchivedProject {
-			m.notice = "u restores a project in Archived"
+			m.notice = "Only an archived project can be restored"
 			return true, nil
 		}
 		m.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: r.ID})
@@ -424,7 +424,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		m.Focus(BlockList)
 		return cmd
 	case r.Kind == col1ArchivedProject:
-		m.notice = "u restores it"
+		m.notice = "It's archived. u restores it"
 	}
 	return nil
 }
@@ -613,7 +613,7 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	if b.edit != nil {
 		return b.edit.hints()
 	}
-	act := Hint{Key: "⏎", Label: "into list", Action: keys.ListOpen}
+	act := Hint{Key: "⏎", Label: "sessions", Action: keys.ListOpen}
 	r, _ := b.cursor(m.col1Shown())
 	fold := Hint{Key: "space", Label: "fold", Action: keys.ListFold}
 	if r.Folded {
@@ -637,7 +637,7 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	if r.Kind == col1Repo && r.Repo != "" && !r.Alone && !m.col1Strip() {
 		hs = append(hs, fold)
 	}
-	hs = append(hs, Hint{Key: "n", Label: "new", Action: keys.NewProject})
+	hs = append(hs, Hint{Key: "n", Label: "new project", Action: keys.NewProject})
 	if r.Kind == col1Project {
 		hs = append(hs, Hint{Key: "r", Label: "rename", Action: keys.RenameTab, Spare: true})
 	}
@@ -646,5 +646,5 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 			Hint{Key: ".", Label: "settings", Action: keys.ProjectSettings, Spare: true})
 		back.Label = "back" // as column 2's: the bar under whole columns has room for them all then
 	}
-	return append(hs, Hint{Key: m.dropMoves(), Label: "switch"}, back)
+	return append(hs, Hint{Key: m.dropMoves(), Label: "move"}, back)
 }

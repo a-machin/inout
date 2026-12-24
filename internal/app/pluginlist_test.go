@@ -264,7 +264,7 @@ func TestPluginListLooksLikeTabHistory(t *testing.T) {
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "x.hist", Title: "History", List: "x.hist", Plugin: "x", PluginName: "X"}},
 		Keys:     []protocol.PluginKey{{Key: "prefix O", Command: "x.hist"}},
-		Lists:    []protocol.PluginList{{ID: "x.hist", Title: "Tab history"}},
+		Lists:    []protocol.PluginList{{ID: "x.hist", Title: "Closed tabs"}},
 	}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.hist", ListRows: []protocol.ListRow{

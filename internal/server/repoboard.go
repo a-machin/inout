@@ -22,7 +22,7 @@ import (
 // projects those are, and which of them an op is about.
 
 var (
-	errOnlyBoardMoves = errors.New("Only A can move cards between projects, from the board.")
+	errOnlyBoardMoves = errors.New("Only the user can move cards between projects, from the board.")
 	errOnlyBoardLanes = errors.New("only the board itself asks for this")
 )
 

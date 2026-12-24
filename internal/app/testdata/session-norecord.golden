@@ -1,6 +1,6 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+│ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help
+^b more keys · ^⌥p palette · ^⇧? help

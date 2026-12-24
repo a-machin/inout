@@ -46,7 +46,7 @@ func TestNewProjectZoomed(t *testing.T) {
 		[]protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}, "p")
 	h.press("ctrl+b", "z")
 	h.m.do(keys.NewProject)
-	if h.m.shell.projects.edit != nil || h.m.notice != "Unzoom to name a new project" {
+	if h.m.shell.projects.edit != nil || h.m.notice != "The columns are hidden. ^b z shows them" {
 		t.Errorf("notice %q, editing %v", h.m.notice, h.m.shell.projects.edit != nil)
 	}
 }

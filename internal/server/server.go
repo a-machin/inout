@@ -99,6 +99,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	records = prepareStart(tabs, records)
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
+	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
 	go func() {
@@ -432,6 +433,7 @@ type Server struct {
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
 	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
+	watchersBack time.Time          // until then hooks leave visible deliveries to the watchers (see handOver)
 	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
 	ranPlugins   map[string]bool    // the plugins last seen running (startedShown); under mu
 	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
@@ -711,6 +713,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
+	s.registerFindCalls()
 	s.calls["act"] = s.act
 	s.registerNotesCalls()
 	s.registerMCPCalls()
@@ -841,7 +844,7 @@ func (s *Server) goToFor(id, ask string) error {
 		w.showShell(r)
 		return nil
 	} else if ok && r.SpaceTab() {
-		return fmt.Errorf("%s is a tab of a float: A opens it with its own key", r.Name)
+		return fmt.Errorf("%s is a tab of a float: the user opens it with its own key", r.Name)
 	}
 	// A window shows a float over its tab, so it goes to the tab.
 	id = s.lookTab(id)

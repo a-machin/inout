@@ -374,7 +374,7 @@ func (r Role) ForAgent(d agent.Definition) agent.Role {
 }
 
 // Describe is the role in a line, for the tab popup: "Writer: Opus, all
-// tools, plugins: decisions (and A's own skills)". Every role has every tool;
+// tools, plugins: decisions (and the user's own skills)". Every role has every tool;
 // plugins only limit plugin skills, so a role that lists them says A's own
 // skills are there too.
 func (r Role) Describe() string {
@@ -388,7 +388,7 @@ func (r Role) Describe() string {
 	}
 	parts = append(parts, "all tools")
 	if len(r.Plugins) > 0 {
-		parts = append(parts, "plugins: "+strings.Join(r.Plugins, ", ")+" (and A's own skills)")
+		parts = append(parts, "plugins: "+strings.Join(r.Plugins, ", ")+" (and the user's own skills)")
 	}
 	return label + ": " + strings.Join(parts, ", ")
 }
