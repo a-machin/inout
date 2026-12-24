@@ -10,6 +10,8 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // budgetServer is a server with the project Recipe app, which has one working
@@ -308,7 +310,7 @@ func TestABudgetLeavesWhatTheUserTookOver(t *testing.T) {
 		},
 		"started again": func(srv *Server, ts *Tabs, one string) {
 			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
-			ts.keyed(one)
+			srv.keyTyped(one, uv.Key{Code: uv.KeyEnter})
 			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
 			finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
 		},

@@ -73,6 +73,7 @@ type finishRow struct {
 	Budget, AtOnce                   bool // a project's budget asked it, and by pausing it
 	Hand                             bool // and A has asked by hand since
 	Asked, Told, Stopped             time.Time
+	Enter                            time.Time // when A last pressed it there
 	Does, Git, Mid                   string
 	Files                            int
 
@@ -215,9 +216,10 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		// One A asked by hand and that hasn't stopped yet stays his.
 		old := f.row(r.ID)
 		his := old != nil && !old.Budget && !old.Quiet && old.Stopped.IsZero()
+		hand := old != nil && old.Hand && old.Stopped.IsZero()
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
-			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Asked: now, Does: finishDoes(r, false)})
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Hand: hand, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
 	var ids []string
@@ -315,7 +317,7 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 		cwd := r.Cwd
 		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
 	}
-	if t := s.tabs.Get(tab); e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && t != nil && t.Keyed.After(r.Stopped) {
+	if e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && r.Enter.After(r.Stopped) {
 		r.His = true // and not a prompt InOut typed, as for a session's report
 	}
 	news, look := r.goes(finishDoes(rec, r.Held), now)
@@ -330,6 +332,16 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	}
 	if news {
 		s.finishNews()
+	}
+}
+
+// finishEnter is told that A pressed enter in tab.
+func (s *Server) finishEnter(tab string) {
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.row(tab); r != nil {
+		r.Enter = time.Now()
 	}
 }
 
@@ -447,7 +459,7 @@ func (s *Server) stopsNow(project string) bool {
 // One that has closed, that A started again himself, or that was never told and
 // now won't be, no longer holds the others.
 func (r *finishRow) holds(project string, now time.Time) bool {
-	return (!r.Budget || r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || now.Sub(r.Asked) <= finishReach)
+	return (!r.Budget || r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
 }
 
 // finishUndo lets every session that was asked carry on, and says how that

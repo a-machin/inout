@@ -11,6 +11,8 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // finishHook sends hook e from the Claude in tab, whose session is s-key, and
@@ -393,7 +395,11 @@ func TestStopsNow(t *testing.T) {
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "1C1 has finished"})
 	is(true, "started by something InOut typed")
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
-	ts.keyed(importing)
+	srv.keyTyped(importing, uv.Key{Code: uv.KeyUp})
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "1D1 has finished"})
+	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
+	is(true, "a key pressed, and then a report")
+	srv.keyTyped(importing, uv.Key{Code: uv.KeyEnter})
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
 	is(false, "started again by hand")
 	finishHook(t, srv, ts, importing, "1B1", claude.Event{Name: "Stop"})
