@@ -1173,7 +1173,7 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 | `left` / `right` | Change the selected one: the next choice, or a step up or down. A theme is chosen from its list, with `enter`. On a shortcut, a model, a project that's always there or a plugin's setting InOut doesn't know, `right` goes into it |
 | `enter` | Go into it. One that's typed (a number, a name, a description) opens its box, ready to type in. In one with choices, letters are keys |
 | `tab` / `shift+tab` | The next group or the one before. From what you've found, the group it's in |
-| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` puts one with choices back to the default, and `i` or `/` types again |
+| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `i`, `a` or `/` types again, and no other letter does anything |
 
 | Inside a setting | |
 |---|---|

@@ -94,11 +94,6 @@ func (m *Model) placeMoveKey(k string) {
 		case "i", "a", "/":
 			p.moving = false
 			return
-		case "u":
-			if r, ok := p.row(); ok && m.uPutsBack(r) {
-				m.settingsBack()
-			}
-			return
 		}
 	}
 	move, count, ok := p.nav.Feed(k)
@@ -116,7 +111,10 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Bottom:
 		m.placeMove(len(p.rows))
 	case keys.Left, keys.Right:
-		if m.editorNow() != nil { // no letter goes in: somebody may think they're typing
+		if k != "left" && k != "right" {
+			return // no letter goes in or changes one: somebody may think they're typing
+		}
+		if m.editorNow() != nil {
 			if k == "right" {
 				m.placeIntoBy(k)
 			}
@@ -711,11 +709,6 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	}
 	if !narrow {
 		out = append(out, Hint{Key: map[bool]string{true: "j/k", false: "↑/↓"}[p.moving], Label: "move"})
-	}
-	if p.moving && !narrow {
-		if ok && m.uPutsBack(r) {
-			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
-		}
 	}
 	if ok && r.item == "" && !r.listsThemes() && !p.stuck(r) && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
