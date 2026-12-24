@@ -256,6 +256,9 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 	}
 	r := p.rows[line.row]
 	on := r.id() == p.sel
+	if p.finding() || p.group == groupChanged {
+		r.label += r.whose()
+	}
 	left := " "
 	if on {
 		base = base.Background(t.Selected)
@@ -280,6 +283,21 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 		value = base.Foreground(ink)
 	}
 	return fitStyled(out+value.Render(say), w, base)
+}
+
+// whose says what an editor's row is of, where its heading isn't above it: a
+// project's or a model's name alone doesn't.
+func (r settingRow) whose() string {
+	switch {
+	case r.item == "" || r.item == addItem:
+	case r.key == "contextWindows":
+		return " · model size"
+	case r.key == "standingProjects":
+		return " · always there"
+	case r.key == "plugins" && r.heading != r.label:
+		return " · " + r.heading
+	}
+	return ""
 }
 
 // placeCells is r's name and its value, say, as they fit in a line w wide. The

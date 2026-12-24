@@ -288,7 +288,7 @@ func pluginRow(ps protocol.PluginSetting) settingRow {
 			r.def = min(max(d, r.min), r.max)
 		}
 	default:
-		r.kind, r.def = rowText, ""
+		r.kind, r.def, r.empty = rowText, "", "not set"
 		if d, ok := ps.Default.(string); ok {
 			r.def = d
 		}

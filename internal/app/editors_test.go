@@ -175,7 +175,9 @@ func TestAMistakeIsOnItsOwnRow(t *testing.T) {
 	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, `"Home"`) {
 		t.Fatalf("put right, it's %s; %s", got, foot(t, h))
 	}
-	h.press("esc")
+	if r := h.m.rowNow(); r.label != "Home" { // it was found by the name it had
+		t.Errorf("then on %q", r.label)
+	}
 	goToRow(t, h, "model-a.5")
 	h.press("enter", "u")
 	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-a.5") || !strings.Contains(got, "5000") {
@@ -228,6 +230,11 @@ func TestAPluginsOtherSettings(t *testing.T) {
 
 	goToRow(t, h, "+ Set something not listed")
 	h.press("enter")
+	typeText(h, "quiet")
+	h.press("esc", "esc", "enter")
+	if text := pageText(t, h); !strings.Contains(text, "its id, such as tally") {
+		t.Errorf("what wasn't saved is still there:\n%s", text)
+	}
 	typeText(h, "Tally")
 	h.press("tab")
 	typeText(h, "folder")

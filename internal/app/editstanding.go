@@ -28,7 +28,7 @@ func init() {
 }
 
 const (
-	noFolder    = "its own"
+	noFolder    = "its own, or such as ~/code/garden"
 	usualRole   = "the usual one"
 	noMessage   = "nothing"
 	standingUse = "Each time InOut starts, it starts a session for this project unless it has one, and gives it the first message. That uses some of your plan, even on days you don't open it."
@@ -51,6 +51,8 @@ type standingEditor struct {
 	form  *placeForm
 	sure  bool // Remove it has been pressed once, where it can't be undone
 }
+
+const savedStanding = "Saved. It takes effect when InOut next starts."
 
 const standingLost = "One of these projects has something like a password or key in it, so InOut doesn't keep the old list and a change here can't be undone."
 
@@ -122,8 +124,8 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	role.offers = m.settingsPage.facts.roles
 	e.form = &placeForm{
 		fields: []*formField{
-			newField(m, "Name", "What it's called in the list. A project of that name is used if there is one.", "such as Admin", is.Name),
-			newField(m, "Folder", "Where its session works, such as ~/code/garden. In a git repo, it becomes the project that looks after that repo.", noFolder, is.Cwd),
+			newField(m, "Name", "If there's a project of that name, it's used.", "such as Admin", is.Name),
+			newField(m, "Folder", "Where its session works. In a git repo, it becomes that repo's own project.", noFolder, is.Cwd),
 			role,
 			newBoxField("First message", "What its session is told when it starts.", noMessage, is.Prompt),
 		},
@@ -221,9 +223,9 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 		p.said, p.kept = sentence(err.Error()), false
 		return
 	}
-	undo := ", and ^z brings it back here."
+	undo := ""
 	if kept := to; kept == nil && e.lost(json.RawMessage("null")) || kept != nil && e.lost(kept) {
-		undo = ". This can't be undone."
+		undo = " This can't be undone."
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
@@ -233,15 +235,15 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	}
 	switch {
 	case to == nil:
-		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are"+undo, true
+		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are."+cmp.Or(undo, " ^z brings it back here."), true
 	case was == nil:
 		m.placeGoToItem("standingProjects", strconv.Itoa(len(e.list)-1))
-		fallthrough
+		p.said, p.kept = savedStanding+undo, true
 	default:
-		p.said, p.kept = "Saved. It takes effect when InOut next starts.", true
-		if strings.HasPrefix(undo, ".") {
-			p.said += " This can't be undone."
+		if item := strconv.Itoa(at); m.rowNow().item != item {
+			m.placeGoToItem("standingProjects", item) // by its new name it isn't what was looked for
 		}
+		p.said, p.kept = savedStanding+undo, true
 	}
 }
 
@@ -388,3 +390,6 @@ func standingMove(_ *Model, from, to json.RawMessage) (label, was, is, item stri
 	}
 	return label, "as it was", "changed", strconv.Itoa(at)
 }
+
+// Fills is so that its form has the room in a small window.
+func (e *standingEditor) Fills() bool { return e.form != nil }

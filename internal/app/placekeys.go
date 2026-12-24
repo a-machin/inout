@@ -63,6 +63,7 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		if name == "esc" {
 			if m.mayLeave() {
 				p.inside, p.leaving, p.said = false, false, ""
+				m.placeGone() // without what wasn't saved
 			}
 			return true, cmd
 		}

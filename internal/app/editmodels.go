@@ -395,3 +395,6 @@ func oneEntry(from, to json.RawMessage) (name string, before, after json.RawMess
 	}
 	return name, before, after, ok
 }
+
+// Fills is so that its form has the room in a small window.
+func (e *modelsEditor) Fills() bool { return e.form != nil }

@@ -40,7 +40,7 @@ type pluginsEditor struct {
 const (
 	addPluginAbout = "For a setting that a plugin's instructions name and InOut doesn't list. What it changes is for the plugin to say."
 	pluginAbout    = "%s has this in your settings, but doesn't tell InOut what it is. Its instructions should say what you can type. It could be a password, so it isn't shown."
-	pluginGone     = "This is kept for a plugin that isn't installed here. It does nothing unless the plugin comes back. It could be a password, so it isn't shown."
+	pluginGone     = "This is kept for %s, which isn't installed here. It does nothing unless that comes back. It could be a password, so it isn't shown."
 	pluginNotKept  = "InOut doesn't keep the old one, so this can't be undone."
 )
 
@@ -86,7 +86,7 @@ func (e *pluginsEditor) Took(m *Model) {
 		name, installed := m.pluginName(one.Name)
 		heading, about := name, strings.Replace(pluginAbout, "%s", name, 1)
 		if !installed {
-			heading, about = name+", not installed", pluginGone
+			heading, about = name+", not installed", strings.Replace(pluginGone, "%s", name, 1)
 		}
 		inside, fine := settings.Entries(one.Value)
 		if !fine {
@@ -349,3 +349,6 @@ func (e *pluginsEditor) Unsaved() string {
 	}
 	return ""
 }
+
+// Fills is so that its form has the room in a small window.
+func (e *pluginsEditor) Fills() bool { return e.form != nil }
