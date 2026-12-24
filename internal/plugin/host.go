@@ -198,14 +198,24 @@ func (h *Host) SetReserved(r Reserved) {
 
 // SetSettings replaces the settings plugins start with, and tells each
 // running plugin whose plugins.<id> object changed its whole object again
-// with settings/changed. One still starting has it queued, as it started
-// with the old object. Never blocks.
+// with settings/changed, and every one when token use changed, with
+// tokenUse/changed. One still starting has it queued, as it started with the
+// old ones. Never blocks.
 func (h *Host) SetSettings(s settings.Settings) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	old := h.o.Settings.Plugins
+	old, was := h.o.Settings.Plugins, tokenUse(h.o.Settings)
 	h.o.Settings = s
 	for id, hs := range h.plugins {
+		if use := tokenUse(s); use != was {
+			params := map[string]any{"tokenUse": use}
+			switch hs.state {
+			case StateRunning:
+				_ = hs.proc.Peer().Notify("tokenUse/changed", params)
+			case StateStarting:
+				h.queue(hs, outgoing{method: "tokenUse/changed", params: params})
+			}
+		}
 		now := pluginSettings(s.Plugins, id)
 		if sameJSON(pluginSettings(old, id), now) {
 			continue
@@ -218,6 +228,14 @@ func (h *Host) SetSettings(s settings.Settings) {
 			h.queue(hs, outgoing{method: "settings/changed", params: params})
 		}
 	}
+}
+
+// tokenUse is the setting as plugins are told it, high when it isn't set.
+func tokenUse(s settings.Settings) string {
+	if s.TokenUse == "low" {
+		return "low"
+	}
+	return "high"
 }
 
 // SetTheme replaces the colours plugins start with, and tells each running
@@ -383,7 +401,7 @@ func (h *Host) launch(hs *hosted) bool {
 		Init: InitParams{
 			API: APILevel, APICompatible: APICompatible, InOut: h.o.Version, Plugin: id,
 			Granted: granted, PluginDir: m.Dir, DataDir: paths.PluginData(id),
-			Settings: s, Theme: h.o.Theme,
+			Settings: s, TokenUse: tokenUse(h.o.Settings), Theme: h.o.Theme,
 		},
 		Handlers: h.handlers(m, granted),
 	}

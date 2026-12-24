@@ -1,0 +1,80 @@
+package spend
+
+// This file is the list of what spends tokens. Something new goes on it with
+// what it is and what it does on low, and calls Start, Asked, Text or MayWake
+// before it spends any. source_test.go fails until it does.
+
+// Use is one thing that spends tokens: a model call, a turn started in a
+// session, or text added to one.
+type Use string
+
+const (
+	Records       Use = "records"
+	AskCards      Use = "ask-cards"
+	ImprovePrompt Use = "improve-prompt"
+	Weekly        Use = "weekly-improvements"
+	FirstMessage  Use = "first-message"
+	AboutAsk      Use = "about-ask"
+	ForumWake     Use = "forum-wake"
+	Stopped       Use = "stopped-part-way"
+	FinishUp      Use = "finish-up"
+)
+
+// OnLow is what low does to a Use.
+type OnLow string
+
+const (
+	Stops   OnLow = "stops"
+	Shorter OnLow = "shorter"
+	Held    OnLow = "held"
+	Kept    OnLow = "kept" // for text and wakes alone: Start and Asked refuse it
+)
+
+// Entry is a Use on the list.
+type Entry struct {
+	Use  Use
+	What string // what it is, in plain words
+	Low  OnLow
+	Why  string // what low does in more words, or why it's kept
+}
+
+var list = []Entry{
+	{Records, "A small Claude writes what each session is about, after each of its turns", Stops,
+		"The last one stays, with when it was written. The user can ask for one."},
+	{AskCards, "A small Claude writes up the answer to an Ask, after each of its turns", Stops,
+		"The answer is in the Ask's own tab. The user can ask for a card."},
+	{ImprovePrompt, "A Claude rewrites what the user has typed as a clearer request", Stops,
+		"It's only ever asked for, so it always goes ahead."},
+	{Weekly, "A Claude session looks back at the week and suggests changes to the user's instruction files", Stops,
+		"None starts by itself. The user can start one."},
+	{FirstMessage, "The first message InOut sends the harness and a standing project's main agent", Stops,
+		"The session opens and waits for the user."},
+	{AboutAsk, "A main agent is asked once to write what its project is about", Stops,
+		"The user can write it in the project's settings."},
+	{ForumWake, "A forum post starts a turn in the session it names", Held,
+		"Posts marked as able to wait are to be held, and the others still wake it. Until holding is built they all do."},
+	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
+		"The work would stay stopped, with nobody told."},
+	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
+		"Only the user asks for it, and stopping is what saves tokens."},
+}
+
+// List is everything that spends tokens.
+func List() []Entry { return append([]Entry(nil), list...) }
+
+func find(u Use) (Entry, bool) {
+	for _, e := range list {
+		if e.Use == u {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
+// Listed is u's entry, one that stops when it isn't on the list.
+func Listed(u Use) Entry {
+	if e, ok := find(u); ok {
+		return e
+	}
+	return Entry{Use: u, Low: Stops}
+}

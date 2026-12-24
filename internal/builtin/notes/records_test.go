@@ -361,7 +361,12 @@ func TestFailedRunShowsNothing(t *testing.T) {
 					t.Errorf("a failed run called %s", m)
 				}
 			}
-			if log := h.logged(); strings.Contains(strings.ToLower(log), "plugin") {
+			log := h.logged()
+			if c.name == "missing" { // where to put it right, and never the path, which can hold anything
+				if !strings.Contains(log, `in the notes plugin's "claude" setting`) || strings.Contains(log, "no-claude-here") {
+					t.Errorf("the log says %s", log)
+				}
+			} else if strings.Contains(strings.ToLower(log), "plugin") {
 				t.Errorf("the log names a plugin: %s", log)
 			}
 		})

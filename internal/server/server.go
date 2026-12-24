@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -114,6 +115,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.checkBudgets()
 		}
 	}()
+	srv.spend.Log = paths.TokenUse()
+	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
+		log.Printf("server: couldn't shorten the count of tokens: %v", err)
+	}
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -435,7 +440,9 @@ type Server struct {
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
-	host          *plugin.Host
+	host *plugin.Host
+	// spend is asked before anything of the server's own spends tokens.
+	spend         *spend.Gate
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -653,6 +660,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
+		spend:          spend.New(spend.Level(tabs.cfg().TokenUse)),
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		projectSet:     map[string]projectSet{},
