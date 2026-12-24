@@ -21,6 +21,9 @@ import (
 func projectSettingsCall(t *testing.T, srv *Server, caller string, args map[string]any) (projectSettingsAnswer, string) {
 	t.Helper()
 	all := map[string]any{"project": "this"}
+	if args["undo"] != nil {
+		all = map[string]any{} // it goes by itself
+	}
 	maps.Copy(all, args)
 	raw, _ := json.Marshal(all)
 	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "settings", Caller: caller, Args: raw})
