@@ -62,6 +62,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.popupMode() {
 		return nil
 	}
+	if press && e.Button == tea.MouseRight {
+		if cmd, on := m.rightPress(c); on {
+			return cmd
+		}
+	}
 	if press {
 		if cmd, on := m.topPress(c); on {
 			return cmd // what's open stays, unless the button is its own

@@ -938,6 +938,16 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 The prefix then `,` (or `ctrl+shift+,`, ⚙ in the bar along the top, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it, and so does `esc` from its list. Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
 
+A right click opens Settings on what it's about, in a terminal that passes right clicks on (iTerm2 keeps them for its own menu):
+
+| Right-click | Opens |
+|---|---|
+| A notification popping up, one in the list, or 🔔 | Notifications |
+| A project's name in column 1 | That project's own settings, on its colour |
+| A shortcut in the bottom bar | That shortcut, to change its key |
+
+Everything else gets its right clicks as before, a program in a tab included.
+
 Start typing to find a setting (Settings always opens with nothing typed, on the setting you were last on), by its name, by what it does, by one of its choices or by its name in `settings.json`. It finds one with a letter wrong or missing too. `esc` clears what you typed.
 
 | In the list | |

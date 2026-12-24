@@ -370,8 +370,11 @@ func (notesPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	lines := m.notesLines()
 	h := m.notesHeight()
 	i := e.Y + notesTop(m.notes.scroll, len(lines), h)
-	if e.Kind != MousePress || e.Button != tea.MouseLeft || e.Y < 0 || e.Y >= h || i >= len(lines) || lines[i].Heading != "" {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft && e.Button != tea.MouseRight || e.Y < 0 || e.Y >= h || i >= len(lines) || lines[i].Heading != "" {
 		return nil
+	}
+	if e.Button == tea.MouseRight {
+		return m.openNotifySettings()
 	}
 	m.notes.moved = true
 	m.notesSelect(lines, i)

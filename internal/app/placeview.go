@@ -155,6 +155,9 @@ func (settingsPlace) View(m *Model, w, h int) string {
 	if e := m.editorNow(); e != nil {
 		r := l.editor(m)
 		editor = strings.Split(boxed(e.View(m, r.W, r.H), r.W, r.H), "\n")
+		if row, ok := p.row(); ok && !l.stacked {
+			m.rightTip(row, editor, r.W)
+		}
 	}
 	list := func(y int) string {
 		if i := top + y; i < len(p.list) {
@@ -685,8 +688,13 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	// What it's called in the file, on the last line.
 	if at := l.detail.H - 1; at > len(d.lines) && !l.stacked && r.kind != rowOpens && r.key != "name" && r.key != "repo" {
+		spare := at - len(d.lines)
 		for len(d.lines) < at {
 			add("")
+		}
+		if say := rightWay(r); say != "" && spare >= 2 && ansi.StringWidth(say) <= w {
+			d.lines = d.lines[:at-1]
+			add(muted.Render(say))
 		}
 		in := "In settings.json: "
 		if r.project != "" {
