@@ -29,6 +29,8 @@ const maxPinFirst = 200
 // maxPins is the most pins one tab holds.
 const maxPins = 100
 
+var errTooManyPins = fmt.Errorf("this tab has %d pins already; delete some with d in the pins list", maxPins)
+
 // validPinID reports whether id is one newID makes: 16 lower-case hex
 // digits. Only such an id names a pin's file, so an id from a hand-edited
 // tabs.json can't reach outside the pins folder.
@@ -53,15 +55,21 @@ func pinFile(id string) string {
 // is one. Blank text, text over 1 MB and a pin past a tab's 100th are
 // refused.
 func (ts *Tabs) AddPin(tab, text string) error {
+	_, err := ts.addPin(tab, text)
+	return err
+}
+
+// addPin is AddPin, and gives the pin made.
+func (ts *Tabs) addPin(tab, text string) (store.Pin, error) {
 	if strings.TrimSpace(text) == "" {
-		return errors.New("nothing to pin")
+		return store.Pin{}, errors.New("nothing to pin")
 	}
 	if len(text) > maxPin {
-		return errors.New("too big to pin (over 1 MB)")
+		return store.Pin{}, errors.New("too big to pin (over 1 MB)")
 	}
 	owner := ts.pinOwner(tab)
 	if owner == "" {
-		return errors.New("no such tab to pin to")
+		return store.Pin{}, errors.New("no such tab to pin to")
 	}
 	first, lines := pinSummary(text)
 	pin := store.Pin{ID: newID(), Text: text, At: time.Now().UnixMilli(), First: first, Lines: lines}
@@ -72,16 +80,19 @@ func (ts *Tabs) AddPin(tab, text string) error {
 			full = true
 			return false
 		}
+		if n := len(r.Pins); n > 0 { // no two at one time, which a restored one goes by
+			pin.At = max(pin.At, r.Pins[n-1].At+1)
+		}
 		r.Pins = append(slices.Clone(r.Pins), pin)
 		return true
 	})
 	switch {
 	case !found:
-		return errors.New("no such tab to pin to")
+		return store.Pin{}, errors.New("no such tab to pin to")
 	case full:
-		return fmt.Errorf("this tab has %d pins already; delete some with d in the pins list", maxPins)
+		return store.Pin{}, errTooManyPins
 	}
-	return nil
+	return pin, nil
 }
 
 // pinOwner is the tab a pin from tab goes to: tab itself, or the tab it
