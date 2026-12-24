@@ -37,6 +37,8 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 
 - A plugin's own badge in the bottom bar still shows, and may count every project's sessions. Only the decisions count is narrowed.
 - The count is off the bar in copy mode, while renaming, in a pop-up that has the bar for its own keys, and while a long message shows. It's back as soon as that's gone.
+- Scrolled back in a window of about 80 columns, the count can cut the end off "any other key goes back down".
+- An agent turning it on replaces whatever message the bar had.
 - While the window is reconnecting it can't be turned on or off, and says so.
 
 ## Shape
