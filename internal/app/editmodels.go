@@ -49,7 +49,7 @@ type modelsEditor struct {
 }
 
 func (e *modelsEditor) Took(m *Model) {
-	p := m.settingsPage
+	p, was := m.settingsPage, e.raw
 	e.raw = m.asWritten("contextWindows")
 	if p.broken != nil {
 		e.raw, _ = settings.Raw(p.set.ContextWindows)
@@ -96,8 +96,11 @@ func (e *modelsEditor) Took(m *Model) {
 	about := "For a model that isn't in this list. The models your open sessions use are in it already."
 	e.items = append(e.items, placeItem{Heading: set.Label, Value: "›", Wrong: other,
 		Entry: settings.Entry{Name: addItem, Label: "+ Another model", About: about, Find: "add new " + find}})
-	if e.form == nil || !e.form.changed() {
-		e.Goto(m, e.name)
+	if e.form == nil || !settings.SameValue(was, e.raw) && !e.form.changed() {
+		on := e.on
+		if e.Goto(m, e.name); e.form == nil && p.inside && settings.SameValue(was, e.raw) {
+			e.on = min(on, len(e.sizes()))
+		}
 	}
 }
 
@@ -119,7 +122,7 @@ func (e *modelsEditor) Goto(m *Model, name string) {
 				newField(m, "Model", "Its full name, as the agent gives it.", "such as claude-opus-5-5", ""),
 				newField(m, "Holds", sizeHelp, "such as 200k", ""),
 			},
-			buttons: []formButton{{"Save", e.add}},
+			buttons: []formButton{{"Save", e.add}, {"Cancel", leaveForm}},
 		}
 		return
 	}
@@ -243,7 +246,7 @@ func (e *modelsEditor) save(m *Model, id string, size int) bool {
 // tableChange is the change that makes the table or list called name raw, nil
 // for one with nothing left in it.
 func tableChange(name string, raw json.RawMessage) placeChange {
-	c := placeChange{Name: name}
+	c := placeChange{Name: name, Whole: true}
 	if raw != nil {
 		c.To = raw
 	}

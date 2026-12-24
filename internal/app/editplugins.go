@@ -123,8 +123,9 @@ func (e *pluginsEditor) Took(m *Model) {
 		last.Wrong = wrong[0].Error()
 	}
 	add(pluginItem{name: addItem}, last)
-	if e.form == nil || !e.form.changed() {
+	if form := e.form; form == nil || !form.changed() {
 		e.Goto(m, e.name)
+		e.form.again(form)
 	}
 }
 
@@ -152,7 +153,7 @@ func (e *pluginsEditor) Goto(m *Model, name string) {
 			fields: []*formField{which,
 				newField(m, "Setting", "Its name, as the plugin's instructions write it.", "such as exportFolder", ""),
 				newField(m, "Value", "A number, true or false, or text. Put a number in \"quotes\" to have it as text.", "type it", "")},
-			buttons: []formButton{{"Save", e.add}},
+			buttons: []formButton{{"Save", e.add}, {"Cancel", leaveForm}},
 		}
 	case of.whole:
 		e.form = &placeForm{buttons: []formButton{{"Take it out", e.remove}}, note: pluginNotKept}
@@ -160,7 +161,7 @@ func (e *pluginsEditor) Goto(m *Model, name string) {
 		kind := jsonKind(of.raw)
 		e.form = &placeForm{
 			fields:  []*formField{newField(m, "New value", kind.help, "type a new one", "")},
-			buttons: []formButton{{"Save", e.save}, {"Take it out", e.remove}},
+			buttons: []formButton{{"Save", e.save}, {"Cancel", leaveForm}, {"Take it out", e.remove}},
 			note:    pluginNotKept,
 		}
 	}
@@ -275,26 +276,41 @@ func (e *pluginsEditor) add(m *Model) tea.Cmd {
 // put gives plugin id's key a value, or takes it out for nil. With no key it's
 // all the plugin has. The rest of what it has stays.
 func (e *pluginsEditor) put(m *Model, id, key string, raw json.RawMessage) bool {
-	c := placeChange{Name: "plugins"}
-	entries, _ := settings.Entries(m.asWritten("plugins"))
-	var value json.RawMessage
-	if i := slices.IndexFunc(entries, func(t settings.TableEntry) bool { return t.Name == id }); i >= 0 {
-		value = entries[i].Value
-	}
 	var to any
 	if raw != nil {
 		to = raw
 	}
-	next, err := settings.WithEntry(value, key, to)
-	if key == "" {
-		next, err = nil, nil
+	all := m.asWritten("plugins")
+	entries, ok := settings.Entries(all)
+	var c placeChange
+	var err error
+	switch dotted := strings.Contains(id, "."); {
+	case ok && !dotted && key != "" && !strings.Contains(key, "."):
+		c = placeChange{Name: "plugins." + id + "." + key, To: to}
+	default: // a name with a dot in it would be taken for two
+		var has, next json.RawMessage
+		if i := slices.IndexFunc(entries, func(t settings.TableEntry) bool { return t.Name == id }); i >= 0 {
+			has = entries[i].Value
+		}
+		if key != "" {
+			next, err = settings.WithEntry(has, key, to)
+		}
+		if err == nil && ok && !dotted {
+			c = tableChange("plugins."+id, next)
+			break
+		}
+		var one any
+		if next != nil {
+			one = next
+		}
+		if err == nil {
+			next, err = settings.WithEntry(all, id, one)
+		}
+		c = tableChange("plugins", next)
 	}
 	if err != nil {
 		m.settingsPage.said = sentence(err.Error())
 		return false
-	}
-	if c.Name += "." + id; next != nil {
-		c.To = next
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved

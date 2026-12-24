@@ -56,28 +56,36 @@ func (r *room) view(h int) string {
 	return strings.Join(out, "\n")
 }
 
-// click is a press at x, y of the room, h high.
-func (r *room) click(m *Model, x, y, h int) tea.Cmd {
+// hit is what's at x, y of the room, h high, or nil: do it with how far into it
+// the click was.
+func (r *room) hit(x, y, h int) func(m *Model) tea.Cmd {
 	if y += r.top(h); y < 0 || y >= len(r.lines) {
 		return nil
 	}
 	for _, hit := range r.lines[y].hits {
 		if x >= hit.x && x < hit.x+hit.w {
-			return hit.do(m, x-hit.x)
+			return func(m *Model) tea.Cmd { return hit.do(m, x-hit.x) }
 		}
 	}
 	return nil
 }
 
-// roomPress is a press in an editor's room, which r gives the lines of.
+// roomPress is a press in an editor's room, which r gives the lines of. It's
+// looked up in what was on screen, before anything the press itself changes.
 func (m *Model) roomPress(e BlockMouse, r func(w, h int) *room) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
 	p := m.settingsPage
-	p.said, p.kept, p.leaving, p.news = "", false, false, ""
+	p.inside = !p.entering
 	at := m.placeLayout().editor(m)
-	return r(at.W, at.H).click(m, e.X, e.Y, at.H)
+	do := r(at.W, at.H).hit(e.X, e.Y, at.H)
+	p.inside, p.entering = true, false
+	p.said, p.kept, p.leaving, p.news = "", false, false, ""
+	if do == nil {
+		return nil
+	}
+	return do(m)
 }
 
 // roomCursor is where the cursor is in an editor's room.
@@ -397,4 +405,19 @@ func (m *Model) editorSave(c placeChange) bool {
 		return false
 	}
 	return true
+}
+
+// again is for a form made anew in place of was: the keys stay on the field
+// they were on.
+func (f *placeForm) again(was *placeForm) {
+	if f != nil && was != nil && len(f.fields) == len(was.fields) {
+		f.on = min(was.on, len(f.fields)+len(f.buttons)-1)
+	}
+}
+
+// leaveForm is Cancel: out of the setting, without what was typed.
+func leaveForm(m *Model) tea.Cmd {
+	m.settingsPage.inside = false
+	m.placeGone()
+	return nil
 }

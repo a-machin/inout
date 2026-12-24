@@ -389,17 +389,20 @@ type settingsPage struct {
 	rows    []settingRow
 	editors map[string]placeEditor
 	facts   placeFacts
-	finder  *settings.Finder
-	find    *Input // the finding line
-	group   string // the group in the middle when nothing is typed there
-	list    []placeLine
-	sel     string // the selected row's id
-	top     int    // the first line in the middle that's drawn
-	moving  bool   // with vim keys, esc has stopped the typing in the list, so letters move
-	inside  bool   // the keys are in the selected setting, where letters are keys
-	aside   bool   // the settings are out of the way, in a strip under the window
-	on      int    // and on this one of its choices
-	nav     *keys.Nav
+	// entering is whether the click being handled is the one that goes into an
+	// editor, which was drawn as it is from outside.
+	entering bool
+	finder   *settings.Finder
+	find     *Input // the finding line
+	group    string // the group in the middle when nothing is typed there
+	list     []placeLine
+	sel      string // the selected row's id
+	top      int    // the first line in the middle that's drawn
+	moving   bool   // with vim keys, esc has stopped the typing in the list, so letters move
+	inside   bool   // the keys are in the selected setting, where letters are keys
+	aside    bool   // the settings are out of the way, in a strip under the window
+	on       int    // and on this one of its choices
+	nav      *keys.Nav
 
 	input   *Input       // the text box on the selected setting
 	capture bool         // the next key is the new prefix
@@ -433,6 +436,25 @@ type placeChange struct {
 	Project string // "" for the main settings
 	Name    string // as in settings.json
 	To      any    // the whole value, or nil to put it back to the default
+	// Whole says To is all of a table that one entry was changed in, made from
+	// what the window has. If the file has another by then, it isn't saved.
+	Whole bool
+}
+
+// changeWhole is changeSetting for a table that c changes one entry of: what
+// was put in the file by hand meanwhile isn't written over.
+func (m *Model) changeWhole(c placeChange, next settings.File) error {
+	had := m.files.settings.Raw(c.Name)
+	file, log, declared := m.settingsFile, m.settingsLog, m.declared()
+	return m.settingChange(next, nil, func() error {
+		if !settings.SameValue(settings.Read(file).Raw(c.Name), had) {
+			return errors.New("it was changed in the file just before, so look at it and try again")
+		}
+		if c.To == nil {
+			return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: c.Name}, Declared: declared})
+		}
+		return makeSetting(file, log, c.Name, c.To, declared)
+	}, nil)
 }
 
 // changeInPlace is the one way the place changes a setting. It shows at once
@@ -472,6 +494,9 @@ func (m *Model) changeInPlace(c placeChange) error {
 		return err
 	} else if wrong, found := m.newMistake(s); found {
 		return errors.New(wrong.Text)
+	}
+	if c.Whole {
+		return m.changeWhole(c, next)
 	}
 	if c.To == nil {
 		return m.clearSetting(c.Name)
@@ -639,8 +664,8 @@ func (m *Model) directKeyOf(k string) string {
 // wrongKey is what a mistake with r is called: an editor's row has its own.
 func (r settingRow) wrongKey() string {
 	switch {
-	case r.key == "standingProjects" && r.item != "":
-		return "" // a list's have no name, so its editor says which
+	case r.item != "" && r.key != "keys":
+		return "" // its editor says which it's on, as a name can start another
 	case r.item != "":
 		return r.key + "." + r.item
 	}

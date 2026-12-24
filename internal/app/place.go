@@ -221,6 +221,7 @@ func (m *Model) placeTook() {
 	p.stays = ""
 	if p.sel != was {
 		p.drop() // its row has gone, and what was being typed in it
+		m.placeGone()
 	}
 }
 
@@ -530,6 +531,7 @@ func (m *Model) placeGroup(group string) {
 	p.drop()
 	p.find, p.group = NewInput("", false), group
 	p.relist(p.group != groupChanged)
+	m.placeGone()
 }
 
 // placeStep goes to the next group that way, round the ends. From what typing

@@ -28,9 +28,9 @@ func init() {
 }
 
 const (
-	noFolder    = "its own, or such as ~/code/garden"
-	usualRole   = "the usual one"
-	noMessage   = "nothing"
+	noFolder    = "empty: InOut's folder for the project"
+	usualRole   = "empty: standing, or repo in a repo"
+	noMessage   = "empty: it's told nothing"
 	standingUse = "Each time InOut starts, it starts a session for this project unless it has one, and gives it the first message. That uses some of your plan, even on days you don't open it."
 )
 
@@ -46,7 +46,8 @@ type standingEditor struct {
 	list  []json.RawMessage // as the file has them
 	of    []settings.StandingProject
 	items []placeItem
-	name  string          // the selected item: its place in the list
+	names []string        // the items' names, in the order of the list
+	name  string          // the selected item (see standingItems)
 	was   json.RawMessage // what the form was made from, nil for one that's added
 	form  *placeForm
 	looks *placeForm // the form whose folder and role are being looked for
@@ -71,7 +72,7 @@ func (e *standingEditor) Took(m *Model) {
 		raw, _ = settings.Raw(p.set.StandingProjects)
 	}
 	list, ok := settings.Items(raw)
-	e.list, e.of, e.items = list, nil, nil
+	e.list, e.of, e.items, e.names = list, nil, nil, standingItems(list)
 	wrong := m.placeWrong("standingProjects") // in the order of the list
 	set, _ := settings.Named("standingProjects")
 	find := strings.Join([]string{set.Name, set.Label, set.Find}, " ")
@@ -80,7 +81,7 @@ func (e *standingEditor) Took(m *Model) {
 		err := json.Unmarshal(one, &is)
 		e.of = append(e.of, is)
 		it := placeItem{Heading: set.Label, Value: cmp.Or(cleanWhole(is.Cwd), "no folder"), Changed: true,
-			Entry: settings.Entry{Name: strconv.Itoa(i), Label: cmp.Or(cleanWhole(is.Name), "One with no name"), About: standingAbout, Find: find}}
+			Entry: settings.Entry{Name: e.names[i], Label: cmp.Or(cleanWhole(is.Name), "One with no name"), About: standingAbout, Find: find}}
 		if err != nil || strings.TrimSpace(is.Name) == "" {
 			it.Value, it.Wrong = "a mistake", "InOut can't use this one."
 			if len(wrong) > 0 {
@@ -94,22 +95,35 @@ func (e *standingEditor) Took(m *Model) {
 		add.Wrong = wrong[0].Error()
 	}
 	e.items = append(e.items, add)
-	if e.form == nil || !e.form.changed() {
+	if form := e.form; form == nil || !form.changed() {
 		e.Goto(m, e.name)
+		e.form.again(form)
 	}
+}
+
+// standingItems is what the projects in list go by as items: their names, so
+// that one stays itself when another is added or removed before it.
+func standingItems(list []json.RawMessage) []string {
+	out := make([]string, len(list))
+	seen := map[string]int{}
+	for i, one := range list {
+		var is settings.StandingProject
+		_ = json.Unmarshal(one, &is) // one with a mistake goes by what it has
+		name := strings.ToLower(strings.TrimSpace(is.Name))
+		if out[i] = "=" + name; seen[name] > 0 {
+			out[i] += "=" + strconv.Itoa(seen[name])
+		}
+		seen[name]++
+	}
+	return out
 }
 
 const standingAbout = "A project InOut makes sure is there each time it starts, with a session to run it. It's never archived for being quiet."
 
 func (e *standingEditor) Items() []placeItem { return e.items }
 
-func (e *standingEditor) at() int {
-	i, err := strconv.Atoi(e.name)
-	if err != nil || i >= len(e.list) {
-		return -1
-	}
-	return i
-}
+// at is the selected project's place in the list, -1 for none.
+func (e *standingEditor) at() int { return slices.Index(e.names, e.name) }
 
 func (e *standingEditor) Goto(m *Model, name string) {
 	e.name, e.form, e.was, e.sure = name, nil, nil, false
@@ -125,13 +139,13 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	role.offers = m.settingsPage.facts.roles
 	e.form = &placeForm{
 		fields: []*formField{
-			newField(m, "Name", "If there's a project of that name, it's used.", "such as Admin", is.Name),
-			newField(m, "Folder", "Where its session works. In a git repo, it becomes that repo's own project.", noFolder, is.Cwd),
+			newField(m, "Name", "If you already have a project of that name, InOut uses that one.", "such as Admin", is.Name),
+			newField(m, "Folder", "Where its session works, such as ~/code/garden. In a git repo, it becomes that repo's own project.", noFolder, is.Cwd),
 			role,
 			newBoxField("First message", "What its session is told when it starts.", noMessage, is.Prompt),
 		},
 		note:    standingUse,
-		buttons: []formButton{{"Save", e.save}},
+		buttons: []formButton{{"Save", e.save}, {"Cancel", leaveForm}},
 	}
 	if i >= 0 {
 		e.form.buttons = append(e.form.buttons, formButton{"Remove it", e.remove})
@@ -193,27 +207,18 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 		}
 		return nil
 	}, then: func(m *Model, _ error) tea.Cmd {
-		here := m.settingsPage == p && e.form == form
-		e.looks = nil
-		if why != nil {
-			if here {
-				p.said, p.kept, form.on = why.Error(), false, field
-			} else {
-				m.notice = name + " wasn't saved. " + why.Error()
-			}
-			return nil
+		if e.looks == form {
+			e.looks = nil
 		}
-		if here {
+		switch {
+		case m.settingsPage != p || e.form != form:
+			return nil // it was left, which said it isn't saved
+		case !slices.Equal(form.values(), v):
+			p.said, p.kept = "You typed more while that was being checked, so it isn't saved yet. Save it again.", false
+		case why != nil:
+			p.said, p.kept, form.on = why.Error(), false, field
+		default:
 			e.put(m, at, was, raw)
-			return nil
-		}
-		// The person has gone on to something else, and stays there.
-		list, err := settings.WithItem(m.asWritten("standingProjects"), at, was, raw)
-		if err == nil {
-			err = m.changeInPlace(tableChange("standingProjects", list))
-		}
-		if err != nil {
-			m.notice = name + " wasn't saved. " + sentence(err.Error())
 		}
 		return nil
 	}})
@@ -249,18 +254,15 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 		e.form = form
 		return
 	}
-	switch {
-	case to == nil:
+	if to == nil {
 		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are."+cmp.Or(undo, " ^z brings it back here."), true
-	case was == nil:
-		m.placeGoToItem("standingProjects", strconv.Itoa(len(e.list)-1))
-		p.said, p.kept = savedStanding+undo, true
-	default:
-		if item := strconv.Itoa(at); m.rowNow().item != item {
-			m.placeGoToItem("standingProjects", item) // by its new name it isn't what was looked for
-		}
-		p.said, p.kept = savedStanding+undo, true
+		return
 	}
+	// By its new name it may not be what was looked for.
+	if at = slices.IndexFunc(e.list, func(one json.RawMessage) bool { return settings.SameValue(one, to) }); at >= 0 && m.rowNow().item != e.names[at] {
+		m.placeGoToItem("standingProjects", e.names[at])
+	}
+	p.inside, p.said, p.kept = was != nil, savedStanding+undo, true
 }
 
 // folderWrong is why a session can't work in folder, or nil. "" is its own.
@@ -386,7 +388,7 @@ func standingMove(_ *Model, from, to json.RawMessage) (label, was, is, item stri
 	switch {
 	case len(after) == len(before)+1 && same(before[at:], after[at+1:]):
 		_, label = named(after[at])
-		return label, "not listed", "listed", strconv.Itoa(at)
+		return label, "not listed", "listed", standingItems(after)[at]
 	case len(before) == len(after)+1 && same(before[at+1:], after[at:]):
 		_, label = named(before[at])
 		return label, "listed", "not listed", addItem
@@ -402,9 +404,9 @@ func standingMove(_ *Model, from, to json.RawMessage) (label, was, is, item stri
 		}
 	}
 	if len(said) == 1 {
-		return label, said[0][0], said[0][1], strconv.Itoa(at)
+		return label, said[0][0], said[0][1], standingItems(after)[at]
 	}
-	return label, "as it was", "changed", strconv.Itoa(at)
+	return label, "as it was", "changed", standingItems(after)[at]
 }
 
 // Fills is so that its form has the room in a small window.

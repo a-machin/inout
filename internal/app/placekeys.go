@@ -491,7 +491,8 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
 		room := l.editor(m)
-		if e.Kind == MousePress && !p.inside {
+		p.entering = e.Kind == MousePress && !p.inside
+		if p.entering {
 			p.inside = true
 		}
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
@@ -562,7 +563,7 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
 		}
 		return placeHit{l.list.X, max(l.list.W-1-wide, 1), func(m *Model) tea.Cmd {
-			if r.key == olderKey {
+			if r.key == olderKey || r.item == addItem {
 				return m.placeValueClick(r.id()) // it isn't a setting to read about
 			}
 			if p := m.settingsPage; r.id() != p.sel {

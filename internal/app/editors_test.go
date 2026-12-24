@@ -121,7 +121,7 @@ func TestAStandingProjectIsAddedChangedAndRemoved(t *testing.T) {
 	}
 	h.press("esc")
 	goToRow(t, h, "Garden")
-	h.press("enter", "tab", "tab", "tab", "tab", "tab", "enter")
+	h.press("enter", "tab", "tab", "tab", "tab", "tab", "tab", "enter")
 	if got := fileValue(t, path, "standingProjects"); strings.Contains(got, "Garden") {
 		t.Fatalf("removed, it's %s", got)
 	}
@@ -139,7 +139,7 @@ func TestAStandingProjectThatCantBeBroughtBack(t *testing.T) {
 	wide(h)
 	goToRow(t, h, "Lab")
 	wantSaid(t, "beforehand", strings.Join(strings.Fields(pageText(t, h)), " "), "undone")
-	h.press("enter", "tab", "tab", "tab", "tab", "tab", "enter")
+	h.press("enter", "tab", "tab", "tab", "tab", "tab", "tab", "enter")
 	wantSaid(t, "the first press", foot(t, h), "This can't be undone. Press Remove it again")
 	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, "Lab") {
 		t.Fatalf("one press took it out: %s", got)
@@ -224,7 +224,7 @@ func TestAPluginsOtherSettings(t *testing.T) {
 	goToRow(t, h, "deep.er")
 	h.press("enter", "enter")
 	wantSaid(t, "nothing typed", foot(t, h), "Type a new one")
-	h.press("tab", "tab", "enter")
+	h.press("tab", "tab", "tab", "enter")
 	if got := fileValue(t, path, "plugins.tally"); strings.Contains(got, "deep.er") || !strings.Contains(got, "folder") {
 		t.Errorf("taken out, it's %s", got)
 	}
@@ -350,4 +350,139 @@ func (m *Model) editorItems(name string) []placeItem {
 		return e.Items()
 	}
 	return nil
+}
+
+// byHand is an edit of the file outside InOut that the window has read.
+func byHand(t *testing.T, h *harness, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.reloadSettings(false); err != nil {
+		t.Fatal(err)
+	}
+	h.m.settingsRead()
+}
+
+// Keys change the model whose row is selected, however it came to be.
+func TestAModelThatHasGoneIsntChanged(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"contextWindows": {"model-b": 300000}}`)
+	wide(h)
+	h.m.placeGroup(groupChanged)
+	h.press("enter", "down", "enter")
+	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, `""`) {
+		t.Errorf("one with no name is saved: %s", got)
+	}
+	goToRow(t, h, "model-b")
+	h.press("enter", "u") // which takes its row away
+	h.press("enter", "down", "enter")
+	if got := fileValue(t, path, "contextWindows"); strings.Contains(got, "model-b") {
+		t.Errorf("the one that went is back: %s", got)
+	}
+}
+
+// A project stays itself, with what's typed for it, when the list changes.
+func TestAnEditOfOneProjectOutlivesTheListChanging(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}, {"name": "Lab"}]}`)
+	wide(h)
+	goToRow(t, h, "Lab")
+	h.press("enter", "tab", "tab", "tab")
+	typeText(h, "Hello")
+	byHand(t, h, path, `{"standingProjects": [{"name": "New"}, {"name": "Lab"}, {"name": "Ops"}]}`)
+	byHand(t, h, path, `{"standingProjects": [{"name": "Lab"}]}`)
+	if r := h.m.rowNow(); r.label != "Lab" || !h.m.settingsPage.inside {
+		t.Fatalf("on %q, inside %v", r.label, h.m.settingsPage.inside)
+	}
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Lab","prompt":"Hello"}]` {
+		t.Errorf("saved %s; %s", got, foot(t, h))
+	}
+}
+
+// What was put in the file by hand a moment before a save isn't written over.
+func TestAHandEditJustBeforeASaveStays(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"contextWindows": {"model-b": 300000}, "plugins": {"tally": {"a": 1, "b": 2}}}`)
+	havePlugins(h)
+	wide(h)
+	goToRow(t, h, "b")
+	h.press("enter")
+	const edited = `{"contextWindows": {"model-b": 500000}, "plugins": {"tally": {"a": 7, "b": 2}}}`
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.m.settingsPage.inside = true
+	typeText(h, "3")
+	h.press("enter")
+	if got := fileValue(t, path, "plugins.tally"); got != `{"a":7,"b":3}` {
+		t.Errorf("a plugin's: %s", got)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(edited, "500000", "600000", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !h.m.editorSave(tableChange("contextWindows", []byte(`{"model-b": 1000}`))) {
+		t.Fatal(h.m.settingsPage.said)
+	}
+	h.press("down") // the save is made after a key
+	if got := fileValue(t, path, "contextWindows.model-b"); got != "600000" {
+		t.Errorf("a model's: %s", got)
+	}
+}
+
+func TestAPluginWithADotInItsName(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"plugins": {"made.up": {"x": 1, "y": 2}}}`)
+	wide(h)
+	goToRow(t, h, "x")
+	h.press("enter")
+	typeText(h, "5")
+	h.press("enter")
+	if got := fileValue(t, path, "plugins"); got != `{"made.up":{"x":5,"y":2}}` {
+		t.Errorf("changed, it's %s; %s", got, foot(t, h))
+	}
+	h.press("tab", "tab", "tab", "enter")
+	if got := fileValue(t, path, "plugins"); got != `{"made.up":{"y":2}}` {
+		t.Errorf("taken out, it's %s; %s", got, foot(t, h))
+	}
+}
+
+func TestAMistakeIsntOnAModelWithALongerName(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{"contextWindows": {"model-4": 5000, "model-4.5": "x"}}`)
+	for _, r := range h.m.settingsPage.rows {
+		if r.key == "contextWindows" && (r.wrong != "") != (r.item == "model-4.5") {
+			t.Errorf("%s says %q", r.label, r.wrong)
+		}
+	}
+}
+
+// A click lands on what was on screen, though going in draws it again, and
+// there's something to click for each way in and out.
+func TestTheFormByMouseFromOutside(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	clickOn(t, h, "Role ", 1)
+	e := h.m.editorNow().(*standingEditor)
+	if !h.m.settingsPage.inside || e.form.on != standRole {
+		t.Errorf("a click on Role is on field %d", e.form.on)
+	}
+	typeText(h, "zz")
+	clickOn(t, h, " Cancel ", 1)
+	if h.m.settingsPage.inside || h.m.editorNow().(*standingEditor).form.changed() {
+		t.Error("Cancel should leave without it")
+	}
+	goToRow(t, h, "Ops")
+	h.press("ctrl+u")
+	typeText(h, "always there")
+	clickOn(t, h, "+ Add a project", 2)
+	if r := h.m.rowNow(); r.item != addItem || !h.m.settingsPage.inside {
+		t.Errorf("a click on the row that adds one is on %q, inside %v", r.label, h.m.settingsPage.inside)
+	}
+	if got := fileValue(t, path, "standingProjects"); got != `[{"name":"Ops"}]` {
+		t.Errorf("nothing was saved, and it's %s", got)
+	}
 }
