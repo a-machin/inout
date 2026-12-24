@@ -69,7 +69,7 @@ func ownUse(use spend.Mean) string {
 	if use.Days == 1 {
 		over = "one day"
 	}
-	return fmt.Sprintf("On this computer, over %s, that was about %s calls and %s tokens a day, not counting text it had read before or plugins you've added.",
+	return fmt.Sprintf("On this computer, over %s, InOut's own use was about %s calls and %s tokens a day, not counting text it had read before or plugins you've added.",
 		over, roughly(use.Calls), roughly(use.Tokens))
 }
 
