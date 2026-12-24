@@ -200,6 +200,10 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 			return m.confirmKey("n"), true
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
+			if m.confirm.asked != "" {
+				m.answerAsk(k) // no wait, as a click on it can't be typing
+				return nil, true
+			}
 			return m.confirmKey(k), true
 		}
 		return nil, true

@@ -331,6 +331,7 @@ type Model struct {
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
+	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -398,7 +399,7 @@ type confirmation struct {
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
-	shown             time.Time // when it showed, for the dead time on its keys
+	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
 // Messages the model sends itself.
@@ -526,7 +527,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := tea.Batch(m.typingTick(), m.stopTick())
+	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -665,7 +666,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			// Only an answer takes it away.
+			m.askTyped() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -849,6 +850,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case pauseOverMsg:
+		m.pauseTicking = false // drawing again is all it's for
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:
