@@ -40,7 +40,7 @@ const (
 1. Stop anything you left running in the background.
 2. Commit your own changes on the branch you're on, the way this repo does it. This is the user asking for the commit, and one that says it's unfinished is fine. Leave changes that aren't yours, and don't push.
 3. Say where you got to and what comes next in one line with session_notes, and in your record if you keep one.
-4. End your turn with a short message a new agent who has seen none of this could carry on from: what the work is for, what's done and how it was checked, what isn't, what comes next, the branch, and what the user has decided. InOut keeps it as a file. Don't ask the user anything unless you can't stop without the answer.
+4. End your turn with a short message a new agent who has seen none of this could carry on from: what the work is for, what's done and how it was checked, what isn't, what comes next, the branch, and what the user has decided. InOut keeps it as a file, so put no password, key or token in it. Don't ask the user anything unless you can't stop without the answer.
 InOut checks with git whether it's committed. The user will say when to carry on.`
 
 	finishMainText = `You're a main agent, and the sessions under you have been asked too. When one reports, take note of it and stop again. Start no session, card or new piece of work until the user says to carry on. Each session's last message is kept, for a new one to carry on from, in `
@@ -63,10 +63,12 @@ type finishing struct {
 // finishRow is a session that was asked. Quiet is a main agent that wasn't
 // working: it's only told, and only shows, if something wakes it. Held says it
 // was about to stop and was kept going, so it hasn't stopped though its Claude
-// says it's done. Cwd is where its last hook came from.
+// says it's done. CutOff says it stopped before it could be told, by A's esc or
+// an error: what starts it again is A, with something else for it to do. Left
+// says its last message has been kept. Cwd is where its last hook came from.
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
-	Main, Quiet, Held                bool
+	Main, Quiet, Held, CutOff, Left  bool
 	Asked, Told, Stopped             time.Time
 	Does, Git, Mid                   string
 	Files                            int
@@ -76,12 +78,6 @@ type finishRow struct {
 
 // waiting reports whether r is a note that nothing has given yet.
 func (r *finishRow) waiting() bool { return r.Quiet && r.Told.IsZero() }
-
-// cutOff reports whether r stopped before it could be told, by A's esc or an
-// error. What starts it again is A, with something else for it to do.
-func (r *finishRow) cutOff() bool {
-	return r.Told.IsZero() && (r.Does == protocol.FinishPaused || r.Does == protocol.FinishError)
-}
 
 func (r *finishRow) info() protocol.FinishRow {
 	unix := func(t time.Time) int64 {
@@ -105,6 +101,9 @@ func (r *finishRow) goes(does string, now time.Time) (news, look bool) {
 		return true, false
 	}
 	r.Stopped, r.Git, r.Files, r.Mid = now, "", 0, ""
+	if r.Told.IsZero() && (does == protocol.FinishPaused || does == protocol.FinishError) {
+		r.CutOff = true
+	}
 	return true, true
 }
 
@@ -183,7 +182,9 @@ func (s *Server) finishUp() int {
 		f.mu.Unlock()
 		return 0
 	}
-	f.drop(func(r *finishRow) bool { return r.info().Old(now) })
+	// One from another day stays while its tab does, so it can still be let
+	// carry on.
+	f.drop(func(r *finishRow) bool { return r.info().Old(now) && r.Does == protocol.FinishClosed })
 	ask := func(r store.TabRecord, quiet bool) {
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
@@ -229,7 +230,7 @@ func (s *Server) finishTell(tab, session, event string) string {
 		}
 	}
 	r := f.row(tab)
-	if r == nil || !r.Told.IsZero() || r.Session != "" && r.Session != session || r.cutOff() {
+	if r == nil || !r.Told.IsZero() || r.Session != "" && r.Session != session || r.CutOff {
 		return ""
 	}
 	late := now.Sub(r.Asked)
@@ -270,13 +271,13 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {
 		r.Held = false
 	}
-	if e.Name == "Stop" && !kept && !r.Told.IsZero() && r.Stopped.IsZero() {
+	if e.Name == "Stop" && !kept && e.Reply != "" && !r.Told.IsZero() && !r.Quiet && !r.Left && now.Sub(r.Asked) <= finishReach {
+		r.Left = true
 		cwd := r.Cwd
 		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
 	}
-	cutOff := r.cutOff()
 	news, look := r.goes(finishDoes(rec, r.Held), now)
-	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || cutOff && !r.info().Over() {
+	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || r.CutOff && !r.info().Over() {
 		f.drop(func(o *finishRow) bool { return o == r })
 		news, look = true, false
 	}
@@ -515,7 +516,11 @@ func (s *Server) finishNews() {
 
 // sendFinishTo sends window c, which has just connected, how it's going: with
 // no rows too, as it may have some from before.
-func (s *Server) sendFinishTo(c *client) { c.send(s.finishMessage()) }
+func (s *Server) sendFinishTo(c *client) {
+	s.finish.sending.Lock() // so nothing newer goes first
+	defer s.finish.sending.Unlock()
+	c.send(s.finishMessage())
+}
 
 // savedFinishing is finishing in its file.
 type savedFinishing struct {

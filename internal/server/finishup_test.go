@@ -296,34 +296,36 @@ func TestFinishUpStartedAgain(t *testing.T) {
 	}
 }
 
+// cutOffs is what Claude sends instead of a Stop: for esc, and for an error.
+var cutOffs = []claude.Event{{Name: "Interrupt", Source: "user"}, {Name: "StopFailure", Error: "server_error", LastMessage: "API Error: made up"}}
+
 // One that A stopped before it was told, and then gave something else to do,
 // isn't told to stop.
 func TestFinishUpLeavesOneAStoppedFirst(t *testing.T) {
-	for _, state := range []claude.State{claude.Paused, claude.Error} {
+	for _, cut := range cutOffs {
 		srv, ts, dir := forumServer(t)
 		one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 		srv.finishUp()
-		withState(ts, one, "s-1B1", state)
-		srv.finishMoved(one, claude.Event{}, false)
+		finishHook(t, srv, ts, one, "1B1", cut)
 		if got := finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"}); strings.Contains(got.Context, finishText) {
-			t.Errorf("%s: it was told %q", state, got.Context)
+			t.Errorf("%s: it was told %q", cut.Name, got.Context)
 		}
 		if r, ok := finishRowOf(srv, one); ok {
-			t.Errorf("%s: it still shows: %+v", state, r)
+			t.Errorf("%s: it still shows: %+v", cut.Name, r)
 		}
 	}
 }
 
 // Carrying on types into those an error or esc stopped as well.
 func TestFinishUndoStartsThoseCutOff(t *testing.T) {
-	for _, state := range []claude.State{claude.Paused, claude.Error} {
+	for _, cut := range cutOffs {
 		srv, ts, dir := forumServer(t)
 		one, out := sessionTab(t, ts, dir, "1B1", claude.Working)
 		srv.finishUp()
 		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
-		withState(ts, one, "s-1B1", state)
+		finishHook(t, srv, ts, one, "1B1", cut)
 		if got := srv.finishUndo(); got != "Carrying on 1 session" {
-			t.Errorf("%s: it says %q", state, got)
+			t.Errorf("%s: it says %q", cut.Name, got)
 		}
 		eventually(t, busy, "carry on to be typed", func() bool { return typed(out) == "carry on\n" })
 	}

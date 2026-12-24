@@ -141,7 +141,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 		e.Error, e.LastMessage = string(p.Error), string(p.LastMessage)
 	}
 	if e.Name == "Stop" {
-		e.Reply = cut(string(p.LastMessage), replyLength)
+		e.Reply = cutWords(string(p.LastMessage), replyLength)
 	}
 	e.Running = running(p.BackgroundTasks)
 	return e, nil
@@ -219,4 +219,15 @@ func cut(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// cutWords is cut, less the word it cuts through: half a key can't be told
+// from any other text.
+func cutWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	s = string(r[:n-2])
+	return s[:strings.LastIndexAny(s, " \t\n")+1] + "\n…"
 }

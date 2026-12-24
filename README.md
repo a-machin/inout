@@ -353,7 +353,7 @@ A page in the session panel ticks them off, going by git and not by what the ses
 
 `enter` or a click goes to a session. `c` lets them all carry on, days later if you like: it types "carry on" into those that stopped, and tells those still going. `a` asks any that have started working since, without a y or n. `esc` closes the page.
 
-What each says as it stops is kept as a file a new agent can carry on from: what's done, what isn't and what comes next, with passwords and tokens taken out. They're in `handovers/` in the project's folder, or in InOut's state folder for a session at the top level, so "carry on from the Login page handover in this project" is enough for a new session. Each session has one, replaced the next time it's asked. One that an error stopped leaves none.
+What each says as it stops is kept as a file a new agent can carry on from: what's done, what isn't and what comes next. Sessions are told to put no passwords or keys in it, and InOut takes out what looks like one, though it could miss one. They're in `handovers/` in the project's folder, or in InOut's state folder for a session at the top level, so "carry on from the Login page handover in this project" is enough for a new session. Each session has one, replaced the next time it's asked. One that an error stopped leaves none.
 
 Two sessions in one folder both show what isn't committed there, and so do changes of your own.
 

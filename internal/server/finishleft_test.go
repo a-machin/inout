@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // What a session says as it stops is kept for a new agent, once: what it's
@@ -49,5 +50,89 @@ func TestFinishUpKeepsWhereEachGotTo(t *testing.T) {
 	o, _ := ts.listedRecord(other)
 	if _, err := os.Stat(leftFile(o)); !os.IsNotExist(err) {
 		t.Errorf("one that wasn't asked left a file: %v", err)
+	}
+}
+
+// Work left in the background can end later with something shorter to say, and
+// an idle main agent is only answering. Neither replaces what was left.
+func TestFinishUpKeepsTheFirstOnly(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	main, _ := sessionTab(t, ts, dir, "main", claude.Done)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop", Running: 1, Reply: "The import works."})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop", Reply: "Tests passed."})
+	finishHook(t, srv, ts, main, "main", claude.Event{Name: "UserPromptSubmit", Prompt: "what's the time?"})
+	finishHook(t, srv, ts, main, "main", claude.Event{Name: "Stop", Reply: "Ten past four."})
+	srv.finishLeft.Wait()
+	r, _ := ts.listedRecord(one)
+	if b, _ := os.ReadFile(leftFile(r)); !strings.Contains(string(b), "The import works.") {
+		t.Errorf("it has %q", b)
+	}
+	m, _ := ts.listedRecord(main)
+	if _, err := os.Stat(leftFile(m)); !os.IsNotExist(err) {
+		t.Errorf("the idle main agent left a file: %v", err)
+	}
+}
+
+// One that an error stopped after it was told leaves its file when it's
+// started again and finishes.
+func TestFinishUpKeepsItAfterAnError(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", cutOffs[1])
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "go on"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop", Reply: "The import works."})
+	srv.finishLeft.Wait()
+	r, _ := ts.listedRecord(one)
+	if b, _ := os.ReadFile(leftFile(r)); !strings.Contains(string(b), "The import works.") {
+		t.Errorf("it has %q", b)
+	}
+}
+
+func TestLeftTitle(t *testing.T) {
+	for want, r := range map[string]store.TabRecord{
+		"1B1 Login page": {Key: "1B1", Name: "1B1 Login page"},
+		"1B2 Login page": {Key: "1B2", Name: "Login page"},
+		"Login page":     {Name: "Login page"},
+		"Session":        {},
+	} {
+		if got := leftTitle(r); got != want {
+			t.Errorf("%+v is called %q", r, got)
+		}
+	}
+	r := store.TabRecord{ID: "abcdef123", Name: "Test password=zebra7"}
+	if got := leftTitle(r) + leftFile(r); strings.Contains(got, "zebra7") {
+		t.Errorf("its name gives the password: %q", got)
+	}
+}
+
+// Every one of these is made up, and zebra7 is the part that mustn't be left.
+func TestCleanSecrets(t *testing.T) {
+	long := strings.Repeat("zebra7Q", 6)
+	for _, text := range []string{
+		"password=zebra7", "**Password:** zebra7", "`DB_PASSWORD`: `zebra7`", "| DB password | zebra7 |", "the password is zebra7",
+		"password: correct horse zebra7", "DB_PASS=zebra7", "passphrase: zebra7", "api key: zebra7", "bot token = zebra7", "STRIPE_KEY=zebra7",
+		"https://sam:zebra7@example.com/soup", "postgres://sam:zebra7@db/soup", "https://hooks.slack.com/" + "services/T0/B0/zebra7",
+		"sk_" + "live_zebra7zebra7", "glpat" + "-zebra7zebra7", "AIza" + long, "hf_" + long, "12345678:" + long,
+		"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nzebra7", "-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----",
+	} {
+		if got := cleanSecrets("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.") {
+			t.Errorf("%q leaves %q", text, got)
+		}
+	}
+	if got := cleanSecrets("key " + strings.Repeat("0a1b", 10)); strings.Contains(got, "0a1b") {
+		t.Errorf("a hex key is left: %q", got)
+	}
+	for _, text := range []string{
+		"The password reset page works. Next: the photos.", "Token use: none unasked.", "Branch login-page at 6339924a, see internal/server/finishup.go:42.",
+		"- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
+	} {
+		if got := cleanSecrets(text); got != text {
+			t.Errorf("%q becomes %q", text, got)
+		}
 	}
 }

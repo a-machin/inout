@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
@@ -29,10 +28,20 @@ func leftDir(project string) string {
 	return filepath.Join(paths.ProjectDir(project), "handovers")
 }
 
+// leftTitle is what tab r is called there: its key, unless its name starts with
+// it, and its name.
+func leftTitle(r store.TabRecord) string {
+	name := claude.OneLine(r.Name)
+	if r.Key != "" && name != r.Key && !strings.HasPrefix(name, r.Key+" ") {
+		name = strings.TrimSpace(r.Key + " " + name)
+	}
+	return cmp.Or(cleanSecrets(name), "Session")
+}
+
 // leftFile is the file of tab r: its key and name, and enough of its id that
 // two of one name are apart. Leaving again replaces it.
 func leftFile(r store.TabRecord) string {
-	name := strings.Join(strings.FieldsFunc(strings.ToLower(r.Key+" "+claude.OneLine(r.Name)), func(c rune) bool {
+	name := strings.Join(strings.FieldsFunc(strings.ToLower(leftTitle(r)), func(c rune) bool {
 		return !unicode.IsLetter(c) && !unicode.IsDigit(c)
 	}), "-")
 	if cut := []rune(name); len(cut) > 40 {
@@ -48,13 +57,13 @@ func keepLeft(r store.TabRecord, cwd, said string, now time.Time) {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n", cmp.Or(strings.TrimSpace(r.Key+" "+claude.OneLine(r.Name)), "Session"))
+	fmt.Fprintf(&b, "# %s\n\n", leftTitle(r))
 	fmt.Fprintf(&b, "Where this session was when it was asked to finish up and stop, in its own words, on %s.\n\n", now.Format("2 January 2006 at 15:04"))
 	fmt.Fprintf(&b, "- Folder: %s\n", cwd)
 	if id := currentSession(r); id != "" {
 		fmt.Fprintf(&b, "- Its conversation: Claude session %s\n", id)
 	}
-	fmt.Fprintf(&b, "\n%s\n", record.Redact(said))
+	fmt.Fprintf(&b, "\n%s\n", cleanSecrets(said))
 	file := leftFile(r)
 	err := os.MkdirAll(filepath.Dir(file), 0o700)
 	if err == nil {
