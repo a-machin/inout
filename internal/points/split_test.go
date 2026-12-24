@@ -42,6 +42,7 @@ func TestSplit(t *testing.T) {
 			[]string{"the map", "colours", "Home: logo", "Home: photo", "also the footer is wrong"}, false},
 		"thanks, then one more": {"1. the map\n2. colours\n3. search\nthanks!\nalso the footer is wrong", "thanks!",
 			[]string{"the map", "colours", "search", "also the footer is wrong"}, false},
+		"thanks, then two words":            {"1. the map\n2. colours\n3. search\nthanks!\nfooter too", "thanks!", []string{"the map", "colours", "search", "footer too"}, false},
 		"a name under a paragraph's thanks": {"1. the map 2. colours 3. search\n\nThanks\nSam", "Thanks\nSam", []string{"the map", "colours", "search"}, true},
 		"one that ends in a colon": {"1. the map\n2. colours\n3. search\nalso I get this error:\n```\nno map\n```", "",
 			[]string{"the map", "colours", "search", "also I get this error:\n```\nno map\n```"}, false},

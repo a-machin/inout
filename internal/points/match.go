@@ -114,18 +114,6 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 				m = rowLine.FindStringSubmatch(bare)
 			}
 		}
-		if m == nil && named && l.indent <= under {
-			other := numLine.FindStringSubmatch(bare)
-			if other == nil {
-				other = rowLine.FindStringSubmatch(bare)
-			}
-			if other != nil {
-				if _, ok := stateOf(strings.TrimSpace(strings.Trim(other[3], "| "))); ok {
-					at = 0 // the newest list's, which goes by bare numbers
-					continue
-				}
-			}
-		}
 		// What is under a point's line, further in or straight after it, is
 		// about it too, and can take back its "done".
 		if at > 0 && (l.indent > under || m == nil && (!gap || l.bullet)) {

@@ -272,8 +272,12 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	return list, true
 }
 
-// isName reports whether text, the line under "thanks", is who it's from.
-func isName(text string) bool { return len(strings.Fields(text)) <= 2 }
+// isName reports whether text, the line under "thanks", is who it's from: a
+// word, or two with capitals.
+func isName(text string) bool {
+	f := strings.Fields(text)
+	return len(f) <= 1 || len(f) == 2 && f[0] != strings.ToLower(f[0]) && f[1] != strings.ToLower(f[1])
+}
 
 // isSignOff reports whether p is only "thanks", with or without a name under it.
 func isSignOff(p string) bool {
