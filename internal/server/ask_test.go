@@ -209,6 +209,9 @@ func TestAskKeepsTheWholeTextToTheWindow(t *testing.T) {
 	var logged logBuffer
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
+	set := srv.tabs.cfg()
+	set.Notify = true
+	srv.tabs.setSettings(set)
 	srv.notify = func(title, text, _ string) { fmt.Fprintln(&logged, title, text) }
 	srv.settingsFile = paths.Settings()
 	raw, _ := json.Marshal(settingsAsked{Name: "plugins.tally.note", Value: value(secret)})

@@ -254,7 +254,16 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		}
 		return got.Settings[0].Value.Value, got.Change
 	}
-	repo := gitRepo(t, "timer")
+	// Not t.TempDir, whose name looks like a key, and those aren't kept.
+	repo, err := os.MkdirTemp("", "timer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(repo) })
+	if repo, err = filepath.EvalSymlinks(repo); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
 	if err := srv.work.SetLastRepo(p.ID, repo); err != nil {
 		t.Fatal(err)
 	}
