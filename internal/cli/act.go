@@ -11,7 +11,7 @@ import (
 // actFlags are the flags of inout act.
 var actFlags = []flagDoc{
 	{"--beside", "<tab>", "The other tab, for split-pane and swap-panes (this one without it)"},
-	{"--side", "<side>", "Where split-pane puts it: right, left, up or down"},
+	{"--side", "<side>", "Where split-pane puts it: right, left, up or down. For resize-pane: wider, narrower, taller or shorter"},
 	{"--name", "<name>", "The new name, for rename-tab"},
 	{"--project", "<project>", "Where to, for move-tab (the top level without it)"},
 	{"--confirmed", "<words>", "What the user said to allow it, when close-tab asks for that"},

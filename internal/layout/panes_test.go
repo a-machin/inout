@@ -310,3 +310,42 @@ func TestResizedAndSwappedLeaveTheOldValueAlone(t *testing.T) {
 		t.Fatalf("a change altered the panes it was made from: %+v", was)
 	}
 }
+
+// Room comes from the pane after, then the one before, then round the group,
+// and Back says whether the other way undoes it.
+func TestGrown(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	p, edge, back := row().Grown(area, "b", false, 4) // 100, 50, 50
+	wantSizes(t, "from the one after", p, area, false, 100, 54, 46)
+	if !edge || !back {
+		t.Error("the other way undoes that")
+	}
+	p, _, _ = p.Grown(area, "b", false, -4)
+	wantSizes(t, "and back", p, area, false, 100, 50, 50)
+	p, _, back = p.Grown(area, "b", false, 30)
+	least, _ := OnePane("a").Least()
+	wantSizes(t, "cut short", p, area, false, 100, 100-least, least)
+	if back {
+		t.Error("the other way takes more than was given")
+	}
+	p, _, back = p.Grown(area, "b", false, 10)
+	wantSizes(t, "from the one before", p, area, false, 90, 110-least, least)
+	if back {
+		t.Error("the other way gives it to the one after")
+	}
+	if _, edge, _ := row().Grown(area, "b", true, 4); edge {
+		t.Error("nothing is above or below it")
+	}
+	// b, c over d, in a row with a: once b has no more, a gives c room.
+	nested := OnePane("a").Beside("a", "b", SideRight).Beside("b", "d", SideDown).Beside("b", "c", SideRight)
+	of := func(p Panes, tab string) int {
+		panes, _ := p.Rects(area)
+		return panes[slices.IndexFunc(panes, func(p Pane) bool { return p.Tab == tab })].W
+	}
+	for range 3 {
+		nested, _, _ = nested.Grown(area, "c", false, 20)
+	}
+	if of(nested, "a") >= 100 || of(nested, "c") <= 100-of(nested, "b") {
+		t.Errorf("a is %d, b %d and c %d", of(nested, "a"), of(nested, "b"), of(nested, "c"))
+	}
+}

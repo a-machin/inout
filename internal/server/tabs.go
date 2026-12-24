@@ -203,6 +203,7 @@ type Tabs struct {
 	emojiRand  *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
+	unpinned   []unpinned            // pins agents removed, oldest first (see takePin)
 	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
 	notesMu    sync.Mutex            // held while a notes tab is found or opened
 
@@ -507,14 +508,20 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		rec.Parent = place.Record.ID
 	}
 	if !o.Unowned {
-		rec.OpenedBy = &store.Opener{Tab: opener}
-		if from.Record.Kind == agentKind {
-			rec.OpenedBy.Run = from.Record.Run
-		} else if c := from.Record.Claude; c != nil {
-			rec.OpenedBy.Session = c.ID
-		}
+		rec.OpenedBy = openerFor(from.Record)
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// openerFor is r's session as a tab it opens notes it.
+func openerFor(r store.TabRecord) *store.Opener {
+	by := &store.Opener{Tab: r.ID}
+	if r.Kind == agentKind {
+		by.Run = r.Run
+	} else if r.Claude != nil {
+		by.Session = r.Claude.ID
+	}
+	return by
 }
 
 // openingRecord is the record of the tab o asks for, in cwd, and the command
@@ -641,6 +648,12 @@ func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
+	return ts.newFloatShell(project, cwd, nil)
+}
+
+// newFloatShell is NewFloatShell for one a session opens: by, nil when it's
+// Ash, may type in it and close it.
+func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -648,7 +661,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by}, "", false)
 	if err != nil {
 		return nil, err
 	}

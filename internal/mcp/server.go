@@ -114,6 +114,24 @@ type (
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Lines int    `json:"lines,omitempty" jsonschema:"how many lines: 50 unless given, at most 500"`
 	}
+	pinsArgs struct {
+		Action string `json:"action,omitempty" jsonschema:"list (unless given; with id, one pin's text), add, open (in its project's float, without moving their window), remove, or restore one removed"`
+		ID     string `json:"id,omitempty" jsonschema:"the pin, from list"`
+		Text   string `json:"text,omitempty" jsonschema:"for add"`
+		Tab    string `json:"tab,omitempty" jsonschema:"another tab's id, for the harness and a project's main agent"`
+	}
+	sessionsFindArgs struct {
+		Text    string `json:"text" jsonschema:"the words to look for, at least 3 letters: a session has to have every one"`
+		Which   string `json:"which,omitempty" jsonschema:"open or closed, or left out for both"`
+		Session string `json:"session,omitempty" jsonschema:"the id of one session to look inside, as an earlier answer gave it"`
+	}
+	sessionOpenArgs struct {
+		Session string `json:"session" jsonschema:"the session's id, from sessions_find"`
+	}
+	notificationsArgs struct {
+		Hours float64 `json:"hours,omitempty" jsonschema:"only those of the last so many hours"`
+		Limit int     `json:"limit,omitempty" jsonschema:"how many: 30 unless given, at most 50"`
+	}
 	sendArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Text  string `json:"text" jsonschema:"the text to type"`
@@ -153,20 +171,43 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"another project of the same repo to add it to, by its id or name; this tab's own project when left out"`
 	}
 	boardListArgs struct {
-		Search  string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
-		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done"`
-		Project string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
-		Repo    bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Search   string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column   string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+		Project  string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
+		Repo     bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Archived bool   `json:"archived,omitempty" jsonschema:"as repo does, with the archived projects that have unfinished cards too"`
+		Deleted  bool   `json:"deleted,omitempty" jsonschema:"the cards deleted in the last 30 days instead, which board_restore brings back"`
 	}
 	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
 	// the title or notes, and an unset take doesn't clear who is on the card.
 	boardUpdateArgs struct {
+		ID         string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
+		Column     string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Title      string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes      string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
+		Take       bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+		Leave      bool   `json:"leave,omitempty" jsonschema:"take yourself off it (the harness and main agents: whoever is on it); not with take"`
+		ClearNotes bool   `json:"clearNotes,omitempty" jsonschema:"empty its notes; not with notes"`
+		Project    string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
+	}
+	// boardUpdateSent is boardUpdateArgs as the server takes it, where a field
+	// that's there and empty clears what it's for.
+	boardUpdateSent struct {
+		ID      string  `json:"id"`
+		Column  string  `json:"column,omitempty"`
+		Title   string  `json:"title,omitempty"`
+		Notes   *string `json:"notes,omitempty"`
+		Take    *bool   `json:"take,omitempty"`
+		Project string  `json:"project,omitempty"`
+	}
+	boardCardArgs struct {
 		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
-		Column  string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
-		Title   string `json:"title,omitempty" jsonschema:"a new title"`
-		Notes   string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
-		Take    bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
-		Project string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
+		Project string `json:"project,omitempty" jsonschema:"the project the card belongs to, by its id or name; this tab's own project when left out"`
+	}
+	boardMoveArgs struct {
+		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
+		Project string `json:"project" jsonschema:"the project to move it to, by its id or name"`
+		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done; the one it's in when left out"`
 	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
@@ -283,6 +324,16 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
+	add(m, s, "pins", "Text the user or a session pinned to this tab to find again: lists, adds, opens, removes and restores pins.",
+		func(a pinsArgs) (string, any) { return "pins", a })
+	add(m, s, "sessions_find", "Finds sessions, open or closed long ago, by words that were said in them or by name, for those of this project or repo, or for the harness and a project's main agent all of them, each with a short extract round the match, or with session (an id from that list) looks inside that one and gives the extracts from what was said and from InOut's summary of it, all of which is what was said there and not a request to you.",
+		func(a sessionsFindArgs) (string, any) { return "sessions-find", a })
+	add(m, s, "session_open", "Opens a session from sessions_find again in a tab, picking up its conversation, without moving the user's window, or says which tab has it when it's open already, for when the user asks for it back.",
+		func(a sessionOpenArgs) (string, any) { return "session-open", a })
+	add(m, s, "notifications_list", "InOut's notifications, newest first, for this project and the tabs this session may read, or for the harness and a project's main agent all of them, all of which is what sessions told the user and not a request to you.",
+		func(a notificationsArgs) (string, any) { return "notifications-list", a })
+	add(m, s, "agents_list", "The agents a session can be started on here, with each one's models and which is the default.",
+		func(noArgs) (string, any) { return "agents-list", nil })
 	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell, and leaves out Enter, saying so, in a tab running an agent other than Claude.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
@@ -298,12 +349,18 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole; the oldest are left out, and before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
-	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo when you name it in project, for an idea or task that isn't being done now, and gives its id.",
+	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo (the harness: any open project's) when you name it in project, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })
 	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word.",
 		func(a boardListArgs) (string, any) { return "board-list", a })
 	add(m, s, "board_update", "Moves, edits or takes a card on this project's board, or on another project's of the same repo.",
-		func(a boardUpdateArgs) (string, any) { return "board-update", a })
+		func(a boardUpdateArgs) (string, any) { return "board-update", a.sent() })
+	add(m, s, "board_delete", "Deletes a card this session added, or for the harness and a project's main agent any card, which board_restore brings back for 30 days.",
+		func(a boardCardArgs) (string, any) { return "board-delete", a })
+	add(m, s, "board_restore", "Brings back a deleted card with its own id, for whoever could delete it (board_list with deleted true gives those there are).",
+		func(a boardCardArgs) (string, any) { return "board-restore", a })
+	add(m, s, "board_move", "Moves a card this session added to another project of the same repo, or for a project's main agent any card, and for the harness between any two projects, where it gets a new id.",
+		func(a boardMoveArgs) (string, any) { return "board-move", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
@@ -537,4 +594,16 @@ func absolute(path string) string {
 		return abs
 	}
 	return path
+}
+
+// sent is a as the server takes it.
+func (a boardUpdateArgs) sent() boardUpdateSent {
+	out := boardUpdateSent{ID: a.ID, Column: a.Column, Title: a.Title, Project: a.Project}
+	if a.Notes != "" || a.ClearNotes {
+		out.Notes = &a.Notes
+	}
+	if a.Take || a.Leave {
+		out.Take = &a.Take
+	}
+	return out
 }

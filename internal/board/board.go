@@ -98,10 +98,12 @@ type Sent struct {
 // Change is an update to a card; a nil field is left as it is.
 // Mover, when a change moves a card to doing and nobody is on it, is who
 // goes on it (unless On says otherwise); the store settles it under its lock
-// so two movers can't both be put on one card.
+// so two movers can't both be put on one card. Leaver, when On is "", is who
+// comes off: somebody else on the card stays. "" takes anyone off.
 type Change struct {
 	Column, Title, Notes, On *string
 	Mover                    string
+	Leaver                   string
 	// Was is the title and notes the change was made to. A card that has
 	// others by now keeps them (ErrChanged). Only what the change is to
 	// counts, and nil is any.
@@ -146,10 +148,12 @@ func stampOf(path string) stamp {
 }
 
 // file is board.json: the next id to give out, so a deleted card's id is
-// never used again, and the cards in the order they were added.
+// never used again, the cards in the order they were added, and the deleted
+// ones in the order they were deleted.
 type file struct {
-	Next  int    `json:"next"`
-	Cards []Card `json:"cards"`
+	Next    int    `json:"next"`
+	Cards   []Card `json:"cards"`
+	Deleted []Gone `json:"deleted,omitempty"`
 }
 
 // Open opens the board in projectDir, which need not have a file yet.
@@ -230,6 +234,8 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 		c.Notes, c.Edited = cut(*ch.Notes, MaxNotes), now.Unix()
 	}
 	switch {
+	case ch.On != nil && *ch.On == "" && ch.Leaver != "" && c.On != "" && c.On != ch.Leaver:
+		return Card{}, fmt.Errorf("%s is on that card, and you're not", c.On)
 	case ch.On != nil:
 		c.On = strings.TrimSpace(*ch.On)
 	case ch.Column != nil && *ch.Column == Doing && c.On == "":
@@ -243,22 +249,6 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 		return Card{}, err
 	}
 	return c, nil
-}
-
-// Delete takes the card with id off the board; its id is not given out again.
-func (b *Board) Delete(id string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	f, err := b.readToChange()
-	if err != nil {
-		return err
-	}
-	i := indexOf(f.Cards, id)
-	if i < 0 {
-		return ErrNoCard
-	}
-	f.Cards = append(f.Cards[:i], f.Cards[i+1:]...)
-	return b.write(f)
 }
 
 // List gives the cards that match search (see Matches) and are in column
@@ -345,7 +335,7 @@ func (b *Board) readToChange() (file, error) {
 func (b *Board) read() (file, error) {
 	at := stampOf(b.path)
 	if at != (stamp{}) && at == b.gotAt {
-		return file{b.got.Next, slices.Clone(b.got.Cards)}, nil
+		return file{Next: b.got.Next, Cards: slices.Clone(b.got.Cards), Deleted: slices.Clone(b.got.Deleted)}, nil
 	}
 	b.gotAt = stamp{}
 	f := file{Next: 1}
@@ -363,16 +353,22 @@ func (b *Board) read() (file, error) {
 	}
 	b.logged = ""
 	// Ids stay ahead of every card, even if the file's counter is behind.
-	for i, c := range f.Cards {
-		f.Cards[i].Waiting = false // never the file's to say
-		if n, err := strconv.Atoi(strings.TrimPrefix(c.ID, "b")); err == nil && n >= f.Next {
+	ahead := func(id string) {
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "b")); err == nil && n >= f.Next {
 			f.Next = n + 1
 		}
+	}
+	for i, c := range f.Cards {
+		f.Cards[i].Waiting = false // never the file's to say
+		ahead(c.ID)
+	}
+	for _, g := range f.Deleted {
+		ahead(g.ID)
 	}
 	if f.Next < 1 {
 		f.Next = 1
 	}
-	b.got, b.gotAt = file{f.Next, slices.Clone(f.Cards)}, at
+	b.got, b.gotAt = file{Next: f.Next, Cards: slices.Clone(f.Cards), Deleted: slices.Clone(f.Deleted)}, at
 	return f, nil
 }
 

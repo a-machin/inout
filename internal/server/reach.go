@@ -395,7 +395,13 @@ var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
 	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
-	"act": true,
+	"act": true, "sessions-find": true, "session-open": true, "notifications-list": true,
+	"board-add": true, "board-list": true, "board-update": true, "board-delete": true, "board-restore": true, "board-move": true,
+}
+
+// changesBoard are the calls that change a board.
+var changesBoard = map[string]bool{
+	"board-add": true, "board-update": true, "board-delete": true, "board-restore": true, "board-move": true, "board-send": true, "board-fold": true,
 }
 
 // notItsTab is why call m is refused when it says it's from a main agent's
@@ -418,6 +424,20 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		if _, _, _, ok := s.pluginAction(m.Args); ok && !s.runsIn(proc.Peer(conn), m.Caller) {
 			return errors.New("it didn't come from a program running in that tab, and a plugin's command is run as the tab it's run in")
 		}
+	}
+	if m.Op == "pins" { // a tab's own pins, by who it says it is
+		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+			return errors.New("it didn't come from a program running in that tab, and pins are used as the tab it's run in")
+		}
+		return nil
+	}
+	// Which cards a session may change is by who it is, and the board tab may
+	// change any.
+	if changesBoard[m.Op] && m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+		if s.tabs.isReturning(m.Caller) {
+			return errors.New("InOut is still bringing this tab back, so nothing was changed: try again in a moment")
+		}
+		return fmt.Errorf("this call says it's from tab %s, but it didn't come from a program running in that tab, so nothing on the board was changed", s.numberOf(m.Caller))
 	}
 	if !asMainAgent[m.Op] {
 		return nil
