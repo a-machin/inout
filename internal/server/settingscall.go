@@ -6,12 +6,17 @@ package server
 // ones settings.AsksFirst names are put to the user in InOut's window first.
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
+	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -35,6 +40,8 @@ type settingsAsked struct {
 	Changes bool    `json:"changes"` // list the last changes
 }
 
+const looksSecret = "something in it looks like a password or key"
+
 // listedChanges is how many changes the list gives.
 const listedChanges = 20
 
@@ -49,7 +56,8 @@ type projectSettingsAnswer struct {
 // projectSetting is one setting in that answer.
 type projectSetting struct {
 	settings.Value
-	About string `json:"about,omitempty"` // what it's for, when they're listed
+	About    string `json:"about,omitempty"`    // what it's for, when they're listed
+	NotShown string `json:"notShown,omitempty"` // why there's no value
 }
 
 // ownSettingsAnswer is what it gives for InOut's own.
@@ -94,9 +102,9 @@ func madeOf(c settingslog.Change) changeMade {
 // asker puts a question to the user and gives the ask call's answer.
 type asker func(questionArgs) (string, error)
 
-// askSettings is the settings call from c's program, which waits when the user
+// callSettings is the settings call from c's program, which waits when the user
 // has to be asked.
-func (c *client) askSettings(m protocol.Message) {
+func (c *client) callSettings(m protocol.Message) {
 	c.answerLater(m, func() (any, error) {
 		if err := c.srv.notItsTab(m, c.conn); err != nil {
 			return nil, err
@@ -130,6 +138,8 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 	switch {
 	case does > 1:
 		return nil, errors.New("give one of a value, clear, undo and changes, not both")
+	case (a.Undo != "" || a.Changes) && (a.Name != "" || a.Project != ""):
+		return nil, errors.New("undo and changes go by themselves, with no project or name")
 	case (a.Value != nil || a.Clear) && a.Name == "":
 		return nil, errors.New("say which setting to change, by its name")
 	}
@@ -198,6 +208,9 @@ func (s *Server) projectAnswer(id, name string, made changeMade) (any, error) {
 			if made != (changeMade{}) {
 				v.About = ""
 			}
+			if raw, err := settings.Raw(v.Value.Value); err == nil && setupfile.LooksSecret(v.Name, raw) {
+				v.Value.Value, v.Main, v.Project, v.NotShown = nil, nil, nil, looksSecret
+			}
 			out.Settings = append(out.Settings, v)
 		}
 	}
@@ -257,7 +270,15 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		}
 		c.Name, c.To = name, to
 	}
-	if err := s.askSetting(ask, c.Name, c.To); err != nil {
+	if c.Name == "agent" {
+		if err := s.withoutModel(&c); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.newMistakes(c); err != nil {
+		return nil, err
+	}
+	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...)); err != nil {
 		return nil, err
 	}
 	c, err := settingslog.Make(s.settingsFile, paths.SettingChanges(), c)
@@ -279,8 +300,31 @@ func ownName(name string) (string, error) {
 	if name == "name" || name == "repo" || settings.ForProject(name) == nil {
 		return "", fmt.Errorf("%s is one of a project's settings: say which project, or \"this\" for the one you're in", name)
 	}
-	name, _, err := settings.Parse(name, "0") // one inside plugins
+	any := "0"
+	if strings.Count(name, ".") == 1 { // a whole plugin's
+		any = "{}"
+	}
+	name, _, err := settings.Parse(name, any) // one inside plugins
 	return name, err
+}
+
+// withoutModel checks that c's agent is one there is, and takes out the model
+// chosen for the one before it, as changing a project's does.
+func (s *Server) withoutModel(c *settingslog.Change) error {
+	if c.To != nil {
+		var id string
+		if err := json.Unmarshal(c.To, &id); err != nil {
+			return err
+		}
+		if _, _, err := agent.Open(paths.Agents()).Get(id); id != "" && err != nil {
+			return err
+		}
+	}
+	was, err := settings.RawValue(s.settingsFile, "agent")
+	if err == nil && !settings.SameValue(was, c.To) {
+		c.With = []settings.Move{{Name: "model"}}
+	}
+	return err
 }
 
 // themesThere is why to, a theme setting, can't be had: a theme it names isn't
@@ -298,35 +342,41 @@ func (s *Server) themesThere(to json.RawMessage) error {
 	return nil
 }
 
-// askSetting puts the change of a setting to to, nil for its default, to the
-// user when it's one only they may change. The error is why it isn't to go
-// ahead.
-func (s *Server) askSetting(ask asker, name string, to json.RawMessage) error {
-	if !settings.AsksFirst(name) {
-		return nil
-	}
-	was, err := settings.RawValue(s.settingsFile, name)
-	if err != nil {
-		return err
-	}
-	if settings.SameValue(was, to) {
-		return nil
-	}
-	in := func(v json.RawMessage) string {
-		switch {
-		case v == nil:
-			return "InOut's default"
-		case setupfile.LooksSecret(name, v):
-			return "something that looks like a password or key"
+// askSettings puts moves, one change, to the user when any is of a setting only
+// they may change. The error is why it isn't to go ahead.
+func (s *Server) askSettings(ask asker, moves []settings.Move) error {
+	was := make([]json.RawMessage, len(moves))
+	var parts []string
+	var one settings.Setting
+	asks := false
+	for i, m := range moves {
+		var err error
+		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
+			return err
 		}
-		return string(v)
+		if settings.SameValue(was[i], m.To) {
+			continue
+		}
+		asks = asks || settings.AsksFirst(m.Name)
+		set, known := settings.Named(m.Name)
+		label := m.Name
+		if known {
+			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
+		}
+		one = set
+		parts = append(parts, label+"\n"+wasAndWouldBe(m.Name, was[i], m.To))
 	}
-	label, about := name, ""
-	if set, ok := settings.Named(name); ok {
-		label, about = set.Label, "\n\n"+set.About
+	if !asks {
+		return nil
 	}
-	answer, err := ask(questionArgs{Title: fmt.Sprintf("Change %q in your settings?", label), Yes: "change it",
-		Body: fmt.Sprintf("%s\nNow: %s\nIt would be: %s%s", name, in(was), in(to), about)})
+	q := questionArgs{Title: fmt.Sprintf("Change %d of your settings?", len(parts)), Yes: "change them", Body: strings.Join(parts, "\n\n")}
+	if len(parts) == 1 {
+		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"
+		if one.About != "" {
+			q.Body += "\n\n" + one.About
+		}
+	}
+	answer, err := ask(q)
 	switch {
 	case err != nil:
 		return err
@@ -338,10 +388,84 @@ func (s *Server) askSetting(ask asker, name string, to json.RawMessage) error {
 		return errors.New("the user said no, so nothing was changed")
 	}
 	// The answer can take minutes, and was to what the question said.
-	if now, err := settings.RawValue(s.settingsFile, name); err != nil {
-		return err
-	} else if !settings.SameValue(now, was) {
-		return fmt.Errorf("%s changed while the user was being asked, so nothing was done: read it again", name)
+	for i, m := range moves {
+		if now, err := settings.RawValue(s.settingsFile, m.Name); err != nil {
+			return err
+		} else if !settings.SameValue(now, was[i]) {
+			return fmt.Errorf("%s changed while the user was being asked, so nothing was done: read it again", m.Name)
+		}
+	}
+	return nil
+}
+
+// wasAndWouldBe is a setting's old and new value for the question. Of a table
+// it's only the entries that differ. The new one is always whole, as it's what
+// the user says yes to. An old one that looks like a password isn't shown.
+func wasAndWouldBe(name string, was, to json.RawMessage) string {
+	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	table := func(raw json.RawMessage, into *map[string]json.RawMessage) bool {
+		return raw == nil || json.Unmarshal(raw, into) == nil
+	}
+	if (was != nil || to != nil) && table(was, &before) && table(to, &after) && len(before)+len(after) > 0 {
+		all := maps.Clone(before)
+		maps.Copy(all, after)
+		var lines []string
+		for _, key := range slices.Sorted(maps.Keys(all)) {
+			if settings.SameValue(before[key], after[key]) {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", key, oldValue(name+"."+key, before[key], "not there now"), newValue(after[key], "taken out")))
+		}
+		return strings.Join(lines, "\n")
+	}
+	return "Now: " + oldValue(name, was, "InOut's default") + "\nIt would be: " + newValue(to, "InOut's default")
+}
+
+func oldValue(name string, v json.RawMessage, none string) string {
+	if v != nil && setupfile.LooksSecret(name, v) {
+		return "something that looks like a password or key"
+	}
+	return newValue(v, none)
+}
+
+func newValue(v json.RawMessage, none string) string {
+	var line bytes.Buffer
+	if v == nil || json.Compact(&line, v) != nil {
+		return none
+	}
+	return line.String()
+}
+
+// newMistakes is why c would put a mistake in the settings file that isn't
+// there now, or nil.
+func (s *Server) newMistakes(c settingslog.Change) error {
+	next := settings.Read(s.settingsFile)
+	mistakes := func(f settings.File) (out []string) {
+		set, _ := f.Settings(settings.Settings{})
+		for _, p := range set.Problems {
+			out = append(out, p.Text)
+		}
+		for _, p := range keys.OwnProblems(set) {
+			out = append(out, p.Text)
+		}
+		return out
+	}
+	before := mistakes(next)
+	for _, m := range append([]settings.Move{c.Move}, c.With...) {
+		var err error
+		if m.To == nil {
+			next, err = next.Without(m.Name)
+		} else {
+			next, err = next.With(m.Name, m.To)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, text := range mistakes(next) {
+		if !slices.Contains(before, text) {
+			return errors.New(text)
+		}
 	}
 	return nil
 }
@@ -403,7 +527,7 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 // or key: an answer goes to a model.
 func (o *ownSetting) hide(raw json.RawMessage) {
 	if raw != nil && setupfile.LooksSecret(o.Name, raw) {
-		o.Value, o.NotShown = nil, "something in it looks like a password or key"
+		o.Value, o.NotShown = nil, looksSecret
 	}
 }
 
@@ -455,30 +579,49 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 		return nil, errors.New("that change isn't in the list: changes gives the last ones with their ids")
 	}
 	c := all[at]
-	back := changeMade{Note: "put back"}
 	if c.Project != "" {
 		p, err := s.settingsProject(r, c.Project)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.undoForProject(p.ID, id, who); err != nil {
+		back, err := s.undoForProjectAs(p.ID, id, who)
+		if err != nil {
 			return nil, err
 		}
 		if mainAgent(r, s.mainOf) {
 			s.logAct(r, loggedAct{Did: "put back " + c.Name, Project: p.ID})
 		}
-		return s.projectAnswer(p.ID, c.Name, back)
+		return s.projectAnswer(p.ID, c.Name, madeOf(back))
 	}
 	if !c.Undone && !c.Hidden { // else Undo says why not
-		for _, m := range append([]settings.Move{c.Move}, c.With...) {
-			if err := s.askSetting(ask, m.Name, m.From); err != nil {
+		back := append([]settings.Move{c.Move}, c.With...)
+		for i, m := range back {
+			back[i].From, back[i].To = m.To, m.From
+			now, err := settings.RawValue(s.settingsFile, m.Name)
+			if err != nil {
 				return nil, err
 			}
+			if !settings.SameValue(now, m.To) {
+				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
+			}
+		}
+		if err := s.askSettings(ask, back); err != nil {
+			return nil, err
 		}
 	}
-	if _, err := settingslog.Undo(s.settingsFile, paths.SettingChanges(), id, who.name, who.tab); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
+	undo, err := settingslog.Undo(s.settingsFile, paths.SettingChanges(), id, who.name, who.tab)
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		undo.ID = ""
+	} else if err != nil {
 		return nil, err
 	}
 	s.settingsChanged(nil)
-	return s.ownAnswer(c.Name, back)
+	made := madeOf(undo)
+	if n := len(undo.With); n > 0 {
+		made.Note = fmt.Sprintf("%d other settings that changed with it were put back too", n)
+		if n == 1 {
+			made.Note = undo.With[0].Name + " changed with it, and was put back too"
+		}
+	}
+	return s.ownAnswer(c.Name, made)
 }

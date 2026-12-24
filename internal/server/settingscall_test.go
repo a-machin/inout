@@ -150,7 +150,7 @@ func TestSomeSettingsAskTheUserFirst(t *testing.T) {
 	if _, asked, fail := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "shell", Clear: true}); len(asked) != 1 || !strings.Contains(asked[0].Body, "InOut's default") || !strings.Contains(fail, "said no") {
 		t.Errorf("clearing asked %+v, %q", asked, fail)
 	}
-	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.token", Value: value("made-up-word")}); fail != "" || len(asked) != 1 || strings.Contains(asked[0].Body, "made-up-word") {
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.token", Value: value("made-up-word")}); fail != "" || len(asked) != 1 {
 		t.Errorf("a token asked %+v, %q", asked, fail)
 	}
 	if got, _, fail := ownCall(t, srv, ids["agent"], "", settingsAsked{Name: "plugins.tally.token"}); fail != "" || got.Settings[0].Value != nil || got.Settings[0].NotShown == "" {
@@ -205,24 +205,126 @@ func TestSettingsListAndWhatIsRefused(t *testing.T) {
 	}
 }
 
-// Over the socket the question goes to the window, and its answer is waited for.
-func TestASettingAskedOverTheSocket(t *testing.T) {
-	srv, _, ids, dial, win := askServer(t)
-	srv.settingsFile = paths.Settings()
-	win.greetAsking()
+// A caller is only what INOUT_TAB_ID said, so a program outside the tab can't
+// change a project's settings as it, or put a change under its name.
+func TestSettingsAreChangedAsTheTabTheyreRunIn(t *testing.T) {
+	_, _, ids, dial, _ := askServer(t)
 	nc := dial()
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "settings", Caller: ids["agent"],
-		Args: []byte(`{"name": "prefix", "value": "ctrl+a"}`)}); err != nil {
+		Args: []byte(`{"name": "vim", "value": "on"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	q := win.next("the question", isType(protocol.TypeAsk))
-	if !strings.Contains(q.Text, `"ctrl+a"`) {
-		t.Errorf("asked %+v", q)
-	}
-	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "y"})
 	nc.SetReadDeadline(time.Now().Add(busy))
-	m, err := protocol.NewDecoder(nc).Next()
-	if err != nil || m.Error != "" || !strings.Contains(string(m.Data), `"ctrl+a"`) {
+	if m, err := protocol.NewDecoder(nc).Next(); err != nil || !strings.Contains(m.Error, "running in that tab") {
 		t.Errorf("got %+v, %v", m, err)
+	}
+}
+
+// The new value is always shown whole: something that looks like a token
+// mustn't hide the command the user is saying yes to.
+func TestTheQuestionShowsWhatTheyAgreeTo(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"plugins": {"tally": {"limit": 3, "token": "made-up-old"}}, "keys": {"forum": "prefix F", "board": "prefix B"}}`, "agent")
+	for _, tc := range []struct {
+		name, value string
+		has, hasnt  []string
+	}{
+		{"edit", `["sh", "-c", "made-up-command", "--token=abc"]`, []string{"made-up-command", "--token=abc"}, nil},
+		{"plugins.tally", `{"limit": 4, "token": "made-up-old"}`, []string{"limit: 3, and would be 4"}, []string{"made-up-old", "token"}},
+		{"plugins.tally.token", "made-up-new", []string{"made-up-new", "password or key"}, []string{"made-up-old"}},
+		{"keys", `{"forum": "prefix G", "board": "prefix B"}`, []string{`forum: "prefix F", and would be "prefix G"`}, []string{"board"}},
+	} {
+		_, asked, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: tc.name, Value: value(tc.value)})
+		if len(asked) != 1 {
+			t.Fatalf("%s asked %+v", tc.name, asked)
+		}
+		for _, w := range tc.has {
+			if !strings.Contains(asked[0].Body, w) {
+				t.Errorf("%s: no %s in %s", tc.name, w, asked[0].Body)
+			}
+		}
+		for _, w := range tc.hasnt {
+			if strings.Contains(asked[0].Body, w) {
+				t.Errorf("%s: %s is in %s", tc.name, w, asked[0].Body)
+			}
+		}
+	}
+}
+
+// A change of several settings is put back with one question that has them all,
+// and none is asked about one that has been changed since.
+func TestUndoingAChangeOfSeveral(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"vim": true, "shell": "/bin/bash", "edit": ["vi"]}`, "agent")
+	c, err := settingslog.Make(srv.settingsFile, paths.SettingChanges(), settingslog.Change{Move: settings.Move{Name: "vim"},
+		With: []settings.Move{{Name: "shell"}, {Name: "edit"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Undo: c.ID}); len(asked) != 1 || !strings.Contains(asked[0].Body, "/bin/bash") || !strings.Contains(asked[0].Body, `["vi"]`) || !strings.Contains(fail, "said no") {
+		t.Fatalf("asked %+v, %q", asked, fail)
+	}
+	got, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Undo: c.ID})
+	if fail != "" || got.Change == "" || !strings.Contains(got.Note, "2 other") || inFile(t, srv, "shell") != `"/bin/bash"` || inFile(t, srv, "vim") != "true" {
+		t.Fatalf("got %+v, %q", got, fail)
+	}
+	if err := settings.Set(srv.settingsFile, "shell", "/bin/zsh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Undo: got.Change}); len(asked) != 0 || !strings.Contains(fail, "changed since") {
+		t.Errorf("a stale one asked %+v, %q", asked, fail)
+	}
+}
+
+func TestChangingTheAgentTakesItsModelOut(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"model": "opus"}`, "agent")
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "agent", Value: value("codx")}); len(asked) != 0 || !strings.Contains(fail, "no such agent") {
+		t.Errorf("one there isn't: asked %+v, %q", asked, fail)
+	}
+	got, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "agent", Value: value("codex")})
+	if fail != "" || len(asked) != 1 || !strings.Contains(asked[0].Body, "model") || inFile(t, srv, "model") != "" {
+		t.Fatalf("asked %+v, %q, the model is %s", asked, fail, inFile(t, srv, "model"))
+	}
+	if _, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Undo: got.Change}); fail != "" || inFile(t, srv, "model") != `"opus"` || inFile(t, srv, "agent") != "" {
+		t.Errorf("undoing gave %q, the model is %s", fail, inFile(t, srv, "model"))
+	}
+}
+
+// What would leave a mistake in the file is refused before anything is asked.
+func TestASettingThatWouldBeAMistake(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"keypopup": {"delayMs": 5}, "Plugins": {"tally": {"limit": 3}}}`, "agent")
+	for name, v := range map[string]string{"keys": `{"no-such-action": "ctrl+n"}`, "keyPopup.corner": "top-left", "plugins.tally.limit": "4"} {
+		before, _ := os.ReadFile(srv.settingsFile)
+		_, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)})
+		if after, _ := os.ReadFile(srv.settingsFile); fail == "" || len(asked) != 0 || string(after) != string(before) {
+			t.Errorf("%s: %q, asked %+v, the file has %s", name, fail, asked, after)
+		}
+	}
+}
+
+// A project's answers leave out what looks like a password too, and a repo's
+// own project keeps its name.
+func TestProjectSettingsNotShownOrChanged(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(settingsAsked{Project: p.ID, Name: "about", Value: value("The password: made-up-word")})
+	for _, raw := range [][]byte{args, []byte(`{"project": "` + p.ID + `"}`)} {
+		got, err := srv.settingsCall(ids["harness"], raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := json.Marshal(got); strings.Contains(string(out), "made-up-word") {
+			t.Errorf("%s gave %s", raw, out)
+		}
+	}
+	if err := srv.work.SetHome(p.ID, "/made/up/timer"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.settingsCall(ids["harness"], []byte(`{"project": "`+p.ID+`", "name": "name", "value": "Egg timer"}`), nil); err == nil || !strings.Contains(err.Error(), "can't be renamed") {
+		t.Errorf("renaming a repo's own project gave %v", err)
+	}
+	if _, err := srv.settingsCall(ids["harness"], []byte(`{"project": "this", "changes": true}`), nil); err == nil {
+		t.Error("changes took a project")
 	}
 }

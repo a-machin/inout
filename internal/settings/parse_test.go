@@ -16,6 +16,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"keys", `{"new-tab": "ctrl+n"}`, "keys", `{"new-tab":"ctrl+n"}`},
 		{"model", "5", "model", `"5"`},
 		{"notifications.quiet", "22:00-07:00", "notifications.quiet", `"22:00-07:00"`},
+		{"plugins.tally", `{"limit": 3}`, "plugins.tally", `{"limit":3}`},
 		{"plugins.tally.limit", "3", "plugins.tally.limit", "3"},
 		{"plugins.tally.word", "hello there", "plugins.tally.word", `"hello there"`},
 	} {
@@ -35,7 +36,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"plugins.", "1", "changed as a whole"},
 		{"notifications.quiet", "late", "24-hour"},
 	} {
-		if _, raw, err := Parse(tc.name, tc.text); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, raw, err := Parse(tc.name, tc.text); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "is used") {
 			t.Errorf("%s %q gave %s, %v, want %q", tc.name, tc.text, raw, err, tc.want)
 		}
 	}

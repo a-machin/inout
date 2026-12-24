@@ -9,7 +9,8 @@ Example: you tell the session in front of you "make my theme Nord and stop this 
 - `project` says whose settings: an id, a name, or `this` for the session's own project. With none they're InOut's own.
 - With nothing else it lists them. InOut's own come as name, label and value only, as there are 41. One asked for by name also has what it's for, what it can be and when it applies. A project's list always says what each is for.
 - `name` with `value` sets one, and with `clear` takes it out. Values come as text: `off`, `24`, or JSON for a list or table, which is given whole. The value is checked by reading a file with only that in it, so by the code that reads yours.
-- A theme has to be there and readable.
+- A theme or an agent has to be there and readable. A change that would put a mistake in the file that isn't there now is refused, such as a shortcut for an action InOut doesn't have. A plugin's own idea of what its setting can be isn't checked: the settings page says when it's wrong.
+- Changing `agent` takes out the `model` chosen for the one before it, in the same change, as it does for a project.
 - `changes` lists the last 20 changes the session may undo, with who made each. `undo` takes one's id.
 - Every change goes through `settingslog.Make`, always with the session's name and tab, so an agent's change is never joined to one of yours. The windows and the server then read the file again, as after a change on the page.
 - A project's name and repo are in its list too, as on the page.
@@ -21,11 +22,11 @@ Example: you tell the session in front of you "make my theme Nord and stop this 
 | The harness and any main agent | read, change | read, change | read, change |
 | Any other session, and a Claude in a float | read, change | read, change | none |
 
-Any session, because you ask whichever one is in front of you. What a main agent does to a project's settings is also a line in `main-agent-acts.jsonl`.
+Any session, because you ask whichever one is in front of you. The call has to come from a program running in the tab it says it's from, so a session can't act as one in another project. What a main agent does to a project's settings is also a line in `main-agent-acts.jsonl`. `project_set_repo` stays the main agents' own; any session can change its project's repo here.
 
 ## What asks you first
 
-`settings.AsksFirst` has the list: everything marked as starting a program (`shell`, `view`, `edit`), and `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. The question has the old and the new value, in InOut's window (see `2026-12-24-inout-asks-first-design.md`). Undoing one asks too. If the setting changes while the question is up, nothing is done.
+`settings.AsksFirst` has the list: everything marked as starting a program (`shell`, `view`, `edit`), and `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. The question has the old and the new value, in InOut's window (see `2026-12-24-inout-asks-first-design.md`). For a table it has only the entries that differ. Undoing one asks too, with one question for everything the undo puts back. If the setting changes while the question is up, nothing is done.
 
 Nothing in a project's settings asks: a project can't have one that names a program, its `agent` is one of the agents you've set up, and each change can be undone.
 
@@ -33,7 +34,7 @@ The question guards against a mistake or a misled agent. An agent with a shell r
 
 ## What isn't shown
 
-A value that looks like a password or key is left out of answers and of the question, and the list of changes doesn't keep it, so that change can't be undone.
+A value that looks like a password or key is left out of answers, and the list of changes doesn't keep it, so that change can't be undone. The question leaves out an old one too, but always has the new value whole: otherwise a made-up token in a command would hide the command you're saying yes to.
 
 ## Asked once
 

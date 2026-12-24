@@ -65,7 +65,9 @@ func (c *client) answerLater(m protocol.Message, do func() (any, error)) {
 			reply.Data, _ = json.Marshal(answer)
 		}
 		c.conn.SetWriteDeadline(time.Now().Add(time.Second))
-		c.enc.Send(reply)
+		if err := c.enc.Send(reply); errors.Is(err, protocol.ErrTooLong) {
+			c.enc.Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Error: "the answer to " + m.Op + " was too long to send"})
+		}
 		c.conn.Close()
 	}()
 }

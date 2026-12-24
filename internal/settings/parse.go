@@ -42,6 +42,11 @@ func Parse(name, text string) (string, json.RawMessage, error) {
 			}
 		}
 	}
+	if n, isNumber := v.(int); isNumber {
+		if err := s.Check(n); err != nil { // the reader's words are for one it has replaced
+			return name, nil, err
+		}
+	}
 	raw, err := marshal(v)
 	if err != nil {
 		return name, nil, err

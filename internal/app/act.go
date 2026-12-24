@@ -320,7 +320,11 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		if a.Project == "" {
 			return nil, "the top level has no settings of its own: settings opens the main ones"
 		}
-		return m.openProjectSettings(a.Project), ""
+		cmd = m.openProjectSettings(a.Project)
+		if m.placeShowing() && m.settingsPage.here != a.Project {
+			return cmd, "something typed in another project's settings isn't saved, so those stayed up"
+		}
+		return cmd, ""
 	case "help":
 		return m.openHelp(), ""
 	case "previous-session", "last-project", "go-to-needs-you", "go-back":

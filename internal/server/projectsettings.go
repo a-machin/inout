@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"reflect"
@@ -185,6 +186,8 @@ func (s *Server) setRecord(id, name, text string, clear bool) (settingslog.Chang
 		_, err = s.setProjectRepo(p, text)
 	} else if clear {
 		return c, errors.New("a project always has a name")
+	} else if p.Home != "" {
+		return c, fmt.Errorf("%q is named after its repo's folder, so it can't be renamed", p.Name)
 	} else if err = s.work.Rename(p.ID, text); err == nil {
 		s.resendTabs()
 	}
@@ -215,27 +218,36 @@ func rawText(text string) (json.RawMessage, error) {
 // undoForProject takes back the change id, made to project's settings or its
 // record, for who.
 func (s *Server) undoForProject(project, id string, who by) error {
+	_, err := s.undoForProjectAs(project, id, who)
+	return err
+}
+
+// undoForProjectAs is undoForProject, and is the change that did it.
+func (s *Server) undoForProjectAs(project, id string, who by) (settingslog.Change, error) {
 	p, err := s.project(project)
 	if err != nil {
-		return err
+		return settingslog.Change{}, err
 	}
 	changes, err := settingslog.Changes(paths.SettingChanges(), 0)
 	if err != nil {
-		return err
+		return settingslog.Change{}, err
 	}
 	at := slices.IndexFunc(changes, func(c settingslog.Change) bool { return c.ID == id && c.Project == p.ID })
 	if at < 0 {
-		return errors.New("that change isn't in the list any more")
+		return settingslog.Change{}, errors.New("that change isn't in the list any more")
 	}
 	c := changes[at]
 	if !c.Recorded {
 		s.projectSetMu.Lock()
 		defer s.projectSetMu.Unlock()
-		if _, err := settingslog.Undo(paths.ProjectSettings(p.ID), paths.SettingChanges(), id, who.name, who.tab); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
-			return err
+		back, err := settingslog.Undo(paths.ProjectSettings(p.ID), paths.SettingChanges(), id, who.name, who.tab)
+		if errors.Is(err, settingslog.ErrNotNoted) {
+			back.ID = ""
+		} else if err != nil {
+			return settingslog.Change{}, err
 		}
 		s.projectSettingsMoved(p.ID)
-		return nil
+		return back, nil
 	}
 	var from, to string
 	_ = json.Unmarshal(c.From, &from) // none is ""
@@ -246,19 +258,22 @@ func (s *Server) undoForProject(project, id string, who by) error {
 	}
 	switch {
 	case c.Undone:
-		return settingslog.ErrUndone
+		return settingslog.Change{}, settingslog.ErrUndone
+	case c.Hidden:
+		return settingslog.Change{}, settingslog.ErrHidden
 	case now != to:
-		return errors.New(c.Name + " has been changed since")
+		return settingslog.Change{}, errors.New(c.Name + " has been changed since")
 	}
 	back, err := s.setRecord(p.ID, c.Name, from, c.Name == "repo" && from == "")
 	if err != nil {
-		return err
+		return settingslog.Change{}, err
 	}
 	back.Undoes, back.By, back.Tab = id, who.name, who.tab
-	if _, err := settingslog.Record(paths.SettingChanges(), back); err != nil {
+	if back, err = settingslog.Record(paths.SettingChanges(), back); err != nil {
+		back.ID = ""
 		log.Printf("server: the %s of project %s is put back, but the list of changes doesn't say so: %v", c.Name, p.ID, err)
 	}
-	return nil
+	return back, nil
 }
 
 // ownOr is project id's own number for the setting called name, or main when

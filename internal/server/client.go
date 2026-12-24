@@ -256,7 +256,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.Op == "settings" { // it may have to ask the user, who can take minutes
-			c.askSettings(m)
+			c.callSettings(m)
 			return true
 		}
 		if m.Op == "ask" {
