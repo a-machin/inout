@@ -20,10 +20,10 @@ Any session can now list roles and read another project's settings, with no ques
 
 ## Rules
 
-- The harness and main agents carry on as before, with no question.
+- The harness and main agents carry on as before, with no question. Going to a main agent that isn't running is the exception: they were refused before, and are asked about too.
 - The call is made first as it always was. You're only asked when who's asking is all that stops it, so a wrong name or an archived project is refused without a question.
 - With no InOut window open it's refused at once. With no answer in 10 minutes, or a no, nothing changes.
-- A yes is for what the question said. If that has changed by the time you answer, such as another session opening in the project, nothing is done and the session is told to try again.
+- A yes is for what the question said. If that has changed by the time you answer, such as another session opening in the project or tab 4 now being a different tab, nothing is done and the session is told to try again.
 - A yes is used once, by that call from that session. The session's other calls of this sort wait while it's used.
 - You're only asked for a program running in the tab the call says it's from.
 - A project with a session working in it still can't be archived, whoever asks.

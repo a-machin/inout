@@ -145,14 +145,7 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	if s.work == nil {
 		return nil, errors.New("projects aren't loaded")
 	}
-	named, name := strings.TrimSpace(a.Project), claude.OneLine(a.Name)
-	switch {
-	case strings.TrimSpace(a.Repo) == "":
-		return nil, errors.New("repo-home-create needs a repo")
-	case named != "" && name != "":
-		return nil, errors.New("give project for one that's there or name for a new one, not both")
-	}
-	repo, err := s.resolveRepo(strings.TrimSpace(a.Repo))
+	repo, named, name, err := s.homeAsked(a.Repo, a.Project, a.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -203,9 +196,39 @@ func (s *Server) chooseHome(repo, named, name string) (work.Project, error) {
 	s.homeMu.Lock()
 	defer s.homeMu.Unlock()
 	var none work.Project
+	p, found, err := s.homeChoice(repo, named, name)
+	if err != nil {
+		return none, err
+	}
+	if !found {
+		if p, err = s.work.Create(cmp.Or(name, filepath.Base(repo)), "", time.Now()); err != nil {
+			return none, err
+		}
+	}
+	return s.makeHome(p, repo)
+}
+
+// homeAsked is a repo-home-create call's repo, and the project's or the new
+// one's name.
+func (s *Server) homeAsked(repo, project, name string) (string, string, string, error) {
+	project, name = strings.TrimSpace(project), claude.OneLine(name)
+	switch {
+	case strings.TrimSpace(repo) == "":
+		return "", "", "", errors.New("repo-home-create needs a repo")
+	case project != "" && name != "":
+		return "", "", "", errors.New("give project for one that's there or name for a new one, not both")
+	}
+	root, err := s.resolveRepo(strings.TrimSpace(repo))
+	return root, project, name, err
+}
+
+// homeChoice is the project chooseHome would take for repo's home, found false for
+// a new one, or why it can't have one.
+func (s *Server) homeChoice(repo, named, name string) (_ work.Project, found bool, _ error) {
+	var none work.Project
 	p, found := s.anyHomeOf(repo)
 	if found && p.Archived {
-		return none, fmt.Errorf("%q is the home of %s and is archived, so restore it", p.Name, repo)
+		return none, false, fmt.Errorf("%q is the home of %s and is archived, so restore it", p.Name, repo)
 	}
 	if named != "" {
 		n, ok := s.work.Get(named)
@@ -214,35 +237,31 @@ func (s *Server) chooseHome(repo, named, name string) (work.Project, error) {
 		}
 		switch {
 		case !ok:
-			return none, fmt.Errorf("no project %q", named)
+			return none, false, fmt.Errorf("no project %q", named)
 		case found && n.ID != p.ID:
-			return none, fmt.Errorf("%q is already the home of %s", p.Name, repo)
+			return none, false, fmt.Errorf("%q is already the home of %s", p.Name, repo)
 		case n.Archived:
-			return none, fmt.Errorf("%q is archived", n.Name)
+			return none, false, fmt.Errorf("%q is archived", n.Name)
 		case n.Home != "" && n.Home != repo && isFolder(n.Home):
-			return none, fmt.Errorf("%q is already the home of %s", n.Name, n.Home)
+			return none, false, fmt.Errorf("%q is already the home of %s", n.Name, n.Home)
 		}
 		if e, ok := s.standingEntry(n.Name); ok && neverHome(e) {
-			return none, fmt.Errorf("%q is never a repo's home: its entry in settings.json says so", n.Name)
+			return none, false, fmt.Errorf("%q is never a repo's home: its entry in settings.json says so", n.Name)
 		}
 		p, found = n, true
 	}
 	if _, err := startableRole(repoRole); err != nil {
-		return none, err
+		return none, false, err
 	}
 	if !found {
 		if name == "" {
 			name = filepath.Base(repo)
 		}
 		if other, ok := s.work.FindByName(name); ok && !other.Archived {
-			return none, fmt.Errorf("%w %q: name it in project to make it the home, or give the new one another name", errNameTaken, other.Name)
-		}
-		var err error
-		if p, err = s.work.Create(name, "", time.Now()); err != nil {
-			return none, err
+			return none, false, fmt.Errorf("%w %q: name it in project to make it the home, or give the new one another name", errNameTaken, other.Name)
 		}
 	}
-	return s.makeHome(p, repo)
+	return p, found, nil
 }
 
 // repoMemory is repo-memory: the memory of the repo that the caller's

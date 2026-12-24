@@ -90,7 +90,9 @@ func TestAWrongCallIsRefusedWithoutAsking(t *testing.T) {
 		"no such tab":         {"close-tab", map[string]any{"id": "nope"}, "no tab has the id"},
 		"its own tab":         {"close-tab", map[string]any{"id": ids["agent"]}, ""},
 		"the harness's role":  {"role-write", map[string]any{"name": "harness", "content": "x"}, "InOut's own"},
-		"a role that's there": {"role-write", map[string]any{"name": "builder", "content": "---\ndescription: x\n---\nx"}, "already there"},
+		"a role that's there": {"role-write", map[string]any{"name": "builder", "content": "---\nname: builder\ndescription: x\n---\nx"}, "already there"},
+		"a tab that's there":  {"move-tab", map[string]any{"id": ids["busy"], "project": p.ID}, "there already"},
+		"no flag to clear":    {"flag-tab", map[string]any{"id": ids["busy"], "text": ""}, "no flag is up"},
 		"typing in a tab":     {"send-tab", map[string]any{"id": ids["busy"], "text": "x"}, "wasn't opened by this session"},
 	} {
 		_, asked, fail := yesCall(t, srv, tc.op, ids["agent"], askYes, tc.args)
@@ -173,7 +175,7 @@ func TestStartingAMainAgentAsksFirst(t *testing.T) {
 
 func TestAnySessionAddsARoleOrSetsARepoOnceTheUserSaysYes(t *testing.T) {
 	srv, _, ids, dir, _ := harnessServer(t, "agent")
-	content := "---\ndescription: Times the eggs.\n---\nYou time eggs.\n"
+	content := "---\nname: timer\ndescription: Times the eggs.\n---\nYou time eggs.\n"
 	_, asked, fail := yesCall(t, srv, "role-write", ids["agent"], askYes, map[string]any{"name": "timer", "content": content})
 	if _, err := os.Stat(filepath.Join(paths.Roles(), "timer.md")); fail != "" || err != nil {
 		t.Fatalf("gave %q, %v", fail, err)
@@ -252,7 +254,7 @@ func TestAnotherCallDoesntUseTheYes(t *testing.T) {
 	}
 	done := make(chan bool, 2)
 	run := func(raw, op string) {
-		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op)
+		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op, json.RawMessage(raw))
 		done <- true
 	}
 	go run(`"agreed"`, "role-write")
@@ -322,4 +324,71 @@ func TestAnySessionChangesAnotherProjectsSettingOnceTheUserSaysYes(t *testing.T)
 	if _, asked, fail := call(askYes, map[string]any{"project": p.ID, "name": "nothing", "value": "x"}); fail == "" || len(asked) != 0 {
 		t.Errorf("a setting there isn't gave %q, asked %+v", fail, asked)
 	}
+}
+
+// A tab's number can be another's by the time the user answers.
+func TestAYesToOneTabIsntUsedOnAnother(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "agent", "first", "bell", "eggs")
+	named := func(id string) string { return srv.numberOf(ids[id]) }
+	bell := named("bell")
+	_, asked, fail := yesCallThen(t, srv, "act", ids["agent"], actArgs{"action": "close-tab", "on": bell}, func(questionArgs) string {
+		ts.CloseFor(ids["first"], "")
+		eventually(t, busy, "the tab after to have its number", func() bool { return named("eggs") == bell })
+		return askYes
+	})
+	askedOnce(t, asked, "Close bell?")
+	if !strings.Contains(fail, "changed while") || ts.Get(ids["eggs"]) == nil || ts.Get(ids["bell"]) == nil {
+		t.Errorf("gave %q", fail)
+	}
+}
+
+func TestClearingAMainAgentsFlagOnceTheUserSaysYes(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "agent", "bell")
+	withState(ts, ids["bell"], "s1", "done")
+	if _, fail := opCall(t, srv, "flag-tab", ids["harness"], map[string]any{"id": ids["bell"], "text": "the eggs are done"}); fail != "" {
+		t.Fatal(fail)
+	}
+	said, asked, fail := yesCall(t, srv, "flag-tab", ids["agent"], askYes, map[string]any{"id": ids["bell"], "text": ""})
+	if fail != "" || !strings.Contains(said, flagCleared) {
+		t.Fatalf("gave %q, %q", said, fail)
+	}
+	askedOnce(t, asked, "Clear the flag on bell?")
+}
+
+// Changing a project's agent takes its model out, which the question says, and
+// what wouldn't be taken isn't asked about.
+func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t, "agent")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	model := "large"
+	must(t, srv.changeProjectSettings(p.ID, "model", &model, by{}))
+	call := func(args map[string]any) (asked []questionArgs, fail string) {
+		raw, _ := json.Marshal(args)
+		_, err := srv.settingsCall(ids["agent"], raw, func(q questionArgs) (string, error) {
+			asked = append(asked, q)
+			return askNo, nil
+		})
+		if err != nil {
+			fail = err.Error()
+		}
+		return asked, fail
+	}
+	for _, args := range []map[string]any{
+		{"name": "colour", "value": "teal"},
+		{"name": "name", "clear": true},
+		{"name": "model", "value": "small", "ifEmpty": true},
+	} {
+		args["project"] = p.ID
+		if asked, fail := call(args); fail == "" || len(asked) != 0 {
+			t.Errorf("%v gave %q, asked %+v", args, fail, asked)
+		}
+	}
+	if asked, fail := call(map[string]any{"project": p.ID, "name": "model", "value": "large"}); fail != "" || len(asked) != 0 {
+		t.Errorf("the value it has gave %q, asked %+v", fail, asked)
+	}
+	asked, _ := call(map[string]any{"project": p.ID, "name": "agent", "value": "claude"})
+	askedOnce(t, asked, `Change "agent" in the settings of Kitchen timer?`, "This changes with it: model", "large")
+	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
+	askedOnce(t, asked, `Change "notify" in the settings of Kitchen timer?`, "It would be: false")
 }

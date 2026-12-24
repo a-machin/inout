@@ -11,9 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 
@@ -77,8 +77,10 @@ func (c *client) callAsking(m protocol.Message) {
 	})
 }
 
+var errChangedMeanwhile = errors.New("what it would do changed while the user was being asked, so nothing was done: try again")
+
 func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
-	out, err := s.runFor(m, "")
+	out, err := s.runFor(m, "", nil)
 	var no needsYes
 	if !errors.As(err, &no) {
 		return out, err
@@ -105,9 +107,9 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 	if now, err := question(); err != nil {
 		return nil, err
 	} else if !reflect.DeepEqual(now, q) {
-		return nil, errors.New("what it would do changed while the user was being asked, so nothing was done: try again")
+		return nil, errChangedMeanwhile
 	}
-	return s.runFor(m, op)
+	return s.runFor(m, op, args)
 }
 
 // saidYes is why answer, the ask call's, isn't a yes.
@@ -125,14 +127,14 @@ func saidYes(answer string, err error) error {
 	return nil
 }
 
-// runFor makes call m, with the user's yes to op when that isn't "". A session's
-// calls go one at a time, so none goes through on another's yes.
-func (s *Server) runFor(m protocol.Message, op string) (any, error) {
+// runFor makes call m, with the user's yes to op with args when op isn't "". A
+// session's calls go one at a time, so none goes through on another's yes.
+func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage) (any, error) {
 	one, _ := s.yesTurns.LoadOrStore(m.Caller, new(sync.Mutex))
 	one.(*sync.Mutex).Lock()
 	defer one.(*sync.Mutex).Unlock()
 	if op != "" {
-		s.yesTo.Store(op+" "+m.Caller, true)
+		s.yesTo.Store(op+" "+m.Caller, args)
 		defer s.yesTo.Delete(op + " " + m.Caller)
 	}
 	return s.run(m)
@@ -194,6 +196,9 @@ func askToCreate(s *Server, r store.TabRecord, raw json.RawMessage) (q questionA
 		}
 		q.Title, q.Yes = fmt.Sprintf("Start a main agent in %s?", claude.OneLine(p.Name)), "start it"
 		if p.Archived {
+			if err := s.nameFree(p); err != nil {
+				return q, err
+			}
 			does = "It's archived, and comes back. " + does
 		}
 	}
@@ -204,7 +209,13 @@ func askToCreate(s *Server, r store.TabRecord, raw json.RawMessage) (q questionA
 	if a.Agent != "" || a.Model != "" {
 		does += " Its other sessions run " + claude.OneLine(strings.TrimSpace(a.Agent+" "+a.Model)) + "."
 	}
-	q.Body = strings.TrimSpace(a.About + "\n\n" + does)
+	q.Body = does
+	if a.Ticket != "" && a.Project == "" {
+		q.Body = "Ticket: " + claude.OneLine(a.Ticket) + "\n" + q.Body
+	}
+	if a.About != "" {
+		q.Body = "What it's about: " + a.About + "\n\n" + q.Body
+	}
 	if a.Prompt != "" {
 		q.Whole = q.Body + "\n\nThe session is first told:\n" + a.Prompt
 		q.Body += " What it's first told shows at v."
@@ -238,8 +249,12 @@ func askToArchive(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 	q.Title, q.Yes = fmt.Sprintf("Archive the project %s?", claude.OneLine(p.Name)), "archive it"
 	var tabs []string
 	for _, t := range s.tabs.Listed() {
-		if t.Record.ProjectID == p.ID && t.Record.InBar() && !ownKind(t.Record) {
-			tabs = append(tabs, tabTitle(t.Record))
+		if t.Record.ProjectID == p.ID && (t.Record.InBar() && !ownKind(t.Record) || t.Record.FloatShell) {
+			name := tabTitle(t.Record)
+			if t.Record.ID == r.ID {
+				name += " (the one asking)"
+			}
+			tabs = append(tabs, name)
 		}
 	}
 	q.Body = "It has no session open."
@@ -268,11 +283,27 @@ func askToRestore(s *Server, _ store.TabRecord, raw json.RawMessage) (q question
 	if err != nil {
 		return q, err
 	}
+	if !p.Archived {
+		return q, fmt.Errorf("%s isn't archived", p.ID)
+	}
+	if err := s.nameFree(p); err != nil {
+		return q, err
+	}
 	return questionArgs{Title: fmt.Sprintf("Bring back the project %s?", claude.OneLine(p.Name)), Yes: "bring it back",
 		Body: "It's archived. It goes back in the list of projects."}, nil
 }
 
-func askToSetRepo(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+// nameFree is why archived p can't come back: another project has its name.
+func (s *Server) nameFree(p work.Project) error {
+	for _, o := range s.projects() {
+		if o.ID != p.ID && !o.Archived && strings.EqualFold(strings.TrimSpace(o.Name), strings.TrimSpace(p.Name)) {
+			return fmt.Errorf("can't restore %q: %s has that name now", p.Name, o.ID)
+		}
+	}
+	return nil
+}
+
+func askToSetRepo(s *Server, r store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
 	var a struct {
 		Project string `json:"project"`
 		Repo    string `json:"repo"`
@@ -280,15 +311,24 @@ func askToSetRepo(s *Server, _ store.TabRecord, raw json.RawMessage) (q question
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return q, err
 	}
+	if a.Project = cmp.Or(a.Project, r.ProjectID); a.Project == "" {
+		return q, errors.New("project-set-repo needs a project")
+	}
 	p, err := s.project(a.Project)
 	if err != nil {
 		return q, err
+	}
+	if p.Home != "" {
+		return q, fmt.Errorf("%q is the home of %s, so its repo stays that", p.Name, p.Home)
 	}
 	repo := strings.TrimSpace(a.Repo)
 	if repo != "" {
 		if repo, err = s.resolveRepo(repo); err != nil {
 			return q, err
 		}
+	}
+	if repo != "" && repo == p.Repo {
+		return q, fmt.Errorf("%s has that repo already", p.ID)
 	}
 	return questionArgs{Title: fmt.Sprintf("Change which repo %s is in?", claude.OneLine(p.Name)), Yes: "change it",
 		Body: cmp.Or(claude.OneLine(p.Repo), "not set") + " → " + cmp.Or(claude.OneLine(repo), "not set")}, nil
@@ -303,19 +343,23 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return q, err
 	}
-	if strings.TrimSpace(a.Repo) == "" {
-		return q, errors.New("repo-home-create needs a repo")
+	if s.work == nil {
+		return q, errors.New("projects aren't loaded")
 	}
-	repo, err := s.resolveRepo(strings.TrimSpace(a.Repo))
+	repo, named, name, err := s.homeAsked(a.Repo, a.Project, a.Name)
 	if err != nil {
 		return q, err
 	}
-	where := "a new project called " + cmp.Or(claude.OneLine(a.Name), filepath.Base(repo))
-	if a.Project != "" {
-		where = "the project " + claude.OneLine(a.Project)
+	p, found, err := s.homeChoice(repo, named, name)
+	if err != nil {
+		return q, err
 	}
-	if p, there := s.anyHomeOf(repo); there {
-		where = "its project, " + claude.OneLine(p.Name)
+	where := "a new project called " + cmp.Or(name, filepath.Base(repo))
+	if found {
+		if main := s.tabs.mainID(p.ID); main != "" && p.Home == repo {
+			return q, fmt.Errorf("%s has a main agent already, in tab %s of %s", repo, main, p.ID)
+		}
+		where = "the project " + claude.OneLine(p.Name)
 	}
 	return questionArgs{Title: fmt.Sprintf("Open a main agent for the repo %s?", filepath.Base(repo)), Yes: "open it",
 		Body: fmt.Sprintf("It's a Claude session that knows %s and keeps its memory, in %s.", claude.OneLine(repo), where)}, nil
@@ -336,7 +380,7 @@ func askToWriteRole(_ *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	if err != nil {
 		return q, err
 	}
-	if list, _ := roles.List(paths.Roles()); slices.ContainsFunc(list, func(o roles.Role) bool { return o.Name == a.Name }) {
+	if _, err := os.Lstat(filepath.Join(paths.Roles(), a.Name+".md")); err == nil {
 		return q, fmt.Errorf("a role called %s is already there", a.Name)
 	}
 	q = questionArgs{Title: fmt.Sprintf("Add the role %s?", a.Name), Yes: "add it",
@@ -354,25 +398,28 @@ func askToMove(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArg
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return q, err
 	}
-	r, listed := s.tabs.listedRecord(a.ID)
-	if !listed {
-		return q, fmt.Errorf("no tab has the id %s", a.ID)
+	if err := s.moveRefused(a.ID, a.Project); err != nil {
+		return q, err
+	}
+	r, _ := s.tabs.listedRecord(a.ID)
+	if r.ProjectID == a.Project {
+		return q, errors.New("it's there already")
 	}
 	to := "the top level"
 	if a.Project != "" {
-		var p work.Project
-		if p, err = s.project(a.Project); err != nil {
-			return q, err
-		}
-		if p.Archived {
-			return q, fmt.Errorf("project %s is archived, so no tab can be moved into it", p.ID)
-		}
-		to = claude.OneLine(p.Name)
+		to = s.projectWords(a.Project)
 	}
 	q.Title, q.Yes = fmt.Sprintf("Move %s to %s?", tabTitle(r), to), "move it"
 	q.Body = s.tabWords(r) + "."
-	if under := len(family(tabRecords(s.tabs.Listed()), a.ID)) - 1; under > 0 {
+	list := tabRecords(s.tabs.Listed())
+	moving := family(list, a.ID)
+	if under := len(moving) - 1; under > 0 {
 		q.Body += fmt.Sprintf(" The %d under it move too.", under)
+	}
+	for _, t := range list {
+		if moving[t.ID] && t.Key == "main" && t.ProjectID != "" && t.ProjectID != a.Project {
+			q.Body += fmt.Sprintf("\n%s stops being the main agent of %s.", tabTitle(t), s.projectWords(t.ProjectID))
+		}
 	}
 	if r.ProjectID != "" && r.ProjectID != a.Project {
 		q.Body += "\n\nA project left with no sessions is archived."
@@ -420,6 +467,9 @@ func askToCloseTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	r := tab.Record
 	q.Title, q.Yes = fmt.Sprintf("Close %s?", tabTitle(r)), "close it"
 	q.Body = "It's " + s.tabWords(r) + ". What runs in it ends, even if it's in the middle of something."
+	if r.Key == "main" && r.ProjectID != "" {
+		q.Body += "\nIt's the main agent of " + s.projectWords(r.ProjectID) + ", which is left without one."
+	}
 	if why := s.closeHeld(a.ID, false); why != nil {
 		q.Body += "\nIt " + why.Error() + "."
 	}
@@ -443,6 +493,13 @@ func askToFlag(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArg
 	}
 	line := claude.FlagLine(a.Text)
 	if line == "" {
+		on := r
+		if !s.isShell(a.ID) {
+			on, _ = s.tabs.listedRecord(s.lookTab(a.ID))
+		}
+		if c := on.Claude; c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
+			return q, errors.New(noFlag)
+		}
 		return questionArgs{Title: fmt.Sprintf("Clear the flag on %s?", tabTitle(r)), Yes: "clear it", Body: "It's " + s.tabWords(r) + "."}, nil
 	}
 	return questionArgs{Title: fmt.Sprintf("Flag %s as needing you?", tabTitle(r)), Yes: "flag it",

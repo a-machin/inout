@@ -459,7 +459,8 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 		}
 	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
 		a.Project = r.ProjectID
-	case a.Project != "" && s.hasYes("project-set-repo", caller):
+	case s.hasYes("project-set-repo", caller):
+		a.Project = cmp.Or(a.Project, r.ProjectID)
 	default:
 		return nil, needsYes{error: errors.New("only the harness or this project's main agent can set its repo")}
 	}
@@ -937,6 +938,35 @@ func (s *Server) updateListed(id string, change func(*store.TabRecord) bool) {
 	}
 }
 
+// moveRefused is why tab id can't go to project, whoever asks.
+func (s *Server) moveRefused(id, project string) error {
+	r, listed := s.tabs.listedRecord(id) // one still coming back moves too
+	switch {
+	case id == "":
+		return errors.New("no tab id given")
+	case !listed || !r.InBar():
+		return fmt.Errorf("no tab has the id %s", id)
+	case r.Role == roles.Harness:
+		return errors.New("the harness stays at the top level")
+	case r.Kind == "forum":
+		return errors.New("a forum tab stays with its project")
+	case r.Kind == "board":
+		return errors.New("a board tab stays with its project")
+	case r.Kind == "notes":
+		return errors.New("a notes tab stays where it is")
+	}
+	if project != "" {
+		p, err := s.project(project)
+		if err != nil {
+			return err
+		}
+		if p.Archived {
+			return fmt.Errorf("project %s is archived, so no tab can be moved into it", project)
+		}
+	}
+	return nil
+}
+
 // moveTab is move-tab: tab id and the tabs under it go to project ("" is
 // the top level). A project's main agent moved to a project with none
 // becomes its main agent; moved to one that has one it joins as an
@@ -947,29 +977,8 @@ func (s *Server) updateListed(id string, change func(*store.TabRecord) bool) {
 func (s *Server) moveTab(id, project string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
-	r, listed := s.tabs.listedRecord(id) // one still coming back moves too
-	switch {
-	case id == "":
-		return nil, errors.New("no tab id given")
-	case !listed || !r.InBar():
-		return nil, fmt.Errorf("no tab has the id %s", id)
-	case r.Role == roles.Harness:
-		return nil, errors.New("the harness stays at the top level")
-	case r.Kind == "forum":
-		return nil, errors.New("a forum tab stays with its project")
-	case r.Kind == "board":
-		return nil, errors.New("a board tab stays with its project")
-	case r.Kind == "notes":
-		return nil, errors.New("a notes tab stays where it is")
-	}
-	if project != "" {
-		p, err := s.project(project)
-		if err != nil {
-			return nil, err
-		}
-		if p.Archived {
-			return nil, fmt.Errorf("project %s is archived, so no tab can be moved into it", project)
-		}
+	if err := s.moveRefused(id, project); err != nil {
+		return nil, err
 	}
 	// The main agents among the tabs moving, and the projects they leave.
 	list := s.tabs.Listed()
@@ -1307,7 +1316,15 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 		}
 	}
 	for _, id := range tabs {
-		if id != main {
+		if id == asker && id != main {
+			go func() { // once it has the answer
+				select {
+				case <-s.done:
+				case <-time.After(answerWait):
+				}
+				s.tabs.CloseFor(id, why)
+			}()
+		} else if id != main {
 			// Close writes to the holder, which a stuck tab may not read.
 			go s.tabs.CloseFor(id, why)
 		}

@@ -244,7 +244,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, or paused for one the user stopped), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	addAsking(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (with id another tab, only when the user asks; unless you're the harness or a main agent InOut asks them first).",
+	addWithin(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (with id another tab, only when the user asks; unless you're the harness or a main agent InOut asks them first).",
+		func(a flagArgs) time.Duration { return s.tabWait(a.ID) },
 		func(a flagArgs) (string, any) {
 			if a.ID != "" && a.ID != s.tab {
 				return "flag-tab", a
@@ -276,8 +277,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a tabArgs) (string, any) { return "goto", a })
 	addAsking(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
 		func(a actArgs) (string, any) { return "act", a })
-	addAsking(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab, one this session opened or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), when the user asks and never to tidy their tabs unasked.",
-		func(a updateArgs) (string, any) { return "update-tab", a })
+	addWithin(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab, one this session opened or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), when the user asks and never to tidy their tabs unasked.",
+		func(a updateArgs) time.Duration { return s.tabWait(a.ID) }, func(a updateArgs) (string, any) { return "update-tab", a })
 	addAsking(m, s, "close_tab", "Closes a tab this session opened, or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
@@ -479,6 +480,15 @@ func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (stri
 // askWait is how long a call gives the server when the user may be asked about
 // it first, for 10 minutes at most.
 const askWait = 11 * time.Minute
+
+// tabWait is how long a call about tab id gives the server: the user is never
+// asked about a session's own.
+func (s *server) tabWait(id string) time.Duration {
+	if id == "" || id == s.tab {
+		return callWait
+	}
+	return askWait
+}
 
 // addAsking is add for a call the user may be asked about.
 func addAsking[In any](m *sdk.Server, s *server, name, about string, op func(In) (string, any)) {
