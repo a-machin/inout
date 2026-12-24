@@ -69,7 +69,7 @@ func main() {
 		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
 			os.Exit(code)
 		}
-		err = restart()
+		os.Exit(cli.Restart(os.Stdout, os.Stderr, os.Getenv))
 	case "server":
 		err = serve()
 	case "hold":
@@ -182,21 +182,6 @@ func runApp() error {
 		return fmt.Errorf("couldn't reach the InOut server: %w", m.Err())
 	}
 	return err
-}
-
-// restart asks a running server to restart, so it is replaced by the build
-// now installed. Without a running server there is nothing to do.
-func restart() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	running, err := client.Restart(ctx)
-	if err != nil {
-		return err
-	}
-	if !running {
-		fmt.Println("No server is running, so there is nothing to restart.")
-	}
-	return nil
 }
 
 // serve runs the server until it is asked to restart or shut down. SIGINT

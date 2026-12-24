@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,12 +66,13 @@ type configCmd struct {
 	// ask puts a question to the user and gives the line they answered. Nil
 	// when there's nobody to ask.
 	ask func(question string) string
+	tab string // INOUT_TAB_ID
 }
 
 // Config is `inout config save|load|undo`.
 func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	home, _ := os.UserHomeDir()
-	c := configCmd{out: stdout, err: stderr, width: 80, computer: setupfile.Computer{
+	c := configCmd{out: stdout, err: stderr, width: 80, tab: os.Getenv("INOUT_TAB_ID"), computer: setupfile.Computer{
 		ConfigDir: paths.ConfigDir(), StateDir: paths.StateDir(), Home: home,
 		OS: runtime.GOOS, Version: version.Version, Now: time.Now,
 		Program: func(name string) bool { return programHere(os.Getenv, home, name) },
@@ -334,6 +336,17 @@ func (c configCmd) load(file string) int {
 		return 0
 	}
 	fmt.Fprintln(c.out)
+	own, yours, err := c.agreedToLoad(plan)
+	if err != nil {
+		return c.fail("load", fmt.Errorf("%w. Nothing was changed", err))
+	}
+	if !own {
+		if !yours {
+			c.say("Nothing was changed.")
+			return 0
+		}
+		return c.loadNow(plan)
+	}
 	if c.ask == nil {
 		c.say("Nothing was changed. This only showed what loading it would do, as there is no terminal here to ask you on.")
 		return 0
@@ -359,6 +372,44 @@ func (c configCmd) load(file string) int {
 		c.say("Nothing was changed.")
 		return 0
 	}
+	return c.loadNow(plan)
+}
+
+// agreedToLoad asks in InOut's window about plan, unless the command is the
+// user's own. What a role tells an agent shows there at a key.
+func (c configCmd) agreedToLoad(plan setupfile.Plan) (own, yes bool, err error) {
+	var said, roles strings.Builder
+	in := configCmd{out: &said, width: 1000} // the window wraps it
+	plan.Left, plan.Kept = nil, nil          // nothing of these changes
+	in.show(plan)
+	for _, r := range plan.Runs {
+		if r.Text != "" {
+			roles.WriteString("\n\n--- " + r.What + " ---\n" + strings.TrimSpace(r.Text))
+		}
+	}
+	return c.agreed("Load this setup?", strings.TrimSpace(said.String()), roles.String(), "load it")
+}
+
+// agreed is agreedUnlessOwn for the settings folder. more is what only shows at
+// a key.
+func (c configCmd) agreed(title, body, more, yes string) (bool, bool, error) {
+	q := question{Title: title, Body: body, Yes: yes}
+	if more != "" {
+		q.Whole = body + more
+	}
+	own, ok, err := agreedUnlessOwn(context.Background(), c.tab, q, c.computer.ConfigDir)
+	if !own && !ok && strings.Count(body, "\n") > longQuestion {
+		c.say("If the question was too long for InOut's window, run this in a shell you opened yourself.")
+	}
+	return own, ok, err
+}
+
+// longQuestion is how many lines may not fit in InOut's window, where a question
+// that's cut off can't be agreed to.
+const longQuestion = 20
+
+// loadNow loads plan and says what comes of it.
+func (c configCmd) loadNow(plan setupfile.Plan) int {
 	if err := c.computer.Load(plan); err != nil {
 		return c.fail("load", err)
 	}
@@ -379,6 +430,12 @@ func (c configCmd) load(file string) int {
 	}
 	c.say("To put back what was here, choose \"Undo the last setup loaded\" in the palette, or run inout config undo.")
 	return 0
+}
+
+func (c configCmd) runs(runs []setupfile.Run) {
+	for _, r := range runs {
+		c.row(upperFirst(r.What), r.Does)
+	}
 }
 
 // show is the plan in words.
@@ -413,9 +470,7 @@ func (c configCmd) show(p setupfile.Plan) {
 	}
 	if len(p.Runs) > 0 {
 		c.heading("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:")
-		for _, r := range p.Runs {
-			c.row(upperFirst(r.What), r.Does)
-		}
+		c.runs(p.Runs)
 	}
 	if len(p.Left) > 0 {
 		c.heading("These don't fit here, so what this computer has stays. To get one, put right what's missing and load the file again:")
@@ -438,6 +493,39 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// agreedToUndo asks in InOut's window about back, unless the command is the
+// user's own. The files that come back show there at a key.
+func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) {
+	var said, files strings.Builder
+	in := configCmd{out: &said, width: 1000}
+	for _, s := range back.Settings {
+		in.row(s.What, s.Was+" → "+s.Now)
+	}
+	for _, f := range back.Files {
+		in.row(f, "")
+	}
+	if len(back.Runs) > 0 {
+		in.heading("These start programs, or tell an agent what to do:")
+		in.runs(back.Runs)
+	}
+	for _, f := range back.Texts {
+		if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
+			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes.")
+			break
+		}
+	}
+	if len(back.Unread) > 0 {
+		in.heading("In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + ".")
+	}
+	if len(back.Edited) > 0 {
+		in.heading("Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Undoing it takes those changes out too.")
+	}
+	for _, f := range back.Texts {
+		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(f.Now))
+	}
+	return c.agreed("Undo the last setup loaded?", strings.TrimRight(said.String(), "\n"), files.String(), "undo it")
+}
+
 func (c configCmd) undo() int {
 	back, err := c.computer.Back()
 	if err != nil {
@@ -447,7 +535,15 @@ func (c configCmd) undo() int {
 		c.say("Everything is already as it was before the last setup was loaded.")
 		return 0
 	}
-	if len(back.Edited) > 0 {
+	own, yours, err := c.agreedToUndo(back)
+	switch {
+	case err != nil:
+		return c.fail("undo", fmt.Errorf("%w. Nothing was changed", err))
+	case !own && !yours:
+		c.say("Nothing was changed.")
+		return 0
+	}
+	if own && len(back.Edited) > 0 {
 		c.say("Changed since the setup was loaded: %s. Undoing it takes those changes out too.", strings.Join(back.Edited, ", "))
 		if c.ask == nil {
 			c.say("Nothing was changed. There is no terminal here to ask you on.")

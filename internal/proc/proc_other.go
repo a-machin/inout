@@ -86,6 +86,17 @@ func HasTerminal(pid int) bool {
 	return f[2] != "0" && f[2] == f[5]
 }
 
+// Front is the process group that gets what is typed into pid's terminal now,
+// which is its leader's pid. It is 0 when there is none.
+func Front(pid int) int {
+	f := stat(pid) // state, ppid, pgrp, session, tty_nr, tpgid
+	if len(f) < 6 {
+		return 0
+	}
+	front, _ := strconv.Atoi(f[5])
+	return max(front, 0)
+}
+
 // Name is the name pid was started as (its argv[0], without the folder),
 // as on macOS: a shell started as sh is named sh, and a login shell's
 // "-zsh" is returned as it is. When the arguments are empty (kernel

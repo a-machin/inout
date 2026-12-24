@@ -725,6 +725,9 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			s.setWakeFact(in.id, func(f *wakeFacts) { f.Entered = false })
 			s.tabs.leaveDraft(in.id)
 		}
+		if enter || strings.ContainsAny(text, "\r\n") {
+			s.tabs.sent(in.id, true) // before a shell can start on it
+		}
 		if text != "" {
 			tm.Paste(text)
 		}

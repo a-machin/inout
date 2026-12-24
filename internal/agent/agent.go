@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -262,6 +263,15 @@ func plain(s string) bool {
 
 func (d Definition) ID() string   { return d.id }
 func (d Definition) Name() string { return d.name }
+
+// Program is the name of the program it runs, without its folder.
+func (d Definition) Program() string {
+	if len(d.command) == 0 {
+		return ""
+	}
+	return filepath.Base(d.command[0])
+}
+
 func (d Definition) IsZero() bool { return d.id == "" && d.odd == nil }
 
 // ModelChoices is the models to offer. Any other name still works.
