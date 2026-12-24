@@ -1162,7 +1162,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 
 ### The Settings page
 
-The prefix then `,` (or `ctrl+shift+,`, ⚙ in the bar along the top, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
+The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. ⚙ in the bar along the top does too. The same key closes it. So does `esc` from its list: with vim keys on, press it twice, as the first stops the typing.
 
 Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
 

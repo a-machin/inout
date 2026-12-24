@@ -543,7 +543,7 @@ func TestWhatsTypedStaysWhenItsSettingGoes(t *testing.T) {
 
 // What was asked counts for only as long as it's there to read.
 func TestAWarningThatHasGoneIsAskedAgain(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	h, _ := settingsPageHarness(t, `{"vim": false, "standingProjects": [{"name": "Ops"}]}`)
 	wide(h)
 	goToRow(t, h, "Ops")
 	h.press("enter")
@@ -618,8 +618,8 @@ func TestARefusedSettingWaitsForAnyClick(t *testing.T) {
 	wide(h)
 	p, came := h.m.settingsPage, 0
 	p.formsBack = []refusedForm{{presses: p.presses - 1, back: func(*Model) { came++ }}}
-	clickOn(t, h, "Theme", 1)
-	clickOn(t, h, "Keys", 1)
+	clickOn(t, h, "Switch with light and dark mode", 1)
+	clickOn(t, h, "Notifications", 1)
 	if came != 0 {
 		t.Fatal("it came back over what was clicked")
 	}
