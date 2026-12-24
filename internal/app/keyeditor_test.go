@@ -243,9 +243,9 @@ func TestKeysThatWontDo(t *testing.T) {
 func TestNoKeyAndThenOne(t *testing.T) {
 	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
 	clickOn(t, h, "Any time", 1)
-	h.press("esc", "x")
+	h.press("esc", "backspace")
 	wantFile(t, path, "keys", `{"new-tab":""}`)
-	h.press("down", "x")
+	h.press("down", "backspace")
 	wantFile(t, path, "keys", `{"new-tab":"noneprefixnone"}`)
 	wantSaid(t, "the row", room(h), "Any time none", "After ^b none", "is now without a key")
 	h.press("enter", "T")
@@ -548,6 +548,40 @@ func TestNoKeyWhileWaiting(t *testing.T) {
 		h.update(nil)
 	}
 	wantFile(t, path, "keys", `{"new-tab":""}`)
+}
+
+// No letter does anything on a row, nor while it asks, for someone who thinks
+// they're typing.
+func TestTypingOnARowDoesNothing(t *testing.T) {
+	const was = `{"vim": false, "prefix": "ctrl+a", "keys": {"zoom": "ctrl+g"}}`
+	for _, ask := range []bool{false, true} {
+		h, path := keysPage(t, was, keys.Zoom)
+		if h.press("enter"); ask {
+			h.press("ctrl+t")
+		} else {
+			h.press("esc")
+		}
+		step := editorOf(h).step
+		for _, r := range "use an extra sentence here G5" {
+			k := string(r)
+			if k == " " {
+				k = "space"
+			}
+			h.press(k)
+		}
+		h.update(nil)
+		if data, _ := os.ReadFile(path); string(data) != was || editorOf(h).step != step || !h.m.settingsPage.inside || h.m.settingsPage.aside {
+			t.Errorf("asking %v: at step %d, and the file has %s", ask, editorOf(h).step, data)
+		}
+	}
+	h, path := settingsPageHarness(t, was)
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	h.m.placeGoToItem("prefix", "")
+	h.press("enter", "esc", "u", "s", "e")
+	h.update(nil)
+	if data, _ := os.ReadFile(path); string(data) != was {
+		t.Errorf("on the first key, the file has %s", data)
+	}
 }
 
 func TestChangingThePrefix(t *testing.T) {

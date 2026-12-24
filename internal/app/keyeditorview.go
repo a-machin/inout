@@ -518,7 +518,7 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 		out[0].Label = "press a new key"
 	}
 	if c.none != nil {
-		out = append(out, Hint{Key: "x", Label: "no key", Press: "x"})
+		out = append(out, Hint{Key: "⌫", Label: "no key", Press: "backspace"})
 	}
 	if e.done != nil {
 		if e.mine != "" {

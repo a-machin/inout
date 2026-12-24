@@ -250,12 +250,15 @@ func (e *keyEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		e.at = max(min(e.at+1, len(choices)-1), 0)
 	case name == "enter" && len(choices) > 0:
 		choices[e.at].do(m)
-	case name == "x" && len(choices) > 0 && choices[e.at].none != nil:
+	case (name == "backspace" || name == "delete") && len(choices) > 0 && choices[e.at].none != nil:
 		choices[e.at].none(m)
 	case name == "ctrl+z" && e.step == keyRow:
 		e.undo(m)
 	case name == "esc" && e.step == keyAsk:
 		e.back()
+	case k.Text != "" || name == "space":
+		// Someone who thinks they're typing: no letter does anything here, nor
+		// goes on to the page, where it could open the file or put this back.
 	default:
 		return false, nil
 	}
