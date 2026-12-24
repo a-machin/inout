@@ -192,7 +192,7 @@ func (m *Model) barHover(x int) hoverSpot {
 	}
 	_, spans := m.barRow()
 	for _, sp := range spans {
-		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.cmd != "") {
+		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.away || sp.cmd != "") {
 			return rowSpot(from, bar.Y, sp.w)
 		}
 	}

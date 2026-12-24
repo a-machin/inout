@@ -11,7 +11,7 @@ Written from batch-6 at 108d07b5.
 **A, easy to find, and it knows you've been away.** InOut keeps when a window was last used. Three days or more without a key or a click counts as being away.
 
 - Open a new window after that and the page is there, saying "You've been away 15 days". Nothing has been typed in that window yet, so it takes no keys from anything.
-- In a window that was open all along, the page doesn't open by itself, as your first keys may be meant for a session. The Catch me up button says "You've been away 15 days" instead, and that button or its usual key (the prefix then `y`) opens this page. It says so until you've opened it.
+- In a window that was open all along, the page doesn't open by itself, as your first keys may be meant for a session. The Catch me up button says "You've been away 15 days" instead, and that button or its usual key (the prefix then `y`) opens this page. With no top bar, the bottom bar says it. It says so until you've opened it.
 - At any other time: `w` in Catch me up, on a line at its top, or "While you were away" in the palette.
 
 **B, not too token heavy.** It spends none. Everything comes from records InOut already keeps and from git. Time is the cost to watch instead: at most 500ms for 12 projects and 2,000 decisions, git aside, measured by `BenchmarkAwayDigest`. Git gets 5 seconds a repo, and the page says so when it doesn't answer.

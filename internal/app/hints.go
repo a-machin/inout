@@ -415,6 +415,9 @@ func (m *Model) barPress(x int) tea.Cmd {
 				m.barChanged = m.now()
 				return m.goToNeedsYou()
 			}
+			if sp.away {
+				return m.openAway()
+			}
 			if sp.cmd != "" {
 				m.runPlugin(sp.cmd)
 			}

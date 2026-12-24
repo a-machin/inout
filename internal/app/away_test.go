@@ -88,8 +88,13 @@ func TestAwayNeverTakesTheKeys(t *testing.T) {
 	if h.m.shell.float != nil {
 		t.Fatalf("it opened over what's being typed:\n%s", h.plain())
 	}
-	h.press("y") // clears the notice; the button still says it
-	wantText(t, h, "You've been away 15 days")
+	h.press("y")                               // clears the notice; the button still says it
+	wantText(t, h, "You've been away 15 days") // with no top bar here, in the bottom one
+	x, y := cellOf(t, h, "You've been away")
+	h.clicked(x, y)
+	awayShown(h)
+	h.press("esc")
+	h.server(awayOffered())
 	h.press("ctrl+b", "y")
 	awayShown(h)
 	h.press("ctrl+b", "y")
@@ -101,6 +106,19 @@ func TestAwayNeverTakesTheKeys(t *testing.T) {
 	}
 	h.press("ctrl+b", "y")
 	catchup(h)
+}
+
+func TestAwayIsSaidOnTheTopBarsButton(t *testing.T) {
+	h := topWindow(t, 160, 50)
+	h.press("x")
+	h.server(awayOffered())
+	h.press("y")
+	if top := strings.Split(h.plain(), "\n")[0]; !strings.Contains(top, "You've been away 15 days") {
+		t.Fatalf("the top bar says %q", top)
+	}
+	if n := strings.Count(h.plain(), "You've been away"); n != 1 {
+		t.Fatalf("said %d times:\n%s", n, h.plain())
+	}
 }
 
 func TestAwayGoesWhenAnotherWindowOpenedIt(t *testing.T) {
