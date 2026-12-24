@@ -195,7 +195,8 @@
     },
     "memoryNotice": {
       "default": true,
-      "description": "Says in the window when the computer is very short of memory, and what would free the most. At most every four hours.",
+      "description": "When your computer has been very short of memory for a minute or so, InOut says so in its window. It names what takes the most: sessions you've left idle for two hours, or another program. It closes nothing, and warns you at most every four hours. Quiet hours don't stop it.",
+      "title": "Warn when memory is short",
       "type": "boolean"
     },
     "model": {
