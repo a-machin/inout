@@ -323,3 +323,65 @@ func TestAgentsFindSessionsByName(t *testing.T) {
 		t.Errorf("found %+v", got)
 	}
 }
+
+func TestANameCutShortHasNoPartOfAKey(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	name := claude.OneLine(strings.Repeat("word ", 33) + longKey)
+	ts.record.Closed(store.TabEntry{At: saidAt.UnixMilli(), Record: store.TabRecord{ID: "c1", Name: name, Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: "s1", ProjectID: "one", Repo: "/r"}})
+	for _, args := range []map[string]any{{"text": "prefix"}, {"text": "prefix", "session": "s1"}} {
+		got, why := answerText(t, srv, "sessions-find", ids["onework"], args)
+		if why != "" || !strings.Contains(got, "word word") || strings.Contains(got, longKey[:8]) {
+			t.Errorf("%v: %q %s", args, why, got)
+		}
+	}
+}
+
+func TestSafeCut(t *testing.T) {
+	for text, want := range map[string]string{
+		longKey + longKey + longKey + longKey + longKey:                                         "…",
+		strings.Repeat("word ", 33) + `"` + longKey + `"`:                                       strings.Repeat("word ", 33) + "…",
+		strings.Repeat("word ", 33) + `password="correct horse battery staple and some more of`: strings.Repeat("word ", 33) + `password="[redacted]`,
+		"short and whole": "short and whole",
+	} {
+		if got := safeCut(claude.OneLine(text)); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// A float has no project of its own: it's in that of the tab it's over.
+func TestAFloatDoesntBringItsProjectBack(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = "/r"; return true })
+	float, err := ownedShell(ts, ids["loose"], dir)
+	must(t, err)
+	ts.update(float.Record.ID, func(r *store.TabRecord) bool {
+		r.Kind, r.ClaudeSession, r.Repo = "claude", "sf", "/r"
+		r.Claude = &claude.Session{ID: "sf", State: claude.Done}
+		return true
+	})
+	// Opening the float is activity, which would bring the project back by itself.
+	eventually(t, 5*time.Second, "the float to be noted", func() bool {
+		srv.seenMu.Lock()
+		defer srv.seenMu.Unlock()
+		return srv.lastSeen[float.Record.ID].state == claude.Done
+	})
+	p, _ := srv.work.Get("loose")
+	if ok, err := srv.work.ArchiveIfQuiet("loose", p.Active, time.Now()); !ok || err != nil {
+		t.Fatalf("not archived: %v %v", ok, err)
+	}
+	_, why := answerText(t, srv, "session-open", ids["onework"], map[string]any{"session": "sf"})
+	if p, _ := srv.work.Get("loose"); !strings.Contains(why, "archived") || !p.Archived {
+		t.Errorf("refused with %q, archived %v", why, p.Archived)
+	}
+}
+
+func TestAHarnesssOldSessionIsntOpened(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = "/r"; return true })
+	ts.record.Closed(store.TabEntry{At: saidAt.UnixMilli(), Record: store.TabRecord{ID: "h1", Name: "Harness", Kind: "claude", Cwd: dir, ClaudeSession: "sh", Role: "harness", Repo: "/r"}})
+	saidIn(t, ts, "sh", "Something.")
+	if _, why := answerText(t, srv, "session-open", ids["onework"], map[string]any{"session": "sh"}); !strings.Contains(why, "main agent's session") {
+		t.Errorf("%q", why)
+	}
+}

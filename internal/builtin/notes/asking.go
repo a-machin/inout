@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
 // askTick is how often Asks whose time is up are closed. Swapped by tests.
@@ -294,7 +295,8 @@ func claudeDirs() (projects, decisions string) {
 
 // nameOf is an Ask's tab's name: the first characters of its question.
 func nameOf(question string) string {
-	r := []rune(strings.Join(strings.Fields(question), " "))
+	// Before it's cut: part of a key isn't seen to be one.
+	r := []rune(strings.Join(strings.Fields(record.Redact(question)), " "))
 	return string(r[:min(len(r), maxName)])
 }
 

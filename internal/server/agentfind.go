@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/said"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -105,7 +106,7 @@ func (s *Server) registerFindCalls() {
 			out.Note = strings.TrimPrefix(note+"; "+full, "; ")
 		}
 		for _, f := range found {
-			g := foundForAgent{Session: f.Session, Tab: f.Tab, Closed: f.Closed, Name: record.Redact(f.Name), Key: record.Redact(f.Key), Project: f.ProjectID, At: when(f.At)}
+			g := foundForAgent{Session: f.Session, Tab: f.Tab, Closed: f.Closed, Name: safeCut(f.Name), Key: record.Redact(f.Key), Project: f.ProjectID, At: when(f.At)}
 			if f.Line != "" {
 				g.By, g.Extract = saidBy(f.Claude), record.Redact(f.Line)
 			}
@@ -271,7 +272,7 @@ func (s *Server) lookInSession(from store.TabRecord, session string, q said.Quer
 		More    int       `json:"more,omitempty"` // that matched, and aren't here
 		Summary []extract `json:"summary,omitempty"`
 		Note    string    `json:"note,omitempty"`
-	}{About: aboutSaid, Session: session, Name: record.Redact(r.Name), Said: []extract{}, More: all - len(hits), Note: note}
+	}{About: aboutSaid, Session: session, Name: safeCut(r.Name), Said: []extract{}, More: all - len(hits), Note: note}
 	for _, h := range hits {
 		e := extract{By: saidBy(h.Claude), Extract: record.Redact(h.Line)}
 		if !h.At.IsZero() {
@@ -331,10 +332,16 @@ func (s *Server) mayOpenAgain(from, r store.TabRecord) error {
 	if mainAgent(from, s.mainOf) {
 		return nil
 	}
-	if p, err := s.project(r.ProjectID); r.ProjectID != "" && err == nil && p.Archived {
+	project := r.ProjectID
+	if r.FloatOf != "" { // a float is in the project of the tab it's over
+		if over, ok := s.tabs.listedRecord(r.FloatOf); ok {
+			project = over.ProjectID
+		}
+	}
+	if p, err := s.project(project); project != "" && err == nil && p.Archived {
 		return errors.New("its project is archived, and only the harness or a main agent can bring it back")
 	}
-	if _, open := s.tabs.listedRecord(r.ID); !open && r.Key == "main" {
+	if _, open := s.tabs.listedRecord(r.ID); !open && (r.Key == "main" || r.Role == roles.Harness) {
 		return errors.New("it was a main agent's session, and only the harness or a main agent can open one again")
 	}
 	return nil
