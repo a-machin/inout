@@ -164,7 +164,7 @@ func (settingsPlace) Shown(m *Model) {
 	}
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
-		p.usually[set.Name] = set.Default() // which looks for programs, so once
+		p.usually[set.Name] = set.Default()
 	}
 	if !p.typing() {
 		p.here = m.projectHere()

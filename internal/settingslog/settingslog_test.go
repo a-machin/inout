@@ -553,3 +553,66 @@ func TestASecretIsntJoined(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 }
+
+// A change that says it can be undone is made only when it can be: whatever
+// the file has by then, each value comes back or nothing is touched.
+func TestABackableChangeIsUndoneOrNotMade(t *testing.T) {
+	const secret = `["env", "API_KEY=made-up-3f9a1c", "vim"]`
+	for text, refused := range map[string]string{
+		`{"keys": {"new-tab": "ctrl+n"}, "wheelLines": 5, "plugins": {"tally": {"n": 3}}}`: "",
+		`{"wheelLines": 5, "edit": ["vi"], "edit": ["vi"]}`:                                "", // both the same
+		`{"wheelLines": 5, "edit": ` + secret + `}`:                                        "edit",
+		`{"wheelLines": 5, "EDIT": ` + secret + `}`:                                        "edit",
+		`{"wheelLines": 5, "edit": ` + secret + `, "edit": ["vi"]}`:                        "edit",
+		`{"wheelLines": 5, "edit": ["nano"], "edit": ["vi"]}`:                              "edit",
+		`{"wheelLines": 5, "plugins": {"tally": {"note": "Qwerty"}}}`:                      "plugins.tally.note",
+		`{"wheelLines": 5, "plugins": {"tally": {"n": 500}}}`:                              "plugins.tally.n",
+		`{"wheelLines": 5, "plugins": {"gone": {"n": 5}}}`:                                 "plugins.gone.n",
+	} {
+		home(t)
+		os.WriteFile(paths.Settings(), []byte(text), 0o600)
+		c := Change{Move: settings.Move{Name: "wheelLines"}, Declared: declared, Backable: true}
+		for _, name := range []string{"keys", "edit", "plugins.tally.n", "plugins.tally.note", "plugins.gone.n"} {
+			c.With = append(c.With, settings.Move{Name: name})
+		}
+		made, err := Make(paths.Settings(), paths.SettingChanges(), c)
+		if refused != "" {
+			var no *settings.NoWayBack
+			if now, _ := os.ReadFile(paths.Settings()); !errors.As(err, &no) || no.Name != refused || string(now) != text || len(changes(t)) != 0 {
+				t.Errorf("%s: %v, noted %d, and the file is %s", text, err, len(changes(t)), now)
+			}
+			continue
+		}
+		if err != nil || made.Hidden || value(t, "wheelLines") != "" {
+			t.Fatalf("%s: %+v, %v", text, made, err)
+		}
+		if _, err := undo(made.ID, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if now, _ := os.ReadFile(paths.Settings()); !settings.SameValue(now, []byte(text)) {
+			t.Errorf("%s came back as %s", text, now)
+		}
+	}
+}
+
+// One that can't be put in the list has no undo either.
+func TestABackableChangeThatCantBeNotedGoesBack(t *testing.T) {
+	home(t)
+	os.WriteFile(paths.Settings(), []byte(`{"wheelLines": 5}`), 0o600)
+	os.MkdirAll(paths.SettingChanges(), 0o700) // so it can't be written
+	_, err := Make(paths.Settings(), paths.SettingChanges(), Change{Move: settings.Move{Name: "wheelLines"}, Backable: true})
+	if err == nil || errors.Is(err, ErrNotNoted) || value(t, "wheelLines") != "5" {
+		t.Errorf("%v, and it's %s", err, value(t, "wheelLines"))
+	}
+}
+
+// Joined to the step before it, undo would pass over the value it took.
+func TestABackableChangeIsNoStep(t *testing.T) {
+	home(t)
+	set(t, "wheelLines", 5)
+	set(t, "wheelLines", 6)
+	c := makes(t, Change{Move: settings.Move{Name: "wheelLines"}, Backable: true})
+	if _, err := undo(c.ID, "", ""); err != nil || value(t, "wheelLines") != "6" {
+		t.Errorf("%v, and it's %s", err, value(t, "wheelLines"))
+	}
+}

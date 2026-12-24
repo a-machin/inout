@@ -47,6 +47,10 @@ type Change struct {
 	// kept when it says that may be shown.
 	Declared settings.PluginSettings `json:"-"`
 
+	// Backable is a change that says it can be undone. Make refuses it when undo
+	// couldn't bring back every value it takes, and nothing is changed.
+	Backable bool `json:"-"`
+
 	Undone bool `json:"-"` // it has been undone, and that hasn't been undone
 }
 
@@ -113,7 +117,12 @@ func Make(file, log string, c Change) (Change, error) {
 		if agent && !given && settings.SameValue(now, ms[0].To) {
 			return nil // the model is still that agent's
 		}
-		made, err := settings.Put(file, ms)
+		var made []settings.Move
+		if c.Backable {
+			made, err = settings.PutBackable(file, ms, func(m settings.Move, had []json.RawMessage) bool { return Returns(m, had, c.Declared) })
+		} else {
+			made, err = settings.Put(file, ms)
+		}
 		if err != nil || len(made) == 0 {
 			return err
 		}
@@ -125,9 +134,42 @@ func Make(file, log string, c Change) (Change, error) {
 		}
 		c.setMoves(made)
 		c, err = noted(log, c)
+		if err != nil && c.Backable {
+			// It isn't in the list, so there's no undo: it goes back now.
+			if settings.Swap(file, backwards(made)) == nil {
+				return fmt.Errorf("undo couldn't bring it back, so nothing was changed: %v", err)
+			}
+		}
 		return err
 	})
 	return c, err
+}
+
+// backwards is moves from what each is to back to what it was from.
+func backwards(moves []settings.Move) []settings.Move {
+	back := slices.Clone(moves)
+	for i, m := range back {
+		back[i].From, back[i].To = m.To, m.From
+	}
+	return back
+}
+
+// Keeps reports whether the list keeps m's values, so that m can be undone:
+// none could be a password or key. declared is as in Change.
+func Keeps(m settings.Move, declared settings.PluginSettings) bool {
+	if m.Name == "plugins" || strings.HasPrefix(m.Name, "plugins.") {
+		return declared.Shows(m.Name, m.From) && declared.Shows(m.Name, m.To)
+	}
+	return !setupfile.LooksSecret(m.Name, m.From) && !setupfile.LooksSecret(m.Name, m.To)
+}
+
+// Returns reports whether an undo of m would bring back all of had, which is
+// every value the file has for its setting (see settings.File's Taken).
+func Returns(m settings.Move, had []json.RawMessage, declared settings.PluginSettings) bool {
+	return !slices.ContainsFunc(had, func(v json.RawMessage) bool {
+		m.From = v
+		return !Keeps(m, declared) || !settings.SameValue(v, had[0]) // it brings back one
+	})
 }
 
 func isModel(m settings.Move) bool { return m.Name == "model" }
@@ -168,14 +210,11 @@ func noted(log string, c Change) (Change, error) {
 	c.ID, c.At, c.Undone = hex.EncodeToString(id), time.Now(), false
 	put := add
 	ms := c.moves()
-	secret := slices.ContainsFunc(ms, func(m settings.Move) bool {
-		if m.Name == "plugins" || strings.HasPrefix(m.Name, "plugins.") {
-			return !c.Declared.Shows(m.Name, m.From) || !c.Declared.Shows(m.Name, m.To)
+	secret := slices.ContainsFunc(ms, func(m settings.Move) bool { return !Keeps(m, c.Declared) })
+	if !secret && !c.Backable { // joined, either would lose the values just before it
+		if one, ok := joined(log, c); ok {
+			c, put = one, replace
 		}
-		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
-	})
-	if one, ok := joined(log, c); ok && !secret { // which would lose the values before it
-		c, put = one, replace
 	}
 	if secret {
 		c.Hidden = true
@@ -370,10 +409,7 @@ func undone(file, log string, ask Change) (Change, error) {
 			return Change{}, errors.New("its project has gone")
 		}
 	}
-	back := c.moves()
-	for i, m := range back {
-		back[i].From, back[i].To = m.To, m.From
-	}
+	back := backwards(c.moves())
 	if err := settings.Swap(file, back); err != nil {
 		var moved *settings.MovedOn
 		if errors.As(err, &moved) {

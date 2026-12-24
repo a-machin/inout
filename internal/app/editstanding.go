@@ -19,7 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
-	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 func init() {
@@ -58,7 +58,7 @@ const standingLost = "One of these projects has something like a password or key
 // as the list of changes doesn't keep what could be a password.
 func (e *standingEditor) lost(to json.RawMessage) bool {
 	all, err := json.Marshal(append(slices.Clone(e.list), to))
-	return err != nil || setupfile.LooksSecret("standingProjects", all)
+	return err != nil || !settingslog.Keeps(settings.Move{Name: "standingProjects", From: all}, nil)
 }
 
 func (e *standingEditor) Took(m *Model) {
