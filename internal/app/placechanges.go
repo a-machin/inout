@@ -263,6 +263,10 @@ func (p *settingsPage) toUndo() (placeMove, bool) {
 	return p.moveOf(settingRow{key: changeKey + c.ID})
 }
 
+// canUndo reports whether c can be taken back now: not one of the main settings
+// while settings.json won't read.
+func (p *settingsPage) canUndo(c placeMove) bool { return p.broken == nil || c.Project != "" }
+
 // placeBefores is what each setting was before it was last changed, in words,
 // by its project and name.
 func (m *Model) placeBefores() map[string]string {
@@ -501,7 +505,7 @@ func (m *Model) changeDetail(c placeMove, w int, add func(string, ...placeHit), 
 	switch {
 	case c.Undone:
 		wrapped("This has been undone.", muted)
-	case c.Hidden:
+	case c.Hidden || !m.settingsPage.canUndo(c):
 	default:
 		put("Undo this one", func(m *Model) tea.Cmd { m.placeUndo(c.ID); return nil })
 	}
@@ -557,10 +561,13 @@ func (m *Model) placeLastLine(w int) (string, []placeHit) {
 	default:
 		say, style = "What you change shows here, to undo.", muted
 	}
+	if ok && !p.canUndo(c) {
+		undo = ""
+	}
 	say = ansi.Truncate(say, max(w-ansi.StringWidth(undo)-ansi.StringWidth(all)-6, 1), "…")
 	line, at := " "+style.Render(say)+"  ", ansi.StringWidth(say)+3
 	var hits []placeHit
-	if ok {
+	if undo != "" {
 		hits = append(hits, placeHit{at, ansi.StringWidth(undo), func(m *Model) tea.Cmd { m.placeUndo(""); return nil }})
 		line, at = line+chip.Render(undo), at+ansi.StringWidth(undo)
 	}

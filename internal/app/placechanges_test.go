@@ -499,3 +499,33 @@ func TestUndoingTheUndoOfEverything(t *testing.T) {
 		t.Errorf("%q, %q", rows[0].label, rows[1].label)
 	}
 }
+
+// While settings.json won't read, undo isn't offered for what's in it.
+func TestNoUndoOfTheMainSettingsWhileTheFileIsBroken(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "Animation")
+	h.press("right")
+	writeSettings(t, path, `{"vim": on}`)
+	h.m.CloseFloat()
+	h.press("ctrl+b", ",")
+	_ = h.m.reloadSettings(true)
+	if h.m.settingsPage.broken == nil {
+		t.Fatal("the file reads")
+	}
+	line, _ := h.m.placeLastLine(120)
+	if line = ansi.Strip(line); !strings.Contains(line, "Last changed: Animation") || strings.Contains(line, "Undo") {
+		t.Errorf("the last line is %q", line)
+	}
+	for _, hint := range (settingsPlace{}).Hints(h.m) {
+		if hint.Label == "undo" {
+			t.Error("the bar offers undo")
+		}
+	}
+}
+
+func TestArchivingIsWithTheProjects(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	h.m.placeGroup("Projects")
+	wantSaid(t, "Projects", pageText(t, h), "Archive projects", "Projects that are always there")
+}

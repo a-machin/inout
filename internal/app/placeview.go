@@ -610,6 +610,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	if r.source != "" {
 		wrapped(r.source, muted)
+		if r.key == "colour" && r.changed && !l.stacked {
+			wrapped("The main settings have no colour.", muted)
+		}
 	}
 	if draw := placePreviews[r.key]; draw != nil && r.project == "" && !p.typing() {
 		v := p.now(r)

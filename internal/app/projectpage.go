@@ -187,7 +187,6 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 		}
 	}
 	if set.Name == "colour" && r.value != "" {
-		r.source += " The main settings have no colour."
 		if like := m.inks.like(m.theme, r.value.(string)); like != "" {
 			r.about = "This looks like the theme's colour for \"" + like + "\", so it could be taken for that."
 		}

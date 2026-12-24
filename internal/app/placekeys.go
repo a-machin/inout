@@ -623,7 +623,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	r, ok := p.row()
 	narrow := m.placeLayout().stacked
 	undo := []Hint{}
-	if c, ok := p.toUndo(); ok && (p.broken == nil || c.Project != "") {
+	if c, ok := p.toUndo(); ok && p.canUndo(c) {
 		undo = []Hint{{Key: "^z", Label: "undo", Press: "ctrl+z"}}
 	}
 	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
