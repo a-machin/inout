@@ -203,7 +203,7 @@ func refusal(ev claude.Event) string {
 	}
 	return "InOut stopped this before any of it ran, as it uses " + name + ". That ends every program its pattern matches, which has ended the user's own sessions. " +
 		"To stop programs you started, list them (ps -axo pid,command), check each one is running from your own folder, and stop those with kill and their process ids. Don't give kill whatever a pattern finds without looking at it first. " +
-		"Only the user can turn this off (stopPkill in InOut's settings)."
+		"Turning this off (stopPkill in InOut's settings) is for the user to do, not you."
 }
 
 // writeRefusal prints Claude Code's hook output that stops a tool call, with

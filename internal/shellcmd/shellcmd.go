@@ -44,7 +44,7 @@ func find(src string, depth int) string {
 
 var (
 	// before is what can come before a command without being one.
-	before     = []string{"if", "then", "elif", "else", "while", "until", "do", "!", "{", "time"}
+	before     = []string{"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}
 	assignment = regexp.MustCompile(`^[A-Za-z_]\w*\+?=`)
 	shells     = []string{"sh", "bash", "zsh", "dash", "ksh"}
 	// starters run the command in their arguments. Each has the letters of its
@@ -52,7 +52,10 @@ var (
 	starters = map[string]string{
 		"sudo": "ugpChDRrtTU", "doas": "uC", "env": "uCP", "nohup": "", "command": "", "exec": "a", "builtin": "",
 		"nice": "n", "xargs": "nPILsEdaJRS", "timeout": "sk", "gtimeout": "sk", "caffeinate": "tw", "setsid": "", "stdbuf": "ioe",
+		"time": "fo", "watch": "n",
 	}
+	// takeNext are their long options that do.
+	takeNext = []string{"--signal", "--kill-after", "--user", "--group", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--adjustment", "--unset", "--chdir", "--interval"}
 )
 
 // runs is the first of the two programs that the simple command words would run.
@@ -64,9 +67,16 @@ func runs(words []string, depth int) string {
 			continue
 		}
 		args := words[1:]
+		if words[0] == "function" && len(args) > 0 {
+			words = args[1:] // its name
+			continue
+		}
 		takes, starts := starters[name]
 		switch {
 		case name == "pkill" || name == "killall":
+			if len(args) == 1 && (args[0] == "--help" || args[0] == "--version") {
+				return ""
+			}
 			return name
 		case starts:
 			if name == "command" && len(args) > 0 && (args[0] == "-v" || args[0] == "-V") {
@@ -85,11 +95,19 @@ func runs(words []string, depth int) string {
 				return find(args[0], depth+1)
 			}
 		case name == "find":
+			starts := func(arg string) bool {
+				return slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, arg)
+			}
 			for i, arg := range args {
-				if slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, arg) {
-					if name := runs(args[i+1:], depth); name != "" {
-						return name
-					}
+				if !starts(arg) {
+					continue
+				}
+				run := args[i+1:]
+				if n := slices.IndexFunc(run, func(arg string) bool { return arg == ";" || arg == "+" || starts(arg) }); n >= 0 {
+					run = run[:n]
+				}
+				if name := runs(run, depth); name != "" {
+					return name
 				}
 			}
 		}
@@ -107,7 +125,9 @@ func afterOptions(args []string, takes string) []string {
 		if opt == "--" {
 			break
 		}
-		if !strings.HasPrefix(opt, "--") && len(opt) > 1 && strings.ContainsRune(takes, rune(opt[len(opt)-1])) && len(args) > 0 {
+		value := slices.Contains(takeNext, opt) ||
+			!strings.HasPrefix(opt, "--") && len(opt) > 1 && strings.IndexByte(takes, opt[len(opt)-1]) >= 0
+		if value && len(args) > 0 {
 			args = args[1:]
 		}
 	}
@@ -153,6 +173,10 @@ type lexer struct {
 	docNext bool // the next word ends a here-document
 	tabs    bool // which may be indented, for <<-
 	docs    []doc
+
+	test    bool // in [[ ... ]], where ( | & and < are part of a pattern
+	cases   int  // the case commands this is in
+	pattern bool // before the ) of one of their patterns
 }
 
 // doc is a here-document that starts on the next line. command is the index
@@ -176,8 +200,37 @@ func (l *lexer) endWord() {
 		l.docs = append(l.docs, doc{w, l.tabs, len(l.commands)})
 	case l.skip:
 		l.skip = false
+	case l.pattern:
+		if w == "esac" {
+			l.pattern = false
+			l.cases--
+		}
 	default:
 		l.words = append(l.words, w)
+		l.keyword(w)
+	}
+}
+
+// keyword notes w, the word just read, when it starts or ends a case or a
+// [[ ... ]].
+func (l *lexer) keyword(w string) {
+	if l.test {
+		l.test = w != "]]"
+		return
+	}
+	n := 0
+	for n < len(l.words)-1 && slices.Contains(before, l.words[n]) {
+		n++
+	}
+	switch words := l.words[n:]; {
+	case len(words) == 1 && w == "[[":
+		l.test = true
+	case len(words) == 1 && w == "esac" && l.cases > 0:
+		l.cases--
+	case len(words) == 3 && words[0] == "case" && w == "in":
+		l.cases++
+		l.pattern = true
+		l.words = nil
 	}
 }
 
@@ -185,7 +238,7 @@ func (l *lexer) endWord() {
 // that a here-document's command keeps its place.
 func (l *lexer) endCommand() {
 	l.endWord()
-	l.skip, l.docNext = false, false
+	l.skip, l.docNext, l.test = false, false, false
 	l.commands = append(l.commands, l.words)
 	l.words = nil
 }
@@ -211,7 +264,11 @@ func (l *lexer) read() {
 		case l.peek("<(") || l.peek(">("):
 			l.at++
 			l.add("()")
-			l.brackets()
+			l.brackets(true)
+		case c == '\n' && (l.test || l.pattern):
+			l.at++
+			l.endWord()
+			l.readDocs()
 		case c == '\n':
 			l.at++
 			l.endCommand()
@@ -225,6 +282,38 @@ func (l *lexer) read() {
 			} else {
 				l.at = len(l.src)
 			}
+		case l.test:
+			l.at++
+			l.addByte(c)
+		case l.pattern && (c == '(' || c == '|'):
+			l.at++
+			l.endWord()
+		case l.pattern && c == ')':
+			// Read again after an esac, as it closes what the case is in.
+			if l.endWord(); l.pattern {
+				l.at++
+				l.pattern = false
+			}
+		case l.pattern:
+			l.at++
+			l.addByte(c)
+		case l.started && l.peek("()"):
+			// A function's name. What it does is read as if it were run.
+			l.at += 2
+			l.word.Reset()
+			l.started = false
+			l.endCommand()
+		case c == '(' && l.started || l.peek("((") && (len(l.words) == 0 || l.words[0] == "for"):
+			// A list, name=(a b), a pattern, *(a|b), or a sum: words, not commands.
+			l.add("()")
+			l.brackets(false)
+		case l.cases > 0 && (l.peek(";;") || l.peek(";&")):
+			l.at += 2
+			if l.peek("&") {
+				l.at++
+			}
+			l.endCommand()
+			l.pattern = true
 		case c == '<' || c == '>' || l.peek("&>"):
 			l.redirect()
 		case c == ')' && l.depth > 0 && l.open == 0:
@@ -268,7 +357,7 @@ func (l *lexer) quoted(inDouble bool) bool {
 	case l.peek("$("):
 		l.at++
 		l.add("$()")
-		l.brackets()
+		l.brackets(true)
 	case l.peek("`"):
 		l.at++
 		var b strings.Builder
@@ -320,8 +409,9 @@ func (l *lexer) quoted(inDouble bool) bool {
 }
 
 // brackets reads the commands between the ( here and its ), past both. A lexer
-// of its own finds the end, so a ) in quotes or a here-document isn't it.
-func (l *lexer) brackets() {
+// of its own finds the end, so a ) in quotes or a here-document isn't it. With
+// run false they aren't commands, though they may have some in them.
+func (l *lexer) brackets(run bool) {
 	in := lexer{src: l.src, at: l.at + 1, depth: l.depth + 1}
 	if in.depth > maxBrackets {
 		l.at = len(l.src)
@@ -329,7 +419,10 @@ func (l *lexer) brackets() {
 	}
 	in.read()
 	l.at = min(in.at+1, len(l.src))
-	l.bracketed = append(append(l.bracketed, in.commands...), in.bracketed...)
+	if run {
+		l.bracketed = append(l.bracketed, in.commands...)
+	}
+	l.bracketed = append(l.bracketed, in.bracketed...)
 	l.inside = append(l.inside, in.inside...)
 }
 
@@ -388,5 +481,5 @@ func (l *lexer) readDocs() {
 // read.
 func readsScript(words []string) bool {
 	return len(words) > 0 && slices.Contains(shells, path.Base(words[0])) && script(words[1:]) == "" &&
-		!slices.ContainsFunc(words[1:], func(arg string) bool { return !strings.HasPrefix(arg, "-") })
+		(slices.Contains(words, "-s") || !slices.ContainsFunc(words[1:], func(arg string) bool { return !strings.HasPrefix(arg, "-") }))
 }

@@ -1,6 +1,10 @@
 package shellcmd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestKillsByNameFindsTheProgram(t *testing.T) {
 	for _, command := range []string{
@@ -49,6 +53,28 @@ func TestKillsByNameFindsTheProgram(t *testing.T) {
 		"bash <<'EOF'\npkill x\nEOF",
 		"echo it\\'s; pkill x",
 		"x=${y#a}; pkill x",
+		"case $x in a) pkill x;; esac",
+		"case $x in\n  (a|b) echo;;\n  c)\n    pkill x ;;\nesac",
+		"case $x in a) echo;; esac; pkill x",
+		"case $x in a) case $y in b) echo;; esac;; c) pkill x; esac",
+		"case $x in a) cat <<E ;;\nhi\nE\n b) pkill x;; esac",
+		"y=$(case $x in a) echo;; esac) && pkill x",
+		"names=(a b); pkill x",
+		"names=(a $(pkill x))",
+		"if [[ $a =~ (b|c) ]]; then pkill x; fi",
+		"[[ $a == b ]] && pkill x",
+		"stop() { pkill x; }",
+		"stop() {\n  pkill x\n}\nstop",
+		"function stop { pkill x; }",
+		"time -p pkill x",
+		"timeout --signal KILL 5 pkill x",
+		"sudo --user bob pkill x",
+		"(( x = 1 << 3 ))\npkill x",
+		"for ((i=0; i<3; i++)); do pkill x; done",
+		"((n++)); pkill x",
+		"( (pkill x) )",
+		"bash -s a <<EOF\npkill x\nEOF",
+		"find . -exec echo {} \\; -exec pkill x \\;",
 	} {
 		if KillsByName(command) == "" {
 			t.Errorf("let through: %s", command)
@@ -93,6 +119,21 @@ func TestKillsByNameLeavesTheWordAlone(t *testing.T) {
 		"pgrep -fl x",
 		`echo "say \"; pkill x"`,
 		`awk '/pkill/ { print $1 }' log`,
+		"names=(pkill killall); echo ${names[@]}",
+		"local names=(\n  pkill\n  killall\n)",
+		"names+=(pkill)",
+		"case $x in\n  pkill) echo no;;\nesac",
+		"case $x in pkill|killall) echo no;; esac",
+		"case $x in a) echo;; (pkill) echo;; pkill | killall) echo; esac",
+		"if case $x in pkill) true;; esac; then echo; fi",
+		"[[ $c =~ (pkill|killall) ]] && echo no",
+		"[[ $c == @(pkill|killall) ]]",
+		"if [[ $a && ( $c == pkill || $c == killall ) ]]; then echo; fi",
+		"ls *(pkill|x)*",
+		"pkill() { echo no; }",
+		`x="$(case $y in a) echo "1; pkill x";; esac)"`,
+		"find . -name a -exec grep pkill {} +",
+		"pkill --help",
 	} {
 		if got := KillsByName(command); got != "" {
 			t.Errorf("%s taken as running %s", command, got)
@@ -102,7 +143,7 @@ func TestKillsByNameLeavesTheWordAlone(t *testing.T) {
 
 // A command that ends in the middle of anything is read to its end.
 func TestKillsByNameReadsHalfACommand(t *testing.T) {
-	whole := "a=1 sudo -u b x \"$(y `z` ${k})\" 'q' $'e\\'' <<E >(w) \\\npkill\nE\nfind -exec pkill bash -c 'pkill' &>f"
+	whole := "case x in a|b) c=(d);; esac; [[ e ]]; a=1 sudo -u b x \"$(y `z` ${k})\" 'q' $'e\\'' <<E >(w) \\\npkill\nE\nfind -exec pkill bash -c 'pkill' &>f"
 	for i := range whole {
 		KillsByName(whole[:i])
 		KillsByName(whole[i:])
@@ -112,4 +153,11 @@ func TestKillsByNameReadsHalfACommand(t *testing.T) {
 		deep += "$("
 	}
 	KillsByName(deep + "pkill")
+	start := time.Now()
+	for _, again := range []string{"find -exec ", "case x in a) ", "[[ ", "a=(", "((", "\"$(", "<<a ", "`", "bash -c ", "a() { "} {
+		KillsByName(strings.Repeat(again, 20000) + "echo pkill")
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("long commands took %v", took)
+	}
 }

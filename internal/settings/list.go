@@ -302,7 +302,7 @@ var list = []Setting{
 		Find:  "update by itself upgrade version release",
 		field: func(s *Settings) any { return &s.AutoUpdate }},
 	{Name: "stopPkill", Group: "InOut", Label: "Stop agents using pkill", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "pkill and killall end every program whose name matches, which can be all your sessions at once. With this on, a Claude in InOut that tries either is told to stop programs one by one instead, and nothing is ended. What you type in a terminal yourself is never stopped. It doesn't see inside a script Claude runs, or what other agents run.",
+		About: "pkill and killall end every program whose name matches, which can be all your sessions at once. With this on, a Claude in InOut that tries either is told to stop programs one by one instead, and nothing is ended. What you type in a terminal yourself is never stopped. It doesn't see inside a script Claude runs, what Claude types into another tab, or what other agents run.",
 		Find:  "kill killall processes end programs sessions safety guard",
 		field: func(s *Settings) any { return &s.StopPkill }},
 	{Name: "standingProjects", Group: "InOut", Label: "Projects that are always there", Kind: Table, Unit: "projects", Unset: "no projects listed", Applies: NextStart,
