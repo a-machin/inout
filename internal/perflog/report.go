@@ -222,7 +222,7 @@ const lateLoading = 1000
 // opening is what e, a slow start, is put down to.
 func (e Entry) opening() (Cause, string) {
 	s := e.longestStep()
-	most := "most of it was " + s.Name + ", " + length(s.Ms)
+	most := length(s.Ms) + " went on " + s.Name
 	switch s.Name {
 	case StepProgram:
 		return e.other(MacOS, "it took macOS "+length(s.Ms)+" to start the program, before any of InOut's own code ran")
@@ -230,19 +230,12 @@ func (e Entry) opening() (Cause, string) {
 		return e.other(Terminal, most)
 	case StepFolder, StepSettings, StepWindow:
 		if s.CPU >= s.Ms*0.6 {
-			return InOut, most + ", spent working it out"
+			return InOut, most + ", most of it working it out"
 		}
-		if cause, why := e.computer(); cause != Unknown {
-			return cause, most + ", as " + why
-		}
-		return InOut, most + ", spent waiting for a file"
+		return e.other(InOut, most+", most of it waiting, such as for a file")
 	}
 	if e.Blank >= lateLoading && e.Blank >= e.Ms/2 {
-		why := "the loading screen was due and didn't come, so the window itself was held up"
-		if cause, says := e.computer(); cause != Unknown {
-			return cause, why + ", as " + says
-		}
-		return Unknown, why + ", and nothing in the log says by what"
+		return e.other(Unknown, "the loading screen was due and didn't come, so the window itself was held up, and nothing in the log says by what")
 	}
 	return e.other(TheServer, fmt.Sprintf("it was waiting for InOut's server, and the loading screen said %q for %s", s.Name, length(s.Ms)))
 }
@@ -449,7 +442,7 @@ func (e *Episode) tell() {
 	for _, k := range slices.SortedFunc(maps.Keys(worst), func(a, b string) int { return cmp.Compare(worst[b].Ms, worst[a].Ms) }) {
 		switch as, ok := feltAs[k]; {
 		case k == Opened.String():
-			what = append(what, worst[k].openingTook())
+			what = append(what, worst[k].openingTook(count[k]))
 		case !ok:
 		case count[k] == 1:
 			what = append(what, as[0]+" took "+length(worst[k].Ms))
@@ -482,11 +475,14 @@ func whyOf(list []Moment, c Cause) string {
 	return worst.Why
 }
 
-// openingTook is how long e, a slow start, took, and how much of it showed
-// nothing.
-func (e Entry) openingTook() string {
+// openingTook is how long e, the slowest of n slow starts, took, and how much
+// of it showed nothing.
+func (e Entry) openingTook(n int) string {
 	says := "opening InOut took " + length(e.Ms)
-	if e.Unanswered {
+	switch {
+	case n > 1:
+		says = fmt.Sprintf("InOut was slow to open %d times, the slowest %s", n, length(e.Ms))
+	case e.Unanswered:
 		says = "InOut was still opening after " + length(e.Ms) + " when it ended"
 	}
 	if e.Blank >= lateLoading {

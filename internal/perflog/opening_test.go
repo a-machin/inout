@@ -43,8 +43,8 @@ func TestASlowStartSaysWhereItWent(t *testing.T) {
 	}{
 		{"before InOut's own code", slowStart(t, true, 3250*ms, StepProgram, 3*s, StepSettings, 100*ms, "Starting InOut", 200*ms), MacOS,
 			"Opening InOut took 3.3 s, with nothing on screen for 3.2 s. It took macOS 3.0 s to start the program, before any of InOut's own code ran."},
-		{"reading a file", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepSettings, 2*s, "Starting InOut", 200*ms), InOut, "Most of it was the settings file, 2.0 s"},
-		{"the terminal", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepTerminal, 2*s, "Starting InOut", 200*ms), Terminal, "Most of it was setting up the terminal, 2.0 s"},
+		{"reading a file", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepSettings, 2*s, "Starting InOut", 200*ms), InOut, "2.0 s went on the settings file, most of it waiting"},
+		{"the terminal", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepTerminal, 2*s, "Starting InOut", 200*ms), Terminal, "2.0 s went on setting up the terminal"},
 		{"the server", slowStart(t, true, 300*ms, StepProgram, 20*ms, "Waiting for the old server", 4*s, "Getting your tabs", 200*ms), TheServer,
 			"Opening InOut took 4.2 s. It was waiting for InOut's server, and the loading screen said \"Waiting for the old server\" for 4.0 s."},
 		{"the window held up while it waits", slowStart(t, true, 3100*ms, StepProgram, 20*ms, "Starting InOut", 3*s, "Getting your tabs", 200*ms), Unknown,
@@ -73,7 +73,7 @@ func TestASlowStartOnASwappingComputer(t *testing.T) {
 	mac.In = 60
 	list[0].From, list[0].Kind, list[0].Mac = Window, KindSlow, mac
 	r := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour))
-	if e := r.Episodes[0]; e.Cause != Memory || !strings.Contains(e.Says, "the settings file, 3.0 s, as the computer was swapping") {
+	if e := r.Episodes[0]; e.Cause != Memory || !strings.Contains(e.Says, "3.0 s went on the settings file, most of it waiting, such as for a file, as the computer was swapping") {
 		t.Errorf("%s: %s", e.Cause, e.Says)
 	}
 }
@@ -114,5 +114,19 @@ func TestTheSameStepAgainCarriesOn(t *testing.T) {
 	list := slowStart(t, true, time.Second, StepProgram, time.Second, "Starting InOut", time.Second, "Starting InOut", time.Second)
 	if len(list) != 1 || len(list[0].Steps) != 2 || list[0].Steps[1].Ms != 2000 {
 		t.Errorf("%+v", list)
+	}
+}
+
+// A Mac that is only as busy as it often is doesn't hide InOut's own slow step.
+func TestTwoSlowStartsOnABusyComputer(t *testing.T) {
+	list := append(slowStart(t, true, 3*time.Second, StepProgram, 3*time.Second), slowStart(t, true, 2*time.Second, StepProgram, 20*time.Millisecond, StepSettings, 2*time.Second)...)
+	for i := range list {
+		mac := calmMac()
+		mac.Load = 26
+		list[i].From, list[i].Kind, list[i].Mac = Window, KindSlow, mac
+	}
+	const want = "InOut was slow to open 2 times, the slowest 3.0 s, with nothing on screen for 3.0 s. It took macOS 3.0 s to start the program, before any of InOut's own code ran, while the computer was busy, with a load of 26 on 10 cores. Also 2.0 s went on the settings file, most of it waiting, such as for a file, while the computer was busy, with a load of 26 on 10 cores."
+	if e := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour)).Episodes[0]; e.Cause != MacOS || e.Says != want {
+		t.Errorf("%s: %s", e.Cause, e.Says)
 	}
 }
