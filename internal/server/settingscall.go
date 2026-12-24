@@ -190,7 +190,10 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 			} else if a.IfEmpty && own != nil {
 				return nil, errSetAlready
 			}
-			err = s.askForProject(p, moves, ask)
+			var same bool
+			if same, err = s.askForProject(p, moves, ask); same {
+				return s.projectAnswer(p.ID, a.Name, madeOf(settingslog.Change{}))
+			}
 		}
 	}
 	if err != nil {
@@ -243,6 +246,8 @@ func (s *Server) projectMoves(p work.Project, a settingsAsked) ([]settings.Move,
 	switch a.Name {
 	case "name", "repo":
 		switch {
+		case a.IfEmpty:
+			return nil, fmt.Errorf("ifEmpty isn't for a project's %s", a.Name)
 		case a.Name == "name" && a.Clear:
 			return nil, errors.New("a project always has a name")
 		case p.Home != "":
@@ -252,6 +257,14 @@ func (s *Server) projectMoves(p work.Project, a settingsAsked) ([]settings.Move,
 		}
 		text := strings.TrimSpace(*a.Value)
 		var err error
+		if a.Name == "name" {
+			if text = claude.OneLine(text); text == "" {
+				return nil, errors.New("a project always has a name")
+			}
+			if other := s.namedSame(p, text); other != "" {
+				return nil, fmt.Errorf("another project is called %q (%s)", text, other)
+			}
+		}
 		if a.Name == "repo" && text != "" {
 			if text, err = s.resolveRepo(text); err != nil {
 				return nil, err
@@ -297,18 +310,30 @@ func (s *Server) projectRaw(p work.Project, name string) (json.RawMessage, error
 }
 
 // askForProject asks the user about moves, one change to p's settings, from a
-// session that isn't in p. One that changes nothing isn't asked about.
-func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker) error {
+// session that isn't in p. same is that it would change nothing, so it wasn't
+// asked about and isn't to be made.
+func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker) (same bool, _ error) {
 	d := s.declared()
+	has := func(m settings.Move) (json.RawMessage, error) {
+		if m.Name == "repo" && m.To == nil {
+			// Clearing it forgets the one worked out from its tabs too.
+			now, err := s.project(p.ID)
+			if err != nil {
+				return nil, err
+			}
+			return rawText(cmp.Or(now.Repo, now.LastRepo))
+		}
+		return s.projectRaw(p, m.Name)
+	}
 	was := make([]json.RawMessage, len(moves))
 	for i, m := range moves {
 		var err error
-		if was[i], err = s.projectRaw(p, m.Name); err != nil {
-			return err
+		if was[i], err = has(m); err != nil {
+			return false, err
 		}
 	}
 	if settings.SameValue(was[0], moves[0].To) {
-		return nil
+		return true, nil
 	}
 	says := func(whole bool) string {
 		var parts []string
@@ -329,16 +354,16 @@ func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker)
 		q.Whole = whole
 	}
 	if err := saidYes(ask(q)); err != nil {
-		return err
+		return false, err
 	}
 	for i, m := range moves {
-		if now, err := s.projectRaw(p, m.Name); err != nil {
-			return err
+		if now, err := has(m); err != nil {
+			return false, err
 		} else if !settings.SameValue(now, was[i]) {
-			return errChangedMeanwhile
+			return false, errChangedMeanwhile
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // undoMoves is what putting back c, a change to p's settings, would do, or why
@@ -360,6 +385,17 @@ func (s *Server) undoMoves(p work.Project, c settingslog.Change) ([]settings.Mov
 			return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
 		}
 		back[i].From, back[i].To = m.To, m.From
+	}
+	if c.Name == "name" || c.Name == "repo" {
+		if p.Home != "" {
+			return nil, fmt.Errorf("%q is the home of %s now, so its %s stays as it is", p.Name, p.Home, c.Name)
+		}
+		var name string
+		if c.Name == "name" && json.Unmarshal(c.From, &name) == nil {
+			if other := s.namedSame(p, name); other != "" {
+				return nil, fmt.Errorf("another project is called %q now (%s)", name, other)
+			}
+		}
 	}
 	return back, nil
 }
@@ -1017,7 +1053,7 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 			if why != nil {
 				return nil, why
 			}
-			err = s.askForProject(p, moves, ask)
+			_, err = s.askForProject(p, moves, ask)
 		}
 		if err != nil {
 			return nil, err

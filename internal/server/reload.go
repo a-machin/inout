@@ -505,7 +505,15 @@ func (c *client) reload(id string) {
 }
 
 // reloadAll reloads every tab for a window and tells it how that went.
-func (c *client) reloadAll() { c.sayHow("", c.srv.reloadAllSaid) }
+func (c *client) reloadAll() {
+	c.sayHow("", func() (string, error) {
+		said, failed := c.srv.reloadAllSaid()
+		if failed {
+			return "", errors.New(said)
+		}
+		return said, nil
+	})
+}
 
 func (c *client) sayHow(tab string, do func() (string, error)) {
 	said, err := do()
@@ -534,8 +542,9 @@ func (s *Server) reloadSaid(id string) (string, error) {
 	return "Started " + name + "'s program again on this build", nil
 }
 
-// reloadAllSaid reloads every tab and says how that went.
-func (s *Server) reloadAllSaid() (string, error) {
+// reloadAllSaid reloads every tab and says how that went, and whether any
+// couldn't be.
+func (s *Server) reloadAllSaid() (said string, failed bool) {
 	split := s.tabs.ReloadAll()
 	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
@@ -545,9 +554,9 @@ func (s *Server) reloadAllSaid() (string, error) {
 		text += ". " + strconv.Itoa(n) + " with something half written kept the old program"
 	}
 	if n := len(split.Failed); n > 0 {
-		return "", errors.New(text + " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0])
+		return text + " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0], true
 	}
-	return text, nil
+	return text, false
 }
 
 func plural(n int, what string) string {
