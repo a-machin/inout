@@ -50,6 +50,7 @@ func TestWhatCounts(t *testing.T) {
 		{"$HOME/bin/resize.sh", nil},
 		{"src/*/form.ts and src/<name>/x.go", nil},
 		{"the base-Dockerfile", nil},
+		{"It's in “/srv/recipes/a.go” and </srv/b.go>", []string{"file /srv/recipes/a.go", "file /srv/b.go"}},
 		{"    diff --git a/x/y.go b/x/y.go", []string{"file x/y.go", "file x/y.go"}},
 		{"+++ b/src/login/form.ts", []string{"file src/login/form.ts"}},
 		{"Edit the Makefile and .env", []string{"file Makefile", "file .env"}},
@@ -240,6 +241,8 @@ func TestACommandThatCantBeJoined(t *testing.T) {
 	for _, rows := range [][]string{
 		{"  ⎿  $ curl example/" + strings.Repeat("r", 19), "     " + strings.Repeat("r", 30)}, // a word over two rows
 		{"  ⎿  $ cd recipes", "     npm test"},                                                // its own two lines
+		{"  $ docker run --rm --name photos", "  recipes npm test"},
+		{"  $ git add -A &&", "  git push"},
 	} {
 		s := screen(40, rows...)
 		s.Agent = true
