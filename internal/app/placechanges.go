@@ -410,7 +410,7 @@ func (m *Model) placeNews(say string) {
 // there to say it.
 func (m *Model) placeSaid(r settingRow, from, to string) {
 	if from != to && (m.placeLayout().stacked || m.settingsPage.aside) {
-		m.notice = r.label + ": " + from + " → " + to + " · ^z undo"
+		m.notice = r.label + ": " + to + " · ^z undo"
 	}
 }
 

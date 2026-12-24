@@ -216,7 +216,7 @@ func TestASmallWindowSaysWhatChanged(t *testing.T) {
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	goToRow(t, h, "Notification sound")
 	h.press("right")
-	wantSaid(t, "the bar", h.m.notice, "Notification sound: no sound → Basso · ^z undo")
+	wantSaid(t, "the bar", h.m.notice, "Notification sound: Basso · ^z undo")
 	if strings.Contains(pageText(t, h), "Last changed") {
 		t.Error("there's no room for the last line")
 	}

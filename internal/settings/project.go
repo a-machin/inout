@@ -352,10 +352,15 @@ func unreadable(path string, data []byte, err error) error {
 		p.Text = NotJSON + "it stops before its end"
 	}
 	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
+	var v any
+	if whole := json.Unmarshal(data, &v); errors.As(whole, &syntax) || errors.As(err, &syntax) { // read in parts, where it is can be a line out
 		p.Line = lineAt(data, int(syntax.Offset)-1)
 		if !cut {
-			p.Near = wordAt(data, int(syntax.Offset)-1)
+			at := int(syntax.Offset) - 1
+			if strings.Contains(syntax.Error(), "in literal") {
+				at-- // the end of the word that's wrong
+			}
+			p.Near = wordAt(data, at)
 		}
 	} else if len(bytes.TrimSpace(data)) > 0 {
 		p.Line = lineAt(data, len(bytes.TrimRight(data, " \t\r\n"))-1)

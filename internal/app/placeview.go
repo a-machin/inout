@@ -513,7 +513,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 				wrapped("Looks like the theme's colour for \""+p.mixLike+"\".", muted)
 			}
 		}
-	case r.listsThemes():
+	case r.listsThemes() && !p.stuck(r):
 		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemesFor(r); return nil })
 		add(text.Render(m.placeValue(r))+"  "+b, hit)
 	case r.picks():
