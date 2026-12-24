@@ -4,7 +4,7 @@
 │ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││⏺ I'll write the failing test first.                                                                                             │
 ╰───────────────╭ Global › Main harness │ Decisions revamp ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── × ╮               │
 ╭ PROJECTS ─────│                            │> what's everyone waiting on?                                                                                                            │               │
-│▎1 ✳ Main harne│ 1 ✳ Main harness    ^space │                                                                                                                                         │               │
+│▎1 ✳ Main harne│ 1 ✳ Main harness   ^⇧space │                                                                                                                                         │               │
 │ ⌂ Top level   │ 2 🔔 Notifications    ^b N │⏺ Two sessions need you:                                                                                                                 │               │
 │ ▾ inout       │                            │                                                                                                                                         │               │
 │   2 InOut     │ SHELLS                     │  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.                                                                   │               │

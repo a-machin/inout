@@ -4,7 +4,7 @@
 │ ✦ 5F Flagged one · Decisions ││ Main agent: idle                  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌1                                ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ REPO                              ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ REPO                              ││                                                                                                                                 │
 │ ⌂ Top level                  ││ + No main agent · add one         ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││ ☐ Board                           ││                                                                                                                                 │
 │▎  2 Session policy         ◌1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │

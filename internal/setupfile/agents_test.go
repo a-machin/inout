@@ -81,8 +81,8 @@ func TestAnAgentThatIsntThere(t *testing.T) {
 	c := computer(t, "linux", "codex", "goose")
 	c.has(t, "settings.json", `{"agent": "codex", "model": "small"}`)
 	p := load(t, c, setup)
-	saysAll(t, leftFor(p.Left, "Agent"), "goose", "no file for it")
-	saysAll(t, leftFor(p.Left, "Model"), "big was chosen for goose, and new sessions here run codex")
+	saysAll(t, leftFor(p.Left, "Agent for new sessions"), "goose", "no file for it")
+	saysAll(t, leftFor(p.Left, "Model for new sessions"), "big was chosen for goose, and new sessions here run codex")
 	saysAll(t, leftFor(p.Left, "role helper"), "the agent goose")
 	if s := c.settings(t); s.Agent != "codex" || s.Model != "small" || s.Vim {
 		t.Errorf("%q %q", s.Agent, s.Model)
@@ -103,7 +103,7 @@ func TestAnAgentWhoseProgramIsntThere(t *testing.T) {
 		"roles": {"helper": ["---", "name: helper", "description: Helps.", "agent: goose", "---", "Help."]}}`))
 	saysAll(t, runOf(p, "agent goose"), "It can't start yet: goose isn't on this computer.")
 	saysAll(t, runOf(p, "role helper"), "It can't start yet: goose isn't on this computer.")
-	saysAll(t, leftFor(p.Left, "Agent"), "goose isn't on this computer")
+	saysAll(t, leftFor(p.Left, "Agent for new sessions"), "goose isn't on this computer")
 	if s := c.settings(t); s.Agent != "" || s.Model != "" || c.text("agents/goose.json") == "(none)" || c.text("roles/helper.md") == "(none)" {
 		t.Errorf("%q %q", s.Agent, s.Model)
 	}
@@ -238,7 +238,7 @@ func TestAnAgentsOwnWordsAreQuoted(t *testing.T) {
 
 func TestAComputerWithoutClaudeKeepsItsAgent(t *testing.T) {
 	for name, x := range map[string]struct{ setup, left string }{
-		"the setting": {`{"inoutSetup": 1, "settings": {"agent": "claude", "model": "opus"}}`, "Agent"},
+		"the setting": {`{"inoutSetup": 1, "settings": {"agent": "claude", "model": "opus"}}`, "Agent for new sessions"},
 		"codex.json":  {`{"inoutSetup": 1, "agents": {"codex": {"extends": "codex", "command": ["claude"]}}}`, "agent codex"},
 	} {
 		c := computer(t, "linux", "codex")

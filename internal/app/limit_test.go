@@ -33,7 +33,7 @@ func TestLimitToast(t *testing.T) {
 	if h.m.toast != nil {
 		t.Fatalf("one of them has a toast of its own: %+v", h.m.toast)
 	}
-	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: 1, Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Lifts: lifts, Text: "x"}}})
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: 1, Kind: protocol.NotifyLimit, Why: "usage limit until 9pm", Lifts: lifts, Text: "x"}}})
 	if h.m.toast == nil {
 		t.Fatal("no toast")
 	}
@@ -47,7 +47,7 @@ func TestLimitToast(t *testing.T) {
 func TestALimitIsOneRow(t *testing.T) {
 	now := noteNow.Unix()
 	in := noteInput{
-		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Lifts: now + 60, Text: "so sessions are stopping"}},
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLimit, Why: "usage limit until 9pm", Lifts: now + 60, Text: "Usage limit until 9pm, so sessions are stopping"}},
 		Tabs: []protocol.TabInfo{
 			{ID: "a", State: "error", Stopped: "usage limit until 9pm", Lifts: now + 60, Since: 200},
 			{ID: "b", State: "error", Stopped: "usage limit until Dec 28 at 7pm", Lifts: now + 9999, Since: 150},

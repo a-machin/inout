@@ -3,7 +3,7 @@
 │ ● Esc back to Cl… · Decision ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ ⌂ Top level                  ││                                   ││                                                                                                                                 │
 │ ▾ inout                      ││ REPO                              ││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │

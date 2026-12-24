@@ -43,7 +43,7 @@ func TestSignedOutToast(t *testing.T) {
 	at := int64(0)
 	say := func() {
 		at++
-		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Kind: protocol.NotifySignedOut, Name: "Signed out", Text: "x"}}})
+		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Kind: protocol.NotifySignedOut, Why: claude.SignedOut, Text: "x"}}})
 	}
 	say() // before the tabs that say so
 	if got := stop("o"); !strings.Contains(got, "✗ Signed out · 1 stopped so far") || !strings.Contains(got, "/login in one, then Carry on in the palette") {
@@ -66,7 +66,7 @@ func TestSignedOutToast(t *testing.T) {
 // the entry that said so isn't shown with it.
 func TestSignedOutIsOneRow(t *testing.T) {
 	in := noteInput{
-		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifySignedOut, Name: "Signed out", Text: "so sessions are stopping"}},
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifySignedOut, Why: claude.SignedOut, Text: "Signed out, so sessions are stopping"}},
 		Tabs: []protocol.TabInfo{
 			{ID: "a", State: "error", Stopped: claude.SignedOut, Since: 200},
 			{ID: "b", State: "needs_you", Since: 150},

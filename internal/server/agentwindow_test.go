@@ -115,7 +115,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 			t.Errorf("%d tabs, want %d", got, tabs)
 		}
 	}
-	refused("Claude isn't installed. The prefix then C has others.")
+	refused("Claude isn't installed. \"New session on an agent\" in the palette has others.")
 
 	// The same for one a session or inout tab new asks for, without the key.
 	if id, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "claude", "prompt": "Go"}); fail != "Claude isn't installed" || len(ts.List()) != tabs {
@@ -127,7 +127,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 	tabs++
 
 	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
-	refused("Claude runs my-wrap, which isn't installed. The prefix then C has others.")
+	refused("Claude runs my-wrap, which isn't installed. \"New session on an agent\" in the palette has others.")
 	writeAgent(t, "claude", `{"extends": "claude", "command": 3}`)
 	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
 	if m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError }); !strings.Contains(m.Text, "claude.json line 1") {
@@ -139,7 +139,7 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 	must(t, os.MkdirAll(bin, 0o700))
 	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 60\n"), 0o700))
 	off := "Claude is in ~/.local/bin, not on InOut's PATH"
-	refused(off + ". The prefix then C has others.")
+	refused(off + ". \"New session on an agent\" in the palette has others.")
 	if got := agentsFor(c, ""); !slices.ContainsFunc(got, func(a protocol.AgentChoice) bool { return a.ID == "claude" && a.Why == off }) {
 		t.Errorf("the list has %+v", got)
 	}
@@ -279,5 +279,39 @@ func TestAProjectsAgentIsTheListsDefault(t *testing.T) {
 	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "codex"})
 	if r := ts.Get(added).Record; r.Agent == nil || r.Agent.Model != "some-model" {
 		t.Errorf("it started on %+v", r.Agent)
+	}
+}
+
+// A model cleared on a project's page is its agent's own choice there, not the
+// main settings' model. One the project says nothing of is still the main's.
+func TestAProjectsClearedModelIsTheAgentsOwn(t *testing.T) {
+	onlyPath(t)
+	srv, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	srv.settingsFile = filepath.Join(dir, "settings.json")
+	must(t, os.WriteFile(srv.settingsFile, []byte(`{"agent": "codex", "model": "fast"}`), 0o600))
+	srv.checkSettings()
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	eventually(t, 5*time.Second, "the window's project", func() bool { return window(srv).projectNow() == "ab-700" })
+	model := func(id string) string {
+		t.Helper()
+		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: id, Kind: agentKind, Agent: "codex"})
+		r := ts.Get(added).Record
+		if r.Agent == nil {
+			t.Fatalf("%s started on no agent", id)
+		}
+		return r.Agent.Model
+	}
+	if got := model("new-1"); got != "fast" {
+		t.Errorf("with no model of its own it started on %q, want the main settings' fast", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "set-1", Project: "ab-700", Name: "model", Text: ""})
+	eventually(t, 5*time.Second, "the project's file has an empty model", func() bool {
+		data, _ := os.ReadFile(paths.ProjectSettings("ab-700"))
+		return strings.Contains(string(data), `"model": ""`)
+	})
+	if got := model("new-2"); got != "" {
+		t.Errorf("with its model cleared it started on %q, want the agent's own", got)
 	}
 }

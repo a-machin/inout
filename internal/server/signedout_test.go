@@ -62,7 +62,7 @@ func TestSignedOutIsToldOnce(t *testing.T) {
 	if got = append(got, n.take()...); !slices.Equal(got, want) {
 		t.Fatalf("told %q, want %q", got, want)
 	}
-	if e := entries(); len(e) != 1 || e[0].Kind != protocol.NotifySignedOut || e[0].Tab != "" || e[0].Name != "Signed out" || e[0].Text != "so sessions are stopping" {
+	if e := entries(); len(e) != 1 || e[0].Kind != protocol.NotifySignedOut || e[0].Tab != "" || e[0].Text != "Signed out, so sessions are stopping" {
 		t.Fatalf("the history has %+v", e)
 	}
 	if p := forumPosts(t); len(p) != 0 || typed(out) != "" {
@@ -220,7 +220,7 @@ func TestSignedOutOverAServerRestart(t *testing.T) {
 func historyText(srv *Server) string {
 	var b strings.Builder
 	for _, e := range srv.history.list() {
-		b.WriteString(e.Name + " " + e.Text + "\n")
+		b.WriteString(e.Text + "\n")
 	}
 	return b.String()
 }

@@ -219,7 +219,7 @@ func (m *Model) notified(msg protocol.Message) {
 			continue
 		}
 		if n.Kind == protocol.NotifySignedOut || n.Kind == protocol.NotifyLimit {
-			m.togetherToast(n.Name, causeOfNote(n))
+			m.togetherToast(causeOfNote(n))
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}

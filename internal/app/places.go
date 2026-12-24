@@ -118,6 +118,13 @@ func fixedRow(kind listRowKind) string {
 // and the notes of "" are the top level's. Going to one this way isn't a place
 // to come back from: only a key is (fixedKey).
 func (m *Model) GoToFixed(project, which string) tea.Cmd {
+	if m.asksToStart(project, which) {
+		return nil
+	}
+	return m.goToFixed(project, which)
+}
+
+func (m *Model) goToFixed(project, which string) tea.Cmd {
 	m.closeFloats()
 	starts := m.startsHarness(project, which)
 	if why := m.noFixed(project, which); why != "" && !starts {
@@ -135,6 +142,24 @@ func (m *Model) GoToFixed(project, which string) tea.Cmd {
 	m.Focus(BlockTerminal)
 	m.selectionMoved()
 	return cmd
+}
+
+// asksToStart asks before starting the harness of a project whose last one an
+// agent closed, and reports whether it did. Its work was most likely
+// finished, so looking in on the project shouldn't bring it back.
+func (m *Model) asksToStart(project, which string) bool {
+	p := m.projectInfo(project)
+	if !p.MainFinished || !m.startsHarness(project, which) {
+		return false
+	}
+	if of, w, coming := m.fixedComing(); coming && of == project && w == which {
+		return false // A has said yes
+	}
+	m.closeFloats()
+	m.ask("Start "+p.Name+"'s harness again?",
+		"An agent closed it. If the project is finished, a on its row in column 1 archives it.",
+		"start it", "leave it closed", func() tea.Cmd { return m.goToFixed(project, which) })
+	return true
 }
 
 // noFixed is why there's no such tab to go to, "" when there is.

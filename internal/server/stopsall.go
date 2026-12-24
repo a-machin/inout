@@ -157,9 +157,9 @@ func (s *Server) stoppedForAll(o *stopsAll, r store.TabRecord) {
 	if !first {
 		return
 	}
-	n := protocol.Notification{Kind: o.kind, Name: "Signed out", Text: "so sessions are stopping"}
+	n := protocol.Notification{Kind: o.kind, Text: "Signed out, so sessions are stopping", Why: c.Stopped}
 	if o == &s.limit {
-		n.Name = limitName(c.Stopped)
+		n.Text = limitName(c.Stopped) + ", so sessions are stopping"
 		if !c.Lifts.IsZero() {
 			n.Lifts = c.Lifts.Unix()
 		}
@@ -180,9 +180,10 @@ func limitName(why string) string {
 
 // tellLater notifies A of k, one of o's causes, after stopsAllWait.
 func (s *Server) tellLater(o *stopsAll, k *cause) {
+	wait := time.After(stopsAllWait)
 	go func() {
 		select {
-		case <-time.After(stopsAllWait):
+		case <-wait:
 		case <-s.done:
 			return // the next server tells A (see tellNoted)
 		}
@@ -229,9 +230,10 @@ func (s *Server) tellNoted() {
 		if err != nil {
 			continue
 		}
+		wait := time.After(stopsAllWait)
 		go func() {
 			select {
-			case <-time.After(stopsAllWait):
+			case <-wait:
 			case <-s.done:
 				return
 			}

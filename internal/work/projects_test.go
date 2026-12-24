@@ -399,6 +399,9 @@ func TestLastActiveFallsBackToCreated(t *testing.T) {
 func TestArchiveAtAndRestore(t *testing.T) {
 	s, _ := newStore(t)
 	s.Create("One", "", t0)
+	if err := s.FinishMain("one"); err != nil { // its main agent was closed first
+		t.Fatal(err)
+	}
 	t1 := t0.Add(time.Hour)
 	if err := s.ArchiveAt("one", t1); err != nil {
 		t.Fatal(err)
@@ -412,7 +415,7 @@ func TestArchiveAtAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ = s.Get("one")
-	if p.Archived || p.ArchivedAt != 0 || p.Active != t2.Unix() {
+	if p.Archived || p.ArchivedAt != 0 || p.Active != t2.Unix() || p.MainFinished {
 		t.Fatalf("restored = %+v", p)
 	}
 	if err := s.RestoreAt("one", t0); err != nil {

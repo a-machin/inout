@@ -64,12 +64,15 @@ func (m *Model) toCarryOn() int {
 	return n
 }
 
-// limitTitle is why t stopped at a limit, to start a line with.
-func limitTitle(t protocol.TabInfo) string {
-	if t.Stopped == claude.UsageLimit {
+// title is c to start a line with.
+func (c cause) title() string {
+	switch c.why {
+	case claude.SignedOut:
+		return "Signed out"
+	case claude.UsageLimit:
 		return "Usage limit reached"
 	}
-	return upperFirst(cleanLine(t.Stopped))
+	return upperFirst(cleanLine(c.why))
 }
 
 // togetherText is one line for the n sessions stopped as t is.
@@ -80,7 +83,7 @@ func togetherText(t protocol.TabInfo, n int, now time.Time) string {
 	case leftAtLimit(t, now):
 		return "Usage limit over: " + plural(n, "session") + " still stopped"
 	}
-	return limitTitle(t) + ": " + plural(n, "session") + " stopped"
+	return causeOf(t).title() + ": " + plural(n, "session") + " stopped"
 }
 
 // togetherHeadline is what Catch me up starts with while a failed sign-in or
@@ -104,13 +107,12 @@ func (m *Model) togetherHeadline(carryOn string) string {
 	return text + "They should carry on by themselves when it lifts."
 }
 
-// togetherToast is the one toast for every session stopped for why, which is
-// to start with title. The server says when to put it up, and it counts on
+// togetherToast is the one toast for every session stopped for why. The server says when to put it up, and it counts on
 // while it shows.
-func (m *Model) togetherToast(title string, why cause) {
+func (m *Model) togetherToast(why cause) {
 	n, _, tab := m.stoppedFor(why)
 	n = max(n, 1) // the tabs may not say so yet
-	m.startToast(&toast{tab: tab, kind: toastTogether, line: title, why: why, count: n, until: m.now().Add(toastFor)})
+	m.startToast(&toast{tab: tab, kind: toastTogether, why: why, count: n, until: m.now().Add(toastFor)})
 	m.toastNew = true
 }
 
@@ -125,7 +127,7 @@ func (m *Model) togetherMore() {
 	}
 	n, _, tab := m.stoppedFor(m.toast.why)
 	if n > m.toast.count {
-		m.togetherToast(m.toast.line, m.toast.why)
+		m.togetherToast(m.toast.why)
 	} else if m.toast.tab == "" {
 		m.toast.tab = tab
 	}
@@ -133,12 +135,4 @@ func (m *Model) togetherMore() {
 
 // causeOfNote is what stopped the sessions that n, an entry of the server's
 // for all of them, is about.
-func causeOfNote(n protocol.Notification) cause {
-	switch {
-	case n.Kind == protocol.NotifySignedOut:
-		return cause{why: claude.SignedOut}
-	case n.Name == "Usage limit reached":
-		return cause{why: claude.UsageLimit}
-	}
-	return cause{strings.Replace(n.Name, "Usage", "usage", 1), n.Lifts}
-}
+func causeOfNote(n protocol.Notification) cause { return cause{n.Why, n.Lifts} }

@@ -49,7 +49,7 @@ func TestALimitIsToldOnce(t *testing.T) {
 	names := func() (of []string) {
 		for _, e := range srv.history.list() {
 			if e.Kind == protocol.NotifyLimit || e.Kind == protocol.NotifyStopped {
-				of = append(of, e.Name+" "+e.Text)
+				of = append(of, e.Text)
 			}
 		}
 		return of
@@ -64,7 +64,7 @@ func TestALimitIsToldOnce(t *testing.T) {
 	if !slices.Equal(got, []string{want}) {
 		t.Fatalf("told %q, want %q", got, want)
 	}
-	entry := "Usage limit until " + first + " so sessions are stopping"
+	entry := "Usage limit until " + first + ", so sessions are stopping"
 	if e := names(); !slices.Equal(e, []string{entry}) {
 		t.Fatalf("the history has %q", e)
 	}

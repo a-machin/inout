@@ -669,7 +669,7 @@ func (m *Model) toastView(t *toast, w int) string {
 		title = m.whoOf(tab)
 	}
 	if t.kind == toastTogether { // its message needs the hint's room
-		title, goes = t.line, false
+		title, goes = t.why.title(), false
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {
