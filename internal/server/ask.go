@@ -36,6 +36,9 @@ type questionArgs struct {
 	// Page is the plugin's tab, "<plugin id>/<space id>", where A has said yes
 	// already when the call comes from a program in it.
 	Page string `json:"page,omitempty"`
+	// now is how things stand as it's asked, put after Body. It may change
+	// before the answer without that being to something else (see callOrAsk).
+	now string
 	// Own has a command the user typed themselves answered askOwn, with no
 	// question: it's theirs already. Changes is the folders the command
 	// changes, for one that is about another InOut (see usersOwn).

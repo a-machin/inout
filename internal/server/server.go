@@ -699,6 +699,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.calls["act"] = s.act
+	s.registerAlwaysAsked()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()

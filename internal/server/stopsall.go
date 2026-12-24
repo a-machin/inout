@@ -300,12 +300,17 @@ func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 	}
 }
 
+// toCarryOn is the sessions carryOnStopped starts again.
+func (s *Server) toCarryOn() []*Tab {
+	now := s.now()
+	return s.tabsWhere(func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, now) })
+}
+
 // carryOnStopped starts again every session that the sign-in failing stopped,
 // and those left stopped at a limit that has lifted, and says how that went. A
 // asked for it, so it goes into one a window is on too.
 func (s *Server) carryOnStopped() string {
-	now := s.now()
-	tabs := s.tabsWhere(func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, now) })
+	tabs := s.toCarryOn()
 	if len(tabs) == 0 {
 		return "No session is waiting to be carried on"
 	}

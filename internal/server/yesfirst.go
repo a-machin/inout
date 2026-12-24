@@ -54,6 +54,9 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"close-tab":        askToCloseTab,
 	"flag-tab":         askToFlag,
 	"act":              askToStartMain,
+	"reload-tab":       askToReload,
+	"reload-all":       askToReloadAll,
+	"carry-on":         askToCarryOn,
 }
 
 // callAsking answers m, one of yesFirst, once the user has said yes when it
@@ -104,9 +107,11 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 		return nil, err
 	}
 	// The answer can take minutes, and was to what the question said.
-	if now, err := question(); err != nil {
+	again, err := question()
+	if err != nil {
 		return nil, err
-	} else if !reflect.DeepEqual(now, q) {
+	}
+	if q.now, again.now = "", ""; !reflect.DeepEqual(again, q) {
 		return nil, errChangedMeanwhile
 	}
 	return s.runFor(m, op, args)
@@ -156,13 +161,17 @@ func (s *Server) tabWords(r store.TabRecord) string {
 	return fmt.Sprintf("%s, tab \x00%s\x00 %s", tabTitle(r), r.ID, where)
 }
 
-// numbered is q with each tab's number, for tabWords.
+// numbered is q as it's shown: with each tab's number, for tabWords, and how
+// things stand now.
 func (s *Server) numbered(q questionArgs) questionArgs {
 	parts := strings.Split(q.Body, "\x00")
 	for i := 1; i < len(parts); i += 2 {
 		parts[i] = s.numberOf(parts[i])
 	}
 	q.Body = strings.Join(parts, "")
+	if q.now != "" {
+		q.Body += "\n\n" + q.now
+	}
 	return q
 }
 
@@ -531,3 +540,113 @@ func (s *Server) mayTouchNow(op string, from, target store.TabRecord) error {
 	}
 	return said
 }
+
+// registerAlwaysAsked adds the calls the user is asked about whoever makes
+// them, the harness included.
+func (s *Server) registerAlwaysAsked() {
+	yes := func(op, caller string) error {
+		if _, err := s.callerRecord(op, caller); err != nil {
+			return err
+		}
+		if !s.hasYes(op, caller) {
+			return needsYes{error: errors.New("only the user can say yes to this, in InOut's window")}
+		}
+		return nil
+	}
+	s.calls["reload-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a tabNamed
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if err := yes("reload-tab", caller); err != nil {
+			return nil, err
+		}
+		return s.reloadSaid(a.ID)
+	}
+	s.calls["reload-all"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("reload-all", caller); err != nil {
+			return nil, err
+		}
+		return s.reloadAllSaid()
+	}
+	s.calls["carry-on"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("carry-on", caller); err != nil {
+			return nil, err
+		}
+		return s.carryOnStopped(), nil
+	}
+}
+
+// tabNamed is what a call about one tab is sent.
+type tabNamed struct {
+	ID string `json:"id"`
+}
+
+func askToReload(s *Server, r store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+	var a tabNamed
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return q, err
+	}
+	tab := s.tabs.Get(a.ID)
+	if tab == nil {
+		return q, fmt.Errorf("no tab has the id %s", a.ID)
+	}
+	if !tab.Term.HasHolder() {
+		return q, errors.New("it has no holder")
+	}
+	t := tab.Record
+	what := "It moves onto the InOut now installed and keeps running."
+	switch {
+	case isView(t):
+		what = "It starts again on the InOut now installed, unless something is half written in it."
+	case t.SpaceTab():
+		what = "Its program starts again, as it's now installed. Anything typed there that it hasn't kept is lost."
+	case tab.Term.Build() == "" && t.Claude != nil:
+		what = "Its program is from an older InOut and has to restart, which cuts off what it's doing. Claude resumes the same session."
+	case tab.Term.Build() == "":
+		what = "Its program is from an older InOut and has to restart, which cuts off what it's doing."
+	}
+	q = questionArgs{Title: fmt.Sprintf("Reload %s?", tabTitle(t)), Yes: "reload it", Body: "It's " + s.tabWords(t) + ". " + what}
+	if t.ID == r.ID {
+		q.Body += "\nIt's the tab that's asking."
+	}
+	return q, nil
+}
+
+func askToReloadAll(s *Server, _ store.TabRecord, _ json.RawMessage) (questionArgs, error) {
+	list := s.tabs.List()
+	old := 0
+	for _, t := range list {
+		if t.Term.HasHolder() && t.Term.Build() == "" {
+			old++
+		}
+	}
+	q := questionArgs{Title: "Reload every tab?", Yes: "reload them",
+		Body: "They move onto the InOut now installed and keep running. Forum, board and notes tabs start again, unless something is half written.",
+		now:  fmt.Sprintf("There are %d, floating terminals included.", len(list))}
+	if old > 0 {
+		q.Body += fmt.Sprintf(" %d from an older InOut have to restart their program, which cuts off what it's doing.", old)
+	}
+	return q, nil
+}
+
+func askToCarryOn(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
+	stopped := s.toCarryOn()
+	if len(stopped) == 0 {
+		return q, errors.New("no session is waiting to be carried on")
+	}
+	var names []string
+	for _, t := range stopped {
+		if len(names) == carryOnNamed {
+			names = append(names, fmt.Sprintf("and %d more", len(stopped)-carryOnNamed))
+			break
+		}
+		names = append(names, s.whichTab(t.Record))
+	}
+	return questionArgs{Title: "Carry on the stopped sessions?", Yes: "carry on",
+		Body: fmt.Sprintf("InOut types %q and Enter into every session that's still stopped by a failed sign-in, or by a usage limit that has lifted. If you haven't signed in again they stop again.", carryOnText),
+		now:  "Stopped now: " + strings.Join(names, ", ") + "."}, nil
+}
+
+// carryOnNamed is how many of the stopped sessions the question names.
+const carryOnNamed = 8

@@ -392,3 +392,41 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
 	askedOnce(t, asked, `Change "notify" in the settings of Kitchen timer?`, "It would be: false")
 }
+
+// Reloading and carrying on are asked about for the harness too.
+func TestReloadingIsAlwaysAskedAbout(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell")
+	args := actArgs{"action": "reload-tab", "on": ids["bell"]}
+	gen := ts.Get(ids["bell"]).Gen
+	_, asked, fail := yesCall(t, srv, "act", ids["harness"], askNo, args)
+	if fail != "the user said no, so nothing was changed" || ts.Get(ids["bell"]).Gen != gen {
+		t.Fatalf("a no gave %q", fail)
+	}
+	askedOnce(t, asked, "Reload bell?", "keeps running")
+	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Reloaded bell") || ts.Get(ids["bell"]).Gen == gen {
+		t.Fatalf("a yes gave %q, %q", said, fail)
+	}
+	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, actArgs{"action": "reload-all-tabs"})
+	if fail != "" || !strings.Contains(said, "Reloaded 2 tabs") {
+		t.Fatalf("all of them gave %q, %q", said, fail)
+	}
+	askedOnce(t, asked, "Reload every tab?")
+}
+
+func TestCarryingOnIsAskedAboutAndTakesInOneThatStopsMeanwhile(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs")
+	args := actArgs{"action": "carry-on"}
+	if _, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); !strings.Contains(fail, "no session is waiting") || len(asked) != 0 {
+		t.Fatalf("with none stopped it gave %q, asked %+v", fail, asked)
+	}
+	signOut(t, srv, ts, ids["bell"])
+	said, asked, fail := yesCallThen(t, srv, "act", ids["harness"], args, func(questionArgs) string {
+		signOut(t, srv, ts, ids["eggs"])
+		return askYes
+	})
+	askedOnce(t, asked, "Carry on the stopped sessions?", "Stopped now: bell.", `"carry on"`)
+	// Neither has a prompt box here, so both are named as left out.
+	if fail != "" || !strings.Contains(said, "None carried on") || !strings.Contains(said, "bell") || !strings.Contains(said, "eggs") {
+		t.Errorf("gave %q, %q", said, fail)
+	}
+}

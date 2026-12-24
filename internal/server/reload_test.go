@@ -287,9 +287,9 @@ func TestReloadAllReportsTheSplit(t *testing.T) {
 	c.next("reloading no tab fails", isType(protocol.TypeError))
 }
 
-// Reloading is only for a window, after A's y/n: nothing running in a tab
-// can reload tabs over the socket.
-func TestReloadIsNoCall(t *testing.T) {
+// Reloading is only ever done after the user's y/n: nothing running in a tab
+// can reload tabs over the socket without it (see yesfirst_test.go).
+func TestReloadIsNoCallWithoutAYes(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "one")
 	for _, op := range []string{"reload-tab", "reload-all"} {
 		for _, caller := range []string{"", ids["one"]} {
