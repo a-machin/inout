@@ -174,10 +174,12 @@ func TestEveryEndingIsGivenOnce(t *testing.T) {
 		mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
 		setState(ts, b, claude.Done)
 		srv.lookAtWaits(time.Now())
-		if ans := srv.handOver(a, claude.Event{Name: "PostToolUse"}); !strings.Contains(ans.Context, "1B1 has finished.") {
+		ans := srv.handOver(a, claude.Event{Name: "PostToolUse"})
+		if !strings.Contains(ans.Context, "1B1 has finished.") {
 			t.Fatalf("the hook gives %q", ans.Context)
 		}
-		if _, err := srv.calls["waits-given"](a, nil); err != nil {
+		ids, _ := json.Marshal(map[string]any{"ids": ans.Waits})
+		if _, err := srv.calls["waits-given"](a, ids); err != nil {
 			t.Fatal(err)
 		}
 		if ans := srv.handOver(a, claude.Event{Name: "Stop"}); ans.Block != "" {
@@ -429,7 +431,7 @@ func TestAWaitThatDidNotArriveIsGivenAgain(t *testing.T) {
 	setState(ts, b, claude.Done)
 	srv.lookAtWaits(time.Now())
 	stop := claude.Event{Name: "Stop"}
-	if ans := srv.handOver(a, stop); !strings.Contains(ans.Block, "1B1 has finished.") || !ans.Waits {
+	if ans := srv.handOver(a, stop); !strings.Contains(ans.Block, "1B1 has finished.") || len(ans.Waits) != 1 {
 		t.Fatalf("the hook gives %+v", ans)
 	}
 	if ans := srv.handOver(a, stop); ans.Block != "" {
@@ -488,5 +490,121 @@ func TestAWaitLooksForAWholeWord(t *testing.T) {
 		if got := hasWord(text, "MERGED"); got != want {
 			t.Errorf("%q: %v", text, got)
 		}
+	}
+}
+
+// A session given its own wait's end as it stops goes on, so whoever waits for
+// it isn't told it has finished until it really has.
+func TestAWaitOnOneThatGoesOnAfterItsOwn(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	c, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	mustWait(t, srv, b, waitArgs{Do: "session", What: c, For: 3600})
+	setState(ts, c, claude.Done)
+	srv.lookAtWaits(time.Now())
+	setState(ts, b, claude.Done)
+	ans := srv.handOver(b, claude.Event{Name: "Stop"})
+	if ans.Block == "" {
+		t.Fatal("1B1 isn't given the end of its wait")
+	}
+	ids, _ := json.Marshal(map[string]any{"ids": ans.Waits})
+	if _, err := srv.calls["waits-given"](b, ids); err != nil {
+		t.Fatal(err)
+	}
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "" {
+		t.Fatalf("1A1 is told too early: %+v", w)
+	}
+	srv.handOver(b, claude.Event{Name: "Stop"})
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "1B1 has finished." {
+		t.Fatalf("1A1 isn't told: %+v", w)
+	}
+}
+
+// What was typed and then deleted doesn't stop a wake.
+func TestAWaitWakesOneWithADeletedDraft(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, out := sessionTab(t, ts, dir, "1A1", claude.Done)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	ts.update(a, func(r *store.TabRecord) bool { r.Draft = true; return true })
+	srv.setWakeFact(a, func(f *wakeFacts) { f.Draft = true })
+	setState(ts, b, claude.Done)
+	isTold(t, srv, a, out, "1B1 has finished.")
+}
+
+// Only the ends a hook names are taken as given.
+func TestAWaitAnotherHookTookIsNotGiven(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	c, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	mustWait(t, srv, a, waitArgs{Do: "session", What: c, For: 3600})
+	setState(ts, b, claude.Done)
+	srv.lookAtWaits(time.Now())
+	srv.handOver(a, claude.Event{Name: "PostToolUse"}) // never printed
+	setState(ts, c, claude.Done)
+	srv.lookAtWaits(time.Now())
+	ans := srv.handOver(a, claude.Event{Name: "PostToolUse"})
+	ids, _ := json.Marshal(map[string]any{"ids": ans.Waits})
+	if _, err := srv.calls["waits-given"](a, ids); err != nil {
+		t.Fatal(err)
+	}
+	if w := srv.waits.of(a); len(w) != 1 || w[0].On != b {
+		t.Fatalf("left %+v, want the one on 1B1", w)
+	}
+}
+
+// What was typed is in the box still, so Enter is pressed and nothing is typed.
+func TestAWaitWhoseEnterDidNotTake(t *testing.T) {
+	was := typedGives
+	t.Cleanup(func() { typedGives = was })
+	typedGives = 500 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	// Its box is drawn again once there's a file saying what's in it.
+	out, first, next := filepath.Join(dir, "typed"), file(t, dir, "first", emptyBox+"\n"), filepath.Join(dir, "next")
+	tab, err := ts.New("command", dir, "1A1", []string{"/bin/sh", "-c",
+		"cat " + first + "; (while [ ! -f " + next + " ]; do sleep 0.1; done; cat " + next + ") & exec cat > " + out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the prompt box", func() bool { return strings.Contains(lastLines(tab.Term, 40), "auto mode on") })
+	a := tab.Record.ID
+	ts.update(a, func(r *store.TabRecord) bool {
+		r.Kind, r.ProjectID, r.Key = "claude", forumProject, "1A1"
+		r.Claude = &claude.Session{ID: "s-1A1", PID: tab.Term.ProgramPID(), State: claude.Done}
+		return true
+	})
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	setState(ts, b, claude.Done)
+	eventually(t, 10*time.Second, "it to be typed", func() bool {
+		srv.lookAtWaits(time.Now())
+		return strings.HasSuffix(typed(out), "\n")
+	})
+	w := srv.waits.of(a)
+	if len(w) != 1 {
+		t.Fatalf("waits %+v", w)
+	}
+	text := srv.endText(&w[0])
+	half := strings.LastIndex(text[:60], " ") // wrapped, as Claude does
+	box := strings.Replace(typedBox, "half typed", text[:half]+"\n  "+text[half+1:half+61]+"\n  "+text[half+61:], 1)
+	if err := os.WriteFile(next+".new", []byte("\x1b[2J\x1b[H"+box), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next+".new", next); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the box to have it", func() bool { return strings.Contains(lastLines(ts.Get(a).Term, 40), "InOut: a wait") })
+	eventually(t, 10*time.Second, "Enter alone", func() bool {
+		srv.lookAtWaits(time.Now())
+		return strings.HasPrefix(typed(out), text+"\n\n")
+	})
+	if n := strings.Count(typed(out), "a wait you set"); n != 1 {
+		t.Fatalf("typed %d times", n)
 	}
 }

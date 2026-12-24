@@ -39,6 +39,7 @@ const (
 	refsEvery   = 10 * time.Second // the files git keeps branches in
 	gitEvery    = 5 * time.Minute  // git itself, when those say nothing moved
 	checksEvery = time.Minute      // a gh command
+	goesOnFor   = 10 * time.Minute // how long a session given something as it stopped may say nothing
 	maxWaits    = 10               // of one tab
 	minWait     = time.Minute
 	lastLook    = time.Minute // how long the look at the limit may take
@@ -109,6 +110,7 @@ type wait struct {
 	lastAt  time.Time // when it was asked a last time, its limit being up
 	giving  time.Time // until when its end is on its way to the session
 	typed   bool      // it was typed, so the prompt's hook says it got there
+	typedAt time.Time // when it was last typed, or given to a hook
 	failed  bool      // the last look didn't work
 }
 
@@ -127,28 +129,32 @@ type waitList struct {
 	saved   int
 }
 
+// savedWaits is waits.json: the last id's number, and the waits.
+type savedWaits struct {
+	Last  int     `json:"last"`
+	Waits []*wait `json:"waits"`
+}
+
 func waitsFile() string { return filepath.Join(paths.StateDir(), "waits.json") }
 
 func (w *waitList) load() {
 	w.started = time.Now()
 	data, err := os.ReadFile(waitsFile())
 	if err == nil {
-		err = json.Unmarshal(data, &w.list)
+		var saved savedWaits
+		err = json.Unmarshal(data, &saved)
+		w.list, w.next = saved.Waits, saved.Last
 	}
 	if err != nil && !os.IsNotExist(err) {
 		log.Printf("server: can't read %s, so what sessions waited for is lost: %v", waitsFile(), err)
 		w.list = nil
-	}
-	for _, x := range w.list {
-		n, _ := strconv.Atoi(strings.TrimPrefix(x.ID, "w"))
-		w.next = max(w.next, n)
 	}
 }
 
 // save takes the waits as they are, and gives what writes them, to be called
 // once mu, which must be held, is let go.
 func (w *waitList) save() func() {
-	data, err := json.Marshal(w.list)
+	data, err := json.Marshal(savedWaits{w.next, w.list})
 	w.saves++
 	n := w.saves
 	return func() {
@@ -241,8 +247,14 @@ type waitArgs struct {
 }
 
 func (s *Server) registerWaits() {
-	s.calls["waits-given"] = func(caller string, _ json.RawMessage) (any, error) {
-		s.waitsGiven(caller, false)
+	s.calls["waits-given"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			IDs []string `json:"ids"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		s.dropWaits(func(w *wait) bool { return w.Tab == caller && w.Answer != "" && slices.Contains(a.IDs, w.ID) })
 		return "ok", nil
 	}
 	s.calls["wait"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -601,7 +613,7 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 		return true, name + " stopped part way through: " + claude.OneLine(stoppedWhy(t.Record)) + "."
 	case c.State == claude.Paused:
 		return true, name + " was stopped by the user part way through."
-	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID):
+	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID) && !time.Now().Before(s.wakeFactsOf(t.Record.ID).GoesOn):
 		return true, name + " has finished."
 	}
 	return false, ""
@@ -908,11 +920,11 @@ var waitsHeld = func(s *Server, tab string) bool { return false }
 func (s *Server) waitsHeld(tab string) bool { return waitsHeld(s, tab) }
 
 // takeEnded is the message for tab's ended waits, "" for none. They're on their
-// way from then on, typed or by a hook, and gone once waitsGiven says they got
-// there. One that didn't is given again.
-func (s *Server) takeEnded(tab string, typed bool) string {
+// way from then on, typed or by a hook, and gone once waits-given or
+// typedGiven says they got there. One that didn't is given again.
+func (s *Server) takeEnded(tab string, typed bool) (text string, ids []string) {
 	if s.waitsHeld(tab) {
-		return ""
+		return "", nil
 	}
 	w := &s.waits
 	w.mu.Lock()
@@ -926,16 +938,34 @@ func (s *Server) takeEnded(tab string, typed bool) string {
 		if x.Tab != tab || x.Answer == "" || now.Before(x.giving) || w.stopped {
 			continue
 		}
-		x.giving, x.typed = now.Add(takes), typed
-		texts = append(texts, fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(x.Since), x.What, x.Answer))
+		x.giving, x.typed, x.typedAt = now.Add(takes), typed, now
+		texts, ids = append(texts, s.endText(x)), append(ids, x.ID)
 	}
-	return strings.Join(texts, " ")
+	return strings.Join(texts, " "), ids
 }
 
-// waitsGiven forgets the ended waits of tab that were on their way: its
-// session has them.
-func (s *Server) waitsGiven(tab string, typed bool) {
-	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && !w.giving.IsZero() && w.typed == typed })
+// typedGiven forgets the ended waits that were typed into tab: a turn came of it.
+func (s *Server) typedGiven(tab string) {
+	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && w.typed })
+}
+
+// endText is what the session is told of w, which has ended.
+func (s *Server) endText(w *wait) string {
+	return fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(w.Since), w.What, w.Answer)
+}
+
+// leftInBox reports whether what was typed into t, for ended, is in its box
+// still with no key pressed since: its Enter didn't take.
+func (s *Server) leftInBox(t *Tab, ended []wait) bool {
+	var texts []string
+	for i := range ended {
+		if w := &ended[i]; w.typed && t.Keyed.Before(w.typedAt) {
+			texts = append(texts, s.endText(w))
+		}
+	}
+	box, open := boxOf(t)
+	bare := func(s string) string { return strings.Join(strings.Fields(s), "") } // the box wraps it
+	return open && len(texts) > 0 && !asking(t) && bare(box) == bare(strings.Join(texts, " "))
 }
 
 // mayGive reports whether tab may be typed into now, by the rules for a forum
@@ -944,7 +974,7 @@ func (s *Server) waitsGiven(tab string, typed bool) {
 func (s *Server) mayGive(t *Tab) bool {
 	r, facts := t.Record, s.wakeFactsOf(t.Record.ID)
 	facts.Held = time.Since(t.Keyed) < waitQuiet
-	facts.Draft = facts.Draft && halfTyped(t) // the mark stays when what was typed is deleted
+	facts.Draft = facts.Draft && halfTyped(t)   // the mark stays when what was typed is deleted
 	r.ProjectID = cmp.Or(r.ProjectID, topLevel) // which has no forum, but has waits
 	r = wakeable(r)
 	return !facts.Sleeping && !r.Waking && mayWake(r, work.Post{ID: "wait", From: inoutFrom}, r.ProjectID, facts) == nil
@@ -964,6 +994,28 @@ func wakeable(r store.TabRecord) store.TabRecord {
 	return r
 }
 
+// enterAgain presses Enter for ended, which was typed into tab id's box and is
+// there still.
+func (s *Server) enterAgain(id string, ended []wait) {
+	s.input(id, "a wait's Enter", func(in *tabInput) {
+		t := s.tabs.Get(id)
+		if t == nil || !s.up(id) || !claudeAtPrompt(t) || !s.leftInBox(t, ended) {
+			return
+		}
+		s.waits.mu.Lock()
+		for _, x := range s.waits.list {
+			if x.Tab == id && x.typed {
+				x.giving = time.Now().Add(typedGives)
+			}
+		}
+		s.waits.mu.Unlock()
+		in.withTerm(s, func(tm *term.Term) {
+			s.tabs.entered(id)
+			tm.SendKey(uv.Key{Code: uv.KeyEnter})
+		})
+	})
+}
+
 // giveWaits types what came of tab's ended waits into it and presses Enter, if
 // it may be typed into. If not, it's tried again by lookAtWaits, and a hook of
 // the session's may take them first.
@@ -975,9 +1027,12 @@ func (s *Server) giveWaits(id string) {
 		return
 	}
 	if slices.ContainsFunc(ended, func(w wait) bool { return w.typed }) {
-		// It was typed and no turn came of it. If it's in the box still,
-		// boxHeld stops this one.
+		// It was typed and no turn came of it.
 		s.setWakeFact(id, func(f *wakeFacts) { f.Starting = false })
+		if s.leftInBox(t, ended) {
+			s.enterAgain(id, ended)
+			return
+		}
 	}
 	if !s.mayGive(t) {
 		return
@@ -1000,7 +1055,7 @@ func (s *Server) giveWaits(id string) {
 			release()
 			return
 		}
-		text := s.takeEnded(id, true)
+		text, _ := s.takeEnded(id, true)
 		if text == "" { // a hook has them
 			release()
 			return
@@ -1010,9 +1065,6 @@ func (s *Server) giveWaits(id string) {
 			s.tabs.entered(id)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		if t.Record.Kind == agentKind { // it has no hook to say so
-			s.waitsGiven(id, true)
-		}
 	})
 	if !queued {
 		release()

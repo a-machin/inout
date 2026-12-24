@@ -506,6 +506,9 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	if e.AgentID != "" {
 		return ans
 	}
+	if !s.wakeFactsOf(caller).GoesOn.IsZero() {
+		s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Time{} })
+	}
 	switch e.Name {
 	case "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop":
 	default:
@@ -532,12 +535,12 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	if e.Name != "SessionStart" {
 		// One typed there started this turn. Any of its hooks says so, as the
 		// prompt's own can be missed on a busy Mac.
-		s.waitsGiven(caller, true)
+		s.typedGiven(caller)
 	}
 	// Not as a session starts: that starts no turn, so it would sit with it.
 	if e.Name != "SessionStart" {
-		if ended := s.takeEnded(caller, false); ended != "" {
-			texts, ans.Waits = append(texts, ended), true
+		if ended, ids := s.takeEnded(caller, false); ended != "" {
+			texts, ans.Waits = append(texts, ended), ids
 		}
 	}
 	for _, x := range now {
@@ -545,6 +548,9 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	}
 	if e.Name == "Stop" {
 		ans.Block = strings.Join(texts, "\n\n")
+		if ans.Block != "" {
+			s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Now().Add(goesOnFor) })
+		}
 	} else {
 		// A session starting is told the plugins' instructions first, less
 		// the blank lines above the first heading, and a main agent before

@@ -164,6 +164,9 @@ type wakeFacts struct {
 	// being given its Claude back, and Settling that one, up again, being
 	// given a moment before anything is typed (see sleep.go).
 	Sleeping, Rousing, Settling bool
+	// GoesOn is until when its Claude, which reads as done, is taken to be going
+	// on: a hook gave it something as it stopped, and it has said nothing since.
+	GoesOn time.Time
 	// Looking is lookLater being about to see whether it can be typed into.
 	Looking bool
 }

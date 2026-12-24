@@ -4,7 +4,7 @@ A session says what it's waiting for and ends its turn. InOut watches, and wakes
 
 Ash's condition: "this needs to be really good and not fall into the same trap as claude code".
 
-Token use: none unasked, but for one sentence. A waiting session uses none. When its wait ends it's given one message of about 40 tokens and takes the turn it asked for, so this works on low too. The sentence is added to what every session is told as it starts, about 60 tokens, on low and high. It's kept on low because without it sessions go back to sleeping in a loop, which costs far more. It goes on the token-use setting's list as "Kept".
+Token use: none unasked, but for one sentence. A waiting session uses none. When its wait ends it's given one message of 40 to 80 tokens and takes the turn it asked for. That turn reads the conversation again, as any prompt after a long gap does, so a session with a big one pays for that once per wait. It's what the session asked for, so this works on low too. The sentence is added to what every session is told as it starts, about 60 tokens, on low and high. It's kept on low because without it sessions go back to sleeping in a loop, which costs far more. It goes on the token-use setting's list as "Kept".
 
 ## The bars
 
@@ -50,7 +50,7 @@ The message reads "InOut: a wait you set at 14:24, for 1B1 to finish, has ended.
 - the check's `--unless` word came up
 - Ash ended it
 
-**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or the typed prompt's own hook comes), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If InOut dies in the second between, the session could hear twice, never not at all.
+**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or any hook of the turn that a typed one started comes; another agent says it has started), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If it's still in the box then, as its Enter didn't take, only Enter is pressed. If InOut dies in the second between, the session could hear twice, never not at all.
 
 **A session that was started again** says nothing until its next prompt, so it's woken if its box is empty. So is one that stopped on an error, once its limit has lifted. One Ash paused with `esc` isn't: it's told with his next prompt there.
 
@@ -100,6 +100,9 @@ offline-mode to reach main                      frees 1
 
 ## Limits
 
+- A session that's told something as it stops (its own wait's end, or what a plugin sent) counts as still going until its next hook, for 10 minutes at most. One that says nothing for longer than that would read as finished.
+- Claude Code cuts what InOut tells a session as it starts when it's long. The new sentence is near the top, so the same number of characters goes from the end, which is the part on decisions. That part is given again in full by the hook at the start.
+
 - `main` is the one on this Mac. A pull request merged on GitHub shows up there after a fetch: use `check` for those. A squash merge never puts the branch's own commits in main, so it's `check` for those too.
 - Rebased, merged and deleted within 10 seconds, a branch looks deleted without being merged. The message says to look in main for the work.
 - A command that had ended before the wait on its shell was set isn't noticed: the next one is waited for.
@@ -122,14 +125,3 @@ Once, when nothing else is compiling:
 - `scripts/test ./internal/app -run '^(TestARowSaysItWaits|TestWhoWaits.*|TestCatchUp.*|TestEvery.*)$'`
 
 By hand, in a throwaway InOut: two made-up sessions, one waiting for the other, with InOut killed and started again between; a shell where a command is typed for Ash to press Enter on; and 20 waits for ten minutes, to measure.
-
-## Not ready: what a second reader found, still to do
-
-1. A false "has finished": a session whose Stop hook is answered with its own wait's end carries on, but reads as finished until its next hook. Whoever waits for it is told too early. `sessionOver` has to say no until that next hook.
-2. If Enter doesn't take, InOut's own text stays in the box and stops every later try. Press Enter alone when the box has exactly that text and no key was pressed since.
-3. For agents other than Claude the end is dropped once Enter is sent. Drop it when the agent says it's working (`saidMoved`).
-4. The hook's `waits-given` clears every end a hook took. It should name the waits.
-5. An id can be used again after a restart: save the last one in `waits.json`.
-6. The "Token use:" line leaves out that the turn a wake starts reads the conversation again. Check too whether Claude Code cuts the end off InOut's instructions now they're longer.
-
-Fixed since, compiled but without tests of their own: text typed and then deleted no longer stops the wake, and any hook of the turn shows a typed end arrived.

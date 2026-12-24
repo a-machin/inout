@@ -370,6 +370,7 @@ func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
 	if said == nil || said.Replayed {
 		return
 	}
+	go s.typedGiven(tab) // it says something, so what was typed there got there
 	changed := was == nil || was.State != said.State || was.Replayed
 	if changed && said.State == claude.Error && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
 		go s.sayStopped(rec)
