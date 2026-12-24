@@ -98,6 +98,7 @@ var (
 	// So can a password written out after a colon, up to the end of the sentence.
 	passwordName = onUse(`(?i)pass(?:word|wd|phrase|code)|^pwd$`)
 	restOfLine   = onUse(`^(?:[^\n\\"'&;,.:=]|\.[^\s\\"'&;,:=])+`)
+	givesNext    = onUse(`^[\\"']*[ \t]*[:=]`)
 	leadsOn      = onUse(`\b(?:is|was|to|now) *$`)
 	flagName     = onUse(`--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+`)
 	flagValue    = onUse(`^(?:"[^"\n]*"|'[^'\n]*'|[^\t\n\v\f\r -])[^\t\n\v\f\r ]*`)
@@ -136,8 +137,8 @@ func redactValues(text string) string {
 			// Not when it runs into what another is: password: abc token: "def",
 			// or when it's been taken out already.
 			rest := restOfLine().FindString(text[from:])
-			next := text[from+len(rest):]
-			if len(rest) > len(unquotedValue().FindString(text[from:])) && !strings.HasPrefix(rest, redacted) && !strings.Contains(rest, " --") && (next == "" || strings.IndexByte(":=", next[0]) < 0) && !leadsOn().MatchString(rest) {
+			another := givesNext().MatchString(text[from+len(rest):]) || leadsOn().MatchString(rest) || strings.Contains(rest, " --")
+			if !another && !strings.HasPrefix(rest, redacted) && len(rest) > len(unquotedValue().FindString(text[from:])) {
 				value = restOfLine
 			}
 		}

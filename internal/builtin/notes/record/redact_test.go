@@ -114,7 +114,7 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		"Bearer eyJhbGciOiJ.eyJzdWIi.sigsig.zebra7.tag", "id sk" + "-Ab3dE5fG7hJ9+Zq8Rt2LmXp4Vn7KdBw3Hs9JfGa6Yc1zebra7", "ghp_token=zebra7",
 		"| User | Password |\n| --- | --- |\n| ann | b4 |\n| sam | zebra7 |", "| password | abc7 | token | zebra7 |", `{"text": "keys\nsk` + `-ant-zebra7zebra7"}`,
 		"the password is now zebra7", "the password is now set to zebra7", `{"text":"password: correct horse zebra7"}`, `password: correct horse zebra7\nnext`,
-		"DB_PASS= --token zebra7 run", "https://example.com/?sk_" + "test_1_token=zebra7", "API key (prod): zebra7", "| token | it is zebra7 |", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
+		"DB_PASS= --token zebra7 run", "https://example.com/?sk_" + "test_1_token=zebra7", "API key (prod): zebra7", `{"password: abc token": "zebra7"}`, `password: abc secret\": \"zebra7\"`, "| token | it is zebra7 |", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
 		"CREATE USER sam IDENTIFIED BY 'zebra7'", "https://sam:zebra7@dev.example.com/a",
 	} {
 		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
