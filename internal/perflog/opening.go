@@ -9,7 +9,7 @@ import (
 // The steps of InOut opening that aren't a wait for its server. Those that are
 // go by what the loading screen says.
 const (
-	StepProgram  = "macOS starting the program" // from the process being made until InOut's own code runs, so a shell that became InOut too
+	StepProgram  = "the computer starting the program" // from the process being made until InOut's own code runs, so a shell that became InOut too
 	StepFolder   = "the state folder"
 	StepSettings = "the settings file"
 	StepWindow   = "app.json and the themes"

@@ -19,7 +19,7 @@ const (
 	TheServer Cause = "server"    // InOut's server was slow
 	Program   Cause = "program"   // the program in the tab took that long to answer
 	Terminal  Cause = "terminal"  // the terminal took that long to take the drawing
-	MacOS     Cause = "macos"     // macOS took that long to start InOut, or the shell that became it did
+	Starting  Cause = "starting"  // the computer took that long to start InOut, or the shell that became it did
 	Unknown   Cause = "not known" // kept waiting, and nothing here says by what
 )
 
@@ -225,7 +225,7 @@ func (e Entry) opening() (Cause, string) {
 	most := length(s.Ms) + " went on " + s.Name
 	switch s.Name {
 	case StepProgram:
-		return e.other(MacOS, "it took "+length(s.Ms)+" before any of InOut's own code ran: macOS starting the program, or the shell that became it")
+		return e.other(Starting, "it took "+length(s.Ms)+" before any of InOut's own code ran: the computer starting the program, or the shell that became it")
 	case StepTerminal:
 		return e.other(Terminal, most)
 	case StepFolder, StepSettings, StepWindow:
