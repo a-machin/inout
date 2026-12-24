@@ -270,7 +270,7 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 		Title: "Is this program in " + tabTitle(r) + "?",
 		Yes:   "it's in that tab",
 		Body: "It says it runs in " + s.tabWords(r) + ", and InOut can't tell. That's usual inside tmux or screen.\n\n" +
-			"The program: " + startedBy(pid) + ".\n\n" +
+			"The program: " + programWords(pid) + ".\n\n" +
 			"With a yes, it and what it starts use InOut as that tab until it ends. With a no, InOut refuses them. It has done nothing yet.",
 		stays: true,
 	}), "", pid, gone)
@@ -291,8 +291,8 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 	a.saveLocked()
 }
 
-// startedBy is process pid and what started it, for the user to know it by.
-func startedBy(pid int) string {
+// programWords is process pid and what started it, for the user to know it by.
+func programWords(pid int) string {
 	var names []string
 	for ; pid > 1 && pid != os.Getpid() && len(names) < 8; pid = proc.Parent(pid) {
 		name := visible(filepath.Base(proc.Name(pid)))
