@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
 func init() {
@@ -48,6 +49,16 @@ type standingEditor struct {
 	name  string          // the selected item: its place in the list
 	was   json.RawMessage // what the form was made from, nil for one that's added
 	form  *placeForm
+	sure  bool // Remove it has been pressed once, where it can't be undone
+}
+
+const standingLost = "One of these projects has something like a password or key in it, so InOut doesn't keep the old list and a change here can't be undone."
+
+// lost reports whether changing the list to one with to in it can't be undone,
+// as the list of changes doesn't keep what could be a password.
+func (e *standingEditor) lost(to json.RawMessage) bool {
+	all, err := json.Marshal(append(slices.Clone(e.list), to))
+	return err != nil || setupfile.LooksSecret("standingProjects", all)
 }
 
 func (e *standingEditor) Took(m *Model) {
@@ -98,7 +109,7 @@ func (e *standingEditor) at() int {
 }
 
 func (e *standingEditor) Goto(m *Model, name string) {
-	e.name, e.form, e.was = name, nil, nil
+	e.name, e.form, e.was, e.sure = name, nil, nil, false
 	var is settings.StandingProject
 	i := e.at()
 	switch {
@@ -122,6 +133,9 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	if i >= 0 {
 		e.form.buttons = append(e.form.buttons, formButton{"Remove it", e.remove})
 		e.form.note += " Removing it here leaves the project itself as it is."
+	}
+	if e.lost(json.RawMessage("null")) {
+		e.form.note += " " + standingLost
 	}
 }
 
@@ -189,6 +203,11 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 }
 
 func (e *standingEditor) remove(m *Model) tea.Cmd {
+	if e.lost(json.RawMessage("null")) && !e.sure {
+		e.sure = true
+		m.settingsPage.said, m.settingsPage.kept = "This can't be undone. Press Remove it again to take it out of the list.", false
+		return nil
+	}
 	e.put(m, e.at(), e.was, nil)
 	return nil
 }
@@ -202,6 +221,10 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 		p.said, p.kept = sentence(err.Error()), false
 		return
 	}
+	undo := ", and ^z brings it back here."
+	if kept := to; kept == nil && e.lost(json.RawMessage("null")) || kept != nil && e.lost(kept) {
+		undo = ". This can't be undone."
+	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
 	if !m.editorSave(tableChange("standingProjects", raw)) {
@@ -210,13 +233,16 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	}
 	switch {
 	case to == nil:
-		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are, and ^z brings it back here.", true
+		p.inside, p.said, p.kept = false, "Removed. Its project and session stay as they are"+undo, true
 	case was == nil:
 		m.placeSelect(settingRow{key: "standingProjects", item: strconv.Itoa(len(e.list) - 1)}.id())
 		m.placeScroll()
 		fallthrough
 	default:
 		p.said, p.kept = "Saved. It takes effect when InOut next starts.", true
+		if strings.HasPrefix(undo, ".") {
+			p.said += " This can't be undone."
+		}
 	}
 }
 

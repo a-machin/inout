@@ -127,6 +127,28 @@ func TestAStandingProjectIsAddedChangedAndRemoved(t *testing.T) {
 	}
 }
 
+// InOut doesn't keep a list with what could be a password in it, so a change
+// to it can't be undone. That's said first, and removing one asks twice.
+func TestAStandingProjectThatCantBeBroughtBack(t *testing.T) {
+	seenModels(t)
+	h, path := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops", "prompt": "the password: made-up-1"}, {"name": "Lab"}]}`)
+	wide(h)
+	goToRow(t, h, "Lab")
+	wantSaid(t, "beforehand", strings.Join(strings.Fields(pageText(t, h)), " "), "undone")
+	h.press("enter", "tab", "tab", "tab", "tab", "tab", "enter")
+	wantSaid(t, "the first press", foot(t, h), "This can't be undone. Press Remove it again")
+	if got := fileValue(t, path, "standingProjects"); !strings.Contains(got, "Lab") {
+		t.Fatalf("one press took it out: %s", got)
+	}
+	h.press("enter")
+	if got := fileValue(t, path, "standingProjects"); strings.Contains(got, "Lab") || !strings.Contains(got, "Ops") {
+		t.Fatalf("removed, it's %s", got)
+	}
+	if said := foot(t, h) + h.m.settingsPage.said; !strings.Contains(said, "can't be undone") || strings.Contains(said, "brings it back") {
+		t.Errorf("it says %q", said)
+	}
+}
+
 func TestAMistakeIsOnItsOwnRow(t *testing.T) {
 	seenModels(t)
 	h, path := settingsPageHarness(t, `{
