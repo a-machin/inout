@@ -113,6 +113,7 @@ func TestSettingAFreeKey(t *testing.T) {
 		t.Errorf("the change is %q from %q to %q", m.label, m.from, m.to)
 	}
 	h.m.placeUndo("") // as the Undo along the bottom does
+	h.update(nil)     // which saves it
 	wantFile(t, path, "keys", "")
 	if says := room(h); strings.Contains(says, "is now") {
 		t.Errorf("undone, the row still says %q", says)
@@ -293,6 +294,7 @@ func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
 	if err := h.m.changeInPlace(placeChange{Name: "clock", To: "12h"}); err != nil {
 		t.Fatal(err)
 	}
+	h.update(nil) // which saves it
 	h.m.files.changes = append([]settingslog.Change{{ID: "x", Hidden: true, Move: settings.Move{Name: "keys"}}}, h.m.files.changes...)
 	h.press("enter", "esc")
 	h.m.placeTook()
