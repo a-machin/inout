@@ -476,11 +476,17 @@ func (s *Server) awaySessions(list []*Tab, unheard map[string]bool, branches map
 		}
 		a.Waiting = a.Waiting || called[t.Record.ID]
 	}
-	for _, c := range closed {
+	records := make([]*protocol.SessionRecord, len(closed))
+	eachAtOnce(len(closed), func(i int) {
+		if isSession(closed[i].Record) {
+			records[i] = saved(closed[i].Record)
+		}
+	})
+	for i, c := range closed {
 		if !isSession(c.Record) {
 			continue
 		}
-		a := add(c.Record, saved(c.Record))
+		a := add(c.Record, records[i])
 		a.ClosedAt, a.Why, a.OnPurpose = c.At/1000, awayLine(c.Reason), onPurpose(c.Reason)
 	}
 	return out
@@ -523,9 +529,27 @@ type awayDecision struct {
 	Supersedes string `json:"supersedes"`
 }
 
-// awayReaders is how many decisions are opened at once. Opening a file can take
-// 2ms where something checks each one, so 2,000 in turn took seconds.
+// awayReaders is how many files are opened at once. Opening one can take 2ms
+// where something checks each, so 2,000 in turn took seconds.
 const awayReaders = 32
+
+// eachAtOnce does do for 0 to n-1, awayReaders at a time, and waits for them.
+func eachAtOnce(n int, do func(i int)) {
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(awayReaders, n) {
+		wg.Go(func() {
+			for i := range next {
+				do(i)
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
 
 // readDecisions is every decision under dir (dir/<repo folder>/d<n>.json),
 // and how many couldn't be read. Folders of replayed test runs are left out.
@@ -538,20 +562,7 @@ func readDecisions(dir string) (out []away.Decision, bad int) {
 		return strings.Contains(filepath.Base(filepath.Dir(file)), "replay")
 	})
 	read := make([]away.Decision, len(files)) // in the files' order, whichever is read first
-	next := make(chan int)
-	var wg sync.WaitGroup
-	for range min(awayReaders, len(files)) {
-		wg.Go(func() {
-			for i := range next {
-				read[i] = readDecision(files[i])
-			}
-		})
-	}
-	for i := range files {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
+	eachAtOnce(len(files), func(i int) { read[i] = readDecision(files[i]) })
 	for _, d := range read {
 		if d.ID == "" {
 			bad++

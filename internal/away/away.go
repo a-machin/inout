@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/board"
@@ -283,7 +284,10 @@ func (in Input) cards(p *protocol.AwayProject, cards []board.Card) {
 
 // mergeNames finds the branch a merge's subject names, in the words git and
 // GitHub write and in "Merge login: what it does".
-var mergeNames = regexp.MustCompile(`^Merge (?:pull request #\d+ from |remote-tracking branch |branch )?['"]?([^\s'":,]+)`)
+// Made on first use: this package is in every inout process, hooks included.
+var mergeNames = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^Merge (?:pull request #\d+ from |remote-tracking branch |branch )?['"]?([^\s'":,]+)`)
+})
 
 // from reports whether c brought in branch, whose last commit here is tip
 // ("" once it's deleted).
@@ -294,7 +298,7 @@ func (c Commit) from(branch, tip string) bool {
 	if c.Merged == tip {
 		return true
 	}
-	m := mergeNames.FindStringSubmatch(c.Subject)
+	m := mergeNames().FindStringSubmatch(c.Subject)
 	return m != nil && (m[1] == branch || strings.HasSuffix(m[1], "/"+branch))
 }
 
