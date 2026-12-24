@@ -151,7 +151,7 @@ func TestEachWayOutKeepsWhatsTyped(t *testing.T) {
 					h.m.placeSelect(r.id())
 				}
 			}
-			h.press("enter", "enter")
+			h.press("enter")
 			h.typed(typed)
 			c.do(h)
 			if c.back != nil && !h.m.placeShowing() || c.back != nil && strings.Contains(c.way, "another tab") {

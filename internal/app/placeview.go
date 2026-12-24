@@ -527,6 +527,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		if hides(r, v) {
 			wrapped("Type a new one, or esc to keep the one you have.", muted)
 		}
+		if r.usual != "" && p.input.Value() == "" && m.emptyPutsBack(r) {
+			wrapped("With nothing typed, enter puts it back to "+r.usual+".", muted)
+		}
 		if p.mixing(r) {
 			for i, dial := range p.mix.rows(t, w) {
 				add(dial, placeHit{1, w, func(m *Model) tea.Cmd { return nil }})
@@ -597,7 +600,13 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		}
 		value := m.placeValue(r)
 		if r.kind == rowLong {
-			wrapped(value, text)
+			if own, _ := v.(string); own != "" && !brief {
+				for _, line := range strings.Split(own, "\n") { // as it was typed
+					wrapped(cleanWhole(line), text)
+				}
+			} else {
+				wrapped(value, text)
+			}
 			b, hit := button(0, label, (*Model).placeType)
 			add(b, hit)
 			break
@@ -609,7 +618,12 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	if r.plugin != "" && r.kind == rowText {
 		wrapped("InOut doesn't keep the old one, so a change to this can't be undone.", muted)
 	}
-	say()
+	// Under the buttons there when there's room, so that the second click of
+	// one that asks first is where the first was.
+	below := p.leaving && l.detail.H >= 16
+	if !below {
+		say()
+	}
 	gap()
 	if r.wrong != "" {
 		wrapped(r.wrong, red)
@@ -643,6 +657,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			wrapped("The main settings have no colour.", muted)
 		}
 	}
+	if below {
+		say()
+	}
 	if draw := placePreviews[r.key]; draw != nil && r.project == "" && !p.typing() {
 		v := p.now(r)
 		if p.inside && p.on < len(r.choices) {
@@ -665,7 +682,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		if r.project != "" {
 			in = "In this project's settings.json: "
 		}
-		add(muted.Render(ansi.Truncate(in+r.fileKey(), w, "…")))
+		in = ansi.Truncate(in+r.fileKey(), w, "…")
+		add(muted.Render(in), placeHit{1, ansi.StringWidth(in), func(m *Model) tea.Cmd { m.settingsEditFile(); return nil }})
 	}
 	return d
 }
@@ -709,8 +727,9 @@ func (m *Model) placeChoose(i int) tea.Cmd {
 // placeType is a click on the button that opens what a setting is typed in.
 func (m *Model) placeType() tea.Cmd {
 	if r, ok := m.settingsPage.row(); ok {
-		m.placeEnter()
-		m.placeAct(r)
+		if m.placeEnter(); !m.settingsPage.typing() {
+			m.placeAct(r)
+		}
 	}
 	return nil
 }

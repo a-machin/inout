@@ -1,8 +1,9 @@
 package app
 
 // This file is the settings place's keys and mouse. In the list a letter types
-// into the finding line, so nothing has to be pressed to find a setting. Once
-// a setting has been gone into, with enter or a click, letters are keys.
+// into the finding line, so nothing has to be pressed to find a setting. Going
+// into one that's typed, with enter or a click, opens its box. Into any other,
+// letters are keys. None of them opens settings.json.
 
 import (
 	"slices"
@@ -49,6 +50,9 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return true, m.placeBoxKey(r, k)
 	case p.input != nil:
+		if name == "esc" {
+			p.leaving = leaving
+		}
 		m.placeInputKey(r, name, k.Text)
 		return true, nil
 	case p.inside && m.editorNow() != nil:
@@ -65,6 +69,10 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, cmd
 		}
 		return false, cmd
+	case p.inside && ok && r.typed() && k.Text != "":
+		// Its box was closed, by a save say: typing starts it again.
+		m.placeAct(r)
+		return settingsPlace{}.Key(m, k)
 	case p.inside && ok:
 		return true, m.placeInsideKey(r, name)
 	}
@@ -86,10 +94,9 @@ func (m *Model) placeMoveKey(k string) {
 			p.moving = false
 			return
 		case "u":
-			m.settingsBack()
-			return
-		case "e":
-			m.settingsEditFile()
+			if r, ok := p.row(); ok && m.uPutsBack(r) {
+				m.settingsBack()
+			}
 			return
 		}
 	}
@@ -110,7 +117,7 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Left, keys.Right:
 		if _, ok := m.editorNow().(placeEntered); ok && move == keys.Right {
 			m.placeIntoBy("right")
-		} else if r, ok := p.row(); ok {
+		} else if r, ok := p.row(); ok && !r.typed() { // the arrows do step a number
 			m.placeSide(r, move == keys.Right, count)
 		}
 	}
@@ -218,7 +225,9 @@ func (m *Model) placeEnter() tea.Cmd {
 		m.placeSelect(settingRow{key: changeKey + p.moves[placeLatest].ID}.id())
 		m.placeScroll()
 	default:
-		m.placeIntoBy("enter")
+		if m.placeIntoBy("enter"); r.typed() && m.editorNow() == nil {
+			m.placeAct(r)
+		}
 	}
 	return nil
 }
@@ -234,13 +243,12 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 				return nil
 			}
 		case "u":
-			m.settingsBack()
-			return nil
-		case "e":
-			m.settingsEditFile()
+			if m.uPutsBack(r) {
+				m.settingsBack()
+			}
 			return nil
 		case "space", " ":
-			p.aside = m.placeCanSee(r)
+			p.aside = m.placeCanSee(r) && !p.mixed
 			return nil
 		case "tab", "shift+tab":
 			by := 1
@@ -278,7 +286,13 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 		}
 		// Nothing to choose between, so it's on to the next setting.
 		if m.placeMove(count); p.sel != r.id() {
-			if next, ok := p.row(); ok && !next.listsThemes() && next.kind != rowOpens {
+			next, ok := p.row()
+			switch {
+			case ok && next.typed():
+				// Its box would take the keys that go on past it, so the list
+				// has them. With vim keys j goes on there.
+				p.moving = p.moving || len(k) == 1
+			case ok && !next.listsThemes() && next.kind != rowOpens:
 				m.placeEnter()
 			}
 		}
@@ -290,7 +304,7 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 // placeOn moves the keys by n of r's choices, when there's one there.
 func (m *Model) placeOn(r settingRow, n int) {
 	if to := m.settingsPage.on + n; to >= 0 && to < m.placeChoices(r) {
-		m.settingsPage.on = to
+		m.settingsPage.on, m.settingsPage.mixed = to, false
 	}
 }
 
@@ -319,6 +333,7 @@ func (m *Model) placeAct(r settingRow) {
 	case rowColour:
 		if p.on >= len(r.choices) {
 			m.mixOpen(v.(string))
+			p.mixed = true
 			return
 		}
 		m.placePick(r, p.on)
@@ -354,6 +369,9 @@ func (m *Model) placePick(r settingRow, i int) {
 // placeSide is left or right on r, count times: the next choice that way,
 // stopping at the ends, or a step, kept in bounds.
 func (m *Model) placeSide(r settingRow, right bool, count int) {
+	if r.id() == m.settingsPage.sel && !m.shutBox() {
+		return
+	}
 	v := m.settingsPage.now(r)
 	if !right {
 		count = -count
@@ -382,7 +400,10 @@ func (m *Model) placeInputKey(r settingRow, k, text string) {
 	case Accepted:
 		m.settingsTyped(r)
 	case Cancelled:
-		p.input = nil
+		if m.mayLeave() {
+			p.input, p.leaving, p.said = nil, false, ""
+			p.inside = !r.typed() // a colour's goes back to its choices
+		}
 	default:
 		m.mixTyped(r)
 	}
@@ -397,7 +418,7 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "esc":
 		if m.mayLeave() {
-			p.box, p.leaving, p.said = nil, false, ""
+			p.box, p.inside, p.leaving, p.said = nil, false, false, ""
 		}
 		return nil
 	}
@@ -419,7 +440,12 @@ func (settingsPlace) Paste(m *Model, text string) tea.Cmd {
 		}
 	case p.inside && e != nil:
 		e.Paste(m, text)
-	case !p.inside:
+	case p.inside:
+		if r, ok := p.row(); ok && r.typed() {
+			m.placeAct(r)
+			return settingsPlace{}.Paste(m, text)
+		}
+	default:
 		one := strings.Join(strings.FieldsFunc(text, unicode.IsControl), " ")
 		m.placeFind(func() { p.find.Insert(one) })
 	}
@@ -589,9 +615,6 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
 	}
-	if r.item == "" && (r.kind == rowNumber || r.kind == rowText || r.kind == rowWords || r.kind == rowLong) {
-		return m.placeType()
-	}
 	if r.item != "" { // which of its values it was on isn't known, so it's only gone into
 		m.placeIntoBy("")
 		return nil
@@ -635,6 +658,8 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
 	case p.mixing(r):
 		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+	case p.box != nil:
+		return slices.Insert(fieldHints("save"), 1, Hint{Key: "⇧⏎", Label: "new line", Press: "shift+enter"})
 	case p.typing():
 		return fieldHints("save")
 	case p.inside && m.editorNow() != nil:
@@ -661,16 +686,18 @@ func (settingsPlace) Hints(m *Model) []Hint {
 			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 		case r.kind == rowNumber:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}, {Key: "←/→", Label: "change"}}
-		case r.kind != rowFixed && r.kind != rowShown:
+		case r.kind == rowShown:
+			out = []Hint{{Key: "⏎", Label: "open settings.json", Press: "enter"}}
+		case r.kind != rowFixed:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
 		}
-		if m.canPutBack(r) {
+		if m.uPutsBack(r) {
 			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
-		if m.placeCanSee(r) {
+		if m.placeCanSee(r) && !p.mixed {
 			out = append(out, Hint{Key: "space", Label: "see the window", Press: "space"})
 		}
-		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
+		return append(out, esc)
 	}
 	// A narrow bar leaves out what moves, for what can't be guessed.
 	out := []Hint{{Key: "type", Label: "to find"}}
@@ -681,7 +708,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		out = append(out, Hint{Key: map[bool]string{true: "j/k", false: "↑/↓"}[p.moving], Label: "move"})
 	}
 	if p.moving && !narrow {
-		if ok && m.canPutBack(r) {
+		if ok && m.uPutsBack(r) {
 			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
 	}
@@ -694,6 +721,9 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	}
 	if ok && into == nil {
 		into = []Hint{{Key: "⏎", Label: "go into it", Press: "enter"}}
+		if r.typed() {
+			into[0].Label = "type it"
+		}
 	}
 	out = append(out, into...)
 	out = append(out, undo...)
@@ -736,6 +766,26 @@ func (p *settingsPage) stuck(r settingRow) bool {
 // canPutBack reports whether putting r back would do anything.
 func (m *Model) canPutBack(r settingRow) bool {
 	return r.item == "" && !m.settingsPage.stuck(r) && (r.back || r.project == "" && (r.changed || r.wrong != ""))
+}
+
+// uPutsBack reports whether u puts r back: only where there's a list of choices,
+// and not on a colour that's typed, or just was. Anywhere else somebody may think they're
+// typing, and there's its button, or emptying its box.
+func (m *Model) uPutsBack(r settingRow) bool {
+	p := m.settingsPage
+	return r.picks() && m.canPutBack(r) && !(p.inside && (p.mixed || r.kind == rowColour && p.on >= len(r.choices)))
+}
+
+// emptyPutsBack reports whether enter on nothing puts r back, which is so for
+// one that can't be empty.
+func (m *Model) emptyPutsBack(r settingRow) bool {
+	if !m.canPutBack(r) || r.misfit || hides(r, m.settingsPage.now(r)) {
+		return false
+	}
+	if r.project != "" {
+		return r.key != "name" && r.key != "model" && r.kind != rowLong
+	}
+	return r.kind == rowNumber || r.kind == rowWords || r.empty == ""
 }
 
 // colourNames are what the short set of colours are called.

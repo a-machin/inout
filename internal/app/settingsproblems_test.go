@@ -58,7 +58,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "17:")
 	writeSettings(t, path, `{"notify": false}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
@@ -283,7 +283,7 @@ func TestATypedValueSavesWithAThemeThatIsWrong(t *testing.T) {
 	writeSettings(t, path, `{"theme": "mine"}`) // not yet seen, so saving brings a notice
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Time for weekly improvements")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "17:30")
 	h.press("enter")
 	if v := fileValue(t, path, "improvements.time"); v != `"17:30"` || h.m.settingsPage.input != nil {

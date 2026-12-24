@@ -607,7 +607,7 @@ func TestPutRightOnThePage(t *testing.T) {
 			key, want = "scrollback", "4321"
 			row := w.m.settingsPage.rows[slices.IndexFunc(w.m.settingsPage.rows, func(r settingRow) bool { return r.key == key })]
 			goToRow(t, w.harness, row.label)
-			w.keys("enter", "enter", "ctrl+u")
+			w.keys("enter", "ctrl+u")
 			for _, c := range "4321" {
 				w.keys(string(c))
 			}
@@ -634,12 +634,12 @@ func TestALateSaveLeavesTheBoxBeingTypedIn(t *testing.T) {
 		w.settle()
 		writeSettings(t, w.path, good)
 		goToRow(t, w.harness, "Program for a shell tab")
-		w.keys("enter", "enter", "x", "enter")
+		w.keys("enter", "x", "enter")
 		saved := w.held()
 		if !more {
 			w.keys("esc", "esc") // vim's, then the box's
 			goToRow(t, w.harness, "How far back you can scroll")
-			w.keys("enter", "enter")
+			w.keys("enter")
 		}
 		w.keys("7")
 		w.send(saved)
