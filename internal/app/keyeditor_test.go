@@ -688,10 +688,15 @@ func TestWaysOutOfWaiting(t *testing.T) {
 	ways := map[string]func(h *harness){
 		"another row": func(h *harness) { clickOn(t, h, "Next tab", 1) },
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
-		"a heading":   func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
-		"the room":    func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
-		"the search":  func(h *harness) { clickOn(t, h, "Find a setting", 1) },
-		"the float":   func(h *harness) { h.m.CloseFloat() },
+		"the frame": func(h *harness) {
+			r := h.m.openScope().Inner(h.m) // its top edge is the line above
+			h.update(tea.MouseClickMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+			h.update(tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+		},
+		"a heading":  func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
+		"the room":   func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
+		"the search": func(h *harness) { clickOn(t, h, "Find a setting", 1) },
+		"the float":  func(h *harness) { h.m.CloseFloat() },
 	}
 	for name, out := range ways {
 		h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
