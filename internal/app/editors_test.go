@@ -125,7 +125,7 @@ func TestAStandingProjectIsAddedChangedAndRemoved(t *testing.T) {
 	if got := fileValue(t, path, "standingProjects"); strings.Contains(got, "Garden") {
 		t.Fatalf("removed, it's %s", got)
 	}
-	h.press("ctrl+z", "ctrl+z", "ctrl+z")
+	h.press("ctrl+z", "ctrl+z", "ctrl+z") // one or more is nothing to undo, as quick changes can be one
 	if got := strings.Join(strings.Fields(fileValue(t, path, "standingProjects")), ""); got != `[{"name":"Ops","home":false,"odd":1}]` {
 		t.Errorf("all undone, it's %s", got)
 	}
@@ -231,7 +231,12 @@ func TestAPluginsOtherSettings(t *testing.T) {
 	goToRow(t, h, "+ Set something not listed")
 	h.press("enter")
 	typeText(h, "quiet")
-	h.press("esc", "esc", "enter")
+	for range 4 { // with vim keys the first stops the typing
+		if h.m.settingsPage.inside {
+			h.press("esc")
+		}
+	}
+	h.press("enter")
 	if text := pageText(t, h); !strings.Contains(text, "its id, such as tally") {
 		t.Errorf("what wasn't saved is still there:\n%s", text)
 	}

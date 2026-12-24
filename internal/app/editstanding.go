@@ -49,7 +49,8 @@ type standingEditor struct {
 	name  string          // the selected item: its place in the list
 	was   json.RawMessage // what the form was made from, nil for one that's added
 	form  *placeForm
-	sure  bool // Remove it has been pressed once, where it can't be undone
+	looks *placeForm // the form whose folder and role are being looked for
+	sure  bool       // Remove it has been pressed once, where it can't be undone
 }
 
 const savedStanding = "Saved. It takes effect when InOut next starts."
@@ -147,6 +148,8 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 	v := form.values()
 	name, folder, role := v[standName], v[standFolder], v[standRole]
 	switch {
+	case e.looks == form:
+		return nil // a second press, which would add it twice
 	case !form.changed() && was != nil:
 		p.said, p.kept = "It's saved as it is.", true
 		return nil
@@ -183,6 +186,7 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 	}
 	var why error
 	field := 0
+	e.looks = form
 	m.later(fileWork{apart: true, do: func() error {
 		if field, why = standFolder, folderWrong(folder); why == nil {
 			field, why = standRole, roleWrong(role)
@@ -190,6 +194,7 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 		return nil
 	}, then: func(m *Model, _ error) tea.Cmd {
 		here := m.settingsPage == p && e.form == form
+		e.looks = nil
 		if why != nil {
 			if here {
 				p.said, p.kept, form.on = why.Error(), false, field
@@ -198,7 +203,18 @@ func (e *standingEditor) save(m *Model) tea.Cmd {
 			}
 			return nil
 		}
-		e.put(m, at, was, raw)
+		if here {
+			e.put(m, at, was, raw)
+			return nil
+		}
+		// The person has gone on to something else, and stays there.
+		list, err := settings.WithItem(m.asWritten("standingProjects"), at, was, raw)
+		if err == nil {
+			err = m.changeInPlace(tableChange("standingProjects", list))
+		}
+		if err != nil {
+			m.notice = name + " wasn't saved. " + sentence(err.Error())
+		}
 		return nil
 	}})
 	return nil
