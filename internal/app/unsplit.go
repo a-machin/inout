@@ -31,7 +31,7 @@ func (m *Model) unsplitButton(tab string, w int) string {
 	}
 	title, note := "", ""
 	if tab == m.focused {
-		head, mark := m.sideTitle(m.frameTitle(), math.MaxInt32)
+		head, mark := m.sideTitle(math.MaxInt32)
 		title, note = strings.TrimSpace(head+" "+mark), m.hiddenPanes()
 		if back := m.frameBack(); back != "" {
 			note = " " + strings.TrimPrefix(note+" · "+back, " · ") + " "
