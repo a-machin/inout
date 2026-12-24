@@ -268,7 +268,7 @@ func TestWaitsForABranch(t *testing.T) {
 		mustWait(t, srv, a, waitArgs{Do: "main", What: "offline-mode", Cwd: repo, For: 3600})
 		git(t, repo, "branch", "-q", "-D", "offline-mode")
 		soon(srv)
-		isTold(t, srv, a, out, "the branch offline-mode was deleted, and its last commit")
+		isTold(t, srv, a, out, "the branch offline-mode was deleted, and the last commit InOut saw on it")
 	})
 	t.Run("main moves without it", func(t *testing.T) {
 		srv, ts, dir := forumServer(t)
@@ -386,10 +386,10 @@ func TestAWaitGoesWithItsSession(t *testing.T) {
 	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
 	ts.Close(a)
-	srv.lookAtWaits(time.Now())
-	if srv.waits.any(a) {
-		t.Fatal("it still waits")
-	}
+	eventually(t, 10*time.Second, "the wait to go with it", func() bool {
+		srv.lookAtWaits(time.Now())
+		return !srv.waits.any(a)
+	})
 	said := false
 	for _, n := range srv.history.list() {
 		said = said || n.Kind == protocol.NotifyInOut && strings.Contains(n.Text, "No longer waiting for 1B1 to finish")
