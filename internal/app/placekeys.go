@@ -743,7 +743,10 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		into = e.EnterHints(m)
 	}
 	if ok && into == nil {
-		into = []Hint{{Key: "⏎", Label: map[bool]string{true: "type it", false: "go into it"}[r.typed()], Press: "enter"}}
+		into = []Hint{{Key: "⏎", Label: "go into it", Press: "enter"}}
+		if r.typed() {
+			into[0].Label = "type it"
+		}
 	}
 	out = append(out, into...)
 	out = append(out, undo...)
