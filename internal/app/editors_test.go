@@ -746,3 +746,28 @@ func TestARefusalDoesntTakeTheKeys(t *testing.T) {
 		t.Errorf("then it's %v", backs)
 	}
 }
+
+// With vim keys, j and k go down a form and back up it: a field gone to that
+// way is moved in, not typed in, until i.
+func TestVimKeysGoDownAFormAndBack(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": true, "standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	h.press("i")
+	goToRow(t, h, "+ Add a project")
+	h.press("enter")
+	form := h.m.editorNow().(*standingEditor).form
+	typeText(h, "Shed")
+	h.press("esc", "j", "j", "k", "k")
+	if v := form.values(); form.on != standName || v[standName] != "Shed" || v[standFolder] != "" || v[standRole] != "" {
+		t.Errorf("on field %d, with %q", form.on, v)
+	}
+	h.press("j", "i", "k")
+	if v := form.values(); v[standFolder] != "k" {
+		t.Errorf("after i, k typed %q", v[standFolder])
+	}
+	h.press("tab")
+	typeText(h, "x")
+	if v := form.values(); v[standRole] != "x" {
+		t.Errorf("after tab, x typed %q", v[standRole])
+	}
+}

@@ -166,6 +166,18 @@ func (f *placeForm) field() *formField {
 
 func (f *placeForm) move(by int) {
 	f.on = max(min(f.on+by, len(f.fields)+len(f.buttons)-1), 0)
+	if to := f.field(); to != nil && to.in != nil && to.in.Normal() {
+		to.in.Feed("A", "A") // to type in, though j or k went over it before
+	}
+}
+
+// vimMove is move by j or k. The field it comes to is moved in, not typed in,
+// so that the other of the two goes back.
+func (f *placeForm) vimMove(by int) {
+	f.move(by)
+	if to := f.field(); to != nil && to.in != nil {
+		to.in.Feed("esc", "")
+	}
 }
 
 // key is a key while the form has them. False is one it has no use for.
@@ -187,7 +199,9 @@ func (f *placeForm) key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	case field == nil:
 		switch name {
-		case "up", "k":
+		case "k":
+			f.vimMove(-1)
+		case "up":
 			f.move(-1)
 		case "down", "j":
 			f.move(1)
@@ -199,10 +213,16 @@ func (f *placeForm) key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return k.Text != "", nil
 		}
 		return true, nil
-	case name == "up" && (field.box == nil || field.box.AtTop()), name == "k" && vimMoves:
+	case vimMoves && name == "k":
+		f.vimMove(-1)
+		return true, nil
+	case vimMoves && name == "j":
+		f.vimMove(1)
+		return true, nil
+	case name == "up" && (field.box == nil || field.box.AtTop()):
 		f.move(-1)
 		return true, nil
-	case name == "down" && (field.box == nil || field.box.AtBottom()), name == "j" && vimMoves:
+	case name == "down" && (field.box == nil || field.box.AtBottom()):
 		f.move(1)
 		return true, nil
 	case name == "esc":
