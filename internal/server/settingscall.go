@@ -396,6 +396,12 @@ func (s *Server) undoMoves(p work.Project, c settingslog.Change) ([]settings.Mov
 				return nil, fmt.Errorf("another project is called %q now (%s)", name, other)
 			}
 		}
+		var repo string
+		if c.Name == "repo" && json.Unmarshal(c.From, &repo) == nil && repo != "" {
+			if _, err := s.resolveRepo(repo); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return back, nil
 }

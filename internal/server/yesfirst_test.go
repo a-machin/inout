@@ -10,6 +10,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -459,4 +461,16 @@ func TestClearingAWorkedOutRepoIsAskedAbout(t *testing.T) {
 		t.Fatalf("a no gave %v, and the repo is %q", err, got.LastRepo)
 	}
 	askedOnce(t, asked, `Change "repo" in the settings of Kitchen timer?`, dir)
+}
+
+// An undo that would be refused isn't asked about.
+func TestUndoingARepoThatHasGoneIsRefusedWithoutAsking(t *testing.T) {
+	srv, _, _, dir, _ := harnessServer(t)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	gone, _ := json.Marshal(filepath.Join(dir, "gone"))
+	_, err = srv.undoMoves(p, settingslog.Change{Project: p.ID, Move: settings.Move{Name: "repo", From: gone}})
+	if err == nil {
+		t.Error("a repo that isn't there would be asked about")
+	}
 }
