@@ -37,6 +37,12 @@ Built since, and not in any stage below:
 - Improving a prompt while you write it: a rough draft rewritten into a full brief (prefix then `W`).
 - Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
+- Other agents beside Claude, such as Codex, each described by a small file ([docs/agents.md](agents.md)).
+- An agent doing things in InOut by name when asked, such as splitting two tabs or folding a repo (`inout act`, and the `run_action` tool).
+- Moving your settings, themes, agents and roles to another computer as one file (`inout config`).
+- A log of InOut's slow moments, and what they're put down to (`inout perf`).
+- Claude sessions going to sleep once they have been idle for the hours you set, and waking when you go back to them. It is off until you set it.
+- InOut asks in its own window before a plugin is installed or the weekly improvements are applied, so an agent can't say yes for you.
 
 Still to do:
 
@@ -105,7 +111,7 @@ Part 1 is on main (4 December): `inout setup`, the updater and `scripts/release`
 
 A decided on 4 December that this comes straight after plugins and before stage 3, so InOut can go on their Linux home PC and every later stage reaches both machines.
 
-- *(new)* One command sets InOut up on a new machine. It finds Claude Code and adds the hooks and MCP server itself (what `inout install-claude` does by hand today), and fixes them if InOut has moved.
+- *(new)* One command sets InOut up on a new machine. It finds Claude Code and adds the hooks and MCP server itself (`inout setup`; `inout install-claude` is now another name for it), and fixes them if InOut has moved.
 - *(new)* Release builds for macOS and Linux, and InOut updating itself: it checks for a new release, installs it, and offers to reload tabs onto it.
 - *(new)* InOut runs on Linux: the macOS-only parts (notifications, clipboard, how the server is started, paths) get a Linux version, and the tests run on both.
 - On Linux, the floatterm's fixes for fonts that draw emoji badly come back: "symbols" tab icons and something like `fix-emoji-font`.

@@ -62,7 +62,7 @@ func TestABlockedSessionIsWaiting(t *testing.T) {
 func TestBarAndKeyAgreeUnderAFloat(t *testing.T) {
 	h := decisionWindow(t, "b2")
 	openHarness(t, h, "h", "ctrl+space")
-	if row := shellBarText(h); !strings.Contains(row, "beta two asks you") {
+	if row := shellBarText(h); !strings.Contains(row, "beta two needs you") {
 		t.Errorf("the bar doesn't name the session under the float: %q", row)
 	}
 	h.press("ctrl+shift+g")

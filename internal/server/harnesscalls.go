@@ -274,7 +274,7 @@ func (s *Server) registerHarnessCalls() {
 		}
 		query := strings.TrimSpace(a.Query)
 		if query == "" {
-			return nil, errors.New("harness-history needs a query")
+			return nil, errors.New("harness_history needs a query")
 		}
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -413,7 +413,7 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	switch {
 	case r.Role == roles.Harness:
 		if a.Project == "" {
-			return nil, errors.New("project-status needs a project")
+			return nil, errors.New("project_status needs a project")
 		}
 	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
 		a.Project = r.ProjectID
@@ -454,7 +454,7 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	switch {
 	case r.Role == roles.Harness:
 		if a.Project == "" {
-			return nil, errors.New("project-set-repo needs a project")
+			return nil, errors.New("project_set_repo needs a project")
 		}
 	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
 		a.Project = r.ProjectID
@@ -862,7 +862,7 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 		}
 	}
 	if strings.TrimSpace(a.Brief) == "" {
-		return nil, errors.New("project-grow needs a brief")
+		return nil, errors.New("project_grow needs a brief")
 	}
 	if _, err := s.callerRecord("project-grow", caller); err != nil {
 		return nil, err
@@ -1101,7 +1101,7 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 		named = r.ProjectID
 	}
 	if named == "" {
-		return nil, errors.New("project-close needs a project")
+		return nil, errors.New("project_close needs a project")
 	}
 	p, err := s.projectNamed(named, false)
 	if err != nil {

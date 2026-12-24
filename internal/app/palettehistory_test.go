@@ -105,13 +105,13 @@ func TestPaletteFilters(t *testing.T) {
 		t.Fatalf("asked %+v", ask)
 	}
 	rows := rowsOf(h)
-	if indexOfRow(rows, "Certs for the docs site") < 0 || indexOfRow(rows, "logs") >= 0 || indexOfRow(rows, "New shell tab") >= 0 || !strings.Contains(rows[1], "closed only") {
+	if indexOfRow(rows, "Certs for the docs site") < 0 || indexOfRow(rows, "logs") >= 0 || indexOfRow(rows, "New shell") >= 0 || !strings.Contains(rows[1], "closed only") {
 		t.Fatalf("closed sessions only:\n%s", h.plain())
 	}
 	h.press("alt+t")
 	h.srv.none(t, protocol.TypeFind) // SESSIONS has them all
 	rows = rowsOf(h)
-	if indexOfRow(rows, "Certs for the docs site") >= 0 || indexOfRow(rows, "logs") < 0 || indexOfRow(rows, "New shell tab") >= 0 || !strings.Contains(rows[1], "open only") {
+	if indexOfRow(rows, "Certs for the docs site") >= 0 || indexOfRow(rows, "logs") < 0 || indexOfRow(rows, "New shell") >= 0 || !strings.Contains(rows[1], "open only") {
 		t.Fatalf("open tabs only:\n%s", h.plain())
 	}
 	typeText(h, "certs")
@@ -122,7 +122,7 @@ func TestPaletteFilters(t *testing.T) {
 		h.press("backspace")
 	}
 	h.press("alt+t")
-	if rows = rowsOf(h); indexOfRow(rows, "New shell tab") < 0 || strings.Contains(rows[1], "only") {
+	if rows = rowsOf(h); indexOfRow(rows, "New shell") < 0 || strings.Contains(rows[1], "only") {
 		t.Fatalf("again shows everything:\n%s", h.plain())
 	}
 	if h.m.palette.input.Value() != "" {

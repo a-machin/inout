@@ -340,3 +340,46 @@ func TestAClickOnItsNameOpensTheFile(t *testing.T) {
 		t.Errorf("it opened %+v", got)
 	}
 }
+
+// With vim keys, and esc pressed in the list, a word typed there changes no
+// setting and goes into none, whatever kind it is. The arrows still change one,
+// and u still puts one back once it has been gone into.
+func TestNoWordTypedInTheListChangesASetting(t *testing.T) {
+	for _, project := range []bool{false, true} {
+		rows, on := typingRows(t, true, project)
+		for _, r := range rows {
+			h, text := on(r.id())
+			was := text()
+			h.press("esc")
+			p := h.m.settingsPage
+			if !p.moving {
+				t.Fatalf("%s: esc didn't stop the typing", r.id())
+			}
+			for _, k := range strings.Split("closeuse3l5hhl", "") {
+				if h.press(k); p.inside || p.typing() || p.sel != r.id() {
+					t.Fatalf("%s: %s went into it or left it", r.id(), k)
+				}
+			}
+			if files, changes := sentFor(h); files+changes != 0 || text() != was {
+				t.Errorf("%s: it opened %d, changed %d, and the file is\n%s", r.id(), files, changes, text())
+			}
+		}
+	}
+	h, path := settingsPageHarness(t, `{"vim": true, "motion": "on"}`)
+	wide(h)
+	goToRow(t, h, "Animation")
+	h.press("esc")
+	for _, hint := range (settingsPlace{}).Hints(h.m) {
+		if hint.Key == "u" {
+			t.Error("the bar offers u in the list")
+		}
+	}
+	h.press("right")
+	if v := fileValue(t, path, "motion"); v == `"on"` || v == "" {
+		t.Errorf("the right arrow left it at %q", v)
+	}
+	h.press("enter", "u")
+	if v := fileValue(t, path, "motion"); v != "" {
+		t.Errorf("u inside it left %s", v)
+	}
+}

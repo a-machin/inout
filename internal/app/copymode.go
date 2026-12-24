@@ -157,19 +157,32 @@ func (m *Model) copyHints() []Hint {
 	if m.copy.search != nil {
 		return fieldHints("find")
 	}
+	switch m.copy.op { // y or p was pressed, and waits for what to take
+	case "y":
+		return []Hint{{Key: "y", Label: "copy line", Press: "y"}, {Key: "$", Label: "to its end", Press: "$"}, {Key: "iw ip", Label: "word, paragraph"}}
+	case "p":
+		return []Hint{{Key: "p", Label: "pin line", Press: "p"}, {Key: "$", Label: "to its end", Press: "$"}, {Key: "iw ip", Label: "word, paragraph"}}
+	case "yi", "pi":
+		return []Hint{{Key: "w", Label: "word", Press: "w"}, {Key: "p", Label: "paragraph", Press: "p"}}
+	}
+	// With nothing selected twice is the line.
+	copies, pins := Hint{Key: "yy", Label: "copy line", Press: "yy"}, Hint{Key: "pp", Label: "pin line", Press: "pp"}
+	if _, selected := m.copy.region(); selected {
+		copies, pins = Hint{Key: "y", Label: "copy", Press: "y"}, Hint{Key: "p", Label: "pin", Press: "p"}
+	}
 	hints := []Hint{
-		{Key: "y", Label: "copy", Press: "y"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
-		{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+		copies, {Key: "v V ^v", Label: "select", Press: "v"},
+		pins, {Key: "/ n N", Label: "search", Press: "/"},
 		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
 	}
 	if !m.set.Vim {
 		hints = []Hint{
 			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
-			{Key: "p", Label: "pin", Press: "p"}, {Key: "/", Label: "search", Press: "/"},
+			{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
 			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
 		}
 	}
-	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" || h.Press == "pp" })
 	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 

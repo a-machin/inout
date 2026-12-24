@@ -62,7 +62,7 @@ func TestPrefixLetters(t *testing.T) {
 		"space": {TopHarness, GroupGlobal}, "S": {Harness, GroupProject}, "B": {Board, GroupProject},
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
 		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
-		"v": {"side-view", GroupSession},
+		"v": {"side-view", GroupView},
 		"s": {"split-pane", GroupSplit}, "Z": {"arrange-panes", GroupSplit}, "z": {Zoom, GroupView},
 		"-": {"split-with-last", GroupSplit}, "M": {"split-with-main", GroupSplit},
 		"%": {"new-shell-right", GroupSplit}, `"`: {"new-shell-below", GroupSplit}, "+": {"new-claude-beside", GroupSplit},

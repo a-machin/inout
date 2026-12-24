@@ -205,7 +205,7 @@ func TestForumOutsidePostsKeepAsRules(t *testing.T) {
 		t.Fatalf("the forum tab posting to another project failed with %q", fail)
 	}
 	inProject(ts, ids["impostor"], inout.ID, "", "A", "")
-	if _, fail := opCall(t, srv, "forum-post", ids["impostor"], map[string]any{"kind": "note", "text": "x", "project": redesign.ID}); fail != "only A posts as A" {
+	if _, fail := opCall(t, srv, "forum-post", ids["impostor"], map[string]any{"kind": "note", "text": "x", "project": redesign.ID}); fail != "only the user posts as A" {
 		t.Fatalf("a tab with key A posting to another project failed with %q", fail)
 	}
 	for _, kind := range []string{"board", "notes"} {

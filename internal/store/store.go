@@ -118,6 +118,9 @@ type TabRecord struct {
 	// DraftLeft is a Draft that is only text a session left there without
 	// Enter, with nothing of A's in it.
 	DraftLeft bool `json:"draftLeft,omitempty"`
+	// Sent is that the last line entered in the tab was typed by a session or a
+	// plugin, not by A. It is saved, as the line can run on through a restart.
+	Sent bool `json:"sent,omitempty"`
 	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
 	// program only waits, and the conversation is resumed when it is needed.
 	Asleep bool `json:"asleep,omitempty"`

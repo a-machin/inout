@@ -5,10 +5,12 @@ package oneshot
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"regexp"
@@ -19,9 +21,11 @@ import (
 
 // Ask is one question. Model is haiku or sonnet, anything else being haiku;
 // Claude is the claude program, "" for the one on PATH; Input goes on its
-// stdin and Cwd is the folder it runs in.
+// stdin and Cwd is the folder it runs in. From is where Claude was named, for
+// saying it can't be started.
 type Ask struct {
 	Claude  string
+	From    string
 	Model   string
 	Prompt  string
 	System  string
@@ -30,6 +34,10 @@ type Ask struct {
 	Cwd     string
 	Timeout time.Duration
 }
+
+// NotesSetting is the setting that session records and improving a prompt take
+// their claude program from.
+const NotesSetting = `in the notes plugin's "claude" setting`
 
 // killWait is how long a killed claude's output is waited for, in case something
 // it started still holds it open.
@@ -81,9 +89,33 @@ func Run(ctx context.Context, a Ask) ([]byte, error) {
 	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		return nil, fmt.Errorf("couldn't start claude: %w", err)
+		return nil, notStarted(a, err)
 	}
 	return answer(err != nil, stdout.Bytes(), stderr.Bytes())
+}
+
+// notStarted says why the program couldn't be started, and which setting names
+// it, but never its name: that's a text from the settings, which could be a
+// password put in the wrong box.
+func notStarted(a Ask, err error) error {
+	which := "claude"
+	if a.Claude != "" {
+		which = "The program " + cmp.Or(a.From, "InOut was given for claude")
+	}
+	why := "it couldn't be run"
+	var errno syscall.Errno
+	st, dirErr := os.Stat(a.Cwd)
+	switch {
+	case a.Cwd != "" && (dirErr != nil || !st.IsDir()):
+		why = "the folder it was to work in isn't there"
+	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		why = "there's no such program"
+	case errors.Is(err, fs.ErrPermission):
+		why = "it isn't allowed to run"
+	case errors.As(err, &errno):
+		why = errno.Error() // the reason alone
+	}
+	return fmt.Errorf("%s couldn't be started: %s", which, why)
 }
 
 // output is the part of claude's --output-format json that's used.

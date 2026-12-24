@@ -1,9 +1,12 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { watchLoop } from './watch'
+import { Turn, watchLoop } from './watch'
 
 /** The loop watching for this session's deliveries, while there is one. */
 let current: AbortController | undefined
+
+/** Whether a turn of the main conversation runs. */
+const turn = new Turn()
 
 function stopWatching(): void {
   current?.abort()
@@ -18,7 +21,7 @@ async function watch($: EngineInterface, session: string | undefined): Promise<v
   stopWatching()
   const controller = new AbortController()
   current = controller
-  void watchLoop($, session, controller.signal)
+  void watchLoop($, session, turn, controller.signal)
 }
 
 /** Puts what InOut's pane sends this session in as a prompt. */
@@ -35,6 +38,29 @@ export const register: Register = on => {
     const loaded = await next(e)
     await watch($, loaded?.id)
     return loaded
+  })
+
+  // Subagents have turns of their own, which nothing waits for.
+  on('turn.start', (_$, e, next) => {
+    if (e.agentId === undefined) {
+      turn.started()
+    }
+    return next(e)
+  })
+  on('turn.complete', async (_$, e, next) => {
+    try {
+      return await next(e)
+    } finally {
+      if (e.agentId === undefined) {
+        turn.ended()
+      }
+    }
+  })
+  on('session.state', (_$, e, next) => {
+    if (e.status === 'idle') {
+      turn.ended() // whatever was missed
+    }
+    return next(e)
   })
 
   on('session.end', async (_$, e, next) => {
