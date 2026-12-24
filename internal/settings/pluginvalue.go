@@ -123,7 +123,14 @@ func (d PluginSettings) misfit(name string, value json.RawMessage) error {
 	if err != nil {
 		return nil // not a table, which the reader has its own words for
 	}
-	for _, e := range in {
+	last := map[string]int{} // only the last of a name that's there twice counts
+	for i, e := range in {
+		last[e.key] = i
+	}
+	for i, e := range in {
+		if last[e.key] != i {
+			continue
+		}
 		if err := d.misfit(name+"."+e.key, e.value); err != nil {
 			return err
 		}
