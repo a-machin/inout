@@ -1467,6 +1467,14 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, ts, tab, main, out := heldServer(t)
+			if tc.op == "board-move" { // to another project of the same repo
+				for _, name := range []string{"AB-616", "One"} {
+					p, err := srv.work.Create(name, "", time.Unix(1, 0))
+					must(t, err)
+					must(t, os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
+					must(t, srv.work.SetRepo(p.ID, "/r"))
+				}
+			}
 			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 			holdsCard(t, srv, tab, card)
 			for _, args := range tc.args {
