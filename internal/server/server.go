@@ -532,6 +532,8 @@ type Server struct {
 	signOut, limit stopsAll
 	// finish is the sessions asked to finish up and stop (see finishup.go).
 	finish finishing
+	// finishLeft is the files being written of where those got to.
+	finishLeft sync.WaitGroup
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity

@@ -30,17 +30,21 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 
 ## What it costs
 
-- **Tokens:** each session is told once, in 782 characters, about 195 tokens at four characters each. A main agent gets 195 characters more. Carrying on is 116 characters, or the words "carry on". The tool list doesn't grow.
+- **Tokens:** each session is told once, in 1017 characters, about 254 tokens at four characters each. A main agent gets 268 characters more, and the path of a folder. Carrying on is 116 characters, or the words "carry on". The tool list doesn't grow.
 - **Time:** with nobody asked, one check of a lock on each hook. Nothing runs on a timer. git runs once as each session stops and once each when the page opens. To measure once it compiles: a hook with nobody asked should take no longer than before, to within 0.1 ms.
 
 ## Does it spend tokens without being asked?
 
-No. It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and needs no check of that setting.
+**Token use: none unasked.** It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and needs no check of that setting.
 
 When he does run it:
 
+A budget Ash has set counts as him asking (settled by the main agent, forum p52), so it holds on low too.
+
+With nobody asked, the change to the hook adds nothing for a session to read.
+
 - **InOut calls no model.**
-- **Text added to a hook:** about 195 tokens to each session asked, once, and about 50 more to a main agent. One told as it's about to stop takes one more turn, to commit and say where it got to.
+- **Text added to a hook:** about 254 tokens to each session asked, once, and about 92 more to a main agent. One told as it's about to stop takes one more turn, to commit and say where it got to.
 - **An idle main agent** isn't woken. If something else wakes it in the 15 minutes, it's told in 294 characters, about 75 tokens.
 - **Typed into a session:** only "carry on", when Ash lets them carry on, which starts a turn in each that had stopped.
 
@@ -54,7 +58,7 @@ An idle main agent isn't asked, but it's left a note that it only gets if someth
 
 InOut answers Claude's own hooks, so a session is told after the tool call it's on, in the middle of a turn. If it was about to stop, it's told then, and goes on for long enough to commit. Nothing is typed, so half a prompt in its box doesn't matter.
 
-What a session is told is in `finishText` (internal/server/finishup.go). In short: finish the step you're on and no more, commit what's yours the way this repo does it, don't push, say where you got to with `session_notes`, stop. A main agent is also told that its sessions have been asked, to take their reports, and to start nothing.
+What a session is told is in `finishText` (internal/server/finishup.go). In short: finish the step you're on and no more, commit what's yours the way this repo does it, don't push, say where you got to with `session_notes`, then stop with a message a new agent could carry on from. A main agent is also told that its sessions have been asked, to take their reports, and to start nothing.
 
 A session waiting on Ash is told once he answers it. One that hasn't been reached two hours after it was asked never is, so that answering it on Monday doesn't tell it to stop.
 
@@ -76,6 +80,14 @@ A session waiting on Ash is told once he answers it. One that hasn't been reache
 A session that hit an error, that Ash stopped with esc or whose tab has closed says that before what git says.
 
 The line under a name is the session's newest note if it left one after it was asked, else what its record says it's doing.
+
+## What it leaves for a new agent
+
+Ash's words for the budget built on this: "wrap up, write a small file on where they are and how another toally fresh agent would pick it up".
+
+InOut writes that file from the session's last message as it stops: `handovers/<key and name>.md` in the project's folder, which `project_path` gives, or in InOut's state folder at the top level. It has the session's folder and its Claude session id too. A main agent is told where they are. The session doesn't write it itself, as a write outside its repo could stop it on a permission prompt with nobody there. InOut's own code for taking out passwords and tokens is run over it first.
+
+For this, the Stop hook now passes Claude's last reply (up to 12,000 characters) to InOut's server. It's used only for a session that was asked to finish up, and otherwise dropped.
 
 ## The git check
 

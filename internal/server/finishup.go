@@ -40,10 +40,10 @@ const (
 1. Stop anything you left running in the background.
 2. Commit your own changes on the branch you're on, the way this repo does it. This is the user asking for the commit, and one that says it's unfinished is fine. Leave changes that aren't yours, and don't push.
 3. Say where you got to and what comes next in one line with session_notes, and in your record if you keep one.
-4. End your turn. Don't ask the user anything unless you can't stop without the answer.
+4. End your turn with a short message a new agent who has seen none of this could carry on from: what the work is for, what's done and how it was checked, what isn't, what comes next, the branch, and what the user has decided. InOut keeps it as a file. Don't ask the user anything unless you can't stop without the answer.
 InOut checks with git whether it's committed. The user will say when to carry on.`
 
-	finishMainText = `You're a main agent, and the sessions under you have been asked too. When one reports, take note of it and stop again. Start no session, card or new piece of work until the user says to carry on.`
+	finishMainText = `You're a main agent, and the sessions under you have been asked too. When one reports, take note of it and stop again. Start no session, card or new piece of work until the user says to carry on. Each session's last message is kept, for a new one to carry on from, in `
 
 	finishQuietText = `The user has asked every working session, through InOut, to finish up and stop. If this prompt is the user asking you for something, do that. If it's a session's report or a forum post, take note of it and stop again: start no session, card or new piece of work until the user says to carry on.`
 
@@ -241,7 +241,7 @@ func (s *Server) finishTell(tab, session, event string) string {
 	case r.Quiet:
 		return finishQuietText
 	case r.Main:
-		return finishText + "\n\n" + finishMainText
+		return finishText + "\n\n" + finishMainText + leftDir(r.Project)
 	}
 	return finishText
 }
@@ -269,6 +269,10 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 		r.Held = kept
 	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {
 		r.Held = false
+	}
+	if e.Name == "Stop" && !kept && !r.Told.IsZero() && r.Stopped.IsZero() {
+		cwd := r.Cwd
+		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
 	}
 	cutOff := r.cutOff()
 	news, look := r.goes(finishDoes(rec, r.Held), now)
