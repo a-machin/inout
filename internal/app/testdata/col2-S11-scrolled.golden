@@ -3,7 +3,7 @@
 │ ● Esc back to Cl… · Decision ││ ◌3 ●1 ◆2                         ┃││                                                                                                                                 │
 ╰──────────────────────────────╯│ REPO                             ┃││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ + No main agent · add one        ┃││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ☐ Board                          ┃││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ ☐ Board                          ┃││                                                                                                                                 │
 │ ⌂ Top level                  ││ PROJECT                          ┃││                                                                                                                                 │
 │ ▾ inout                      ││ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │

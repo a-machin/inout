@@ -3,7 +3,7 @@
 │ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Main agent: working               ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
 │ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
 │ ▾ No repo                    ││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
 │▎  2 Billing exports        ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │

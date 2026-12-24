@@ -71,6 +71,9 @@ func agentNotesOf(r store.TabRecord) (notes []string, at int64) {
 // left out, and what's left within the limits. It changes nothing in r.
 func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentNotes, string, error) {
 	cur := currentSession(r)
+	if r.Kind == agentKind {
+		return nil, "", fmt.Errorf("InOut doesn't show notes for %s sessions yet", agentName(r))
+	}
 	if !r.InBar() || r.Claude == nil && cur == "" {
 		return nil, "", errors.New("only a session with its own row in InOut has notes")
 	}

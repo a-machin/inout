@@ -286,7 +286,7 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		return true, cmd
 	case keys.ListDown:
 	case keys.Record:
-		if kindOf(f.Tab, f.Main) != kindShell {
+		if kindOf(f.Tab, f.Main) != kindShell || otherAgent(f.Tab) {
 			return true, m.OpenRecord(f.Tab.ID)
 		}
 	case keys.CloseTab:
@@ -339,6 +339,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 func closeBody(f sessionFacts) string {
 	t := f.Tab
 	if !hasClaude(t) && t.OtherAgent == "" {
+		if startedAgent(t) {
+			return "Its program stops. " + agentCarriesOn
+		}
 		return "Its program stops."
 	}
 	var says []string
@@ -360,6 +363,8 @@ func closeBody(f sessionFacts) string {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
 	switch {
+	case startedAgent(t):
+		says = append(says, "Its program stops. "+agentCarriesOn)
 	case !hasClaude(t):
 		says = append(says, "Its program stops.")
 	case t.Record != nil:

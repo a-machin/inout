@@ -70,12 +70,12 @@ func lineWith(t *testing.T, lines []string, text string) string {
 
 func TestHarnessRowsSayWhichTheyAre(t *testing.T) {
 	h := keyedWindow(t, nil, func(tabs []protocol.TabInfo, _ *protocol.ProjectInfo) { tabs[1].State = "" })
-	wantEnds(t, "column 1", strings.Trim(lineWith(t, h.col1(), "✳"), "│"), "1 ✳ Main harness", "^space")
+	wantEnds(t, "column 1", strings.Trim(lineWith(t, h.col1(), "✳"), "│"), "1 ✳ Main harness", "^⇧space")
 	if row := drawnRow(t, h, "Project harness", 24); strings.TrimSpace(row) != "✳ Project harness   ^⇧s" {
 		t.Errorf("column 2 at 24 cells: %q", row)
 	}
-	row := ansi.Strip(h.m.shell.projects.draw(h.m, h.m.col1Rows()[0], 24, false))
-	wantEnds(t, "column 1 at 24 cells", row, "1 ✳ Main harness", "^space")
+	row := ansi.Strip(h.m.shell.projects.draw(h.m, h.m.col1Rows()[0], 25, false))
+	wantEnds(t, "column 1 at 25 cells", row, "1 ✳ Main harness", "^⇧space")
 }
 
 // With a state too, the project's harness row gives up its mark before its
@@ -219,10 +219,10 @@ func TestMainHarnessRowShortOfRoom(t *testing.T) {
 		tabs[len(tabs)-1].State = "done"
 	})
 	for w, want := range map[int]string{
-		28: " 1 ✳ ↻ Main harness ^space ✓",
-		27: " 1 ✳ Main harness  ^space ✓",
-		26: " 1 ✳ Main harness ^space ✓",
-		25: " 1 ✳ Main harness       ✓",
+		29: " 1 ✳ ↻ Main harness ^⇧space ✓",
+		28: " 1 ✳ Main harness  ^⇧space ✓",
+		27: " 1 ✳ Main harness ^⇧space ✓",
+		26: " 1 ✳ Main harness        ✓",
 		19: " 1 ✳ Main harness ✓",
 	} {
 		if row := ansi.Strip(h.m.shell.projects.draw(h.m, h.m.col1Rows()[0], w, false)); row != want {

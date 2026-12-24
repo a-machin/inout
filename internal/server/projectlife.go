@@ -372,7 +372,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if out := latest[p.ID]; out.After(last) {
 			last = out
 		}
-		if s.archiveUnsure(p.ID) {
+		if s.ownUnsure(p.ID, "archiveAfterHours") {
 			continue
 		}
 		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)) * time.Hour

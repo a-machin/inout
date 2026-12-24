@@ -350,6 +350,7 @@ func loadRecords() ([]store.TabRecord, error) {
 // Server is what Run serves clients with.
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
+	acts         actsAsked
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -510,6 +511,8 @@ type Server struct {
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
+	// outage is Claude's sign-in having failed (see signedout.go).
+	outage outage
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -602,6 +605,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		calls:          map[string]callHandler{},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		outage:         outage{began: time.Now()},
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
 		focusSent:      map[*client]string{},
@@ -680,6 +684,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
+	s.calls["act"] = s.act
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
@@ -707,12 +712,15 @@ type newTabArgs struct {
 }
 
 // newTabChoice is the agent for the tab a asks for from tab caller. It's nil
-// for a shell, a command, and a plain Claude.
+// for a shell, a command, and a plain Claude, which it fails for when that
+// can't start.
 func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error) {
 	pick := agent.Pick{Agent: a.Agent, Model: a.Model}
 	asked := a.Agent != "" || a.Model != ""
 	switch {
-	case a.Kind == "claude" && !asked || a.Kind != agentKind && a.Kind != "claude" && !asked:
+	case a.Kind == "claude" && !asked:
+		return nil, s.tabs.plainClaude()
+	case a.Kind != agentKind && !asked:
 		return nil, nil
 	case a.Kind == "claude" && a.Agent == "":
 		pick.Agent = agent.Default

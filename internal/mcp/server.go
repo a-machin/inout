@@ -90,6 +90,15 @@ type (
 	tabArgs struct {
 		ID string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 	}
+	actArgs struct {
+		Action    string `json:"action,omitempty" jsonschema:"its name, from the list"`
+		On        string `json:"on,omitempty" jsonschema:"the tab (id, number or name), project or heading it's about"`
+		Beside    string `json:"beside,omitempty" jsonschema:"the other tab, for panes"`
+		Side      string `json:"side,omitempty"`
+		Name      string `json:"name,omitempty"`
+		Project   string `json:"project,omitempty"`
+		Confirmed string `json:"confirmed,omitempty"`
+	}
 	closeArgs struct {
 		ID        string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing a tab that has something half typed or a question up, only once they have said it"`
@@ -256,6 +265,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
+	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
+		func(a actArgs) (string, any) { return "act", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
 	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
