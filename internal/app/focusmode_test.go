@@ -29,7 +29,7 @@ func focusHarness(t *testing.T) (h *harness, step func(time.Duration)) {
 }
 
 func (h *harness) focusOn(on *protocol.Focus, tabs ...protocol.TabInfo) {
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: "recipe", Focus: on})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: "recipe", FocusMode: on})
 }
 
 // nowAsks has tab id ask for the user.

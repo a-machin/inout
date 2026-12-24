@@ -28,7 +28,7 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 ## Shape
 
 - `focus-mode` from a window: `project`, or "" for off.
-- `focus: {project, since}` on each tab list, left out when it's off.
+- `focusMode: {project, since}` on each tab list, left out when it's off.
 - Two actions, `focus-project` and `leave-focus`, with no keys. No setting, MCP tool or state file.
 
 ## Token use

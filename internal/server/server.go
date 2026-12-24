@@ -1428,7 +1428,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], Focus: s.focusNow()}
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }
 
 // countPluginFlags adds to each project's counts the tabs only a plugin has

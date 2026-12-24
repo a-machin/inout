@@ -635,8 +635,8 @@ type Message struct {
 	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
-	// Focus is the project focus mode is on, with a tabs message, nil for off.
-	Focus *Focus `json:"focus,omitempty"`
+	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
+	FocusMode *Focus `json:"focusMode,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.

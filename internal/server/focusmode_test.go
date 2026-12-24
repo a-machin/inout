@@ -8,7 +8,7 @@ func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "caller")
 	recipe, err := srv.work.Create("Recipe app", "", srv.clock())
 	must(t, err)
-	if srv.outOfFocus("login") || srv.tabsMessage(ts.List()).Focus != nil {
+	if srv.outOfFocus("login") || srv.tabsMessage(ts.List()).FocusMode != nil {
 		t.Fatal("it's on before anyone asked")
 	}
 	srv.setFocus("no-such-project")
@@ -16,7 +16,7 @@ func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
 		t.Fatal("it went on a project that isn't there")
 	}
 	srv.setFocus(recipe.ID)
-	if on := srv.tabsMessage(ts.List()).Focus; on == nil || on.Project != recipe.ID || on.Since == 0 {
+	if on := srv.tabsMessage(ts.List()).FocusMode; on == nil || on.Project != recipe.ID || on.Since == 0 {
 		t.Fatalf("a window is told %+v", on)
 	}
 	if srv.outOfFocus(recipe.ID) || !srv.outOfFocus("login") || !srv.outOfFocus("") {
