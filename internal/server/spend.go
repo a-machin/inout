@@ -44,7 +44,7 @@ func (s *Server) endImprover(id string) error {
 	}
 	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
 		if r.Claude == nil {
-			return r
+			return store.TabRecord{} // an error, so it's tried again, not started again
 		}
 		r = asleepRecord(r)
 		// It was stopped, and may have been in the middle of something.

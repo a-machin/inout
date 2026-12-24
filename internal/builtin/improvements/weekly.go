@@ -79,7 +79,7 @@ func (m *Model) offLine() string {
 	case m.runs != nil && m.runs.Wrong != "":
 		return m.runs.Wrong + ". Until that's put right the weekly run goes by what InOut had before."
 	case m.runs != nil && m.runs.On && m.runs.Low:
-		return spend.Off + ". InOut's token use, in Settings, turns the weekly run back on. inout improve run starts one now."
+		return spend.Off + " (in Settings). inout improve run starts one."
 	case m.canTurnOn():
 		return m.runs.Day + " runs are off. Press M to turn them on."
 	}

@@ -81,8 +81,6 @@ type Runner struct {
 	// End ends a run's session, whatever it's doing, and leaves its tab.
 	// The error is that it may still be going: it's tried again next Tick.
 	End func(tab string) error
-	// wasLow is whether token use was low when last looked at. mu guards it.
-	wasLow bool
 
 	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
 
@@ -114,13 +112,14 @@ func (r *Runner) Tick(ctx context.Context) {
 		}
 		return
 	}
-	if low := r.low(); low != r.wasLow {
-		if r.wasLow = low; !low {
+	if low := r.low(); low != l.Low {
+		if l.Low = low; !low {
 			// Whatever fell due on low went by, even if its time is moved now.
-			if err := l.skipTo(now); err != nil {
-				log.Printf("improve: %v", err)
-				return
-			}
+			l.Skipped = now
+		}
+		if err := l.save(); err != nil {
+			log.Printf("improve: %v", err)
+			return
 		}
 	}
 	// Settings that can't be read may be ones that switch the run off.
@@ -218,8 +217,9 @@ func (r *Runner) last(now time.Time) (Last, error) {
 	if err == nil {
 		// The clock was ahead when these were written. Left as they are, no
 		// run would be due until it caught up.
-		if l.At.After(now) || l.Tried.After(now) || l.Current.Stuck.After(now) {
+		if l.At.After(now) || l.Tried.After(now) || l.Skipped.After(now) || l.Current.Stuck.After(now) {
 			l.At, l.Tried, l.Current.Stuck = earlier(l.At, now), earlier(l.Tried, now), earlier(l.Current.Stuck, now)
+			l.Skipped = earlier(l.Skipped, now)
 			return l, l.save()
 		}
 		return l, nil
@@ -529,7 +529,10 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 			return "", err // the server is stopping: the next one fails it
 		}
 		if errors.Is(context.Cause(work), spend.ErrLow) {
-			return "", errors.Join(spend.ErrLow, r.follow(ctx, l, now, set, setErr)) // which fails it
+			// Said here, as it may be high again by now, and not made up for then.
+			l.Low = true
+			_, ferr := fail(ctx, s.ID, improve.Digesting, improve.StoppedByLow, now)
+			return "", errors.Join(spend.ErrLow, ferr, r.follow(ctx, l, now, set, setErr))
 		}
 		if _, ferr := fail(ctx, s.ID, improve.Digesting, err.Error(), now); ferr != nil {
 			return "", errors.Join(err, ferr)
