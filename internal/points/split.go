@@ -189,11 +189,11 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	}
 	runsOver := func(i int) bool {
 		l := lines[i]
-		return i > 0 && !l.plain && !l.blank && !l.bullet && l.num == 0 && l.indent <= 1 && !lines[i-1].blank && !lines[i-1].plain && !strings.HasSuffix(strings.TrimSpace(l.text), ":")
+		return i > 0 && !l.plain && !l.blank && !l.bullet && l.num == 0 && l.indent <= 1 && !lines[i-1].blank && !lines[i-1].plain
 	}
 	wrapped := false
 	for i := slices.IndexFunc(lines, item) + 1; i < lastItem; i++ {
-		wrapped = wrapped || !item(lines[i]) && runsOver(i)
+		wrapped = wrapped || !item(lines[i]) && runsOver(i) && !strings.HasSuffix(strings.TrimSpace(lines[i].text), ":")
 	}
 	last, gap := 0, false
 	for i, l := range lines {
@@ -241,8 +241,8 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			case numbers && l.bullet && l.indent <= 1 && !more[i] && (extra || !open):
 				start(l.rest) // one of the bullets after the list
 				extra = true
-			case !open && signed:
-				intro = append(intro, l.text) // the name under "thanks"
+			case !open && signed && isName(l.text):
+				intro, signed = append(intro, l.text), false
 			case !open:
 				start(l.text)
 				extra = true
@@ -270,6 +270,15 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 	list.Own = list.Own && !extras
 	list.Intro = strings.TrimSpace(strings.Join(intro, "\n"))
 	return list, true
+}
+
+// isName reports whether text, the line under "thanks", is who it's from.
+func isName(text string) bool { return len(strings.Fields(text)) <= 2 }
+
+// isSignOff reports whether p is only "thanks", with or without a name under it.
+func isSignOff(p string) bool {
+	thanks, name, _ := strings.Cut(p, "\n")
+	return signOff.MatchString(strings.TrimSpace(thanks)) && !strings.Contains(name, "\n") && isName(name)
 }
 
 // numberOf is the number l starts with, 0 for a bullet.
@@ -339,7 +348,7 @@ func splitInside(lines []line) (List, int) {
 			p = strings.TrimSpace(p)
 			switch {
 			case p == "":
-			case j > 0 && signOff.MatchString(p):
+			case j > 0 && isSignOff(p):
 				list.Intro = strings.TrimSpace(list.Intro + "\n" + p)
 			default:
 				list.Points = append(list.Points, p)

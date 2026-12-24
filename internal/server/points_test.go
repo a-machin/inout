@@ -173,6 +173,40 @@ func TestPointsBareNumbersAreOnlyTheFirstLists(t *testing.T) {
 	}
 }
 
+// An agent's list being answered, or one of his he has dismissed, is as able to
+// be mistaken for a new one as a list that's still kept.
+func TestPointsSentDuringAnotherTurnAreNamed(t *testing.T) {
+	for name, before := range map[string]func(srv *Server, hook func(claude.Event) string, lists func() []protocol.PointList){
+		"an agent's": func(_ *Server, hook func(claude.Event) string, _ func() []protocol.PointList) {
+			hook(hisPrompt("/x 1. test 2. push 3. tell Sam"))
+		},
+		"dismissed": func(srv *Server, hook func(claude.Event) string, lists func() []protocol.PointList) {
+			hook(hisPrompt(threeThings))
+			srv.tabs.dismissPoint(srv.tabs.List()[0].Record.ID, lists()[0].ID, 0)
+		},
+	} {
+		srv, hook, lists := pointsTab(t, false)
+		before(srv, hook, lists)
+		hook(hisPrompt("1. the header\n2. the footer\n3. the logo"))
+		hook(itsReply("2. Done"))
+		if l := lists(); len(l) != 1 || statesOf(l[0]) != "- - -" {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
+}
+
+func TestPointsLettersInUseAreSkipped(t *testing.T) {
+	srv, hook, lists := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	hook(hisPrompt(threeThings))
+	hook(itsReply("nothing yet"))
+	srv.tabs.update(id, func(r *store.TabRecord) bool { r.PointsMade = 26; return true })
+	hook(hisPrompt(threeThings))
+	if l := lists(); len(l) != 2 || l[0].Tag != "A" || l[1].Tag != "B" {
+		t.Fatalf("%+v", l)
+	}
+}
+
 func TestPointsOnLowTokenUseAddNothing(t *testing.T) {
 	_, hook, lists := pointsTab(t, true)
 	if note := hook(hisPrompt(threeThings)); note != "" {

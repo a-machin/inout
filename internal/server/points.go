@@ -35,6 +35,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	}
 	switch e.Name {
 	case "UserPromptSubmit":
+		answering := s.tabs.turn(tab, true)
 		if !s.tabs.isHis(tab, e.Prompt) {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
@@ -52,13 +53,16 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		}
 		note := ""
 		s.tabs.update(tab, func(r *store.TabRecord) bool {
-			// The session may still be answering the list before by its bare
-			// numbers, so this one's have to be told from them.
-			if n := len(r.Points); n > 0 {
-				made.Named = !r.Points[n-1].Ended
+			// The session may still be answering something else by bare
+			// numbers, his last list or an agent's, so this one's have to be
+			// told from them.
+			n := len(r.Points)
+			made.Named = answering || n > 0 && !r.Points[n-1].Ended
+			for used := true; used; { // there are fewer lists than letters
+				made.Tag = string(rune('A' + r.PointsMade%26))
+				r.PointsMade++
+				used = slices.ContainsFunc(r.Points, func(l protocol.PointList) bool { return l.Tag == made.Tag })
 			}
-			made.Tag = string(rune('A' + r.PointsMade%26))
-			r.PointsMade++
 			note = s.spend.Text(spend.PointsNote, pointsNote(list, made.Tag, made.Named), "")
 			made.Asked = note != ""
 			lists := append(nextMessage(r.Points, true), made)
@@ -67,13 +71,16 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 		})
 		return note
 	case "StopFailure", "Interrupt":
+		s.tabs.turn(tab, false)
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, false) })
 	case "SessionStart":
 		if e.Source != "compact" { // which happens part way through a turn
+			s.tabs.turn(tab, false)
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, true) })
 		}
 	case "Stop":
 		ended := !blocked && e.Running == 0
+		s.tabs.turn(tab, !ended)
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, e.Reply, ended) })
 	}
 	return ""
@@ -191,6 +198,16 @@ func (ts *Tabs) changePoints(tab string, change func([]protocol.PointList) []pro
 		r.Points = change(r.Points)
 		return true
 	})
+}
+
+// turn notes whether tab's Claude is on a turn, and says whether it was.
+func (ts *Tabs) turn(tab string, on bool) (was bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[tab]; e != nil {
+		was, e.answering = e.answering, on
+	}
+	return was
 }
 
 // dismissPoint takes point n, from 1, of the list called id off tab, or with 0

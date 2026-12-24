@@ -58,6 +58,9 @@ var replies = []struct {
 	{"under way", "1. Done - desktop; mobile in progress\n2. Done\n   - mobile: in progress\n3. Done - first 2 of 3", false, "doing doing doing", 0, false},
 	{"more to come", "1. Done - header now, footer to come\n2. Done - awaiting your OK\n3. Done - halfway through the pages", false, "doing doing doing", 0, false},
 	{"a paragraph between", "1. Done - it stays put.\n\nThe phone version isn't done yet.\n\n2. Done\n\nAll good.\n\n3. Done", false, "doing done done", 0, false},
+	{"what's next", "1. Done\n2. Done\n3. Done\n\nI haven't pushed it. Next I'd:\n1. Push\n2. Tell Sam", false, "done done done", 0, false},
+	{"straight above the newest list's", "Point B2: done\n1. Not done - needs your pick\n2. Done", true, "- done -", 0, false},
+	{"taken back before another list's", "Point B2: done\n\nThe phone version isn't done yet.\n\nPoint C1: done", true, "- doing -", 0, false},
 	{"a later reply by number", "1. Done\n2. Done\n3. Done", true, "- - -", 0, false},
 	{"a later reply by name", "That's it.\n\nPoint B2: done - four now", true, "- done -", 0, false},
 }

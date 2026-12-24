@@ -103,12 +103,27 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 		bare := leadMarks.ReplaceAllString(text, "")
 		m := pointLine.FindStringSubmatch(bare)
 		if m != nil && !strings.EqualFold(m[1], tag) && (named || m[1] != "") {
-			at = 0
+			if after != "" {
+				doubted(about, after)
+			}
+			at, after, about = 0, "", 0
 			continue // another list's
 		}
 		if m == nil && !named {
 			if m = numLine.FindStringSubmatch(bare); m == nil {
 				m = rowLine.FindStringSubmatch(bare)
+			}
+		}
+		if m == nil && named && l.indent <= under {
+			other := numLine.FindStringSubmatch(bare)
+			if other == nil {
+				other = rowLine.FindStringSubmatch(bare)
+			}
+			if other != nil {
+				if _, ok := stateOf(strings.TrimSpace(strings.Trim(other[3], "| "))); ok {
+					at = 0 // the newest list's, which goes by bare numbers
+					continue
+				}
 			}
 		}
 		// What is under a point's line, further in or straight after it, is
@@ -129,11 +144,11 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 			at, gap = 0, false
 			continue
 		}
-		if after != "" {
+		point, _ := strconv.Atoi(m[2])
+		if after != "" && point > about { // a lower one starts another list
 			doubted(about, after)
 		}
 		at, gap, after, about = 0, false, "", 0
-		point, _ := strconv.Atoi(m[2])
 		if point < 1 || point > n {
 			continue
 		}
