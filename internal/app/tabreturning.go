@@ -10,10 +10,44 @@ package app
 import (
 	"maps"
 	"slices"
+	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
+
+// tabComingBack is in place of the session on screen until it's back.
+const tabComingBack = "Bringing this tab back…"
+
+// backSlow is how long bringing the tabs back takes before the bottom bar
+// counts them.
+const backSlow = time.Second
+
+// countBack follows a new list of tabs, for backBar.
+func (m *Model) countBack() {
+	m.backLeft = 0
+	for _, t := range m.allTabs {
+		if t.Returning {
+			m.backLeft++
+		}
+	}
+	switch {
+	case m.backLeft == 0:
+		m.backSince = time.Time{}
+	case m.backSince.IsZero():
+		m.backSince = m.now()
+	}
+}
+
+// backBar is the bottom bar's count of the tabs that are back, "" when all are
+// or it has only just begun.
+func (m *Model) backBar() string {
+	if m.backLeft == 0 || m.now().Sub(m.backSince) < backSlow {
+		return ""
+	}
+	return strconv.Itoa(len(m.allTabs)-m.backLeft) + " of " + strconv.Itoa(len(m.allTabs)) + " tabs back"
+}
 
 // comesBack reports whether the server lists tab id and hasn't brought it back.
 func (m *Model) comesBack(id string) bool {
@@ -79,6 +113,7 @@ func (m *Model) sendBackHeld() {
 			m.notice = "That tab didn't come back, so what you typed for it was dropped"
 		case m.isReturning(msg.Tab):
 			m.backHeld = append(m.backHeld, msg)
+		case msg.Key != nil && m.notForPane(msg.Tab, msg.Key.UV().String()):
 		default:
 			m.send(msg)
 		}

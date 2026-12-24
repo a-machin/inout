@@ -233,6 +233,10 @@ var resets = regexp.MustCompile(`\bresets (?:at )?([^(·]+)`)
 // UsageLimit starts why a turn stopped at a usage limit.
 const UsageLimit = "usage limit"
 
+// SignedOut is why a turn stopped as Claude's sign-in failed, which stops
+// every session.
+const SignedOut = "needs signing in"
+
 // stopReason is why the turn e ended stopped, in a few words.
 func stopReason(e Event) string {
 	if e.Name == "Interrupt" {
@@ -249,7 +253,7 @@ func stopReason(e Event) string {
 		}
 		return "too many requests"
 	case "authentication_failed", "oauth_org_not_allowed":
-		return "needs signing in"
+		return SignedOut
 	case "billing_error":
 		return "billing problem"
 	case "account_on_hold":

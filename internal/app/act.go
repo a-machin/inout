@@ -1,0 +1,318 @@
+package app
+
+// This file is one of InOut's actions asked for by an agent (inout act): the
+// server says which, about what, and the window does it with the code its keys
+// use and answers how it went. A key that opens something also closes it, but
+// an agent asked to open what's open already leaves it be.
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/acts"
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// actAsked does the action msg asks for and answers. While Ash is in the
+// middle of something it would lose or send elsewhere, it does nothing and
+// says so, and the server asks again.
+func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
+	if msg.Act == nil {
+		return nil
+	}
+	a, answer, cmd := *msg.Act, protocol.Act{Busy: true}, tea.Cmd(nil)
+	known, _ := acts.Find(a.Name)
+	if m.actOpen(a) {
+		answer = protocol.Act{Said: actThere}
+	} else if !m.busyFor(known) {
+		answer, cmd = m.act(a, known.Goes)
+	}
+	answer.Name = a.Name
+	if answer.Said != "" && (answer.Undo != "" || known.Goes) && m.notice == "" {
+		m.notice = cleanLine(a.By) + ": " + answer.Said
+	}
+	m.send(protocol.Message{Type: protocol.TypeAct, ID: msg.ID, Act: &answer})
+	return cmd
+}
+
+// actThere is the answer when the window is where it was asked to go.
+const actThere = "that's where the window was already"
+
+// actOpen reports whether what a opens is up now and has the keys, so that
+// busyFor would wait for it to go.
+func (m *Model) actOpen(a protocol.Act) bool {
+	switch a.Name {
+	case "settings", "project-settings":
+		return m.mode == modeSettings && m.settingsPage.project == a.Project
+	case "help":
+		_, up := m.shell.float.(helpFloat)
+		return up
+	}
+	return false
+}
+
+// busyFor reports whether a has to wait. One that goes somewhere takes the
+// keys, so it waits for anything Ash is doing. One that stays waits only for
+// what it would change under them.
+func (m *Model) busyFor(a acts.Act) bool {
+	if m.typing() {
+		return true
+	}
+	if !a.Goes {
+		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
+	}
+	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
+	return m.mode != modeTab || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
+}
+
+func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
+	if goes {
+		return m.actGoes(a)
+	}
+	switch a.Name {
+	case acts.SplitPane:
+		return m.actSplit(a), nil
+	case acts.TakeOutPane:
+		if m.splitWith(a.Tab) < 0 {
+			return actWhy(m.actTab(a.Tab) + " isn't in a split"), nil
+		}
+		undo := m.actBack(a.Tab)
+		m.LeaveSplit(a.Tab)
+		return protocol.Act{Said: "took " + m.actTab(a.Tab) + " out of its split", Undo: undo}, nil
+	case acts.SwapPanes:
+		i := m.splitWith(a.Tab)
+		if i < 0 || a.Tab == a.Beside || !m.splits[i].Has(a.Beside) {
+			return actWhy(m.actTab(a.Tab) + " and " + m.actTab(a.Beside) + " aren't two panes of one split"), nil
+		}
+		splits := slices.Clone(m.splits)
+		splits[i] = splits[i].Swapped(a.Tab, a.Beside)
+		m.changeSplits(splits)
+		return protocol.Act{Said: "swapped " + m.actTab(a.Tab) + " and " + m.actTab(a.Beside), Undo: a.Name + " " + a.Tab + " --beside " + a.Beside}, nil
+	case acts.Fold, acts.Unfold:
+		return m.actFold(a.Heading, a.Name == acts.Fold), nil
+	case acts.Zoom:
+		if f := m.shell.focus; !m.zoomed && f != BlockTerminal && f != BlockNone {
+			return actWhy("the user's keys are in a list that zoom hides"), nil
+		}
+		cmd := m.do(keys.Zoom)
+		said := "showed the lists again"
+		if m.zoomed {
+			said = "gave the session the whole window"
+		}
+		return protocol.Act{Said: said, Undo: a.Name}, cmd
+	}
+	return actWhy("this window doesn't know the action " + a.Name), nil
+}
+
+func actWhy(why string) protocol.Act { return protocol.Act{Why: why} }
+
+// actTab is tab id as an answer names it.
+func (m *Model) actTab(id string) string {
+	t, ok := m.tabInfo(id)
+	if !ok {
+		return "that tab"
+	}
+	return cleanWhole(sessionName(m.projects, t))
+}
+
+var actSides = map[string]layout.Side{"": layout.SideRight, "right": layout.SideRight, "left": layout.SideLeft, "up": layout.SideUp, "down": layout.SideDown}
+
+func (m *Model) actSplit(a protocol.Act) protocol.Act {
+	side, ok := actSides[a.Side]
+	if !ok {
+		return actWhy("a side is left, right, up or down, not " + a.Side)
+	}
+	undo := acts.TakeOutPane + " " + a.Tab
+	if m.splitWith(a.Tab) >= 0 {
+		undo = m.actBack(a.Tab)
+	}
+	if why := m.SplitBeside(a.Tab, a.Beside, side); why != "" {
+		return actWhy(why)
+	}
+	said := "put " + m.actTab(a.Tab) + " beside " + m.actTab(a.Beside)
+	if shown, ok := m.shownSplit(); !ok || !shown.Has(a.Tab) {
+		said += ", which isn't on screen now"
+	}
+	return protocol.Act{Said: said, Undo: undo}
+}
+
+// actBack is the action that puts tab back in the split it's in now, beside
+// the pane next to it. The sizes may come out different.
+func (m *Model) actBack(tab string) string {
+	panes, _ := m.splits[m.splitWith(tab)].Rects(Rect{W: 10000, H: 10000}) // room for any
+	for _, to := range []struct {
+		at   layout.Side
+		name string
+	}{{layout.SideLeft, ""}, {layout.SideRight, "left"}, {layout.SideUp, "down"}, {layout.SideDown, "up"}} {
+		if by := layout.Towards(panes, tab, to.at); by != "" {
+			back := acts.SplitPane + " " + tab + " --beside " + by
+			if to.name != "" {
+				back += " --side " + to.name
+			}
+			return back
+		}
+	}
+	return ""
+}
+
+// headingCount is the number after a heading's words: SESSIONS 4, Archived (2).
+var headingCount = regexp.MustCompile(`^(SESSIONS|Archived) \(?\d+\)?$`)
+
+func headingWords(label string) string { return headingCount.ReplaceAllString(label, "$1") }
+
+// actFold folds or unfolds the heading called name, in column 1 or in what
+// column 2 lists now. One that is so already stays.
+func (m *Model) actFold(name string, fold bool) protocol.Act {
+	did, back := "unfolded ", acts.Fold
+	if fold {
+		did, back = "folded ", acts.Unfold
+	}
+	answer := func(words string, was bool) protocol.Act {
+		if was == fold {
+			return protocol.Act{Said: words + " is " + strings.TrimSpace(did) + " already"}
+		}
+		return protocol.Act{Said: did + words, Undo: back + " " + acts.Quote(words)}
+	}
+	var there []string
+	for _, r := range m.col1AllRows() {
+		if !r.heading() || r.Alone {
+			continue
+		}
+		words := headingWords(r.Label)
+		if there = append(there, words); !strings.EqualFold(words, name) {
+			continue
+		}
+		if r.Folded != fold {
+			m.col1Fold(r.ID)
+		}
+		return answer(words, r.Folded)
+	}
+	list := m.shell.list
+	for _, r := range list.rowsAt(m, m.listWidth()) {
+		if r.Kind != lrHeading || !r.Selectable {
+			continue
+		}
+		words := headingWords(r.Left)
+		if there = append(there, words); !strings.EqualFold(words, name) {
+			continue
+		}
+		was := list.folded[foldKey(m, r.Group)]
+		if was != fold {
+			list.fold(m, r.Group)
+		}
+		return answer(words, was)
+	}
+	if len(there) == 0 {
+		return actWhy("there are no headings in the lists now")
+	}
+	return actWhy("no heading is called " + name + ". There are: " + strings.Join(there, ", "))
+}
+
+// actPlace is what tells one place in the window from another.
+type actPlace struct {
+	tab, here, asked string
+	picked           bool
+	float            Float
+	mode             mode
+	scope            Scope
+	news             int
+}
+
+func (m *Model) placeNow() actPlace {
+	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
+}
+
+// actGoes does an action that goes somewhere. What the bottom bar would say of
+// a key that got nowhere is why it didn't.
+func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
+	from, notice := m.placeNow(), m.notice
+	m.notice = ""
+	cmd, why := m.actGo(a)
+	if m.placeNow() == from {
+		if why == "" {
+			why = m.notice
+		}
+		if why == "" && a.Name == "go-to-needs-you" {
+			why = "nothing else is waiting on the user"
+		}
+		m.notice = notice
+	}
+	if why != "" {
+		return actWhy(why), cmd
+	}
+	if m.placeNow() == from {
+		return protocol.Act{Said: actThere}, cmd
+	}
+	answer := protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
+	switch a.Name {
+	case "settings", "project-settings", "help", "notifications", "session-timeline", "record-float":
+		answer.Undo = protocol.ActUndoEsc // going to the tab under one leaves it up
+	}
+	return answer, cmd
+}
+
+func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
+	switch a.Name {
+	case "board", "forum", "notes", "harness":
+		if m.startsHarness(a.Project, a.Name) {
+			return nil, m.projectName(a.Project) + "'s main agent isn't running, and going there would start it"
+		}
+		if tab := m.fixedTab(a.Project, a.Name); tab != "" && tab == m.here() {
+			return nil, ""
+		}
+		if why := m.noFixed(a.Project, a.Name); why != "" {
+			return nil, why // before GoToFixed closes what's open
+		}
+		return m.GoToFixed(a.Project, a.Name), ""
+	case acts.GoToProject:
+		cmd = m.SelectProject(a.Project)
+		m.Focus(BlockTerminal)
+		return cmd, ""
+	case "project-changes":
+		if f, up := m.shell.float.(*changesFloat); up && f.project == a.Project {
+			return nil, ""
+		}
+		return m.goToChanges(a.Project), ""
+	case "session-timeline":
+		t, _ := m.tabInfo(a.Tab)
+		if t.ClaudeSession == "" {
+			return nil, m.actTab(a.Tab) + " has no Claude session to show"
+		}
+		if f, up := m.shell.float.(*activityFloat); up && f.action == keys.Timeline && f.target == t.ClaudeSession {
+			return nil, ""
+		}
+		return m.openTimeline(a.Tab), ""
+	case "record-float":
+		if t, _ := m.tabInfo(a.Tab); !hasClaude(t) {
+			return nil, m.actTab(a.Tab) + " has no Claude session to show"
+		}
+		return m.OpenRecord(a.Tab), ""
+	case "top-harness":
+		return m.OpenScope(GlobalFloat, "harness"), ""
+	case "notifications":
+		return m.OpenScope(GlobalFloat, notesTab), ""
+	case "overview":
+		return m.openPage(lrOverview), ""
+	case "catch-up":
+		return m.openPage(lrCatchUp), ""
+	case "settings":
+		m.openSettings()
+		return nil, ""
+	case "project-settings":
+		if a.Project == "" {
+			return nil, "the top level has no settings of its own: settings opens the main ones"
+		}
+		m.openProjectSettings(a.Project)
+		return nil, ""
+	case "help":
+		return m.openHelp(), ""
+	case "previous-session", "last-project", "go-to-needs-you", "go-back":
+		return m.do(keys.Action(a.Name)), ""
+	}
+	return nil, "this window doesn't know the action " + a.Name
+}

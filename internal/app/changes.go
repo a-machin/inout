@@ -224,11 +224,12 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 	f.cancel, f.busy = cancel, true
 	var sources []changeEntry
 	var dirs []string
-	seen := map[string]bool{}
+	seen, others := map[string]bool{}, false
 	for _, t := range m.allTabs {
 		if t.ProjectID != f.project {
 			continue
 		}
+		others = others || otherAgent(t)
 		dir := t.Cwd
 		if dir == "" {
 			dir = t.Repo
@@ -290,10 +291,15 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 			}
 		}
 		msg.status = "Claude sessions in open tabs"
+		if others {
+			msg.status = "Edits are listed for Claude sessions only"
+		}
 		if partial {
 			msg.status += " · partial history"
 		}
 		switch {
+		case len(sources) == 0 && others:
+			msg.unavailable, msg.status = true, "Edits are listed for Claude sessions only"
 		case len(sources) == 0:
 			msg.unavailable, msg.status = true, "No Claude session connected"
 		case missing == len(sources):
@@ -308,10 +314,11 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 
 // Left is called once the window's program has ended. The git a Changes page
 // has running would go on after it, so this stops it and waits a moment for it
-// to go. What was still to be saved is saved,
-// and what was still to be copied copied.
+// to go. What was still to be saved is saved, and what was still to
+// be copied copied.
 func (m *Model) Left() {
 	m.saver.save()
+	m.finishWork()
 	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {

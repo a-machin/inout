@@ -221,19 +221,23 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 		return false
 	}
 	var names []string
-	isDefault, claude := false, false
+	isDefault, claude, codex := false, false, false
 	for _, a := range found {
 		names = append(names, a.Name)
 		isDefault = isDefault || a.ID == cmp.Or(e.agent, agent.Default)
+		codex = codex || a.ID == "codex"
 		claude = claude || a.ID == agent.Default // the person's own claude.json
 	}
 	list := names[len(names)-1]
 	if rest := names[:len(names)-1]; len(rest) > 0 {
 		list = strings.Join(rest, ", ") + " and " + list
 	}
-	say("Found %s. To start a session on an agent, press the prefix then C in InOut (c is for Claude).", list)
+	say("Found %s. To start a session on one, choose \"New session on an agent\" in InOut's palette.", list)
 	if !isDefault {
-		say("To have new sessions run %s unless you pick another, set Agent to %s in InOut's settings (the prefix then ,).", found[0].Name, found[0].ID)
+		say("To have new sessions run %s unless you pick another, set \"Agent for new sessions\" to %s in InOut's settings.", found[0].Name, found[0].ID)
+	}
+	if codex {
+		say("After this computer restarts, a Codex tab comes back as a shell unless you've added a hook. To have it carry on its conversation, see \"Letting InOut know the conversation\" in InOut's docs/agents.md.")
 	}
 	if !claude {
 		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")

@@ -300,6 +300,12 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
+		stopped := 0
+		if a == keys.CarryOn {
+			if stopped, _ = m.signedOutTabs(nil); stopped == 0 {
+				continue
+			}
+		}
 		score := fuzzy(q, a.Label())
 		if a == keys.NewTab {
 			score = max(score, fuzzy(q, "New tab")) // its name until Dec 2026
@@ -310,6 +316,9 @@ func (m *Model) paletteResults() []palItem {
 				if n := m.olderTabs(); n > 0 {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
+			}
+			if stopped > 0 {
+				label += " · " + plural(stopped, "session")
 			}
 			right := shortPrefixKey(m.keymap.KeyFor(a))
 			if a == keys.Palette {

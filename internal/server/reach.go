@@ -266,11 +266,32 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 		}
 	}
 	s.acted(caller, id, "closed", confirmed) // while its record is there
+	answer := s.closesMain(tab.Record)
 	s.tabs.CloseFor(id, s.closedBy(caller))
 	if !tab.Record.InBar() || ownKind(tab.Record) {
 		return "closed, and the tab history doesn't keep this kind of tab, so it can't be reopened from there", nil
 	}
-	return "ok", nil
+	return answer, nil
+}
+
+// closesMain is the answer to closing r's tab. When r is a project's main
+// agent the project stays open without it, so the answer says how to archive
+// it and the project is marked (work.Project.MainFinished). One that always
+// has a main agent is left as it is.
+func (s *Server) closesMain(r store.TabRecord) string {
+	s.mainMu.Lock() // so a new main agent, taking over just now, isn't marked
+	defer s.mainMu.Unlock()
+	if r.ProjectID == "" || s.mainOf(r.ProjectID) != r.ID {
+		return "ok"
+	}
+	p, err := s.project(r.ProjectID)
+	if err != nil || p.Archived || s.staysOpen(p) {
+		return "ok"
+	}
+	if err := s.work.FinishMain(p.ID); err != nil {
+		log.Printf("server: can't note that %s's main agent was closed: %v", p.ID, err)
+	}
+	return fmt.Sprintf("ok, but %s is still open without its main agent: if it's finished, archive it with project_close %s", claude.OneLine(p.Name), p.ID)
 }
 
 // closeHeld is why closing tab id, and the floats that go with it, would lose
@@ -303,14 +324,15 @@ func (s *Server) closeHeld(id string, opened bool) error {
 	return nil
 }
 
-// loggedAct is a line of the log: when, who, what and which tab. Confirmed is
+// loggedAct is a line of the log: when, who, what and which tab or project. Confirmed is
 // what the user said to allow a close. What was typed is never in it.
 type loggedAct struct {
-	At        string   `json:"at"`
-	By        actedTab `json:"by"`
-	Did       string   `json:"did"`
-	Tab       actedTab `json:"tab"`
-	Confirmed string   `json:"confirmed,omitempty"`
+	At        string    `json:"at"`
+	By        actedTab  `json:"by"`
+	Did       string    `json:"did"`
+	Project   string    `json:"project,omitempty"`
+	Tab       *actedTab `json:"tab,omitempty"`
+	Confirmed string    `json:"confirmed,omitempty"`
 }
 
 type actedTab struct {
@@ -337,15 +359,23 @@ func (s *Server) acted(caller, id, did, confirmed string) {
 		r.Acted = &protocol.Acted{By: who, Did: did, At: now.Unix()}
 		return true
 	})
-	about := func(r store.TabRecord) actedTab {
-		return actedTab{ID: r.ID, Name: claude.OneLine(r.Name), Project: r.ProjectID}
-	}
-	line, err := json.Marshal(loggedAct{At: now.Format(time.RFC3339), By: about(from), Did: did, Tab: about(r), Confirmed: confirmed})
+	about := aboutTab(r)
+	s.logAct(from, loggedAct{Did: did, Tab: &about, Confirmed: confirmed})
+}
+
+func aboutTab(r store.TabRecord) actedTab {
+	return actedTab{ID: r.ID, Name: claude.OneLine(r.Name), Project: r.ProjectID}
+}
+
+// logAct adds what the main agent in from's tab did to the log.
+func (s *Server) logAct(from store.TabRecord, act loggedAct) {
+	act.At, act.By = s.clock().Format(time.RFC3339), aboutTab(from)
+	line, err := json.Marshal(act)
 	if err == nil {
 		err = appendLine(paths.MainAgentActs(), line)
 	}
 	if err != nil {
-		log.Printf("server: couldn't log that %s %s tab %s: %v", caller, did, id, err)
+		log.Printf("server: couldn't log that %s %s %+v: %v", from.ID, act.Did, act, err)
 	}
 }
 
@@ -365,6 +395,7 @@ var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
 	"project-set-repo": true, "project-settings": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
+	"act": true,
 }
 
 // notItsTab is why call m is refused when it says it's from a main agent's

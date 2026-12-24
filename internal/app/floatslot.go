@@ -155,6 +155,9 @@ func (m *Model) keysMoved() {
 	}
 	m.spaceOver = nil
 	m.leaveCopy()
+	if m.openHeld {
+		m.notice = typedOpening + "was dropped, as the tab it was for wasn't back yet"
+	}
 	m.dropHeld()
 }
 

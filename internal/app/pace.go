@@ -67,7 +67,7 @@ func (m *Model) model() *Model { return m }
 // drawing, and by Left.
 func NewPaced(window pacedWindow) *Paced {
 	m := window.model()
-	m.kept.on, m.saver.after = true, saveAfter
+	m.kept.on, m.saver.after, m.worker.background = true, saveAfter, true
 	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
 }
 
@@ -76,7 +76,8 @@ func NewPaced(window pacedWindow) *Paced {
 type paceTickMsg struct{ at time.Time }
 
 func (p *Paced) Init() tea.Cmd {
-	p.window.model().saver.onHangup()
+	m := p.window.model()
+	m.saver.onHangup(func() { m.worker.finish() }) // the server looks at settings.json itself
 	return p.window.Init()
 }
 

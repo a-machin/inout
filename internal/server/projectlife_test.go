@@ -136,15 +136,15 @@ func TestRestartDoesNotRestore(t *testing.T) {
 	}
 }
 
-// project-restore, harness only, brings an archived project back.
+// project-restore, for the harness and main agents, brings an archived project back.
 func TestRestoreOpAndMessage(t *testing.T) {
 	srv, ts, ids, _, at, p := lifeServer(t, "w")
-	inProject(ts, ids["w"], p.ID, "builder", "main", "")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
 	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
 		t.Fatal(err)
 	}
 	at.Store(60)
-	if _, fail := opCall(t, srv, "project-restore", ids["w"], map[string]any{"project": p.ID}); fail != "only the harness can restore a project" {
+	if _, fail := opCall(t, srv, "project-restore", ids["w"], map[string]any{"project": p.ID}); fail != "only the harness or a main agent can restore a project" {
 		t.Fatalf("a builder's project-restore failed with %q", fail)
 	}
 	if !storedProject(t, srv, p.ID).Archived {

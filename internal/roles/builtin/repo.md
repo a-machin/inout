@@ -59,7 +59,7 @@ Several small jobs can go to one session: send the next one to a small-jobs sess
 
 Close a session once its work is merged or handed on and nothing in it is running, half typed, uncommitted or waiting on A. Each open one takes memory, and it can be reopened from the tab history. Read its tab first: InOut refuses to close a tab you didn't open with something half typed or a question up, but doesn't check the ones you did. Leave the ones A started: yours are under you in the tree (`parent` in `list_tabs`).
 
-If one piece of work grows until it needs a plan of its own, tell A it should be its own project. Don't plan it here.
+If one piece of work grows until it needs a plan of its own, tell A it should be its own project, and make it with `project_create` once A agrees. Don't plan it here.
 
 ## Other tabs
 

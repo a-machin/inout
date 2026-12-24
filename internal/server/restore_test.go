@@ -953,8 +953,7 @@ func TestReopenedClaudeWithoutItsConversationStartsFresh(t *testing.T) {
 }
 
 // A Start that starts programs again says so once it finishes, with how many
-// Claude tabs started fresh; first, with two or more Claude tabs to start,
-// how long that will take.
+// Claude tabs started fresh.
 func TestRestoreSaysWhatItDid(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -962,13 +961,10 @@ func TestRestoreSaysWhatItDid(t *testing.T) {
 		toast []string
 	}{
 		{"one fresh", []string{"sess-a"}, []string{
-			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs · 1 started fresh, its conversation had gone"}},
 		{"two fresh", nil, []string{
-			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs · 2 started fresh, their conversation had gone"}},
 		{"none fresh", []string{"sess-a", "sess-b"}, []string{
-			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs"}},
 	}
 	for _, c := range cases {
@@ -990,8 +986,7 @@ func TestRestoreSaysWhatItDid(t *testing.T) {
 	}
 }
 
-// One tab started again is "1 tab", and one Claude tab to start needs no
-// word on how long it will take.
+// One tab started again is "1 tab".
 func TestRestoreOfOneTabSaysOneTab(t *testing.T) {
 	dir := setup(t)
 	fakeClaude(t, dir)
@@ -1075,7 +1070,7 @@ func TestRestoreCountsOnlyClaudesItStarts(t *testing.T) {
 	if len(second.List()) != 3 {
 		t.Fatalf("listed %v", ids(second.List()))
 	}
-	want := []string{"Reopening 2 Claude tabs, one every 1.5 s", "Reopened 2 tabs"}
+	want := []string{"Reopened 2 tabs"}
 	if got := toasts(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("toasts %q, want %q", got, want)
 	}

@@ -170,21 +170,17 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.projectSetAnswered(msg.ID, "")
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
-		// apply it here too, without telling the server again.
+		// take it here too, without telling the server again.
 		if m.turning == "" { // else the answer to the last toggle says
-			m.light = msg.Light
+			m.sideIs(msg.Light)
 		}
-		m.settingsAgain()
+		m.later(fileWork{})
 	case protocol.TypeThemeSide:
 		if msg.ID != m.turning {
 			return // a toggle before the last one
 		}
 		m.turning = ""
-		if msg.Light != m.light {
-			m.light = msg.Light
-			m.takeTheme(m.set.Theme)
-			m.saySettingsProblems()
-		}
+		m.sideIs(msg.Light)
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
 		m.pluginsArrived(msg.Plugins)
@@ -318,6 +314,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.countBack()
 	m.keepFlags(old)
 	m.prunePanes()
 	m.sidesListed()

@@ -83,22 +83,40 @@ func (c *Conn) Messages() <-chan protocol.Message { return c.msgs }
 // Close ends the connection; Messages is then closed.
 func (c *Conn) Close() error { return c.nc.Close() }
 
+// What Connect may be waiting for, in words for the loading screen.
+const (
+	SaysStarting = "Starting InOut"
+	SaysStopping = "Waiting for the old InOut to stop"
+	SaysNew      = "Starting the new InOut"
+
+	saysRunning = "Your sessions keep running"
+	saysSlow    = "macOS is slow to start it. InOut is still trying"
+)
+
 // Connect connects to the server, starting one if nothing answers. A server
 // from another build than this one is asked to restart and replaced; its
 // tabs' programs keep running throughout.
-func Connect(ctx context.Context) (*Conn, error) {
-	c, err := startAndDial(ctx)
+func Connect(ctx context.Context) (*Conn, error) { return ConnectSaying(ctx, func(string, string) {}) }
+
+// ConnectSaying is Connect, telling say what it's about to wait for, and
+// what to add to that.
+func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, error) {
+	starting := func() { say(SaysStarting, "") }
+	c, err := startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	deadline := time.Now().Add(refusedWait)
 	// Once refused, the server is on its way out, and a later try can as
 	// well find it hanging up, so any failure is waited out.
 	refused := errors.As(err, new(errRefused))
+	if refused {
+		say(SaysStopping, saysRunning)
+	}
 	for refused && err != nil && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		c, err = startAndDial(ctx)
+		c, err = startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	}
 	if err != nil {
 		return nil, err
@@ -109,12 +127,14 @@ func Connect(ctx context.Context) (*Conn, error) {
 	}
 	// A server from another build, and the binary we'd start in its place is
 	// this build. Swap it, once.
+	say(SaysStopping, saysRunning)
 	err = c.restartAndWait()
 	c.Close()
 	if err != nil {
 		return nil, err
 	}
-	c, err = startAndDial(ctx)
+	say(SaysNew, saysRunning)
+	c, err = startAndDial(ctx, func() {}, func() { say(SaysNew, saysSlow) })
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +249,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 	defer stop()
 	c.nc.SetDeadline(time.Now().Add(helloWait))
 	defer c.nc.SetDeadline(time.Time{})
-	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true}); err != nil {
+	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true, TakesActs: true}); err != nil {
 		return err
 	}
 	dec := protocol.NewDecoder(c.nc)

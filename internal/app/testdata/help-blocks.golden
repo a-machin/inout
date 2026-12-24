@@ -3,7 +3,7 @@
 │ Nothing waiting on you       ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│▎1 zsh                             ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ 2 stage 1 plan                    ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ 3 日本語のメモ                    ││                                                                                                                                 │
+│ 1 ✳ Main harness      ^⇧space││ 3 日本語のメモ                    ││                                                                                                                                 │
 │▎⌂ Top level                  ││ 4 make test                       ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -17,7 +17,7 @@
 │                              ││                                   ││              │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
-│                              ││                                   ││              │ ctrl+space                    main harness (again: back)                                         │               │
+│                              ││                                   ││              │ ctrl+shift+space              main harness (again: back)                                         │               │
 │                              ││                                   ││              │ ctrl+shift+s                  this project's harness (again: back)                               │               │
 │                              ││                                   ││              │ ctrl+shift+e                  its notes (again: back)                                            │               │
 │                              ││                                   ││              │ ctrl+b f                      its forum (again: back)                                            │               │

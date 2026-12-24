@@ -107,7 +107,15 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string, retry 
 		log.Printf("server: the tab history is full, so tab %s is only in the permanent record (inout tab closed --all)", rec.ID)
 		return c
 	}
-	ts.closedTabs.insert(ts.lostKept, c)
+	// They come back in another order than the bar's (see comebackOrder).
+	at := ts.lostKept
+	for i, k := range ts.closedTabs.list()[:ts.lostKept] {
+		if k.At == ts.startedAt && k.order > c.order {
+			at = i
+			break
+		}
+	}
+	ts.closedTabs.insert(at, c)
 	ts.lostKept++
 	ts.closedChanged = true
 	return c
@@ -592,6 +600,7 @@ func (s *Server) projectClosed(id string) bool {
 }
 
 // reopened brings back the archived project a reopened tab came back in,
+// notes a main agent that is back as its project's,
 // and carries what the forum knows of the tab under its old id (the posts
 // it was given or woken for) over to its new one, so the hook doesn't give
 // them again.
@@ -606,6 +615,11 @@ func (s *Server) reopened(got Reopened) {
 	}
 	if got.Existing || got.Tab == nil || got.Was == "" || got.Tab.Record.ProjectID == "" {
 		return
+	}
+	if r := got.Tab.Record; s.work != nil && s.mainOf(r.ProjectID) == r.ID {
+		if err := s.work.SetMain(r.ProjectID, r.ID); err != nil {
+			log.Printf("server: can't note that %s's main agent is open again: %v", r.ProjectID, err)
+		}
 	}
 	pf, err := s.forumFor(got.Tab.Record.ProjectID)
 	if err != nil {

@@ -15,8 +15,8 @@ import (
 // when there's a new one, and the line beside the setting on the page.
 
 // problemsIn is what is wrong in s, the person's own keys included, each with
-// its line in settings.json. It reads the file, so it's for when the settings
-// arrive, never while drawing.
+// its line in settings.json. It's worked out when the settings arrive, never
+// while drawing.
 func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 	out := slices.Clone(s.Problems)
 	// A plugin's command that's here goes by who has the keys, which the
@@ -27,7 +27,7 @@ func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 	})
 	own = append(own, m.keymap.PluginProblems...)
 	for _, p := range own {
-		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "keys", p.Name),
+		out = append(out, settings.Problem{Path: m.settingsFile, Line: m.files.settings.LineOf("keys", p.Name),
 			Key: "keys." + p.Name, Text: p.Text})
 	}
 	missing := m.look.missing
@@ -35,13 +35,13 @@ func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 		_, missing = m.themeWrong(s.Theme)
 	}
 	if missing != "" {
-		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "theme"), Key: "theme", Text: missing})
+		out = append(out, settings.Problem{Path: m.settingsFile, Line: m.files.settings.LineOf("theme"), Key: "theme", Text: missing})
 	}
 	for _, ps := range m.plugins.Settings {
 		r := pluginRow(ps)
 		if raw, shown := pluginValue(s, r), rowValue(s, r); raw != nil && !sameValue(raw, shown) {
-			out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "plugins", r.plugin, r.name),
-				Key: r.key, Text: fmt.Sprintf("%s can't be that, so %s is shown", r.label, said(r, shown))})
+			out = append(out, settings.Problem{Path: m.settingsFile, Line: m.files.settings.LineOf("plugins", r.plugin, r.name),
+				Key: r.key, Text: fmt.Sprintf("%s can't be that, so %s is shown", r.named(), said(r, shown))})
 		}
 	}
 	return out
