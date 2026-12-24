@@ -81,6 +81,10 @@ type Emulator struct {
 	// When true, and a character is written, the cursor is moved to the next line.
 	atPhantom bool
 
+	// wrap is the column text wraps at, when that's before the screen's edge
+	// (InOut patch, see wrap.go). 0 is the edge.
+	wrap int
+
 	// reference makes the emulator take no fast paths, for tests to compare
 	// them with the plain implementations.
 	reference bool
@@ -237,6 +241,7 @@ func (e *Emulator) CursorStyle() (style CursorStyle, blink bool) {
 
 // Resize resizes the terminal.
 func (e *Emulator) Resize(width int, height int) {
+	e.scrs[0].makeRoom(height) // InOut patch, see shorter.go
 	x, y := e.scr.CursorPosition()
 	if e.atPhantom {
 		if x < width-1 {

@@ -24,7 +24,9 @@ func (e *Emulator) nextTab(n int) {
 
 	// NOTE: We use t.scr.setCursor here because we don't want to reset the
 	// phantom state.
+	was, _ := e.scr.CursorPosition()
 	e.scr.setCursor(x, y, false)
+	e.stopAtWrap(was) // InOut patch, see wrap.go
 }
 
 // prevTab moves the cursor to the previous tab stop n times. This respects the
@@ -59,20 +61,26 @@ func (e *Emulator) prevTab(n int) {
 // moveCursor moves the cursor by the given x and y deltas. If the cursor
 // is at phantom, the state will reset and the cursor is back in the screen.
 func (e *Emulator) moveCursor(dx, dy int) {
+	was, _ := e.scr.CursorPosition()
 	e.scr.moveCursor(dx, dy)
+	e.stopAtWrap(was) // InOut patch, see wrap.go
 	e.atPhantom = false
 }
 
 // setCursor sets the cursor position. This resets the phantom state.
 func (e *Emulator) setCursor(x, y int) {
+	was, _ := e.scr.CursorPosition()
 	e.scr.setCursor(x, y, false)
+	e.stopAtWrap(was) // InOut patch, see wrap.go
 	e.atPhantom = false
 }
 
 // setCursorPosition sets the cursor position. This respects [ansi.DECOM],
 // Origin Mode. This performs the same function as [ansi.CUP].
 func (e *Emulator) setCursorPosition(x, y int) {
+	was, _ := e.scr.CursorPosition()
 	e.scr.setCursor(x, y, e.originMode)
+	e.stopAtWrap(was) // InOut patch, see wrap.go
 	e.atPhantom = false
 }
 

@@ -30,6 +30,9 @@ func (r *Ring) Write(p []byte) {
 // are no longer everything ever written.
 func (r *Ring) Wrapped() bool { return r.written > int64(len(r.buf)) }
 
+// Start is how many bytes were written before the oldest one it holds.
+func (r *Ring) Start() int64 { return max(r.written-int64(len(r.buf)), 0) }
+
 // Bytes returns a copy of what the ring holds, oldest first.
 func (r *Ring) Bytes() []byte {
 	if !r.full {

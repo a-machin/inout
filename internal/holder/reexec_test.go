@@ -155,6 +155,10 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	}
 	readUntil(t, c, "before\r\n")
 
+	if err := c.Send(Resize, []byte(`{"cols":33,"rows":24}`)); err != nil {
+		t.Fatal(err)
+	}
+
 	installInout(t, bin, "new1") // make install
 	if err := c.Send(Reexec, nil); err != nil {
 		t.Fatal(err)
@@ -162,6 +166,9 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	closedWithout(t, c, ReexecFailed)
 
 	c2 := dialRetry(t, h.socket)
+	if w := c2.Hello().Widths; len(w) != 2 || w[0].At != 0 || w[1].At == 0 || w[1].Cols != 33 {
+		t.Fatalf("widths %v after a swap, want the first one and then 33", w)
+	}
 	if got := c2.Hello(); got.Build != "new1" || got.StartedBy != "old1" || got.PID != child || !got.Started.Equal(started) {
 		t.Fatalf("hello after the swap %+v, want build new1, pid %d, started %v", got, child, started)
 	}

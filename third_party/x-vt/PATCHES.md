@@ -113,3 +113,37 @@ handled with its first 4 MB. After one over 64 KB the buffer goes back to 1 KB.
 
 Covered by `strbuffer_test.go` in this directory. Its test of the limit also
 passes on upstream's fixed buffer.
+
+## Text can wrap before the screen's edge
+
+Files: `wrap.go` (new), and in `emulator.go` the `wrap` field, and in
+`utf8.go` `printASCIICells` and `handleGrapheme` asking `wrapWidth` instead of
+the screen for where a row ends, and in `csi_cursor.go` `nextTab`,
+`moveCursor`, `setCursor` and `setCursorPosition` calling `stopAtWrap`.
+
+Why: InOut rebuilds a tab's screen after a restart by writing the program's
+output again. A shell that drew its prompt while its window was narrow goes up
+as many rows as it took there to draw it again. Written at today's width it
+took fewer, so that went up over the last of the output. Resizing the screen
+to each width in turn would put that right, but a resize cuts the ends of
+lines and the lowest rows, which the restart otherwise brings back. So the
+screen keeps its size, and only where text wraps and the cursor stops changes.
+
+Covered by `wrap_test.go` in this directory, and by `widths_test.go` in
+`internal/term`.
+
+## A shorter screen keeps its newest rows
+
+Files: `shorter.go` (new), and `Resize` in `emulator.go` calling `makeRoom`.
+
+Why: upstream cuts the rows past the new height, wherever the cursor is. With
+`seq 300` in 40 rows, a pane made 18 rows ended at 279, with the prompt after
+it, and 280 to 300 were nowhere, not even in the history. Now the top rows go
+into the scrollback until the last used one fits, and the cursor moves up with
+its row, as other terminals do. Making the screen taller again leaves the new
+rows blank rather than bringing any back from the scrollback.
+
+The alternate screen is cut as before: a full-screen program draws all of it
+again. The main screen under it keeps its rows.
+
+Covered by `shorter_test.go` in this directory.

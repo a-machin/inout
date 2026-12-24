@@ -63,6 +63,7 @@ type holder struct {
 
 	mu      sync.Mutex
 	ring    *Ring
+	widths  []Width // At counts every byte ever written to the ring
 	client  *client
 	exited  bool
 	closing bool   // a hangup was sent: the program is on its way out
@@ -157,6 +158,7 @@ func Run(o Options) error {
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
 		ln: ln.(*net.UnixListener), input: newInputQueue()}
+	h.noteWidth(o.Cols)
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
 		cmd.Wait()
@@ -306,8 +308,12 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 	hello := h.hello
 	wrapped := h.ring.Wrapped()
 	hello.Wrapped = &wrapped
+	hello.Widths = h.replayWidths()
 	if sz, err := pty.GetsizeFull(h.ptmx); err == nil {
 		hello.Cols, hello.Rows = int(sz.Cols), int(sz.Rows)
+		if n := len(hello.Widths); n > 0 {
+			hello.Widths[n-1].Cols = hello.Cols // the program can have changed it, as stty does
+		}
 	}
 	c.wmu.Lock()
 	h.mu.Unlock()
@@ -461,9 +467,41 @@ func (h *holder) foreground() int {
 func (h *holder) resize(cols, rows int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.exited {
-		pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if !h.exited && pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}) == nil {
+		h.noteWidth(cols)
 	}
+}
+
+// noteWidth notes that output from here on is for a pty cols wide, and forgets
+// the widths of output the ring no longer has. Called with mu held, or before
+// anything else has the holder.
+func (h *holder) noteWidth(cols int) {
+	if n := len(h.widths); n > 0 && h.widths[n-1].At == h.ring.written {
+		h.widths = h.widths[:n-1] // nothing came out at that one
+	}
+	if n := len(h.widths); n > 0 && h.widths[n-1].Cols == cols {
+		return
+	}
+	h.widths = append(h.widths, Width{h.ring.written, cols})
+	start := h.ring.Start()
+	for len(h.widths) > 1 && h.widths[1].At <= start {
+		h.widths = h.widths[1:]
+	}
+}
+
+// replayWidths is widths with At counted from the start of what the ring
+// holds. Called with mu held.
+func (h *holder) replayWidths() []Width {
+	start := h.ring.Start()
+	var out []Width
+	for _, w := range h.widths {
+		w.At = max(w.At-start, 0)
+		if n := len(out); n > 0 && out[n-1].At == w.At {
+			out = out[:n-1]
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // info describes the pty's foreground process: its pid, command name and
