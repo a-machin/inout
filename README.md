@@ -28,9 +28,9 @@ Reloading a tab moves it to the new build. Press the prefix then `L`, or take "R
 - **A Claude tab whose program starts again** uses `claude --resume`, carrying on with the same conversation, only when its session id is known. Otherwise it starts with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way.
 - **A program that ignores being hung up** is stopped after 5 s.
 
-While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something. `ctrl+c` leaves.
+While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something, or when no session is open. InOut says so when it drops something. `ctrl+c` leaves.
 
-When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Going to a tab that isn't back yet moves it to the front, and what you type for it is kept until it is.
+When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Once the window is open, going to a tab that isn't back yet moves it to the front, and everything you type for it, enter included, is kept until it is.
 
 A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once. So does one reopened from Closed tabs.
 
@@ -81,9 +81,9 @@ If emoji draw badly in Warp, `inout setup` offers the fontconfig fix, or set `"t
 
 Direct keys work on their own. Anything else you type goes to the tab's program, so InOut never takes a key from Claude or nvim.
 
-Four keys are translated on their way to a tab. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set in `keys` wins over all of this.
+Four keys are translated on their way to a tab. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set yourself wins over all of this.
 
-The tables are the keys as they come. A direct key you've remapped in `keys` is shown under its new key in help, and one you've cleared isn't listed there.
+The tables are the keys as they come. A direct key you've changed is shown under its new key in help, and one you've cleared isn't listed there.
 
 ### Harnesses
 
@@ -183,7 +183,7 @@ In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key,
 
 The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. The bottom bar shows it as `^b more keys`. Settings calls it the first key of a shortcut, and the menu the shortcut list. `ctrl+b` again sends the prefix itself to the tab.
 
-These, and the keys named in the rest of this README, are the ones InOut comes with. If you've moved one with the `keys` setting, use yours: help and the prefix menu show the keys you have.
+These, and the keys named in the rest of this README, are the ones InOut comes with. If you've changed one (see [Your own shortcuts](#your-own-shortcuts)), use yours: help and the prefix menu show the keys you have.
 
 #### Global
 
@@ -736,7 +736,7 @@ An Ask closes itself 4 hours after its last answer, unless its Claude is working
 
 The prefix then `A` lists your Asks in a pop-up at the top of the terminal: open ones first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The notes picker and the Asks list move, click and close like the Closed tabs list. These keys show in help and can be rebound in `keys` like any action. Three settings are in Settings, under Plugins, and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default) and "Hours before an Ask closes" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
+The notes picker and the Asks list move, click and close like the Closed tabs list. These keys show in help and can be changed in Settings, under Keys, like any other. Three settings are in Settings, under Plugins, and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default) and "Hours before an Ask closes" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
 
 ## Projects
 
@@ -881,7 +881,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |
 | `inout tab reopen [<n or id>]` | Reopens one: the last, or the one with that number or id |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
-| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold control-plane`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
+| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (under `.nvim/fterm/notes/` in the repo), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
@@ -969,7 +969,7 @@ If a key the plugin wants is already taken, by InOut or by a plugin installed ea
 
 `inout plugin list` shows each plugin's id and version, where it came from, the permissions it has, and, with InOut running, whether it's running, not started yet, stopped after crashes, or refused and why. `inout plugin doctor [<id>]` checks each plugin: its manifest, its API level, that its permissions are granted, clashes with InOut and other plugins (a key it lost is noted, not failed), its input schemas, that a git install is still at the commit in `plugins.lock`, and that it starts and answers within 5 s. It runs the plugin on its own with an empty temporary data folder, prints a line per check and exits 1 if any fails.
 
-A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A command's id is also its name in the `keys` setting, so you can rebind a plugin's key like one of InOut's (`{"tally.reset": "ctrl+shift+r"}`), or set it to `""` for none. When two plugins want the same key, the one installed first has it, after your `keys` setting is applied: moving the first one's command to another key frees it for the second. A plugin's direct key always has ctrl, alt or cmd in it, so a plugin never takes ordinary typing. A plugin's panel opens as a float over the terminal and takes every key but the window's own while it's up, Esc included. A plugin's badges show at the right of its sessions' rows in column 2, and its text and counts at the right of the bottom bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the bottom bar says so once.
+A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A plugin's keys are changed in Settings, under Keys, like InOut's own. In `settings.json` a command's id is its name in `keys` (`{"tally.reset": "ctrl+shift+r"}`, or `""` for none). When two plugins want the same key, the one installed first has it, after your `keys` setting is applied: moving the first one's command to another key frees it for the second. A plugin's direct key always has ctrl, alt or cmd in it, so a plugin never takes ordinary typing. A plugin's panel opens as a float over the terminal and takes every key but the window's own while it's up, Esc included. A plugin's badges show at the right of its sessions' rows in column 2, and its text and counts at the right of the bottom bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the bottom bar says so once.
 
 InOut can also carry built-in plugins, compiled into `inout` and run as `inout builtin <id>`. They're granted their permissions without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`.
 
@@ -1119,11 +1119,11 @@ If InOut starts while `settings.json` can't be read, it neither updates nor arch
 Change a key in Settings, in the Keys group. It has a row for everything InOut and your plugins can do, with its direct key (any time) and its key after the prefix.
 
 1. Go to the row and press `enter`, then the new key. That sets the direct key.
-2. For the key after the prefix, press `right` instead, then the key.
+2. For the key after the prefix, press `right` on the row in the list instead of `enter`, then the key. If you're already in the row, `down` then `enter` does it.
 3. If nothing else has the key, it's set at once, and it works and shows everywhere straight away.
 
-- **While it waits,** whatever you press is the new key, even one InOut uses. `esc` or a click anywhere stops it.
-- **If something else has the key,** you're told what, and can use it here, swap the two, press a different key or leave both as they were.
+- **While it waits,** the next key you press is the new one, even one InOut uses. A direct key needs ctrl, alt or cmd, or to be a function key. If a key can't be used, it says why and goes on waiting. `esc` or a click anywhere stops it.
+- **If something else has the key,** you're told what, and can use it here, swap the two (when this one has a key to give), press a different key or leave both as they were.
 - **You're also asked** when the action would lose another key of its own, and before it takes `ctrl+d` or `ctrl+z`.
 - **A key that shells and Claude use** is set, and the row says what your sessions no longer get.
 - **To take a key away,** press `enter` on the row, `esc` to stop it waiting, then `backspace`. `up` and `down` go between the row's keys, "Use default" puts them back and `ctrl+z` undoes the last change.
@@ -1141,7 +1141,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 | `{"forum": "none prefix F"}` | Takes the direct key away and changes the other |
 | `{"forum": "prefix none"}` | Leaves it without a key after the prefix |
 
-- **Direct keys** need ctrl, alt or cmd, or to be a function key. One that's ordinary typing, such as `g`, works, but you can't type it in a session any more, and a notice says so. Modifiers go in any order, and `cmd` works for `super`.
+- **A direct key that's ordinary typing,** such as `g`, works when it's set in the file, but you can't type it in a session any more, and a notice says so. Modifiers go in any order, and `cmd` works for `super`.
 - **A key you take from another action:** the one that has it by default then has none after the prefix until you give it one. It's still in the palette.
 - **For a character shift makes,** write the character: `prefix !`, not `prefix shift+1`.
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
@@ -1172,7 +1172,7 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 
 | Inside a setting | |
 |---|---|
-| Arrows (`hjkl` with vim keys) | Move between its choices. A number changes with `left` and `right` in the list, and with its `‹ ›` |
+| Arrows (`hjkl` with vim keys) | Move between its choices. A number changes with `left` and `right` in the list, and with its `‹ ›`. With nothing to choose between, up and down go to the next setting |
 | `enter` | Use that choice, or save what's typed. For one that can't be empty, `enter` on an empty box puts it back to the default |
 | `shift+enter` | In a description, a new line |
 | `u` | In one with choices, use the default. For any other there's a button |

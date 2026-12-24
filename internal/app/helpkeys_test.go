@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -196,39 +195,55 @@ func TestTheWindowNamesOnlyTheKeysSet(t *testing.T) {
 	}
 }
 
-// A key changed in the shortcuts editor shows everywhere at once, the editor
-// still open: on the window behind it, in the menu, the palette and help.
+// Keys changed in the shortcuts editor show everywhere at once, the editor
+// still open: in the columns, the bars, the menu, the palette and help.
 func TestAKeyChangedInTheEditorShowsEverywhere(t *testing.T) {
-	h, _ := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h, _ := keysPage(t, `{"vim": false, "topBar": true}`, keys.NewTab)
 	h.update(tea.WindowSizeMsg{Width: 240, Height: 60})
 	h.press("enter", "ctrl+n")
 	toKeys(t, h, keys.ReopenTab)
 	h.press("enter", "esc", "backspace") // takes its any-time key away
+	h.press("esc")
+	toKeys(t, h, keys.Overview)
+	h.press("right", "9") // which goes to a session, so it asks
+	choose(t, h, "Use it for")
 	if !h.m.placeShowing() {
 		t.Fatal("Settings isn't open")
 	}
-	old := regexp.MustCompile(`\^t\b|ctrl\+t\b|\^⇧t\b|ctrl\+shift\+t\b`)
-	screens := map[string]string{"the menu": ansi.Strip(h.m.popup()), "the empty window": h.m.noTabsText()}
+	if a, _ := h.m.keymap.AfterPrefix("9"); a != keys.Overview {
+		t.Fatalf("9 after the prefix does %q, so nothing is tested: %s", a, room(h))
+	}
+	for _, g := range h.m.keymap.Menu() {
+		for _, it := range g.Items {
+			if it.Label == "overview" && it.Shown != "9" {
+				t.Errorf("the menu has the overview on %q", it.Shown)
+			}
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: projectIn("b2")})
+	h.m.SelectProject(projectIn("b2"))
 	h.m.do(keys.Help)
-	screens["help"] = strings.Join(h.m.helpLines().plain, "\n")
+	screens := map[string]string{"help": strings.Join(h.m.helpLines().plain, "\n"), "the empty window": h.m.noTabsText()}
 	h.m.closeFloats()
+	h.m.zoomed = false // the test's window starts with its columns hidden
 	screens["the window"] = h.plain()
 	h.press("ctrl+alt+p")
 	typeText(h, "new shell")
 	screens["the palette"] = h.plain()
+	old := regexp.MustCompile(`\^t\b|ctrl\+t\b|\^⇧t\b|ctrl\+shift\+t\b|\^b w\b|ctrl\+b w\b`)
 	for name, text := range screens {
 		for _, l := range strings.Split(text, "\n") {
 			if old.MatchString(l) {
-				t.Errorf("%s still has the old key: %s", name, strings.TrimSpace(l))
+				t.Errorf("%s still has an old key: %s", name, strings.TrimSpace(l))
 			}
 		}
 	}
-	for name, want := range map[string]string{"help": "a new shell opened with ctrl+n, for example", "the palette": "^n"} {
-		if !strings.Contains(strings.Join(strings.Fields(screens[name]), " "), want) {
-			t.Errorf("%s hasn't %q", name, want)
+	for _, w := range [][2]string{
+		{"help", "a new shell opened with ctrl+n, for example"}, {"help", "ctrl+b u reopens the"}, {"help", "ctrl+b 9 (or \"Session overview\""},
+		{"the window", "^n " + newShellClick}, {"the window", "Overview ^b 9"}, {"the palette", "^n"},
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(screens[w[0]]), " "), w[1]) {
+			t.Errorf("%s hasn't %q", w[0], w[1])
 		}
-	}
-	if !strings.Contains(strings.Join(strings.Fields(screens["help"]), " "), "ctrl+b u reopens the") {
-		t.Error("help doesn't say what's left to reopen a tab with")
 	}
 }
