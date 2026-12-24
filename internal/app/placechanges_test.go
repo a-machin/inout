@@ -31,7 +31,9 @@ func TestUndoStepsBackThroughTheGroups(t *testing.T) {
 	h.press("right")
 	text := pageText(t, h)
 	wantSaid(t, "the last line", text, "Last changed: Wait before the shortcut list, 300 milliseconds → 400 milliseconds, just now", "Undo", "See all changes")
-	wantSaid(t, "beside it", foot(t, h), "Before", "300 milliseconds")
+	if said := foot(t, h); !strings.Contains(said, "Default 300 milliseconds") || strings.Contains(said, "Before") {
+		t.Errorf("what it was is its default, so that's said once: %q", said)
+	}
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
 		t.Errorf("the first undo left %s", v)
@@ -204,7 +206,7 @@ func TestUndoOfAProjects(t *testing.T) {
 		t.Fatalf("it asked %+v", asked)
 	}
 	h.server(protocol.Message{Type: protocol.TypeError, ID: asked.ID, Text: "colour has been changed since, by you"})
-	wantSaid(t, "refused", pageText(t, h), "There's nothing to undo.") // what the second one found
+	wantSaid(t, "refused", pageText(t, h), "Couldn't undo Colour (", "it has been changed since, by you")
 	if p := h.m.settingsPage; len(p.refused) != 1 || len(p.asks) != 0 {
 		t.Errorf("it would offer the same one again: %+v", p.refused)
 	}
@@ -248,9 +250,7 @@ func TestAProjectsAnswerAfterMovingOn(t *testing.T) {
 	h.press("enter", "enter")
 	h.typed("Beds")
 	h.m.placeUndo("") // not before the colour's answer
-	if u := h.srv.last(t, protocol.TypeProjectSet); u.ID != first.ID {
-		t.Fatalf("it asked %+v", u)
-	}
+	h.srv.none(t, protocol.TypeProjectSet)
 	to, _ := settings.Raw("#88c0d0")
 	c, err := settingslog.Record(h.m.settingsLog, settingslog.Change{Project: "p", Move: settings.Move{Name: "colour", To: to}})
 	if err != nil {
@@ -358,7 +358,8 @@ func TestPasteIsAskedAbout(t *testing.T) {
 	}
 }
 
-// A save on its way as the window goes, and an undo waiting for it.
+// A save on its way as the window goes is finished. An undo pressed before it
+// was did nothing.
 func TestLeavingWithASaveOnItsWay(t *testing.T) {
 	w := realHarness(t, `{}`)
 	w.m.later(fileWork{do: func() error { return settings.ErrLocked }})
@@ -376,8 +377,8 @@ func TestLeavingWithASaveOnItsWay(t *testing.T) {
 	goToRow(t, w.harness, "Animation")
 	w.keys("right", "ctrl+z")
 	w.m.finishWork(&said)
-	if v := fileValue(t, w.path, "motion"); v != "" {
-		t.Errorf("the undo was dropped: %s", v)
+	if v := fileValue(t, w.path, "motion"); v == "" {
+		t.Error("the change wasn't saved")
 	}
 }
 
@@ -438,7 +439,7 @@ func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 		w.m.placeSelect(settingRow{key: resetKey}.id())
 		w.keys("enter", "enter")
 		if on {
-			w.keys("up")
+			w.m.placeGroup("Look")
 		}
 		was := w.m.placeNow().id()
 		w.settle()
