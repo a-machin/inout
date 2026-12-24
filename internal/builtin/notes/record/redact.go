@@ -92,7 +92,7 @@ var (
 	// So can a password written out after a colon, up to the end of the sentence.
 	passwordName = onUse(`(?i)pass(?:word|wd|phrase|code)|^pwd$`)
 	restOfLine   = onUse(`^(?:[^\n\\"'&;,.]|\.[^\s\\"'&;,])+`)
-	flagAndValue = onUse(`(--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+)("[^"\n]*"|'[^'\n]*'|[^\t\n\v\f\r -][^\t\n\v\f\r ]*)`)
+	flagAndValue = onUse(`(--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+)((?:"[^"\n]*"|'[^'\n]*'|[^\t\n\v\f\r -])[^\t\n\v\f\r ]*)`)
 	// A flag that only sounds like one: --ask-pass, --no-db-pass.
 	plainFlag = onUse(`^(?:no|ask)-|-ask-`)
 )
