@@ -6,10 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	begin "github.com/AaronMachin/inout/internal/starting"
 )
 
 // waitedFor is how long a server that then exits must have run for it to
@@ -20,8 +20,9 @@ const waitedFor = 2 * time.Second
 // and connects to it, retrying for startWait while it comes up. A server
 // gives up when an old one takes too long to stop, so then another is
 // started, and the first time that happens it gets a startWait of its own.
-// starting is called before it starts one.
-func startAndDial(ctx context.Context, starting func()) (*Conn, error) {
+// starting is called before it starts one, and slow when macOS holds up the
+// start.
+func startAndDial(ctx context.Context, starting, slow func()) (*Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -31,7 +32,7 @@ func startAndDial(ctx context.Context, starting func()) (*Conn, error) {
 		return c, err
 	}
 	starting()
-	exited, err := startServer()
+	exited, err := startServer(ctx, slow)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +54,7 @@ func startAndDial(ctx context.Context, starting func()) (*Conn, error) {
 			if time.Since(started) < waitedFor {
 				continue
 			}
-			if exited, err = startServer(); err != nil {
+			if exited, err = startServer(ctx, slow); err != nil {
 				return nil, err
 			}
 			started = time.Now()
@@ -75,13 +76,13 @@ func serverBinary() (string, error) {
 }
 
 // startServer starts a server from serverBinary. exited is closed when it
-// exits.
-func startServer() (exited <-chan struct{}, err error) {
+// exits. slow is called when macOS holds up the start, which ends with ctx.
+func startServer(ctx context.Context, slow func()) (exited <-chan struct{}, err error) {
 	bin, err := serverBinary()
 	if err != nil {
 		return nil, err
 	}
-	return runServer(bin)
+	return runServer(bin, begin.Watch{Held: slow, Stop: ctx.Done()})
 }
 
 // StartServer runs `<bin> server` detached: its own session, stdin
@@ -91,38 +92,21 @@ func startServer() (exited <-chan struct{}, err error) {
 // socket answering exits at once. A server swapping itself for a new build
 // uses it to start its successor.
 func StartServer(bin string) error {
-	_, err := runServer(bin)
+	_, err := runServer(bin, begin.Watch{})
 	return err
 }
 
 // runServer is StartServer, with a channel that's closed when the server
 // exits.
-func runServer(bin string) (exited <-chan struct{}, err error) {
+func runServer(bin string, w begin.Watch) (exited <-chan struct{}, err error) {
 	if err := os.MkdirAll(filepath.Dir(paths.ServerLog()), 0o700); err != nil {
 		return nil, err
 	}
-	// A file, never a pipe: a server writing to a pipe nobody reads would
-	// die of SIGPIPE once this app closed it.
-	logFile, err := os.OpenFile(paths.ServerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	run, err := begin.Program(func() (*exec.Cmd, error) {
+		return begin.Detached(paths.ServerLog(), nil, bin, "server")
+	}, w)
 	if err != nil {
-		return nil, err
-	}
-	defer logFile.Close()
-	devNull, err := os.Open(os.DevNull)
-	if err != nil {
-		return nil, err
-	}
-	defer devNull.Close()
-	cmd := exec.Command(bin, "server")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting the server: %w", err)
 	}
-	gone := make(chan struct{})
-	go func() {
-		cmd.Wait() // reap it if it exits while we are still running
-		close(gone)
-	}()
-	return gone, nil
+	return run.Exited, nil
 }
