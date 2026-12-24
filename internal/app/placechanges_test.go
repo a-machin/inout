@@ -572,3 +572,128 @@ func TestAClickOnTheBarsUndo(t *testing.T) {
 		t.Errorf("motion is still %s", v)
 	}
 }
+
+// madeUpEdit is an edit command that looks like it has a key in it, so its
+// values aren't kept in the list of changes.
+const madeUpEdit = `["env", "API_KEY=made-up-3f9a1c", "vim"]`
+
+// resetRow is the row that puts everything back.
+func resetRow(t *testing.T, h *harness) settingRow {
+	t.Helper()
+	i := slices.IndexFunc(h.m.settingsPage.rows, func(r settingRow) bool { return r.kind == rowReset })
+	if i < 0 {
+		t.Fatal("there's no row to put everything back")
+	}
+	return h.m.settingsPage.rows[i]
+}
+
+// sameFile reports whether the settings file at path has what want says,
+// whatever its order.
+func sameFile(t *testing.T, path, want string) bool {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings.SameValue(got, []byte(want))
+}
+
+// Whatever kind of value isn't kept stays when everything is put back, and is
+// named. The rest comes back with one undo.
+func TestPuttingEverythingBackLosesNothing(t *testing.T) {
+	const rest = `"keys": {"new-tab": "ctrl+n"}, "wheelLines": 5, "motion": "off", "notify": false`
+	for _, c := range []struct{ name, stays, key, named string }{
+		{"a password in one of InOut's own", `"edit": ` + madeUpEdit, "edit", "Open files to edit with"},
+		{"a key under an old name's case", `"Edit": ` + madeUpEdit, "Edit", "Open files to edit with"},
+		{"the same setting twice", `"view": ["env", "API_KEY=made-up-3f9a1c"], "view": ["less"]`, "view", "Open files to read with"},
+		{"a plugin's text", `"plugins": {"notes": {"claude": "Qwerty-1"}}`, "plugins", "notes.claude"},
+		{"a plugin's that doesn't fit", `"plugins": {"notes": {"askHours": 900}}`, "plugins", "notes.askHours"},
+		{"one of a plugin that isn't here", `"plugins": {"gone": {"token": "Qwerty-1"}}`, "plugins", "gone.token"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := `{` + rest + `, ` + c.stays + `}`
+			h, path := settingsPageHarness(t, file)
+			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+			stays := fileValue(t, path, c.key)
+			before, _ := os.ReadFile(path)
+			about := resetRow(t, h).about
+			goes, not, _ := strings.Cut(about, " Not ")
+			if !strings.Contains(not, c.named) || strings.Contains(goes, c.named) || !strings.Contains(goes, "Animation") {
+				t.Errorf("it says %q", about)
+			}
+			h.m.placeReset()
+			h.m.startWork()
+			if v := fileValue(t, path, c.key); v != stays {
+				t.Errorf("what isn't kept went from %s to %s", stays, v)
+			}
+			for _, name := range []string{"keys", "wheelLines", "motion", "notify"} {
+				if v := fileValue(t, path, name); v != "" {
+					t.Errorf("%s is still %s", name, v)
+				}
+			}
+			h.press("ctrl+z")
+			now, _ := os.ReadFile(path)
+			if !sameFile(t, path, string(before)) || strings.Contains(string(before), "made-up") != strings.Contains(string(now), "made-up") {
+				t.Errorf("undo left %s", now)
+			}
+		})
+	}
+}
+
+// The file can have been changed by hand since the window read it.
+func TestPuttingEverythingBackGoesByTheFileAsItIs(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"motion": "off", "edit": ["nano"]}`)
+	now := `{"motion": "off", "edit": ` + madeUpEdit + `}`
+	writeSettings(t, path, now)
+	h.m.placeReset()
+	h.m.startWork()
+	if !sameFile(t, path, now) {
+		v, _ := os.ReadFile(path)
+		t.Errorf("it left %s", v)
+	}
+	if len(h.m.files.changes) != 0 {
+		t.Errorf("it noted %+v", h.m.files.changes)
+	}
+	wantSaid(t, "why", h.m.settingsPage.said+h.m.notice, "undo couldn't bring back", "edit")
+	if h.m.set.Motion != "off" {
+		t.Error("the window goes on as if it were saved")
+	}
+	h.m.placeReset() // it has been read again
+	h.m.startWork()
+	if fileValue(t, path, "motion") != "" || fileValue(t, path, "edit") == "" {
+		v, _ := os.ReadFile(path)
+		t.Errorf("the second time it left %s", v)
+	}
+}
+
+func TestPuttingEverythingBackWithNothingThatCanGo(t *testing.T) {
+	file := `{"edit": ` + madeUpEdit + `}`
+	h, path := settingsPageHarness(t, file)
+	wantSaid(t, "the row", resetRow(t, h).about, "nothing to put back", "Not Open files to edit with")
+	h.m.placeGroup(groupChanged)
+	h.m.placeSelect(settingRow{key: resetKey}.id())
+	if said := foot(t, h); strings.Contains(said, "Put them all back") {
+		t.Errorf("there's a button: %q", said)
+	}
+	h.press("enter", "enter")
+	wantSaid(t, "enter", foot(t, h), "There's nothing to put back.")
+	if !sameFile(t, path, file) || len(h.m.files.changes) != 0 {
+		t.Error("it changed something")
+	}
+}
+
+// ^z would undo the change before one whose values aren't kept.
+func TestTheBarOffersNoUndoOfWhatIsntKept(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"edit": `+madeUpEdit+`}`)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	goToRow(t, h, "Open files to edit with")
+	h.press("enter", "enter", "ctrl+u")
+	typeText(h, "nano")
+	h.press("enter")
+	if h.m.notice == "" || strings.Contains(h.m.notice, "undo") {
+		t.Errorf("the bar says %q", h.m.notice)
+	}
+	goToRow(t, h, "Animation")
+	h.press("right")
+	wantSaid(t, "one that's kept", h.m.notice, undoTail)
+}

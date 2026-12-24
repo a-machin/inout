@@ -41,7 +41,7 @@ func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 		r := pluginRow(ps)
 		if raw, shown := pluginValue(s, r), rowValue(s, r); raw != nil && !sameValue(raw, shown) {
 			out = append(out, settings.Problem{Path: m.settingsFile, Line: m.files.settings.LineOf("plugins", r.plugin, r.name),
-				Key: r.key, Text: fmt.Sprintf("%s can't be that, so %s is shown", r.named(), said(r, shown))})
+				Key: r.key, Text: r.named() + " has to be " + r.mustBe() + ". The plugin still gets what's there"})
 		}
 	}
 	return out
@@ -60,14 +60,6 @@ func sameValue(raw, v any) bool {
 		return n == v
 	}
 	return raw == v
-}
-
-// said is v, a value of r, in the page's words.
-func said(r settingRow, v any) string {
-	if i := choiceAt(r, v); i >= 0 {
-		return r.choices[i].label
-	}
-	return fmt.Sprint(v)
 }
 
 // mistake is one thing wrong as the strip says it. id is what makes it the

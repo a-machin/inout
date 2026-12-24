@@ -13,6 +13,7 @@
 # while it is nearly out every run waits, for up to five minutes. Every run
 # also waits while scripts/perf is timing a build, for up to 45 minutes.
 set -u
+unset INOUT_RESTARTED # set in a tab InOut has reopened, and the tests start tabs of their own
 
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
 server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}

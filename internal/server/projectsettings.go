@@ -183,12 +183,12 @@ func (s *Server) noteRecordAs(c settingslog.Change) (settingslog.Change, error) 
 	if err != nil {
 		return c, fmt.Errorf("%w: %w", settingslog.ErrNotNoted, err)
 	}
-	s.tellNoted()
+	s.tellSettingsNoted()
 	return c, nil
 }
 
-// tellNoted tells the windows that the list of changes has another.
-func (s *Server) tellNoted() {
+// tellSettingsNoted tells the windows that the list of changes has another.
+func (s *Server) tellSettingsNoted() {
 	for _, w := range s.windows() {
 		w.send(protocol.Message{Type: protocol.TypeSettingsNoted})
 	}

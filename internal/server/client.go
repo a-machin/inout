@@ -416,7 +416,7 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
-				c.fail(m.ID, err.Error()+`. "New session on an agent" in the palette has others.`)
+				c.fail(m.ID, err.Error()+". Palette: New session on an agent.")
 				return true
 			}
 		}
@@ -646,7 +646,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
-		go c.carryOnSignedOut()
+		go c.carryOnStopped()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

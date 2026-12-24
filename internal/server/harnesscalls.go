@@ -714,6 +714,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 			return projectCreated{}, err
 		}
 	}
+	if err := s.tabs.plainClaude(); err != nil {
+		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
+	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}

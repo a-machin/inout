@@ -73,6 +73,7 @@ func (s *Server) moveSeat(seat focusSeat, id string) {
 // focusReport queues telling tab id's program it was shown (in) or hidden.
 func (s *Server) focusReport(id string, in bool) {
 	s.input(id, "a focus report", func(t *tabInput) {
+		s.tabs.redrawing(id)
 		t.withTerm(s, func(tm *term.Term) { tm.Focus(in) })
 	})
 }

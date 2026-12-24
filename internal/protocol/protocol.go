@@ -52,7 +52,8 @@ const (
 	// went as an info or an error.
 	TypeReload    = "reload"
 	TypeReloadAll = "reload-all"
-	// TypeCarryOn starts again every session that a failed sign-in stopped.
+	// TypeCarryOn starts again every session that a failed sign-in stopped, or
+	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
@@ -426,9 +427,10 @@ const (
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
 	NotifyStopped = "stopped"
-	// NotifySignedOut is every session stopping as Claude's sign-in failed. It
-	// has no tab.
+	// NotifySignedOut is every session stopping as Claude's sign-in failed, and
+	// NotifyLimit at a usage limit. They have no tab.
 	NotifySignedOut = "signed-out"
+	NotifyLimit     = "usage-limit"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -777,10 +779,13 @@ type TabInfo struct {
 	// it is working with no turn under way; LastAction the last
 	// tool it used; ContextUsed and ContextWindow how full its context is,
 	// in tokens; Look the line it flagged the tab with.
-	State         string `json:"state,omitempty"`
-	Since         int64  `json:"since,omitempty"`
-	NeedsYou      string `json:"needsYou,omitempty"`
-	Stopped       string `json:"stopped,omitempty"`
+	State    string `json:"state,omitempty"`
+	Since    int64  `json:"since,omitempty"`
+	NeedsYou string `json:"needsYou,omitempty"`
+	Stopped  string `json:"stopped,omitempty"`
+	// Lifts is when the usage limit it stopped at does (unix seconds), 0 when
+	// it isn't that or Claude didn't say.
+	Lifts         int64  `json:"lifts,omitempty"`
 	Background    int    `json:"background,omitempty"`
 	LastAction    string `json:"lastAction,omitempty"`
 	ContextUsed   int    `json:"contextUsed,omitempty"`
@@ -1151,6 +1156,10 @@ type Notification struct {
 	// Project is the id of the project the entry is about, "" when it is
 	// about none or it isn't known.
 	Project string `json:"project,omitempty"`
+	// Why is what the sessions of a NotifySignedOut or NotifyLimit stopped
+	// for, as TabInfo.Stopped has it, and Lifts when that limit does.
+	Why   string `json:"why,omitempty"`
+	Lifts int64  `json:"lifts,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

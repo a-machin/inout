@@ -297,7 +297,7 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		return nil, err
 	}
 	s.settingsChanged(nil)
-	s.tellNoted()
+	s.tellSettingsNoted()
 	return s.ownAnswer(c.Name, madeOf(c))
 }
 
@@ -755,7 +755,7 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 		return nil, err
 	}
 	s.settingsChanged(nil)
-	s.tellNoted()
+	s.tellSettingsNoted()
 	made := madeOf(undo)
 	if n := len(undo.With); n > 0 {
 		made.Note = fmt.Sprintf("%d other settings that changed with it were put back too", n)
