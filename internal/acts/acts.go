@@ -27,6 +27,7 @@ const (
 	ResizePane  = "resize-pane"
 	EvenPanes   = "even-panes"
 	FillPanel   = "fill-panel"
+	ShowPanes   = "show-panes"
 	Float       = "float"
 	GlobalFloat = "global-float"
 	CloseFloat  = "close-float"
@@ -63,7 +64,8 @@ var all = []Act{
 	{Name: SwapPanes, On: Tab, Must: true, What: "swaps two panes of a split: the tab and the one in --beside"},
 	{Name: ResizePane, On: Tab, What: "makes a pane --side wider, narrower, taller or shorter, a tenth of the panel at a time"},
 	{Name: EvenPanes, On: Tab, What: "makes the panes of a tab's split the same size; the sizes they had aren't kept"},
-	{Name: FillPanel, On: Tab, What: "gives a pane the whole panel, hiding the others, or shows them all again"},
+	{Name: FillPanel, On: Tab, What: "gives a pane the whole panel, hiding the others of its split"},
+	{Name: ShowPanes, On: Tab, What: "shows every pane of a tab's split again"},
 	{Name: Fold, On: Heading, Must: true, What: "folds a heading in the user's lists, such as a repo's or SESSIONS"},
 	{Name: Unfold, On: Heading, Must: true, What: "unfolds one"},
 	{Name: Zoom, What: "hides the lists so the session has the whole window, or shows them again"},
@@ -80,7 +82,7 @@ var all = []Act{
 	{Name: "notes", On: Project, Goes: true, What: "opens a project's notes"},
 	{Name: Float, On: Project, Goes: true, What: "opens a project's float"},
 	{Name: GlobalFloat, Goes: true, What: "opens the global float"},
-	{Name: CloseFloat, Goes: true, What: "closes the float that's open"},
+	{Name: CloseFloat, Goes: true, What: "closes the project float or the global one, whichever is open"},
 	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent"},
 	{Name: "project-changes", On: Project, Goes: true, What: "opens a project's changes"},
 	{Name: "project-settings", On: Project, Goes: true, What: "opens a project's own settings"},

@@ -299,7 +299,7 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 			got.Undo = "act " + acts.ReopenTab + " " + ask.Tab
 		}
 	case acts.FloatShell:
-		if ask.Project != from.ProjectID && !mainAgent(from, s.mainOf) {
+		if (ask.Project == "" || ask.Project != from.ProjectID) && !mainAgent(from, s.mainOf) {
 			return got, errors.New("only the harness and a project's main agent may start a shell in another project's float, or the global one")
 		}
 		cwd := from.Cwd
@@ -315,7 +315,10 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if ask.Project != "" {
 			where = s.projectName(ask.Project) + "'s float"
 		}
-		got = protocol.Act{Said: "started a shell in " + where + ", as tab " + ask.Tab, Undo: "act " + acts.CloseTab + " " + ask.Tab}
+		got = protocol.Act{Said: "started a shell in " + where + ", as tab " + ask.Tab}
+		if mayTouch("close-tab", from, tab.Record, s.mainOf) == nil {
+			got.Undo = "act " + acts.CloseTab + " " + ask.Tab
+		}
 	case acts.ReopenTab:
 		id := strings.TrimSpace(a.On)
 		for _, c := range s.tabs.closedInfo() {
