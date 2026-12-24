@@ -116,8 +116,11 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Bottom:
 		m.placeMove(len(p.rows))
 	case keys.Left, keys.Right:
-		if m.editorNow() != nil {
-			return // somebody may think they're typing: the right arrow and enter go in
+		if m.editorNow() != nil { // no letter goes in: somebody may think they're typing
+			if k == "right" {
+				m.placeIntoBy(k)
+			}
+			return
 		}
 		if r, ok := p.row(); ok && !r.typed() { // the arrows do step a number
 			m.placeSide(r, move == keys.Right, count)

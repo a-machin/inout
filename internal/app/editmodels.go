@@ -237,7 +237,13 @@ func (e *modelsEditor) save(m *Model, id string, size int) bool {
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
 	c := tableChange("contextWindows", raw)
-	c.Refused = m.formBack("contextWindows", e.name, form, func() { e.form = form })
+	c.Refused = m.formBack("contextWindows", e.name, form, func() {
+		if e.name == addItem && len(form.fields) == 1 { // the model has gone from the file
+			e.form.fill(m, id, form.values()[0])
+			return
+		}
+		e.form = form
+	})
 	if !m.editorSave(c) {
 		e.form = form
 		return false

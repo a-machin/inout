@@ -338,8 +338,9 @@ func (m *Model) placeGiveBack() {
 
 // refusedForm is a form whose change wasn't saved.
 type refusedForm struct {
-	presses int // what p.presses was as it was saved
-	back    func(m *Model)
+	name, item string // the setting, and which of its entries
+	presses    int    // what p.presses was as it was saved
+	back       func(m *Model)
 }
 
 // placeFormsBack puts the first form that was refused back in the room. When

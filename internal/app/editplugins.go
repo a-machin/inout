@@ -319,7 +319,13 @@ func (e *pluginsEditor) put(m *Model, id, key string, raw json.RawMessage) bool 
 	}
 	form := e.form
 	e.form = nil // so that it's made again from what's saved
-	c.Refused = m.formBack("plugins", e.name, form, func() { e.form = form })
+	c.Refused = m.formBack("plugins", e.name, form, func() {
+		if e.name == addItem && len(form.fields) == 1 { // the setting has gone from the file
+			e.form.fill(m, id, key, form.values()[0])
+			return
+		}
+		e.form = form
+	})
 	if !m.editorSave(c) {
 		e.form = form
 		return false

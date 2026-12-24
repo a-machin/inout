@@ -736,7 +736,7 @@ func TestARefusalDoesntTakeTheKeys(t *testing.T) {
 		return h, new(int)
 	}
 	refuse := func(h *harness, came *int) {
-		h.m.settingsPage.formsBack = append(h.m.settingsPage.formsBack, refusedForm{h.m.settingsPage.presses - 1, func(*Model) { *came++ }})
+		h.m.settingsPage.formsBack = append(h.m.settingsPage.formsBack, refusedForm{presses: h.m.settingsPage.presses - 1, back: func(*Model) { *came++ }})
 	}
 	h, came := setUp()
 	typeText(h, "the")
@@ -866,11 +866,79 @@ func TestNoLetterGoesIntoAnEditorFromTheList(t *testing.T) {
 				t.Errorf("on %s, %q made the file %s (%v)", label, typed, after, err)
 			}
 		}
-		for _, k := range []string{"right", "enter"} {
+		for _, k := range []string{"right", "enter", "3 right"} {
 			h, _ := on()
-			if h.press(k); !h.m.settingsPage.inside {
+			if h.press(strings.Fields(k)...); !h.m.settingsPage.inside {
 				t.Errorf("on %s, %s doesn't go into it", label, k)
 			}
 		}
+	}
+}
+
+// A size or a value that's refused, for a row that has gone from the file by
+// then, comes back as one to add, with its name.
+func TestARefusedSaveOfWhatHasGone(t *testing.T) {
+	for _, c := range []struct{ setting, row, typed, left, want string }{
+		{"contextWindows", "made-up-large", "400k", `{"contextWindows": {"made-up-small": 100000}}`, `{"made-up-small":100000,"made-up-large":400000}`},
+		{"plugins", "ex.tra", "7", `{"plugins": {"notes": {"askHours": 6}}}`, `{"notes":{"askHours":6,"ex.tra":7}}`},
+	} {
+		seenModels(t)
+		h, path := settingsPageHarness(t, `{"contextWindows": {"made-up-large": 300000, "made-up-small": 100000}, "plugins": {"notes": {"askHours": 6, "ex.tra": 5}}}`)
+		wide(h)
+		goToRow(t, h, c.row)
+		h.press("enter")
+		if e, ok := h.m.editorNow().(*modelsEditor); ok {
+			e.pick(h.m, len(e.sizes()))
+		}
+		typeText(h, c.typed)
+		if err := os.WriteFile(path, []byte(c.left), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.press("enter")
+		wantSaid(t, c.row, foot(t, h), "Not saved")
+		h.press("enter")
+		if got := fileValue(t, path, c.setting); got != c.want {
+			t.Errorf("%s: saved again, it's %s; %s", c.row, got, foot(t, h))
+		}
+	}
+}
+
+// Esc on First message, or its form made again, leaves j and k moving.
+func TestFirstMessageStaysMovedOver(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": true, "standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	h.press("i")
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	e := h.m.editorNow().(*standingEditor)
+	h.press("esc", "j", "j", "j")
+	was := e.form
+	e.Goto(h.m, e.name)
+	e.form.again(was)
+	if h.press("k"); e.form.values()[3] != "" || e.form.on != standRole {
+		t.Errorf("made again, k went to %d, with %q", e.form.on, e.form.values())
+	}
+	h.press("i")
+	typeText(h, "x")
+	h.press("esc", "j", "esc", "k")
+	if v := e.form.values(); v[3] != "" {
+		t.Errorf("after esc, k typed %q", v[3])
+	}
+}
+
+// A newer save of the same thing takes the place of a refused form that waits.
+func TestANewerSaveDropsTheRefusedForm(t *testing.T) {
+	seenModels(t)
+	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	p := h.m.settingsPage
+	p.presses = 5
+	for _, item := range []string{"=ops", "=other", addItem} {
+		p.formsBack = append(p.formsBack, refusedForm{name: "standingProjects", item: item})
+	}
+	h.m.formBack("standingProjects", "=ops", nil, nil)
+	h.m.formBack("standingProjects", addItem, nil, nil)
+	if len(p.formsBack) != 2 || p.formsBack[0].item != "=other" {
+		t.Errorf("waiting: %+v", len(p.formsBack))
 	}
 }

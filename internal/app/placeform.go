@@ -4,6 +4,7 @@ package app
 // room they have, and a form of text fields and buttons to put there.
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -201,7 +202,7 @@ func (f *placeForm) key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			vimMoves = true
 		case k.Text != "":
 			return true, nil
-		default:
+		case typesInto(name, ""):
 			f.over = false
 		}
 	}
@@ -456,6 +457,9 @@ func (m *Model) editorSave(c placeChange) bool {
 // back in the room when its change wasn't saved. put gives it to the editor.
 func (m *Model) formBack(name, item string, form *placeForm, put func()) func(m *Model) {
 	presses := m.settingsPage.presses
+	if item != addItem { // one that still waits is older than this
+		m.settingsPage.formsBack = slices.DeleteFunc(m.settingsPage.formsBack, func(r refusedForm) bool { return r.name == name && r.item == item })
+	}
 	back := func(m *Model) {
 		p := m.settingsPage
 		if form == nil || !form.changed() || m.unsaved() != "" {
@@ -470,16 +474,27 @@ func (m *Model) formBack(name, item string, form *placeForm, put func()) func(m 
 		p.said, p.kept = "Not saved: the file was changed just before. Look at it, and save again.", false
 	}
 	return func(m *Model) {
-		m.settingsPage.formsBack = append(m.settingsPage.formsBack, refusedForm{presses, back})
+		m.settingsPage.formsBack = append(m.settingsPage.formsBack, refusedForm{name, item, presses, back})
 		m.placeFormsBack()
 	}
+}
+
+// fill types values in f's fields, and leaves the keys on the last.
+func (f *placeForm) fill(m *Model, values ...string) {
+	for i, v := range values {
+		f.fields[i].in = NewInput(v, m.set.Vim)
+	}
+	f.on = len(values) - 1
 }
 
 // again is for a form made anew in place of was: the keys stay on the field
 // they were on.
 func (f *placeForm) again(was *placeForm) {
 	if f != nil && was != nil && len(f.fields) == len(was.fields) {
-		f.on = min(was.on, len(f.fields)+len(f.buttons)-1)
+		f.on, f.over = min(was.on, len(f.fields)+len(f.buttons)-1), was.over
+		if on, had := f.field(), was.field(); on != nil && had != nil && on.in != nil && had.in != nil && had.in.Normal() {
+			on.in.Feed("esc", "")
+		}
 	}
 }
 
