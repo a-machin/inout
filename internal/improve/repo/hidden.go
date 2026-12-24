@@ -168,7 +168,17 @@ var secretShapes = []*regexp.Regexp{
 	// In JSON, and in a header given to curl.
 	regexp.MustCompile(`["'](?:(?i:(?:[\w-]*[_-])?(?:pass|passphrase|passcode|auth|pat|cookie|session(?:[_-]?id)?|credentials?)|[\w-]*key)|\w*[a-z](?:Pass|Auth))\\?["']\s*:\s*(?:\\?["'][^\s"'$\\]|\d{4})`),
 	regexp.MustCompile(`(?s)(?:(?i:curl)|\b(?:wget|xh|hey|https?))\b.*\s` + headerFlag),
-	regexp.MustCompile(`^` + headerFlag),                                                 // the flag and the text after it, in a list of arguments
+	regexp.MustCompile(`^` + headerFlag), // the flag and the text after it, in a list of arguments
+	// The rest go by secretWords, in more of the ways a name is given its value.
+	regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `\s*=(?:["']?[^\s"'$][^\s"']|\s+["']?[^\s"'$&|;)][^\s"'])`),
+	// {"tokens": ["..."]}. MAX_TOKENS=4096 is no secret, so tokens are only here.
+	regexp.MustCompile(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:[\s\[]*\\?["'][^\s"'$\\]`),
+	// ["--password", "..."]
+	regexp.MustCompile(`["']--(?:` + secretWords + `|(?i:[\w-]*token))\\?["']\s*,\s*\\?["'][^\s"'$\\-]`),
+	// HTTPie's headers
+	regexp.MustCompile(`\bhttps?\s[^|;&]*["'\s]` + secretWords + `:\s*[^\s"'$/]`),
+	regexp.MustCompile(`[?&]` + secretWords + `=[^\s$&"']`),
+	regexp.MustCompile(`(?:^|\s)--` + flagWords + `\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`(?s)\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
@@ -176,7 +186,20 @@ var secretShapes = []*regexp.Regexp{
 }
 
 // secretName is a name for a secret that record.Redact doesn't know.
-var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Key|Pass|Auth)$`)
+var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:tokens|secrets|passwords|(?:api|access|private|secret|signing)[_-]?keys|pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Keys?|Pass|Passwords|Auth|Tokens|Secrets)$`)
+
+// secretWords are the names of secrets, with whatever is before them: DB_PASS,
+// x-api-key, dbPass. flagWords leave out session, as in tmux new --session work.
+const (
+	secretWords = `(?:(?i:(?:[\w-]*[_-])?(?:pass(?:word|wd|phrase|code)?s?|auth|pat|cookies?|session(?:[_-]?id)?|credentials?|secrets?|key)|(?:[\w-]*[_-])?(?:api|access|private|secret|signing)[_-]?keys?)|\w*[a-z](?:Pass|Auth|Pat|Key))`
+	flagWords   = `(?:(?i:(?:[\w-]*[_-])?(?:pass(?:word|wd|phrase|code)?|auth|pat|cookies?|credentials?|secrets?|key))|\w*[a-z](?:Pass|Auth|Key))`
+)
+
+// grepFlags are grep's own short flags, as its -H would read as a header's.
+var grepFlags = regexp.MustCompile(`(^|[|;&(]\s*|\b(?:xargs|git)\s+)([efz]?grep)(?:\s+-[a-zA-Z]{1,6})+(\s)`)
+
+// anyHeader is a header with a secret in it given to any program.
+var anyHeader = regexp.MustCompile(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*["']?` + secretWords + `:\s*[^\s"'$]`)
 
 // headerFlag is a header with a secret in it, given on a command line.
 const headerFlag = `(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key)):\s*[^\s"'$]`
@@ -193,17 +216,27 @@ func (t text) tellsSecret() bool {
 		return false
 	}
 	found := func(s string) bool {
-		return record.Redact(s) != s || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
+		return record.Redact(s) != s || anyHeader.MatchString(grepFlags.ReplaceAllString(s, "$1$2$3")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
 	}
 	value := anyArguments.ReplaceAllString(t.value, "")
-	name := t.at[len(t.at)-1]
+	name := t.name()
 	return found(value) || secretName.MatchString(name) || t.namedSecret(value) ||
 		strings.HasPrefix(t.before, "-") && !strings.HasPrefix(value, "-") && found(t.before+" "+value)
 }
 
+// name is what t is called: in a list, what the list is.
+func (t text) name() string {
+	for _, name := range slices.Backward(t.at) {
+		if name != "[]" {
+			return name
+		}
+	}
+	return ""
+}
+
 // namedSecret is whether t's name says that value is a secret.
 func (t text) namedSecret(value string) bool {
-	pair := fmt.Sprintf("%q: %q", t.at[len(t.at)-1], value)
+	pair := fmt.Sprintf("%q: %q", t.name(), value)
 	return record.Redact(pair) != pair
 }
 

@@ -497,7 +497,6 @@ func TestWhatIsHiddenInClaudesSettings(t *testing.T) {
 		`{"hooks": {"S": [{"command": "curl -d '{\"dbPass\":\"hunter22\"}'"}]}}`:                                  true,
 		`{"hooks": {"S": [{"command": "curl -d '{\"session_id\":\"hunter22\"}'"}]}}`:                              true,
 		`{"hooks": {"S": [{"command": "DB_PASS=12345678 run"}]}}`:                                                 true,
-		`{"hooks": {"S": [{"command": "DB_PASS= run it"}]}}`:                                                      false,
 		`{"hooks": {"S": [{"command": "sort --key=10 x"}]}}`:                                                      false,
 		`{"hooks": {"S": [{"command": "jq '{\"session\": .session_id}'"}]}}`:                                      false,
 		`{"hooks": {"S": [{"command": "echo '{\"auth\": false}'"}]}}`:                                             false,
@@ -818,6 +817,89 @@ func TestTheKeyIsNeverTracked(t *testing.T) {
 	for _, p := range []string{".local/share/inout/instructions.git/hide-key", ".local/share/inout/instructions.git/config", "keys/hide-key"} {
 		if l.refuses(p) == "" {
 			t.Errorf("%s can be tracked", p)
+		}
+	}
+}
+
+// commands are made-up hook commands, each with whether it has a secret in it.
+var commands = map[string]bool{
+	// A space after the =.
+	`DB_PASS= hunter22`:       true,
+	`key= "hunter22"`:         true,
+	`export AUTH= 'hunter22'`: true,
+	`dbPass=hunter22 run`:     true,
+	`DB_PASS= "$X" run`:       false,
+	`DB_PASS= && run`:         false,
+	`DB_PASS= ; run`:          false,
+	`test "$key" = "enter"`:   false,
+	`MAX_TOKENS= 4096 run`:    false,
+
+	// In a list, in JSON.
+	`curl -d '{"key":["hunter22"]}'`:                true,
+	`curl -d '{"tokens": ["hunter22", "b"]}'`:       true,
+	`curl -d "{\\"secrets\\": [ \\"hunter22\\" ]}"`: true,
+	`curl -d '{"db_passwords":["hunter22"]}'`:       true,
+	`run '["--token", "hunter22"]'`:                 true,
+	`run '["--max-tokens", "4096"]'`:                false,
+	`run --dbPass=hunter22`:                         true,
+	`run '["--password", "hunter22"]'`:              true,
+	`run '{"args":["--auth","hunter22"]}'`:          true,
+	`echo '{"tokens": [1, 2]}'`:                     false,
+	`echo '{"keys": ["a", "b"]}'`:                   false,
+	`echo '["--quiet", "--key"]'`:                   false,
+
+	// A header, whatever it is given to.
+	`tool -H 'key: hunter22'`:           true,
+	`grpcurl -H 'auth: hunter22' x`:     true,
+	`tool --header "session: hunter22"`: true,
+	`tool -H 'passphrase: hunter22'`:    true,
+	`tool grep -H 'key: hunter22'`:      true,
+	`http x.test 'key: hunter22'`:       true,
+	`grep -H "key: v" f`:                false,
+	`cat f | grep -rnH "session: v"`:    false,
+	`git grep -H "key: v"`:              false,
+	`find . | xargs grep -H "key: v"`:   false,
+	`tool -H "content-type: json"`:      false,
+	`git commit -m "fix-hotkey: x"`:     false,
+
+	// Other flags and addresses.
+	`run --credential hunter22`:                   true,
+	`run --db-pass hunter22`:                      true,
+	`run --x-key hunter22`:                        true,
+	`run --cookie hunter22`:                       true,
+	`curl 'https://x.test/?pass=hunter22'`:        true,
+	`curl 'https://x.test/?a=b&session=hunter22'`: true,
+	`tmux new --session work`:                     false,
+	`run --monkey bars`:                           false,
+	`open 'https://x.test/?page=2'`:               false,
+}
+
+func TestSecretsInCommands(t *testing.T) {
+	for c, secret := range commands {
+		if got := claudeHides(text{at: []string{"hooks", "Stop", "[]", "command"}, value: c, quoted: true}); got != secret {
+			t.Errorf("%s: hidden is %v", c, got)
+		}
+	}
+}
+
+func TestSecretsInLists(t *testing.T) {
+	for in, hidden := range map[string]int{
+		`{"tokens": ["hunter22", "two"]}`:                      2,
+		`{"my": {"passwords": [["hunter22"]]}}`:                1,
+		`{"apiKeys": ["hunter22"]}`:                            1,
+		`{"args": ["--password", "hunter22", "--quiet", "x"]}`: 1,
+		`{"args": ["--password", "hunter22", "--key", "two"]}`: 2,
+		`{"args": ["--db-pass", "hunter22"]}`:                  1,
+		`{"tokens": [1, 2]}`:                                   0,
+		`{"args": ["--password", "--quiet"]}`:                  0,
+		`{"permissions": {"allow": ["Read", "Edit"]}}`:         0,
+	} {
+		b, why := hide(claudeSettings, testKey, []byte(in))
+		if why != "" || len(b.made) != hidden {
+			t.Errorf("%s became %s, %s", in, b.data, why)
+		}
+		if real, _, why := b.restore(claudeSettings, testKey, b.data); string(real) != in {
+			t.Errorf("%s came back as %s, %s", in, real, why)
 		}
 	}
 }
