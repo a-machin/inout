@@ -398,9 +398,9 @@ In a split these are one press:
 
 Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
 
-`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, use `ctrl+b` `Z` to move the edges (see Arranging the panes). `ctrl+b` `F` fills the panel in any terminal.
+`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, use `ctrl+b` `Z` to move the edges (see Arranging the panes). To fill the panel in one of those, use `ctrl+b` `F`.
 
-With no split the `ctrl+alt` keys go to the program too. To send one to the program in a split, press `ctrl+b` and then the key.
+With no split these keys go to the program too. To send one to the program in a split, press `ctrl+b` and then the key.
 
 ### Adding any tab and taking one out
 
@@ -436,7 +436,7 @@ The quick keys do most of this. To change several things in a row, press `ctrl+b
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in column 2, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z` (Hide or show the columns), which leaves every pane showing.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in column 2, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
@@ -742,7 +742,7 @@ A project is a piece of work you launch ("AB-616", "Dev Env"), holding the Claud
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one that needs you. A repo's heading is its own project, the one with [the repo's main agent](#a-repos-main-agent), so going to the heading opens that. Click its arrow or press `space` to fold the repo: its marks then add up everything inside, and unfolded they're only its own project's. `■` in place of the arrow means it has no other projects. A repo with no main agent yet offers one on `enter` or a click, and asks first. Moving up and down column 1 switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With All projects picked, column 2 lists the sessions from every project, under Needs you, Working and Finished since you looked.
 
-In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
+In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt+down` and `ctrl+alt+up`), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` go through column 1 instead. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 
@@ -752,7 +752,7 @@ The line above the terminal says where you are (`inout › Decisions revamp › 
 
 **Its settings:** `.` opens them (see [A project's own settings](#a-projects-own-settings)).
 
-**Switching:** the prefix then `o` lists the projects to go to, the top level first. The prefix then `shift+tab` goes back to the project you were in before, as `cd -` does, and again comes back. The top level counts as a project, All projects doesn't, and an archived project is passed over. Going to the repo's main agent doesn't count as leaving the project you went from, as column 2 stays on it. It has no direct key; give it one in `keys` as `last-project`.
+**Switching:** the prefix then `o` lists the projects to go to, the top level first. The prefix then `shift+tab` goes back to the project you were in before, as `cd -` does, and again comes back. The top level counts as a project, All projects doesn't, and an archived project is passed over. Going to the repo's main agent doesn't count as leaving the project you went from, as column 2 stays on it. It comes with no direct key; give it one in `keys` as `last-project`.
 
 **Moving a session:** `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it. Dragging its row onto a project does it too: the row under the pointer is lit and the bar says where it would go. A group is only a label on its tabs.
 

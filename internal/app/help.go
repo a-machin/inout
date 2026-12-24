@@ -556,7 +556,7 @@ func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 		style := text // text's, or bold between two **
 		for i, part := range strings.Split(readmeLink.ReplaceAllString(s, "$1"), "`") {
 			if i%2 == 1 {
-				b.WriteString(code.Render(part))
+				b.WriteString(code.Render(strings.ReplaceAll(part, backtick, "`")))
 				continue
 			}
 			for j, words := range strings.Split(part, "**") {

@@ -735,6 +735,23 @@ func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
 			t.Errorf("%s\n got %s\nwant %s", md, got, want)
 		}
 	}
+	for own, wants := range map[string][]string{
+		"notes=none":                  {"`ctrl+b e` goes to the project's notes"},
+		"settings=none":               {"`ctrl+b ,` (or \"Settings\" in the palette) opens Settings"},
+		"notifications=prefix none":   {"press \"Notifications\" in the palette, or click the"},
+		"arrange-panes=prefix none":   {"press \"Arrange panes\" in the palette in a split"},
+		"palette=cmd+j":               {"The palette (`cmd+j`, or the prefix then `/`)", "The palette (`cmd+j`, or `ctrl+b /`)"},
+		"new-tab=ctrl+`":              {"New shell (`ctrl+" + backtick + "`, or"},
+		"move-tab-later=ctrl+alt+end": {"(`J` and `K`, or `ctrl+alt+end` and `ctrl+alt+up`)"},
+	} {
+		name, k, _ := strings.Cut(own, "=")
+		s := testSettings(t)
+		s.Keys = map[string]string{name: k}
+		got := readmeWithKeys(inout.Readme, was, keys.Resolve(s), keys.Action.Label)
+		if !slices.ContainsFunc(wants, func(want string) bool { return strings.Contains(got, want) }) {
+			t.Errorf("%s: help has none of %q", own, wants)
+		}
+	}
 	if got := readmeWithKeys(inout.Readme, was, was, keys.Action.Label); got != inout.Readme {
 		t.Error("with nothing changed the README isn't as it's written")
 	}

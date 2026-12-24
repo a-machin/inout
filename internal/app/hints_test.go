@@ -44,7 +44,7 @@ func TestCopyLineHintNeverTypes(t *testing.T) {
 		hint := "yy copy line"
 		if first != "" {
 			h.press(first)
-			hint = "y copy"
+			hint = "y copy line"
 		}
 		h.srv.take()
 		clickHint(t, h, hint)

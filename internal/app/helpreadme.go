@@ -11,7 +11,14 @@ import (
 
 // readme is the README as help shows it, with the keys that are set.
 func (m *Model) readme() string {
-	was := keys.Setup{Settings: settings.Shipped(), Plugins: m.pluginKeys, Commands: m.keymapCommands()}
+	// Another plugin's key isn't one the README is about, whatever it is.
+	var own []keys.PluginKey
+	for _, k := range m.pluginKeys {
+		if c, ok := m.pluginCommand(k.Command); ok && (c.Builtin || c.Plugin == "decisions") {
+			own = append(own, k)
+		}
+	}
+	was := keys.Setup{Settings: settings.Shipped(), Plugins: own, Commands: m.keymapCommands()}
 	return readmeWithKeys(inout.Readme, was.Keymap(), m.keymap, func(a keys.Action) string {
 		if c, ok := m.pluginCommand(string(a)); ok {
 			return c.Title
@@ -40,73 +47,78 @@ func readmeWithKeys(md string, was, now keys.Keymap, label func(keys.Action) str
 			continue
 		}
 		table := strings.HasPrefix(line, "|")
+		changed := false
 		var put []string
-		line = named.ReplaceAllStringFunc(line, func(text string) string {
+		swapped := named.ReplaceAllStringFunc(line, func(text string) string {
 			m := named.FindStringSubmatch(text)
 			if table { // where a | in a cell is written \|
 				for i := range m {
 					m[i] = strings.ReplaceAll(m[i], `\|`, "|")
 				}
 			}
-			out := keysNamed(m, was, now, label)
+			out, other := keysNamed(m, was, now, label)
 			if out == "" {
 				return text
 			}
 			if table {
 				out = strings.ReplaceAll(out, "|", `\|`)
 			}
+			changed = changed || other
 			put = append(put, out)
 			return out
 		})
+		if !changed {
+			continue
+		}
 		// Two ways to press it may be one now: "X (or X)".
 		for _, k := range put {
-			for _, or := range []string{" (or " + k + ")", ", or " + k, " or " + k} {
-				line = strings.ReplaceAll(line, k+or, k)
+			for _, or := range []string{" (or " + k + ")", ", or take " + k, ", or " + k, " or " + k, " (" + k + ")"} {
+				swapped = strings.ReplaceAll(swapped, k+or, k)
 			}
-			line = strings.ReplaceAll(line, k+" (or "+k+", or ", k+" (or ")
+			swapped = strings.ReplaceAll(swapped, k+" (or "+k+", or ", k+" (or ")
 		}
-		lines[i] = line
+		lines[i] = swapped
 	}
 	return strings.Join(lines, "\n")
 }
 
 // keysNamed is what readmeWithKeys puts for one match of its pattern: a key
 // after the prefix, or a direct key and the letters that share its ctrl and
-// shift. "" leaves it as it is.
-func keysNamed(m []string, was, now keys.Keymap, label func(keys.Action) string) string {
+// shift. changed is whether that's another key than the README's. "" is for
+// one that isn't an action's.
+func keysNamed(m []string, was, now keys.Keymap, label func(keys.Action) string) (out string, changed bool) {
 	if after := m[1]; after != "" {
 		a, ok := was.AfterPrefix(after)
 		if !ok || a == keys.SendToTab {
 			if was.Prefix() == now.Prefix() || strings.Contains(m[0], "he prefix then ") {
-				return ""
+				return "", false
 			}
-			return "`" + now.Prefix() + " " + after + "`"
+			return codeKey(now.Prefix() + " " + after), true
 		}
 		if does, _ := now.AfterPrefix(after); does == a && was.Prefix() == now.Prefix() {
-			return ""
+			return codeKey(now.Prefix() + " " + after), false
 		}
-		return keyOrLabel(prefixKey(now, a), a, now, label)
+		return keyOrLabel(prefixKey(now, a), a, now, label), true
 	}
 	first := m[2]
 	if keys.CanonKey(first) == was.Prefix() {
 		switch now.Prefix() {
 		case was.Prefix():
-			return ""
+			return "", false
 		case "":
-			return "the prefix"
+			return "the prefix", true
 		}
-		return "`" + now.Prefix() + "`" + m[3]
+		return codeKey(now.Prefix()) + m[3], true
 	}
 	all := []string{first}
 	mods := first[:strings.LastIndex(first, "+")+1]
 	for _, more := range strings.Split(m[3], " / ")[1:] {
 		all = append(all, mods+strings.Trim(more, "`"))
 	}
-	changed := false
 	for i, k := range all {
 		a, ok := was.Direct(k)
 		if !ok {
-			return "" // a key of a list's or a box's own
+			return "", false // a key of a list's or a box's own
 		}
 		if does, _ := now.Direct(k); does == a {
 			all[i] = "`" + k + "`"
@@ -115,10 +127,7 @@ func keysNamed(m []string, was, now keys.Keymap, label func(keys.Action) string)
 		changed = true
 		all[i] = keyOrLabel(now.DirectKey(a), a, now, label)
 	}
-	if !changed {
-		return ""
-	}
-	return strings.Join(all, " / ")
+	return strings.Join(all, " / "), changed
 }
 
 // keyOrLabel is k, or a's other key when it has none of that kind, or for one
@@ -130,7 +139,15 @@ func keyOrLabel(k string, a keys.Action, now keys.Keymap, label func(keys.Action
 	if k == "" {
 		return `"` + label(a) + `" in the palette`
 	}
-	return "`" + k + "`"
+	return codeKey(k)
+}
+
+// backtick stands for the key ` between two of the README's own.
+const backtick = "\x01"
+
+// codeKey is key k as the README writes one.
+func codeKey(k string) string {
+	return "`" + strings.ReplaceAll(cmdNames(k), "`", backtick) + "`"
 }
 
 // prefixKey is a's key after the prefix, a plugin command's too.

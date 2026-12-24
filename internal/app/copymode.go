@@ -157,10 +157,17 @@ func (m *Model) copyHints() []Hint {
 	if m.copy.search != nil {
 		return fieldHints("find")
 	}
-	// With nothing selected y and p wait for what to take, and twice is the
-	// line. Once one waits, one more is enough.
+	switch m.copy.op { // y or p was pressed, and waits for what to take
+	case "y":
+		return []Hint{{Key: "y", Label: "copy line", Press: "y"}, {Key: "$", Label: "to its end", Press: "$"}, {Key: "iw ip", Label: "word, paragraph"}}
+	case "p":
+		return []Hint{{Key: "p", Label: "pin line", Press: "p"}, {Key: "$", Label: "to its end", Press: "$"}, {Key: "iw ip", Label: "word, paragraph"}}
+	case "yi", "pi":
+		return []Hint{{Key: "w", Label: "word", Press: "w"}, {Key: "p", Label: "paragraph", Press: "p"}}
+	}
+	// With nothing selected twice is the line.
 	copies, pins := Hint{Key: "yy", Label: "copy line", Press: "yy"}, Hint{Key: "pp", Label: "pin line", Press: "pp"}
-	if _, selected := m.copy.region(); selected || m.copy.op != "" {
+	if _, selected := m.copy.region(); selected {
 		copies, pins = Hint{Key: "y", Label: "copy", Press: "y"}, Hint{Key: "p", Label: "pin", Press: "p"}
 	}
 	hints := []Hint{
