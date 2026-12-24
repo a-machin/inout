@@ -268,6 +268,12 @@ func (c *client) handle(m protocol.Message) bool {
 			c.callSettings(m)
 			return true
 		}
+		if m.Op == "act" { // and so may a plugin's command
+			if _, _, _, ok := c.srv.pluginAction(m.Args); ok {
+				c.actPlugin(m)
+				return true
+			}
+		}
 		if m.Op == "ask" {
 			c.askUser(m)
 			return true

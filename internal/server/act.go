@@ -75,7 +75,7 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	if a.Action = strings.TrimSpace(a.Action); a.Action == "" {
-		return actList(), nil
+		return actList() + s.pluginActs(), nil
 	}
 	what, ok := acts.Find(a.Action)
 	if !ok {

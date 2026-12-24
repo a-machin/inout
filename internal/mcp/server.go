@@ -14,6 +14,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -274,8 +275,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
-		func(a actArgs) (string, any) { return "act", a })
+	addWithin(m, s, "run_action", "Runs one of InOut's own actions, or a plugin's command, by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
+		actWait, func(a actArgs) (string, any) { return "act", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
 	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
@@ -450,6 +451,15 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 		}
 		return &res, nil
 	}
+}
+
+// actWait is how long the act call gives the server: a plugin's command may ask
+// the user first, for 10 minutes at most.
+func actWait(a actArgs) time.Duration {
+	if _, own := acts.Find(strings.TrimSpace(a.Action)); own || a.Action == "" {
+		return callWait
+	}
+	return 11 * time.Minute
 }
 
 // settingsWait is how long a settings call gives the server: one that changes

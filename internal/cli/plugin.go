@@ -62,12 +62,24 @@ var (
 		forms:    []string{"inout plugin doctor [<id>]"},
 		examples: []string{"inout plugin doctor", "inout plugin doctor tally"},
 	}
+	pluginOffUsage = usage{
+		what:     "Turns a plugin off, a built-in one too: it stops, and its commands, keys and panels go. Its settings and what it has saved stay.",
+		forms:    []string{"inout plugin off <id>"},
+		examples: []string{"inout plugin off tally"},
+	}
+	pluginOnUsage = usage{
+		what:     "Turns a plugin that's off on again.",
+		forms:    []string{"inout plugin on <id>"},
+		examples: []string{"inout plugin on tally"},
+	}
 	pluginUsage = usage{
 		what: "Installs, lists, removes and checks plugins. Run inout plugin <subcommand> --help for its flags.",
 		forms: []string{
 			"inout plugin install [<folder> | <git url>@<tag>] [--yes]",
 			"inout plugin list",
 			"inout plugin remove <id> [--data] [--yes]",
+			"inout plugin off <id>",
+			"inout plugin on <id>",
 			"inout plugin doctor [<id>]",
 		},
 		examples: []string{"inout plugin list"},
@@ -101,7 +113,8 @@ type pluginCmd struct {
 	// restart is the plugins installed in this run, for the server to start
 	// afresh.
 	restart []string
-	removed bool
+	// changed is that one was removed or turned on or off.
+	changed bool
 }
 
 // Plugin is `inout plugin install [<folder> | <git url>@<tag>] [--yes]`,
@@ -137,6 +150,11 @@ func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(s
 			return usage()
 		}
 		code = c.remove(rest[0], slices.Contains(args[1:], "--data"))
+	case "off", "on":
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
+			return usage()
+		}
+		code = c.turn(args[1], args[0] == "on")
 	case "list":
 		if len(args) != 1 {
 			return usage()
@@ -152,7 +170,7 @@ func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(s
 	}
 	if len(c.restart) > 0 {
 		c.tell(map[string][]string{"restart": c.restart})
-	} else if c.removed {
+	} else if c.changed {
 		c.tell(nil)
 	}
 	return code
@@ -486,7 +504,8 @@ func owns(name string) string {
 
 // describePlan prints what m asks for, and says whether to ask A: always for
 // a new plugin, for an update only when it wants a permission not yet
-// granted or comes from somewhere else.
+// granted, says agents may run another of its commands without asking, or comes
+// from somewhere else.
 func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installed, isUpdate bool) bool {
 	c.say("%s %s (%s), from %s", m.Name, m.Version, m.ID, p.describe())
 	asked := m.Permissions
@@ -513,6 +532,22 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 	case !isUpdate:
 		c.say("It asks for no permissions.")
 	}
+	var unasked []string
+	for _, cmd := range m.Commands {
+		if cmd.Agents && (!isUpdate || replaces || !slices.Contains(old.Agents, cmd.ID)) {
+			unasked = append(unasked, cmd.Title)
+		}
+	}
+	if len(unasked) > 0 {
+		lead := "Agents may run these without asking you:"
+		if isUpdate && !replaces {
+			lead = "Agents may now also run these without asking you:"
+		}
+		c.say(lead)
+		for _, one := range unasked {
+			c.say("  %s", one)
+		}
+	}
 	if len(m.Keys) > 0 {
 		var ks []string
 		for _, k := range m.Keys {
@@ -526,7 +561,7 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 	if len(asked) > 0 || !isUpdate {
 		c.say("These permissions limit what it does through InOut, not what it can do on this Mac.")
 	}
-	return !isUpdate || len(asked) > 0 || replaces
+	return !isUpdate || len(asked) > 0 || replaces || len(unasked) > 0
 }
 
 // build runs the manifest's build command in the plugin's folder, its output
@@ -574,7 +609,7 @@ func (c *pluginCmd) record(m *plugin.Manifest, p plan, answers map[string]string
 			return c.fail("saving your keys: %v", err)
 		}
 	}
-	reg.Put(m.ID, plugin.Installed{Source: p.source, Tag: p.tag, Granted: slices.Clone(m.Permissions), Enabled: true})
+	reg.Put(m.ID, plugin.Installed{Source: p.source, Tag: p.tag, Granted: slices.Clone(m.Permissions), Enabled: true, Agents: m.ForAgents()})
 	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
 		return c.fail("%v", err)
 	}
@@ -860,13 +895,64 @@ func saveKeys(answers map[string]string) error {
 	return claudewire.WriteFileAtomically(target, out.Bytes(), mode)
 }
 
+// turn turns plugin id on or off. A session's is asked about in InOut's window:
+// on starts a program, and off can stop what the user relies on.
+func (c *pluginCmd) turn(id string, on bool) int {
+	word, what := "off", "It stops, and its commands, keys and panels go until it's on again. Its settings and what it has saved stay."
+	if on {
+		word, what = "on", "It starts its program, with the permissions it was installed with."
+	}
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	was, listed := reg.Plugins[id]
+	builtin := plugin.IsBuiltin(id)
+	if !listed && !builtin {
+		return c.fail("no plugin %q is installed", id)
+	}
+	name := title(id)
+	if (was.Enabled || !listed) == on {
+		c.say("%s is %s already.", name, word)
+		return 0
+	}
+	own, yes, err := agreedUnlessOwn(context.Background(), c.env("INOUT_TAB_ID"), question{Title: "Turn the plugin " + name + " " + word + "?", Body: what, Yes: "turn it " + word}, paths.ConfigDir(), paths.StateDir())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	if !own && !yes {
+		c.say("Nothing changed.")
+		return 0
+	}
+	// The answer can take minutes, and it may have been updated meanwhile.
+	if reg, err = plugin.LoadRegistry(paths.PluginsFile()); err != nil {
+		return c.fail("%v", err)
+	}
+	now, there := reg.Plugins[id]
+	if there != listed || !reflect.DeepEqual(now, was) {
+		return c.fail("%s changed while you were being asked, so nothing was done: run it again", name)
+	}
+	now.Enabled = on
+	reg.Put(id, now)
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		return c.fail("%v", err)
+	}
+	back := "on"
+	if on {
+		back = "off"
+	}
+	c.say("%s is %s. inout plugin %s %s undoes it.", name, word, back, id)
+	c.changed = true
+	return 0
+}
+
 func (c *pluginCmd) remove(id string, data bool) int {
 	reg, err := plugin.LoadRegistry(paths.PluginsFile())
 	if err != nil {
 		return c.fail("%v", err)
 	}
 	if plugin.IsBuiltin(id) {
-		return c.fail("%s is built in: turn it off in plugins.json instead", title(id))
+		return c.fail("%s is built in: turn it off with inout plugin off %s instead", title(id), id)
 	}
 	if _, ok := reg.Plugins[id]; !ok {
 		return c.fail("no plugin %q is installed", id)
@@ -929,7 +1015,7 @@ func (c *pluginCmd) remove(id string, data bool) int {
 			c.say("Your keys setting still names %s; take it out if you don't want it.", strings.Join(named, ", "))
 		}
 	}
-	c.removed = true
+	c.changed = true
 	return 0
 }
 

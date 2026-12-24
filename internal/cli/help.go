@@ -211,6 +211,8 @@ var usages = map[string]usage{
 	"plugin install":   pluginInstallUsage,
 	"plugin list":      pluginListUsage,
 	"plugin remove":    pluginRemoveUsage,
+	"plugin off":       pluginOffUsage,
+	"plugin on":        pluginOnUsage,
 	"plugin doctor":    pluginDoctorUsage,
 	"install-claude":   setupUsage,
 	"setup":            setupUsage,

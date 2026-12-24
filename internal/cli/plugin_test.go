@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1090,7 +1091,7 @@ func TestRemove(t *testing.T) {
 				}
 			}
 			code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
-			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
+			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off with inout plugin off notes instead") {
 				t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
 			}
 		}
@@ -1795,5 +1796,80 @@ func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 	}
 	if a, _ := km.AfterPrefix("@"); a != "tally.show" {
 		t.Errorf("prefix @ is %q", a)
+	}
+}
+
+// What agents may run unasked is said and agreed to, once for each command.
+func TestInstallingSaysWhatAgentsMayRun(t *testing.T) {
+	pluginEnv(t)
+	command := func(name string, agents bool) string {
+		return fmt.Sprintf("\n[[commands]]\nid = \"tally.%s\"\ntitle = \"Tally: %s\"\nagents = %t\n", name, name, agents)
+	}
+	dir := pluginFiles{id: "tally", extra: command("show", true) + command("reset", false)}.folder(t)
+	code, out, errOut := runPlugin(t, "y\n", "install", dir)
+	if code != 0 || !strings.Contains(out, "Agents may run these without asking you:\n  Tally: show\n") || strings.Contains(out, "Tally: reset") {
+		t.Fatalf("exit %d, %s\n%s", code, errOut, out)
+	}
+	if got := installed(t).Plugins["tally"].Agents; !slices.Equal(got, []string{"tally.show"}) {
+		t.Fatalf("agreed to %v", got)
+	}
+
+	update := pluginFiles{id: "tally", extra: command("show", true) + command("reset", true)}.files()[plugin.ManifestFile]
+	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(update), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const now = "Agents may now also run these without asking you:\n  Tally: reset\n"
+	code, out, _ = runPlugin(t, "n\n", "install", dir)
+	if code != 0 || !strings.Contains(out, now) || !strings.Contains(out, "[y/N]") {
+		t.Fatalf("the update: exit %d\n%s", code, out)
+	}
+	if got := installed(t).Plugins["tally"].Agents; !slices.Equal(got, []string{"tally.show"}) {
+		t.Fatalf("after a no it's %v", got)
+	}
+	if code, _, errOut = runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	if got := installed(t).Plugins["tally"].Agents; len(got) != 2 {
+		t.Fatalf("after a yes it's %v", got)
+	}
+	if code, out, _ = runPlugin(t, "", "install", dir); code != 0 || strings.Contains(out, "[y/N]") {
+		t.Errorf("with nothing new: exit %d\n%s", code, out)
+	}
+}
+
+func TestTurningAPluginOffAndOn(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally"}.folder(t)
+	if code, _, errOut := runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	was := installed(t).Plugins["tally"]
+
+	// A session's is asked about in the window.
+	asked := inWindow(t, "no")
+	if code, out, _ := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "Nothing changed") || !installed(t).Plugins["tally"].Enabled {
+		t.Fatalf("a no: exit %d, %s", code, out)
+	}
+	if len(*asked) != 1 || (*asked)[0].Title != "Turn the plugin Tally off?" || !(*asked)[0].Own {
+		t.Fatalf("asked %+v", *asked)
+	}
+	inWindow(t, "yes")
+	if code, out, errOut := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "inout plugin on tally") {
+		t.Fatalf("off: exit %d, %s%s", code, out, errOut)
+	}
+	if installed(t).Plugins["tally"].Enabled {
+		t.Error("it's still on")
+	}
+	if code, out, _ := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "off already") {
+		t.Errorf("off again: exit %d, %s", code, out)
+	}
+	if code, _, errOut := runPluginAsIs(t, "", "on", "tally"); code != 0 {
+		t.Fatal(errOut)
+	}
+	if got := installed(t).Plugins["tally"]; !reflect.DeepEqual(got, was) {
+		t.Errorf("off and on left %+v, want %+v", got, was)
+	}
+	if code, _, errOut := runPluginAsIs(t, "", "off", "nope"); code != 1 || !strings.Contains(errOut, "no plugin") {
+		t.Errorf("one that isn't installed: exit %d, %s", code, errOut)
 	}
 }

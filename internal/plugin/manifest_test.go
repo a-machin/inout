@@ -280,6 +280,13 @@ func TestParseRefuses(t *testing.T) {
 		{"other plugin's command", func(s string) string {
 			return strings.Replace(s, `command = "tally.reset"`, `command = "other.reset"`, 1)
 		}, []string{"other.reset", "isn't its own"}},
+		{"agents on a panel's command", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"
+agents = true`, 1)
+		}, []string{"agents is for"}},
+		{"long agentsText", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `agentsText = "`+strings.Repeat("a", 31)+`"`, 1)
+		}, []string{"agentsText", "at most 30"}},
 		{"unknown panel", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `panel = "nope"`, 1)
 		}, []string{"panel nope"}},

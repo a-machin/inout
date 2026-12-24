@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/acts"
 )
 
 // actFlags are the flags of inout act.
@@ -16,7 +18,7 @@ var actFlags = []flagDoc{
 }
 
 var actUsage = usage{
-	what:  "Runs one of InOut's own actions in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere apart: only run one of those when they asked to go. A tab is its id, its number in this project or its name.",
+	what:  "Runs one of InOut's own actions, or a plugin's command, in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere apart: only run one of those when they asked to go. A tab is its id, its number in this project or its name.",
 	forms: []string{"inout act", "inout act <action> [<tab, project or heading>] " + synopsis(actFlags)},
 	flags: actFlags,
 	examples: []string{
@@ -86,7 +88,11 @@ func Act(args []string, stdout, stderr io.Writer, env func(string) string) int {
 		return fail("not running in an InOut tab")
 	}
 	var answer string
-	if err := ask("act", tab, a, &answer); err != nil {
+	wait := commandWait
+	if _, own := acts.Find(a.Action); !own && a.Action != "" {
+		wait = answerWait // a plugin's command may ask in InOut's window first
+	}
+	if err := askWithin(wait, "act", tab, a, &answer); err != nil {
 		return fail(err.Error())
 	}
 	fmt.Fprintln(stdout, answer)

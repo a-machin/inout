@@ -582,6 +582,16 @@ func TestBadgeWhenContent(t *testing.T) {
 		t.Fatalf("got %q, want %q", b, want)
 	}
 
+	// With the line given, as an agent gives it, no text field opens.
+	h.notify("command/run", map[string]any{"command": "notes.line", "tab": "t3", "window": "", "text": "from an\nagent"})
+	eventually(t, "the agent's line", func() bool {
+		b, _ := os.ReadFile(notePath(one, note))
+		return strings.HasSuffix(string(b), "- 09:07 from an agent\n")
+	})
+	if n := h.count("input/show", nil); n != 2 {
+		t.Fatalf("%d text fields, want the 2 from before", n)
+	}
+
 	// Emptied by hand, the badge goes at the next refresh.
 	os.WriteFile(notePath(one, "20261201-aaaa"), []byte("# Full\n"), 0o644)
 	h.notify("tab/changed", map[string]any{"tab": map[string]any{"id": "t1"}})

@@ -55,6 +55,13 @@ type Plugin struct {
 	Selections []Selection
 }
 
+// AgentsMayRun is whether an agent may run cmd, one of p's commands, without
+// the user being asked: p marks it so and, unless it's built in, the user has
+// agreed.
+func (p *Plugin) AgentsMayRun(cmd Command) bool {
+	return cmd.Agents && (p.Builtin || slices.Contains(p.Installed.Agents, cmd.ID))
+}
+
 // Refusal is a plugin left out whole. Reason is one line; Detail is every
 // problem found, one per line, for doctor.
 type Refusal struct {
