@@ -100,6 +100,14 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 		if ask.Project, err = s.actProject(from, a.On); err != nil {
 			return nil, err
 		}
+		if what.Name == "harness" && ask.Project != "" && s.tabs.mainID(ask.Project) == "" {
+			if !s.hasYes("act", caller) {
+				return nil, needsYes{error: fmt.Errorf("%s's main agent isn't running, and going there would start it", s.projectWords(ask.Project))}
+			}
+			if _, err := s.startMain(ask.Project, ""); err != nil {
+				return nil, err
+			}
+		}
 	case acts.Heading:
 		ask.Heading = strings.TrimSpace(a.On)
 	}
@@ -333,7 +341,13 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.calls[op](caller, raw)
+	out, err := s.calls[op](caller, raw)
+	var no needsYes
+	if errors.As(err, &no) {
+		no.op, no.args = op, raw
+		return nil, no
+	}
+	return out, err
 }
 
 // actHistory is the tabs that closed lately, one to a line.

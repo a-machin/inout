@@ -547,6 +547,9 @@ type Server struct {
 	// askMu guards asks, the questions of InOut's own waiting for A (ask.go).
 	askMu sync.Mutex
 	asks  map[string]*asked
+	// yesTo is each op a session is making with the user's yes to it, and
+	// yesTurns what keeps a session to one call at a time (see runFor).
+	yesTo, yesTurns sync.Map
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -901,10 +904,27 @@ const slowCall = 2 * time.Second
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
+	out, err := s.run(m)
+	if err != nil {
+		reply.Error = err.Error()
+		return reply
+	}
+	if out != nil {
+		b, err := json.Marshal(out)
+		if err != nil {
+			reply.Error = fmt.Sprintf("the answer to %s couldn't be sent: %v", m.Op, err)
+			return reply
+		}
+		reply.Data = b
+	}
+	return reply
+}
+
+// run does what call m asks, and gives its answer.
+func (s *Server) run(m protocol.Message) (any, error) {
 	h, ok := s.calls[m.Op]
 	if !ok {
-		reply.Error = fmt.Sprintf("the server doesn't know the call %q", m.Op)
-		return reply
+		return nil, fmt.Errorf("the server doesn't know the call %q", m.Op)
 	}
 	began := time.Now()
 	// A plugin's tool may take its time, and has a limit of its own.
@@ -923,19 +943,7 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
 	}
-	if err != nil {
-		reply.Error = err.Error()
-		return reply
-	}
-	if out != nil {
-		b, err := json.Marshal(out)
-		if err != nil {
-			reply.Error = fmt.Sprintf("the answer to %s couldn't be sent: %v", m.Op, err)
-			return reply
-		}
-		reply.Data = b
-	}
-	return reply
+	return out, err
 }
 
 func (s *Server) accept(ln net.Listener) {

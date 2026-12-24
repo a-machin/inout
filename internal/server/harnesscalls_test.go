@@ -893,8 +893,9 @@ func TestHarnessHistory(t *testing.T) {
 	}
 }
 
-// Only the harness and main agents make, close and restore projects, move tabs
-// and list roles, and only the harness writes roles and searches its history;
+// Only the harness and main agents make, close and restore projects and move
+// tabs by themselves (any session may once the user says yes: see
+// yesfirst_test.go), and only the harness writes roles and searches its history;
 // a main agent reads only its own
 // project's status; only a one-session project's session grows it.
 func TestHarnessToolsRefusedForOthers(t *testing.T) {
@@ -922,7 +923,6 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"project-create", ids["builder"], map[string]any{"name": "x", "shape": "planned"}, "only the harness or a main agent can make a project"},
 		{"project-create", float.Record.ID, map[string]any{"name": "x", "shape": "planned"}, "only the harness or a main agent can make a project"},
 		{"move-tab", ids["builder"], map[string]any{"id": ids["builder"], "project": ""}, "only the harness or a main agent can move a tab"},
-		{"roles-list", ids["builder"], nil, "only the harness or a main agent can list roles"},
 		{"role-write", ids["main"], map[string]any{"name": "x", "content": "x"}, "only the harness can write a role"},
 		{"harness-history", ids["builder"], map[string]any{"query": "x"}, "only the harness can search its history"},
 		{"project-status", ids["main"], map[string]any{"project": q.ID}, "only the harness or this project's main agent can read its status"},

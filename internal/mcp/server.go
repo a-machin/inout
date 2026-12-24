@@ -65,7 +65,7 @@ type (
 	noArgs   struct{}
 	flagArgs struct {
 		Text string `json:"text" jsonschema:"one short line saying what you're stuck on, or empty to clear the flag"`
-		ID   string `json:"id,omitempty" jsonschema:"another tab to flag or clear, from list_tabs (the harness and main agents only; this tab when left out)"`
+		ID   string `json:"id,omitempty" jsonschema:"another tab to flag or clear, from list_tabs (this tab when left out)"`
 	}
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
@@ -244,7 +244,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, or paused for one the user stopped), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (the harness and main agents can light up or clear another tab, with id).",
+	addAsking(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (with id another tab, only when the user asks; unless you're the harness or a main agent InOut asks them first).",
 		func(a flagArgs) (string, any) {
 			if a.ID != "" && a.ID != s.tab {
 				return "flag-tab", a
@@ -274,11 +274,11 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
+	addAsking(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them.",
 		func(a actArgs) (string, any) { return "act", a })
-	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
+	addAsking(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab, one this session opened or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
-	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
+	addAsking(m, s, "close_tab", "Closes a tab this session opened, or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
@@ -309,7 +309,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state (as list_tabs has it, with stopped and background), seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
-	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
+	addAsking(m, s, "project_set_repo", "Sets which git repo a project belongs in, when the user says which (the harness for any and a main agent for its own; for any other session InOut asks the user first), and gives the repo's folder.",
 		func(a projectSetRepoArgs) (string, any) {
 			// A relative path is made full here, as the server isn't in this folder.
 			if strings.Contains(a.Repo, "/") {
@@ -327,7 +327,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "settings", a
 		})
-	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
+	addAsking(m, s, "repo_home_create", "When the user asks for a repo to have a main agent (unless you're the harness InOut asks them first): makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
 				a.Repo = absolute(a.Repo)
@@ -336,24 +336,24 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "repo_memory", "What the main agent of this project's repo keeps about the repo (rules, decisions and why, lessons), to read before a choice that could go against it, and to add to it post to its project with forum_post (whoami's repoHome names it).",
 		func(noArgs) (string, any) { return "repo-memory", nil })
-	add(m, s, "project_create", "The harness or a project's main agent, when the user asks for one (never pass it on to the harness): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one (only the harness can when it has a main agent), and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+	addAsking(m, s, "project_create", "When the user asks for a project (never pass it on to the harness; unless you're the harness or a main agent InOut asks them first): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one (only the harness can when it has a main agent), and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)
 			}
 			return "project-create", a
 		})
-	add(m, s, "move_tab", "The harness or a project's main agent only, when the user asks: moves any tab but its own, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
+	addAsking(m, s, "move_tab", "When the user asks (unless you're the harness or a main agent InOut asks them first): moves any tab, for a main agent not its own, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
-	add(m, s, "roles_list", "The harness and main agents: every role with its description, model and plugins.",
+	add(m, s, "roles_list", "Every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
-	add(m, s, "role_write", "The harness only: saves a new role when none fits (never over one that is there, never the harness), and gives its file.",
+	addAsking(m, s, "role_write", "Saves a new role when none fits (unless you're the harness InOut asks the user first; never over one that is there, never the harness), and gives its file.",
 		func(a roleWriteArgs) (string, any) { return "role-write", a })
 	add(m, s, "project_grow", "The session of a one-session project only, once the user has said yes on its tab: starts a main agent in the planner role above this session with the brief, and gives its tab id.",
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
-	add(m, s, "project_restore", "The harness or a project's main agent, when the user asks: brings an archived project back.",
+	addAsking(m, s, "project_restore", "When the user asks (unless you're the harness or a main agent InOut asks them first): brings an archived project back.",
 		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
-	add(m, s, "project_close", "The harness or a project's main agent: archives a project, closing its forum and session tabs (your own last), your own project once it's finished or any other when the user asks, and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
+	addAsking(m, s, "project_close", "For the harness or a main agent, or any other session once InOut has asked the user: archives a project, closing its forum and session tabs (your own last), your own project once it's finished or any other when the user asks, and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
 		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
@@ -456,7 +456,7 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 // something may ask the user first, for 10 minutes at most.
 func settingsWait(a settingsArgs) time.Duration {
 	if a.Value != nil || a.Clear || a.Undo != "" {
-		return 11 * time.Minute
+		return askWait
 	}
 	return callWait
 }
@@ -474,6 +474,15 @@ func startWait(a startArgs) time.Duration {
 // answers with what the server answered.
 func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (string, any)) {
 	addWithin(m, s, name, about, func(In) time.Duration { return callWait }, op)
+}
+
+// askWait is how long a call gives the server when the user may be asked about
+// it first, for 10 minutes at most.
+const askWait = 11 * time.Minute
+
+// addAsking is add for a call the user may be asked about.
+func addAsking[In any](m *sdk.Server, s *server, name, about string, op func(In) (string, any)) {
+	addWithin(m, s, name, about, func(In) time.Duration { return askWait }, op)
 }
 
 // addWithin is add giving the server as long as wait says for the arguments.

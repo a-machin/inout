@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -176,6 +177,17 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.ownSettings(a, who, ask)
 	}
 	p, err := s.settingsProject(r, a.Project)
+	if errors.As(err, new(needsYes)) {
+		if err = nil; a.Value != nil || a.Clear { // any session may see them
+			var to json.RawMessage
+			if a.Value != nil {
+				if to, err = settings.Raw(*a.Value); err != nil {
+					return nil, err
+				}
+			}
+			err = s.askForProject(p, a.Name, to, ask)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -215,9 +227,50 @@ func (s *Server) settingsProject(r store.TabRecord, named string) (work.Project,
 	}
 	p, err := s.projectNamed(named, false)
 	if err == nil && p.ID != own && !mainAgent(r, s.mainOf) {
-		err = errors.New("only the harness and main agents see or change the settings of a project they aren't in")
+		err = needsYes{error: errors.New("only the harness and main agents see or change the settings of a project they aren't in")}
 	}
 	return p, err
+}
+
+// askForProject asks the user about giving p's setting name the value to (nil
+// clears it), from a session that isn't in p.
+func (s *Server) askForProject(p work.Project, name string, to json.RawMessage, ask asker) error {
+	d := s.declared()
+	was := func() (json.RawMessage, error) {
+		now, err := s.project(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		of := s.settingsOf(now)
+		at := slices.IndexFunc(of, func(v projectSetting) bool { return v.Name == name })
+		if at < 0 {
+			return nil, errors.New(visible(name) + " isn't a setting a project can have")
+		}
+		if of[at].Project == nil {
+			return nil, nil
+		}
+		return settings.Raw(of[at].Project)
+	}
+	before, err := was()
+	if err != nil {
+		return err
+	}
+	says := func(whole bool) string {
+		return "Now: " + oldValue(d, name, before, "not set") + "\nIt would be: " + newValue(d, name, to, "not set", whole)
+	}
+	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", name, claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
+	if whole := says(true); whole != q.Body {
+		q.Whole = whole
+	}
+	if err := saidYes(ask(q)); err != nil {
+		return err
+	}
+	if now, err := was(); err != nil {
+		return err
+	} else if !settings.SameValue(now, before) {
+		return errors.New("it changed while the user was being asked, so nothing was changed: try again")
+	}
+	return nil
 }
 
 // projectAnswer is project id's settings, or the one called name.
@@ -419,16 +472,8 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 	if q.Whole == q.Body {
 		q.Whole = ""
 	}
-	answer, err := ask(q)
-	switch {
-	case err != nil:
+	if err := saidYes(ask(q)); err != nil {
 		return err
-	case answer == askNobody:
-		return errors.New("InOut's window has to be open, as only the user can say yes to this, there")
-	case answer == askLate:
-		return errors.New("nobody answered in InOut's window, so nothing was changed")
-	case answer != askYes:
-		return errors.New("the user said no, so nothing was changed")
 	}
 	// The answer can take minutes, and was to what the question said.
 	for i, m := range moves {
@@ -762,7 +807,7 @@ func (s *Server) settingChanges(r store.TabRecord) (any, error) {
 			break
 		}
 		if c.Project != "" {
-			if _, err := s.settingsProject(r, c.Project); err != nil {
+			if _, err := s.settingsProject(r, c.Project); err != nil && !errors.As(err, new(needsYes)) {
 				continue
 			}
 		}
@@ -799,6 +844,9 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 	c := all[at]
 	if c.Project != "" {
 		p, err := s.settingsProject(r, c.Project)
+		if errors.As(err, new(needsYes)) {
+			err = s.askForProject(p, c.Name, c.From, ask)
+		}
 		if err != nil {
 			return nil, err
 		}
