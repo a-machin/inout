@@ -25,7 +25,7 @@ Status: written, not compiled. No test has been run. A fresh reviewer has read t
 
 ## How it knows
 
-The server marks a tab as an agent's when the tab that opened it had a Claude session, or runs another agent (`byAgent` on the tab's record and in the list windows get). `openedBy` can't say it: it's left empty for a main agent put above another, and set for a tab opened from Ash's own shell. A closed tab doesn't keep the mark, as it's Ash who reopens one.
+The server marks a tab as an agent's when the tab that opened it is a Claude's, has a Claude running in it, or runs another agent (`byAgent` on the tab's record and in the list windows get). `openedBy` can't say it: it's left empty for a main agent put above another, and set for a tab opened from Ash's own shell. A closed tab doesn't keep the mark, as it's Ash who reopens one.
 
 The window compares each tab list with the one before. The first list a window has is no news.
 

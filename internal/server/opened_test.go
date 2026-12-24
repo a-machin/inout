@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // The window is told which tabs an agent opened: not those from the user's own
 // shell or window, and not a closed one that was reopened.
 func TestTheWindowIsToldWhatAnAgentOpened(t *testing.T) {
-	srv, ts, ids, dir := callServer(t, "caller", "plain")
+	srv, ts, ids, dir := callServer(t, "caller", "plain", "hookless")
 	withSession(ts, ids["caller"], "sess-1")
 	said := func(id string) bool {
 		t.Helper()
@@ -32,6 +33,10 @@ func TestTheWindowIsToldWhatAnAgentOpened(t *testing.T) {
 	agents := open(ids["caller"])
 	if !said(agents) {
 		t.Error("a tab an agent opened isn't said to be")
+	}
+	ts.update(ids["hookless"], func(r *store.TabRecord) bool { r.Kind = "claude"; return true })
+	if !said(open(ids["hookless"])) {
+		t.Error("a tab opened by a Claude whose hooks say nothing isn't said to be an agent's")
 	}
 	if said(open(ids["plain"])) {
 		t.Error("a tab opened from the user's own shell is said to be an agent's")

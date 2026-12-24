@@ -510,7 +510,8 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	case o.Under && !place.Record.FloatShell && !place.Record.SpaceTab():
 		rec.Parent = place.Record.ID
 	}
-	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Claude != nil
+	// A Claude tab counts before its first hook too, and without any set up.
+	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
 	if !o.Unowned {
 		rec.OpenedBy = &store.Opener{Tab: opener}
 		if from.Record.Kind == agentKind {
