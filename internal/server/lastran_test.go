@@ -34,6 +34,7 @@ func TestRanCommandLeavesSecretsOut(t *testing.T) {
 		"claude …":                      {"claude", "--resume", "abc"},
 		"echo …":                        {"echo", "hunter"},
 		"printf …":                      {"/usr/bin/printf", "hunter"},
+		"time echo …":                   {"time", "echo", "hunter"},
 	} {
 		if got := ranCommand(args); got != want {
 			t.Errorf("%q is kept as %q, want %q", args, got, want)

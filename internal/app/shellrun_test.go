@@ -100,8 +100,16 @@ func TestShellRowColours(t *testing.T) {
 	if got := h.m.stateText(row.Right, lipgloss.NewStyle()); !strings.Contains(got, red) {
 		t.Errorf("%q has no %q", got, red)
 	}
-	if !h.m.anyWorking() {
-		t.Error("the time of a running shell doesn't go up")
+}
+
+// The time of a running command goes up with no session working, and nothing
+// ticks once it has ended.
+func TestARunningShellKeepsTime(t *testing.T) {
+	for want, run := range map[bool]*protocol.ShellRun{true: ranFor("make", time.Minute), false: endedIn("make", 0, time.Minute)} {
+		h := colWindow(t, []protocol.TabInfo{{ID: "s", Kind: "shell", Name: "zsh", Ran: run}}, nil, "")
+		if got := h.m.anyWorking(); got != want {
+			t.Errorf("%+v: ticking is %v", *run, got)
+		}
 	}
 }
 

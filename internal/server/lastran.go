@@ -21,7 +21,7 @@ var (
 )
 
 // ranSays are the programs whose words are often a secret on its way into a
-// pipe, so none of them are kept.
+// pipe, so none after one of them are kept, wherever it comes ("time echo").
 var ranSays = []string{"echo", "print", "printf"}
 
 // ranWords is how many words are kept after the program's name.
@@ -50,7 +50,7 @@ func ranCommand(args []string) string {
 	}
 	out, more := []string{name}, false
 	for _, a := range args[1:] {
-		if more = slices.Contains(ranSays, name); more {
+		if more = slices.Contains(ranSays, out[len(out)-1]); more {
 			break
 		}
 		if script := filepath.Base(a); len(out) == 1 && ranScript.MatchString(script) {

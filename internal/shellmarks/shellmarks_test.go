@@ -98,11 +98,11 @@ func zshRuns(t *testing.T, env []string, rc string, lines ...string) (runs []Run
 }
 
 func TestZshMarksItsCommands(t *testing.T) {
-	runs, out := zshRuns(t, nil, "alias again='true x'\nOWN=yes\n",
+	runs, out := zshRuns(t, nil, "alias again='true x' leave='exec true'\nOWN=yes\n",
 		"echo env=$FROM_ZSHENV rc=$OWN dir=${ZDOTDIR-none} was=${INOUT_ZDOTDIR-none}",
 		"", // a bare Enter is no command
 		"(exit 7)", "false", "echo code=$?", "again", "TOKEN='a hunter2 b' N=1 true x",
-		"cd /tmp && true y", "hunter2", "true a b c d", "exec true")
+		"cd /tmp && true y", "hunter2", "A=(true hunter)", "true a b c d", "leave")
 	if want := "env=yes rc=yes dir=none was=none"; !strings.Contains(out, want) {
 		t.Errorf("the shell's own files: no %q in\n%s", want, out)
 	}
@@ -114,7 +114,7 @@ func TestZshMarksItsCommands(t *testing.T) {
 		exit  int
 	}
 	want := []is{{"echo env=$FROM_ZSHENV rc=$OWN dir=${ZDOTDIR-none}", 0}, {"", 7}, {"false", 1}, {"echo code=$?", 0}, {"again", 0},
-		{"true x", 0}, {"true y", 0}, {"", 127}, {"true a b c", 0}, {"", 0}}
+		{"true x", 0}, {"true y", 0}, {"", 127}, {"", 0}, {"true a b c", 0}, {"", 0}}
 	if len(runs) != len(want) {
 		t.Fatalf("%d commands, want %d: %+v", len(runs), len(want), runs)
 	}
@@ -145,5 +145,9 @@ func TestZshKeepsItsOwnSetup(t *testing.T) {
 	}
 	if runs, _ := zshRuns(t, nil, "precmd_functions=()\n", "true"); len(runs) != 0 {
 		t.Errorf("a shell that clears its hooks marked %+v", runs)
+	}
+	// Cleared later, what follows isn't marked as started: nothing would end it.
+	if _, out := zshRuns(t, nil, "", "precmd_functions=()", "true"); strings.Count(out, "\x1b]133;C;") != 1 {
+		t.Errorf("starts are marked with nothing to mark the ends:\n%s", out)
 	}
 }

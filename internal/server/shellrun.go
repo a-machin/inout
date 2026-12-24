@@ -61,17 +61,36 @@ func (ts *Tabs) readShell(id string, tm *term.Term) {
 		ts.mu.Unlock()
 		return
 	}
-	e.ranSeq = seq
+	e.ranSeq, e.ranIdle = seq, 0
 	ts.mu.Unlock()
 	ts.update(id, func(r *store.TabRecord) bool { return ranInShell(r, run) })
 }
 
-// ranInShell has r say run is its shell's last command, and reports whether
-// that's a change. Only the cut-down command is kept (ranCommand).
-func ranInShell(r *store.TabRecord, run shellmarks.Run) bool {
-	if r.Kind != "shell" {
+// ranIdleLooks is how many looks in a row at a shell that has its own terminal
+// mean the command it's said to run has ended without a mark. One could fall
+// between two parts of a loop.
+const ranIdleLooks = 2
+
+// ranIdleLocked takes a look at e, idle when its shell has the terminal, and
+// reports whether the command it's said to run has gone unmarked: an exec
+// inside a function, or hooks cleared while it ran. One that waits in the shell
+// itself (read) looks the same, and its end says how it went all the same.
+// ts.mu must be held.
+func (e *entry) ranIdleLocked(idle bool) bool {
+	r := e.tab.Record
+	if !idle || r.Kind != "shell" || r.Ran == nil || r.Ran.Ended {
+		e.ranIdle = 0
 		return false
 	}
+	e.ranIdle++
+	return e.ranIdle >= ranIdleLooks
+}
+
+// ranInShell has r say run is its shell's last command, and reports whether
+// that's a change. Only the cut-down command is kept (ranCommand). A tab whose
+// shell has a Claude in it keeps it too, or the end of that Claude would be
+// lost by the time the tab is a shell again.
+func ranInShell(r *store.TabRecord, run shellmarks.Run) bool {
 	if run.Started == 0 { // another program has taken the shell's place
 		changed := r.Ran != nil
 		r.Ran = nil
@@ -88,7 +107,7 @@ func ranInShell(r *store.TabRecord, run shellmarks.Run) bool {
 		}
 	}
 	r.Ran = &now
-	if now.Command != "" {
+	if now.Command != "" && r.Kind == "shell" {
 		r.LastRan, r.RanBefore = now.Command, ""
 	}
 	return true

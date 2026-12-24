@@ -44,8 +44,37 @@ func TestRanInShell(t *testing.T) {
 	if !ranInShell(&r, shellmarks.Run{}) || r.Ran != nil || ranInShell(&r, shellmarks.Run{}) {
 		t.Errorf("exec left %+v", r.Ran)
 	}
-	if c := (store.TabRecord{Kind: "claude"}); ranInShell(&c, start) || c.Ran != nil {
-		t.Error("a Claude tab took a shell's command")
+}
+
+// A Claude started in a shell can die without a word. The shell's mark comes
+// while the tab is still a Claude's, and it's a shell again some seconds later.
+func TestAClaudeThatDiedInAShellIsntStillRunning(t *testing.T) {
+	r := store.TabRecord{Kind: "shell"}
+	ranInShell(&r, shellmarks.Run{Words: "claude", Started: 1000})
+	r.Kind = "claude"
+	if shownRun(r) != nil {
+		t.Error("a Claude's row has a shell's command")
+	}
+	ranInShell(&r, shellmarks.Run{Words: "claude", Started: 1000, Ended: true, Exit: 137, Took: 5000})
+	r.Kind = "shell"
+	if run := shownRun(r); run == nil || !run.Ended || run.Exit != 137 || r.LastRan != "claude" {
+		t.Errorf("%+v, last ran %q", run, r.LastRan)
+	}
+}
+
+// A command whose end is never marked isn't running for ever.
+func TestAnUnmarkedEndIsNoticed(t *testing.T) {
+	e := &entry{tab: Tab{Record: store.TabRecord{Kind: "shell", Ran: &protocol.ShellRun{Command: "reload", Started: 1000}}}}
+	for i, look := range []struct{ idle, over bool }{{true, false}, {false, false}, {true, false}, {true, true}} {
+		if got := e.ranIdleLocked(look.idle); got != look.over {
+			t.Errorf("look %d: %v, want %v", i, got, look.over)
+		}
+	}
+	e.tab.Record.Ran = &protocol.ShellRun{Command: "make", Started: 1000, Ended: true}
+	for range 3 {
+		if e.ranIdleLocked(true) {
+			t.Error("a result was taken away")
+		}
 	}
 }
 
@@ -140,7 +169,7 @@ func TestAShellSaysHowItsCommandEnded(t *testing.T) {
 	savedSoon(t, "the run", func(r []store.TabRecord) bool {
 		return len(r) == 1 && r[0].Ran != nil && r[0].Ran.Command == "sleep …" && r[0].LastRan == "sleep …"
 	})
-	if b, err := os.ReadFile(paths.Tabs()); err != nil || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "600") {
+	if b, err := os.ReadFile(paths.Tabs()); err != nil || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "sleep 600") {
 		t.Errorf("tabs.json: %v\n%s", err, b)
 	}
 

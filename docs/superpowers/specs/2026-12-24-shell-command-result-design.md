@@ -49,8 +49,12 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 
 - `VAR=value` in front is skipped, so `TOKEN=abc npm test` is `npm test`.
 - A `cd` that something follows is skipped: `cd app && make` is `make`.
-- `echo`, `print` and `printf` keep no words. What follows is often a secret on its way into a pipe.
+- `echo`, `print` and `printf` keep no words after them, wherever they come (`time echo …`). What follows is often a secret on its way into a pipe.
 - A name zsh doesn't know isn't given at all, as it may be a password typed at the wrong moment. The row says `zsh ✗ exit 127`.
+
+### A command whose end isn't marked
+
+`exec zsh` puts another zsh in the shell's place, and that one has none of InOut's lines. The hook sees an `exec` it's given, by an alias too, and clears the row. One inside a function (`omz reload`) it can't see, and hooks can be cleared by reading `.zshrc` again. So when InOut's look every two seconds finds the shell itself with the terminal twice in a row, while a command is said to be running, the row goes back to `zsh`. A command that waits inside the shell, such as `read`, loses its `◌` that way, and still says how it ended.
 
 ## Our calls
 
@@ -59,14 +63,17 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 - **Ctrl+C is `✗ exit 130`** and ctrl+Z `✗ exit 146`: that's the code the shell gives, and the brief is to show it.
 - **A tab the user named keeps its name**, with the result at the right. The Session block says the command.
 - **No setting.** To go without it, one line at the end of `.zshrc`: `precmd_functions=(${precmd_functions:#_inout_ready})`.
-- **The mark doesn't turn by itself** for a running shell. It turns while a session works, and `npm run dev` would keep it redrawing five times a second all day.
+- **The mark doesn't turn by itself** for a running shell. It turns while a session works, and `npm run dev` would keep it redrawing five times a second all day. Its time does go up by the once-a-second tick that working sessions use. What that costs with only a shell running isn't measured.
 - **A row shows what was typed**, so an alias shows as itself.
 - **The project float's list of shells is as it was.** Those shells have the marks, so it could say more later.
 
 ## Not covered
 
 - **bash and fish.** bash has no "before a command" hook: it takes a `DEBUG` trap and `PROMPT_COMMAND`, given with `--rcfile`, which a login shell ignores, so it would have to be started another way. fish has the events (`fish_preexec`, `fish_postexec`) and could be given them with `--init-command`, which is the easier of the two.
-- `sh`, a shell over SSH, one whose own files clear zsh's hooks, and shells that were open before this: they stay exactly as they were.
+- `sh`, a shell over SSH, one whose own files clear zsh's hooks as it starts, and shells that were open before this: they stay exactly as they were.
+- A shell after `exec zsh`, or after its hooks are cleared: it goes back to how shells were.
+- The time includes the user's own `precmd` function, which zsh runs before any hook.
+- A `DEBUG` trap runs for InOut's lines too. `set -x` shows two or three of them for each command.
 - Going between commands, running one again, and a notification when one ends.
 - `npm test | tee log` has `tee`'s exit code, as the shell itself does.
 - A shell where an agent other than Claude has run goes on showing how that ended, as it does now.
