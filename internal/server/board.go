@@ -27,7 +27,7 @@ var (
 	// errNotItsCard is why a session's delete, restore or move is refused.
 	errNotItsCard = errors.New("only the user, the harness, a main agent or the session that added the card can delete it, bring it back or move it to another project")
 	// errNameTheProject is why the harness's op is refused without one.
-	errNameTheProject = errors.New("the main harness has no board of its own, so name a project (projects_list gives them)")
+	errNameTheProject = errors.New("the main harness has no board of its own, so name the project (projects_list gives them), or give a card as project-id/b1")
 )
 
 // boardState is a project's card counts as a tabs message says them, with
@@ -165,31 +165,36 @@ type boardArgs struct {
 }
 
 // boardCaller is projectCaller, and the harness as well: it has no project,
-// and names one (see boardTarget).
+// and names one (see boardTarget). A float over the harness isn't the harness.
 func (s *Server) boardCaller(op, caller string) (store.TabRecord, error) {
 	r, err := s.projectCaller(op, caller)
 	if err == errNotInProject {
-		if top, topErr := s.callerRecord(op, s.lookTab(caller)); topErr == nil && mainAgent(top, s.mainOf) {
+		if top, topErr := s.callerRecord(op, caller); topErr == nil && mainAgent(top, s.mainOf) {
 			return top, nil
 		}
 	}
 	return r, err
 }
 
-// itsCard is nil when r, calling from tab caller, may delete card id of b,
-// bring it back or move it away: the board tab and main agents any card, and
-// another session one it added.
-func (s *Server) itsCard(caller string, r store.TabRecord, b *board.Board, id string) error {
-	if r.Kind == "board" && !isBoardTab(caller, r) {
-		return errNotItsCard
-	}
-	if isBoardTab(caller, r) || mainAgent(r, s.mainOf) {
+// anyCard reports whether an op from tab caller, speaking for r, may be on any
+// card: the board tab's, the harness's or a main agent's own, and not that of
+// a float over one of them.
+func (s *Server) anyCard(caller string, r store.TabRecord) bool {
+	return isBoardTab(caller, r) || caller == r.ID && mainAgent(r, s.mainOf)
+}
+
+// itsCard says why an op from tab caller, speaking for r, may not delete a
+// card, bring it back or move it away: unless anyCard, it has to have added it.
+func (s *Server) itsCard(caller string, r store.TabRecord) func(board.Card) error {
+	return func(c board.Card) error {
+		switch {
+		case s.anyCard(caller, r):
+			return nil
+		case c.By.Tab == "" || c.By.Tab != r.ID && s.tabs.record.Now(c.By.Tab) != r.ID:
+			return errNotItsCard
+		}
 		return nil
 	}
-	if by, ok := b.AddedBy(id); ok && (by.Tab == "" || by.Tab != r.ID && s.tabs.record.Now(by.Tab) != r.ID) {
-		return errNotItsCard
-	}
-	return nil
 }
 
 func (s *Server) registerBoardCalls() {
@@ -248,6 +253,9 @@ func (s *Server) registerBoardCalls() {
 			return nil, fmt.Errorf("unknown column %q", col)
 		}
 		if a.Deleted {
+			if a.Repo || a.Archived {
+				return nil, errors.New("deleted cards are listed one project at a time, so name it in project")
+			}
 			gone, err := b.Deleted(s.clock())
 			if err != nil {
 				return nil, err
@@ -256,7 +264,7 @@ func (s *Server) registerBoardCalls() {
 				return !board.Matches(g.Card, a.Search) || str(a.Column) != "" && g.Column != str(a.Column)
 			}), nil
 		}
-		if a.Repo {
+		if a.Repo || a.Archived {
 			return s.boardLanes(a.Project, a.Search, str(a.Column), a.Archived).Lanes, nil
 		}
 		cards, err := b.List(a.Search, str(a.Column))
@@ -290,7 +298,7 @@ func (s *Server) registerBoardCalls() {
 		case a.Take != nil:
 			none := ""
 			ch.On = &none
-			if !isBoardTab(caller, r) && !mainAgent(r, s.mainOf) {
+			if !s.anyCard(caller, r) {
 				if who.Key == "" {
 					return nil, errors.New("this tab has no key, so it isn't on a card")
 				}
@@ -312,10 +320,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.itsCard(caller, r, b, a.ID); err != nil {
-			return nil, err
-		}
-		card, err := b.Delete(a.ID, s.clock())
+		card, err := b.Delete(a.ID, s.itsCard(caller, r), s.clock())
 		if err != nil {
 			return nil, err
 		}
@@ -328,10 +333,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.itsCard(caller, r, b, a.ID); err != nil {
-			return nil, err
-		}
-		card, err := b.Restore(a.ID, s.clock())
+		card, err := b.Restore(a.ID, s.itsCard(caller, r), s.clock())
 		if err != nil {
 			return nil, err
 		}

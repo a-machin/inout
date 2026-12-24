@@ -545,6 +545,51 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	}
 }
 
+// A board is changed only by a program in the tab the call says it's from: the
+// board tab's own, or the session that added the card.
+func TestABoardIsChangedFromItsTab(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	ln, err := net.Listen("unix", filepath.Join(dir, "s.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			srv.addClient(nc)
+		}
+	}()
+	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	if fail := boardCall(t, srv, "board-add", session, map[string]any{"title": "x"}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	for _, caller := range []string{boardTab(t, ts, dir), session} {
+		nc, err := net.Dial("unix", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "board-delete", Caller: caller, Args: json.RawMessage(`{"id":"b1"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		nc.SetReadDeadline(time.Now().Add(busy))
+		var reply protocol.Message
+		if err := json.NewDecoder(nc).Decode(&reply); err != nil {
+			t.Fatal(err)
+		}
+		nc.Close()
+		if !strings.Contains(reply.Error, "didn't come from") {
+			t.Errorf("answered %+v", reply)
+		}
+	}
+	if todo, _ := srv.boardFacts("ab-616"); todo != 1 {
+		t.Error("the card went")
+	}
+}
+
 // Only the harness and main agents are told, as they start, that the rule
 // for other sessions isn't theirs.
 func TestAMainAgentIsToldWhatItMayDo(t *testing.T) {

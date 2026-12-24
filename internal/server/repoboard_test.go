@@ -509,6 +509,19 @@ func TestTheHarnessUsesTheBoards(t *testing.T) {
 	if fail := call("board-delete", map[string]any{"id": "one/b1"}, nil); fail != "" {
 		t.Error(fail)
 	}
+	if fail := call("board-move", map[string]any{"id": "b1", "project": "one"}, nil); !strings.Contains(fail, "project-id/b1") {
+		t.Errorf("a move of a bare id: %q", fail)
+	}
+	// Any card, not only those it added.
+	addTo(t, srv, "elsewhere", "the user's", board.Todo, 5)
+	for _, op := range []string{"board-delete", "board-restore"} {
+		if fail := call(op, map[string]any{"id": "elsewhere/b2"}, nil); fail != "" {
+			t.Errorf("%s: %q", op, fail)
+		}
+	}
+	if fail := call("board-move", map[string]any{"id": "elsewhere/b2", "project": "one"}, nil); fail != "" {
+		t.Error(fail)
+	}
 }
 
 // A session moves a card it added to another project of its repo, and a main
@@ -575,5 +588,72 @@ func TestBoardCallsAsAMainAgentAreChecked(t *testing.T) {
 		if !asMainAgent[op] {
 			t.Errorf("%s isn't checked", op)
 		}
+	}
+}
+
+// A float over a main agent or the harness isn't one.
+func TestAFloatOverAMainAgentIsNotOne(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	main, _ := sessionTab(t, ts, dir, "main", claude.Done)
+	if err := srv.work.SetMain("ab-616", main); err != nil {
+		t.Fatal(err)
+	}
+	top := harnessTab(t, ts, dir)
+	over := func(owner string) string {
+		id, _ := sessionTab(t, ts, dir, "", claude.Done)
+		ts.update(id, func(r *store.TabRecord) bool { r.FloatOf, r.ProjectID, r.Title = owner, "", ""; return true })
+		return id
+	}
+	addTo(t, srv, "ab-616", "the user's", board.Todo, 5)
+	addTo(t, srv, "ab-616", "deleted", board.Todo, 5)
+	on := addTo(t, srv, "ab-616", "taken", board.Doing, 5)
+	b, _ := srv.boardFor("ab-616")
+	who := "1B1"
+	if _, err := b.Update(on.ID, board.Change{On: &who}, time.Unix(6, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Delete("b2", nil, srv.clock()); err != nil {
+		t.Fatal(err)
+	}
+	ops := map[string]map[string]any{
+		"board-delete": {"id": "ab-616/b1"}, "board-restore": {"id": "ab-616/b2"}, "board-move": {"id": "ab-616/b1", "project": "one"},
+	}
+	for _, c := range []struct{ caller, want string }{{over(main), errNotItsCard.Error()}, {over(top), errNotInProject.Error()}} {
+		for op, args := range ops {
+			if fail := boardCall(t, srv, op, c.caller, args, nil); fail != c.want {
+				t.Errorf("%s gave %q, want %q", op, fail, c.want)
+			}
+		}
+		if fail := boardCall(t, srv, "board-update", c.caller, map[string]any{"id": "ab-616/b3", "take": false}, nil); fail == "" {
+			t.Error("a float took somebody else off a card")
+		}
+	}
+	// The main agent itself may do each.
+	for _, op := range []string{"board-restore", "board-delete", "board-move"} {
+		args := ops[op]
+		if op == "board-move" {
+			args = map[string]any{"id": "ab-616/b2", "project": "one"}
+		}
+		if fail := boardCall(t, srv, op, main, args, nil); fail != "" {
+			t.Errorf("the main agent's %s: %q", op, fail)
+		}
+	}
+	if fail := boardCall(t, srv, "board-update", main, map[string]any{"id": "ab-616/b3", "take": false}, nil); fail != "" {
+		t.Error(fail)
+	}
+}
+
+// A session reopened in another tab still has the cards it added.
+func TestAReopenedSessionKeepsItsCards(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	was, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	now, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	boardCall(t, srv, "board-add", was, map[string]any{"title": "x"}, nil)
+	if fail := boardCall(t, srv, "board-delete", now, map[string]any{"id": "b1"}, nil); fail != errNotItsCard.Error() {
+		t.Fatalf("before it's reopened: %q", fail)
+	}
+	ts.record.Reopened(ts.Get(was).Record, now)
+	if fail := boardCall(t, srv, "board-delete", now, map[string]any{"id": "b1"}, nil); fail != "" {
+		t.Error(fail)
 	}
 }

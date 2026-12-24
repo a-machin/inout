@@ -23,8 +23,9 @@ type Gone struct {
 }
 
 // Delete takes the card with id off the board and gives it as it was. Its id
-// is not given out again, and Restore brings it back.
-func (b *Board) Delete(id string, now time.Time) (Card, error) {
+// is not given out again, and Restore brings it back. may, when it isn't nil,
+// says why whoever asks may not do this to the card as it is.
+func (b *Board) Delete(id string, may func(Card) error, now time.Time) (Card, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	f, err := b.readToChange()
@@ -36,14 +37,19 @@ func (b *Board) Delete(id string, now time.Time) (Card, error) {
 		return Card{}, ErrNoCard
 	}
 	c := f.Cards[i]
+	if may != nil {
+		if err := may(c); err != nil {
+			return Card{}, err
+		}
+	}
 	f.Cards = append(f.Cards[:i], f.Cards[i+1:]...)
 	f.Deleted = append(kept(f.Deleted, now), Gone{Card: c, Deleted: now.Unix()})
 	f.Deleted = f.Deleted[max(len(f.Deleted)-keptMax, 0):]
 	return c, b.write(f)
 }
 
-// Restore puts a deleted card back as it was.
-func (b *Board) Restore(id string, now time.Time) (Card, error) {
+// Restore puts a deleted card back as it was, if may allows it (see Delete).
+func (b *Board) Restore(id string, may func(Card) error, now time.Time) (Card, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	f, err := b.readToChange()
@@ -56,6 +62,14 @@ func (b *Board) Restore(id string, now time.Time) (Card, error) {
 		return Card{}, ErrNotDeleted
 	}
 	c := f.Deleted[i].Card
+	if may != nil {
+		if err := may(c); err != nil {
+			return Card{}, err
+		}
+	}
+	if indexOf(f.Cards, id) >= 0 {
+		return Card{}, errors.New("another card on the board has that id now")
+	}
 	f.Deleted = slices.Delete(f.Deleted, i, i+1)
 	f.Cards = append(f.Cards, c)
 	return c, b.write(f)
@@ -72,22 +86,6 @@ func (b *Board) Deleted(now time.Time) ([]Gone, error) {
 	gone := kept(f.Deleted, now)
 	slices.Reverse(gone)
 	return gone, nil
-}
-
-// AddedBy is who added the card with id, on the board or deleted.
-func (b *Board) AddedBy(id string) (From, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	f, _ := b.read()
-	if i := indexOf(f.Cards, id); i >= 0 {
-		return f.Cards[i].By, true
-	}
-	for _, g := range f.Deleted {
-		if g.ID == id {
-			return g.By, true
-		}
-	}
-	return From{}, false
 }
 
 // kept is a copy of gone without those deleted longer than keptFor ago.

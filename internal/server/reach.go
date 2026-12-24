@@ -399,6 +399,11 @@ var asMainAgent = map[string]bool{
 	"board-add": true, "board-list": true, "board-update": true, "board-delete": true, "board-restore": true, "board-move": true,
 }
 
+// changesBoard are the calls that change a board.
+var changesBoard = map[string]bool{
+	"board-add": true, "board-update": true, "board-delete": true, "board-restore": true, "board-move": true, "board-send": true, "board-fold": true,
+}
+
 // notItsTab is why call m is refused when it says it's from a main agent's
 // tab and the program on the other end of conn isn't running in that tab. The
 // caller is only what INOUT_TAB_ID said, which any session can set.
@@ -414,6 +419,11 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 			return errors.New("it didn't come from a program running in that tab, and settings are changed as the tab it's run in")
 		}
 		return nil
+	}
+	// Which cards a session may change is by who it is, and the board tab may
+	// change any.
+	if changesBoard[m.Op] && m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+		return errors.New("it didn't come from a program running in that tab, and a board is changed as the tab it's run in")
 	}
 	if !asMainAgent[m.Op] {
 		return nil

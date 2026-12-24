@@ -1459,6 +1459,7 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 		args []map[string]any
 	}{
 		{"deleted", "board-delete", []map[string]any{{}}},
+		{"moved to another project", "board-move", []map[string]any{{"project": "one"}}},
 		{"moved", "board-update", []map[string]any{{"column": "doing"}}},
 		{"moved and back", "board-update", []map[string]any{{"column": "done"}, {"column": "todo"}}},
 		{"taken", "board-update", []map[string]any{{"take": true}}},

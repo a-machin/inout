@@ -353,11 +353,17 @@ func (b *Board) read() (file, error) {
 	}
 	b.logged = ""
 	// Ids stay ahead of every card, even if the file's counter is behind.
-	for i, c := range f.Cards {
-		f.Cards[i].Waiting = false // never the file's to say
-		if n, err := strconv.Atoi(strings.TrimPrefix(c.ID, "b")); err == nil && n >= f.Next {
+	ahead := func(id string) {
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "b")); err == nil && n >= f.Next {
 			f.Next = n + 1
 		}
+	}
+	for i, c := range f.Cards {
+		f.Cards[i].Waiting = false // never the file's to say
+		ahead(c.ID)
+	}
+	for _, g := range f.Deleted {
+		ahead(g.ID)
 	}
 	if f.Next < 1 {
 		f.Next = 1

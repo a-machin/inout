@@ -156,7 +156,7 @@ type (
 		Column   string `json:"column,omitempty" jsonschema:"todo, doing or done"`
 		Project  string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
 		Repo     bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
-		Archived bool   `json:"archived,omitempty" jsonschema:"with repo, the archived projects that have unfinished cards too"`
+		Archived bool   `json:"archived,omitempty" jsonschema:"as repo does, with the archived projects that have unfinished cards too"`
 		Deleted  bool   `json:"deleted,omitempty" jsonschema:"the cards deleted in the last 30 days instead, which board_restore brings back"`
 	}
 	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
@@ -167,8 +167,8 @@ type (
 		Title      string `json:"title,omitempty" jsonschema:"a new title"`
 		Notes      string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
 		Take       bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
-		Leave      bool   `json:"leave,omitempty" jsonschema:"take yourself off it (the harness and main agents: whoever is on it)"`
-		ClearNotes bool   `json:"clearNotes,omitempty" jsonschema:"empty its notes"`
+		Leave      bool   `json:"leave,omitempty" jsonschema:"take yourself off it (the harness and main agents: whoever is on it); not with take"`
+		ClearNotes bool   `json:"clearNotes,omitempty" jsonschema:"empty its notes; not with notes"`
 		Project    string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
 	}
 	// boardUpdateSent is boardUpdateArgs as the server takes it, where a field

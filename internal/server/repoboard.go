@@ -444,14 +444,11 @@ func (s *Server) registerLaneCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.itsCard(caller, r, b, id); err != nil {
-			return nil, err
-		}
 		to, err := s.boardFor(dest)
 		if err != nil {
 			return nil, err
 		}
-		card, err := b.MoveTo(to, id, from, a.Column, s.clock())
+		card, err := b.MoveTo(to, id, from, a.Column, s.itsCard(caller, r), s.clock())
 		if err != nil {
 			return nil, err
 		}
