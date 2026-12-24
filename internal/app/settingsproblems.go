@@ -132,7 +132,7 @@ func (m *Model) pageWrong() {
 func (m *Model) settingsAtStart() {
 	m.saySettingsProblems()
 	if p := m.set.Problems; len(p) == 1 && p[0].Key == "" {
-		m.settingsSaid = fmt.Sprintf("settings.json can't be read (line %d), so the defaults are in use. Settings then e to fix it", p[0].Line)
+		m.settingsSaid = fmt.Sprintf("settings.json can't be read (line %d), so the defaults are in use. Open Settings to fix it", p[0].Line)
 		if p[0].Line == 0 {
 			m.settingsSaid = "settings.json can't be opened, so the defaults are in use"
 		}
@@ -166,7 +166,7 @@ func (m *Model) sayRowless() {
 	if m.settingsPage.broken != nil {
 		return
 	}
-	rows := m.settingsRows()
+	rows := m.settingsPage.rows
 	var said []string
 	for _, p := range m.settingsPage.wrong {
 		if !slices.ContainsFunc(rows, func(r settingRow) bool { return about(p, r.key) }) {
@@ -188,13 +188,13 @@ func andMore(said []string) string {
 
 // settingsUnreadable is what the page and the strip say when the file won't read.
 func settingsUnreadable(err error) string {
-	text := err.Error()
+	text := err.Error() + "."
 	var p *settings.Problem
 	if errors.As(err, &p) {
-		text = strings.TrimPrefix(p.Text, settings.NotJSON)
-		if p.Line > 0 {
-			text = fmt.Sprintf("line %d: %s", p.Line, text)
+		text = strings.TrimPrefix(p.Text, settings.NotJSON) + "."
+		if p.Line > 0 && strings.HasPrefix(text, "there's a mistake") {
+			text = fmt.Sprintf("there's a mistake on line %d.", p.Line)
 		}
 	}
-	return unreadableSettings + text + ". e to fix it"
+	return unreadableSettings + text
 }

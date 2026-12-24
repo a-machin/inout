@@ -318,7 +318,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 // be copied copied.
 func (m *Model) Left() {
 	m.saver.save()
-	m.finishWork()
+	m.finishWork(os.Stderr)
 	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {

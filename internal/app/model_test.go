@@ -170,6 +170,9 @@ func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harn
 	t.Helper()
 	h0 := &harness{t: t, srv: newFake()}
 	o.Home = "/home/me"
+	if o.SettingsLog == "" {
+		o.SettingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
+	}
 	o.Clipboard = func(text string) error {
 		h0.copied = append(h0.copied, text)
 		return nil

@@ -293,10 +293,10 @@ func TestHeadingWords(t *testing.T) {
 // Whose settings are up counts: a project's aren't the main ones.
 func TestAnAgentOpensAProjectsSettings(t *testing.T) {
 	h := stepWindow(t, "a1")
-	if got := h.acts(protocol.Act{Name: "project-settings"}); !strings.Contains(got.Why, "top level") || h.m.mode == modeSettings {
+	if got := h.acts(protocol.Act{Name: "project-settings"}); !strings.Contains(got.Why, "top level") || h.m.placeShowing() {
 		t.Errorf("the top level's: %+v", got)
 	}
-	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Undo != protocol.ActUndoEsc || h.m.settingsPage.project != "pa" {
+	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Undo != protocol.ActUndoEsc || h.m.settingsPage.group != groupProject || h.m.settingsPage.here != "pa" {
 		t.Fatalf("%+v", got)
 	}
 	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Said != actThere {
@@ -304,5 +304,19 @@ func TestAnAgentOpensAProjectsSettings(t *testing.T) {
 	}
 	if got := h.acts(protocol.Act{Name: "settings"}); !got.Busy {
 		t.Errorf("the main ones, with pa's up: %+v", got)
+	}
+}
+
+// The settings and the notifications are tabs of one float, so going from one
+// to the other is going somewhere.
+func TestAnAgentGoesFromTheNotificationsToTheSettings(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.done(protocol.Act{Name: "notifications"})
+	from := h.m.placeNow()
+	if cmd, why := h.m.actGo(protocol.Act{Name: "settings"}); why != "" || !h.m.placeShowing() {
+		t.Fatalf("%v %q", cmd, why)
+	}
+	if h.m.placeNow() == from {
+		t.Error("it's the same place")
 	}
 }

@@ -92,9 +92,10 @@ func (s *Server) signInFailed() {
 	if telling {
 		return // it's still to come, and counts these too
 	}
+	wait := time.After(signedOutWait)
 	go func() {
 		select {
-		case <-time.After(signedOutWait):
+		case <-wait:
 			o.mu.Lock()
 			still := o.told // else it has worked since, or A has carried them on
 			o.telling = false

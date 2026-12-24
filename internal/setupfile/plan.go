@@ -140,6 +140,10 @@ func (c Computer) Plan(f File) (Plan, error) {
 	return plan, nil
 }
 
+// hiddenSecret is said for a plugin's value that looks like a secret, as what
+// a setup would change is printed where others may see it.
+const hiddenSecret = "a password, key or token, not shown"
+
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings above say, which can include starting a program"}
@@ -357,6 +361,9 @@ func label(p settings.Part) string {
 
 // show is v, a value of p's, in the settings page's words.
 func show(p settings.Part, v any) string {
+	if raw, err := json.Marshal(v); err == nil && v != nil && p.Setting.Name == "plugins" && secretPart(settings.Part{Setting: p.Setting, Entry: p.Entry, Raw: raw}) {
+		return hiddenSecret
+	}
 	if p.Entry == nil && p.Setting.Choices != nil {
 		for _, c := range p.Setting.Choices() {
 			if c.Value == v {

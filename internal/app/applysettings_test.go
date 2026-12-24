@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,7 +101,7 @@ func TestBrokenSettingsKeepsCurrent(t *testing.T) {
 		t.Errorf("the strip doesn't say so:\n%s", h.plain())
 	}
 	// The settings page's words, without the file's path, and how to get to e.
-	if want := "settings.json can't be read: line 1: invalid character 'n' looking for beginning of object key string. Settings then e to fix it"; h.m.notice != want {
+	if want := "settings.json can't be read: there's a mistake on line 1. Open Settings to fix it."; h.m.notice != want {
 		t.Errorf("notice %q, want %q", h.m.notice, want)
 	}
 
@@ -144,5 +145,54 @@ func TestReloadSettingsResizesForLineNumbers(t *testing.T) {
 	}
 	if s := h.srv.last(t, protocol.TypeShow); len(s.Shown) == 0 || s.Shown[0].Cols >= before || s.Shown[0].Cols != before-h.m.shrink() {
 		t.Errorf("sent %+v; the tab was %d columns and the line numbers take %d", s.Shown, before, h.m.shrink())
+	}
+}
+
+// What's by a mistake in settings.json may be a password, so none of it is
+// shown or logged: on the page, in the bar, in a toast or in the log.
+func TestNothingFromABrokenFileIsShown(t *testing.T) {
+	was := log.Writer()
+	t.Cleanup(func() { log.SetOutput(was) })
+	const token = `"token": "Qwerty-made-up-1"`
+	for name, file := range map[string]string{
+		"on the line":         "{\"plugins\": {\"tally\": {" + token + " oops}}}",
+		"unquoted":            "{\"plugins\": {\"tally\": {\"token\": Qwerty-made-up-1}}}",
+		"in the text":         "{\"plugins\": {\"tally\": {\"token\": \"Qwerty\\made-up-1\"}}}",
+		"on the line before":  "{\"plugins\": {\"tally\": {" + token + ",\noops}}}",
+		"on the line after":   "{\"plugins\": {\"tally\": {oops,\n" + token + "}}}",
+		"a table that's text": "{\"plugins\": \"Qwerty-made-up-1\"}",
+		"a plugin's own":      "{\"plugins\": {\"tally\": \"Qwerty-made-up-1\"}}",
+		"in another table":    "{\"contextWindows\": \"Qwerty-made-up-1\"}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged strings.Builder
+			log.SetOutput(&logged)
+			h, path := settingsPageHarness(t, `{}`)
+			wide(h)
+			writeSettings(t, path, file)
+			_ = h.m.reloadSettings(true)
+			seen := h.plain() + h.m.notice + foot(t, h)
+			for _, g := range h.m.settingsPage.groups() {
+				h.m.placeGroup(g)
+				for _, l := range h.m.settingsPage.list {
+					if l.row >= 0 {
+						h.m.placeSelect(h.m.settingsPage.rows[l.row].id())
+						seen += foot(t, h) + pageText(t, h)
+					}
+				}
+			}
+			h.m.CloseFloat()
+			_ = h.m.reloadSettings(true)
+			h.m.settingsAtStart()
+			seen += h.plain() + h.m.notice + h.m.settingsSaid
+			for _, part := range []string{"Qwerty", "made-up", "oops", "invalid character"} {
+				if at := strings.Index(seen, part); at >= 0 {
+					t.Errorf("%s is shown: %q", part, seen[max(at-150, 0):min(at+60, len(seen))])
+				}
+				if strings.Contains(logged.String(), part) {
+					t.Errorf("%s is logged: %s", part, logged.String())
+				}
+			}
+		})
 	}
 }
