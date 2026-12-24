@@ -396,6 +396,19 @@ func (e *keyEditor) putBack(a keys.Action) (ask keyAsking, free *keys.Way) {
 	}
 	ask.title = "Something else has a key " + e.label[a] + " comes with"
 	ask.costs = e.lossWords(t.Use.Loses, "")
+	told := map[keys.Action]bool{}
+	for _, l := range t.Use.Loses { // as after a swap, when it doesn't get its own back
+		if told[l.Action] {
+			continue
+		}
+		told[l.Action] = true
+		for _, k := range e.usual.KeysOf(l.Action, keys.DirectKey) {
+			if _, taken := t.Use.Keymap.Direct(k); !taken {
+				ask.costs = append(ask.costs, e.name(l.Action)+" comes with "+shortKey(k)+". Use default on its own row brings that back.")
+				break
+			}
+		}
+	}
 	ask.choices = []keyChoice{{label: "Take it back", under: e.label[a] + " gets " + e.bothKeys(e.usual, a), do: e.taking(t.Use)}}
 	leave := keyChoice{label: "Leave it", under: "Nothing changes", do: func(*Model) { e.back() }}
 	if t.Holder != "" {
@@ -636,6 +649,34 @@ func only(all []keys.Loss, a keys.Action) []keys.Loss {
 	return slices.DeleteFunc(slices.Clone(all), func(l keys.Loss) bool { return l.Action != a })
 }
 
+// keyRows is which of rows have the key that's typed, "ctrl+r", "^r" or
+// "^b t", as that's who someone typing one is looking for.
+func (p *settingsPage) keyRows(typed string) []int {
+	e, _ := p.editors["/keys"].(*keyEditor)
+	if e == nil {
+		return nil
+	}
+	typed = strings.NewReplacer("^", "ctrl+", "⌥", "alt+", "⇧", "shift+", "⌘", "super+").Replace(strings.TrimSpace(typed))
+	kind := keys.DirectKey
+	for _, first := range []string{"prefix ", e.km.Prefix() + " ", e.km.Prefix() + " then "} {
+		if k, ok := strings.CutPrefix(typed, first); ok {
+			kind, typed = keys.AfterKey, strings.TrimPrefix(k, "then ")
+			break
+		}
+	}
+	if !keys.ValidName(typed) || kind == keys.DirectKey && !strings.Contains(typed, "+") {
+		return nil
+	}
+	typed = keys.CanonKey(typed)
+	var out []int
+	for i, r := range p.rows {
+		if r.key == "keys" && r.item != "" && slices.Contains(e.km.KeysOf(keys.Action(r.item), kind), typed) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // keyMove is a change to the shortcuts in words: whose it is, and its keys
 // before and after. Item is its row, when it's one action's.
 func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item string) {
@@ -692,7 +733,15 @@ func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item st
 			label = strconv.Itoa(len(names)) + " shortcuts"
 		}
 	}
-	return label, says(was, names[0]), says(now, names[0]), names[0]
+	before, after = says(was, names[0]), says(now, names[0])
+	switch len(names) {
+	case 1:
+	case 2:
+		before, after = before+" and "+says(was, names[1]), after+" and "+says(now, names[1])
+	default:
+		before, after = "as they were", "changed"
+	}
+	return label, before, after, names[0]
 }
 
 // placeGoToItem goes to a row of the setting name's editor, or to the setting

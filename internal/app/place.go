@@ -281,10 +281,7 @@ func (m *Model) placeTook() {
 		p.drop() // its row has gone, and what was being typed in it
 		m.placeGone()
 	}
-	if back := p.giveBack; back != nil && !m.saving() {
-		p.giveBack = nil
-		back(m)
-	}
+	m.placeGiveBack()
 }
 
 // editor is who changes the setting called name of project, made the first
@@ -382,6 +379,9 @@ func (p *settingsPage) relist(best bool) {
 	case p.finding():
 		// The groups in the order of the best thing found in each.
 		found := slices.DeleteFunc(p.finder.Find(p.find.Value()), func(i int) bool { return p.rows[i].kind == rowChange || p.rows[i].key == olderKey })
+		if has := p.keyRows(p.find.Value()); len(has) > 0 {
+			found = append(has, slices.DeleteFunc(found, func(i int) bool { return slices.Contains(has, i) })...)
+		}
 		var order []string
 		by := map[string][]int{}
 		for _, i := range found {

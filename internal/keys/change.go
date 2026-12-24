@@ -488,7 +488,7 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 				gets := now.holder(kind, k)
 				for _, h := range u.wanting(a, kind, k) {
 					if gets != "" && h != gets && slices.Contains(was.actions(), h) {
-						u, changed = u.without(was, h, kind, k), append(changed, h)
+						u, changed = u.without(u.Keymap(), h, kind, k), append(changed, h) // was could give back a key just taken
 					}
 				}
 			}
