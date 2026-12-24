@@ -396,6 +396,12 @@ func (s *Server) undoMoves(p work.Project, c settingslog.Change) ([]settings.Mov
 				return nil, fmt.Errorf("another project is called %q now (%s)", name, other)
 			}
 		}
+		var repo string
+		if c.Name == "repo" && json.Unmarshal(c.From, &repo) == nil && repo != "" {
+			if _, err := s.resolveRepo(repo); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return back, nil
 }
@@ -684,6 +690,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		if !slices.ContainsFunc(moves, func(m settings.Move) bool { return m.To != nil }) {
 			q.Body = "They'd all go back as InOut comes: " + q.Body
 		}
+		q.Body += " v shows each in full."
 	}
 	if len(parts) == 1 {
 		q.Title, q.Yes = fmt.Sprintf("Change %q in your settings?", cmp.Or(one.Label, "a plugin's setting")), "change it"

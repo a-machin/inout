@@ -126,15 +126,19 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("say which theme, by its id")
 	}
 	// By its exact name: a Mac's disk finds warm.json for Warm too.
-	if _, err := files.Read(a.ID); errors.Is(err, configfile.ErrMissing) {
+	f, err := files.Read(a.ID)
+	switch {
+	case errors.Is(err, configfile.ErrMissing):
 		return nil, err
+	case err == nil && !f.Own:
+		return nil, fmt.Errorf("%s comes with InOut, so it stays as it is: make one from it instead", a.ID)
 	}
 	before, err := ownTheme(files, a.ID)
 	switch {
 	case err != nil:
 		return nil, err
 	case before == nil:
-		return nil, fmt.Errorf("%s comes with InOut, so it stays as it is: make one from it instead", a.ID)
+		return nil, fmt.Errorf("%s has just gone", a.ID)
 	}
 	said := ""
 	switch a.Action {

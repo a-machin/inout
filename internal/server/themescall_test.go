@@ -238,3 +238,19 @@ func TestAPairWithABrokenSideIsntTurnedOver(t *testing.T) {
 		t.Errorf("gave %q, %v", said, err)
 	}
 }
+
+// A Mac's disk finds the user's Nord.json for nord, which is InOut's own.
+func TestInOutsOwnThemeIsntTheUsersInAnotherCase(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	path := filepath.Join(srv.themeDir(), "themes", "Nord.json")
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(t, os.WriteFile(path, []byte(`{"name": "Mine", "extends": "nord"}`), 0o644))
+	for _, args := range []themesAsked{{Action: "delete", ID: "nord"}, {Action: "change", ID: "nord", Colours: map[string]string{"accent": "#ffffff"}}} {
+		if _, fail := themesDo(t, srv, ids["agent"], args); !strings.Contains(fail, "comes with InOut") {
+			t.Errorf("%s gave %q", args.Action, fail)
+		}
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error("the user's own went")
+	}
+}
