@@ -833,6 +833,9 @@ type TabInfo struct {
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
 	// out), until something else runs in it.
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Ran is the last command of a shell that marks where each starts and
+	// ends, nil when it has run none or doesn't.
+	Ran *ShellRun `json:"ran,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -896,6 +899,19 @@ type TabInfo struct {
 	// Agent is the name of the agent the tab runs ("Codex"), only when that
 	// isn't the default one.
 	Agent string `json:"agent,omitempty"`
+}
+
+// ShellRun is a command in a shell: one still running, or how it ended.
+type ShellRun struct {
+	// Command is the command cut down as TabInfo.RanBefore is, "" when it
+	// can't be said safely.
+	Command string `json:"command,omitempty"`
+	// Named is whether the tab has a name A gave it, which its row keeps.
+	Named   bool  `json:"named,omitempty"`
+	Started int64 `json:"started"` // unix milliseconds
+	Ended   bool  `json:"ended,omitempty"`
+	Exit    int   `json:"exit,omitempty"`
+	Took    int64 `json:"took,omitempty"` // milliseconds, once ended
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or
