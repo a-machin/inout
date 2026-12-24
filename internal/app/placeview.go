@@ -49,7 +49,7 @@ func (m *Model) placeLayout() placeLayout {
 	if in.W >= placeWide {
 		body.H = max(body.H-2, 1) // the last line, and the rule over it
 		l.groups.H = body.H
-		list := min(50, (in.W-placeGroupsW-2)*47/100)
+		list := min(53, (in.W-placeGroupsW-2)/2)
 		l.list = Rect{X: placeGroupsW + 1, Y: body.Y, W: list, H: body.H}
 		x := l.list.X + list + 1
 		l.detail = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H}
@@ -182,9 +182,9 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		case y == l.list.H:
 			more := ""
 			if n := len(p.list) - top - l.list.H; n > 0 {
-				more = " " + strconv.Itoa(n) + " more " + t.Edge.Top
+				more = " " + strconv.Itoa(n) + " more "
 			}
-			row += line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more), 0)) + more)
+			row += line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more)-1, 0))) + line.Foreground(t.Muted).Render(more) + line.Render(t.Edge.Top)
 		default:
 			row += right(y - l.list.H - 1)
 		}
@@ -303,7 +303,7 @@ func (m *Model) placeListValue(r settingRow) string {
 	if r.listsThemes() {
 		return say + " ›"
 	}
-	if r.id() == p.sel && !p.inside && r.item == "" && (r.picks() || r.kind == rowNumber) {
+	if r.id() == p.sel && !p.inside && r.item == "" && !p.stuck(r) && (r.picks() || r.kind == rowNumber) {
 		return "‹ " + say + " ›"
 	}
 	return say
@@ -435,7 +435,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	d.lines = append(d.lines, detailLine{text: fitStyled(name, l.detail.W-len(tag), base) + base.Foreground(t.Focus).Render(tag)})
 
 	if p.broken != nil {
-		wrapped(settingsUnreadable(p.broken), red)
+		wrapped(settingsUnreadable(p.broken)+" Choose \"Open settings.json\" at the top of any group to fix it.", red)
 	}
 	say := func() {
 		if p.said == "" {
@@ -513,7 +513,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 				wrapped("Looks like the theme's colour for \""+p.mixLike+"\".", muted)
 			}
 		}
-	case r.listsThemes():
+	case r.listsThemes() && !p.stuck(r):
 		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemesFor(r); return nil })
 		add(text.Render(m.placeValue(r))+"  "+b, hit)
 	case r.picks():
@@ -551,6 +551,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			}
 			add(row, hits...)
 		}
+	case p.stuck(r) && (r.kind == rowNumber || r.kind != rowOpens && r.kind != rowShown):
+		wrapped(m.placeValue(r), text)
 	case r.kind == rowNumber:
 		at := ansi.StringWidth(m.placeValue(r))
 		less, more := func(m *Model) tea.Cmd { m.placeSide(r, false, 1); return nil }, func(m *Model) tea.Cmd { m.placeSide(r, true, 1); return nil }
@@ -592,7 +594,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	if r.project != "" {
 		usually = "Without it"
 	}
-	if was := m.placeBefore(r); was != "" && !l.stacked {
+	if was := m.placeBefore(r); was != "" && !l.stacked && was != r.usual && !(was == asMain && m.canPutBack(r)) {
 		fact("Before", was, "")
 	}
 	switch {
@@ -608,6 +610,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	if r.source != "" {
 		wrapped(r.source, muted)
+		if r.key == "colour" && r.changed && !l.stacked {
+			wrapped("The main settings have no colour.", muted)
+		}
 	}
 	if draw := placePreviews[r.key]; draw != nil && r.project == "" && !p.typing() {
 		v := p.now(r)

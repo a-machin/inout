@@ -87,6 +87,14 @@ type changeMade struct {
 	Note   string `json:"note,omitempty"`
 }
 
+// noted is c, with no ID when it was made and couldn't go in the list.
+func noted(c settingslog.Change, err error) (settingslog.Change, error) {
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		c.ID, err = "", nil
+	}
+	return c, err
+}
+
 func madeOf(c settingslog.Change) changeMade {
 	switch {
 	case c.Hidden:
@@ -167,7 +175,7 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
-		c, err := s.setForProjectAs(p.ID, a.Name, text, a.Clear, who)
+		c, err := noted(s.setForProjectAs(p.ID, a.Name, text, a.Clear, who))
 		if err != nil {
 			return nil, err
 		}
@@ -281,13 +289,12 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 	if err := s.askSettings(ask, append([]settings.Move{c.Move}, c.With...)); err != nil {
 		return nil, err
 	}
-	c, err := settingslog.Make(s.settingsFile, paths.SettingChanges(), c)
-	if errors.Is(err, settingslog.ErrNotNoted) {
-		c.ID = ""
-	} else if err != nil {
+	c, err := noted(settingslog.Make(s.settingsFile, paths.SettingChanges(), c))
+	if err != nil {
 		return nil, err
 	}
 	s.settingsChanged(nil)
+	s.tellNoted()
 	return s.ownAnswer(c.Name, madeOf(c))
 }
 
@@ -584,7 +591,7 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 		if err != nil {
 			return nil, err
 		}
-		back, err := s.undoForProjectAs(p.ID, id, who)
+		back, err := noted(s.undoForProjectAs(p.ID, c, who))
 		if err != nil {
 			return nil, err
 		}
@@ -609,13 +616,12 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 			return nil, err
 		}
 	}
-	undo, err := settingslog.Undo(s.settingsFile, paths.SettingChanges(), id, who.name, who.tab)
-	if errors.Is(err, settingslog.ErrNotNoted) {
-		undo.ID = ""
-	} else if err != nil {
+	undo, err := noted(settingslog.Undo(s.settingsFile, paths.SettingChanges(), id, who.name, who.tab))
+	if err != nil {
 		return nil, err
 	}
 	s.settingsChanged(nil)
+	s.tellNoted()
 	made := madeOf(undo)
 	if n := len(undo.With); n > 0 {
 		made.Note = fmt.Sprintf("%d other settings that changed with it were put back too", n)

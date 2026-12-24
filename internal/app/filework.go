@@ -194,18 +194,16 @@ func (m *Model) finishWork(say io.Writer) {
 		fmt.Fprintln(say, "InOut is saving your settings. Another InOut is using them, so this can take up to 10 seconds.")
 	})
 	any, err := m.worker.finish()
-	var left error
-	if err == nil {
-		left = m.undoLeft()
-	}
 	if !wait.Stop() {
 		<-said
 	}
-	if err != nil {
+	var since *settingslog.Since
+	switch {
+	case err == nil:
+	case errors.As(err, &since) || errors.Is(err, settingslog.ErrStepped) || errors.Is(err, settingslog.ErrUndone):
+		fmt.Fprintf(say, "Your last undo in the settings wasn't done: %v.\n", err)
+	default:
 		fmt.Fprintf(say, "Your last change to the settings wasn't saved: %s\n", leavingWhy(err))
-	}
-	if left != nil {
-		fmt.Fprintf(say, "Your last undo in the settings wasn't done: %s\n", leavingWhy(left))
 	}
 	if !any {
 		return

@@ -192,8 +192,13 @@ const (
 	// back to what it is without the project: the main setting, or for the
 	// repo the one its tabs are in. The answer, to that window only, has the
 	// same type and ID; an error says why it was refused. With Undoes it
-	// takes back that change to the project instead (package settingslog).
+	// takes back that change to the project instead (package settingslog),
+	// refused when it isn't as it was at Text, its time. An answer with Text
+	// was done, but isn't in the list of changes, so it can't be undone.
 	TypeProjectSet = "project-set"
+	// TypeSettingsNoted, to every window, is a change in the list of changes
+	// that isn't in a settings file, such as a project's name.
+	TypeSettingsNoted = "settings-noted"
 	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of

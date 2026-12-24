@@ -1,11 +1,13 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -74,7 +76,7 @@ func (s *Server) setAbout(id, about string) {
 	if _, set := s.projectAbout(id); set || about == "" {
 		return
 	}
-	if err := s.changeProjectSettings(id, "about", &about, by{name: "whoever made the project"}); err != nil {
+	if err := s.changeProjectSettings(id, "about", &about, by{name: "whoever made the project"}); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 		log.Printf("server: can't keep what %s is about: %v", id, err)
 	}
 }

@@ -111,7 +111,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 		t.Errorf("a click left %s", data)
 	}
 	h.m.placeGroup(groupChanged)
-	wantSaid(t, "with none changed", pageText(t, h), "YOUR MAIN SETTINGS ARE AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
+	wantSaid(t, "with none changed", pageText(t, h), "MAIN SETTINGS AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
 }
 
 // Going into a setting makes letters keys, and esc comes back out.
@@ -204,8 +204,14 @@ func TestChoosingThePrefix(t *testing.T) {
 func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
 	h.press("ctrl+b", ",")
+	if r := h.m.placeNow(); r.key != brokenKey {
+		t.Errorf("it opened on %s", r.key)
+	}
 	goToRow(t, h, "Wait before the shortcut list")
-	wantSaid(t, "beside it", foot(t, h), "can't be read", "line 2")
+	wantSaid(t, "beside it", foot(t, h), "can't be read", "it stops before its end", "Choose \"Open settings.json\"")
+	if v := h.m.placeListValue(h.m.placeNow()); strings.Contains(v, "‹") || strings.Contains(foot(t, h), "Type it") {
+		t.Errorf("%q still looks as if it can change", v)
+	}
 	h.press("right")
 	goToRow(t, h, "Vim keys")
 	h.press("enter", "right", "enter", "u")
@@ -354,7 +360,8 @@ func TestClickingAValueInTheList(t *testing.T) {
 		t.Errorf("a click on its value wrote %q", v)
 	}
 	goToRow(t, h, "Icons in notifications and history")
-	click(l.list.W - 8) // not on its arrow, which changes it
+	value := h.m.placeListValue(h.m.placeNow())
+	click(l.list.W - 1 - ansi.StringWidth(value)/2) // not on its arrows, which change it
 	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
 		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
 	}

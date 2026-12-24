@@ -148,7 +148,7 @@ func (s *Server) setForProject(id, name, text string, clear bool) error {
 }
 
 // setForProjectAs is setForProject for who, and is the change, with no ID when
-// nothing did or it can't be undone.
+// nothing did. The error can be settingslog.ErrNotNoted, with it made.
 func (s *Server) setForProjectAs(id, name, text string, clear bool, who by) (settingslog.Change, error) {
 	if name != "name" && name != "repo" {
 		if clear {
@@ -156,20 +156,45 @@ func (s *Server) setForProjectAs(id, name, text string, clear bool, who by) (set
 		}
 		return s.makeForProject(id, name, &text, who)
 	}
+	s.projectRecordMu.Lock()
+	defer s.projectRecordMu.Unlock()
 	c, err := s.setRecord(id, name, text, clear)
-	if err != nil || settings.SameValue(c.From, c.To) {
+	if err != nil {
 		return c, err
 	}
 	c.By, c.Tab = who.name, who.tab
-	made, err := settingslog.Record(paths.SettingChanges(), c)
-	if err != nil {
-		log.Printf("server: the %s of project %s changed, but can't be undone: %v", name, id, err)
-		made.ID = ""
+	return s.noteRecordAs(c)
+}
+
+// noteRecord adds c, a change to a project's record, to the list of changes and
+// tells the windows. When it can't it's settingslog.ErrNotNoted.
+func (s *Server) noteRecord(c settingslog.Change) error {
+	_, err := s.noteRecordAs(c)
+	return err
+}
+
+// noteRecordAs is noteRecord, and is the change as the list has it.
+func (s *Server) noteRecordAs(c settingslog.Change) (settingslog.Change, error) {
+	if settings.SameValue(c.From, c.To) {
+		return c, nil
 	}
-	return made, nil
+	c, err := settingslog.Record(paths.SettingChanges(), c)
+	if err != nil {
+		return c, fmt.Errorf("%w: %w", settingslog.ErrNotNoted, err)
+	}
+	s.tellNoted()
+	return c, nil
+}
+
+// tellNoted tells the windows that the list of changes has another.
+func (s *Server) tellNoted() {
+	for _, w := range s.windows() {
+		w.send(protocol.Message{Type: protocol.TypeSettingsNoted})
+	}
 }
 
 // setRecord gives project id's record its name or repo, and is the change.
+// projectRecordMu must be held.
 func (s *Server) setRecord(id, name, text string, clear bool) (settingslog.Change, error) {
 	c := settingslog.Change{Project: id, Move: settings.Move{Name: name}}
 	p, err := s.project(id)
@@ -215,15 +240,18 @@ func rawText(text string) (json.RawMessage, error) {
 	return settings.Raw(text)
 }
 
-// undoForProject takes back the change id, made to project's settings or its
-// record, for who.
-func (s *Server) undoForProject(project, id string, who by) error {
-	_, err := s.undoForProjectAs(project, id, who)
+// undoForProject takes back the change seen, made to project's settings or its
+// record, unless it has changed since its time.
+func (s *Server) undoForProject(project string, seen settingslog.Change) error {
+	_, err := s.undoForProjectAs(project, seen, by{})
 	return err
 }
 
-// undoForProjectAs is undoForProject, and is the change that did it.
-func (s *Server) undoForProjectAs(project, id string, who by) (settingslog.Change, error) {
+// undoForProjectAs is undoForProject for who, and is the change that did it.
+func (s *Server) undoForProjectAs(project string, seen settingslog.Change, who by) (settingslog.Change, error) {
+	s.projectRecordMu.Lock()
+	defer s.projectRecordMu.Unlock()
+	id := seen.ID
 	p, err := s.project(project)
 	if err != nil {
 		return settingslog.Change{}, err
@@ -240,14 +268,17 @@ func (s *Server) undoForProjectAs(project, id string, who by) (settingslog.Chang
 	if !c.Recorded {
 		s.projectSetMu.Lock()
 		defer s.projectSetMu.Unlock()
-		back, err := settingslog.Undo(paths.ProjectSettings(p.ID), paths.SettingChanges(), id, who.name, who.tab)
-		if errors.Is(err, settingslog.ErrNotNoted) {
-			back.ID = ""
-		} else if err != nil {
-			return settingslog.Change{}, err
+		undo := func(file, log string) (settingslog.Change, error) {
+			if who == (by{}) {
+				return settingslog.UndoSeen(file, log, seen)
+			}
+			return settingslog.Undo(file, log, id, who.name, who.tab)
 		}
-		s.projectSettingsMoved(p.ID)
-		return back, nil
+		back, err := undo(paths.ProjectSettings(p.ID), paths.SettingChanges())
+		if err == nil || errors.Is(err, settingslog.ErrNotNoted) {
+			s.projectSettingsMoved(p.ID)
+		}
+		return back, err
 	}
 	var from, to string
 	_ = json.Unmarshal(c.From, &from) // none is ""
@@ -259,21 +290,29 @@ func (s *Server) undoForProjectAs(project, id string, who by) (settingslog.Chang
 	switch {
 	case c.Undone:
 		return settingslog.Change{}, settingslog.ErrUndone
+	case !seen.At.IsZero() && !c.At.Equal(seen.At):
+		return settingslog.Change{}, settingslog.ErrStepped
 	case c.Hidden:
 		return settingslog.Change{}, settingslog.ErrHidden
 	case now != to:
-		return settingslog.Change{}, errors.New(c.Name + " has been changed since")
+		since := &settingslog.Since{Name: c.Name}
+		for i := range changes[:at] {
+			if later := &changes[i]; later.Project == p.ID && later.Name == c.Name {
+				since.Change = later
+				break
+			}
+		}
+		if since.Change == nil {
+			return settingslog.Change{}, errors.New(c.Name + " has been changed since")
+		}
+		return settingslog.Change{}, since
 	}
 	back, err := s.setRecord(p.ID, c.Name, from, c.Name == "repo" && from == "")
 	if err != nil {
 		return settingslog.Change{}, err
 	}
 	back.Undoes, back.By, back.Tab = id, who.name, who.tab
-	if back, err = settingslog.Record(paths.SettingChanges(), back); err != nil {
-		back.ID = ""
-		log.Printf("server: the %s of project %s is put back, but the list of changes doesn't say so: %v", c.Name, p.ID, err)
-	}
-	return back, nil
+	return s.noteRecordAs(back)
 }
 
 // ownOr is project id's own number for the setting called name, or main when
@@ -323,7 +362,7 @@ func (s *Server) changeProjectSettings(id, name string, value *string, who by) e
 }
 
 // makeForProject is changeProjectSettings, and is the change, with no ID when
-// nothing did or it can't be undone.
+// nothing did. The error can be settingslog.ErrNotNoted, with it made.
 func (s *Server) makeForProject(id, name string, value *string, who by) (settingslog.Change, error) {
 	c := settingslog.Change{Project: id, By: who.name, Tab: who.tab, Move: settings.Move{Name: name}}
 	if value != nil {
@@ -340,15 +379,12 @@ func (s *Server) makeForProject(id, name string, value *string, who by) (setting
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
 	made, err := settingslog.Make(paths.ProjectSettings(id), paths.SettingChanges(), c)
-	if errors.Is(err, settingslog.ErrNotNoted) {
-		made.ID = ""
-		log.Printf("server: %s of project %s: %v", name, id, err)
-	} else if err != nil {
+	if err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 		return c, err
 	}
 	s.projectSettingsMoved(id)
 	log.Printf("server: %s changed in the settings of project %s", name, id)
-	return made, nil
+	return made, err
 }
 
 // projectSettingsMoved reads project id's settings again, and tells the windows

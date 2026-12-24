@@ -623,7 +623,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	r, ok := p.row()
 	narrow := m.placeLayout().stacked
 	undo := []Hint{}
-	if _, ok := p.toUndo(); ok {
+	if c, ok := p.toUndo(); ok && p.canUndo(c) {
 		undo = []Hint{{Key: "^z", Label: "undo", Press: "ctrl+z"}}
 	}
 	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
@@ -652,6 +652,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	case p.inside && ok:
 		var out []Hint
 		switch {
+		case p.stuck(r):
 		case r.picks():
 			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 		case r.kind == rowNumber:
@@ -682,7 +683,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
 	}
-	if ok && r.item == "" && !r.listsThemes() && (r.picks() || r.kind == rowNumber) {
+	if ok && r.item == "" && !r.listsThemes() && !p.stuck(r) && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
 	}
 	if ok {
@@ -719,9 +720,15 @@ func (m *Model) placeBack(r settingRow) string {
 	return "use main settings"
 }
 
+// stuck reports whether r can't be changed now, as settings.json, where it is,
+// won't read. A project's own are in another file.
+func (p *settingsPage) stuck(r settingRow) bool {
+	return p.broken != nil && r.project == ""
+}
+
 // canPutBack reports whether putting r back would do anything.
 func (m *Model) canPutBack(r settingRow) bool {
-	return r.item == "" && (r.back || r.project == "" && (r.changed || r.wrong != ""))
+	return r.item == "" && !m.settingsPage.stuck(r) && (r.back || r.project == "" && (r.changed || r.wrong != ""))
 }
 
 // colourNames are what the short set of colours are called.
