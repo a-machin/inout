@@ -330,7 +330,7 @@ func (m *Model) placeValue(r settingRow) string {
 		n, _ := v.(int)
 		return numberWords(r, n)
 	}
-	if text, ok := v.(string); ok && r.kind == rowLong && text != "" {
+	if text, ok := v.(string); ok && r.kind == rowLong && text != "" && !secretText(r, text) {
 		return cleanWhole(text)
 	}
 	return m.settingWords(r, v)

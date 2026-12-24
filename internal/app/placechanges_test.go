@@ -486,6 +486,7 @@ func TestAProjectsUndoThatMayWorkLater(t *testing.T) {
 	for why, want := range map[string]bool{
 		"settings.json line 3: it isn't JSON InOut can read": true, "git didn't say, so try again": true, settings.ErrLocked.Error(): true, settingslog.ErrStepped.Error(): true,
 		"colour has been changed since, by Helper": false, settingslog.ErrUndone.Error(): false, "that change isn't in the list any more": false,
+		"/tmp/gone isn't in a git repo": false, "another project is called \"Tally\"": false,
 	} {
 		if got := passing(c, errors.New(why)); got != want {
 			t.Errorf("%s: %v", why, got)

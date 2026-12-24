@@ -643,7 +643,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return append(m.editorNow().Hints(m), esc)
 	case p.inside && r.kind == rowChange:
 		var out []Hint
-		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden {
+		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden && p.canUndo(c) {
 			out = []Hint{{Key: "⏎", Label: "undo this one", Press: "enter"}}
 		}
 		return append(out, Hint{Key: "g", Label: "go to the setting", Press: "g"}, esc)

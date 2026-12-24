@@ -220,6 +220,7 @@ func (m *Model) actFold(name string, fold bool) protocol.Act {
 // actPlace is what tells one place in the window from another.
 type actPlace struct {
 	tab, here, asked string
+	on               string // the open float's tab
 	picked           bool
 	float            Float
 	mode             mode
@@ -228,7 +229,8 @@ type actPlace struct {
 }
 
 func (m *Model) placeNow() actPlace {
-	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
+	_, on, _ := m.ScopeOpen()
+	return actPlace{m.focused, m.here(), m.forumAsked, on, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
 }
 
 // actGoes does an action that goes somewhere. What the bottom bar would say of
@@ -310,7 +312,11 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		if a.Project == "" {
 			return nil, "the top level has no settings of its own: settings opens the main ones"
 		}
-		return m.openProjectSettings(a.Project), ""
+		cmd = m.openProjectSettings(a.Project)
+		if p := m.settingsPage; m.placeShowing() && p.here != a.Project {
+			return cmd, "the settings have something typed for " + m.projectName(p.here) + " that isn't saved"
+		}
+		return cmd, ""
 	case "help":
 		return m.openHelp(), ""
 	case "previous-session", "last-project", "go-to-needs-you", "go-back":

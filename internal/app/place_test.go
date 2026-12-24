@@ -658,3 +658,17 @@ func TestTheRowsThatOpenSomething(t *testing.T) {
 		t.Errorf("enter opened %+v", got)
 	}
 }
+
+// A plugin's password isn't on screen for whoever else is looking.
+func TestAPluginsPasswordIsNotShown(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"plugins": {"tally": {"token": "Qwerty-made-up-1", "note": "hello"}}}`)
+	wide(h)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
+		{Plugin: "tally", Key: "token", Title: "Token", Type: "text"}, {Plugin: "tally", Key: "note", Title: "Note", Type: "text"}}}})
+	wantSaid(t, "another text", pageRow(t, h, "Note"), "hello")
+	wantSaid(t, "the password", pageRow(t, h, "Token"), hiddenText)
+	goToRow(t, h, "Token")
+	if seen := h.plain(); strings.Contains(seen, "Qwerty") {
+		t.Error(seen)
+	}
+}

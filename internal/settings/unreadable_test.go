@@ -24,7 +24,8 @@ func TestWhereAFileStopsBeingJSON(t *testing.T) {
 			t.Errorf("%q: %+v", data, p)
 			continue
 		}
-		if said := err.Error(); strings.Contains(said, "character") || strings.Contains(said, "made-up") || strings.Contains(said, "Qwerty") {
+		_, wrote := changed("settings.json", []byte(data), nil, nil)
+		if said := err.Error() + wrote.Error(); strings.Contains(said, "character") || strings.Contains(said, "made-up") || strings.Contains(said, "Qwerty") {
 			t.Errorf("%q says %s", data, said)
 		}
 	}

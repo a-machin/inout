@@ -399,6 +399,7 @@ func (c placeMove) shares(d placeMove) bool {
 func passing(c placeMove, err error) bool {
 	if c.Project != "" {
 		return !slices.ContainsFunc([]string{"has been changed since", "its project has gone", "isn't in the list any more",
+			"isn't in a git repo", "another project is called",
 			settingslog.ErrNotNoted.Error(), settingslog.ErrUndone.Error(), settingslog.ErrHidden.Error(), settingslog.ErrRecorded.Error()},
 			func(settled string) bool { return strings.Contains(err.Error(), settled) })
 	}
