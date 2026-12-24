@@ -2,7 +2,7 @@
 
 Ash asks an agent for a prototype, it says "I've started a session", and his next message is "take me there". InOut knows which tab that is, so a key can do it. He said yes to this if it solves the case where an agent starts six sessions at once.
 
-Status: written, not compiled. No test has been run. A fresh reviewer has read the first version; the fixes since have only been read by their author.
+Status: built, tested and tried by hand.
 
 ## What Ash sees
 
@@ -40,6 +40,7 @@ One timer for each time something is opened, none otherwise. No file or git read
 ## Not covered
 
 - Another agent (Codex, say) run by hand in a shell InOut didn't start it in: InOut doesn't know that shell has an agent, so what it opens has no line.
+- A Claude typed into a plain shell without InOut's hooks set up, for the same reason.
 - With two windows open each has its own line, and going there in one leaves the other's.
 - Tabs a plugin opens.
 - A new main agent put into a project that was already there shows as that project having just been opened.
