@@ -111,9 +111,11 @@ func TestAProjectIsntMadeWithoutClaude(t *testing.T) {
 func TestAPersonsOwnClaudeCountsAsClaude(t *testing.T) {
 	srv, ts, _ := harnessTabServer(t)
 	withoutClaude(t)
-	writeAgent(t, "claude", `{"extends": "claude", "command": ["/bin/cat"]}`)
+	own := filepath.Join(t.TempDir(), "own-claude") // one that takes Claude's options and stays
+	must(t, os.WriteFile(own, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700))
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["`+own+`"]}`)
 	id := srv.ensureHarness()
-	if tab := ts.Get(id); tab == nil || tab.Record.Argv[0] != "/bin/cat" {
+	if tab := ts.Get(id); tab == nil || tab.Record.Argv[0] != own {
 		t.Fatalf("the harness is %q", id)
 	}
 }
