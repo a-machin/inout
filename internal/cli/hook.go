@@ -133,10 +133,10 @@ type hookAnswer struct {
 // plugins have queued for Claude, or a reason to keep going on a Stop. On
 // SessionStart it also prints the note telling Claude how to flag the tab,
 // and, when InOut started its program again, that it did; the note goes out
-// even when the server can't be reached. A command that uses pkill or killall
-// is refused before it runs (see refusal). It always returns 0, gives up on the
-// server after a second, never starts one, and prints nothing else: anything
-// on stdout changes what Claude does.
+// even when the server can't be reached. A command that stops programs by
+// matching their names is refused before it runs (see refusal). It always
+// returns 0, gives up on the server after a second, never starts one, and
+// prints nothing else: anything on stdout changes what Claude does.
 func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), hookWait)
 	defer cancel()

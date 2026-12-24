@@ -287,12 +287,16 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 	// every tab.
 	if c.Record.Role == roles.Harness {
 		if harness != nil {
-			if tab := ts.Get(harness()); tab != nil {
+			id := harness()
+			if tab := ts.Get(id); tab != nil {
 				now, opened = tab.Record.ID, tab.Record
 				return Reopened{Tab: tab, Existing: true}, nil
 			}
 			back = true
-			return Reopened{}, errors.New("the harness couldn't be opened")
+			if id != "" { // it's still being brought back
+				return Reopened{}, errors.New("the harness couldn't be opened")
+			}
+			return Reopened{}, ts.noHarness()
 		}
 		c.Record.Role, c.Record.Key, c.Record.Title, c.Record.ProjectID = "", "", "", ""
 	}
@@ -369,6 +373,10 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 	if err != nil {
 		if back = !errors.Is(err, errLeftRunning); !back {
 			now, opened = rec.ID, rec
+		} else if rec.Kind == "claude" && rec.Key == "main" && !errors.Is(err, errStopping) && cantRun("", rec.Argv[0]) != nil {
+			if why := ts.harnessNeeds(); why != nil {
+				err = why
+			}
 		}
 		return Reopened{}, err
 	}
@@ -495,7 +503,7 @@ func (c *client) reopen(m protocol.Message) {
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
 		return
 	case err != nil:
-		c.fail(m.ID, "Can't reopen that tab: "+err.Error())
+		c.failFor(m.ID, "Can't reopen that tab: ", err)
 		return
 	}
 	c.srv.reopened(got)
