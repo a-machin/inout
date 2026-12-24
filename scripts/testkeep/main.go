@@ -38,9 +38,9 @@ func main() {
 		os.Exit(2)
 	}
 	code := filepath.Join(*files, "code")
-	if err := os.WriteFile(code, []byte("started"), 0o600); err != nil {
+	if err := put(code, "started"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1) // scripts/test runs go test itself
+		os.Exit(1) // with no file there, scripts/test runs go test itself
 	}
 	// Ctrl-C reaches go test too. This waits for it, and tidies up.
 	stopped := make(chan os.Signal, 1)
@@ -52,9 +52,18 @@ func main() {
 	} else {
 		n = r.run()
 	}
-	if err := os.WriteFile(code, []byte(strconv.Itoa(n)), 0o600); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := put(code, strconv.Itoa(n)); err != nil {
+		fmt.Fprintln(os.Stderr, err) // "started" is still there, which counts as failed
 	}
+}
+
+// put writes text at path whole or not at all, as on a full disk.
+func put(path, text string) error {
+	err := os.WriteFile(path+".new", []byte(text), 0o600)
+	if err == nil {
+		err = os.Rename(path+".new", path)
+	}
+	return err
 }
 
 // runner is one go test command.
@@ -76,8 +85,10 @@ func (r runner) run() int {
 	rel := newRelay(r.out, r.errOut, how == verbose)
 	code := r.start(args, r.dir, rel)
 	st := <-state
-	if st.common == "" {
-		return code // not a git repo, so there's nowhere to keep it
+	// One that was stopped says nothing about its tests: go counts the one it
+	// was in as failed. Outside a git repo there's nowhere to keep them.
+	if code > 128 || r.toldToStop() || st.common == "" {
+		return code
 	}
 	now := time.Now()
 	this := record{At: now.Unix(), Commit: st.commit, Clean: st.clean, Branch: st.branch, Session: session(st), Packages: rel.results}
@@ -89,9 +100,7 @@ func (r runner) run() int {
 		r.note(words(found, b, module(r.dir), r.dir == "", now))
 	}
 	r.keep(st, this)
-	if code <= 128 && len(r.stopped) == 0 { // one that was stopped says nothing about the tests
-		r.summarise(found, code != 0)
-	}
+	r.summarise(found, code != 0)
 	return code
 }
 
@@ -124,6 +133,9 @@ func (r runner) onBase() int {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return fail("its lock", err)
 	}
+	if r.toldToStop() { // while it waited
+		return 130
+	}
 	remove := func() { exec.Command("git", "worktree", "remove", "--force", at).Run() }
 	remove() // one left by a run that was killed
 	if out, err := exec.Command("git", "worktree", "add", "--detach", "--force", at, b.commit).CombinedOutput(); err != nil {
@@ -132,12 +144,19 @@ func (r runner) onBase() int {
 	defer remove()
 	fmt.Fprintf(r.out, "On %s (%.9s), without your change:\n", b.where(0), b.commit)
 	rel := newRelay(r.out, r.errOut, how == verbose)
+	// Go's cache would answer for a run there before, and that isn't taken.
+	args = slices.Insert(args, slices.Index(args, "-json")+1, "-count=1")
 	code := r.start(args, at, rel)
+	if code > 128 || r.toldToStop() {
+		return code
+	}
 	this := record{At: time.Now().Unix(), Commit: b.commit, Clean: true, Branch: b.name, Session: session(st), Packages: rel.results}
 	r.keep(st, this)
 	r.note(baseWords(this, code, b))
 	return code
 }
+
+func (r runner) toldToStop() bool { return len(r.stopped) > 0 }
 
 // start runs a command and is its exit code, or 128 and the signal that ended
 // it. What it prints goes to rel, or with none straight out.

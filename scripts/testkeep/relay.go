@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -27,6 +28,7 @@ type pkg struct {
 	lines  []printed
 	tests  map[string]string // each test and subtest: "run", then how it ended
 	cached bool
+	hung   bool // go stopped it for taking too long
 }
 
 type printed struct{ test, text string }
@@ -58,6 +60,7 @@ func (r *relay) line(line []byte) {
 		if e.Test == "" && strings.HasPrefix(e.Output, "ok  \t") && strings.Contains(e.Output, "\t(cached)") {
 			p.cached = true
 		}
+		p.hung = p.hung || strings.HasPrefix(e.Output, "panic: test timed out")
 		if r.verbose {
 			io.WriteString(r.out, e.Output)
 			return
@@ -90,13 +93,13 @@ func (r *relay) end() {
 	clear(r.going)
 }
 
+// logged is a line of t.Log, or more of one.
+var logged = regexp.MustCompile(`^( {4})+\S+\.go:\d+: |^ {8}`)
+
 // print is what go test prints of a package without -v. Of one that failed,
-// that's all but what the tests that passed said, unless no test is to blame.
+// that's all but what the tests that passed logged. What they printed stays, as
+// a panic or a race can be put down to a test that has passed.
 func (r *relay) print(p *pkg, failed bool) {
-	blamed := false
-	for _, how := range p.tests {
-		blamed = blamed || how == "fail" || how == "run"
-	}
 	var b strings.Builder
 	for _, l := range p.lines {
 		switch {
@@ -106,7 +109,7 @@ func (r *relay) print(p *pkg, failed bool) {
 			}
 		case l.test != "" && framing(l.text):
 			continue
-		case l.test != "" && blamed && p.tests[l.test] != "fail" && p.tests[l.test] != "run":
+		case (p.tests[l.test] == "pass" || p.tests[l.test] == "skip") && (ending(l.text) || logged.MatchString(l.text)):
 			continue
 		}
 		b.WriteString(l.text)
@@ -130,8 +133,15 @@ func framing(line string) bool {
 	return false
 }
 
+// ending reports whether line is how a test that didn't fail ended.
+func ending(line string) bool {
+	line = strings.TrimLeft(line, " ")
+	return strings.HasPrefix(line, "--- PASS: ") || strings.HasPrefix(line, "--- SKIP: ")
+}
+
 // result is the package's tests by how they ended. The one test still going
-// when a package failed is what failed. With several it can't be told which.
+// when a package failed is what failed, if it hung or no other did: else it was
+// only waiting. With several it can't be told which.
 func (p *pkg) result(failed bool) result {
 	var res result
 	var stopped []string
@@ -148,7 +158,7 @@ func (p *pkg) result(failed bool) result {
 			stopped = append(stopped, name)
 		}
 	}
-	if failed && len(stopped) == 1 {
+	if failed && len(stopped) == 1 && (p.hung || len(res.Fail) == 0) {
 		res.fail(stopped[0], p.parts(stopped[0]))
 	}
 	return res

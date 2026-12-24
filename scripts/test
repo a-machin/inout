@@ -294,12 +294,11 @@ tests() {
 		if [ -n "$files" ]; then
 			rm -f "$files/code"
 			nice go run ./scripts/testkeep -files "$files" ${in:+-dir "$in"} ${INOUT_TEST_BASE:+-base} $bare go test -timeout "$limit" "$@"
-			code=$(cat "$files/code" 2>/dev/null)
-			case $code in
-			"") ;;
-			started) return 1 ;;
-			*) return "$code" ;;
-			esac
+			if [ -e "$files/code" ]; then # it started, so never run them again
+				code=$(cat "$files/code")
+				case $code in "" | *[!0-9]*) return 1 ;; esac
+				return "$code"
+			fi
 		fi
 		if [ -n "${INOUT_TEST_BASE:-}" ]; then
 			echo "Not run: scripts/testkeep didn't start, and only it can run a test on another commit."

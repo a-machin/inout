@@ -42,8 +42,8 @@ func readState(dir string) gitState {
 type start struct {
 	name   string // the branch it started from
 	commit string
-	// away is how many commits before it each commit of that branch is, or with
-	// a minus after it.
+	// away is how many commits before it each commit of that branch is. Those
+	// after it aren't there: they may have this change in them.
 	away map[string]int
 	// itself is a change made on that branch, with none of its own.
 	itself bool
@@ -52,7 +52,8 @@ type start struct {
 // findBase is the commit that st's branch started from: where its own line of
 // commits meets main's or a batch's, whichever is nearest. Going by the line,
 // not by what a branch contains, a branch that has since been merged there
-// still started where it left.
+// still started where it left. main has nothing it started from: there it's the
+// commit before the change.
 func findBase(dir string, st gitState) start {
 	line := func(ref string) []string {
 		out, err := git(dir, "rev-list", "--first-parent", ref, "--")
@@ -65,6 +66,9 @@ func findBase(dir string, st gitState) start {
 	depth := map[string]int{}
 	for i, c := range own {
 		depth[c] = i
+	}
+	if st.branch == "main" {
+		return before(st, own)
 	}
 	refs, _ := git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/main", "refs/heads/batch-*")
 	var best start
@@ -86,10 +90,17 @@ func findBase(dir string, st gitState) start {
 			break
 		}
 	}
-	if best.commit != "" || len(own) == 0 {
-		return best
+	if best.commit == "" { // a repo with no main
+		return before(st, own)
 	}
-	// main itself, or a repo without one.
+	return best
+}
+
+// before is the commit before the change, on own, the line of commits it's on.
+func before(st gitState, own []string) start {
+	if len(own) == 0 {
+		return start{}
+	}
 	at := 0
 	if st.clean && len(own) > 1 {
 		at = 1
@@ -100,8 +111,8 @@ func findBase(dir string, st gitState) start {
 // away is how far each commit of line is before the one at i.
 func away(line []string, i int) map[string]int {
 	m := make(map[string]int, len(line))
-	for j, c := range line {
-		m[c] = j - i
+	for j, c := range line[i:] {
+		m[c] = j
 	}
 	return m
 }
@@ -113,14 +124,12 @@ func (b start) where(n int) string {
 		from = "this change"
 	}
 	switch {
-	case n == 0 && b.itself:
-		return b.name + " before " + from
-	case n == 0:
-		return b.name + " where " + from
 	case n > 0:
 		return fmt.Sprintf("%s, %s before %s", b.name, count(n, "commit"), from)
+	case b.itself:
+		return b.name + " before " + from
 	}
-	return fmt.Sprintf("%s, %s after %s", b.name, count(-n, "commit"), from)
+	return b.name + " where " + from
 }
 
 // baseTree is where the repo's worktree for -base goes.

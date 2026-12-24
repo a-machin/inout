@@ -65,7 +65,7 @@ func (f failure) how(r record) outcome {
 // finding is what's known of a test that failed.
 type finding struct {
 	failure
-	now      bool // this run was of the commit the branch started from
+	now      bool // this run was of the commit the branch started from, so there's nothing to compare
 	base     tally
 	baseAway int // how many commits before that one base's runs were
 	others   tally
@@ -124,24 +124,18 @@ func (f failure) lookUp(runs []record, this record, b start) finding {
 	}
 	first := true
 	for n, t := range near {
-		if first || closer(n, found.baseAway) {
+		if first || n < found.baseAway {
 			found.base, found.baseAway, first = *t, n, false
 		}
 	}
 	return found
 }
 
-// closer reports whether a commit a before the start says more than one b
-// before it: any before does over one after, then the nearest.
-func closer(a, b int) bool {
-	if (a >= 0) != (b >= 0) {
-		return a >= 0
-	}
-	return max(a, -a) < max(b, -b)
+// failsToo reports whether it's known to fail without the change: each time, on
+// the very commit.
+func (f finding) failsToo() bool {
+	return !f.now && f.base.ran > 0 && f.base.failed == f.base.ran && f.baseAway == 0
 }
-
-// tooKnown reports whether it's known to fail without the change.
-func (f finding) tooKnown() bool { return f.now || f.base.failed > 0 }
 
 // sometimes reports whether it fails now and then.
 func (f finding) sometimes() bool {
@@ -172,7 +166,7 @@ func words(found []finding, b start, module string, canRun bool, now time.Time) 
 
 func (f finding) without(b start, at string, canRun bool, now time.Time) string {
 	if f.now {
-		return "it fails: this run is of " + b.where(0) + ", with nothing changed."
+		return "can't be told: this run is of " + b.where(0) + ", with nothing uncommitted. If your change is already in there, it counts too."
 	}
 	t := f.base
 	if t.ran == 0 {
@@ -188,9 +182,9 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
 	case t.failed == t.ran:
-		return fmt.Sprintf("it fails too, %d of %s.", t.failed, on)
+		return fmt.Sprintf("it failed too, %d of %s.", t.failed, on)
 	case t.failed > 0:
-		return fmt.Sprintf("it fails sometimes, %d of %s.", t.failed, on)
+		return fmt.Sprintf("it failed sometimes, %d of %s.", t.failed, on)
 	case t.elsewhere > 0:
 		return fmt.Sprintf("another part of it failed, not this one, in %d of %s. Look at your change first.", t.elsewhere, on)
 	}
@@ -246,6 +240,7 @@ type summary struct {
 	Tests     int
 	One       string // the last test's name
 	Too       int    // fail without the change
+	Before    int    // have failed without it, not always or not lately
 	Not       int    // pass without it
 	Sometimes int
 	Broke     bool // go test failed without a test that did
@@ -257,8 +252,11 @@ func (s *summary) add(found []finding, failed bool) {
 		s.Tests++
 		s.One = f.test
 		switch {
-		case f.tooKnown():
+		case f.now:
+		case f.failsToo():
 			s.Too++
+		case f.base.failed > 0:
+			s.Before++
 		case f.base.ran > 0:
 			s.Not++
 		}
@@ -281,10 +279,12 @@ func (s summary) line() string {
 		switch {
 		case s.Too > 0:
 			out += "fails without its change too"
+		case s.Before > 0:
+			out += "has failed without its change before"
 		case s.Not > 0:
 			out += "passes without its change"
 		default:
-			out += "nobody has run it without its change"
+			out += "it isn't known whether it does without its change"
 		}
 		if s.Sometimes > 0 {
 			out += ". It fails now and then"
@@ -295,7 +295,7 @@ func (s summary) line() string {
 	for _, p := range []struct {
 		n    int
 		what string
-	}{{s.Too, "without its change too"}, {s.Not, "only with its change"}, {s.Tests - s.Too - s.Not, "not known"}} {
+	}{{s.Too, "without its change too"}, {s.Before, "before without its change"}, {s.Not, "only with its change"}, {s.Tests - s.Too - s.Before - s.Not, "not known"}} {
 		if p.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
 		}

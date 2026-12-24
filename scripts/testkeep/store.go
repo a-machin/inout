@@ -146,5 +146,6 @@ func read(path string) (r record, err error) {
 	if err != nil {
 		return r, err
 	}
-	return r, json.NewDecoder(z).Decode(&r)
+	err = json.NewDecoder(z).Decode(&r)
+	return r, err
 }
