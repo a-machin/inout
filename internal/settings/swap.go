@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -84,12 +85,21 @@ func Raw(value any) (json.RawMessage, error) { return marshal(value) }
 // Put gives each setting in moves its To in the settings file at path, all in
 // one write, and is the moves with each From as the file had it, less those
 // already at their To. With none left the file isn't written.
-func Put(path string, moves []Move) ([]Move, error) {
+func Put(path string, moves []Move) ([]Move, error) { return putMoves(path, moves, nil) }
+
+// putMoves is Put, once may, if there is one, has no error for the moves to be
+// made in the file's entries.
+func putMoves(path string, moves []Move, may func(entries []entry, made []Move) error) ([]Move, error) {
 	var made []Move
 	err := change(path, func(entries []entry) ([]entry, error) {
 		for _, m := range moves {
 			if m.From = rawIn(entries, m.Name); !SameValue(m.From, m.To) {
 				made = append(made, m)
+			}
+		}
+		if may != nil && len(made) > 0 {
+			if err := may(entries, made); err != nil {
+				return nil, err
 			}
 		}
 		return moved(entries, made)
@@ -98,6 +108,46 @@ func Put(path string, moves []Move) ([]Move, error) {
 		return nil, err
 	}
 	return made, nil
+}
+
+// NoWayBack is why PutBackable changed nothing: Swap couldn't put the setting
+// Name back afterwards.
+type NoWayBack struct{ Name string }
+
+func (n *NoWayBack) Error() string {
+	name := n.Name
+	if s, ok := Named(name); ok {
+		name = s.Name + " (" + s.Label + ")"
+	}
+	return "undo couldn't bring back " + name + ", so nothing was changed"
+}
+
+// PutBackable is Put of moves that Swap has to be able to take back. When it
+// couldn't for one of them, none is made and the error is a *NoWayBack. returns
+// is asked of each whether it could, with every value the file has for it.
+func PutBackable(path string, moves []Move, returns func(m Move, had []json.RawMessage) bool) ([]Move, error) {
+	return putMoves(path, moves, func(entries []entry, made []Move) error {
+		back := make([]Move, len(made))
+		for i, m := range made {
+			if !returns(m, taken(entries, m.Name)) {
+				return &NoWayBack{m.Name}
+			}
+			back[i] = Move{Name: m.Name, From: m.To, To: m.From}
+		}
+		after, err := moved(slices.Clone(entries), made)
+		if err != nil {
+			return err
+		}
+		if after, err = moved(after, back); err != nil && !errors.Is(err, errNoMoves) {
+			return err
+		}
+		for _, m := range made {
+			if !SameValue(rawIn(after, m.Name), m.From) {
+				return &NoWayBack{m.Name}
+			}
+		}
+		return nil
+	})
 }
 
 // Swap makes moves in the settings file at path, all in one write or none.

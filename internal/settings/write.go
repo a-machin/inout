@@ -154,7 +154,7 @@ func setting(key string, value any) (func([]entry) ([]entry, error), error) {
 func withValue(entries []entry, key string, value json.RawMessage) ([]entry, error) {
 	entries, err := putPath(entries, strings.Split(key, "."), value)
 	if s, ok := Named(key); err == nil && ok && s.Name == key {
-		entries = without(entries, func(name string) bool { return name != key && s.called(name) })
+		entries = without(entries, func(name string, _ json.RawMessage) bool { return name != key && s.called(name) })
 	}
 	return entries, err
 }
@@ -177,7 +177,23 @@ func clearing(key string) func([]entry) ([]entry, error) {
 // withoutKey is entries without key, by any name it goes by.
 func withoutKey(entries []entry, key string) []entry {
 	s, ok := Named(key)
-	return without(entries, func(name string) bool { return name == key || ok && s.called(name) })
+	return without(entries, func(name string, _ json.RawMessage) bool { return name == key || ok && s.called(name) })
+}
+
+// taken is every value withoutKey would take out of entries for key. There's
+// more than one when it's there twice, or by an old name too.
+func taken(entries []entry, key string) (values []json.RawMessage) {
+	s, ok := Named(key)
+	without(entries, func(name string, value json.RawMessage) bool {
+		if name != key && !(ok && s.called(name)) {
+			return false
+		}
+		if string(value) != "null" { // null is not set
+			values = append(values, value)
+		}
+		return true
+	})
+	return values
 }
 
 // called reports whether name is one s goes by, whatever its case.
@@ -185,12 +201,12 @@ func (s Setting) called(name string) bool { return strings.EqualFold(s.Name, nam
 
 // without is entries less those whose full name, dotted inside an object,
 // gone reports, and less an object that leaves empty.
-func without(entries []entry, gone func(name string) bool) []entry {
+func without(entries []entry, gone func(name string, value json.RawMessage) bool) []entry {
 	var in func(entries []entry, under string) []entry
 	in = func(entries []entry, under string) []entry {
 		var out []entry
 		for _, e := range entries {
-			if gone(under + e.key) {
+			if gone(under+e.key, e.value) {
 				continue
 			}
 			if inner, err := parseObject(e.value); err == nil && len(inner) > 0 {
