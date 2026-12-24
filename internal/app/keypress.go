@@ -86,6 +86,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
+	case modeOpened:
+		return m.openedKey(k)
 	case modeAgentPicker:
 		m.agentPickerKey(k)
 		return nil

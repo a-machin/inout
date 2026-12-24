@@ -856,6 +856,10 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
+	// ByAgent is true for a tab an agent's session opened, whether or not that
+	// session may close it; false for one the user or a plugin opened, and for
+	// a closed tab that was reopened.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Branch is the git branch checked out in Cwd (a detached HEAD's
 	// short hash), "" outside git. Tool is the tool the tab's Claude is
 	// running now ("Edit pane/text.go"), "" between tools; LastAction is
