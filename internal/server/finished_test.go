@@ -47,6 +47,7 @@ func satOn(at time.Time, dir, branch string) string {
 // wroteAt is a message to the agent. One with an origin isn't from a person.
 func wroteAt(at time.Time, text, origin string) string {
 	line := lineAt(at, "user", map[string]any{"type": "text", "text": text})
+	line = strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(line) // as Claude Code writes them
 	if origin != "" {
 		line = strings.Replace(line, "{", `{"origin":{"kind":"`+origin+`"},`, 1)
 	}
