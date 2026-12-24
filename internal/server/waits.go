@@ -944,6 +944,7 @@ func (s *Server) waitsGiven(tab string, typed bool) {
 func (s *Server) mayGive(t *Tab) bool {
 	r, facts := t.Record, s.wakeFactsOf(t.Record.ID)
 	facts.Held = time.Since(t.Keyed) < waitQuiet
+	facts.Draft = facts.Draft && halfTyped(t) // the mark stays when what was typed is deleted
 	r.ProjectID = cmp.Or(r.ProjectID, topLevel) // which has no forum, but has waits
 	r = wakeable(r)
 	return !facts.Sleeping && !r.Waking && mayWake(r, work.Post{ID: "wait", From: inoutFrom}, r.ProjectID, facts) == nil
@@ -995,7 +996,7 @@ func (s *Server) giveWaits(id string) {
 	queued := s.input(id, "a wait's end", func(in *tabInput) {
 		s.tabs.readSignal(id)
 		t := s.tabs.Get(id)
-		if t == nil || !takesWake(&Tab{Record: wakeable(t.Record), Term: t.Term, Entered: t.Entered, Started: t.Started}) || s.wakeFactsOf(id).Draft || !s.up(id) || boxHeld(t) {
+		if t == nil || !takesWake(&Tab{Record: wakeable(t.Record), Term: t.Term, Entered: t.Entered, Started: t.Started}) || s.wakeFactsOf(id).Draft && halfTyped(t) || !s.up(id) || boxHeld(t) {
 			release()
 			return
 		}

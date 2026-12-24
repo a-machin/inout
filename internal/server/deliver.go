@@ -529,8 +529,10 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	// Claude already, and says so once it is back.
 	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
 	var texts []string
-	if e.Name == "UserPromptSubmit" {
-		s.waitsGiven(caller, true) // one typed there is in this prompt
+	if e.Name != "SessionStart" {
+		// One typed there started this turn. Any of its hooks says so, as the
+		// prompt's own can be missed on a busy Mac.
+		s.waitsGiven(caller, true)
 	}
 	// Not as a session starts: that starts no turn, so it would sit with it.
 	if e.Name != "SessionStart" {

@@ -122,3 +122,14 @@ Once, when nothing else is compiling:
 - `scripts/test ./internal/app -run '^(TestARowSaysItWaits|TestWhoWaits.*|TestCatchUp.*|TestEvery.*)$'`
 
 By hand, in a throwaway InOut: two made-up sessions, one waiting for the other, with InOut killed and started again between; a shell where a command is typed for Ash to press Enter on; and 20 waits for ten minutes, to measure.
+
+## Not ready: what a second reader found, still to do
+
+1. A false "has finished": a session whose Stop hook is answered with its own wait's end carries on, but reads as finished until its next hook. Whoever waits for it is told too early. `sessionOver` has to say no until that next hook.
+2. If Enter doesn't take, InOut's own text stays in the box and stops every later try. Press Enter alone when the box has exactly that text and no key was pressed since.
+3. For agents other than Claude the end is dropped once Enter is sent. Drop it when the agent says it's working (`saidMoved`).
+4. The hook's `waits-given` clears every end a hook took. It should name the waits.
+5. An id can be used again after a restart: save the last one in `waits.json`.
+6. The "Token use:" line leaves out that the turn a wake starts reads the conversation again. Check too whether Claude Code cuts the end off InOut's instructions now they're longer.
+
+Fixed since, compiled but without tests of their own: text typed and then deleted no longer stops the wake, and any hook of the turn shows a typed end arrived.
