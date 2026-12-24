@@ -24,15 +24,15 @@ func openedHarness(t *testing.T) (h *harness, step func(time.Duration)) {
 		{ID: "m", Name: "main Recipe app", Kind: "claude", Order: 1, Key: "main", ProjectID: "recipe", State: "working"},
 	})
 	step = h.clock()
-	h.listed()
+	h.listsAlso()
 	if h.m.focused != "d" {
 		t.Fatalf("on %q", h.m.focused)
 	}
 	return h, step
 }
 
-// listed sends the tab list with more after the ones there now.
-func (h *harness) listed(more ...protocol.TabInfo) {
+// listsAlso sends the tab list with more after the ones there now.
+func (h *harness) listsAlso(more ...protocol.TabInfo) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: openedProjects, Tabs: append(slices.Clone(h.m.allTabs), more...)})
 }
 
@@ -45,7 +45,7 @@ func (h *harness) byAgent(id, name string) protocol.TabInfo {
 // sixOpened has the agent open six sessions, one after another.
 func (h *harness) sixOpened() {
 	for i := 1; i <= 6; i++ {
-		h.listed(h.byAgent(fmt.Sprintf("s%d", i), fmt.Sprintf("Recipe step %d", i)))
+		h.listsAlso(h.byAgent(fmt.Sprintf("s%d", i), fmt.Sprintf("Recipe step %d", i)))
 	}
 }
 
@@ -65,7 +65,7 @@ func wantNoLine(t *testing.T, h *harness, when string) {
 
 func TestOneOpenedByAnAgentIsAKeyAway(t *testing.T) {
 	h, _ := openedHarness(t)
-	h.listed(h.byAgent("s1", "Photo prototype"))
+	h.listsAlso(h.byAgent("s1", "Photo prototype"))
 	wantBar(t, h, "just opened Photo prototype ^⇧g go there")
 	if h.m.focused != "d" {
 		t.Fatalf("the window moved to %q by itself", h.m.focused)
@@ -108,7 +108,7 @@ func TestOpenedInTwoProjects(t *testing.T) {
 	h, _ := openedHarness(t)
 	a, b := h.byAgent("s1", "Photo prototype"), h.byAgent("s2", "Sign-in form")
 	b.ProjectID, b.Order = "login", a.Order+1
-	h.listed(a, b)
+	h.listsAlso(a, b)
 	if want := []string{"s2", "s1"}; !slices.Equal(h.m.opened.tabs, want) {
 		t.Fatalf("opened %v, want %v", h.m.opened.tabs, want)
 	}
@@ -123,19 +123,19 @@ func TestAShellAmongThemMakesThemTabs(t *testing.T) {
 	h, _ := openedHarness(t)
 	sh := h.byAgent("s2", "logs")
 	sh.Kind, sh.State = "shell", ""
-	h.listed(h.byAgent("s1", "Photo prototype"), sh)
+	h.listsAlso(h.byAgent("s1", "Photo prototype"), sh)
 	wantBar(t, h, "just opened 2 tabs in Recipe app")
 }
 
 func TestNoLineForWhatNoAgentJustOpened(t *testing.T) {
 	for name, change := range map[string]func(*protocol.TabInfo){
-		"opened by the user":     func(tab *protocol.TabInfo) { tab.ByAgent = false },
+		"opened by the user":    func(tab *protocol.TabInfo) { tab.ByAgent = false },
 		"open longer than that": func(tab *protocol.TabInfo) { tab.Created -= int64(openedFor/time.Second) + 1 },
 	} {
 		h, _ := openedHarness(t)
 		tab := h.byAgent("s1", "Photo prototype")
 		change(&tab)
-		h.listed(tab)
+		h.listsAlso(tab)
 		wantNoLine(t, h, name)
 		h.press("ctrl+shift+g")
 		if h.m.focused != "d" || h.m.mode != modeTab {
@@ -151,17 +151,17 @@ func TestNoLineForWhatNoAgentJustOpened(t *testing.T) {
 
 func TestTheOpenedLineGoesAfterAMinute(t *testing.T) {
 	h, step := openedHarness(t)
-	h.listed(h.byAgent("s1", "Photo prototype"))
+	h.listsAlso(h.byAgent("s1", "Photo prototype"))
 	first := h.m.opened.seq
 	step(40 * time.Second)
-	h.listed(h.byAgent("s2", "Shopping list"))
+	h.listsAlso(h.byAgent("s2", "Shopping list"))
 	step(30 * time.Second)
 	h.update(openedGoneMsg{seq: first}) // the first one's timer
 	wantBar(t, h, "just opened 2 sessions")
 	step(30 * time.Second)
 	h.update(openedGoneMsg{seq: h.m.opened.seq})
 	wantNoLine(t, h, "a minute after the last")
-	h.listed(h.byAgent("s3", "Oven timer"))
+	h.listsAlso(h.byAgent("s3", "Oven timer"))
 	wantBar(t, h, "just opened Oven timer")
 }
 
@@ -169,7 +169,7 @@ func TestTheOpenedLineGoesAfterAMinute(t *testing.T) {
 // click on it still goes.
 func TestAWaitingQuestionKeepsTheKey(t *testing.T) {
 	h, _ := openedHarness(t)
-	h.listed(h.byAgent("s1", "Photo prototype"))
+	h.listsAlso(h.byAgent("s1", "Photo prototype"))
 	tabs := slices.Clone(h.m.allTabs)
 	tabs[1].State, tabs[1].NeedsYou, tabs[1].Since = "needs_you", "push it?", h.m.now().Unix()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: openedProjects, Tabs: tabs})
@@ -210,10 +210,10 @@ func TestTheWaitingCountIsStillClickedWhereItsDrawn(t *testing.T) {
 
 func TestTheOpenedListKeepsItsRowsWhileItsUp(t *testing.T) {
 	h, step := openedHarness(t)
-	h.listed(h.byAgent("s1", "Photo prototype"), h.byAgent("s2", "Shopping list"), h.byAgent("s3", "Oven timer"))
+	h.listsAlso(h.byAgent("s1", "Photo prototype"), h.byAgent("s2", "Shopping list"), h.byAgent("s3", "Oven timer"))
 	h.press("ctrl+shift+g", "down")
 	on := h.m.opened.rows[1]
-	h.listed(h.byAgent("s4", "Meal plan"))
+	h.listsAlso(h.byAgent("s4", "Meal plan"))
 	if len(h.m.opened.rows) != 3 || h.m.opened.rows[h.m.opened.list.sel] != on {
 		t.Fatalf("one more opened: rows %v, on %d", h.m.opened.rows, h.m.opened.list.sel)
 	}
@@ -254,7 +254,7 @@ func TestThePaletteStartsWithWhatWasJustOpened(t *testing.T) {
 		t.Fatal("a row with nothing opened")
 	}
 	h.press("esc")
-	h.listed(h.byAgent("s1", "Photo prototype"))
+	h.listsAlso(h.byAgent("s1", "Photo prototype"))
 	h.m.openPalette(false)
 	res := h.m.paletteResults()
 	if res[0].kind != palOpened || res[0].label != "Just opened: Photo prototype" {
@@ -271,7 +271,7 @@ func TestThePaletteStartsWithWhatWasJustOpened(t *testing.T) {
 
 func TestTheOpenedLineFitsANarrowBar(t *testing.T) {
 	h, _ := openedHarness(t)
-	h.listed(h.byAgent("s1", strings.Repeat("Photo prototype ", 5)))
+	h.listsAlso(h.byAgent("s1", strings.Repeat("Photo prototype ", 5)))
 	for w := 200; w >= 40; w -= 7 {
 		h.resize(w, 30)
 		if got, want := ansi.StringWidth(shellBarText(h)), h.m.shellLayout().Bar.W; got != want {
