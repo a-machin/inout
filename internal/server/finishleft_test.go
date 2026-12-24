@@ -119,6 +119,9 @@ func TestCleanSecrets(t *testing.T) {
 		"https://sam:zebra7@example.com/soup", "postgres://sam:zebra7@db/soup", "https://hooks.slack.com/" + "services/T0/B0/zebra7",
 		"sk_" + "live_zebra7zebra7", "glpat" + "-zebra7zebra7", "AIza" + long, "hf_" + long, "12345678:" + long,
 		"Password:\nzebra7", "**API key:**\n\n```\nzebra7\n```", "The password for staging is zebra7", "password `zebra7`", "user/pass: zebra7", "pass = zebra7",
+		"DB pass: zebra7", "sudo pass is zebra7", "DBPASS=zebra7", `{"user":"sam","pass":"zebra7"}`, "`pass`: zebra7", "| DB pass | zebra7 |", "All tests pass: 42. DB pass: zebra7",
+		"API keys: zebra7", "Passwords:\n- staging: zebra7\n- live: zebra7", "The password was changed to zebra7", "password for db.example.com is zebra7", "Password:\n\nzebra7",
+		"| Site | Pass |\n|---|---|\n| Soup | zebra7 |",
 		"| Site | Password |\n|---|---|\n| Soup | zebra7 |\n| Bread | zebra7 |",
 		"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nzebra7", "-----BEGIN PRIVATE KEY-----\nzebra7\n-----END PRIVATE KEY-----",
 	} {
@@ -129,9 +132,14 @@ func TestCleanSecrets(t *testing.T) {
 	if got := cleanSecrets("key " + strings.Repeat("0a1b", 10)); strings.Contains(got, "0a1b") {
 		t.Errorf("a hex key is left: %q", got)
 	}
+	if got := cleanSecrets("Tidied the credentials:\n\nNext: the photos."); !strings.Contains(got, "Next: the photos.") {
+		t.Errorf("what comes after goes too: %q", got)
+	}
 	for _, text := range []string{
 		"The password reset page works. Next: the photos.", "Token use: none unasked.", "Branch login-page at 6339924a, see internal/server/finishup.go:42.",
-		"All tests pass: 42 of 42. Next: the photos.", "The first pass is done. Next: the photos.", "- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
+		"All tests pass: 42 of 42. Next: the photos.", "The first pass is done. Next: the photos.", "fail: 0, pass: 42. Next: the photos.",
+		"Moved credentials to the vault. Next is the photos.", "Added password to the form; the branch is login. Next: the photos.", "The bypass is gone.",
+		"| Page | Password page |\n|---|---|\n| Soup | done |", "- Folder: /Users/sam/recipe-app", "https://example.com/soup?page=2",
 	} {
 		if got := cleanSecrets(text); got != text {
 			t.Errorf("%q becomes %q", text, got)
