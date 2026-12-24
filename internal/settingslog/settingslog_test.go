@@ -200,7 +200,7 @@ func TestAFailedSaveIsntNoted(t *testing.T) {
 
 func TestAWholeTableIsOneChange(t *testing.T) {
 	home(t)
-	set(t, "keys", map[string]string{"new-tab": "ctrl+t"})
+	makes(t, Change{By: "Helper", Move: move("keys", map[string]string{"new-tab": "ctrl+t"})})
 	c := set(t, "keys", map[string]string{"new-tab": "ctrl+n", "tally.show": "ctrl+t"})
 	if _, err := undo(c.ID, "", ""); err != nil {
 		t.Fatal(err)
@@ -338,7 +338,7 @@ func TestNullTakesTheSettingOut(t *testing.T) {
 
 func TestANameInAnotherCaseIsThatSetting(t *testing.T) {
 	home(t)
-	set(t, "theme", "nord")
+	makes(t, Change{By: "Helper", Move: move("theme", "nord")})
 	if c := set(t, "Theme", "dark"); c.Name != "theme" || string(c.From) != `"nord"` {
 		t.Errorf("noted as %+v", c)
 	}

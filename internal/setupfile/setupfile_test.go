@@ -461,8 +461,8 @@ func TestNothingInAFileReachesTheTerminal(t *testing.T) {
 // What a setup would change is printed, so a plugin's password isn't in it.
 func TestAPluginsPasswordIsNotInThePlan(t *testing.T) {
 	c := computer(t, "darwin")
-	c.has(t, "settings.json", `{"plugins": {"tally": {"token": "Qwerty-1", "secretKey": "Qwerty-2", "step": 2}}}`)
-	p := planOf(t, c, []byte(`{"inoutSetup": 1, "settings": {"plugins": {"tally": {"token": "Qwerty-3", "step": 5}}}}`))
+	c.has(t, "settings.json", `{"plugins": {"notes": {"token": "Qwerty-1", "secretKey": "Qwerty-2", "step": 2}}}`)
+	p := planOf(t, c, []byte(`{"inoutSetup": 1, "settings": {"plugins": {"notes": {"token": "Qwerty-3", "step": 5}}}}`))
 	said := fmt.Sprintf("%+v %+v %+v %+v", p.Settings, p.Kept, p.Left, p.Runs)
 	if strings.Contains(said, "Qwerty") || strings.Count(said, hiddenSecret) < 3 || !strings.Contains(said, "Was:2 Now:5") {
 		t.Error(said)

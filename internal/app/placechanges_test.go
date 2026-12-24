@@ -551,6 +551,7 @@ func TestNoUndoOfTheMainSettingsWhileTheFileIsBroken(t *testing.T) {
 
 func TestArchivingIsWithTheProjects(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
 	h.m.placeGroup("Projects")
 	wantSaid(t, "Projects", pageText(t, h), "Archive projects", "Projects that are always there")
 }
