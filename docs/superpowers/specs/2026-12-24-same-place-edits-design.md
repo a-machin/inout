@@ -65,3 +65,26 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 - A merge done on GitHub shows once the repo has been fetched. A squashed one still shows as unmerged until the branch is brought up to date or its session closed.
 - A branch with more than 3,000 changed files or 16 MB of changes.
 - The marks are on the rows of a project's sessions and the top level's, not in Everything or on a harness's row.
+
+## Does it spend tokens without being asked?
+
+A little. InOut calls no model and types nothing into a session. It adds one line to what a session reads, at most once for each pair of sessions and file: 214 characters in the example above, about 50 tokens. If several other sessions have changed the same place, it's up to three lines at once. Nothing is added when there's no clash.
+
+It stays on when InOut's token use is set to low. It's a warning the session needs, like a forum post, and costs far less than the merge it saves. So the code has no place marked for that setting's check.
+
+## When my turn comes
+
+Run in this order from the worktree. It stops at the first failure.
+
+1. `df -h /`
+2. `scripts/build`
+3. `scripts/test -race ./internal/sameplace ./internal/claude ./internal/cli -run '(?i)(func|diff|carry|shares|meets|related|follow|split|replaced|rewritten|event|hook)'`
+4. `scripts/test ./internal/app -run 'TestSessionBlockGoldens/session-sameplace' -update`, then `git diff --stat internal/app/testdata`. The screen was drawn by hand, so any difference is looked at before it's kept.
+5. `scripts/test -race ./internal/app -run '(?i)(same|sessionblock|sessionlines|stateline|stalemark|listrow)'`
+6. `scripts/test -race ./internal/server -run '(?i)(sameplace|onesessionisntread|sessionworkswhere|maincheckoutcounts|agotext|tablist|hookacross)'`
+
+Then by hand, in a throwaway InOut with its own home, settings and state folders and a made-up repo with two worktrees. A stand-in plays each Claude, so no tokens are spent:
+
+7. Photo upload edits `handleKey`, then Login page does. Login page is told once, a second edit isn't, and both rows and the Session block have the mark.
+8. Photo upload is merged into main, and the marks go within 30 seconds.
+9. Time 20 hooks before an edit against 20 before a read, which does no work for this. The aim is under 10 ms more each.
