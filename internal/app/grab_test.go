@@ -245,6 +245,21 @@ func TestAResizeUnderTheLetters(t *testing.T) {
 	h.wantNothingTyped()
 }
 
+// The server coming back takes the letters away with the session still there.
+// What's pressed next isn't sent to it after a pause, as typing would be.
+func TestAReconnectUnderTheLetters(t *testing.T) {
+	h := grabHarness(t, grabScreen...)
+	h.update(reconnectedMsg{srv: h.srv})
+	if h.m.grab != nil {
+		t.Fatal("the letters are still up")
+	}
+	if h.m.stoppedAt.IsZero() || h.m.stopped.tab != "" {
+		t.Fatalf("a letter would go to %q", h.m.stopped.tab)
+	}
+	h.press("d")
+	h.wantNothingTyped()
+}
+
 func TestAPluginsFloatWaitsForTheLetters(t *testing.T) {
 	h := grabHarness(t, grabScreen...)
 	if !h.m.pluginFloatWaits(protocol.Message{Type: protocol.TypePanel, Name: "recipes"}) {

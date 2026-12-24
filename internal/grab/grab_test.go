@@ -48,6 +48,9 @@ func TestWhatCounts(t *testing.T) {
 		{"console.log(err)", nil},
 		{"src/app/[id]/page.tsx and src/app/(shop)/page.tsx", nil},
 		{"$HOME/bin/resize.sh", nil},
+		{"src/*/form.ts and src/<name>/x.go", nil},
+		{"the base-Dockerfile", nil},
+		{"    diff --git a/x/y.go b/x/y.go", []string{"file x/y.go", "file x/y.go"}},
 		{"+++ b/src/login/form.ts", []string{"file src/login/form.ts"}},
 		{"Edit the Makefile and .env", []string{"file Makefile", "file .env"}},
 
@@ -67,6 +70,7 @@ func TestWhatCounts(t *testing.T) {
 		{"commit 1234567 is all digits", []string{"commit 1234567"}},
 		{"   ab12cd3..ef45ab6  main", []string{"commit ab12cd3", "commit ef45ab6"}},
 		{"index 07494ad..e049ffa 100644", nil},
+		{"    index 07494ad..e049ffa 100644", nil},
 		{"1234567 rows, defaced, #4f1c09e, 0f3a9c1e-4b2d-4e8a-9c3b-1a2b3c4d5e6f", nil},
 	} {
 		if got := found(screen(120, c.row)); !slices.Equal(got, c.want) {
@@ -137,6 +141,7 @@ func TestCommandsInAnAgentsSession(t *testing.T) {
 		{"one over several lines", []string{"", "  docker run \\", "    --rm recipes", ""}, nil},
 		{"ones ending in a folder", []string{"", "  git add .", "  go build ./...", ""}, []string{"command git add .", "command go build ./..."}},
 		{"one with a variable", []string{"", "  FOO=1 npm test", ""}, []string{"command FOO=1 npm test"}},
+		{"one that goes on", []string{"", "  git add -A && git commit -m x &&", "  git push origin main", ""}, nil},
 		{"words that are programs", []string{"", "  open questions remain", "", "  make tests pass first", "", "  code review next", ""}, nil},
 		{"what Ash typed", []string{"❯ make the photos smaller"}, nil},
 	} {
@@ -227,5 +232,24 @@ func TestACommandClaudeWraps(t *testing.T) {
 	}
 	if got := parts(s); !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// Where the rows can't be joined for certain there's no command, and no crash.
+func TestACommandThatCantBeJoined(t *testing.T) {
+	for _, rows := range [][]string{
+		{"  ⎿  $ curl example/" + strings.Repeat("r", 19), "     " + strings.Repeat("r", 30)}, // a word over two rows
+		{"  ⎿  $ cd recipes", "     npm test"},                                                // its own two lines
+	} {
+		s := screen(40, rows...)
+		s.Agent = true
+		if got := parts(s); len(got) > 0 {
+			t.Errorf("%q gives %q; want nothing", rows, got)
+		}
+	}
+	s := screen(40, "  ⎿ \u00a0$ npm test -- src", "     \u00a0")
+	s.Agent = true
+	if got, want := parts(s), []string{"npm test -- src 0:7-22"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

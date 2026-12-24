@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Commands are found by where they are: after a prompt mark, in Claude's own
@@ -21,7 +23,7 @@ var (
 	// shell.
 	promptRe = []*regexp.Regexp{
 		regexp.MustCompile(`^\s*[$%]\s+` + started),
-		regexp.MustCompile(`^[~/]\S*\s+[$%#]\s+` + started),
+		regexp.MustCompile(`^[~/]\S*\s+[$%]\s+` + started),
 		regexp.MustCompile(`^(?:\([\w.-]+\)\s+)?\[?[\w.-]+@[\w.-]+[ :].*?[$%#]\s+` + started),
 	}
 	// shellRe are the ones that don't: ❯ is where Ash types to Claude.
@@ -58,7 +60,7 @@ func (s Screen) commands(lines []line) []span {
 			i++
 		}
 		block := lines[from:i]
-		if slices.ContainsFunc(block, func(l line) bool { return !comment(l.text) && !reads(l.text) }) {
+		if slices.ContainsFunc(block, func(l line) bool { return !comment(l.text) && !reads(l.text) }) || s.mayWrap(block) {
 			continue
 		}
 		for j, l := range block {
@@ -69,6 +71,19 @@ func (s Screen) commands(lines []line) []span {
 		}
 	}
 	return out
+}
+
+// mayWrap reports whether a row of block may be the rest of the one above, as
+// its first word wouldn't have fitted there.
+func (s Screen) mayWrap(block []line) bool {
+	for i := 1; i < len(block); i++ {
+		segs := block[i-1].segs
+		above := s.Rows[segs[len(segs)-1].row].Text
+		if ansi.StringWidth(above)+1+ansi.StringWidth(strings.Fields(block[i].text)[0]) > s.Cols-agentMargin {
+			return true
+		}
+	}
+	return false
 }
 
 // prompted is the command after text's prompt mark.
@@ -128,6 +143,9 @@ func reads(text string) bool {
 	text = setsVar.ReplaceAllString(strings.TrimSpace(text), "")
 	if text == "" {
 		return false
+	}
+	if strings.HasSuffix(text, "&&") || strings.HasSuffix(text, "|") {
+		return false // it goes on
 	}
 	folder := strings.HasSuffix(text, " .") || strings.HasSuffix(text, "/...") || strings.HasSuffix(text, "$?")
 	if strings.ContainsAny(text[len(text)-1:], `.,:;?!\`) && !folder {

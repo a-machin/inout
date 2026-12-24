@@ -57,6 +57,10 @@ type Thing struct {
 // Things is everything recognised, in reading order. None overlaps another.
 func (s Screen) Things() []Thing {
 	var out []Thing
+	s.Rows = slices.Clone(s.Rows)
+	for i := range s.Rows { // Claude has a space that doesn't break after its marks
+		s.Rows[i].Text = strings.ReplaceAll(s.Rows[i].Text, "\u00a0", " ")
+	}
 	lines := s.lines()
 	commands := s.commands(lines)
 	for i, l := range lines {
@@ -125,14 +129,14 @@ func (s Screen) joinCommand(l *line, i int) int {
 		row, next := s.Rows[i].Text, s.Rows[i+1].Text
 		rest := strings.TrimLeft(next, " ")
 		indent := len(next) - len(rest)
-		if rest == "" || indent < 4 || strings.HasPrefix(rest, "⎿") {
+		words, after := strings.Fields(row), strings.Fields(rest)
+		if len(after) == 0 || indent < 4 || strings.HasPrefix(rest, "⎿") {
 			break
 		}
-		words := strings.Fields(row)
-		last, first := ansi.StringWidth(words[len(words)-1]), ansi.StringWidth(strings.Fields(rest)[0])
+		last, first := ansi.StringWidth(words[len(words)-1]), ansi.StringWidth(after[0])
 		fits := ansi.StringWidth(row)+1+first <= s.Cols
 		// A word too long for a row is broken inside, with no space to put back.
-		inside := ansi.StringWidth(row) >= s.Cols && last+first > s.Cols-indent
+		inside := ansi.StringWidth(row) >= s.Cols-agentMargin && last+first > s.Cols-indent
 		if fits || inside {
 			l.unsure = true
 			break
@@ -157,11 +161,11 @@ var (
 // that one.
 func (s Screen) runsOn(i int) (from int, on bool) {
 	row, next := s.Rows[i], s.Rows[i+1].Text
-	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd.MatchString(row.Text) && !linkEnds(row.Text) {
+	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd.MatchString(row.Text) {
 		rest := strings.TrimLeft(next, " ")
 		word := linkGoesOn.FindString(rest)
 		if strings.ContainsAny(strings.TrimRight(word, ".,:;"), "/?=&%#_.-0123456789") &&
-			!strings.Contains(word, "://") && !listNumber.MatchString(word) {
+			!strings.Contains(word, "://") && !listNumber.MatchString(word) && !linkEnds(row.Text, word) {
 			return len(next) - len(rest), true
 		}
 	}
@@ -173,10 +177,13 @@ func (s Screen) runsOn(i int) (from int, on bool) {
 	return 0, last < 0x2500 || last > 0x259f
 }
 
-// linkEnds reports whether the link at the end of text stops there: a sentence
-// or a bracket does.
-func linkEnds(text string) bool {
+// linkEnds reports whether the link at the end of text stops there, with word
+// next: a sentence or a bracket does.
+func linkEnds(text, word string) bool {
 	link := linkToEnd.FindString(text)
+	if strings.HasSuffix(link, "?") && strings.Contains(word, "=") {
+		return false
+	}
 	return strings.ContainsAny(link[len(link)-1:], ".,:;!?") || strings.Count(link, ")") > strings.Count(link, "(")
 }
 
@@ -233,6 +240,12 @@ func (f *finder) startsAt(n int, joins string) bool {
 	return !partOf(r, joins)
 }
 
+// rootAt reports whether a full path can start at byte n. After anything else
+// it's the end of a longer one: src/*/form.ts, app/[id]/page.tsx.
+func (f *finder) rootAt(n int) bool {
+	return n == 0 || strings.ContainsAny(f.text[n-1:n], " \"'`([{=,;|")
+}
+
 // endsAt reports the same of what's after byte n, for a thing to end there. A
 // full stop ends a sentence unless a word follows it at once.
 func (f *finder) endsAt(n int, joins string) bool {
@@ -272,11 +285,8 @@ var (
 
 func (f *finder) files() {
 	for _, l := range linkscan.Spans(string(f.rest)) {
-		start, joins := l.Start, "$}"
-		if f.text[start] == '/' {
-			joins += "])" // the end of a longer path: app/[id]/page.tsx
-		}
-		if l.Link.Kind != linkscan.File || !f.startsAt(start, joins) {
+		start := l.Start
+		if l.Link.Kind != linkscan.File || !f.startsAt(start, "$}") || f.text[start] == '/' && !f.rootAt(start) {
 			continue
 		}
 		if diffSide.MatchString(f.text) && start+2 < l.End && sideName.MatchString(f.text[start:l.End]) {
@@ -286,20 +296,20 @@ func (f *finder) files() {
 	}
 	for _, m := range rootedRe.FindAllIndex(f.rest, -1) {
 		end := m[0] + len(strings.TrimRight(f.text[m[0]:m[1]], "."))
-		if f.startsAt(m[0], "/.:~@+-$}])") {
+		if f.rootAt(m[0]) {
 			f.take(File, m[0], end)
 		}
 	}
 	for _, m := range nameRe.FindAllIndex(f.rest, -1) {
 		name := f.text[m[0]:m[1]]
-		if f.startsAt(m[0], "/.:~$}") && f.endsAt(m[1], "/@+-(") && !library.MatchString(name) {
+		if f.startsAt(m[0], "/.:~$}@+-") && f.endsAt(m[1], "/@+-(") && !library.MatchString(name) {
 			f.take(File, m[0], m[1])
 		}
 	}
 }
 
 var (
-	diffSide = regexp.MustCompile(`^(?:diff --git a/|--- a/|\+\+\+ b/)`)
+	diffSide = regexp.MustCompile(`^\s*(?:diff --git a/|--- a/|\+\+\+ b/)`)
 	sideName = regexp.MustCompile(`^[ab]/`)
 )
 
@@ -369,7 +379,7 @@ func likelyName(name string) bool {
 
 var (
 	commitRe = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
-	blobs    = regexp.MustCompile(`^index [0-9a-f]+\.\.`) // of files, in a diff
+	blobs    = regexp.MustCompile(`^\s*index [0-9a-f]+\.\.`) // of files, in a diff
 )
 
 func (f *finder) commits() {

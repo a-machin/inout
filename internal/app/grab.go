@@ -258,7 +258,9 @@ func (m *Model) grabGone(msg tea.Msg) {
 	case tea.KeyPressMsg, tea.MouseClickMsg:
 		return // Ash's own doing
 	}
-	if m.grab == nil && m.stoppedAt.IsZero() {
+	// What's held for a session that's still here goes to it after a pause, and
+	// a letter never should.
+	if m.grab == nil && (m.stoppedAt.IsZero() || m.listed(m.stopped.tab)) {
 		m.stopTyping("The letters went: the session changed")
 	}
 }

@@ -73,6 +73,8 @@ A row that fills the terminal runs on into the next, as copy mode has it. Claude
 
 Seen in a real session: Claude breaks a command between words, leaves out the space and indents the rest by five. So a row is joined to the next with a space when the next word wouldn't have fitted on it. If it would have, the break is the command's own and there's no letter for it. Nor is there when a single word was too long for a row.
 
+One case can't be told apart: the command has its own line break, and the next line starts with a word too long for the space left above it. Those are joined with a space, and the bar shows the start of what was copied.
+
 ## Does it spend tokens without being asked?
 
 Token use: none, on low or high. It never calls a model, adds nothing to a hook, and types into a session only when Ash presses a capital, without Enter, so no turn starts. It doesn't need the token use setting's check.
