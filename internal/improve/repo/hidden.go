@@ -157,36 +157,36 @@ func claudeHides(t text) bool {
 
 // secretShapes are the secrets record.Redact doesn't know. A value that starts
 // with $ is a variable's name.
-var secretShapes = []*regexp.Regexp{
-	regexp.MustCompile(`://[^/\s:@]*:[^/\s@$][^/\s@]*@`), // a password in an address
-	regexp.MustCompile(`(?i)https?://[^/\s@$]+@`),        // or a token
-	regexp.MustCompile(`(?i)[?&](?:sig|signature|key|token|code|auth)=[^\s$&"']`),
-	regexp.MustCompile(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
-	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
-	regexp.MustCompile(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)(?:\s*=|\s+=\s+)["']?[^\s"'$][^\s"']`),
+var secretShapes = []func() *regexp.Regexp{
+	onUse(`://[^/\s:@]*:[^/\s@$][^/\s@]*@`), // a password in an address
+	onUse(`(?i)https?://[^/\s@$]+@`),        // or a token
+	onUse(`(?i)[?&](?:sig|signature|key|token|code|auth)=[^\s$&"']`),
+	onUse(`(?i)\bhooks\.[a-z0-9.-]+/|://[^\s"']*webhook|//ntfy\.sh/|//hc-ping\.com/|api\.telegram\.org/bot`), // addresses that are passwords
+	onUse(`(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}`),
+	onUse(`\b(?:sk-|glpat-|npm_|xapp-|xox[a-z]-|gh[pousr]_|github_pat_|hf_|whsec_|AIza|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`),
+	onUse(`(?i)(?:^|[\s"'_-])(?:pass|passphrase|passcode|auth|pat|cookie|session|credentials?|\w*key)(?:\s*=|\s+=\s+)["']?[^\s"'$][^\s"']`),
 	// In JSON, and in a header given to curl.
-	regexp.MustCompile(`["'](?:(?i:(?:[\w-]*[_-])?(?:pass|passphrase|passcode|auth|pat|cookie|session(?:[_-]?id)?|credentials?)|[\w-]*key)|\w*[a-z](?:Pass|Auth))\\?["']\s*:\s*(?:\\?["'][^\s"'$\\]|\d{4})`),
-	regexp.MustCompile(`(?s)(?:(?i:curl)|\b(?:wget|xh|hey|https?))\b.*\s` + headerFlag),
-	regexp.MustCompile(`^` + headerFlag), // the flag and the text after it, in a list of arguments
+	onUse(`["'](?:(?i:(?:[\w-]*[_-])?(?:pass|passphrase|passcode|auth|pat|cookie|session(?:[_-]?id)?|credentials?)|[\w-]*key)|\w*[a-z](?:Pass|Auth))\\?["']\s*:\s*(?:\\?["'][^\s"'$\\]|\d{4})`),
+	onUse(`(?s)(?:(?i:curl)|\b(?:wget|xh|hey|https?))\b.*\s` + headerFlag),
+	onUse(`^` + headerFlag), // the flag and the text after it, in a list of arguments
 	// The rest go by secretWords, in more of the ways a name is given its value.
-	regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']`),
+	onUse(`(?:^|--|[^\w-])` + secretWords + `=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']`),
 	// {"tokens": ["..."]}. MAX_TOKENS=4096 is no secret, so tokens are only here.
-	regexp.MustCompile(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:\s*(?:\[[^\]]*)?\\?["'][^\s"'$\\,\]}]`),
+	onUse(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:\s*(?:\[[^\]]*)?\\?["'][^\s"'$\\,\]}]`),
 	// ["--password", "..."]
-	regexp.MustCompile(`["']--(?:` + secretWords + `|(?i:[\w-]*token))\\?["']\s*,\s*\\?["'][^\s"'$\\-]`),
-	regexp.MustCompile(`["'](?:-[a-zA-Z]*H|--header)\\?["'][\s,]+\\?["']` + secretWords + `:\s*[^\s"'$]`), // and ["-H", "key: ..."]
+	onUse(`["']--(?:` + secretWords + `|(?i:[\w-]*token))\\?["']\s*,\s*\\?["'][^\s"'$\\-]`),
+	onUse(`["'](?:-[a-zA-Z]*H|--header)\\?["'][\s,]+\\?["']` + secretWords + `:\s*[^\s"'$]`), // and ["-H", "key: ..."]
 	// HTTPie's headers
-	regexp.MustCompile(`\bhttps?\s[^|;&]*["'\s]` + secretWords + `:\s*[^\s"'$/]`),
-	regexp.MustCompile(`[?&]` + secretWords + `=[^\s$&"']`),
-	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
-	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
-	regexp.MustCompile(`(?s)\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
-	regexp.MustCompile(`(?s)\b(?:mysql\w*|sshpass)\b.*\s-p\s?["']?[^\s"'$-]|\bredis-cli\b.*\s-a\s+["']?[^\s"'$]`),
+	onUse(`\bhttps?\s[^|;&]*["'\s]` + secretWords + `:\s*[^\s"'$/]`),
+	onUse(`[?&]` + secretWords + `=[^\s$&"']`),
+	onUse(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
+	onUse(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
+	onUse(`(?s)\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
+	onUse(`(?s)\b(?:mysql\w*|sshpass)\b.*\s-p\s?["']?[^\s"'$-]|\bredis-cli\b.*\s-a\s+["']?[^\s"'$]`),
 }
 
 // secretName is a name for a secret that record.Redact doesn't know.
-var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:tokens|secrets|passwords|(?:api|access|private|secret|signing)[_-]?keys|pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Keys?|Pass|Passwords|Auth|Tokens|Secrets)$`)
+var secretName = onUse(`(?i)(?:^|[_-])(?:tokens|secrets|passwords|(?:api|access|private|secret|signing)[_-]?keys|pass|passphrase|passcode|auth|pat|cookie|credentials?|key)$|[a-z](?:Keys?|Pass|Passwords|Auth|Tokens|Secrets)$`)
 
 // secretWords are the names of secrets, with whatever is before them: DB_PASS,
 // x-api-key, dbPass. flagWords leave out session, as in tmux new --session work.
@@ -196,23 +196,23 @@ const (
 )
 
 // grepFlags are grep's own short flags, as its -H would read as a header's.
-var grepFlags = regexp.MustCompile(`(^|[|;&(]\s*|\b(?:xargs|git)\s+)([efz]?grep)(?:\s+-[a-zA-Z]{1,6})+(\s)`)
+var grepFlags = onUse(`(^|[|;&(]\s*|\b(?:xargs|git)\s+)([efz]?grep)(?:\s+-[a-zA-Z]{1,6})+(\s)`)
 
 // anyHeader is a header with a secret in it given to any program.
-var anyHeader = regexp.MustCompile(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*\\*["']?` + secretWords + `:\s*[^\s"'$]`)
+var anyHeader = onUse(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*\\*["']?` + secretWords + `:\s*[^\s"'$]`)
 
 // anyFlag is a flag with a secret after it, and plainFlags are those that only
 // sound like one: --ask-pass, --no-cookies.
 var (
-	anyFlag    = regexp.MustCompile(`(?:^|\s)--` + flagWords + `\s+(?:\\*["'][^\s"'$-]|[^\s"'$\\-])`)
-	plainFlags = regexp.MustCompile(`--(?:no-[\w-]+|(?:[\w-]+-)?ask-[\w-]+|(?:default|sort)-key)([\s=\"']|$)`)
+	anyFlag    = onUse(`(?:^|\s)--` + flagWords + `\s+(?:\\*["'][^\s"'$-]|[^\s"'$\\-])`)
+	plainFlags = onUse(`--(?:no-[\w-]+|(?:[\w-]+-)?ask-[\w-]+|(?:default|sort)-key)([\s=\"']|$)`)
 )
 
 // spaced is a secret given to a name with spaces around the =, and comparison is
 // what only looks like that: [ $key = enter ].
 var (
-	spaced     = regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`)
-	comparison = regexp.MustCompile(`(?:\[|\btest)[ \t]+(?:![ \t]+)?\$\{?\w+\}?[ \t]+=[ \t]`)
+	spaced     = onUse(`(?:^|--|[^\w-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`)
+	comparison = onUse(`(?:\[|\btest)[ \t]+(?:![ \t]+)?\$\{?\w+\}?[ \t]+=[ \t]`)
 )
 
 // headerFlag is a header with a secret in it, given on a command line.
@@ -221,7 +221,7 @@ const headerFlag = `(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pa
 // anyArguments is the end of a permission for a command with any arguments,
 // which would read as a name and its value: Bash(npm token:*). So would the
 // column sort goes by, which is a number: sort --key=2,2n.
-var anyArguments = regexp.MustCompile(`:\*\)$|(?:^|[\s(|;&])sort(?:\s+-[a-zA-Z]{1,3})*\s+--key=\d{1,3}(?:[,.]\d{1,3})*[a-zA-Z]?\b`)
+var anyArguments = onUse(`:\*\)$|(?:^|[\s(|;&])sort(?:\s+-[a-zA-Z]{1,3})*\s+--key=\d{1,3}(?:[,.]\d{1,3})*[a-zA-Z]?\b`)
 
 // tellsSecret is whether t looks like it has a secret in it, by its own text,
 // its name or the flag before it in a list of arguments.
@@ -230,13 +230,13 @@ func (t text) tellsSecret() bool {
 		return false
 	}
 	found := func(s string) bool {
-		return record.Redact(s) != s || anyHeader.MatchString(grepFlags.ReplaceAllString(s, "$1$2$3")) ||
-			anyFlag.MatchString(plainFlags.ReplaceAllString(s, "$1")) ||
-			spaced.MatchString(comparison.ReplaceAllString(s, "")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
+		return record.Redact(s) != s || anyHeader().MatchString(grepFlags().ReplaceAllString(s, "$1$2$3")) ||
+			anyFlag().MatchString(plainFlags().ReplaceAllString(s, "$1")) ||
+			spaced().MatchString(comparison().ReplaceAllString(s, "")) || slices.ContainsFunc(secretShapes, func(re func() *regexp.Regexp) bool { return re().MatchString(s) })
 	}
-	value := anyArguments.ReplaceAllString(t.value, "")
+	value := anyArguments().ReplaceAllString(t.value, "")
 	name := t.name()
-	return found(value) || secretName.MatchString(name) || t.namedSecret(value) ||
+	return found(value) || secretName().MatchString(name) || t.namedSecret(value) ||
 		strings.HasPrefix(t.before, "-") && !strings.HasPrefix(value, "-") && found(t.before+" "+value)
 }
 
@@ -597,7 +597,7 @@ func (v view) hiddenChange(now view, p string) string {
 	if ruleFor(p) == nil || v.files[p] == now.files[p] {
 		return ""
 	}
-	if v.oldKey && slices.ContainsFunc(v.settings[p].had, tagged.MatchString) {
+	if v.oldKey && slices.ContainsFunc(v.settings[p].had, tagged().MatchString) {
 		return otherKey
 	}
 	if why := now.hiddenSet(v, p); why != "" {
@@ -610,7 +610,7 @@ func (v view) hiddenChange(now view, p string) string {
 }
 
 // tagged is the name of a blank with a tag.
-var tagged = regexp.MustCompile(` [0-9a-f]{12}$`)
+var tagged = onUse(` [0-9a-f]{12}$`)
 
 // blanks is the name of every blank in b.data, sorted.
 func (b blanked) blanks() []string {
@@ -620,7 +620,7 @@ func (b blanked) blanks() []string {
 }
 
 // inQuotes is a value in a settings file that can't be read.
-var inQuotes = regexp.MustCompile(`:\s*"([^"\\\n]*[0-9][^"\\\n]*)"`)
+var inQuotes = onUse(`:\s*"([^"\\\n]*[0-9][^"\\\n]*)"`)
 
 // Scrub is data with every value that is hidden in the user's settings, as
 // they are now, taken out of it, and each part of one that could be the
@@ -646,7 +646,7 @@ func (r *Repo) Scrub(data []byte) ([]byte, error) {
 		}
 		b, ok := blankOut(ruleFor(rel), nil, text)
 		if !ok { // anything with a number in it may be one
-			for _, m := range inQuotes.FindAllSubmatch(text, -1) {
+			for _, m := range inQuotes().FindAllSubmatch(text, -1) {
 				add(string(m[1]))
 			}
 			continue
