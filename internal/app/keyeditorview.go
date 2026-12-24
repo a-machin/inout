@@ -346,14 +346,18 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 		choose(e.ask.choices, true)
 	default:
 		if p.inside {
-			for i, one := range e.done {
+			says := e.done
+			if says != nil && p.hiddenLast() != "" {
+				says = append(slices.Clone(says), "This one can't be undone, as something in your shortcuts could be a password.")
+			}
+			for i, one := range says {
 				style := text
 				if i == 0 {
 					style = focus
 				}
 				say(one, style, 0)
 			}
-			if len(e.done) > 0 {
+			if len(says) > 0 {
 				gap()
 			}
 		}
@@ -460,7 +464,7 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 	if c.none != nil {
 		out = append(out, Hint{Key: "x", Label: "no key", Press: "x"})
 	}
-	if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.canUndo(u) {
+	if u, ok := m.settingsPage.toUndo(); ok && m.settingsPage.hiddenLast() == "" && m.settingsPage.canUndo(u) {
 		out = append(out, Hint{Key: "^z", Label: "undo", Press: "ctrl+z"})
 	}
 	return out

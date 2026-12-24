@@ -223,6 +223,10 @@ func (e *keyEditor) back() {
 }
 
 func (e *keyEditor) undo(m *Model) {
+	if m.settingsPage.hiddenLast() != "" { // it'd take back the one before
+		m.settingsPage.said = "Your last change can't be undone, as something in it could be a password. Changed has the ones before it."
+		return
+	}
 	e.done = nil
 	m.placeUndo("")
 }
@@ -525,7 +529,7 @@ func (e *keyEditor) choices(m *Model) []keyChoice {
 		}
 	}
 	if e.done != nil {
-		if p := m.settingsPage; len(p.moves) > 0 {
+		if p := m.settingsPage; len(p.moves) > 0 && p.hiddenLast() == "" {
 			out = append(out, keyChoice{label: "Undo", do: e.undo})
 		}
 	}

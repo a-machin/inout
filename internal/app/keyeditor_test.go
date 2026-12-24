@@ -11,6 +11,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 // keysPage is Settings with that file, on the row of action a.
@@ -282,6 +284,30 @@ func TestTwoQuickShortcutsAreTwoUndos(t *testing.T) {
 	wantFile(t, path, "keys", `{"new-tab":"ctrl+p"}`)
 	h.press("ctrl+z")
 	wantFile(t, path, "keys", "")
+}
+
+// A change that isn't kept, as something in the table could be a password,
+// can't be undone. That's said, and undo doesn't take the one before instead.
+func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false, "keys": {"vault.unlock": "passphrase is Qwerty"}}`, keys.NewTab)
+	if err := h.m.changeInPlace(placeChange{Name: "clock", To: "12h"}); err != nil {
+		t.Fatal(err)
+	}
+	h.m.files.changes = append([]settingslog.Change{{ID: "x", Hidden: true, Move: settings.Move{Name: "keys"}}}, h.m.files.changes...)
+	h.press("enter", "esc")
+	h.m.placeTook()
+	e := editorOf(h)
+	e.done, e.means = []string{"New shell tab is now ^p any time."}, e.keysNow()
+	wantSaid(t, "set", room(h), "This one can't be undone")
+	if strings.Contains(room(h), "Undo") {
+		t.Error("it offers an undo")
+	}
+	h.press("ctrl+z")
+	wantFile(t, path, "clock", `"12h"`)
+	wantSaid(t, "ctrl+z", foot(t, h), "Your last change can't be undone")
+	if strings.Contains(pageText(t, h), "Qwerty") {
+		t.Error("the page shows what could be a password")
+	}
 }
 
 func TestChangingThePrefix(t *testing.T) {
