@@ -32,8 +32,8 @@ func (h *harness) focusOn(on *protocol.Focus, tabs ...protocol.TabInfo) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: "recipe", Focus: on})
 }
 
-// asks has tab id ask for the user.
-func asks(tabs []protocol.TabInfo, id, what string, at time.Time) []protocol.TabInfo {
+// nowAsks has tab id ask for the user.
+func nowAsks(tabs []protocol.TabInfo, id, what string, at time.Time) []protocol.TabInfo {
 	tabs = slices.Clone(tabs)
 	i := tabIndex(tabs, id)
 	tabs[i].State, tabs[i].NeedsYou, tabs[i].Since = "needs_you", what, at.Unix()
@@ -65,7 +65,7 @@ func TestFocusModeHidesTheOtherProjects(t *testing.T) {
 	h, _ := focusHarness(t)
 	golden(t, h, "focus-off-160x40")
 	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, focusTabsList()...)
-	h.focusOn(h.m.focusOn, asks(focusTabsList(), "l1", "push it?", h.m.now())...)
+	h.focusOn(h.m.focusOn, nowAsks(focusTabsList(), "l1", "push it?", h.m.now())...)
 	if got := h.plain(); strings.Contains(got, "Login page") || strings.Contains(got, "Sign-in form") {
 		t.Errorf("the other project still shows:\n%s", got)
 	}
@@ -84,7 +84,7 @@ func TestFocusModeStillShowsWhatItsProjectAsks(t *testing.T) {
 	tabs := append(focusTabsList(), protocol.TabInfo{ID: "r2", Name: "Shopping list", Kind: "claude", Order: 3, ProjectID: "recipe", State: "working"})
 	on := &protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}
 	h.focusOn(on, tabs...)
-	h.focusOn(on, asks(tabs, "r2", "which unit?", h.m.now())...)
+	h.focusOn(on, nowAsks(tabs, "r2", "which unit?", h.m.now())...)
 	if h.m.toast == nil || h.m.toast.tab != "r2" || h.m.waiting() != 1 {
 		t.Fatalf("toast %+v, %d waiting, want r2's", h.m.toast, h.m.waiting())
 	}
@@ -113,7 +113,7 @@ func TestLeavingFocusModeListsWhatWaited(t *testing.T) {
 	step(time.Minute)
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
 		{At: h.m.now().UnixMilli(), Kind: protocol.NotifyNeedsYou, Tab: "l2", Project: "login", Text: "which address?"}}})
-	h.focusOn(on, asks(focusTabsList(), "l1", "push it?", h.m.now())...)
+	h.focusOn(on, nowAsks(focusTabsList(), "l1", "push it?", h.m.now())...)
 	step(40 * time.Minute)
 	h.srv.take()
 	h.m.do(keys.LeaveFocus)

@@ -6,7 +6,7 @@ import "testing"
 // other projects.
 func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "caller")
-	recipe, err := srv.work.Create("Recipe app", "")
+	recipe, err := srv.work.Create("Recipe app", "", srv.clock())
 	must(t, err)
 	if srv.outOfFocus("login") || srv.tabsMessage(ts.List()).Focus != nil {
 		t.Fatal("it's on before anyone asked")
