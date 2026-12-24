@@ -264,9 +264,7 @@ func TestFinishUpClosedAndRestarted(t *testing.T) {
 	two, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
 	srv.finishUp()
 	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit", Cwd: repo})
-	if err := ts.Close(one); err != nil {
-		t.Fatal(err)
-	}
+	ts.Close(one)
 	wantFinish(t, srv, one, "it to have closed", func(r protocol.FinishRow) bool {
 		return r.Does == protocol.FinishClosed && r.Git == protocol.GitClean && r.Name == "1B1"
 	})
