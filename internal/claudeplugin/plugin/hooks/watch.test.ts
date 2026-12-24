@@ -721,3 +721,23 @@ test('busy with no turn heard to start, as after a reload, holds nothing up', as
   await end($)
   await clock.settle()
 })
+
+test('an entry set back to a text that went in before the last goes in again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000) // no ack is taken
+  for (const text of ['two', 'one']) {
+    seen.children[0]!.write(line('a', text))
+    await clock.settle()
+    seen.submits.at(-1)!.resolve({ text })
+    await clock.settle()
+  }
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'two', 'one'])
+  await end($)
+  await clock.settle()
+})

@@ -125,18 +125,18 @@ async function ack($: Engine, d: Delivery, outcome: 'went' | 'back', token: stri
 }
 
 /**
- * A text submitted, until InOut has taken its ack. InOut forgets its claims when it restarts, and its
+ * The last text submitted for a delivery's id, until InOut has taken its ack. InOut forgets its claims when it restarts, and its
  * plugin then sends the same again: that is claimed under a new `token`, which this one's ack takes on
  * instead of its being submitted twice. `went` says it has gone in, and only the ack is wanting.
  */
-type Submitted = { token: string; went: boolean }
+type Submitted = { text: string; token: string; went: boolean }
 
 /** The deliveries a session's watchers have printed that Claude hasn't been given, kept across runs of the watcher. */
 type Held = {
   waiting: Delivery[]
   /** Whether `give` is going through them. */
   going: boolean
-  /** By `plugin/id` and text. */
+  /** By `plugin/id`. */
   submitted: Map<string, Submitted>
   /** What this loop's claims have in their tokens, with how many it has made. */
   run: string
@@ -149,16 +149,16 @@ type Held = {
  * A drop or a refusal hands it back, and it can then be sent again at once.
  */
 async function submit($: Engine, d: Delivery, text: string, token: string, submitted: Held['submitted']): Promise<void> {
-  const key = `${d.plugin}/${d.id}\n${text}`
+  const key = `${d.plugin}/${d.id}`
   const before = submitted.get(key)
-  if (before) {
+  if (before?.text === text) {
     before.token = token
     if (before.went) {
       await settle($, d, before, key, submitted)
     }
     return
   }
-  const mine: Submitted = { token, went: false }
+  const mine: Submitted = { text, token, went: false }
   submitted.set(key, mine)
   try {
     const result = await $.prompt.submit({ text })
@@ -167,7 +167,9 @@ async function submit($: Engine, d: Delivery, text: string, token: string, submi
     // refused
   }
   if (!mine.went) {
-    submitted.delete(key)
+    if (submitted.get(key) === mine) {
+      submitted.delete(key)
+    }
     await ack($, d, 'back', mine.token)
     return
   }
@@ -177,7 +179,7 @@ async function submit($: Engine, d: Delivery, text: string, token: string, submi
 /** Acks one that went, and forgets it once InOut has taken that. */
 async function settle($: Engine, d: Delivery, one: Submitted, key: string, submitted: Held['submitted']): Promise<void> {
   const token = one.token
-  if ((await ack($, d, 'went', token)) && one.token === token) {
+  if ((await ack($, d, 'went', token)) && one.token === token && submitted.get(key) === one) {
     submitted.delete(key)
   }
 }

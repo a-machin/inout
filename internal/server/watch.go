@@ -38,14 +38,19 @@ type watchers struct {
 	mu    sync.Mutex
 	byTab map[string]*watcher
 	sent  map[string][]delivery
-	// claims are the claims made in the last claimWait, by token.
+	// claims are the claims made for the tabs there are, by token.
 	claims map[string]claim
 }
 
-// claim is a watcher's claim to text; ended says its ack came.
+// watcherWait is how long after InOut starts a watcher may take to connect again:
+// the longest the mod waits between tries, and some.
+const watcherWait = 35 * time.Second
+
+// claim is a watcher's claim to text, for tab. ended says what came of it is
+// settled: it is kept, without its text, so a late ack isn't taken for another's.
 type claim struct {
-	text  string
-	ended bool
+	tab, text string
+	ended     bool
 }
 
 // watcher is one deliveries-watch connection: from the tab caller (the tab
@@ -292,6 +297,7 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	}
 	if sleeping {
 		s.takeBackLocked(tab) // to be sent again if it stays awake (see sleepIdle)
+		go s.feed(tab)        // which may have been found out since
 		return reply{}, nil
 	}
 	sent := s.watchers.sent[tab]
@@ -307,13 +313,8 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	if s.watchers.claims == nil {
 		s.watchers.claims = map[string]claim{}
 	}
-	s.watchers.claims[a.Token] = claim{text: x.Text}
-	time.AfterFunc(claimWait, func() {
-		s.settleClaim(tab, a.Token, true)
-		s.watchers.mu.Lock()
-		delete(s.watchers.claims, a.Token)
-		s.watchers.mu.Unlock()
-	})
+	s.watchers.claims[a.Token] = claim{tab: tab, text: x.Text}
+	time.AfterFunc(claimWait, func() { s.settleClaim(tab, a.Token, true) })
 	return reply{true, x.Text}, nil
 }
 
@@ -323,14 +324,14 @@ func (s *Server) settleClaim(tab, token string, went bool) bool {
 	s.watchers.mu.Lock()
 	c, known := s.watchers.claims[token]
 	if known {
-		c.ended = true
+		c.ended, c.text = true, ""
 		s.watchers.claims[token] = c
 	}
 	s.watchers.mu.Unlock()
 	g, ok := s.deliveries.settle(tab, token, went)
 	switch {
 	case !ok:
-		return known // an ack that came twice
+		return known // an ack that came twice, or late
 	case went:
 		s.wentAs(tab, g, "prompt")
 	default:

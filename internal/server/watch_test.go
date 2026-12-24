@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -692,5 +693,96 @@ func TestClaimWhileFallingAsleep(t *testing.T) {
 	deliveryTo(t, c)
 	if got := claimAs(srv, id, "s1", "a", "k2"); got != claimX {
 		t.Fatal(got)
+	}
+}
+
+// A new watcher for the same session is sent again what the old one hadn't
+// claimed, so its mod can hold it twice. However the claims fall, one has it.
+func TestTheSameLineFromTwoWatchersIsClaimedOnce(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	c := claiming(t, srv, id)
+	for i := range 20 {
+		did := fmt.Sprint(i)
+		deliver(t, srv, id, did, "x", "s1", true)
+		deliveryTo(t, c)
+		next := claiming(t, srv, id)
+		deliveryTo(t, next)
+		c = next
+		got := make([]string, 2)
+		var wg sync.WaitGroup
+		for n := range got {
+			wg.Add(1)
+			go func() { defer wg.Done(); got[n] = claimAs(srv, id, "s1", did, fmt.Sprintf("k%d-%d", i, n)) }()
+		}
+		wg.Wait()
+		slices.Sort(got)
+		if want := []string{noClaim, claimX}; !slices.Equal(got, want) {
+			t.Fatalf("round %d: %v", i, got)
+		}
+	}
+}
+
+// Two claims under one id both succeed when the plugin changed the text between
+// them, and each gets its own text.
+func TestAChangeAfterAClaimIsClaimedToo(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	c := claiming(t, srv, id)
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliveryTo(t, c)
+	if got := claimAs(srv, id, "s1", "a", "k1"); got != claimX {
+		t.Fatal(got)
+	}
+	deliver(t, srv, id, "a", "y", "s1", true)
+	c2 := claiming(t, srv, id) // is sent the change, and not what was claimed
+	if d := deliveryTo(t, c2); d["text"] != "y" {
+		t.Fatalf("the new watcher got %v", d)
+	}
+	quiet(t, c2)
+	if got := claimAs(srv, id, "s1", "a", "k2"); got != `{"claimed":true,"text":"y"}` {
+		t.Fatal(got)
+	}
+	if got := claimAs(srv, id, "s1", "a", "k3"); got != noClaim {
+		t.Fatal(got)
+	}
+}
+
+// InOut forgets its claims when it restarts, and the plugin queues the delivery
+// again before the watcher is back: no hook gives Claude what may be going in.
+func TestHooksLeaveVisibleOnesToTheWatchersAfterARestart(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	srv.watchersBack = time.Now().Add(time.Hour)
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliver(t, srv, id, "b", "hidden", "s1", false)
+	hookGets(t, srv, tab, "s1", "hidden")
+	deliveryTo(t, claiming(t, srv, id))
+	if got := claimAs(srv, id, "s1", "a", "k"); got != claimX {
+		t.Fatal(got)
+	}
+}
+
+// An ack after the claim was counted as gone is taken, and settles nothing else.
+func TestALateAckOfAClaim(t *testing.T) {
+	old := claimWait
+	claimWait = 50 * time.Millisecond
+	t.Cleanup(func() { claimWait = old })
+	for _, went := range []bool{true, false} {
+		srv, tab, msgs, _ := watchTab(t, "s1")
+		id := tab.Record.ID
+		c := claiming(t, srv, id)
+		deliver(t, srv, id, "a", "x", "s1", true)
+		deliveryTo(t, c)
+		claimAs(srv, id, "s1", "a", "k")
+		eventually(t, busy, "claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == 1 })
+		deliver(t, srv, id, "a", "y", "s1", true)
+		deliveryTo(t, c)
+		if err := ackAs(srv, id, "a", "k", went); err != "" {
+			t.Errorf("went %v: %s", went, err)
+		}
+		if got := claimAs(srv, id, "s1", "a", "k2"); got != `{"claimed":true,"text":"y"}` {
+			t.Errorf("went %v: the one after: %s", went, got)
+		}
 	}
 }

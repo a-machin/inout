@@ -375,9 +375,9 @@ A plugin with `claude.deliver` calls `claude/deliver` to leave text for a tab's 
 
 A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. The very same entry again (`id`, `session` and `text`, with nothing else given under that `id` since) is not handed over twice: while InOut's mod in that Claude has it nothing is added, and once it has gone the reply is `"queued": false` and the plugin is sent `claude/delivered` again, with the event `again`. So a plugin that restarted can queue what it isn't sure of, and one that wants to say the same thing twice gives it a new `id`. InOut remembers the last 256 handed over for each tab, until the tab closes or InOut restarts. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
 
-With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't. The mod asks InOut for it just before giving it to Claude.
+With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't (not in the first 35 seconds after InOut starts, while the mod may be on its way back). The mod asks InOut for it just before giving it to Claude.
 
-`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both false means InOut knows of none, as after it restarted. A session whose mod is older than this counts what it has as given.
+`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. Both false means InOut knows of none, as after it restarted. A session whose mod is older than this counts what it has as given.
 
 ### Claude Code hooks
 
@@ -438,7 +438,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for an Ask's question) | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`; `prompt` when it went as a prompt; `again` when it had gone before and was queued again) | none |
-| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
+| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped. `dropped`: Claude didn't take them, so they can be queued again) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
 | `theme/changed` | `theme` (every colour, as in `initialize`), `light` (true for dark words on a light background) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |

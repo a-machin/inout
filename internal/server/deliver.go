@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -341,6 +342,9 @@ func (d *deliveries) removePutBack(tab, plugin, id string) (delivery, bool) {
 // drop is everything waiting for a tab that has closed. What a watcher had
 // claimed for it counts as gone to Claude, and its plugins are told.
 func (s *Server) drop(tab string) []delivery {
+	s.watchers.mu.Lock()
+	maps.DeleteFunc(s.watchers.claims, func(_ string, c claim) bool { return c.tab == tab })
+	s.watchers.mu.Unlock()
 	d := &s.deliveries
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -512,7 +516,9 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	}
 	// A session just woken from sleep for a visible delivery is given it by
 	// its watcher, as a prompt: in this hook's context it would start nothing.
-	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab))
+	// So is one queued again as InOut restarted: a watcher may be giving it to
+	// Claude already, and says so once it is back.
+	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
 	var texts []string
 	for _, x := range now {
 		texts = append(texts, x.Text)
