@@ -18,9 +18,10 @@ unset INOUT_RESTARTED # set in a tab InOut has reopened, and the tests start tab
 
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
 server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
-small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1 and .2
+small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1, .2 and on
+slots=${INOUT_TEST_SMALL_SLOTS:-4 3 1} # small runs at once: usually, memory short, memory nearly out
 queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
-small_wait=${INOUT_TEST_SMALL_WAIT:-600}   # seconds
+small_wait=${INOUT_TEST_SMALL_WAIT:-300}   # seconds at the front of the queue
 memory_wait=${INOUT_TEST_MEMORY_WAIT:-300} # seconds
 timing=${INOUT_TEST_TIMING_LOCK:-/tmp/inout-timing.lock} # scripts/perf holds it
 timing_wait=${INOUT_TEST_TIMING_WAIT:-2700} # seconds
@@ -171,6 +172,38 @@ memory() {
 	fi
 }
 
+# first is whether no small run that asked before this one still waits. It
+# starts no programs unless one does, as twenty may be asking every 2 seconds.
+first() {
+	for f in "$queue"/*; do
+		pid=${f##*/}
+		[ "$pid" != "$$" ] && IFS='|' read -r at for state _ 2>/dev/null <"$f" || continue
+		[ "$for" = "$lock" ] && [ "$state" = waiting ] || continue
+		[ "$at" -lt "$asked" ] || { [ "$at" -eq "$asked" ] && [ "$pid" -lt "$$" ]; } || continue
+		kill -0 "$pid" 2>/dev/null || continue
+		# One that has stopped looking doesn't hold up the rest.
+		[ -z "$(find "$f" -mmin +2 2>/dev/null)" ] || continue
+		return 1
+	done
+}
+
+# free_slot sets n to a slot this run may try, given how many may be taken. All
+# are looked at, as a run can hold the last while memory runs short. It returns
+# 73 or 66 when a lock can't be opened.
+free_slot() {
+	may=$1 taken=0 n= i=0
+	while [ $i -le "$most" ]; do
+		i=$((i + 1))
+		$try "$small.$i" true
+		case $? in
+		75) taken=$((taken + 1)) ;;
+		73 | 66) return 73 ;;
+		*) [ -n "$n" ] || n=$i ;;
+		esac
+	done
+	[ $taken -lt "$may" ]
+}
+
 if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 	if command -v lockf >/dev/null 2>&1; then
 		try="lockf -s -k -t 0" wait="lockf -k" # try exits 75 when it's held
@@ -187,44 +220,51 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 		export INOUT_TEST_ENTRY INOUT_TEST_HOLDS
 		entry="$(date +%s)|$lock|waiting|$what|$(date +%H:%M)"
 		if [ "$lock" = "$small" ]; then
+			asked=${entry%%|*}
 			echo "$entry" >"$INOUT_TEST_ENTRY"
-			waited=0 said=
+			waited=0 said= looks=0
+			most=${slots%% *}
 			while :; do
+				# Says it is still looking, for first in the runs behind it.
+				[ $((looks % 15)) -ne 0 ] || touch "$INOUT_TEST_ENTRY"
+				looks=$((looks + 1))
 				if timing_first; then # it isn't part of the wait for a turn
 					[ "$said" = timing ] || echo "$timing_why, for up to $((timing_wait / 60)) minutes in all."
 					said=timing
 					sleep 2
 					continue
 				fi
-				turns="1 2" why=
-				if [ "$(memory)" != ok ]; then
-					# One at a time, so not beside one that has the other lock.
-					turns=1 why=", one at a time as memory is short"
-					$try "$small.2" true || turns=
-				fi
-				for n in $turns; do
-					$try "$small.$n" "$PWD/scripts/test" "$@"
-					code=$?
-					# go test never exits 75, so that's a lock someone holds.
-					# Nor 73 or 66: a lock that can't be opened, so go without.
-					case $code in
-					75) ;;
-					73 | 66) exec "$PWD/scripts/test" "$@" ;;
-					*) exit $code ;;
+				why=
+				if first; then
+					case $(memory) in
+					ok) may=$most ;;
+					warning) may=${slots#* } may=${may% *} why=", fewer at once as memory is short" ;;
+					*) may=${slots##* } why=", fewer at once as memory is short" ;;
 					esac
-				done
+					extra=
+					if [ $waited -ge "$small_wait" ]; then # those in front may be stuck
+						may=$((may + 1)) extra=1
+					fi
+					free_slot "$may"
+					case $? in
+					0)
+						[ -z "$extra" ] || echo "Still no turn, so starting as one more than usual."
+						$try "$small.$n" "$PWD/scripts/test" "$@"
+						code=$?
+						# go test never exits 75, so that's a lock someone took.
+						[ $code -eq 75 ] || exit $code
+						;;
+					73) exec "$PWD/scripts/test" "$@" ;; # go without
+					esac
+					waited=$((waited + 2))
+				fi
 				if [ "$said" != "said$why" ]; then # and again if the reason changes
 					said="said$why"
 					before=$(ahead)
-					echo "Waiting for a turn$why, for up to $((small_wait / 60)) minutes. Ahead of this run:"
+					echo "Waiting for a turn$why. They go in the order they asked. Ahead of this run:"
 					echo "${before:-  a run that was stopped, leaving its tests going}"
 				fi
-				if [ $waited -ge "$small_wait" ]; then
-					echo "Still no turn, so starting anyway."
-					exec "$PWD/scripts/test" "$@"
-				fi
 				sleep 2
-				waited=$((waited + 2))
 			done
 		fi
 		if ! $try "$lock" true; then
