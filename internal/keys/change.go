@@ -163,9 +163,9 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 				then = then.without(km, h, kind, t.Key)
 			}
 		}
-		then = then.free(a, kind, t.Key)
+		then = then.onlyFor(km, a, kind, t.Key).free(a, kind, t.Key)
 	}
-	then = then.settle(km, a)
+	then = then.settle(km, a).trim(u.wanting(a, kind, t.Key)...)
 	if got := then.Keymap(); t.Key != "" && !got.has(a, kind, t.Key) {
 		// Only a plugin's command gets here: InOut's own actions take any key.
 		if t.Why = got.noAfter(t.Key); kind == DirectKey || t.Why == "" {
@@ -186,7 +186,9 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 		if km.never(t.Holder, kind, give) != "" || kind == DirectKey && (km.names(a, give) > 1 || press(give) == press(t.Key)) {
 			continue
 		}
-		swapped := base.with(a, kind, t.Key).with(t.Holder, kind, give).free(a, kind, t.Key).settle(km, a, t.Holder)
+		swapped := base.with(a, kind, t.Key).with(t.Holder, kind, give)
+		swapped = swapped.onlyFor(km, a, kind, t.Key).onlyFor(km, t.Holder, kind, give).free(a, kind, t.Key).settle(km, a, t.Holder)
+		swapped = swapped.trim(append(u.wanting(a, kind, t.Key), u.wanting(t.Holder, kind, give)...)...)
 		if got := swapped.Keymap(); got.has(a, kind, t.Key) && got.has(t.Holder, kind, give) {
 			t.Swap = u.way(km, swapped, a, entryOf(kind, give).String())
 		}
@@ -204,6 +206,7 @@ func (u Setup) Default(a Action) Trial {
 	usual := plain.Keymap()
 	back := u.set(a, keyname.Own{})
 	leave, got := back, back.Keymap()
+	var wanted []Action
 	for _, kind := range []Kind{DirectKey, AfterKey} {
 		keys := usual.keysOf(a, kind)
 		if kind == DirectKey {
@@ -211,6 +214,10 @@ func (u Setup) Default(a Action) Trial {
 		}
 		for _, k := range keys {
 			if km.has(a, kind, k) {
+				if !got.has(a, kind, k) { // only its own entry kept it from another's
+					wanted = append(wanted, back.wanting(a, kind, k)...)
+					back = back.onlyFor(km, a, kind, k)
+				}
 				continue
 			}
 			if kind == DirectKey {
@@ -222,6 +229,8 @@ func (u Setup) Default(a Action) Trial {
 					back = back.without(km, h, kind, k)
 				}
 			}
+			wanted = append(wanted, back.wanting(a, kind, k)...)
+			back = back.onlyFor(km, a, kind, k)
 			if now := back.Keymap(); kind == AfterKey && !now.has(a, kind, k) && now.direct[k] != "" {
 				// A plugin's: after the prefix it goes to the tab, as that has it.
 				holders = append(holders, now.direct[k])
@@ -236,10 +245,11 @@ func (u Setup) Default(a Action) Trial {
 			}
 		}
 	}
+	back = back.settle(km, a).trim(wanted...)
 	if t.Same = t.Holder == "" && maps.Equal(back.Settings.Keys, u.Settings.Keys) && len(u.unread(a)) == 0; t.Same {
 		return t
 	}
-	t.Use = u.way(km, back.settle(km, a), a, "")
+	t.Use = u.way(km, back, a, "")
 	if t.Holder != "" {
 		if t.Leave = u.way(km, leave.settle(km, a), a, ""); len(u.unread(a)) == 0 && maps.Equal(t.Leave.Keymap.bindings(), km.bindings()) {
 			t.Leave = nil
@@ -370,6 +380,28 @@ func (u Setup) absent(km Keymap, a Action, kind Kind, k string) []Action {
 	return out
 }
 
+// wanting is every other action the file gives k, whether or not it got it.
+func (u Setup) wanting(a Action, kind Kind, k string) []Action {
+	var out []Action
+	for _, name := range slices.Sorted(maps.Keys(u.Settings.Keys)) {
+		n := cmp.Or(oldNames[name], Action(name))
+		if k != "" && n != a && !slices.Contains(out, n) && u.gives(n, kind, k) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// onlyFor is u with k taken from every action but a that the file gives it to.
+// One that never got it would take it, or be said not to have it, once what
+// has it now lets go.
+func (u Setup) onlyFor(km Keymap, a Action, kind Kind, k string) Setup {
+	for _, h := range u.wanting(a, kind, k) {
+		u = u.without(km, h, kind, k)
+	}
+	return u
+}
+
 // unblocked is u without k after the prefix for commands of plugins that aren't
 // here: with k a's direct key, it goes to the tab there.
 func (u Setup) unblocked(km Keymap, a Action, k string) Setup {
@@ -443,6 +475,11 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 		}
 		changed = append(changed, l.Action)
 	}
+	return u.trim(changed...)
+}
+
+// trim is u without what the entries of changed say that is so without them.
+func (u Setup) trim(changed ...Action) Setup {
 	now := u.Keymap().bindings()
 	for _, a := range changed {
 		for _, kind := range []Kind{DirectKey, AfterKey} {
