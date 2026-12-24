@@ -99,6 +99,7 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
+	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
 	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
@@ -116,7 +117,7 @@ var whyNot = map[string]string{
 	"copy-mode": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": needsHands, "pin-copied": needsHands,
 	"float": needsHands, "global-float": needsHands,
 
-	// The split keys on their way in from the split panes project.
+	// The quick keys for a split.
 	"split-with-last": aSplit, "split-with-main": aSplit, "swap-pane-previous": aSplit, "swap-pane-next": aSplit,
 	"resize-left": needsHands, "resize-down": needsHands, "resize-up": needsHands, "resize-right": needsHands,
 	"fill-panel": needsHands, "even-panes": needsHands,

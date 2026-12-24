@@ -4,7 +4,7 @@
 │ ● 5J1 Esc back… · Decision 2m││ Main agent: idle                  ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
 ╰──────────────────────────────╯│ ◌3 ●1                             ││                                                                                ▎──────────────────────────────────────────────╯ │
 ╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││ REPO                              ││                                                                                                                                 │
+│ 1 ✳ Main harness    ^⇧space ✓││ REPO                              ││                                                                                                                                 │
 │ ⌂ Top level                ◌1││ + No main agent · add one         ││                                                                                                                                 │
 │ ▾ inout                      ││ ☐ Board                           ││                                                                                                                                 │
 │   2 InOut                  ◌1││                                   ││                                                                                                                                 │
