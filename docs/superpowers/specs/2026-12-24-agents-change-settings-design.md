@@ -26,9 +26,16 @@ Any session, because you ask whichever one is in front of you. The call has to c
 
 ## What asks you first
 
-`settings.AsksFirst` has the list: everything marked as starting a program (`shell`, `view`, `edit`), and `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. The question has the old and the new value, in InOut's window (see `2026-12-24-inout-asks-first-design.md`). For a table it has only the entries that differ. Undoing one asks too, with one question for everything the undo puts back. If the setting changes while the question is up, nothing is done.
+Every setting does, unless `atOnce` in `internal/settings/parse.go` says it needn't, so a new one asks until someone decides. A test fails until each setting is on one side or the other. These ask:
 
-Nothing in a project's settings asks: a project can't have one that names a program, its `agent` is one of the agents you've set up, and each change can be undone.
+- `stopPkill`, as an agent it has just stopped could turn it off.
+- `shell`, `view`, `edit` and `agent`, which say what programs run, and `plugins`, `standingProjects` and `autoUpdate`, which can start or change them.
+- `improvements.enabled` and `improvements.excerpts`, which have a Claude read your sessions, and more of them.
+- `prefix` and `keys`, as you could be left without your shortcuts.
+
+The question has the old and the new value, in InOut's window (see `2026-12-24-inout-asks-first-design.md`). For a table it has only the entries that differ. Undoing one asks too, with one question for everything the undo puts back. If the setting changes while the question is up, nothing is done.
+
+Nothing in a project's settings asks, and the same test lists those, so a new one has to be fit for that: a project can't have one that names a program, its `agent` is one of the agents you've set up, and each change can be undone.
 
 The question guards against a mistake or a misled agent. An agent with a shell runs as you and can edit the file.
 

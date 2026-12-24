@@ -590,3 +590,27 @@ func TestAChangeThatCouldntBeNotedWasMade(t *testing.T) {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
+
+// An agent InOut has just stopped from using pkill can't turn that off by itself,
+// nor by undoing the change that turned it on.
+func TestTurningOffASafeguardAsks(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	off := settingsAsked{Name: "stopPkill", Value: value("off")}
+	_, asked, fail := ownCall(t, srv, ids["agent"], askNo, off)
+	if len(asked) != 1 || !strings.Contains(asked[0].Title, "Stop agents using pkill") || !strings.Contains(asked[0].Body, "It would be: false") || !strings.Contains(fail, "said no") || inFile(t, srv, "stopPkill") != "" {
+		t.Errorf("no gave %+v, %q, and it's %s", asked, fail, inFile(t, srv, "stopPkill"))
+	}
+	if _, _, fail = ownCall(t, srv, ids["agent"], askNobody, off); fail == "" || inFile(t, srv, "stopPkill") != "" {
+		t.Errorf("with no window it gave %q", fail)
+	}
+	if _, _, fail = ownCall(t, srv, ids["agent"], askYes, off); fail != "" || inFile(t, srv, "stopPkill") != "false" {
+		t.Errorf("yes gave %q", fail)
+	}
+	on, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "stopPkill", Clear: true})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	if _, asked, fail = ownCall(t, srv, ids["agent"], askNo, settingsAsked{Undo: on.Change}); len(asked) != 1 || fail == "" || inFile(t, srv, "stopPkill") != "" {
+		t.Errorf("undoing it gave %+v, %q", asked, fail)
+	}
+}

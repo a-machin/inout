@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,21 +43,57 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 	}
 }
 
-// Every setting that names a program is one of them, now and later.
-func TestWhatAsksFirst(t *testing.T) {
-	for _, name := range []string{"shell", "view", "edit", "Edit", "plugins", "plugins.tally.n", "standingProjects", "keys", "prefix", "agent", "autoUpdate", "improvements.excerpts"} {
-		if !AsksFirst(name) {
-			t.Errorf("%s doesn't ask", name)
+// asksFirst and atOnce are every setting, each in one of them. A new one asks
+// until it's in atOnce (parse.go), and this fails until it's here too: it goes in
+// asksFirst when it stops agents doing something, starts a program, lets an agent
+// do more, sends more to a model, or could leave the user without their keys.
+var (
+	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "standingProjects", "plugins"}
+	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
+		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
+		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice",
+		"model", "reopenTabs", "scrollback", "sleepAfterHours", "archiveAfterHours", "harness.freshAfterMinutes", "contextWindows",
+		"improvements.day", "improvements.time"}
+	// Nothing in a project's own settings asks, so a new one has to be fit for that.
+	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours"}
+)
+
+func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {
+	sorted := func(what string, list []Setting, names []string) {
+		t.Helper()
+		for _, s := range list {
+			if n := count(names, s.Name); n != 1 {
+				t.Errorf("%s %s is in the lists above %d times: say whether an agent's change to it asks the user first", what, s.Name, n)
+			}
+		}
+		for _, name := range names {
+			if !slices.ContainsFunc(list, func(s Setting) bool { return s.Name == name }) {
+				t.Errorf("there's no %s %s", what, name)
+			}
 		}
 	}
+	sorted("setting", List(), slices.Concat(asksFirst, needntAsk))
+	sorted("project's setting", ProjectList(), projectsNeednt)
 	for _, s := range List() {
+		if want := slices.Contains(asksFirst, s.Name); AsksFirst(s.Name) != want {
+			t.Errorf("%s asks: %v", s.Name, !want)
+		}
 		if s.Runs && !AsksFirst(s.Name) {
 			t.Errorf("%s starts a program and doesn't ask", s.Name)
 		}
 	}
-	for _, name := range []string{"theme", "vim", "notify", "improvements.enabled"} {
-		if AsksFirst(name) {
-			t.Errorf("%s asks", name)
+	for _, name := range []string{"Edit", "STOPPKILL", "plugins.tally.n", "aNewSetting"} {
+		if !AsksFirst(name) {
+			t.Errorf("%s doesn't ask", name)
 		}
 	}
+}
+
+func count(names []string, name string) (n int) {
+	for _, had := range names {
+		if had == name {
+			n++
+		}
+	}
+	return n
 }
