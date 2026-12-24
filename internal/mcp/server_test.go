@@ -480,7 +480,7 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["project-set-repo"] = map[string]any{"project": "ab-616", "repo": "/src/kitchen-timer"}
 	f.answers["repo-home-create"] = "made"
 	f.answers["repo-memory"] = "## For good"
-	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
+	f.answers["project-create"] = map[string]any{"project": "ab-901", "tab": "t10"}
 	f.answers["move-tab"] = "moved 1 tabs"
 	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
 	f.answers["role-write"] = "/roles/tester.md"
@@ -527,9 +527,9 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		{"repo_home_create", map[string]any{"repo": "./sub", "project": "ab-616"}, "made",
 			"repo-home-create", `{"repo":"` + filepath.Join(dir, "sub") + `","project":"ab-616"}`},
 		{"repo_memory", nil, "## For good", "repo-memory", ``},
-		{"project_create", map[string]any{"name": "SD-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
-			`{"project":"sd-901","tab":"t10"}`, "project-create",
-			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
+		{"project_create", map[string]any{"name": "AB-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
+			`{"project":"ab-901","tab":"t10"}`, "project-create",
+			`{"name":"AB-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
 		{"move_tab", map[string]any{"id": "t3", "project": ""}, "moved 1 tabs", "move-tab", `{"id":"t3","project":""}`},
 		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
 		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},

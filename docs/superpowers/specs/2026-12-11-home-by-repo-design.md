@@ -26,7 +26,7 @@ Press `r` on the home page. Press it again to go back. The strip shows `r by rep
        ◌ 1B1 Expired sign-in
    ▾ General
        · zsh
-       ● Kitchen Timer stack rebase       cloud-console-rebase
+       ● Kitchen Timer stack rebase       kitchen-timer-rebase
  ▾ inout  ● 1
    ▾ InOut
        ✓ Builder

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-inout-design.md` (stage 1, plus "How it fits together", "After an upgrade or a crash", "After the Mac restarts", "Several windows" and "What the test app showed").
 
-**Reference:** the throwaway test app at `/private/tmp/claude-501/-Users-aaronmachin-kitchentimer-kitchen-timer/bbe56139-fcc1-4199-90ae-7e7c1cb64f1a/scratchpad/spike/main.go` shows working wiring for pty + `x/vt` + Bubble Tea v2 (`uv.KeyPressEvent(msg)` conversion, `tea.NewCursor`). It may be gone by the time you read this; nothing depends on it. The look mockup is at https://claude.ai/artifact/UdhShd3SY9D2d6bo4HipVV (Task 14). Its boards for the ideas added on 3 December are "Live Claude rows, project colours, key popup", "Palette: dimmed behind, with peek" and "Rail mode and a toast"; only their stage 1 parts are built here. The roadmap is `docs/roadmap.md`.
+**Reference:** the throwaway test app at `/private/tmp/claude-501/-Users-me-kitchentimer-kitchen-timer/bbe56139-fcc1-4199-90ae-7e7c1cb64f1a/scratchpad/spike/main.go` shows working wiring for pty + `x/vt` + Bubble Tea v2 (`uv.KeyPressEvent(msg)` conversion, `tea.NewCursor`). It may be gone by the time you read this; nothing depends on it. The look mockup is at https://claude.ai/artifact/UdhShd3SY9D2d6bo4HipVV (Task 14). Its boards for the ideas added on 3 December are "Live Claude rows, project colours, key popup", "Palette: dimmed behind, with peek" and "Rail mode and a toast"; only their stage 1 parts are built here. The roadmap is `docs/roadmap.md`.
 
 ## Global Constraints
 

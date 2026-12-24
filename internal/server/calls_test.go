@@ -662,7 +662,7 @@ func TestListAndWhoami(t *testing.T) {
 // whole list, and one at the top level every tab.
 func TestListOwnProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "top", "one", "two", "other")
-	for name, project := range map[string]string{"one": "ab-616", "two": "ab-616", "other": "sd-430"} {
+	for name, project := range map[string]string{"one": "ab-616", "two": "ab-616", "other": "ab-430"} {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID = project; return true })
 	}
 	names := func(caller string, args any) (out []string) {

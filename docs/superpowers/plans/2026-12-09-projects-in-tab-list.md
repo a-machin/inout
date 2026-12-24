@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work only in `/Users/aaronmachin/inout/.claude/worktrees/projects-in-tab-list` on branch `projects-in-tab-list`. Never touch `/Users/aaronmachin/inout` itself, never push, never bare `git stash`, never `make install` or `inout restart`.
+- Work only in `~/inout/.claude/worktrees/projects-in-tab-list` on branch `projects-in-tab-list`. Never touch `~/inout` itself, never push, never bare `git stash`, never `make install` or `inout restart`.
 - Project rows: after the harness (and anything under it), before loose tabs, in the order `m.projects` gives them (the order they were made). Archived projects get no row.
 - Project rows have no number. Numbers 1 to 9 still go to tabs.
 - Project row text: `▸ <name>` on its name row, with ` ● N` right-aligned in `t.NeedsYou` when N > 0; detail row `N tabs` (`1 tab` for one) muted. Purple background (`t.LookBackground`) when any tab in the project has `Look != ""`.

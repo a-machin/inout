@@ -164,7 +164,7 @@ If 4Q merges first (agreed in p335), add two things in its `floatscope.go`: `◫
 
 ### Task 7: Real run, review and hand-over
 
-- [ ] `wt-run.sh 4T /Users/aaronmachin/inout-rd-sideview start 200 50`, then `seed-demo tool` to open a flowchart and then an overview. Capture both, and again at 130x40 and 90x30, the close question, and a session off screen with a view. Save to `evidence/4T/` with a README.
+- [ ] `wt-run.sh 4T ~/inout-rd-sideview start 200 50`, then `seed-demo tool` to open a flowchart and then an overview. Capture both, and again at 130x40 and 90x30, the close question, and a session off screen with a view. Save to `evidence/4T/` with a README.
 - [ ] Check `SideMin` by eye at 193 and 200 columns and change it if the view is too thin to read.
 - [ ] Ten minutes as A: keyboard only, then mouse only.
 - [ ] `env -u INOUT_TAB_ID -u INOUT_SOCKET make test` and `make lint` are clean.
