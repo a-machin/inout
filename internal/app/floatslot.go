@@ -90,7 +90,7 @@ func isChanges(f Float) bool {
 // isPage reports whether f is a page rather than a float.
 func isPage(f Float) bool {
 	switch f.(type) {
-	case *changesFloat, *overviewPage, *catchupPage:
+	case *changesFloat, *overviewPage, *catchupPage, *finishPage:
 		return true
 	}
 	return false

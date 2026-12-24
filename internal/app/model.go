@@ -362,6 +362,10 @@ type Model struct {
 
 	overviewFilter int // the overview's filter, kept while the window lives
 
+	// finish is how the sessions asked to finish up are getting on, nil when
+	// none has been (see finishup.go).
+	finish *protocol.Finish
+
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
 

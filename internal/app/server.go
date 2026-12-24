@@ -246,6 +246,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.popupArrived(msg)
 	case protocol.TypeAsk:
 		m.askArrived(msg)
+	case protocol.TypeFinishUp:
+		m.finish = msg.Finish
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
