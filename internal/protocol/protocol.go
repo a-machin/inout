@@ -263,7 +263,8 @@ const (
 	TypeToast = "toast"
 	// TypeAsk is a question of InOut's own that only A may answer, such as
 	// whether to install a plugin an agent asked for: ID, Name (its title),
-	// Text (its body) and Choices (y's and n's labels), with Open true to show
+	// Text (its body), Whole (its body with what Text leaves out, for the key v,
+	// "" when it leaves nothing out) and Choices (y's and n's labels), with Open true to show
 	// it, in any tab, and false to take it away. A window answers with ID and
 	// Choice, "y" or "n". The first answer wins.
 	TypeAsk = "ask"
@@ -587,6 +588,9 @@ type Message struct {
 	Clear bool `json:"clear,omitempty"`
 	// project-set: the id of the change to take back.
 	Undoes string `json:"undoes,omitempty"`
+
+	// ask: the body with everything in it.
+	Whole string `json:"whole,omitempty"`
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`

@@ -169,7 +169,7 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	if w := c2.Hello().Widths; len(w) != 2 || w[0].At != 0 || w[1].At == 0 || w[1].Cols != 33 {
 		t.Fatalf("widths %v after a swap, want the first one and then 33", w)
 	}
-	if got := c2.Hello(); got.Build != "new1" || got.PID != child || !got.Started.Equal(started) {
+	if got := c2.Hello(); got.Build != "new1" || got.StartedBy != "old1" || got.PID != child || !got.Started.Equal(started) {
 		t.Fatalf("hello after the swap %+v, want build new1, pid %d, started %v", got, child, started)
 	}
 	if !alive(h.pid) || !alive(child) {

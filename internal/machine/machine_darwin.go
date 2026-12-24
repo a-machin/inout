@@ -72,6 +72,15 @@ func Processes() ([]Process, error) {
 	return list, nil
 }
 
+// Started is when this process was made.
+func Started() (time.Time, error) {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", os.Getpid())
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(k.Proc.P_starttime.Unix()), nil
+}
+
 // path is where pid's executable is, "" if the system won't say.
 func path(pid int) string {
 	const sysProcInfo, callPidInfo, pidPathInfo = 336, 2, 11

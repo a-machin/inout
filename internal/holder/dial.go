@@ -34,6 +34,11 @@ type HelloInfo struct {
 	// Drafts says the program is a claude whose editor is InOut's script, so
 	// what's typed in its box can be read (see draftedit).
 	Drafts bool `json:"drafts,omitempty"`
+	// StartedBy is the inout build that started the program, which stays the
+	// same when the holder swaps itself for a newer one: what the program
+	// started, such as Claude's inout mcp, is that build's. None from a build
+	// that didn't keep it.
+	StartedBy string `json:"startedBy,omitempty"`
 }
 
 // Width says the pty was Cols wide from byte At of the output on.

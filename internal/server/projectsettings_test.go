@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,13 +13,20 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
-// projectSettingsCall calls project-settings as caller.
+// projectSettingsCall calls settings as caller, for its own project when args
+// names none.
 func projectSettingsCall(t *testing.T, srv *Server, caller string, args map[string]any) (projectSettingsAnswer, string) {
 	t.Helper()
-	raw, _ := json.Marshal(args)
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "project-settings", Caller: caller, Args: raw})
+	all := map[string]any{"project": "this"}
+	if args["undo"] != nil {
+		all = map[string]any{} // it goes by itself
+	}
+	maps.Copy(all, args)
+	raw, _ := json.Marshal(all)
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "settings", Caller: caller, Args: raw})
 	var got projectSettingsAnswer
 	if reply.Error == "" {
 		if err := json.Unmarshal(reply.Data, &got); err != nil {
@@ -49,32 +58,33 @@ func TestProjectSettingsSetReadAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := srv.work.Create("Tidy up", "", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
 	inProject(ts, ids["main"], p.ID, "planner", "main", "Kitchen timer")
 	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Bell")
 
 	got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": "agent", "value": "claude"})
-	if v, from := settingOf(t, got.Settings, "agent"); fail != "" || got.Project != p.ID || v != "claude" || from != settings.FromProject {
+	if v, from := settingOf(t, got.values(), "agent"); fail != "" || got.Project != p.ID || v != "claude" || from != settings.FromProject {
 		t.Fatalf("setting gave %+v, %q", got, fail)
 	}
 	// Any session in the project reads, and gets the same.
 	got, fail = projectSettingsCall(t, srv, ids["worker"], nil)
-	if v, from := settingOf(t, got.Settings, "agent"); fail != "" || v != "claude" || from != settings.FromProject {
+	if v, from := settingOf(t, got.values(), "agent"); fail != "" || v != "claude" || from != settings.FromProject {
 		t.Fatalf("reading gave %+v, %q", got, fail)
 	}
 	if data, _ := os.ReadFile(paths.ProjectSettings(p.ID)); !strings.Contains(string(data), `"agent": "claude"`) {
 		t.Fatalf("the file is %s", data)
 	}
 	got, fail = projectSettingsCall(t, srv, ids["main"], map[string]any{"name": "agent", "clear": true})
-	if v, from := settingOf(t, got.Settings, "agent"); fail != "" || v != "codex" || from != settings.FromMain {
+	if v, from := settingOf(t, got.values(), "agent"); fail != "" || v != "codex" || from != settings.FromMain {
 		t.Fatalf("clearing gave %+v, %q", got, fail)
+	}
+	// Any session in it changes one too, as the user asks whoever is there.
+	got, fail = projectSettingsCall(t, srv, ids["worker"], map[string]any{"name": "colour", "value": "#88c0d0"})
+	if v, _ := settingOf(t, got.values(), "colour"); fail != "" || v != "#88c0d0" || got.Change == "" {
+		t.Fatalf("the worker's gave %+v, %q", got, fail)
 	}
 	// Set to empty isn't cleared.
 	got, _ = projectSettingsCall(t, srv, ids["harness"], map[string]any{"project": p.ID, "name": "model", "value": ""})
-	if v, from := settingOf(t, got.Settings, "model"); v != "" || from != settings.FromProject {
+	if v, from := settingOf(t, got.values(), "model"); v != "" || from != settings.FromProject {
 		t.Fatalf("setting the model to empty gave %+v", got)
 	}
 
@@ -83,15 +93,13 @@ func TestProjectSettingsSetReadAndClear(t *testing.T) {
 		args   map[string]any
 		want   string
 	}{
-		"an ordinary session sets":   {ids["worker"], map[string]any{"name": "colour", "value": "#000000"}, "only the harness or this project's main agent"},
-		"an ordinary session clears": {ids["worker"], map[string]any{"name": "colour", "clear": true}, "only the harness or this project's main agent"},
-		"a main agent, another's":    {ids["main"], map[string]any{"project": other.ID, "name": "colour", "value": "#000000"}, "only the harness or this project's main agent"},
-		"a stranger reads":           {ids["outside"], map[string]any{"project": p.ID}, "only sessions in the project"},
-		"the harness, no project":    {ids["harness"], nil, "name the project"},
-		"a command":                  {ids["main"], map[string]any{"name": "shell", "value": "/bin/sh"}, "shell can't be set for one project"},
-		"a bad colour":               {ids["main"], map[string]any{"name": "colour", "value": "teal"}, "#rrggbb"},
-		"no name":                    {ids["main"], map[string]any{"value": "teal"}, "needs the setting's name"},
-		"both":                       {ids["main"], map[string]any{"name": "colour", "value": "#000000", "clear": true}, "not both"},
+		"a stranger reads":        {ids["outside"], map[string]any{"project": p.ID}, "only the harness and main agents"},
+		"a stranger sets":         {ids["outside"], map[string]any{"project": p.ID, "name": "colour", "value": "#000000"}, "only the harness and main agents"},
+		"the harness, no project": {ids["harness"], nil, "name the project"},
+		"a command":               {ids["main"], map[string]any{"name": "shell", "value": "/bin/sh"}, "shell can't be set for one project"},
+		"a bad colour":            {ids["main"], map[string]any{"name": "colour", "value": "teal"}, "#rrggbb"},
+		"no name":                 {ids["main"], map[string]any{"value": "teal"}, "which setting"},
+		"both":                    {ids["main"], map[string]any{"name": "colour", "value": "#000000", "clear": true}, "not both"},
 	} {
 		if _, fail := projectSettingsCall(t, srv, tc.caller, tc.args); !strings.Contains(fail, tc.want) {
 			t.Errorf("%s: failed with %q, want %q", name, fail, tc.want)
@@ -117,7 +125,7 @@ func TestProjectSettingsOutliveArchiving(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, fail := projectSettingsCall(t, srv, ids["harness"], map[string]any{"project": p.ID})
-		if v, _ := settingOf(t, got.Settings, "colour"); fail != "" || v != "#88c0d0" {
+		if v, _ := settingOf(t, got.values(), "colour"); fail != "" || v != "#88c0d0" {
 			t.Errorf("got %+v, %q", got, fail)
 		}
 	}
@@ -173,8 +181,11 @@ func TestWindowsHearOfProjectSettings(t *testing.T) {
 	if _, fail := projectSettingsCall(t, srv, ids["harness"], map[string]any{"project": p.ID, "name": "colour", "value": "#88c0d0"}); fail != "" {
 		t.Fatal(fail)
 	}
-	if got := next("the colour set"); colour(got) != "#88c0d0" {
-		t.Fatalf("got %+v", got)
+	// What it was may come first, as setting one reads it to say how to undo it.
+	for got := next("the colour set"); colour(got) != "#88c0d0"; got = next("the colour set") {
+		if colour(got) != "" {
+			t.Fatalf("got %+v", got)
+		}
 	}
 	// A window that comes later is told too.
 	late := pipeClient(t, srv)
@@ -210,4 +221,138 @@ func TestWindowsHearOfProjectSettings(t *testing.T) {
 	}
 	write(`{"shell": "/bin/sh",   "colour": "#000001"}`) // the same, written another way
 	w.none("a message when nothing changed", 200*time.Millisecond, isType(protocol.TypeProjectSettings))
+}
+
+func (a projectSettingsAnswer) values() (out []settings.Value) {
+	for _, v := range a.Settings {
+		out = append(out, v.Value)
+	}
+	return out
+}
+
+// Any main agent changes any project's, by its name, and the change's id undoes
+// it. The name and repo are among them.
+func TestSettingsOfAnotherProject(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main", "outside")
+	mine, err := srv.work.Create("Tidy up", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], mine.ID, "planner", "main", "Tidy up")
+	set := func(args map[string]any) (any, string) {
+		t.Helper()
+		if args["undo"] == nil {
+			args["project"] = "kitchen TIMER"
+		}
+		got, fail := projectSettingsCall(t, srv, ids["main"], args)
+		if fail != "" || got.Project != p.ID || len(got.Settings) != 1 {
+			t.Fatalf("%v gave %+v, %q", args, got, fail)
+		}
+		return got.Settings[0].Value.Value, got.Change
+	}
+	// Not t.TempDir, whose name looks like a key, and those aren't kept.
+	repo, err := os.MkdirTemp("", "timer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(repo) })
+	if repo, err = filepath.EvalSymlinks(repo); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	if err := srv.work.SetLastRepo(p.ID, repo); err != nil {
+		t.Fatal(err)
+	}
+	set(map[string]any{"name": "agent", "value": "codex"})
+	set(map[string]any{"name": "model", "value": "large"})
+	for _, tc := range []struct {
+		name, value string // "" clears
+		is, was     any
+	}{
+		{"about", "Rings when the eggs are done.", "Rings when the eggs are done.", ""},
+		{"notify", "off", false, true},
+		{"agent", "claude", "claude", "codex"},
+		{"repo", "", "", repo},
+	} {
+		args := map[string]any{"name": tc.name, "value": tc.value}
+		if tc.value == "" {
+			args = map[string]any{"name": tc.name, "clear": true}
+		}
+		is, change := set(args)
+		if is != tc.is || change == "" {
+			t.Fatalf("%s gave %v, change %q", tc.name, is, change)
+		}
+		if is, change := set(args); is != tc.is || change != "" {
+			t.Errorf("%s again gave %v, change %q", tc.name, is, change)
+		}
+		if _, fail := projectSettingsCall(t, srv, ids["outside"], map[string]any{"project": "", "undo": change}); !strings.Contains(fail, "only the harness and main agents") {
+			t.Errorf("a stranger undoing %s gave %q", tc.name, fail)
+		}
+		if was, _ := set(map[string]any{"undo": change}); was != tc.was {
+			t.Errorf("undoing %s gave %v, want %v", tc.name, was, tc.was)
+		}
+	}
+	if v, _ := srv.projectSettings(p.ID).OwnText("model"); v != "large" {
+		t.Errorf("the agent came back with the model %q", v)
+	}
+	_, change := set(map[string]any{"name": "name", "value": "Egg timer"})
+	if got, _ := srv.work.Get(p.ID); got.Name != "Egg timer" {
+		t.Errorf("it's called %q", got.Name)
+	}
+	if _, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"project": p.ID, "name": "name", "clear": true}); !strings.Contains(fail, "always has a name") {
+		t.Errorf("clearing the name gave %q", fail)
+	}
+	set(map[string]any{"undo": change})
+	if got, _ := srv.work.Get(p.ID); got.Name != "Kitchen timer" {
+		t.Errorf("it's called %q after the undo", got.Name)
+	}
+	// Who did it is in the list, and what main agents do is in their log.
+	changes, err := settingslog.Changes(paths.SettingChanges(), 0)
+	if err != nil || len(changes) == 0 {
+		t.Fatal(changes, err)
+	}
+	for _, c := range changes {
+		if c.By == "" || c.Tab != ids["main"] || c.Project != p.ID {
+			t.Errorf("a change by nobody: %+v", c)
+		}
+	}
+	if log, _ := os.ReadFile(paths.MainAgentActs()); !strings.Contains(string(log), `"did":"cleared repo"`) || !strings.Contains(string(log), `"did":"put back name"`) {
+		t.Errorf("the log has\n%s", log)
+	}
+
+	// The whole list says what each is for, and has the name and repo.
+	got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"project": p.ID})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	for _, name := range []string{"name", "repo", "about", "colour", "agent", "model", "notify"} {
+		at := slices.IndexFunc(got.Settings, func(v projectSetting) bool { return v.Name == name })
+		if at < 0 || got.Settings[at].About == "" {
+			t.Errorf("the list has no %s, or doesn't say what it's for", name)
+		}
+	}
+}
+
+// One that changed and couldn't go in the list of changes did change, so the
+// agent isn't told it failed.
+func TestASettingThatCouldntBeNotedWasSet(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "")
+	if err := os.MkdirAll(paths.SettingChanges(), 0o700); err != nil { // so it can't be written
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"about": "Rings.", "name": "Egg timer"} {
+		got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": name, "value": value})
+		if fail != "" || len(got.Settings) != 1 || got.Settings[0].Value.Value != value {
+			t.Errorf("%s gave %+v, %q", name, got, fail)
+		}
+	}
 }
