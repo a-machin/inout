@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	// paletteSettingsFrom is how much is typed before settings are looked for:
-	// two letters are in most of them.
+	// paletteSettingsFrom is how much is typed before settings are looked for by
+	// the start of a word: two letters start one in most of them. Before that
+	// it's a whole word, such as ai.
 	paletteSettingsFrom = 3
 	// settingScore ranks a setting under a row found by its name or its state,
 	// and over one that only has the letters scattered in it.
@@ -74,6 +75,7 @@ func (m *Model) settingsListed() *paletteRowsKept {
 	if here != "" {
 		k.rows = append(k.rows, m.projectRowsListed(here)...)
 	}
+	k.rows = append(k.rows, setupRows()...)
 	var entries []settings.Entry
 	for _, r := range k.rows {
 		entries = append(entries, r.entry)
@@ -118,15 +120,24 @@ func asksForShortcuts(q string) bool {
 	return false
 }
 
-// paletteSettings are the settings with every word of q in them.
-func (m *Model) paletteSettings(q string) []palItem {
-	if len([]rune(strings.TrimSpace(q))) < paletteSettingsFrom {
+// paletteSettings are the settings with every word of q in them. Moving a setup
+// is an action too, so it's only here when that wasn't found.
+func (m *Model) paletteSettings(q string, actions []palItem) []palItem {
+	n := len([]rune(strings.TrimSpace(q)))
+	if n < 2 {
 		return nil
 	}
 	k := m.settingsListed()
+	found := k.finder.Whole
+	if n < paletteSettingsFrom {
+		found = k.finder.Word
+	}
 	var out []palItem
-	for _, i := range k.finder.Whole(q) {
+	for _, i := range found(q) {
 		r := k.rows[i]
+		if r.kind == rowOpens && slices.ContainsFunc(actions, func(it palItem) bool { return it.label == r.label }) {
+			continue
+		}
 		label := r.label + " · " + groupOf(r)
 		if r.project != "" {
 			label = r.label + " · " + cleanWhole(m.projectName(r.project))

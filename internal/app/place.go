@@ -147,8 +147,7 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 	if i < 0 || p.sel == id && p.inside {
 		return cmd
 	}
-	m.placeGroup(cmp.Or(groupOf(p.rows[i]), p.group))
-	if p.at(id) < 0 || !m.placeSelect(id) {
+	if !m.placeGroup(cmp.Or(groupOf(p.rows[i]), p.group)) || p.at(id) < 0 || !m.placeSelect(id) {
 		return cmd
 	}
 	if into {
@@ -278,7 +277,8 @@ func (m *Model) placeTook() {
 		e.Took(m)
 	}
 	p.moves, p.before = m.placeMoves(), m.placeBefores()
-	p.barKeys = shortKey(m.keymap.Prefix()) + " prefix"
+	first := m.terminalHints()[0]
+	p.barKeys = first.Key + " " + first.Label
 	if k := m.rowKey(keys.NewTab); k != "" {
 		p.barKeys += " · " + k + " new shell"
 	}
@@ -647,16 +647,18 @@ func (m *Model) placeMove(n int) {
 	}
 }
 
-// placeGroup shows a group, with nothing typed.
-func (m *Model) placeGroup(group string) {
+// placeGroup shows a group, with nothing typed. It's false when something typed
+// that isn't saved keeps the place where it is.
+func (m *Model) placeGroup(group string) bool {
 	p := m.settingsPage
 	if !m.mayLeave() {
-		return
+		return false
 	}
 	p.drop()
 	p.find, p.group = NewInput("", false), group
 	p.relist(p.group != groupChanged)
 	m.placeGone()
+	return true
 }
 
 // placeStep goes to the next group that way, round the ends. From what typing

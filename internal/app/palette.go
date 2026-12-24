@@ -189,7 +189,11 @@ func (paletteFloat) Hints(m *Model) []Hint {
 		return m.splitListHints(move)
 	}
 	if m.palette.choosing != nil {
-		return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: move, Label: "move"}, {Key: "esc", Label: "back", Press: "esc"}}
+		esc := Hint{Key: "esc", Label: "back", Press: "esc"}
+		if in := m.palette.input; in.Value() != "" {
+			esc = m.escTyping(in, esc)
+		}
+		return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: move, Label: "move"}, esc}
 	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
 		{Key: move, Label: "move"},
@@ -361,7 +365,7 @@ func (m *Model) paletteResults() []palItem {
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
 	out := append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
-	return append(out, m.paletteSettings(q)...)
+	return append(out, m.paletteSettings(q, actions)...)
 }
 
 // ---- projects and sessions ----

@@ -267,21 +267,23 @@ func (m *Model) themeWrite(save func() (id string, err error), said func(name st
 func (m *Model) themeEditHints() []Hint {
 	e := m.themes.edit
 	if e.input != nil {
-		return fieldHints("set it")
+		return m.fieldTyping(e.input, "set it")
+	}
+	esc := "back"
+	if e.draft.Changed("") {
+		esc = "cancel"
 	}
 	if m.settingsPage.aside && !e.leaving {
 		return []Hint{{Key: m.sideKeys(), Label: strings.ToLower(dialNames[e.dials.on])}, {Key: "⇥", Label: strings.ToLower(dialNames[(e.dials.on+1)%dials]), Press: "tab"},
-			{Key: m.dropMoves(), Label: "another colour"}, {Key: "space", Label: "bring settings back", Press: "space"}, {Key: "esc", Label: "back", Press: "esc"}}
+			{Key: m.dropMoves(), Label: "another colour"}, {Key: "space", Label: "bring settings back", Press: "space"}, {Key: "esc", Label: esc, Press: "esc"}}
 	}
 	if e.leaving {
 		return []Hint{{Key: "s", Label: "save", Press: "s"}, {Key: "esc", Label: "drop the changes", Press: "esc"}}
 	}
 	out := []Hint{{Key: "⏎", Label: "type a colour", Press: "enter"}, {Key: m.sideKeys(), Label: strings.ToLower(dialNames[e.dials.on])},
 		{Key: "⇥", Label: strings.ToLower(dialNames[(e.dials.on+1)%dials]), Press: "tab"}}
-	esc := "back"
 	if e.draft.Changed("") {
 		out = append([]Hint{{Key: "s", Label: "save", Press: "s"}}, out...)
-		esc = "cancel"
 	}
 	k := e.key()
 	if len(e.alike[k]) > 0 || e.drawn[k] != e.draft.Colour(k) {

@@ -89,11 +89,12 @@ func (m *Model) openNotifySettings() tea.Cmd {
 // openColourOf opens project id's own settings with its colour selected.
 func (m *Model) openColourOf(id string) tea.Cmd {
 	var cmd tea.Cmd
-	if !m.placeShowing() || m.settingsPage.here != id {
+	asked := m.settingsPage != nil && m.settingsPage.leaving
+	if p := m.settingsPage; !m.placeShowing() || p.here != id {
 		cmd = m.openProjectSettings(id)
 	}
-	if !m.placeShowing() || m.settingsPage.here != id {
-		return cmd // something typed for another project is kept
+	if p := m.settingsPage; !m.placeShowing() || p.here != id || p.leaving && !asked {
+		return cmd // something typed is kept, and it has just said so
 	}
 	return tea.Batch(cmd, m.openPlaceOn(settingRow{project: id, key: "colour"}.id(), false))
 }

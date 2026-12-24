@@ -678,14 +678,14 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	case p.aside && !(p.inside && m.stripEditor() != nil):
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
 	case p.mixing(r):
-		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, m.escTyping(fieldHints("save"))...)
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, m.fieldTyping(p.input, "save")...)
 	case p.box != nil:
 		return slices.Insert(fieldHints("save"), 1, Hint{Key: "⇧⏎", Label: "new line", Press: "shift+enter"})
 	case p.typing():
-		return m.escTyping(fieldHints("save"))
+		return m.fieldTyping(p.input, "save")
 	case p.inside && m.editorNow() != nil:
 		out := m.editorNow().Hints(m)
-		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" }) {
+		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" || h.Key == escTwice }) {
 			out = append(out, esc)
 		}
 		return out
@@ -765,13 +765,22 @@ func (settingsPlace) Hints(m *Model) []Hint {
 // it presses.
 const escTwice = "esc esc"
 
-// escTyping is hs with the way out of the open box as it is now: with vim keys
-// the first esc only stops the typing.
-func (m *Model) escTyping(hs []Hint) []Hint {
-	if in := m.settingsPage.input; in != nil && m.set.Vim && !in.Normal() {
-		hs = slices.Clone(hs)
-		hs[len(hs)-1].Key, hs[len(hs)-1].Press = escTwice, escTwice
+// escStops reports whether esc only stops the typing in in, as it does the
+// first time with vim keys.
+func (m *Model) escStops(in *Input) bool { return in != nil && m.set.Vim && !in.Normal() }
+
+// escTyping is esc, the way out of in, as many presses as it takes now.
+func (m *Model) escTyping(in *Input, esc Hint) Hint {
+	if m.escStops(in) {
+		esc.Key, esc.Press = escTwice, escTwice
 	}
+	return esc
+}
+
+// fieldTyping is fieldHints for in.
+func (m *Model) fieldTyping(in *Input, do string) []Hint {
+	hs := fieldHints(do)
+	hs[len(hs)-1] = m.escTyping(in, hs[len(hs)-1])
 	return hs
 }
 

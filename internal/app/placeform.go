@@ -248,7 +248,19 @@ func (f *placeForm) hints(m *Model) []Hint {
 	if at := f.on - len(f.fields); at >= 0 && at < len(f.buttons) {
 		do = strings.ToLower(f.buttons[at].label)
 	}
-	return []Hint{{Key: "⏎", Label: do, Press: "enter"}, {Key: "⇥", Label: "next", Press: "tab"}}
+	esc := Hint{Key: "esc", Label: "back", Press: "esc"}
+	if f.changed() {
+		esc.Label = "cancel"
+	}
+	return []Hint{{Key: "⏎", Label: do, Press: "enter"}, {Key: "⇥", Label: "next", Press: "tab"}, m.escTyping(f.typingIn(), esc)}
+}
+
+// typingIn is the line being typed in, nil on a button or a box of a few lines.
+func (f *placeForm) typingIn() *Input {
+	if f.on < len(f.fields) {
+		return f.fields[f.on].in
+	}
+	return nil
 }
 
 // draw adds the form to r, which is h high: with what each field is for, or

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // rightOnly is a right press with no release after it, as Warp sends.
@@ -186,4 +188,35 @@ func TestSettingsSayTheRightClickOnlyWithRoom(t *testing.T) {
 			t.Errorf("%s: it takes room at 80x24", c.row)
 		}
 	}
+}
+
+// The 🔔 row in column 1, and one in the list of them.
+func TestARightClickOnTheListOfNotificationsOpensTheirSettings(t *testing.T) {
+	const on = "/notify/"
+	h := s01Window(t, "5j1")
+	h.m.notesAll = []protocol.Notification{{At: h.m.now().UnixMilli() + 1, Kind: "waiting", Tab: "ab616-1", Name: "5J1", Text: "rain at three"}}
+	b := h.m.blockAt(BlockEverything).(*everythingBlock)
+	r, _ := h.m.blockRect(BlockEverything)
+	at := slices.IndexFunc(b.rows(h.m), func(r evRow) bool { return r.kind == evNotes })
+	if at < 0 {
+		t.Fatal("there's no 🔔 row")
+	}
+	h.rightOnly(r.X+4, r.Y+1+at)
+	if !h.m.placeShowing() || h.m.settingsPage.sel != on {
+		t.Fatal("the row in column 1 didn't")
+	}
+	h.m.CloseFloat()
+	h.m.OpenScope(GlobalFloat, notesTab)
+	h.update(themeSettledMsg{-1})
+	if !h.m.notesShowing() {
+		t.Fatal("the list isn't open")
+	}
+	in := h.m.openScope().Inner(h.m)
+	lines := h.m.notesLines()
+	row := slices.IndexFunc(lines, func(l noteRow) bool { return l.Heading == "" })
+	h.rightOnly(in.X+4, in.Y+row)
+	if !h.m.placeShowing() || h.m.settingsPage.sel != on {
+		t.Fatal("one in the list didn't")
+	}
+	nothingHeld(t, h)
 }

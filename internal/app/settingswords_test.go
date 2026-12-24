@@ -76,6 +76,9 @@ func TestASmallWindowShowsWhatItIsNow(t *testing.T) {
 		}
 		h.m.placeGroup(groupOf(r))
 		h.m.placeSelect(r.id())
+		if h.m.editorNow() != nil {
+			continue // which shows it its own way
+		}
 		l := h.m.placeLayout()
 		text := ""
 		for i, line := range h.m.placeDetail(l).lines {

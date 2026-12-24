@@ -640,7 +640,7 @@ func (m *Model) themesHints() []Hint {
 	}
 	switch {
 	case p.name != nil:
-		return fieldHints("save")
+		return m.fieldTyping(p.name.input, "save")
 	case p.edit != nil:
 		return m.themeEditHints()
 	case p.deleting:

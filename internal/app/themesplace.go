@@ -252,6 +252,9 @@ func (e *themesEditor) room(m *Model, w, h int) (d themesRoom) {
 				row, hits, at = "", nil, 0
 			}
 			hits = append(hits, placeHit{at, ansi.StringWidth(label), func(m *Model) tea.Cmd {
+				if one.key == "esc" && m.escStops(m.themesField()) {
+					m.themesKey("esc", "") // which only stops the typing
+				}
 				cmd, back := m.themesKey(one.key, "")
 				if back {
 					m.settingsPage.inside = false
@@ -466,6 +469,17 @@ func (e *themesEditor) hitAt(m *Model, x, y int) (placeHit, bool) {
 	return placeHit{}, false
 }
 
+// hitAsDrawn is hitAt for a press, by what was on screen before the press itself
+// went into the editor and gave it more room.
+func (m *Model) hitAsDrawn(hitAt func(m *Model, x, y int) (placeHit, bool), x, y int) (placeHit, bool) {
+	p := m.settingsPage
+	if p.entering {
+		p.inside = false
+		defer func() { p.inside = true }()
+	}
+	return hitAt(m, x, y)
+}
+
 func (e *themesEditor) Hover(m *Model, x, y int) hoverSpot {
 	h, ok := e.hitAt(m, x, y)
 	if !ok || m.themesUp() && m.themes.name == nil && m.themes.edit != nil && h.w == 1 {
@@ -481,7 +495,7 @@ func (e *themesEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
 	if b.Kind != MousePress || b.Button != tea.MouseLeft {
 		return nil
 	}
-	hit, ok := e.hitAt(m, b.X, b.Y) // by what's drawn, before the list comes up
+	hit, ok := m.hitAsDrawn(e.hitAt, b.X, b.Y) // by what's drawn, before the list comes up
 	was := m.themesUp()
 	cmd := m.themesFollow()
 	p := m.themes

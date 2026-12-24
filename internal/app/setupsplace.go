@@ -70,7 +70,9 @@ type setupsEditor struct {
 	parts []setups.Part // what's shown, under intro
 	intro string
 	top   int
-	seen  bool // its end has been in view
+	read  int  // how many lines have been in view, from the first on with none missed
+	readW int  // how wide they were
+	seen  bool // all of them have
 }
 
 func newSetupsEditor(m *Model, key string) *setupsEditor {
@@ -96,7 +98,7 @@ func (e *setupsEditor) say(s string, bad bool) { e.said, e.bad = s, bad }
 
 // show has the room show what would be done, or what has been, from its top.
 func (e *setupsEditor) show(intro string, parts []setups.Part) {
-	e.intro, e.parts, e.top, e.seen, e.full = intro, parts, 0, false, false
+	e.intro, e.parts, e.top, e.read, e.seen, e.full = intro, parts, 0, 0, false, false
 }
 
 // clear goes back to the file's name.
@@ -308,7 +310,13 @@ func (m *Model) setupsFollow() {
 	n := len(e.lines(m, r.W))
 	h := e.listH(m, r.H)
 	e.top = max(min(e.top, n-h), 0)
-	e.seen = e.seen || r.W >= 20 && e.top+h >= n
+	if r.W != e.readW {
+		e.read, e.readW = 0, r.W // the lines aren't the same ones
+	}
+	if r.W >= 20 && e.top <= e.read {
+		e.read = max(e.read, e.top+h)
+	}
+	e.seen = e.seen || e.read >= n
 }
 
 // setupUp is the one of the three that has been gone into, or nil.
@@ -517,7 +525,7 @@ func (e *setupsEditor) Mouse(m *Model, b BlockMouse) tea.Cmd {
 	if b.Kind != MousePress || b.Button != tea.MouseLeft {
 		return nil
 	}
-	if hit, ok := e.hitAt(m, b.X, b.Y); ok {
+	if hit, ok := m.hitAsDrawn(e.hitAt, b.X, b.Y); ok {
 		return hit.do(m)
 	}
 	return nil
@@ -596,7 +604,9 @@ func (e *setupsEditor) readKey(m *Model, k string) bool {
 		}
 		return true
 	case "pgdown", "space", " ":
-		e.top += page
+		if e.top += page; e.asks() && !e.seen {
+			e.top = min(e.top, e.read) // back to what was jumped over
+		}
 		return true
 	case "pgup":
 		e.top = max(e.top-page, 0)
@@ -653,9 +663,9 @@ func (e *setupsEditor) Hints(m *Model) []Hint {
 	case e.shows():
 		return []Hint{{Key: m.dropMoves(), Label: "scroll"}, esc("back")}
 	case e.key == saveSetupKey:
-		return []Hint{{Key: "⏎", Label: "save it", Press: "enter"}, esc("back")}
+		return []Hint{{Key: "⏎", Label: "save it", Press: "enter"}, m.escTyping(e.box, esc("back"))}
 	case e.key == loadSetupKey:
-		return []Hint{{Key: "⏎", Label: "look at it", Press: "enter"}, esc("back")}
+		return []Hint{{Key: "⏎", Label: "look at it", Press: "enter"}, m.escTyping(e.box, esc("back"))}
 	}
 	return []Hint{esc("back")}
 }

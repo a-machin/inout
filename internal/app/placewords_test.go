@@ -97,3 +97,22 @@ func TestNoSettingNamesAKeyThatCanBeChanged(t *testing.T) {
 		t.Error("it wouldn't see one")
 	}
 }
+
+func TestAFormSaysWhatEscDoes(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": true}`)
+	f := &placeForm{fields: []*formField{newField(h.m, "Name", "", "", "Notes")}}
+	says := func(want string) {
+		t.Helper()
+		hs := f.hints(h.m)
+		if got := hs[len(hs)-1]; got.Key+" "+got.Label != want || got.Press != got.Key {
+			t.Errorf("it says %q %q and presses %q, want %q", got.Key, got.Label, got.Press, want)
+		}
+	}
+	says("esc esc back")
+	f.fields[0].in.Feed("x", "x")
+	says("esc esc cancel")
+	f.fields[0].in.Feed("esc", "")
+	says("esc cancel")
+	f.on = 1
+	says("esc cancel")
+}

@@ -262,10 +262,9 @@ type settingAsk struct {
 func (m *Model) askSetting(project, name, text string, clear bool) {
 	p := m.settingsPage
 	m.askSeq++
-	a := settingAsk{id: "project-set-" + strconv.Itoa(m.askSeq), row: settingRow{project: project, key: name}.id(),
-		input: p.input, box: p.box, sent: p.typed()}
-	if r, ok := p.row(); ok {
-		a.label = r.label
+	a := settingAsk{id: "project-set-" + strconv.Itoa(m.askSeq), row: settingRow{project: project, key: name}.id()}
+	if r, ok := p.row(); ok && r.id() == a.row { // the palette changes one that isn't selected
+		a.label, a.input, a.box, a.sent = r.label, p.input, p.box, p.typed()
 	}
 	p.asks = append(p.asks, a)
 	m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: project, Name: name, Text: text, Clear: clear})
@@ -292,7 +291,7 @@ func (m *Model) projectSave(r settingRow, v any) {
 		v = ""
 	}
 	if asks := m.settingsPage.asks; len(asks) > 0 {
-		asks[len(asks)-1].value, asks[len(asks)-1].hoped = v, true
+		asks[len(asks)-1].value, asks[len(asks)-1].hoped, asks[len(asks)-1].label = v, true, r.label
 	}
 }
 
