@@ -69,7 +69,7 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 - A merge done on GitHub shows once the repo has been fetched. A squashed one still shows as unmerged until the branch is brought up to date or its session closed.
 - With two sessions in one folder a mark names the first. If that one closes, the mark goes until the next read. The note to a session names the one still open.
 - A git that fails or takes over 10 seconds leaves that session out, marks and all, until a session in the repo next does something.
-- `inout hook` gives up after a second, as it does for everything. If the server is slower than that, just after a restart or on a very busy computer, the note is lost and isn't said again for that file. The mark still shows.
+- `inout hook` gives up after a second, as it does for everything. If the server is slower than that, just after a restart or on a very busy computer, the note is lost, and that pair of sessions isn't told again about that file until InOut restarts. The mark still shows.
 - Two sessions that have each merged the same two unmerged branches. One of those branches' changes can count as each session's own.
 - In a window too short for the block's detail, "Off: token use is low" isn't shown.
 - A branch with more than 3,000 changed files or 16 MB of changes.
