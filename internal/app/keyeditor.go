@@ -575,7 +575,7 @@ func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item st
 		}
 		own, err := keyname.ParseOwn(text)
 		if err != nil {
-			return cleanWhole(text)
+			return "something that isn't a key"
 		}
 		var out []string
 		if own.HasDirect {
