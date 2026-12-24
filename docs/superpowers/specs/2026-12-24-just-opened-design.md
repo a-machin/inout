@@ -42,6 +42,8 @@ One timer for each time something is opened, none otherwise. No file or git read
 - Another agent (Codex, say) run by hand in a shell InOut didn't start it in: InOut doesn't know that shell has an agent, so what it opens has no line.
 - With two windows open each has its own line, and going there in one leaves the other's.
 - Tabs a plugin opens.
+- A new main agent put into a project that was already there shows as that project having just been opened.
+- Two agents opening tabs in the same second can have them listed the wrong way round, as InOut keeps the time in whole seconds.
 - No history of what was opened before.
 
 ## When my turn comes

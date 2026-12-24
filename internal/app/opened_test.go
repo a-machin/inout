@@ -116,15 +116,18 @@ func TestAProjectOpenedGoesByItsName(t *testing.T) {
 func TestOpenedInTwoProjects(t *testing.T) {
 	h, _ := openedHarness(t)
 	a, b := h.byAgent("s1", "Photo prototype"), h.byAgent("s2", "Sign-in form")
-	b.ProjectID, b.Order = "login", a.Order+1
+	b.ProjectID, b.Key = "login", "main"
+	a.Order++ // further down the bar, but opened before
+	a.Created -= 5
 	h.listsAlso(a, b)
 	if want := []string{"s2", "s1"}; !slices.Equal(h.m.opened.tabs, want) {
 		t.Fatalf("opened %v, want %v", h.m.opened.tabs, want)
 	}
 	wantBar(t, h, "just opened 2 sessions ^⇧g pick one")
 	h.press("ctrl+shift+g")
-	if got := h.plain(); !strings.Contains(got, "Recipe app") || !strings.Contains(got, "Login page") {
-		t.Fatalf("the list doesn't name both projects:\n%s", got)
+	box, _, _ := h.m.openedBox()
+	if got := ansi.Strip(box); !strings.Contains(got, "Recipe app") || !strings.Contains(got, "Login page") || strings.Contains(got, "harness") {
+		t.Fatalf("want both projects by their own names in the list:\n%s", got)
 	}
 }
 
