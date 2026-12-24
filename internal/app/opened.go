@@ -168,17 +168,21 @@ func (m *Model) openedKeyed() bool {
 
 // ---- the line ----
 
+// openedName is what tab t goes by: a project's own name for its main agent, as
+// it's the project that was opened.
+func (m *Model) openedName(t protocol.TabInfo) string {
+	if t.ProjectID != "" && t.Key == "main" {
+		return cleanWhole(m.projectName(t.ProjectID))
+	}
+	return cleanWhole(sessionName(m.projects, t))
+}
+
 // openedWords says what tabs are: how many when there's more than one, and
 // the project when they're all in one. The name is cut to room.
 func (m *Model) openedWords(tabs []protocol.TabInfo, room int) (before, name string) {
 	room = max(min(room, openedNameMax), 0)
 	if len(tabs) == 1 {
-		t := tabs[0]
-		name = sessionName(m.projects, t)
-		if t.ProjectID != "" && t.Key == "main" {
-			name = m.projectName(t.ProjectID) // a project was opened, whatever its main agent is called
-		}
-		return "", ansi.Truncate(cleanWhole(name), room, "…")
+		return "", ansi.Truncate(m.openedName(tabs[0]), room, "…")
 	}
 	noun := " sessions"
 	if slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind != "claude" && t.Kind != "agent" }) {
@@ -337,7 +341,7 @@ func (m *Model) openedBox() (box string, x, y int) {
 	names := make([]string, len(tabs))
 	wide := 0
 	for i, tab := range tabs {
-		names[i] = m.noteWho(protocol.Notification{Tab: tab.ID, Name: sessionName(m.projects, tab), Emoji: tab.Emoji})
+		names[i] = m.noteWho(protocol.Notification{Tab: tab.ID, Name: m.openedName(tab), Emoji: tab.Emoji})
 		wide = max(wide, ansi.StringWidth(names[i]))
 	}
 	wide = min(wide, inner*2/3)

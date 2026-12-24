@@ -2,7 +2,7 @@
 
 Ash asks an agent for a prototype, it says "I've started a session", and his next message is "take me there". InOut knows which tab that is, so a key can do it. He said yes to this if it solves the case where an agent starts six sessions at once.
 
-Status: written, not compiled. No test has been run. A fresh reviewer has read the first version; the fixes since have only been read by their author.
+Status: built, tested and tried by hand.
 
 ## What Ash sees
 
@@ -25,7 +25,7 @@ Status: written, not compiled. No test has been run. A fresh reviewer has read t
 
 ## How it knows
 
-The server marks a tab as an agent's when the tab that opened it had a Claude session, or runs another agent (`byAgent` on the tab's record and in the list windows get). `openedBy` can't say it: it's left empty for a main agent put above another, and set for a tab opened from Ash's own shell. A closed tab doesn't keep the mark, as it's Ash who reopens one.
+The server marks a tab as an agent's when the tab that opened it is a Claude's, has a Claude running in it, or runs another agent (`byAgent` on the tab's record and in the list windows get). `openedBy` can't say it: it's left empty for a main agent put above another, and set for a tab opened from Ash's own shell. A closed tab doesn't keep the mark, as it's Ash who reopens one.
 
 The window compares each tab list with the one before. The first list a window has is no news.
 
@@ -40,8 +40,11 @@ One timer for each time something is opened, none otherwise. No file or git read
 ## Not covered
 
 - Another agent (Codex, say) run by hand in a shell InOut didn't start it in: InOut doesn't know that shell has an agent, so what it opens has no line.
+- A Claude typed into a plain shell without InOut's hooks set up, for the same reason.
 - With two windows open each has its own line, and going there in one leaves the other's.
 - Tabs a plugin opens.
+- A new main agent put into a project that was already there shows as that project having just been opened.
+- Two agents opening tabs in the same second can have them listed the wrong way round, as InOut keeps the time in whole seconds.
 - No history of what was opened before.
 
 ## When my turn comes
