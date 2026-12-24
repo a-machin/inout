@@ -39,9 +39,12 @@ type awayRow struct {
 type awayPage struct {
 	what *protocol.Away // nil until the server has answered
 	open map[string]bool
-	dead bool // the questions that no longer matter show, everywhere
-	sel  string
-	top  int
+	// alone is that it opened, or took in a newer time away, with nobody
+	// known to be here. The first key or click is what says Ash is back.
+	alone bool
+	dead  bool // the questions that no longer matter show, everywhere
+	sel   string
+	top   int
 	// moved is that the highlight moved, so it has to be in view.
 	moved bool
 }
@@ -69,13 +72,41 @@ func (m *Model) openAway() tea.Cmd {
 
 func (m *Model) askAway() { m.send(protocol.Message{Type: protocol.TypeAway}) }
 
-// awayAgain asks again for a page that's up, on a new connection: the last may
-// never have answered, or what it said is from before.
-func (m *Model) awayAgain() {
+// peekAway asks what happened in a's time without that counting as Ash being
+// back.
+func (m *Model) peekAway(a *protocol.Away) {
+	m.send(protocol.Message{Type: protocol.TypeAway, Away: &protocol.Away{From: a.From, To: a.To, None: a.None}})
+}
+
+// awayUp is the page, one under another float included, nil with none.
+func (m *Model) awayUp() *awayPage {
 	for _, f := range append(slices.Clone(m.shell.under), m.shell.float) {
-		if _, ok := f.(*awayPage); ok {
-			m.askAway()
+		if p, ok := f.(*awayPage); ok {
+			return p
 		}
+	}
+	return nil
+}
+
+// awayAgain asks again for a page that's up, on a new connection: the last may
+// never have answered, or what it said is from before. The server restarting
+// doesn't mean anyone's here.
+func (m *Model) awayAgain() {
+	switch p := m.awayUp(); {
+	case p == nil:
+	case p.what != nil:
+		m.peekAway(p.what)
+	case !p.alone: // one that is gets the offer again, with the hello
+		m.askAway()
+	}
+}
+
+// awayTouched is a key or a click: Ash is here, so a page that opened with
+// nobody known to be has now been opened by him.
+func (m *Model) awayTouched() {
+	if p := m.awayUp(); p != nil && p.alone {
+		p.alone = false
+		m.askAway()
 	}
 }
 
@@ -84,25 +115,27 @@ func (m *Model) awayAgain() {
 // nothing has been typed or clicked in, so it never takes a key meant for
 // something else. Any other says so on its Catch me up button.
 func (m *Model) awayCame(a *protocol.Away) {
-	page, up := m.shell.float.(*awayPage)
-	for _, f := range m.shell.under {
-		if p, ok := f.(*awayPage); ok && !up {
-			page, up = p, true // it's under another float
-		}
-	}
+	page := m.awayUp()
 	switch {
 	case a != nil && a.Read:
-		if up {
+		// An answer about an earlier time can come after a later one's.
+		if page != nil && (page.what == nil || a.To >= page.what.To) {
 			page.what = a
 		}
 		return
-	case a == nil || up:
+	case a == nil:
 		m.awayOffer = nil
+		return
+	case page != nil:
+		m.awayOffer, page.alone = nil, true
+		m.peekAway(a)
 		return
 	}
 	m.awayOffer = a
 	if !m.touched && m.shell.float == nil && m.mode == modeTab {
-		m.openAway()
+		m.awayOffer = nil
+		m.peekAway(a)
+		m.OpenFloat(&awayPage{open: map[string]bool{}, alone: true})
 		return
 	}
 	m.notice = m.beenAway() + ". " + keys.CatchUp.Label() + " says what happened"
@@ -247,13 +280,18 @@ func (p *awayPage) isOpen(key string) bool {
 // open.
 func (p *awayPage) items(key, project string, indent int, mark string, items []protocol.AwayItem) []awayRow {
 	var out []awayRow
+	seen := map[string]int{}
 	for i := range items {
 		it := &items[i]
 		right := it.Why
 		if right == "" && it.At > 0 {
 			right = timetext.Day(time.Unix(it.At, 0))
 		}
-		k := key + "/" + strconv.Itoa(i)
+		// By what it is, not its place: the page can be read again with more
+		// in it, and the highlight has to stay on the same thing.
+		id := strings.Join([]string{it.Kind, it.Tab, it.Post, it.Card, it.Source}, "|")
+		seen[id]++
+		k := key + "/" + id + "#" + strconv.Itoa(seen[id])
 		out = append(out, awayRow{key: k, mark: mark, text: it.Text, right: right, indent: indent, folds: true, item: it, project: project})
 		if p.open[k] {
 			for line := range strings.SplitSeq(it.Source, "\n") {

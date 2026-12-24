@@ -221,8 +221,10 @@ const (
 	// TypeAway, to a window, says Ash has been away: Away has from when to
 	// when, with Read false. It comes after a window's hello, and to every
 	// window at the first key or click after the break. Once a window has
-	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened (no fields), and the answer,
-	// to that window only, has the same type, with Read true.
+	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened, and
+	// the answer, to that window only, has the same type, with Read true. With no
+	// fields Ash is opening the page. With Away it's about Away's time, for a
+	// page that opened or is read again by itself, which isn't Ash being back.
 	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open.

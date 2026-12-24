@@ -158,18 +158,23 @@ func (a *awayState) offer(at int64) *protocol.Away {
 
 // open is the time the page is about, opened at at: the last time away, or
 // with none, or once that's long past, the last few days (none true).
-func (a *awayState) open(at int64) (from, to int64, none bool, branches map[string]awayBranch) {
+func (a *awayState) open(at int64) (from, to int64, none bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.usedLocked(at) // opening it is using the window
 	if !a.now.Seen {
 		a.now.Seen, a.change = true, true
 	}
-	branches = maps.Clone(a.now.Branches)
 	if a.now.From == 0 || at-a.now.To >= int64(awayStale/time.Second) {
-		return at - int64(awayLately/time.Second), at, true, branches
+		return at - int64(awayLately/time.Second), at, true
 	}
-	return a.now.From, a.now.To, false, branches
+	return a.now.From, a.now.To, false
+}
+
+func (a *awayState) branches() map[string]awayBranch {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return maps.Clone(a.now.Branches)
 }
 
 // sawBranches keeps the branch each tab in seen is on at at, and forgets the
@@ -263,11 +268,18 @@ func (s *Server) sendAwayTo(c *client) {
 	}
 }
 
-// awayPage is what happened while Ash was away. It reads files and asks git,
-// so never on a window's reader.
+// awayPage is what happened while Ash was away, now he's opening the page. It
+// reads files and asks git, so never on a window's reader.
 func (s *Server) awayPage() *protocol.Away {
-	from, to, none, branches := s.away.open(s.now().Unix())
+	from, to, none := s.away.open(s.now().Unix())
 	s.away.save()
+	return s.awayIn(from, to, none)
+}
+
+// awayIn is what happened between from and to, none as in protocol.Away. It
+// doesn't count as Ash being back. As awayPage, never on a window's reader.
+func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
+	branches := s.away.branches()
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
 	var missing []string
 	list, coming := s.awayTabs()
@@ -325,22 +337,45 @@ func (s *Server) awayPage() *protocol.Away {
 
 // awayTabs is every open tab, those the server is still bringing back after a
 // start included, as their records left them. A page opened in a window's first
-// moments would otherwise miss most of them. coming is the projects with one
-// still on its way, which can't be said to have nothing left.
+// moments would otherwise miss most of them. One held aside is there too, but
+// not what it was doing, as nobody has heard from it since. coming is the
+// projects with either, which can't be said to have nothing left.
 func (s *Server) awayTabs() (list []*Tab, coming map[string]bool) {
-	records := s.tabs.allRecords() // first: one that comes back meanwhile is then in list
-	list, coming = s.tabs.List(), map[string]bool{}
+	list, coming = s.tabs.Listed(), map[string]bool{}
 	here := map[string]bool{}
 	for _, t := range list {
 		here[t.Record.ID] = true
-	}
-	for _, r := range records {
-		if !here[r.ID] && !r.Closing {
-			list = append(list, &Tab{Record: r})
-			coming[r.ProjectID] = true
+		if t.Returning {
+			coming[t.Record.ProjectID] = true
 		}
 	}
+	for _, t := range s.tabs.asideTabs() {
+		r := &t.Record
+		if here[r.ID] || r.Closing {
+			continue
+		}
+		if r.Claude != nil {
+			r.Claude = &claude.Session{ID: r.Claude.ID}
+		}
+		if r.Said != nil {
+			r.Said = &store.Said{}
+		}
+		list = append(list, t)
+		coming[r.ProjectID] = true
+	}
 	return list, coming
+}
+
+// asideTabs is the tabs held aside until the next start.
+func (ts *Tabs) asideTabs() (out []*Tab) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, r := range ts.heldAside {
+		t := &Tab{Record: r}
+		ts.savedRepoLocked(t)
+		out = append(out, t)
+	}
+	return out
 }
 
 // clean makes the texts that come from cards and posts safe to draw. The rest
@@ -368,6 +403,20 @@ func awayLines(s string) string { return claude.Lines(ansi.Strip(s), awayText) }
 // closed lately. branches is the branch each was last seen on.
 func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []away.Session {
 	called := s.calledFor()
+	closed := s.tabs.ClosedTabs() // after list: one that closed meanwhile is only in here
+	ended := map[string]bool{}
+	for _, c := range closed {
+		ended[c.Record.ID] = true
+	}
+	// saved is the summary on disk, for a tab that isn't running here.
+	saved := func(r store.TabRecord) *protocol.SessionRecord {
+		if path := s.tabs.autoPath(r); path != "" {
+			if got, session, err := readAuto(path); err == nil && (session == "" || session == r.ClaudeSession) {
+				return got
+			}
+		}
+		return nil
+	}
 	var out []away.Session
 	add := func(r store.TabRecord, rec *protocol.SessionRecord) *away.Session {
 		a := away.Session{ID: r.ID, Conversation: r.ClaudeSession, Name: cmp.Or(awayLine(r.Title), awayLine(r.Name), "A session with no name"),
@@ -382,10 +431,13 @@ func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []awa
 		return &out[len(out)-1]
 	}
 	for _, t := range list {
-		if !isSession(t.Record) {
+		if !isSession(t.Record) || ended[t.Record.ID] {
 			continue
 		}
 		rec := t.Auto
+		if rec == nil {
+			rec = saved(t.Record) // not read yet, as it's still coming back
+		}
 		if t.Session != nil && t.Session.Summary != "" {
 			rec = t.Session // the one its agent wrote
 		}
@@ -403,17 +455,11 @@ func (s *Server) awaySessions(list []*Tab, branches map[string]awayBranch) []awa
 		}
 		a.Waiting = a.Waiting || called[t.Record.ID]
 	}
-	for _, c := range s.tabs.ClosedTabs() {
+	for _, c := range closed {
 		if !isSession(c.Record) {
 			continue
 		}
-		var rec *protocol.SessionRecord
-		if path := s.tabs.autoPath(c.Record); path != "" {
-			if got, session, err := readAuto(path); err == nil && (session == "" || session == c.Record.ClaudeSession) {
-				rec = got
-			}
-		}
-		a := add(c.Record, rec)
+		a := add(c.Record, saved(c.Record))
 		a.ClosedAt, a.Why, a.OnPurpose = c.At/1000, awayLine(c.Reason), onPurpose(c.Reason)
 	}
 	return out
@@ -456,6 +502,10 @@ type awayDecision struct {
 	Supersedes string `json:"supersedes"`
 }
 
+// awayReaders is how many decisions are opened at once. Opening a file can take
+// 2ms where something checks each one, so 2,000 in turn took seconds.
+const awayReaders = 32
+
 // readDecisions is every decision under dir (dir/<repo folder>/d<n>.json),
 // and how many couldn't be read. Folders of replayed test runs are left out.
 func readDecisions(dir string) (out []away.Decision, bad int) {
@@ -463,31 +513,53 @@ func readDecisions(dir string) (out []away.Decision, bad int) {
 		return nil, 0
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*", "d[0-9]*.json"))
-	for _, file := range files {
-		folder := filepath.Base(filepath.Dir(file))
-		if strings.Contains(folder, "replay") {
-			continue
-		}
-		var f awayDecision
-		data, err := os.ReadFile(file)
-		if err == nil {
-			err = decodeLoose(data, &f)
-		}
-		if err != nil || f.ID == "" {
+	files = slices.DeleteFunc(files, func(file string) bool {
+		return strings.Contains(filepath.Base(filepath.Dir(file)), "replay")
+	})
+	read := make([]away.Decision, len(files)) // in the files' order, whichever is read first
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(awayReaders, len(files)) {
+		wg.Go(func() {
+			for i := range next {
+				read[i] = readDecision(files[i])
+			}
+		})
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for _, d := range read {
+		if d.ID == "" {
 			bad++
 			continue
-		}
-		d := away.Decision{ID: f.ID, Dir: folder, Title: awayLine(f.Title), Tab: f.Tab, Conversation: f.Session, State: f.State, Section: f.Section,
-			Created: unixOf(f.CreatedAt), Updated: unixOf(f.UpdatedAt), AnsweredAt: unixOf(f.Answer.AnsweredAt), Supersedes: f.Supersedes}
-		if n := f.Answer.Option; n > 0 && n <= len(f.Options) {
-			d.Answer = awayLine(f.Options[n-1].Label)
-		}
-		if t := awayLine(f.Answer.Text); t != "" {
-			d.Answer = strings.TrimPrefix(d.Answer+". "+t, ". ")
 		}
 		out = append(out, d)
 	}
 	return out, bad
+}
+
+// readDecision is the decision in file. One that couldn't be read has no ID.
+func readDecision(file string) away.Decision {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return away.Decision{}
+	}
+	var f awayDecision
+	if err := decodeLoose(data, &f); err != nil || f.ID == "" {
+		return away.Decision{}
+	}
+	d := away.Decision{ID: f.ID, Dir: filepath.Base(filepath.Dir(file)), Title: awayLine(f.Title), Tab: f.Tab, Conversation: f.Session, State: f.State, Section: f.Section,
+		Created: unixOf(f.CreatedAt), Updated: unixOf(f.UpdatedAt), AnsweredAt: unixOf(f.Answer.AnsweredAt), Supersedes: f.Supersedes}
+	if n := f.Answer.Option; n > 0 && n <= len(f.Options) {
+		d.Answer = awayLine(f.Options[n-1].Label)
+	}
+	if t := awayLine(f.Answer.Text); t != "" {
+		d.Answer = strings.TrimPrefix(d.Answer+". "+t, ". ")
+	}
+	return d
 }
 
 func unixOf(at string) int64 {

@@ -675,6 +675,10 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		go func() {
 			defer c.srv.wg.Done()
+			if a := m.Away; a != nil {
+				c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayIn(a.From, a.To, a.None)})
+				return
+			}
 			c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayPage()})
 			for _, w := range c.srv.windows() {
 				if w != c {

@@ -66,6 +66,7 @@ It's folded only when one of these is on record. Anything else stays in the list
 
 - **Three days**, and no setting for it. A weekend is under three days, a long weekend is over.
 - **The page opens by itself only in a new window**, for the reason under A.
+- **A page that opens or refreshes by itself isn't you being back.** Your first key or click is. Otherwise InOut restarting while you're away would cut the time short.
 - **"A later one in its group was answered" isn't a rule**, though the plan had it. A group is often one review with many separate findings. Counted on real records, it would have folded 16 of 324 open questions, and none of the 16 had anything saying it was replaced.
 - **What the page covers**: from when you left to when you came back. Opened more than 14 days after you came back, or with no break on record, it covers the last 7 days and says so.
 - **Parked decisions aren't listed**, as you set those aside yourself.

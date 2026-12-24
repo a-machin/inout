@@ -416,6 +416,7 @@ func (m *Model) barPress(x int) tea.Cmd {
 				return m.goToNeedsYou()
 			}
 			if sp.away {
+				m.barChanged = m.now()
 				return m.openAway()
 			}
 			if sp.cmd != "" {

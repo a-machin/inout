@@ -46,19 +46,19 @@ func TestAwayIsKeptOverARestart(t *testing.T) {
 	if o := c.offer(back + 60); o == nil || o.From != left || o.To != back {
 		t.Fatalf("not looked at yet, the offer is %+v", o)
 	}
-	if from, to, none, _ := c.open(back + 60); from != left || to != back || none {
+	if from, to, none := c.open(back + 60); from != left || to != back || none {
 		t.Fatalf("the page is about %d to %d, none %v", from, to, none)
 	}
 	if o := c.offer(back + 120); o != nil {
 		t.Fatalf("once looked at it's offered again: %+v", o)
 	}
-	if from, _, none, _ := c.open(back + 120); from != left || none {
+	if from, _, none := c.open(back + 120); from != left || none {
 		t.Fatal("opened again, it's about the same time away")
 	}
 	for at := back; at < back+20*awayDay; at += awayDay {
 		c.used(at)
 	}
-	if from, to, none, _ := c.open(back + 20*awayDay); !none || to-from != 7*awayDay {
+	if from, to, none := c.open(back + 20*awayDay); !none || to-from != 7*awayDay {
 		t.Fatalf("long after, it's about %d days, none %v", (to-from)/awayDay, none)
 	}
 }
@@ -236,17 +236,17 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 	srv, ts, _, _, _, p := lifeServer(t)
 	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
 	ts.mu.Lock()
-	if ts.pending == nil {
-		ts.pending = map[string]store.TabRecord{}
-	}
 	for id, state := range map[string]claude.State{"t1": claude.Working, "t2": claude.NeedsYou, "t3": claude.Done} {
 		ts.pending[id] = store.TabRecord{ID: id, Name: id, Kind: "claude", ProjectID: p.ID, Claude: &claude.Session{ID: "s" + id, State: state}}
+		ts.returning[id] = true
 	}
 	ts.mu.Unlock()
 	t.Cleanup(func() {
 		ts.mu.Lock()
 		defer ts.mu.Unlock()
 		clear(ts.pending)
+		clear(ts.returning)
+		clear(ts.heldAside)
 	})
 	for _, pr := range srv.awayPage().Projects {
 		if pr.ID == p.ID && (len(pr.Left) != 1 || len(pr.Questions) != 1 || pr.Finished) {
@@ -256,10 +256,13 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 	ts.mu.Lock()
 	delete(ts.pending, "t1")
 	delete(ts.pending, "t2")
+	delete(ts.returning, "t1")
+	delete(ts.returning, "t2")
+	ts.heldAside["t4"] = store.TabRecord{ID: "t4", Name: "t4", Kind: "claude", ProjectID: p.ID, Claude: &claude.Session{ID: "st4", State: claude.Working}}
 	ts.mu.Unlock()
 	for _, pr := range srv.awayPage().Projects {
-		if pr.Finished {
-			t.Fatalf("finished, with a session still on its way: %+v", pr)
+		if pr.ID == p.ID && (pr.Finished || len(pr.Left) != 0) {
+			t.Fatalf("one still on its way, and one held aside that nobody has heard from: %+v", pr)
 		}
 	}
 }
@@ -279,6 +282,16 @@ func TestAwayIsOfferedToAWindowAndNotAgain(t *testing.T) {
 	}
 	other.hello()
 	other.next("its offer", isType(protocol.TypeAway))
+	// A page that opened by itself is read without that being Ash back.
+	c.send(protocol.Message{Type: protocol.TypeAway, Away: offer.Away})
+	if page := c.next("the page, read by itself", isType(protocol.TypeAway)); page.Away == nil || !page.Away.Read || page.Away.From != left {
+		t.Fatalf("the page is %+v", page.Away)
+	}
+	late := dial(t)
+	late.hello()
+	if o := late.next("still offered", isType(protocol.TypeAway)); o.Away == nil || o.Away.From != left {
+		t.Fatalf("offered %+v", o.Away)
+	}
 	c.send(protocol.Message{Type: protocol.TypeAway})
 	if page := c.next("the page", isType(protocol.TypeAway)); page.Away == nil || !page.Away.Read || page.Away.From != left {
 		t.Fatalf("the page is %+v", page.Away)

@@ -81,6 +81,65 @@ func TestAwayOpensByItselfInANewWindow(t *testing.T) {
 	wantText(t, h, "You've been away 15 days, 9 Dec to 24 Dec. 1 question is waiting.")
 }
 
+// awayRowOf is the key of the row that says text.
+func awayRowOf(t *testing.T, p *awayPage, text string) string {
+	t.Helper()
+	for _, r := range p.rows() {
+		if r.text == text && r.key != "" {
+			return r.key
+		}
+	}
+	t.Fatalf("no row says %q", text)
+	return ""
+}
+
+// A window left up, or one InOut opened again by itself, isn't Ash being back.
+func TestAwayOpeningByItselfIsntBeingBack(t *testing.T) {
+	h := awayWindow(t)
+	if m := h.srv.last(t, protocol.TypeAway); m.Away == nil || m.Away.From != awayLeft {
+		t.Fatalf("it asked %+v, as if opened", m.Away)
+	}
+	h.press("j")
+	if m := h.srv.last(t, protocol.TypeAway); m.Away != nil {
+		t.Fatalf("the first key asked %+v", m.Away)
+	}
+	// Later, with the page still up, the server starts again.
+	h.m.awayAgain()
+	if m := h.srv.last(t, protocol.TypeAway); m.Away == nil || m.Away.To != awayBack {
+		t.Fatalf("a new connection asked %+v, as if opened", m.Away)
+	}
+	// And another time away is over, or going on.
+	later := &protocol.Away{From: awayBack, To: awayBack + 5*24*60*60}
+	h.server(protocol.Message{Type: protocol.TypeAway, Away: later})
+	if m := h.srv.last(t, protocol.TypeAway); m.Away == nil || m.Away.From != later.From {
+		t.Fatalf("the newer time asked %+v", m.Away)
+	}
+	h.press("j")
+	if m := h.srv.last(t, protocol.TypeAway); m.Away != nil {
+		t.Fatalf("the key after it asked %+v", m.Away)
+	}
+}
+
+func TestAwayKeepsItsPlaceWhenReadAgain(t *testing.T) {
+	h := awayWindow(t)
+	p := awayShown(h)
+	p.sel = awayRowOf(t, p, "Which colour the button is")
+	again := awayAnswer()
+	pr := &again.Away.Projects[0]
+	pr.Questions = append([]protocol.AwayItem{{Kind: "question", Text: "Which font", At: awayOn(9), Source: "Decision d3"}}, pr.Questions...)
+	h.server(again)
+	rows := p.rows()
+	if got := rows[p.at(rows)].text; got != "Which colour the button is" {
+		t.Fatalf("the highlight moved to %q", got)
+	}
+	old := awayAnswer()
+	old.Away.To--
+	h.server(old)
+	if p.what.To != awayBack {
+		t.Fatal("an answer about an earlier time replaced a later one")
+	}
+}
+
 func TestAwayNeverTakesTheKeys(t *testing.T) {
 	h := col1Window(t, overviewProjects, catchupTabs(), "o")
 	h.press("x")
@@ -177,7 +236,7 @@ func TestAwayOldQuestionsAreOneKeyAway(t *testing.T) {
 func TestAwayGoesToTheSession(t *testing.T) {
 	h := awayWindow(t)
 	p := awayShown(h)
-	p.sel = "p/asks/0"
+	p.sel = awayRowOf(t, p, "Which colour the button is")
 	h.press("enter")
 	if h.m.shell.float != nil || h.m.focused != "w1" {
 		t.Fatalf("enter went to %q", h.m.focused)
