@@ -425,15 +425,19 @@ func (s *Server) finishAgain() {
 // has closed, or was started again, no longer holds the others. It reads no
 // file, and takes f.mu.
 func (s *Server) stopsNow(project string) bool {
+	if project != "" && s.budgetStopped(project) {
+		return true // though none of its sessions may have been working
+	}
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project) })
 }
 
-// holds is stopsNow for one row. Asked by hand, it's every project that stops.
-func (r *finishRow) holds(string) bool {
-	return !r.waiting() && r.Does != protocol.FinishClosed && (r.Stopped.IsZero() || r.info().Over())
+// holds is stopsNow for one row. Asked by hand, it's every project that stops,
+// and by a budget its own.
+func (r *finishRow) holds(project string) bool {
+	return (!r.Budget || r.Project == project) && !r.waiting() && r.Does != protocol.FinishClosed && (r.Stopped.IsZero() || r.info().Over())
 }
 
 // finishUndo lets every session that was asked carry on, and says how that

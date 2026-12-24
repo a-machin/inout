@@ -268,3 +268,17 @@ func TestBudgetsWaitForTheTabs(t *testing.T) {
 		t.Error("nobody was asked once they were back")
 	}
 }
+
+// A budget holds its own project's sessions, even with none working when it's
+// reached, and no other's.
+func TestStopsNowForABudget(t *testing.T) {
+	srv, _, project, _, _ := budgetServer(t, "85", "finish")
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	if !srv.stopsNow(project) || srv.stopsNow("another") || srv.stopsNow("") {
+		t.Errorf("its own %v, another %v, the top level %v", srv.stopsNow(project), srv.stopsNow("another"), srv.stopsNow(""))
+	}
+	setBudget(t, srv, project, budgetName, "95")
+	if srv.stopsNow(project) {
+		t.Error("raising it still holds them")
+	}
+}
