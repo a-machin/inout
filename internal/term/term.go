@@ -169,6 +169,7 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 	defer close(t.done)
 	gotExit := false
 	replayed := false
+	widths := t.conn.Hello().Widths
 	for f := range t.conn.Frames() {
 		switch f.Type {
 		case holder.Output:
@@ -182,9 +183,9 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 				then = func() { t.modes.restoreKitty(kittyAfterReplay) }
 			}
 			if justStarted {
-				t.apply(f.Payload, then)
+				t.apply(f.Payload, widths, then)
 			} else {
-				t.applySaved(f.Payload, then)
+				t.applySaved(f.Payload, widths, then)
 			}
 		case holder.Info:
 			t.keepInfo(f.Payload)
@@ -232,13 +233,14 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 // the holder's replay, whose ring may have cut a character in two at its
 // start; x/vt's parser drops the leftover continuation bytes rather than
 // drawing them, so the rest of the row stays where it was.
-func (t *Term) output(p []byte) { t.apply(p, nil) }
+func (t *Term) output(p []byte) { t.apply(p, nil, nil) }
 
-// apply is output, with then (if not nil) run under the same lock straight
-// after the output is written.
-func (t *Term) apply(p []byte, then func()) {
+// apply is output, wrapped at the widths it was drawn for when they're given
+// (see write), with then (if not nil) run under the same lock straight after
+// the output is written.
+func (t *Term) apply(p []byte, widths []holder.Width, then func()) {
 	t.mu.Lock()
-	t.write(p, then)
+	t.write(p, widths, then)
 	t.mu.Unlock()
 	t.signalChanged()
 }
@@ -248,11 +250,11 @@ func (t *Term) apply(p []byte, then func()) {
 // none can come out of the emulator while this has it: all that does is
 // answers. The first inputSent keeps what was sent just before from being
 // dropped, and the second keeps the last answer from getting through.
-func (t *Term) applySaved(p []byte, then func()) {
+func (t *Term) applySaved(p []byte, widths []holder.Width, then func()) {
 	t.mu.Lock()
 	t.inputSent()
 	t.replaying.Store(true)
-	t.write(p, then)
+	t.write(p, widths, then)
 	t.inputSent()
 	t.replaying.Store(false)
 	t.mu.Unlock()
@@ -266,8 +268,23 @@ func (t *Term) applySaved(p []byte, then func()) {
 func (t *Term) inputSent() { t.emu.InputPipe().Write(nil) }
 
 // write is for apply and applySaved, with t.mu held.
-func (t *Term) write(p []byte, then func()) {
-	t.emu.Write(p)
+//
+// A shell draws its prompt again when its width changes, first going up the
+// rows the last one took at the width it had then. So each part of a replay
+// wraps at its own width, or it would go up too far, over the last of the
+// output. The screen isn't resized for it, as that cuts what's on it. A width
+// greater than the screen's wraps at the screen's edge: that takes more rows
+// than the shell knew of, which leaves an old prompt behind but hides nothing.
+func (t *Term) write(p []byte, widths []holder.Width, then func()) {
+	var done int64
+	for _, w := range widths {
+		at := min(max(w.At, done), int64(len(p)))
+		t.emu.Write(p[done:at])
+		t.emu.SetWrap(w.Cols)
+		done = at
+	}
+	t.emu.Write(p[done:])
+	t.emu.SetWrap(0)
 	if then != nil {
 		then()
 	}

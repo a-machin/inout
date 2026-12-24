@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -742,4 +744,49 @@ func TestNewestAcceptedWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, newer, "still\r\n")
+}
+
+func TestHelloSaysHowWideThePtyWas(t *testing.T) {
+	r := start(t, "", "sh", "-c", "stty raw -echo; echo ready; exec cat")
+	c := dial(t, r.opts.Socket)
+	readUntil(t, c, "ready")
+	for _, w := range []struct {
+		cols, rows int
+		say        string
+	}{{30, 24, "narrow"}, {30, 10, "shorter"}, {50, 10, ""}, {120, 10, "wide"}} {
+		if err := c.Send(Resize, fmt.Appendf(nil, `{"cols":%d,"rows":%d}`, w.cols, w.rows)); err != nil {
+			t.Fatal(err)
+		}
+		if w.say != "" {
+			c.Send(Input, []byte(w.say))
+			readUntil(t, c, w.say)
+		}
+	}
+	again := dial(t, r.opts.Socket)
+	replay := string(nextOutput(t, again))
+	want := []Width{{0, 80}, {int64(strings.Index(replay, "narrow")), 30}, {int64(strings.Index(replay, "wide")), 120}}
+	if got := again.Hello().Widths; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v, for %q", got, want, replay)
+	}
+}
+
+func TestWidthsGoWithTheOutputTheyWereFor(t *testing.T) {
+	h := &holder{ring: NewRing(10)}
+	h.noteWidth(80)
+	h.ring.Write([]byte("12345"))
+	h.noteWidth(30)
+	h.ring.Write([]byte("67890"))
+	h.noteWidth(120)
+	h.ring.Write([]byte("123"))
+	if got, want := h.replayWidths(), []Width{{0, 80}, {2, 30}, {7, 120}}; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v", got, want)
+	}
+	h.ring.Write([]byte("4567"))
+	if got, want := h.replayWidths(), []Width{{0, 30}, {3, 120}}; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v once the first has gone from the ring", got, want)
+	}
+	h.noteWidth(40)
+	if len(h.widths) != 3 {
+		t.Fatalf("the holder still has %v", h.widths)
+	}
 }

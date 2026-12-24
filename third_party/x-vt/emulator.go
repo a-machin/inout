@@ -81,6 +81,10 @@ type Emulator struct {
 	// When true, and a character is written, the cursor is moved to the next line.
 	atPhantom bool
 
+	// wrap is the column text wraps at, when that's before the screen's edge
+	// (InOut patch, see wrap.go). 0 is the edge.
+	wrap int
+
 	// reference makes the emulator take no fast paths, for tests to compare
 	// them with the plain implementations.
 	reference bool

@@ -143,7 +143,7 @@ func TestInputRoundSavedOutputIsKept(t *testing.T) {
 		tm.SendKey(uv.Key{Code: 'a', Text: "a"})
 		tm.Paste("before")
 		applied := make(chan struct{})
-		go func() { tm.applySaved(saved, nil); close(applied) }()
+		go func() { tm.applySaved(saved, nil, nil); close(applied) }()
 		tm.SendKey(uv.Key{Code: 'b', Text: "b"})
 		tm.Focus(true)
 		tm.Wheel(true, 0, 0, 0, 3)
