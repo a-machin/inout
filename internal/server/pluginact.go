@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +17,6 @@ import (
 	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -73,11 +73,7 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 		return nil, fmt.Errorf("no plugin has the command %q now", a.Action)
 	}
 	if cmd.Panel != "" || cmd.Space != "" {
-		why := "it opens a page of the plugin's in the user's window, which is theirs to open"
-		if key := keys.Resolve(s.tabs.cfg()).KeyFor(keys.Action(cmd.ID)); key != "" {
-			why += " (their key for it is " + key + ")"
-		}
-		return nil, fmt.Errorf("an agent can't run %s: %s", cmd.ID, why)
+		return nil, fmt.Errorf("an agent can't run %s: it opens a page of the plugin's in the user's window, which is theirs to open", cmd.ID)
 	}
 	// What it's run with is a list's row, or the text the command asks for.
 	row, text := strings.TrimSpace(a.On), ""
@@ -88,27 +84,35 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	case cmd.AgentsText != "" && row == "":
 		return nil, fmt.Errorf("%s needs %s after it", cmd.ID, claude.OneLine(cmd.AgentsText))
 	default:
-		row, text = "", row
+		// Made plain here, so that what the user is shown is what's sent.
+		lines := strings.Split(row, "\n")
+		for i, l := range lines {
+			lines[i] = claude.OneLineWhole(l)
+		}
+		row, text = "", strings.TrimSpace(strings.Join(lines, "\n"))
+	}
+	if cmd.List == "" && s.toldTab(from.ID) == "" {
+		return nil, fmt.Errorf("%s is run on a tab, and this float has none", cmd.ID)
 	}
 	safe := p.AgentsMayRun(cmd)
 	name, what := claude.OneLine(p.Manifest.Name), claude.OneLine(cmd.Title)
 	if row == "" && !safe {
 		doing := "It's run on the tab " + claude.OneLine(from.Name) + "."
 		if cmd.List != "" {
-			doing = "The agent gets the list's rows to read."
+			doing = "The agent gets the list's rows to read, and some may be about your other projects."
 		}
 		if text != "" {
-			doing += "\n\nWith this text:\n" + pluginText2(text)
+			doing += "\n\nWith this text:\n" + text
 		}
 		if err := agreedTo(ask, questionArgs{Title: "Run “" + what + "”?", Yes: "run it",
 			Body: "A command of the plugin " + name + ". " + doing}); err != nil {
 			return nil, err
 		}
 	}
+	if from, err = s.stillThere(caller, p, cmd); err != nil {
+		return nil, err
+	}
 	if cmd.List == "" {
-		if err := s.stillThere(caller, p, cmd); err != nil {
-			return nil, err
-		}
 		if err := s.host.Send(p.Manifest.ID, "command/run", map[string]any{"command": cmd.ID, "tab": s.toldTab(from.ID), "window": "", "text": text}); err != nil {
 			return nil, err
 		}
@@ -131,10 +135,10 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	// Always asked: what a row does is the plugin's to say, and it may open a
 	// browser or a session.
 	if err := agreedTo(ask, questionArgs{Title: "Choose a row in “" + what + "”?", Yes: "choose it",
-		Body: "In the plugin " + name + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail)}); err != nil {
+		Body: "In the plugin " + name + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + claude.OneLineWhole(row)}); err != nil {
 		return nil, err
 	}
-	if err := s.stillThere(caller, p, cmd); err != nil {
+	if from, err = s.stillThere(caller, p, cmd); err != nil {
 		return nil, err
 	}
 	now, err := s.agentRows(from, p.Manifest.ID, cmd.List, false)
@@ -171,17 +175,15 @@ func agreedTo(ask asker, q questionArgs) error {
 	return nil
 }
 
-// stillThere is why a command can't be run after the user was asked, which can
-// take minutes: its plugin was updated or turned off, or the tab closed.
-func (s *Server) stillThere(caller string, p *plugin.Plugin, cmd plugin.Command) error {
-	now, c, ok := s.host.Catalogue().Command(cmd.ID)
-	if !ok || now.Manifest.ID != p.Manifest.ID || now.Manifest.Version != p.Manifest.Version || c.Title != cmd.Title || c.List != cmd.List || c.Panel != cmd.Panel || c.Space != cmd.Space {
-		return errors.New("the plugin changed while the user was being asked, so nothing was done")
+// stillThere is the caller's tab as it is once the user was asked, which can
+// take minutes, or why the command can't be run now: its plugin was updated or
+// turned off, or the tab closed.
+func (s *Server) stillThere(caller string, p *plugin.Plugin, cmd plugin.Command) (store.TabRecord, error) {
+	now, _, ok := s.host.Catalogue().Command(cmd.ID)
+	if !ok || !reflect.DeepEqual(now.Manifest, p.Manifest) {
+		return store.TabRecord{}, errors.New("the plugin changed while the user was being asked, so nothing was done")
 	}
-	if _, err := s.callerRecord("act", caller); err != nil {
-		return err
-	}
-	return nil
+	return s.callerRecord("act", caller)
 }
 
 // sayAct tells the user in the window they last used what from's session did.
@@ -192,7 +194,7 @@ func (s *Server) sayAct(from store.TabRecord, did string) {
 }
 
 // agentRows is the rows of list that from's session may see: those for its
-// own tab or for none, and of those, its own project's or no project's unless
+// own tab or for none, and of those, its own repo's or no repo's unless
 // it's a main agent. With fresh the plugin is told the list was opened, as
 // some set their rows then.
 func (s *Server) agentRows(from store.TabRecord, id, list string, fresh bool) ([]protocol.ListRow, error) {
@@ -213,12 +215,15 @@ func (s *Server) agentRows(from store.TabRecord, id, list string, fresh bool) ([
 	}
 	now := kept() // list/set puts a new one in its place, so its rows stay as they are
 	if now == nil {
+		if state, _ := s.host.State(id); state != plugin.StateRunning {
+			return nil, errors.New("the plugin isn't running, so its list can't be read yet")
+		}
 		return nil, nil
 	}
 	all := mainAgent(from, s.mainOf)
 	var out []protocol.ListRow
 	for _, r := range now.rows {
-		if (r.Tab == "" || r.Tab == tab) && (all || r.Project == "" || r.Project == from.ProjectID) {
+		if (r.Tab == "" || r.Tab == tab) && (all || r.Project == "" || r.Project == from.Repo) {
 			out = append(out, r)
 		}
 	}
@@ -232,7 +237,7 @@ func rowsText(cmd plugin.Command, rows []protocol.ListRow) string {
 	}
 	var b strings.Builder
 	for _, r := range rows {
-		id := claude.OneLine(r.ID)
+		id := claude.OneLineWhole(r.ID)
 		if id != r.ID || record.Redact(id) != id {
 			id = "(can't be chosen from here)" // what it is would be shown whole
 		}

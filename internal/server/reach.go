@@ -414,6 +414,11 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		}
 		return nil
 	}
+	if m.Op == "act" { // a plugin's command is run on the caller's tab, unasked when the user agreed to that
+		if _, _, _, ok := s.pluginAction(m.Args); ok && !s.runsIn(proc.Peer(conn), m.Caller) {
+			return errors.New("it didn't come from a program running in that tab, and a plugin's command is run as the tab it's run in")
+		}
+	}
 	if !asMainAgent[m.Op] {
 		return nil
 	}

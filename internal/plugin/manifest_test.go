@@ -282,7 +282,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"other.reset", "isn't its own"}},
 		{"agents on a panel's command", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"
-agents = true`, 1)
+agents = true`, 1) + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
 		}, []string{"agents is for"}},
 		{"long agentsText", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `agentsText = "`+strings.Repeat("a", 31)+`"`, 1)

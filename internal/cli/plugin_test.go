@@ -1863,6 +1863,12 @@ func TestTurningAPluginOffAndOn(t *testing.T) {
 	if code, out, _ := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "off already") {
 		t.Errorf("off again: exit %d, %s", code, out)
 	}
+	// Installing it again would turn it on, so that asks too.
+	asked = inWindow(t, "no")
+	if code, out, _ := runPluginAsIs(t, "", "install", dir); code != 0 || len(*asked) != 1 || !strings.Contains((*asked)[0].Body, "turns it on") || installed(t).Plugins["tally"].Enabled {
+		t.Errorf("installed while off: exit %d, asked %+v\n%s", code, *asked, out)
+	}
+	inWindow(t, "yes")
 	if code, _, errOut := runPluginAsIs(t, "", "on", "tally"); code != 0 {
 		t.Fatal(errOut)
 	}

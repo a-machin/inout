@@ -505,7 +505,7 @@ func owns(name string) string {
 // describePlan prints what m asks for, and says whether to ask A: always for
 // a new plugin, for an update only when it wants a permission not yet
 // granted, says agents may run another of its commands without asking, or comes
-// from somewhere else.
+// from somewhere else, or when the plugin is off, as installing turns it on.
 func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installed, isUpdate bool) bool {
 	c.say("%s %s (%s), from %s", m.Name, m.Version, m.ID, p.describe())
 	asked := m.Permissions
@@ -561,7 +561,11 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 	if len(asked) > 0 || !isUpdate {
 		c.say("These permissions limit what it does through InOut, not what it can do on this Mac.")
 	}
-	return !isUpdate || len(asked) > 0 || replaces || len(unasked) > 0
+	off := isUpdate && !old.Enabled
+	if off {
+		c.say("%s is off now, and installing it turns it on.", m.Name)
+	}
+	return !isUpdate || off || len(asked) > 0 || replaces || len(unasked) > 0
 }
 
 // build runs the manifest's build command in the plugin's folder, its output

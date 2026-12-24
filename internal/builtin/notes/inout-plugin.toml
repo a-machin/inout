@@ -93,7 +93,6 @@ label = "ask a question"
 id = "notes.asks"
 title = "Asks"
 list = "notes.asks"
-agents = true
 
 [[keys]]
 key = "prefix A"
