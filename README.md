@@ -874,6 +874,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `improvements.time` | Time for weekly improvements | `"09:00"` | now |
 | `improvements.excerpts` | Weekly improvements use your words | `false` | now |
 | `autoUpdate` | Install updates automatically | `true` | now |
+| `stopPkill` | Stop agents using pkill | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
 | `plugins` | Extra plugin settings | `{}` | now |
 

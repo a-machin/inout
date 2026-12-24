@@ -185,6 +185,9 @@ type Settings struct {
 	// AutoUpdate is whether InOut looks for a new release and installs it by
 	// itself. `inout update` works either way.
 	AutoUpdate bool `json:"autoUpdate"`
+	// StopPkill is whether inout hook refuses an agent's command that uses
+	// pkill or killall.
+	StopPkill bool `json:"stopPkill"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
 	// empty for the agent's own default. One that can't be used is in
@@ -266,6 +269,7 @@ func plainDefaults() Settings {
 		Column2Width:      layout.Col2Max,
 		WheelLines:        3,
 		AutoUpdate:        true,
+		StopPkill:         true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
