@@ -3,12 +3,14 @@ package server
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 
 	uv "github.com/charmbracelet/ultraviolet"
@@ -326,4 +328,20 @@ func TestABudgetLeavesWhatTheUserTookOver(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first figure takes "can't see your usage yet" out of the windows, though
+// no budget is reached.
+func TestTheFirstFigureReachesTheWindows(t *testing.T) {
+	srv, _, project, _, _ := budgetServer(t, "85", "finish")
+	c := pipeClient(t, srv)
+	c.hello()
+	says := func(want string) func(protocol.Message) bool {
+		return func(m protocol.Message) bool {
+			return slices.ContainsFunc(m.Projects, func(p protocol.ProjectInfo) bool { return p.ID == project && p.Budget == want })
+		}
+	}
+	c.next("no figure yet", says("Budget of 85% of the week: InOut can't see your usage yet"))
+	week(t, srv, 60, time.Now().Add(48*time.Hour))
+	c.next("nothing to say", says(""))
 }

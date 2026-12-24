@@ -50,6 +50,7 @@ type budgets struct {
 	mu       sync.Mutex
 	set      map[string]int
 	stops    map[string]budgetStop
+	seen     bool // there was a figure at the last look, for checking to guard
 }
 
 // budgetAt is the week's usage at which a project with budget n is stopped.
@@ -71,7 +72,8 @@ func (s *Server) checkBudgets() {
 	b.checking.Lock()
 	defer b.checking.Unlock()
 	u, unseen := s.usageNow()
-	changed := false
+	changed := b.seen != (unseen == "") // the windows say whether there's one
+	b.seen = unseen == ""
 	for _, p := range s.work.List() {
 		if p.Archived || s.ownUnsure(p.ID, budgetName) {
 			continue // a mistake in its file doesn't lift the budget it had
