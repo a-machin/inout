@@ -75,12 +75,14 @@ func agreed(ctx context.Context, tab string, q question, inTerminal func() bool)
 // that is in a shell a session opened. own is that the user typed it in a shell
 // of their own, so the command carries on as it would without any of this, and
 // asks there what it has to. changes is the folders the command changes.
-func agreedUnlessOwn(tab string, q question, changes ...string) (own, yes bool, err error) {
-	ctx, stop := context.WithTimeout(context.Background(), answerWait)
+func agreedUnlessOwn(ctx context.Context, tab string, q question, changes ...string) (own, yes bool, err error) {
+	wait, stop := context.WithTimeout(ctx, answerWait)
 	defer stop()
 	q.Own, q.Changes = true, changes
 	var answer string
-	switch err := call(ctx, "ask", tab, q, &answer); {
+	switch err := call(wait, "ask", tab, q, &answer); {
+	case ctx.Err() != nil:
+		return false, false, errStopped
 	case errors.Is(err, client.ErrNoServer) || err == nil && answer == "nobody":
 		if inATab(tab) {
 			return false, false, errNobodyToAsk

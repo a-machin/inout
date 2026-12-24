@@ -876,7 +876,7 @@ func (c *pluginCmd) remove(id string, data bool) int {
 	if data {
 		kept = "What it has saved goes too, and can't be got back."
 	}
-	own, yes, err := agreedUnlessOwn(c.env("INOUT_TAB_ID"), question{Title: "Remove the plugin " + name + "?", Body: kept, Yes: "remove it"}, paths.ConfigDir(), paths.StateDir())
+	own, yes, err := agreedUnlessOwn(context.Background(), c.env("INOUT_TAB_ID"), question{Title: "Remove the plugin " + name + "?", Body: kept, Yes: "remove it"}, paths.ConfigDir(), paths.StateDir())
 	if err != nil {
 		return c.fail("%v", err)
 	}

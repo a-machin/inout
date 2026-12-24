@@ -92,9 +92,6 @@ type Tab struct {
 	Returning bool
 	// Entered is when Enter was last pressed in it, by anyone. Not saved.
 	Entered time.Time
-	// Sent is that the last line entered in it was typed by a session or a
-	// plugin, not by A. Not saved.
-	Sent bool
 	// Started is when an agent other than Claude last said something that
 	// shows it at work, or a turn of it ending. Not saved.
 	Started time.Time

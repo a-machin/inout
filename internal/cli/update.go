@@ -127,7 +127,7 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 
 	// agreed asks in the window, for a command that isn't the user's own.
 	agreed := func(title, body, yes string) (own bool, code int, goOn bool) {
-		own, ok, err := agreedUnlessOwn(e.tab, question{Title: title, Body: body, Yes: yes}, filepath.Dir(dest), e.stateDir)
+		own, ok, err := agreedUnlessOwn(ctx, e.tab, question{Title: title, Body: body, Yes: yes}, filepath.Dir(dest), e.stateDir, paths.ConfigDir())
 		if err != nil {
 			return false, fail("%v", err), false
 		}
@@ -138,8 +138,20 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 	}
 
 	if undo {
+		// InOut can install another while the question waits.
+		builds := func() (at [2]os.FileInfo) {
+			at[0], _ = os.Lstat(dest)
+			at[1], _ = os.Lstat(dest + ".old")
+			return at
+		}
+		asked := builds()
 		if _, code, goOn := agreed("Put the previous InOut back?", "The build from before the last update replaces this one, and InOut restarts onto it. Tabs carry on.", "put it back"); !goOn {
 			return code
+		}
+		for i, now := range builds() {
+			if was := asked[i]; (was == nil) != (now == nil) || was != nil && (!os.SameFile(was, now) || !was.ModTime().Equal(now.ModTime())) {
+				return fail("another InOut was installed while you were being asked, so nothing was changed: run it again")
+			}
 		}
 		if err := update.Undo(dest, statePath, e.version); err != nil {
 			return fail("%v", err)

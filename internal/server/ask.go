@@ -16,6 +16,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -249,12 +250,42 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
 		return true
 	}
-	tab := s.tabs.Get(cmp.Or(s.tabOf(pid), claimed))
-	if tab == nil {
+	id := cmp.Or(s.tabOf(pid), claimed)
+	if id == "" {
 		return true
 	}
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		return false // it has closed, or isn't back yet after a restart
+	}
 	r := tab.Record
-	return (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !tab.Sent && !otherAgent(tab)
+	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
+}
+
+// underAnAgent is whether an agent InOut knows of runs process pid in tab, for
+// one that hasn't said what it's doing.
+func underAnAgent(pid int, tab *Tab) bool {
+	if tab.Term == nil {
+		return false
+	}
+	lib := agent.Open(paths.Agents())
+	list, _ := lib.Agents()
+	var programs []string
+	for _, a := range list {
+		if d, _, err := lib.Get(a.ID); err == nil && !slices.Contains(shells, d.Program()) {
+			programs = append(programs, d.Program())
+		}
+	}
+	for top := tab.Term.ProgramPID(); pid > 1 && pid != top; pid = proc.Parent(pid) {
+		args := proc.Args(pid)
+		// One that's a script comes after what runs it: "node /usr/bin/codex".
+		for _, arg := range args[:min(2, len(args))] {
+			if slices.Contains(programs, filepath.Base(arg)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inOutsOwn is whether dir is a folder this InOut keeps its files or its

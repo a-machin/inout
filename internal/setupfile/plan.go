@@ -103,15 +103,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 		use = append(use, p)
 		change := changed(p, now, p.Value(), declared)
 		plan.Settings = append(plan.Settings, change)
-		if p.Setting.Runs {
-			plan.Runs = append(plan.Runs, Run{What: change.What, Does: change.Now})
-		}
-		if p.Setting.Name == "standingProjects" {
-			plan.Runs = append(plan.Runs, standingRun(p))
-		}
-		if p.Setting.Name == "plugins" && !slices.Contains(plan.Runs, pluginsRun) {
-			plan.Runs = append(plan.Runs, pluginsRun)
-		}
+		plan.Runs = addRuns(plan.Runs, p, change)
 	}
 	for _, name := range unknown {
 		plan.Left = append(plan.Left, Left{clean(name), "this InOut has no setting called that"})
@@ -145,6 +137,20 @@ const hiddenValue = "set, not shown"
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
+
+// addRuns is runs with what p, set as change says, can start.
+func addRuns(runs []Run, p settings.Part, change Change) []Run {
+	if p.Setting.Runs {
+		runs = append(runs, Run{What: change.What, Does: change.Now})
+	}
+	if p.Setting.Name == "standingProjects" {
+		runs = append(runs, standingRun(p))
+	}
+	if p.Setting.Name == "plugins" && !slices.Contains(runs, pluginsRun) {
+		runs = append(runs, pluginsRun)
+	}
+	return runs
+}
 
 // changed is setting p going from was to now, in words.
 func changed(p settings.Part, was, now any, declared settings.PluginSettings) Change {

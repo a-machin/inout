@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -396,7 +397,7 @@ func (c configCmd) agreed(title, body, more, yes string) (bool, bool, error) {
 	if more != "" {
 		q.Whole = body + more
 	}
-	own, ok, err := agreedUnlessOwn(c.tab, q, c.computer.ConfigDir)
+	own, ok, err := agreedUnlessOwn(context.Background(), c.tab, q, c.computer.ConfigDir)
 	if !own && !ok && strings.Count(body, "\n") > longQuestion {
 		c.say("If the question was too long for InOut's window, run this in a shell you opened yourself.")
 	}
@@ -431,6 +432,12 @@ func (c configCmd) loadNow(plan setupfile.Plan) int {
 	return 0
 }
 
+func (c configCmd) runs(runs []setupfile.Run) {
+	for _, r := range runs {
+		c.row(upperFirst(r.What), r.Does)
+	}
+}
+
 // show is the plan in words.
 func (c configCmd) show(p setupfile.Plan) {
 	from := "A setup"
@@ -463,9 +470,7 @@ func (c configCmd) show(p setupfile.Plan) {
 	}
 	if len(p.Runs) > 0 {
 		c.heading("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:")
-		for _, r := range p.Runs {
-			c.row(upperFirst(r.What), r.Does)
-		}
+		c.runs(p.Runs)
 	}
 	if len(p.Left) > 0 {
 		c.heading("These don't fit here, so what this computer has stays. To get one, put right what's missing and load the file again:")
@@ -498,6 +503,13 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 	}
 	for _, f := range back.Files {
 		in.row(f, "")
+	}
+	if len(back.Runs) > 0 {
+		in.heading("These start programs, or tell an agent what to do:")
+		in.runs(back.Runs)
+	}
+	if len(back.Unread) > 0 {
+		in.heading("In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + ".")
 	}
 	if len(back.Edited) > 0 {
 		in.heading("Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Undoing it takes those changes out too.")

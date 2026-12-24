@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	uv "github.com/charmbracelet/ultraviolet"
@@ -48,12 +50,25 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a line a session sent to the user's shell", false, pid(own), own, mine)
-	srv.keyTyped(own, enter)
-	check("once the user has pressed enter there", true, pid(own), own, mine)
+	pressed := func() bool { srv.keyTyped(own, enter); return srv.usersOwn(pid(own), own, mine) }
+	eventually(t, busy, "the user's enter at the prompt makes it theirs", pressed)
 	if err := srv.typeInto(own, "echo one\necho two", false); err != nil {
 		t.Fatal(err)
 	}
 	check("two lines sent without enter", false, pid(own), own, mine)
+	eventually(t, busy, "it's theirs again", pressed)
+
+	// An enter while the session's line still runs doesn't make that theirs.
+	if err := srv.typeInto(own, "sleep 60", true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the line is running", func() bool { return !shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
+	srv.keyTyped(own, enter)
+	check("enter during a session's line", false, pid(own), own, mine)
+	if saved, _ := json.Marshal(ts.Get(own).Record); !strings.Contains(string(saved), `"sent":true`) {
+		t.Errorf("a restart would forget whose line it is: %s", saved)
+	}
+	check("a tab that's gone, or not back yet", false, os.Getpid(), "gone", mine)
 
 	// Another InOut's folders, as in a test or a throwaway one.
 	other := t.TempDir()
@@ -80,5 +95,31 @@ func TestAskAnswersOwn(t *testing.T) {
 		if got, _ := srv.ask(protocol.Message{Args: raw}, tab.Term.ProgramPID(), nil); got != want {
 			t.Errorf("own %v: %q", own, got)
 		}
+	}
+}
+
+// An agent the user started in their own shell is one too, though InOut has
+// heard nothing from it.
+func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
+	srv, ts, _, _, _ := askServer(t)
+	tab, err := ts.Open("", Opening{Kind: "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	codex, at := filepath.Join(dir, "codex"), filepath.Join(dir, "pid")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nsleep 60 &\necho $! > "+at+"\nwait\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv.typeInto(tab.Record.ID, codex, true)
+	srv.tabs.sent(tab.Record.ID, false) // as if the user had typed it
+	var pid int
+	eventually(t, busy, "it's running", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0
+	})
+	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
+		t.Error("what an agent runs is the user's own")
 	}
 }

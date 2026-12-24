@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"time"
 
@@ -21,10 +22,10 @@ func Restart(stdout, stderr io.Writer, getenv func(string) string) int {
 // whether one was running.
 func restart(stdout, stderr io.Writer, tab string, do func(context.Context) (bool, error)) int {
 	fail := failer("restart", stderr)
-	own, yes, err := agreedUnlessOwn(tab, question{Title: "Restart InOut?", Yes: "restart it",
-		Body: "InOut's server stops and starts again as the build that is installed now. Tabs carry on."}, paths.StateDir())
+	own, yes, err := agreedUnlessOwn(context.Background(), tab, question{Title: "Restart InOut?", Yes: "restart it",
+		Body: "InOut's server stops and starts again as the build that is installed now. Tabs carry on."}, paths.ConfigDir()) // where its socket is
 	switch {
-	case errors.Is(err, errNobodyToAsk):
+	case errors.Is(err, errNobodyToAsk) && !answers(paths.Socket()):
 		// No server is running, which do says.
 	case err != nil && strings.Contains(err.Error(), "doesn't know the call"):
 		// A server from before questions: restarting it is how it gets them.
@@ -44,4 +45,14 @@ func restart(stdout, stderr io.Writer, tab string, do func(context.Context) (boo
 		fmt.Fprintln(stdout, "No server is running, so there is nothing to restart.")
 	}
 	return 0
+}
+
+// answers is whether a server is listening on socket.
+func answers(socket string) bool {
+	c, err := net.DialTimeout("unix", socket, time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }

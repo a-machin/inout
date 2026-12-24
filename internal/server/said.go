@@ -425,9 +425,14 @@ func ended(said *store.Said) bool { return said.State == claude.Done || said.Sta
 // sent notes whether what is entered in tab id is a session's, or A's own.
 func (ts *Tabs) sent(id string, bySession bool) {
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if e := ts.tabs[id]; e != nil {
-		e.tab.Sent = bySession
+	e := ts.tabs[id]
+	changed := e != nil && e.tab.Record.Sent != bySession
+	if changed {
+		e.tab.Record.Sent = bySession
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
 	}
 }
 

@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/update"
 )
 
@@ -160,6 +164,68 @@ func TestUpdateAsksInTheWindow(t *testing.T) {
 	}
 }
 
+// The build that goes back is the one that was there when the user was asked.
+func TestUpdateUndoRefusesAnotherBuild(t *testing.T) {
+	r := newUpdateRig(t, "v0.2.0")
+	r.env.tab = "t1"
+	os.WriteFile(r.env.exe+".old", []byte("old"), 0o755)
+	inWindow(t, "yes")
+	yes := call
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		os.WriteFile(r.env.exe+".new", []byte("newer"), 0o755)
+		os.Rename(r.env.exe, r.env.exe+".old")
+		os.Rename(r.env.exe+".new", r.env.exe)
+		return yes(ctx, op, caller, args, out)
+	}
+	if _, errs, code := r.run("--undo"); code != 1 || r.swaps != 0 || !strings.Contains(errs, "run it again") {
+		t.Errorf("exit %d, %d swaps: %s", code, r.swaps, errs)
+	}
+}
+
+func TestStoppingAnUpdateStopsItsQuestion(t *testing.T) {
+	r := newUpdateRig(t, "v0.2.0")
+	r.env.tab = "t1"
+	os.WriteFile(r.env.exe+".old", []byte("old"), 0o755)
+	inWindow(t, "yes")
+	call = func(ctx context.Context, _, _ string, _, _ any) error {
+		syscall.Kill(os.Getpid(), syscall.SIGINT)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+			return errors.New("still asking")
+		}
+	}
+	if _, errs, code := r.run("--undo"); code != 1 || r.swaps != 0 || !strings.Contains(errs, "stopped before") {
+		t.Errorf("exit %d, %d swaps: %s", code, r.swaps, errs)
+	}
+}
+
+// An undo can start things too, and change what this InOut can't read.
+func TestConfigUndoSaysWhatItStarts(t *testing.T) {
+	t.Setenv("INOUT_SOCKET", "")
+	r := newConfigRun(t)
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"stopPkill": false}`)
+	r.run(nil, "save")
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Garden", "cwd": "~/garden", "prompt": "Water it."}], "plugins": {"tally": {"note": "made-up-word"}}, "notASetting": 3}`)
+	if code, out := r.run([]string{"y"}, "load", filepath.Join(r.computer.Home, setupName)); code != 0 {
+		t.Fatal(out)
+	}
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{}`)
+	r.tab = "t1"
+	asked := inWindow(t, "no")
+	r.run(nil, "undo")
+	q := (*asked)[0]
+	for _, want := range []string{"starts a Claude session", "Water it.", "a plugin does what its settings say", "notASetting"} {
+		if !strings.Contains(q.Body, want) {
+			t.Errorf("no %q in: %s", want, q.Body)
+		}
+	}
+	if strings.Contains(q.Body, "made-up-word") {
+		t.Errorf("the note is in: %s", q.Body)
+	}
+}
+
 func TestRestartAsksInTheWindow(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", "")
 	for answer, want := range map[string]int{"yes": 0, "own": 0, "nobody": 0, "no": 0, "late": 1, "": 0} {
@@ -174,6 +240,26 @@ func TestRestartAsksInTheWindow(t *testing.T) {
 		if answer == "no" && !strings.Contains(out.String(), "Not restarted") {
 			t.Errorf("a no says %q", &out)
 		}
+	}
+	// The one that would restart is running, but not the one the tab names.
+	dir, err := os.MkdirTemp("/tmp", "iocli") // a socket's path can't be long
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("INOUT_CONFIG_DIR", dir)
+	ln, err := net.Listen("unix", paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	t.Setenv("INOUT_SOCKET", "/none")
+	asked := inWindow(t, "")
+	if code := restart(&bytes.Buffer{}, &bytes.Buffer{}, "t1", func(context.Context) (bool, error) { t.Error("restarted"); return true, nil }); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if got := (*asked)[0].Changes; !slices.Equal(got, []string{paths.ConfigDir()}) {
+		t.Errorf("it's asked about %q, and the server restarted is in %s", got, paths.ConfigDir())
 	}
 	// A server from before questions can only be left behind by restarting it.
 	inWindow(t, "yes")

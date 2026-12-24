@@ -21,6 +21,8 @@ Example: an agent runs `inout plugin install ~/tally --yes`. Before, the plugin 
 Example: a session opened a shell tab and sent it `inout config load setup.json` and a `y`. The setup was loaded, with "Stop agents using pkill" off, and InOut's window showed nothing. Now the window shows "Load this setup?" and what it would change, and the `y` in the terminal does nothing.
 
 - InOut's server decides whose command it is, from the tab the process runs in. It's the user's own in a shell or a palette command's tab that no session or plugin opened, with no agent running in it, when the last enter there was the user's. Outside InOut's tabs it's the user's own too.
+- An agent counts by the program it is, even when it has told InOut nothing. One InOut has no definition for isn't seen in the user's own shell.
+- A tab that has closed, or isn't back yet after a restart, is asked about. So is a shell opened with `inout tab new`, by whoever ran it.
 - A line a session typed without enter is the user's once they press it, in their own shell. In a shell a session opened it's always asked about.
 - The question has everything that would change. A role's text, or the files an undo brings back, show at `v`, as those can be long or hold a password.
 - A question too long for the window can't be agreed to. The command says to run it in a shell of the user's own instead.

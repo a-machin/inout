@@ -424,7 +424,10 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
-		s.tabs.sent(tab, false)
+		// One pressed while a session's line still runs doesn't make it A's.
+		if t := s.tabs.Get(tab); t != nil && t.Record.Sent && (!hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term)) {
+			s.tabs.sent(tab, false)
+		}
 		s.tabs.entered(tab)
 	}
 	if enter || stop || k.Text != "" {

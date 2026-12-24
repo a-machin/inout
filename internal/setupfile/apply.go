@@ -206,9 +206,13 @@ type Back struct {
 	Files []string // what is put back or taken away, in words
 	// Edited is the files that have changed since, whose changes would go.
 	Edited []string
-	// Settings is what changes in settings.json, and Texts each other file that
-	// comes back, all of it in Now. Texts can hold a secret.
+	// Settings is what changes in settings.json, Runs what that can start, and
+	// Unread the names in it, before or after, that this InOut can't read.
+	// Texts is each other file that comes back, all of it in Now, which can hold
+	// a secret.
 	Settings, Texts []Change
+	Runs            []Run
+	Unread          []string
 	writes          []write
 }
 
@@ -254,7 +258,7 @@ func (c Computer) Back() (Back, error) {
 		}
 		out.Files = append(out.Files, does)
 		if w.Path == "settings.json" {
-			out.Settings = c.between(now, w.Was)
+			c.between(&out, now, w.Was)
 		} else if w.Existed {
 			out.Texts = append(out.Texts, Change{What: clean(w.Path), Now: cleanText(string(w.Was))})
 		}
@@ -279,32 +283,46 @@ func modeOf(path string) os.FileMode {
 	return 0o644
 }
 
-// between is what changes in settings.json as was becomes now. It has none for
-// a file that can't be read.
-func (c Computer) between(was, now []byte) (out []Change) {
+// between adds to b what changes in settings.json as was becomes now.
+func (c Computer) between(b *Back, was, now []byte) {
 	parts := func(data []byte) (ps []settings.Part) {
-		if len(data) > 0 {
-			ps, _, _ = settings.Parts(data)
+		if len(data) == 0 {
+			return nil
+		}
+		ps, unknown, err := settings.Parts(data)
+		if err != nil {
+			unknown = []string{"all of it"}
+		}
+		for _, p := range ps {
+			if p.Wrong != "" {
+				unknown = append(unknown, label(p))
+			}
+		}
+		for _, name := range unknown {
+			if name = clean(name); !slices.Contains(b.Unread, name) {
+				b.Unread = append(b.Unread, name)
+			}
 		}
 		return slices.DeleteFunc(ps, func(p settings.Part) bool { return p.Wrong != "" })
 	}
 	before, after := parts(was), parts(now)
-	value := func(ps []settings.Part, p settings.Part) any {
-		if i := slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) }); i >= 0 {
-			return ps[i].Value()
-		}
-		return p.Default()
+	in := func(ps []settings.Part, p settings.Part) int {
+		return slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) })
 	}
-	all := slices.Clone(after)
+	for _, p := range after {
+		old := p.Default()
+		if i := in(before, p); i >= 0 {
+			old = before[i].Value()
+		}
+		if !reflect.DeepEqual(old, p.Value()) {
+			change := changed(p, old, p.Value(), c.declared())
+			b.Settings = append(b.Settings, change)
+			b.Runs = addRuns(b.Runs, p, change)
+		}
+	}
 	for _, p := range before {
-		if !slices.ContainsFunc(after, func(o settings.Part) bool { return samePart(o, p) }) {
-			all = append(all, p)
+		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
+			b.Settings = append(b.Settings, changed(p, p.Value(), p.Default(), c.declared()))
 		}
 	}
-	for _, p := range all {
-		if old, new := value(before, p), value(after, p); !reflect.DeepEqual(old, new) {
-			out = append(out, changed(p, old, new, c.declared()))
-		}
-	}
-	return out
 }
