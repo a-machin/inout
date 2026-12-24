@@ -8,8 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // This file writes a plan, keeping what was there, and puts it back.
@@ -203,7 +206,10 @@ type Back struct {
 	Files []string // what is put back or taken away, in words
 	// Edited is the files that have changed since, whose changes would go.
 	Edited []string
-	writes []write
+	// Settings is what changes in settings.json, and Texts each other file that
+	// comes back, all of it in Now. Texts can hold a secret.
+	Settings, Texts []Change
+	writes          []write
 }
 
 // ErrNothingKept is for an undo with no setup loaded before it.
@@ -247,6 +253,11 @@ func (c Computer) Back() (Back, error) {
 			does = w.Path + " taken away"
 		}
 		out.Files = append(out.Files, does)
+		if w.Path == "settings.json" {
+			out.Settings = c.between(now, w.Was)
+		} else if w.Existed {
+			out.Texts = append(out.Texts, Change{What: clean(w.Path), Now: cleanText(string(w.Was))})
+		}
 		out.writes = append(out.writes, write{Path: w.Path, Existed: err == nil, Was: now, Gone: !w.Existed, Linked: w.Linked, Now: w.Was, mode: modeOf(w.Path)})
 	}
 	// The other way round, so the settings never name a theme that has gone.
@@ -266,4 +277,34 @@ func modeOf(path string) os.FileMode {
 		}
 	}
 	return 0o644
+}
+
+// between is what changes in settings.json as was becomes now. It has none for
+// a file that can't be read.
+func (c Computer) between(was, now []byte) (out []Change) {
+	parts := func(data []byte) (ps []settings.Part) {
+		if len(data) > 0 {
+			ps, _, _ = settings.Parts(data)
+		}
+		return slices.DeleteFunc(ps, func(p settings.Part) bool { return p.Wrong != "" })
+	}
+	before, after := parts(was), parts(now)
+	value := func(ps []settings.Part, p settings.Part) any {
+		if i := slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) }); i >= 0 {
+			return ps[i].Value()
+		}
+		return p.Default()
+	}
+	all := slices.Clone(after)
+	for _, p := range before {
+		if !slices.ContainsFunc(after, func(o settings.Part) bool { return samePart(o, p) }) {
+			all = append(all, p)
+		}
+	}
+	for _, p := range all {
+		if old, new := value(before, p), value(after, p); !reflect.DeepEqual(old, new) {
+			out = append(out, changed(p, old, new, c.declared()))
+		}
+	}
+	return out
 }

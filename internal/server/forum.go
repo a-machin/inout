@@ -424,6 +424,7 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
 	if enter && mod == 0 {
+		s.tabs.sent(tab, false)
 		s.tabs.entered(tab)
 	}
 	if enter || stop || k.Text != "" {

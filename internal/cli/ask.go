@@ -17,6 +17,12 @@ type question struct {
 	Body  string `json:"body"`
 	Yes   string `json:"yes"`            // what y does: "install it"
 	Page  string `json:"page,omitempty"` // the plugin's tab where they may have said yes already
+	// Whole is Body with what it leaves out, which shows at a key.
+	Whole string `json:"whole,omitempty"`
+	// Own and Changes are agreedUnlessOwn's: a command the user typed isn't
+	// asked about, nor one that changes no folder of the InOut asked.
+	Own     bool     `json:"own,omitempty"`
+	Changes []string `json:"changes,omitempty"`
 }
 
 // answerWait is the longest a command waits: a little over InOut's own wait.
@@ -63,4 +69,29 @@ func agreed(ctx context.Context, tab string, q question, inTerminal func() bool)
 		return false, errors.New("nobody answered in InOut's window")
 	}
 	return answer == "yes", nil
+}
+
+// agreedUnlessOwn asks q in InOut's window about a command a session runs, or
+// that is in a shell a session opened. own is that the user typed it in a shell
+// of their own, so the command carries on as it would without any of this, and
+// asks there what it has to. changes is the folders the command changes.
+func agreedUnlessOwn(tab string, q question, changes ...string) (own, yes bool, err error) {
+	ctx, stop := context.WithTimeout(context.Background(), answerWait)
+	defer stop()
+	q.Own, q.Changes = true, changes
+	var answer string
+	switch err := call(ctx, "ask", tab, q, &answer); {
+	case errors.Is(err, client.ErrNoServer) || err == nil && answer == "nobody":
+		if inATab(tab) {
+			return false, false, errNobodyToAsk
+		}
+		return true, false, nil
+	case errors.Is(err, io.EOF):
+		return false, false, errors.New("InOut stopped before you answered, so nothing was agreed: run it again")
+	case err != nil:
+		return false, false, err
+	case answer == "late":
+		return false, false, errors.New("nobody answered in InOut's window")
+	}
+	return answer == "own", answer == "yes", nil
 }

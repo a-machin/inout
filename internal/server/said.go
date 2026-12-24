@@ -422,6 +422,15 @@ func (ts *Tabs) checkSaid(id string) {
 // ended reports whether said is how a turn ended, which outlasts its program.
 func ended(said *store.Said) bool { return said.State == claude.Done || said.State == claude.Error }
 
+// sent notes whether what is entered in tab id is a session's, or A's own.
+func (ts *Tabs) sent(id string, bySession bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.tab.Sent = bySession
+	}
+}
+
 // entered notes Enter being pressed in tab id. At a shell's prompt it's a new
 // command, so how the last one ended has been seen.
 func (ts *Tabs) entered(id string) {

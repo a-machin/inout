@@ -7,13 +7,17 @@ package server
 // agent with a shell runs as A, and can change A's files itself.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -31,6 +35,11 @@ type questionArgs struct {
 	// Page is the plugin's tab, "<plugin id>/<space id>", where A has said yes
 	// already when the call comes from a program in it.
 	Page string `json:"page,omitempty"`
+	// Own has a command the user typed themselves answered askOwn, with no
+	// question: it's theirs already. Changes is the folders the command
+	// changes, for one that is about another InOut (see usersOwn).
+	Own     bool     `json:"own,omitempty"`
+	Changes []string `json:"changes,omitempty"`
 }
 
 // What the ask call answers.
@@ -39,6 +48,7 @@ const (
 	askNo     = "no"
 	askLate   = "late"   // nobody answered in askWait
 	askNobody = "nobody" // there's no window to ask in, and it isn't in a tab
+	askOwn    = "own"    // the user typed the command (questionArgs.Own)
 )
 
 // asked is a question waiting for A.
@@ -87,6 +97,9 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	if s.answeredThere(pid, a.Page) {
 		return askYes, nil
 	}
+	if a.Own && s.usersOwn(pid, m.Caller, a.Changes) {
+		return askOwn, nil
+	}
 	by := "\n\nAsked by " + s.whoAsks(pid)
 	q := &asked{answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
 		Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
@@ -103,7 +116,7 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	}
 	if !shown {
 		s.askMu.Unlock()
-		if s.tabOf(pid) != "" {
+		if a.Own || s.tabOf(pid) != "" {
 			// Its terminal may be one an agent types in.
 			return "", errors.New("open InOut's window, as only the person using it can say yes to this, there")
 		}
@@ -224,4 +237,36 @@ func (s *Server) whoAsks(pid int) string {
 		return "a program outside InOut's tabs"
 	}
 	return fmt.Sprintf("%s, tab %s", claude.OneLine(r.Name), s.numberOf(id))
+}
+
+// usersOwn is whether the command process pid runs is the user's own doing: one
+// they typed in a shell they opened, or outside InOut. A session's isn't, nor
+// one in a shell a session opened or last pressed enter in. claimed is the tab
+// it says it's in, for a program that has left the tab it was started in. One
+// that changes none of this InOut's folders is a test's or a throwaway
+// InOut's, which is nobody's to ask about here.
+func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
+	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
+		return true
+	}
+	tab := s.tabs.Get(cmp.Or(s.tabOf(pid), claimed))
+	if tab == nil {
+		return true
+	}
+	r := tab.Record
+	return (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !tab.Sent && !otherAgent(tab)
+}
+
+// inOutsOwn is whether dir is a folder this InOut keeps its files or its
+// program in, by whatever name.
+func inOutsOwn(dir string) bool {
+	home, _ := os.UserHomeDir()
+	exe, _ := os.Executable()
+	at, err := os.Stat(dir)
+	for _, own := range []string{paths.ConfigDir(), paths.StateDir(), filepath.Join(home, ".local", "bin"), filepath.Dir(exe)} {
+		if there, wrong := os.Stat(own); err == nil && wrong == nil && os.SameFile(at, there) || filepath.Clean(dir) == filepath.Clean(own) {
+			return true
+		}
+	}
+	return false
 }

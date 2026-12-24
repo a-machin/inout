@@ -101,12 +101,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		use = append(use, p)
-		change := Change{What: label(p), Was: show(p, now, declared), Now: show(p, p.Value(), declared), Applies: p.Setting.Applies}
-		if change.Was == change.Now && change.Now == hiddenValue {
-			change.Now = "another, not shown"
-		} else if change.Was == change.Now { // a standing project's prompt, say
-			change.Now += ", with other details than here"
-		}
+		change := changed(p, now, p.Value(), declared)
 		plan.Settings = append(plan.Settings, change)
 		if p.Setting.Runs {
 			plan.Runs = append(plan.Runs, Run{What: change.What, Does: change.Now})
@@ -150,6 +145,17 @@ const hiddenValue = "set, not shown"
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
+
+// changed is setting p going from was to now, in words.
+func changed(p settings.Part, was, now any, declared settings.PluginSettings) Change {
+	change := Change{What: label(p), Was: show(p, was, declared), Now: show(p, now, declared), Applies: p.Setting.Applies}
+	if change.Was == change.Now && change.Now == hiddenValue {
+		change.Now = "another, not shown"
+	} else if change.Was == change.Now { // a standing project's prompt, say
+		change.Now += ", with other details than here"
+	}
+	return change
+}
 
 func samePart(a, b settings.Part) bool {
 	if a.Setting.Name == "standingProjects" { // which go by name whatever its case

@@ -37,6 +37,7 @@ const cloneHint = "git clone https://github.com/AaronMachin/inout ~/.local/share
 type updateEnv struct {
 	goos, home, stateDir, exe string
 	version, source           string
+	tab                       string // INOUT_TAB_ID
 	// ask is a y/n question for A; nil when there's no terminal.
 	ask func(string) bool
 	// swap replaces the running server with the installed build.
@@ -53,7 +54,7 @@ func Update(args []string, stdout, stderr io.Writer, getenv func(string) string)
 	}
 	return runUpdate(args, updateEnv{
 		goos: runtime.GOOS, home: home, stateDir: paths.StateDir(), exe: inoutPath(),
-		version: version.Version, source: version.Source,
+		version: version.Version, source: version.Source, tab: getenv("INOUT_TAB_ID"),
 		ask:  askOnTerminal(stdout),
 		swap: swapServer,
 	}, stdout, stderr)
@@ -124,7 +125,22 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 	dest := filepath.Join(e.home, ".local", "bin", "inout")
 	statePath := filepath.Join(e.stateDir, "update.json")
 
+	// agreed asks in the window, for a command that isn't the user's own.
+	agreed := func(title, body, yes string) (own bool, code int, goOn bool) {
+		own, ok, err := agreedUnlessOwn(e.tab, question{Title: title, Body: body, Yes: yes}, filepath.Dir(dest), e.stateDir)
+		if err != nil {
+			return false, fail("%v", err), false
+		}
+		if !own && !ok {
+			say("Nothing was changed.")
+		}
+		return own, 0, own || ok
+	}
+
 	if undo {
+		if _, code, goOn := agreed("Put the previous InOut back?", "The build from before the last update replaces this one, and InOut restarts onto it. Tabs carry on.", "put it back"); !goOn {
+			return code
+		}
 		if err := update.Undo(dest, statePath, e.version); err != nil {
 			return fail("%v", err)
 		}
@@ -146,13 +162,6 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 	case own:
 		if !isCheckout(clone) {
 			return fail("%s\nThere's no clone to update from. Make one with: %s", why, cloneHint)
-		}
-		if e.ask == nil {
-			return fail("%s\nRun this in a terminal to be asked about replacing it.", why)
-		}
-		if !e.ask(fmt.Sprintf("This replaces your own build from %s. Go on?", e.source)) {
-			say("Left your build alone.")
-			return 0
 		}
 	default:
 		say("Not updating: %s.", why)
@@ -178,6 +187,24 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 			say("Up to date: this build is %s and the newest release is %s.", e.version, newest)
 		}
 		return 0
+	}
+
+	body := "It builds the newest release and, if that is newer than this one, installs it and restarts InOut onto it. Tabs carry on. inout update --undo puts this one back."
+	if own {
+		body = fmt.Sprintf("This replaces your own build from %s.\n\n%s", e.source, body)
+	}
+	theirs, code, goOn := agreed("Update InOut?", body, "update it")
+	if !goOn {
+		return code
+	}
+	if theirs && own {
+		if e.ask == nil {
+			return fail("%s\nRun this in a terminal to be asked about replacing it.", why)
+		}
+		if !e.ask(fmt.Sprintf("This replaces your own build from %s. Go on?", e.source)) {
+			say("Left your build alone.")
+			return 0
+		}
 	}
 
 	run := e.run
