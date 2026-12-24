@@ -343,7 +343,7 @@ func (m *Model) placeAct(r settingRow) {
 
 // placePick gives r its choice i.
 func (m *Model) placePick(r settingRow, i int) {
-	if i < len(r.choices) && r.choices[i].value != m.settingsPage.now(r) {
+	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
 		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" && name != "off" {
 			playSound(name) // so that A hears what was chosen
@@ -366,7 +366,7 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 			m.settingsPage.on = at
 		}
 	case r.kind == rowNumber:
-		if n := min(max(v.(int)+count*r.step, r.min), r.max); n != v.(int) {
+		if n := min(max(v.(int)+count*r.step, r.min), r.max); n != v.(int) || r.misfit {
 			m.settingsSave(r, n)
 		}
 	}

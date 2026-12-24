@@ -105,7 +105,7 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
 	writeSettings(t, path, "{\"plugins\": {\n\"notes\": {\n\"recordModel\": \"gpt\",\n\"other\": 3}}}")
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	want := `settings.json line 3: "Claude's record model" can't be that, so haiku is shown`
+	want := `settings.json line 3: "Claude's record model" has to be one of its choices. The plugin still gets what's there`
 	if h.m.notice != want {
 		t.Fatalf("notice %q, want %q", h.m.notice, want)
 	}
@@ -124,7 +124,7 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 		t.Fatalf("before the plugins are known it says %q", h.m.notice)
 	}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
-	if !strings.Contains(h.m.notice, "line 1: \"Asks' hours\" can't be that, so 24 is shown") {
+	if !strings.Contains(h.m.notice, "line 1: \"Asks' hours\" has to be 1 to 24. The plugin still gets what's there") {
 		t.Errorf("notice %q", h.m.notice)
 	}
 }
