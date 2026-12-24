@@ -46,7 +46,8 @@ type Context struct {
 // is when its turn ended with work left running in the background, so it says
 // working but is at its prompt, and Background is how many commands and agents
 // that was: both zero once it starts on something. Stopped is why, in a few
-// words, while State is Error ("usage limit until 9pm"). LookAt is when Claude
+// words, while State is Error ("usage limit until 9pm"), and Lifts when that
+// limit does, zero when it isn't one or Claude didn't say. LookAt is when Claude
 // last lit the tab up with Look, LookOwn and LookTold what of Look
 // the tab's own session said and a main agent raised on it, and LookCleared
 // when a session last put it out again.
@@ -61,6 +62,7 @@ type Session struct {
 	TurnEnded   time.Time `json:"turnEnded,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
 	Stopped     string    `json:"stopped,omitempty"`
+	Lifts       time.Time `json:"lifts,omitzero"`
 	Background  int       `json:"background,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
 	PromptAt    time.Time `json:"promptAt,omitzero"`
@@ -216,7 +218,10 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			break
 		}
 		s = moveTo(s, Error, now)
-		s.Stopped = stopReason(e)
+		s.Stopped, s.Lifts = stopReason(e), time.Time{}
+		if strings.HasPrefix(s.Stopped, UsageLimit) {
+			s.Lifts = liftsAt(oneLine(e.LastMessage), now)
+		}
 		effect.Became = Error
 	case "SessionEnd":
 		s.Tool = ""
@@ -229,6 +234,49 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 // resets finds when a usage limit ends in what Claude says about it: "You've
 // hit your 5-hour limit · resets 10:30pm (Pacific/Auckland)".
 var resets = regexp.MustCompile(`\bresets (?:at )?([^(·]+)`)
+
+// zone is the time zone that is in.
+var zone = regexp.MustCompile(`\(([A-Za-z_]+(?:/[A-Za-z_+\-0-9]+)*)\)`)
+
+// LiftWait is how long after a usage limit lifts a session that is still
+// stopped is taken as not carrying on by itself: of twenty that
+// Claude Code started again after one limit, the last took 1m46s.
+const LiftWait = 3 * time.Minute
+
+// liftsAt is when the usage limit that said is about ends, as of now: "resets
+// 10:30pm (Pacific/Auckland)" or "resets Dec 8 at 7pm (Pacific/Auckland)". It's
+// zero when that can't be read.
+func liftsAt(said string, now time.Time) time.Time {
+	m := resets.FindStringSubmatch(said)
+	if m == nil {
+		return time.Time{}
+	}
+	in := now.Location()
+	if z := zone.FindStringSubmatch(said); z != nil {
+		if loc, err := time.LoadLocation(z[1]); err == nil {
+			in = loc
+		}
+	}
+	now = now.In(in)
+	text := strings.TrimRight(m[1], " .")
+	for _, form := range []string{"3pm", "3:04pm"} {
+		if t, err := time.ParseInLocation(form, text, in); err == nil {
+			t = time.Date(now.Year(), now.Month(), now.Day()-1, t.Hour(), t.Minute(), 0, 0, in)
+			for t.Before(now.Add(-time.Hour)) { // within that it has only just lifted
+				t = t.AddDate(0, 0, 1)
+			}
+			return t
+		}
+		if t, err := time.ParseInLocation("Jan 2 at "+form, text, in); err == nil {
+			t = time.Date(now.Year()-1, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, in)
+			for t.Before(now.AddDate(0, 0, -1)) {
+				t = t.AddDate(1, 0, 0)
+			}
+			return t
+		}
+	}
+	return time.Time{}
+}
 
 // UsageLimit starts why a turn stopped at a usage limit.
 const UsageLimit = "usage limit"
@@ -312,7 +360,7 @@ func moveTo(s Session, state State, now time.Time) Session {
 	if prev == NeedsYou {
 		s.NeedsYou = ""
 	}
-	s.Stopped = ""
+	s.Stopped, s.Lifts = "", time.Time{}
 	s.State = state
 	s.Since = now
 	switch {

@@ -1,10 +1,9 @@
 // Package roles reads roles: Claude Code agent files (Markdown with YAML
 // frontmatter) with a few InOut fields of their own under `inout:`, which
-// InOut turns into the `claude` command that starts a session as the role.
+// InOut starts a session as the role with (see agent.Choice's Command).
 package roles
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -26,6 +25,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/agent"
 	"gopkg.in/yaml.v3"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // Role is one role file.
@@ -312,6 +313,7 @@ var InstalledPlugins = claudePlugins
 func claudePlugins() []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	defer perflog.Ran("claude")()
 	out, err := exec.CommandContext(ctx, "claude", "plugin", "list", "--json").Output()
 	if err != nil {
 		log.Printf("roles: couldn't list Claude Code's plugins, so a role's plugins aren't limited: %v", err)
@@ -359,65 +361,16 @@ func (r Role) pluginsOff() []string {
 // Pick is the agent and model the role asks for.
 func (r Role) Pick() agent.Pick { return agent.Pick{Agent: r.Agent, Model: r.Model} }
 
-// ForAgent is the role as d is given it. Claude is only asked for its plugins
-// when d can turn them off, as that can take seconds.
+// ForAgent is the role as d is given it: its description, prompt and model
+// only, as every role is a full agent, with no tools taken away on top of what
+// the agent itself does. Claude is only asked for its plugins when d can turn
+// them off, as that can take seconds.
 func (r Role) ForAgent(d agent.Definition) agent.Role {
 	out := agent.Role{Agent: r.Agent, Name: r.Name, Description: r.Description, Text: r.Prompt, Model: r.Model}
 	if d.Can(agent.RolePlugins) {
 		out.PluginsOff = r.pluginsOff()
 	}
 	return out
-}
-
-// marshal is v as JSON without HTML escaping, so a prompt's < and & stay
-// readable in the saved command.
-func marshal(v any) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		panic(err) // maps of strings and string lists always encode
-	}
-	return strings.TrimSuffix(b.String(), "\n")
-}
-
-// Argv is the command that starts a Claude as this role, resuming session
-// resume when it isn't "": `claude --agents <this role as JSON> --agent
-// <name>`, then, when the role lists plugins, `--settings` turning off every
-// plugin it doesn't keep, then `--resume <id>`. Claude Code keeps none of
-// these across a resume, so every start passes them all.
-//
-// The agent is the role's description, prompt and model only: every role is
-// a full agent, with no tools taken away on top of what Claude Code gives.
-//
-// A model the role gives for another agent is left out.
-func (r Role) Argv(resume string) []string {
-	model := r.Model
-	if r.Agent != "" && r.Agent != agent.Default {
-		model = ""
-	}
-	type agent struct {
-		Description string `json:"description"`
-		Prompt      string `json:"prompt"`
-		Model       string `json:"model,omitempty"`
-	}
-	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, model}})
-	argv := []string{"claude", "--agents", agents, "--agent", r.Name}
-	settings := map[string]any{}
-	if ids := r.pluginsOff(); len(ids) > 0 {
-		off := map[string]bool{}
-		for _, id := range ids {
-			off[id] = false
-		}
-		settings["enabledPlugins"] = off
-	}
-	if len(settings) > 0 {
-		argv = append(argv, "--settings", marshal(settings))
-	}
-	if resume != "" {
-		argv = append(argv, "--resume", resume)
-	}
-	return argv
 }
 
 // Describe is the role in a line, for the tab popup: "Writer: Opus, all

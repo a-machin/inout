@@ -200,11 +200,11 @@ func TestAnOldFileStillWorks(t *testing.T) {
 	want := Settings{
 		Prefix: "ctrl+a", Shell: "/bin/sh", Scrollback: 20000, View: []string{"less"}, Edit: []string{"vi", "-n"},
 		Keys: map[string]string{"new-tab": "ctrl+n", "tab-bar": "ctrl+g", "notes.open": "ctrl+o"}, KeyPopup: KeyPopup{"top-right", 0},
-		LineNumbers: "always", TabIcons: "symbols", ContextWindows: map[string]int{"m": 1}, Motion: "off", Theme: NamedTheme("light"),
+		LineNumbers: "always", TabIcons: "symbols", ContextWindows: map[string]int{"m": 1}, MemoryNotice: true, Motion: "off", Theme: NamedTheme("light"),
 		Layout: "compact", Frames: "all", Plugins: s.Plugins,
 		StandingProjects: []StandingProject{{Name: "General", Role: "standing", Cwd: "~", Prompt: "p", Home: &no}},
 		Improvements:     Improvements{Excerpts: true, Day: "friday", Time: "17:30"}, SleepAfterHours: 24,
-		ArchiveAfterHours: 24, Clock: "24h", Column1Width: 32, Column2Width: 37, WheelLines: 3, AutoUpdate: true,
+		ArchiveAfterHours: 24, Clock: "24h", Column1Width: 32, Column2Width: 37, WheelLines: 3, AutoUpdate: true, StopPkill: true,
 		Notifications: defaults().Notifications,
 	}
 	if !reflect.DeepEqual(s, want) || string(s.Plugins["notes"]) != `{"record": false}` {

@@ -1,11 +1,13 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -16,7 +18,7 @@ import (
 
 // askAbout asks a main agent for its project's about. It goes with a prompt
 // the agent is answering anyway, so it costs these words and one tool call.
-const askAbout = `InOut shows what each project is about, and this one doesn't say yet. When you know, set it once with the settings tool, project "this", name "about": one or two plain sentences, 140 characters or so, on what the project is for, true for its whole life. Not progress or status. Then carry on; no need to mention it.`
+const askAbout = `InOut shows what each project is about, and this one doesn't say yet. When you know, set it once with the settings tool, project "this", name "about", ifEmpty true, so that one the user writes first stays: one or two plain sentences, 140 characters or so, on what the project is for, true for its whole life. Not progress or status. Then carry on; no need to mention it.`
 
 // projectAbout is what project id is about, "" when nobody has said. set is
 // whether it was set at all: one set to nothing is meant to be empty.
@@ -71,10 +73,11 @@ func (s *Server) aboutAsk(r store.TabRecord) string {
 // starts and is told. It never goes over one that's there, and a project isn't
 // given up for it: its main agent is asked instead.
 func (s *Server) setAbout(id, about string) {
-	if _, set := s.projectAbout(id); set || about == "" {
+	if about == "" {
 		return
 	}
-	if err := s.changeProjectSettings(id, "about", &about); err != nil {
+	err := s.fillProjectSetting(id, "about", about, by{name: "whoever made the project"})
+	if err != nil && !errors.Is(err, errSetAlready) && !errors.Is(err, settingslog.ErrNotNoted) {
 		log.Printf("server: can't keep what %s is about: %v", id, err)
 	}
 }

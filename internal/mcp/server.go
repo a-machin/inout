@@ -179,6 +179,7 @@ type (
 		Name    string  `json:"name,omitempty" jsonschema:"the setting's name, from the list"`
 		Value   *string `json:"value,omitempty" jsonschema:"what to set it to, as text (off, 24, #88c0d0)"`
 		Clear   bool    `json:"clear,omitempty" jsonschema:"true to take it out, so the main settings count again"`
+		IfEmpty bool    `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
 	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`

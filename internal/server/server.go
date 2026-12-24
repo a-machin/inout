@@ -27,6 +27,7 @@ import (
 	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -136,6 +137,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runAutoArchive()
 	srv.wg.Add(1)
 	go srv.runSleep()
+	srv.wg.Add(1)
+	go srv.watchMemory()
 	go srv.watchForums()
 	go srv.renewOldViews()
 	go copyTabsDaily(srv.done)
@@ -374,7 +377,7 @@ type Server struct {
 	wg            sync.WaitGroup
 	focus         focusState // which tab each window has focused
 
-	mu      sync.Mutex // guards the fields below; never held across a Term call
+	mu      perflog.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
 	nextID  int
 	order   []string             // tab ids by order, including removed tabs whose event is still to come
@@ -447,7 +450,7 @@ type Server struct {
 	// made earlier never replaces a newer one still waiting, and while a side
 	// view is read and queued (see sendSideTo); pluginsMu the same for a
 	// plugins message.
-	tabsMu    sync.Mutex
+	tabsMu    perflog.Mutex
 	pluginsMu sync.Mutex
 
 	// docked is each window's open plugin panels, as it last said (by panel id),
@@ -481,7 +484,10 @@ type Server struct {
 	// projectSet is each project's own settings as last read, under
 	// projectSetMu, which is held while the windows are told.
 	projectSetMu sync.Mutex
-	projectSet   map[string]projectSet
+	// projectRecordMu is held from reading a project's name or repo to its
+	// change being in the list of changes. It's taken before projectSetMu.
+	projectRecordMu sync.Mutex
+	projectSet      map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
 	boardMu sync.Mutex
@@ -511,8 +517,9 @@ type Server struct {
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
-	// outage is Claude's sign-in having failed (see signedout.go).
-	outage outage
+	// signOut and limit are Claude's sign-in having failed and a usage limit
+	// (see stopsall.go).
+	signOut, limit stopsAll
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -534,6 +541,9 @@ type Server struct {
 	// inside it to open the forum tab (never the other way round).
 	mainMu   sync.Mutex
 	createMu sync.Mutex // held by project-create, before mainMu
+	// askMu guards asks, the questions of InOut's own waiting for A (ask.go).
+	askMu sync.Mutex
+	asks  map[string]*asked
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -602,7 +612,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		calls:          map[string]callHandler{},
 		slowCall:       slowCall,
 		notify:         macNotify,
-		outage:         outage{began: time.Now()},
+		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
+		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
 		focusSent:      map[*client]string{},
@@ -692,6 +703,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPluginMethods()
 	s.registerPluginCalls()
 	s.dropOldCallsLater()
+	s.tellNoted()
 	return s
 }
 
@@ -899,7 +911,11 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
 		}
 	})
+	from := perflog.Begin()
 	out, err := h(m.Caller, m.Args)
+	if timed {
+		perflog.End(perflog.Call, m.Op, from) // one of ours: it was found
+	}
 	running.Stop()
 	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
@@ -1033,7 +1049,9 @@ func (s *Server) readEvents() {
 		case <-s.done:
 			return
 		case e := <-s.tabs.Events():
+			from := perflog.Begin()
 			s.handle(e)
+			perflog.End(perflog.Event, e.Kind, from)
 		}
 	}
 }
@@ -1369,6 +1387,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		if c := doing(r); c != nil {
 			info.Stopped, info.Background = c.Stopped, c.Background
+			if !c.Lifts.IsZero() {
+				info.Lifts = c.Lifts.Unix()
+			}
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1616,7 +1637,8 @@ func (s *Server) resize(id string, cols, rows int, then func()) {
 // reports false, having logged that what was dropped, when the tab's queue
 // is full or there is no such tab.
 func (s *Server) input(id, what string, op func(*tabInput)) bool {
-	if s.tabs.Get(id) == nil {
+	tab := s.tabs.Get(id)
+	if tab == nil {
 		return false
 	}
 	s.mu.Lock()
@@ -1633,6 +1655,13 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 		go in.run(s.done)
 	}
 	s.mu.Unlock()
+	if name := timedInput[what]; name != "" && !tab.Record.Asleep { // else it waits for its Claude to start
+		from, do := perflog.Begin(), op
+		op = func(in *tabInput) {
+			do(in)
+			perflog.End(perflog.Typed, name, from)
+		}
+	}
 	select {
 	case in.ops <- op:
 		return true
@@ -1718,6 +1747,7 @@ func (in *tabInput) resize(s *Server, cols, rows int) {
 		return
 	}
 	in.cols, in.rows = cols, rows
+	s.tabs.redrawing(in.id)
 	tab.Term.Resize(cols, rows)
 	for _, c := range s.clientsNow() {
 		c.redraw(in.id)

@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 )
 
 // projectSettingsCall calls settings as caller, for its own project when args
@@ -281,6 +282,19 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		t.Errorf("the log has\n%s", log)
 	}
 
+	// In the list of changes each is the agent's, the name and repo too.
+	changes, err := settingslog.Changes(paths.SettingChanges(), 0)
+	seen := map[string]bool{}
+	for _, c := range changes {
+		seen[c.Name] = true
+		if c.Project != p.ID || c.By == "" || c.Tab != ids["main"] {
+			t.Errorf("%s is listed as by %q in tab %q, of project %q", c.Name, c.By, c.Tab, c.Project)
+		}
+	}
+	if err != nil || !seen["about"] || !seen["name"] {
+		t.Errorf("the list has %v, %v", seen, err)
+	}
+
 	// The whole list says what each is for, and has the name and repo.
 	got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"project": p.ID})
 	if fail != "" {
@@ -299,5 +313,25 @@ func TestSettingsSayWhose(t *testing.T) {
 	srv, _, ids, _, _ := harnessServer(t)
 	if _, fail := projectSettingsCall(t, srv, ids["harness"], map[string]any{"project": ""}); !strings.Contains(fail, "say which project") {
 		t.Errorf("got %q", fail)
+	}
+}
+
+// One that changed and couldn't go in the list of changes did change, so the
+// agent isn't told it failed.
+func TestASettingThatCouldntBeNotedWasSet(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "")
+	if err := os.MkdirAll(paths.SettingChanges(), 0o700); err != nil { // so it can't be written
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"about": "Rings.", "name": "Egg timer"} {
+		got, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": name, "value": value})
+		if fail != "" || len(got.Settings) != 1 || got.Settings[0].Value.Value != value {
+			t.Errorf("%s gave %+v, %q", name, got, fail)
+		}
 	}
 }

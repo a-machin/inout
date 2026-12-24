@@ -99,15 +99,11 @@ func TestAWrongThemeKeepsTheOneThatShows(t *testing.T) {
 	}
 	// The settings page says so beside the setting.
 	h.m.openSettings()
-	for i, r := range h.m.settingsRows() {
-		if r.key == "theme" {
-			h.m.settingsPage.sel = i
-		}
+	goToRow(t, h, "Theme")
+	if said := foot(t, h); !strings.Contains(said, "Showing Nord") {
+		t.Errorf("the page doesn't say: %s", said)
 	}
-	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "Showing Nord") {
-		t.Errorf("the page doesn't say:\n%s", ansi.Strip(box))
-	}
-	h.m.closeSettings()
+	h.m.closeFloats()
 	writeSettings(t, path, `{"theme":"dark"}`)
 	if err := h.m.reloadSettings(true); err != nil || h.m.notice != "" || h.m.theme != theme.Default() {
 		t.Errorf("put right: %v %q", err, h.m.notice)
@@ -205,31 +201,6 @@ func TestAPairShowsTheSideTheServerSays(t *testing.T) {
 	}
 }
 
-func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
-	h, path := themeHarness(t, `{"theme":{"dark":"nord"}}`)
-	writeTheme(t, path, "zz-mine", `{"extends":"nord","name":"Mine"}`)
-	writeTheme(t, path, "zz-bad", `{`)
-	h.m.openSettings()
-	h.m.startWork()
-	for i, r := range h.m.settingsRows() {
-		if r.key == "theme" {
-			h.m.settingsPage.sel = i
-		}
-	}
-	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "nord (light in light)") {
-		t.Errorf("a pair:\n%s", ansi.Strip(box))
-	}
-	var been []string
-	for range len(theme.Files(filepath.Dir(path)).List()) {
-		h.m.settingsSide(true, 1)
-		been = append(been, h.m.look.id)
-	}
-	all := strings.Join(been, " ")
-	if !strings.Contains(all, "dark ") || !strings.Contains(all, "nord ") || !strings.HasSuffix(all, "zz-mine zz-mine") || strings.Contains(all, "zz-bad") {
-		t.Errorf("went through %s", all)
-	}
-}
-
 // What's kept already drawn is drawn again in the new colours.
 func TestNothingKeepsTheOldColours(t *testing.T) {
 	h := sideHarness(t)
@@ -302,6 +273,9 @@ func TestWordsReadAsDrawn(t *testing.T) {
 					}
 					if page == "window" && x >= ox && x < ox+w && y >= oy && y < oy+ht {
 						continue // the program's
+					}
+					if page == "settings" && !within(h.m.slotRect(h.m.openScope()), x, y) {
+						continue // dimmed on purpose, behind it
 					}
 					on := c.Style.Bg
 					if page == "help" && (on == nil || !colourIs(on, h.m.theme.Raised)) {

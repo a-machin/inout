@@ -11,11 +11,12 @@ import (
 var settingsFlags = []flagDoc{
 	{"--project", "<project>", "Whose settings, by id or name, or this for the project this tab is in"},
 	{"--clear", "", "Take the setting out, so your main settings count again"},
+	{"--if-empty", "", "Set it only when the project has none of its own, and leave one that's there"},
 }
 
 var settingsUsage = usage{
 	what:  "Lists a project's settings, with what each is for and where its value came from, or changes one and says how to undo it. Main agents can change any project's, and the other sessions in a project can read them. It prints JSON.",
-	forms: []string{"inout settings --project <project> [<name> [<value>]] [--clear]"},
+	forms: []string{"inout settings --project <project> [<name> [<value>]] [--clear] [--if-empty]"},
 	flags: settingsFlags,
 	examples: []string{
 		"inout settings --project this",
@@ -31,6 +32,7 @@ type settingsArgs struct {
 	Name    string  `json:"name,omitempty"`
 	Value   *string `json:"value,omitempty"`
 	Clear   bool    `json:"clear,omitempty"`
+	IfEmpty bool    `json:"ifEmpty,omitempty"`
 }
 
 // readSettingsArgs is args as the settings op takes them, or why they make no
@@ -41,6 +43,8 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		switch {
 		case args[i] == "--clear":
 			a.Clear = true
+		case args[i] == "--if-empty":
+			a.IfEmpty = true
 		case args[i] == "--project":
 			if i++; i == len(args) {
 				return a, "--project needs a project"
@@ -64,6 +68,8 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		return a, "say which setting to clear"
 	case a.Clear && a.Value != nil:
 		return a, "give a value or --clear, not both"
+	case a.IfEmpty && a.Value == nil:
+		return a, "--if-empty goes with a value"
 	}
 	return a, ""
 }

@@ -102,6 +102,10 @@ func Tabs() string { return filepath.Join(StateDir(), "tabs.json") }
 // Notifications is the history of toasts and notes from every tab.
 func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }
 
+// Telling is there while the notification that something (kind) has stopped
+// every session is on its way.
+func Telling(kind string) string { return filepath.Join(StateDir(), "telling-"+kind) }
+
 // Closed is the recently closed tabs, newest first, for reopening.
 func Closed() string { return filepath.Join(StateDir(), "closed.json") }
 
@@ -120,11 +124,18 @@ func Search() string { return filepath.Join(StateDir(), "search") }
 // and what any session did with inout act, a JSON object to a line.
 func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.jsonl") }
 
+// SettingChanges is the list of the last changes to settings, one JSON object
+// a line, for undoing them.
+func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes.jsonl") }
+
 // TabCopies is the folder with the dated copies of tabs.json.
 func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
+
+// Perf is the folder of the log of slow moments, which inout perf reads.
+func Perf() string { return filepath.Join(StateDir(), "perf") }
 
 // UpdateState is what the updater remembers between runs; UpdateLog is
 // where it writes what it did, build output included.

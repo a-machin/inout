@@ -90,7 +90,7 @@ func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
 			t.Fatal(err)
 		}
 		inProject(ts, ids["worker"], q.ID, "builder", "main", "")
-		if err := srv.changeProjectSettings(q.ID, "about", &about); err != nil {
+		if err := srv.changeProjectSettings(q.ID, "about", &about, by{}); err != nil {
 			t.Fatal(err)
 		}
 		if asked("worker", "UserPromptSubmit") {
@@ -114,7 +114,7 @@ func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
 		t.Errorf("told before anybody said: %q", got)
 	}
 	about := "Rings when\nthe eggs are done."
-	if err := srv.changeProjectSettings(p.ID, "about", &about); err != nil {
+	if err := srv.changeProjectSettings(p.ID, "about", &about, by{}); err != nil {
 		t.Fatal(err)
 	}
 	const want = `This session is in the InOut project "Kitchen timer". What the project is about: "Rings when the eggs are done."`
@@ -164,4 +164,50 @@ func TestProjectCreateTakesAnAbout(t *testing.T) {
 		}
 	}
 	t.Errorf("projects_list has %+v", srv.projectsList())
+}
+
+// The user can write one between a main agent being asked and its answer. Theirs
+// stays, an empty one too, unless they tell the agent to change it.
+func TestWhatTheUserWroteStaysWhenAnAgentWasAsked(t *testing.T) {
+	if !strings.Contains(askAbout, "ifEmpty true") {
+		t.Error("the agent isn't told to leave one that's there")
+	}
+	srv, ts, ids, _, _ := harnessServer(t, "main")
+	for _, theirs := range []string{"Rings when the eggs are done.", ""} {
+		p, err := srv.work.Create("Kitchen timer "+theirs, "", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		inProject(ts, ids["main"], p.ID, "planner", "main", "")
+		if ans := srv.handOver(ids["main"], claude.Event{Name: "UserPromptSubmit"}); !strings.Contains(ans.Context+ans.Block, askAbout) {
+			t.Fatal("the main agent wasn't asked")
+		}
+		if err := srv.setForProject(p.ID, "about", theirs, false); err != nil {
+			t.Fatal(err)
+		}
+		mine := map[string]any{"name": "about", "value": "Counts down.", "ifEmpty": true}
+		if _, fail := projectSettingsCall(t, srv, ids["main"], mine); fail != errSetAlready.Error() {
+			t.Errorf("over %q it said %q", theirs, fail)
+		}
+		if about, set := srv.projectAbout(p.ID); about != theirs || !set {
+			t.Errorf("%q became %q", theirs, about)
+		}
+		delete(mine, "ifEmpty") // they asked for it in words
+		if _, fail := projectSettingsCall(t, srv, ids["main"], mine); fail != "" {
+			t.Error(fail)
+		}
+		if about, _ := srv.projectAbout(p.ID); about != "Counts down." {
+			t.Errorf("told to change it, it's %q", about)
+		}
+		if _, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": "about", "clear": true}); fail != "" {
+			t.Error(fail)
+		}
+		mine["ifEmpty"] = true
+		if _, fail := projectSettingsCall(t, srv, ids["main"], mine); fail != "" {
+			t.Errorf("with none there it said %q", fail)
+		}
+	}
+	if _, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"name": "about", "ifEmpty": true}); fail == "" {
+		t.Error("ifEmpty was taken with no value")
+	}
 }

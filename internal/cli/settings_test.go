@@ -17,13 +17,14 @@ func TestSettingsArguments(t *testing.T) {
 		{[]string{"about", "Rings", "when", "done", "--project", "Kitchen timer"}, `{"project":"Kitchen timer","name":"about","value":"Rings when done"}`},
 		{[]string{"model", "", "--project", "p"}, `{"project":"p","name":"model","value":""}`},
 		{[]string{"agent", "--clear", "--project", "p"}, `{"project":"p","name":"agent","clear":true}`},
+		{[]string{"about", "Rings", "--if-empty", "--project", "p"}, `{"project":"p","name":"about","value":"Rings","ifEmpty":true}`},
 	} {
 		a, why := readSettingsArgs(tc.args)
 		if got, _ := json.Marshal(a); why != "" || string(got) != tc.sent {
 			t.Errorf("%q: %s, %q; want %s", tc.args, got, why, tc.sent)
 		}
 	}
-	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}} {
+	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}, {"about", "--if-empty"}} {
 		if a, why := readSettingsArgs(args); why == "" {
 			t.Errorf("%q was taken: %+v", args, a)
 		}

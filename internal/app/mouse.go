@@ -136,7 +136,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeSettings, modeThemes, modeConfirm, modePins, modeSplitSide, modeArrange:
+	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeThemes, modeConfirm, modePins, modeSplitSide, modeArrange:
 		return true
 	}
 	return false
@@ -169,8 +169,6 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modePluginInput:
 		return nil, true // the field waits for its own keys, as the rename does
-	case modeSettings:
-		return m.settingsClick(x, y), true
 	case modeThemes:
 		return m.themesClick(x, y), true
 	case modePins:
@@ -188,6 +186,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		bx, by := m.centred(box)
 		w, h := lipgloss.Width(box), lipgloss.Height(box)
 		if x < bx || x >= bx+w || y < by || y >= by+h {
+			if m.confirm.asked != "" {
+				return nil, true // a stray click is no answer
+			}
 			return m.confirmKey("n"), true
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
