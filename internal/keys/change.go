@@ -235,6 +235,8 @@ func (u Setup) Default(a Action) Trial {
 				// A plugin's: after the prefix it goes to the tab, as that has it.
 				holders = append(holders, now.direct[k])
 				back = back.without(now, now.direct[k], DirectKey, k)
+				wanted = append(wanted, back.wanting(a, DirectKey, k)...)
+				back = back.onlyFor(km, a, DirectKey, k) // or the next in line has it
 			}
 			if len(holders) == 0 {
 				continue
@@ -480,8 +482,12 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 
 // trim is u without what the entries of changed say that is so without them.
 func (u Setup) trim(changed ...Action) Setup {
-	now := u.Keymap().bindings()
+	km := u.Keymap()
+	now, here := km.bindings(), km.actions()
 	for _, a := range changed {
+		if !slices.Contains(here, a) {
+			continue // a plugin's that isn't here has its keys only in the file
+		}
 		for _, kind := range []Kind{DirectKey, AfterKey} {
 			o := u.entry(a)
 			if kind == DirectKey {

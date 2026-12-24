@@ -534,6 +534,13 @@ func TestAKeyTheFileGivesToMoreThanOne(t *testing.T) {
 		}
 	}
 
+	// A plugin's key after the prefix does nothing while anything has it as a
+	// direct key, and here two are given it.
+	three := map[string]string{"board": "ctrl+n prefix h", "forum": "ctrl+y prefix ctrl+t", "settings": "ctrl+y"}
+	if got := setup(made(three, setup(three).Default("tally.add").Use)).Keymap(); !got.has("tally.add", AfterKey, "ctrl+y") {
+		t.Errorf("tally.add isn't back on prefix ctrl+y")
+	}
+
 	own := map[string]string{"gone.cmd": `ctrl+shift+\ prefix ctrl+y`}
 	swap := setup(own).Try("tally.add", AfterKey, "|").Swap
 	if swap == nil {
