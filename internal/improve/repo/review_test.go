@@ -21,13 +21,13 @@ func TestAHandEditDoesNotSendAChangeToTheWrongCopy(t *testing.T) {
 			"\n          }\n        ]\n      }\n    ],\n"
 	}
 	f := newFixture(t)
-	f.write(claudeSettings, "{\n"+hook("Start", "5")+hook("Stop", "5")+hook("Notify", "5")+"}\n")
+	f.write(claudeSettings, "{\n"+hook("Start", "5")+hook("Stop", "5")+hook("Notify", "5")+"    \"Last\": []\n}\n")
 	r := f.start()
-	r.propose(claudeSettings, "{\n"+hook("Start", "5")+hook("Stop", "60")+hook("Notify", "5")+"}\n")
+	r.propose(claudeSettings, "{\n"+hook("Start", "5")+hook("Stop", "60")+hook("Notify", "5")+"    \"Last\": []\n}\n")
 	r.save()
-	f.write(claudeSettings, "{\n"+hook("Mine", "5")+hook("Start", "5")+hook("Stop", "5")+hook("Notify", "5")+"}\n")
+	f.write(claudeSettings, "{\n"+hook("Mine", "5")+hook("Start", "5")+hook("Stop", "5")+hook("Notify", "5")+"    \"Last\": []\n}\n")
 	r.apply(Choice{All: true})
-	if want := "{\n" + hook("Mine", "5") + hook("Start", "5") + hook("Stop", "60") + hook("Notify", "5") + "}\n"; f.read(claudeSettings) != want {
+	if want := "{\n" + hook("Mine", "5") + hook("Start", "5") + hook("Stop", "60") + hook("Notify", "5") + "    \"Last\": []\n}\n"; f.read(claudeSettings) != want {
 		t.Errorf("the file is\n%s", f.read(claudeSettings))
 	}
 }

@@ -283,7 +283,7 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		if _, err := ownName(a.Name); err != nil {
 			return nil, err
 		}
-		name, to, err := settings.Parse(a.Name, *a.Value)
+		name, to, err := settings.Parse(a.Name, *a.Value, c.Declared)
 		if err != nil {
 			return nil, err
 		}
@@ -330,7 +330,7 @@ func ownName(name string) (string, error) {
 	if strings.Count(name, ".") == 1 { // a whole plugin's
 		any = "{}"
 	}
-	name, _, err := settings.Parse(name, any) // one inside plugins
+	name, _, err := settings.Parse(name, any, nil) // one inside plugins
 	return name, err
 }
 
