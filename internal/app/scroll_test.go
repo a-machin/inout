@@ -169,7 +169,7 @@ func TestWheelScrollsBackThroughHistory(t *testing.T) {
 	if !strings.Contains(p, "line 39") || strings.Contains(p, "line 48") {
 		t.Fatalf("3 lines back:\n%s", p)
 	}
-	if !strings.Contains(p, "↑ 3 lines back · any key returns") {
+	if !strings.Contains(p, "↑ 3 lines back · any key goes back down") {
 		t.Fatalf("strip:\n%s", p)
 	}
 	h.update(wheel(true, 40, 3))

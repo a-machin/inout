@@ -15,9 +15,9 @@ Refreshed on 9 Dec by workstream 1A (`1A1 Sending you can see`) after the projec
 ## Global Constraints
 
 - Three repos, each on its own branch in its own worktree. Never edit the main checkouts in place (the plugin's is A's live install; its `bin/decisions` must not be rebuilt):
-  - InOut: `/Users/aaronmachin/inout-dr-sending`, branch `dr-sending`
-  - Decisions plugin: `/Users/aaronmachin/inout-term-plugin-agent-decisions-dr-sending`, branch `dr-sending`
-  - Old mod: `/Users/aaronmachin/claude-decisions-dr-sending`, branch `ws/dr-sending` (off `main`, not the checked-out branch)
+  - InOut: `~/inout-dr-sending`, branch `dr-sending`
+  - Decisions plugin: `~/inout-term-plugin-agent-decisions-dr-sending`, branch `dr-sending`
+  - Old mod: `~/claude-decisions-dr-sending`, branch `ws/dr-sending` (off `main`, not the checked-out branch)
 - Nothing runs against A's live InOut: tests use `setup(t)` (temporary `INOUT_STATE_DIR`/`INOUT_CONFIG_DIR`). No `make install`, no `inout restart`.
 - No push, PR, mod release or merge into main without A's yes on the 1A tab.
 - Never use bare `git stash`.

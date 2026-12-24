@@ -224,6 +224,11 @@ type Setting struct {
 	Min     int      `toml:"min"`
 	Max     int      `toml:"max"`
 	Default any      `toml:"default"`
+	// Shown says a text's value may be shown and kept, as a folder's may.
+	// Without it the text could be a password, so it isn't. Runs says a text
+	// is a program the plugin runs, so whoever approves a change is shown it.
+	Shown bool `toml:"shown"`
+	Runs  bool `toml:"runs"`
 }
 
 // SettingTypes are the kinds of settings row.
@@ -885,6 +890,13 @@ func (m *Manifest) checkSettings() error {
 
 // checkType checks a setting's choices, range and default against its type.
 func (s Setting) checkType() error {
+	switch {
+	case s.Type == "text" || !slices.Contains(SettingTypes, s.Type):
+	case s.Shown:
+		return errors.New("shown is only for a text")
+	case s.Runs:
+		return errors.New("runs is only for a text")
+	}
 	switch s.Type {
 	case "bool":
 		if len(s.Choices) != 0 && len(s.Choices) != 2 {

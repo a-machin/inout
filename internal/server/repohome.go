@@ -215,7 +215,7 @@ func (s *Server) homeAsked(repo, project, name string) (string, string, string, 
 	project, name = strings.TrimSpace(project), claude.OneLine(name)
 	switch {
 	case strings.TrimSpace(repo) == "":
-		return "", "", "", errors.New("repo-home-create needs a repo")
+		return "", "", "", errors.New("repo_home_create needs a repo")
 	case project != "" && name != "":
 		return "", "", "", errors.New("give project for one that's there or name for a new one, not both")
 	}

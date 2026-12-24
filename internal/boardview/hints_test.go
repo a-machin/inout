@@ -39,10 +39,10 @@ func TestHints(t *testing.T) {
 		{"an edit", []string{"e"}, "⏎ save · tab notes · ^c throw away · esc save and go back", ""},
 		{"an edit's notes", []string{"e", "tab"}, "^s save · tab title · ^c throw away · esc save and go back", ""},
 		{"throwing it away", []string{"e", "!", "ctrl+c"}, "y throw away · n go on typing", "throw away what you've typed? y/n"},
-		{"an open card", []string{"enter"}, "e edit · H/L move · s send to main · t take · d delete · ←/→ next card · esc back", ""},
+		{"an open card", []string{"enter"}, "e edit · H/L move · s send to main · t put me on it · d delete · ←/→ next card · esc back", ""},
 		{"typing a search", []string{"/", "sock"}, "⏎ done · esc clear search", "/ sock▏"},
 		{"a search", []string{"/", "sock", "enter"}, list + " · esc clear search", "/ sock"},
-		{"the delete question", []string{"d"}, "y delete · n keep", "delete b14? y/n"},
+		{"the delete question", []string{"d"}, "y delete · n keep it", "delete b14? y/n"},
 		{"a question answered", []string{"d", "n"}, list, ""},
 		{"a status", []string{"t"}, list, "You're on b14."},
 	} {
@@ -64,7 +64,7 @@ func TestHints(t *testing.T) {
 	if got := hintText(empty); got != "a add · / search" {
 		t.Errorf("with no cards %q", got)
 	}
-	if !strings.Contains(plain(empty), "no cards yet") {
+	if !strings.Contains(plain(empty), "No cards yet. Make one with a.") {
 		t.Errorf("an empty board doesn't say so:\n%s", plain(empty))
 	}
 	drawsNoHint(t, empty)

@@ -139,7 +139,7 @@ func TestProjectPagePutsOneBack(t *testing.T) {
 	h := projectPage(t, v)
 	goToRow(t, h, "Put sessions to sleep")
 	wantSaid(t, "under it", foot(t, h), "Without it after 48 idle hours, from the main settings")
-	h.press("enter", "u")
+	h.press("enter", "ctrl+u", "enter")
 	wantSet(t, h, "sleepAfterHours", "", true)
 	projectSays(t, h, "p", ofMain("sleepAfterHours", float64(48)))
 	wantSaid(t, "once back", ownRow(t, h, "Put sessions to sleep"), "  Put sessions to sleep", "after 48 idle hours")
@@ -161,7 +161,7 @@ func TestProjectPageChangesEachKind(t *testing.T) {
 	h.press("right")
 	wantSet(t, h, "colour", theme.RepoColours[0], false)
 	goToRow(t, h, "Model for new sessions")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed("fast")
 	h.press("enter")
 	wantSet(t, h, "model", "fast", false)
@@ -203,7 +203,7 @@ func TestProjectPageWarnsOfAStateColour(t *testing.T) {
 func TestProjectPageRefusedName(t *testing.T) {
 	h := projectPage(t)
 	goToRow(t, h, "Name")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed(" two")
 	h.press("enter")
 	m := sentSet(t, h)
@@ -221,7 +221,7 @@ func TestProjectPageRefusedName(t *testing.T) {
 func TestProjectPageAboutIsTypedUnderTheRows(t *testing.T) {
 	h := projectPage(t, own("about", "Panes."))
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter")
+	h.press("enter")
 	long := " " + strings.Repeat("Side by side in one window. ", 6)
 	h.typed(long)
 	if got := foot(t, h); strings.Count(got, "Side by side") < 6 {
@@ -242,7 +242,7 @@ func TestProjectPageAboutIsTypedUnderTheRows(t *testing.T) {
 func TestProjectPageEmptiedAbout(t *testing.T) {
 	h := projectPage(t, own("about", "P"))
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter", "backspace", "enter")
+	h.press("enter", "backspace", "enter")
 	wantSet(t, h, "about", "", false)
 }
 
@@ -373,17 +373,17 @@ func setAnswered(h *harness, m protocol.Message) {
 func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 	h := projectPage(t, own("model", "fast"), own("about", "x"))
 	goToRow(t, h, "Model for new sessions")
-	h.press("enter", "u")
+	clickOn(t, h, "Use main settings", 2)
 	first := sentSet(t, h)
 	h.press("enter")
 	h.typed("er")
 	setAnswered(h, first)
 	if in := h.m.settingsPage.input; in == nil || in.Value() != "faster" {
-		t.Fatal("the answer to u closed the box opened since")
+		t.Fatal("the answer to the button closed the box opened since")
 	}
 	h.press("esc", "esc")
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed(" one")
 	h.press("enter")
 	sent := sentSet(t, h)
@@ -403,7 +403,7 @@ func TestEnterOnAnUntouchedBoxChangesNothing(t *testing.T) {
 	h := projectPage(t)
 	for _, label := range []string{"Name", "What it's for", "Colour", "Git repo", "Agent for new sessions", "Model for new sessions", "Put sessions to sleep"} {
 		goToRow(t, h, label)
-		h.press("enter", "enter", "enter")
+		h.press("enter", "enter")
 		for _, m := range h.srv.take() {
 			if m.Type == protocol.TypeProjectSet {
 				t.Errorf("%s sent %+v", label, m)
@@ -418,7 +418,7 @@ func TestEnterOnAnUntouchedBoxChangesNothing(t *testing.T) {
 func TestEscKeepsADescriptionUntilTheSecond(t *testing.T) {
 	h := projectPage(t)
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed("Two sentences.")
 	h.press("esc")
 	if box := h.m.settingsPage.box; box == nil || box.Value() != "Two sentences." {

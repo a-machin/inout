@@ -120,14 +120,14 @@ func TestSessionTimelineRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadActivity(h, h.press("ctrl+b", "Y"))
-	if !strings.Contains(recordText(h), "unavailable") {
+	if !strings.Contains(recordText(h), "Can't read this session's history") {
 		t.Fatal("missing transcript should be distinguishable from an empty one")
 	}
 	// The key is the bottom bar's alone (guideline 16).
-	if strings.Contains(recordText(h), "retry") {
+	if strings.Contains(recordText(h), "again") {
 		t.Errorf("the box names a key:\n%s", recordText(h))
 	}
-	if !slices.ContainsFunc(h.m.shell.float.(*activityFloat).Hints(h.m), func(x Hint) bool { return x.Key == "r" && x.Label == "retry" }) {
+	if !slices.ContainsFunc(h.m.shell.float.(*activityFloat).Hints(h.m), func(x Hint) bool { return x.Key == "r" && x.Label == "try again" }) {
 		t.Error("the bottom bar doesn't say r retries")
 	}
 	if err := os.Rename(path+".pending", path); err != nil {

@@ -415,7 +415,7 @@ func TestHints(t *testing.T) {
 		t.Errorf("hints %s", h)
 	}
 	x.press("a")
-	if h := x.hints(); !strings.HasPrefix(h, "⏎ apply, a accept") || len(x.Hints()) > 8 {
+	if h := x.hints(); !strings.HasPrefix(h, "⏎ apply what's marked, a accept") || len(x.Hints()) > 8 {
 		t.Errorf("hints %s", h)
 	}
 	x.press("enter")

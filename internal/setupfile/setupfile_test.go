@@ -509,6 +509,25 @@ func TestWhatWasLeftOutStaysWhereItsLoaded(t *testing.T) {
 	}
 }
 
+// A plugin's table that it doesn't declare is left out and named, empty or not,
+// and never the names in it. Where the setup is loaded, its own stays.
+func TestAPluginsTableItDoesntDeclareIsLeftOut(t *testing.T) {
+	for _, table := range []string{`{}`, `{"Qwerty-1": {}}`, `{"Qwerty-1": {"Qwerty-2": 3}}`} {
+		a, b := computer(t, "darwin"), computer(t, "linux")
+		a.has(t, "settings.json", `{"plugins": {"notes": {"accounts": `+table+`, "step": 5}}}`)
+		data, left := save(t, a)
+		if len(left) != 1 || left[0] != (Left{"notes.accounts", MayBeSecret}) || strings.Contains(string(data), "accounts") || strings.Contains(string(data), "Qwerty") {
+			t.Fatalf("%s: saved %s, and left %+v", table, data, left)
+		}
+		b.has(t, "settings.json", `{"plugins": {"notes": {"accounts": {"theirs": {}}, "step": 2}}}`)
+		load(t, b, data)
+		s, _ := settings.Load(b.settingsFile())
+		if got := string(s.Plugins["notes"]); !strings.Contains(got, `"theirs"`) || !strings.Contains(got, "5") {
+			t.Errorf("%s: loaded as %s", table, got)
+		}
+	}
+}
+
 // A key taken away goes along, and is said in words.
 func TestKeysTakenAwayGoAlong(t *testing.T) {
 	a := computer(t, "darwin")

@@ -239,7 +239,7 @@ func askToArchive(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 	}
 	named := cmp.Or(a.Project, r.ProjectID)
 	if named == "" {
-		return q, errors.New("project-close needs a project")
+		return q, errors.New("project_close needs a project")
 	}
 	p, err := s.projectNamed(named, false)
 	if err != nil {
@@ -282,7 +282,7 @@ func askToRestore(s *Server, _ store.TabRecord, raw json.RawMessage) (q question
 		return q, err
 	}
 	if a.Project == "" {
-		return q, errors.New("project-restore needs a project")
+		return q, errors.New("project_restore needs a project")
 	}
 	p, err := s.projectNamed(a.Project, true)
 	if err != nil {
@@ -325,7 +325,7 @@ func askToSetRepo(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 		return q, err
 	}
 	if a.Project = cmp.Or(a.Project, r.ProjectID); a.Project == "" {
-		return q, errors.New("project-set-repo needs a project")
+		return q, errors.New("project_set_repo needs a project")
 	}
 	p, err := s.project(a.Project)
 	if err != nil {

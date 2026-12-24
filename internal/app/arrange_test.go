@@ -187,7 +187,7 @@ func TestArrangeSaysWhyNot(t *testing.T) {
 	h := splitWindow(t)
 	h.m.SelectTab("c")
 	h.press("ctrl+b", "Z")
-	if h.m.mode != modeTab || h.m.notice != notSplit {
+	if h.m.mode != modeTab || h.m.notice != notSplit+" · ^b s splits it" {
 		t.Errorf("in no split: mode %d, %q", h.m.mode, h.m.notice)
 	}
 	h.m.SelectTab("a")
@@ -211,7 +211,7 @@ func TestArrangeInAFloat(t *testing.T) {
 	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
 	h.press("ctrl+\\")
 	h.press("ctrl+b", "Z")
-	if h.m.mode != modeTab || h.m.notice != "That key is for a session, not a tab of a float" {
+	if h.m.mode != modeTab || h.m.notice != "That key works on a session, not in a float" {
 		t.Fatalf("mode %d, notice %q", h.m.mode, h.m.notice)
 	}
 }

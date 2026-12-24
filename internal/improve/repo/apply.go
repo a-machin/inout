@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // Pick names a change by its file and its number there.
@@ -327,6 +328,10 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	if err != nil {
 		return err
 	}
+	key, err := r.hideKey()
+	if err != nil {
+		return err
+	}
 	// Files that go are first: on a Mac's disk skills/foo has to go before
 	// skills/Foo can be made.
 	slices.SortStableFunc(changes, func(a, b change) int {
@@ -334,7 +339,7 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	})
 	written := map[string]*file{}
 	for _, c := range changes {
-		why := r.put(c.path, current[c.path], c.want)
+		kept, why := r.put(key, c.path, current[c.path], c.want)
 		for _, n := range c.hunks {
 			if why != "" {
 				a.Skipped = append(a.Skipped, SkippedPick{Pick{c.path, n}, why})
@@ -345,7 +350,7 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 		if why != "" {
 			continue
 		}
-		written[c.path] = c.want
+		written[c.path] = kept
 		if c.want == nil {
 			r.clearFolders(l, c.path)
 		}
@@ -558,9 +563,10 @@ func (r *Repo) clearFolders(l list, rel string) {
 }
 
 // put writes want to the file at rel (or removes it, when want is nil), as
-// long as it still holds what was committed as was. It returns why it
-// didn't, or "".
-func (r *Repo) put(rel string, was entry, want *file) string {
+// long as it still holds what was committed as was. Hidden values are blanks
+// in want and was, and are written as they are in the file now. It returns
+// what the file holds as it is to be committed, or why it wasn't written.
+func (r *Repo) put(key []byte, rel string, was entry, want *file) (kept *file, why string) {
 	names := strings.Split(rel, "/")
 	at := r.home
 	for _, n := range names[:len(names)-1] {
@@ -570,34 +576,58 @@ func (r *Repo) put(rel string, was entry, want *file) string {
 			break
 		}
 		if err != nil {
-			return err.Error()
+			return nil, err.Error()
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return behindLink
+			return nil, behindLink
 		}
 	}
 	full := filepath.Join(r.home, filepath.FromSlash(rel))
+	if strings.EqualFold(rel, inoutSettings) { // a Mac's disk takes any case
+		// InOut saves its settings under this lock. Without it, a token saved
+		// between the read and the write here would be lost for good.
+		if dir, err := os.Open(filepath.Dir(full)); err == nil {
+			defer dir.Close()
+			if err := settings.Lock(dir); err != nil {
+				return nil, err.Error()
+			}
+		}
+	}
 	perm := fs.FileMode(0o644)
+	var on blanked // what is there now
 	info, err := os.Lstat(full)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if was != (entry{}) {
-			return justChanged
+			return nil, justChanged
 		}
 	case err != nil:
-		return err.Error()
+		return nil, err.Error()
 	default:
 		got, ok, err := readFile(full)
-		if err != nil || !ok || was != (entry{got.mode, blobID(got.data)}) {
-			return justChanged
+		if err != nil || !ok {
+			return nil, justChanged
+		}
+		if on, why = hide(rel, key, got.data); why != "" {
+			return nil, why
+		}
+		if was != (entry{got.mode, blobID(on.data)}) {
+			return nil, justChanged
 		}
 		perm = info.Mode().Perm()
 	}
 	if want == nil {
-		if err := os.Remove(full); err != nil {
-			return err.Error()
+		if len(on.made) > 0 {
+			return nil, changesHidden
 		}
-		return ""
+		if err := os.Remove(full); err != nil {
+			return nil, err.Error()
+		}
+		return nil, ""
+	}
+	data, keep, why := on.restore(rel, key, want.data)
+	if why != "" {
+		return nil, why
 	}
 	if want.mode == "100755" {
 		perm |= perm & 0o444 >> 2 // whoever may read it may run it
@@ -605,10 +635,10 @@ func (r *Repo) put(rel string, was entry, want *file) string {
 		perm &^= 0o111
 	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return err.Error()
+		return nil, err.Error()
 	}
-	if err := claudewire.WriteFileAtomically(full, want.data, perm); err != nil {
-		return err.Error()
+	if err := claudewire.WriteFileAtomically(full, data, perm); err != nil {
+		return nil, err.Error()
 	}
-	return ""
+	return &file{want.mode, keep}, ""
 }

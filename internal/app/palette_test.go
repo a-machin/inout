@@ -60,7 +60,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab := indexOfRow(rows, "New shell tab")
+	newTab := indexOfRow(rows, "New shell")
 	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
@@ -72,8 +72,8 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	h.m.paletteWheel(10) // further down than the box shows at first
 	below := rowsOf(h)
-	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form, after New shell tab:\n%s", h.plain())
+	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form, after New shell:\n%s", h.plain())
 	}
 	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
@@ -87,7 +87,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 func TestPaletteScrollsToTheSelection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 20, threeTabs)
 	h.press("ctrl+alt+p", "esc", "G")
-	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Quit InOut") {
+	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Stop InOut and every tab") {
 		t.Fatalf("the last row scrolls into view:\n%s", h.plain())
 	}
 	h.press("g", "g")
@@ -102,7 +102,7 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 	h := start(t, s, 120, 40, threeTabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
-	if r := rows[indexOfRow(rows, "New shell tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
+	if r := rows[indexOfRow(rows, "New shell")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
 		t.Fatalf("the user's key: %q", r)
 	}
 }
@@ -156,13 +156,13 @@ func TestPaletteEnterRunsAction(t *testing.T) {
 	typeText(h, "new tab")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
-		t.Fatalf("New shell tab: %+v", n)
+		t.Fatalf("New shell: %+v", n)
 	}
 	h.press("ctrl+alt+p")
 	typeText(h, "new cl")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "claude" {
-		t.Fatalf("New Claude tab: %+v", n)
+		t.Fatalf("New Claude: %+v", n)
 	}
 }
 
@@ -1175,7 +1175,7 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close") {
 		t.Fatalf("bar %q", bar)
 	}
 }
@@ -1410,5 +1410,18 @@ func TestPaletteOverFloatDoesNotOpenTheHiddenPins(t *testing.T) {
 	h.press("enter")
 	if h.m.pins != nil || h.m.mode == modePins {
 		t.Errorf("the hidden session's pins opened, mode %v", h.m.mode)
+	}
+}
+
+// Words from an action's name before it changed still find it.
+func TestPaletteFindsActionsByTheirOldNames(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	for words, want := range map[string]keys.Action{"zoom": keys.Zoom, "detach": keys.Detach, "quit": keys.QuitAll, "tab history": keys.TabHistory} {
+		h.press("ctrl+alt+p")
+		typeText(h, words)
+		if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == want }) {
+			t.Errorf("%q doesn't find %s", words, want.Label())
+		}
+		h.press("esc", "esc")
 	}
 }
