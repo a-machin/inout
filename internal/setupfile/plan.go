@@ -187,7 +187,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 		var here []string
 		for _, e := range entries {
 			id, ok := strings.CutSuffix(e.Name(), kind.ext)
-			if !ok || !goodID.MatchString(id) {
+			if !ok || !goodID().MatchString(id) {
 				continue
 			}
 			if data, err := readFile(filepath.Join(from, e.Name())); err == nil {
