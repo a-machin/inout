@@ -940,7 +940,7 @@ func TestStartSessionUnderCaller(t *testing.T) {
 		t.Fatalf("start-session failed: %s", fail)
 	}
 	rec := ts.Get(id).Record
-	want := append(role.Argv("")[1:], "--session-id", rec.ClaudeSession, "--name=1B1 Expired sign-in", "--", "Build 1B.")
+	want := append(roleArgv(t, role, "")[1:], "--session-id", rec.ClaudeSession, "--name=1B1 Expired sign-in", "--", "Build 1B.")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
