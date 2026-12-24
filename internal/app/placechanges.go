@@ -165,7 +165,7 @@ func (m *Model) rawWords(r settingRow, raw json.RawMessage) string {
 		var c settings.ThemeChoice
 		if json.Unmarshal(raw, &c) == nil {
 			if c.Pair() {
-				return theme.CleanName(themeNamed(m.files.themes, c.Light)) + " by light, " + theme.CleanName(themeNamed(m.files.themes, c.Dark)) + " by dark"
+				return theme.CleanName(themeNamed(m.files.themes, c.Light)) + " when it's light, " + theme.CleanName(themeNamed(m.files.themes, c.Dark)) + " when it's dark"
 			}
 			return m.settingWords(r, c)
 		}
@@ -345,11 +345,12 @@ type refusedForm struct {
 
 // placeFormsBack puts the first form that was refused back in the room. When
 // something has been pressed since it was saved, that waits until nothing is
-// gone into, looked for or typed, so that the keys aren't taken halfway. It's
+// gone into, looked for or typed, so that the keys aren't taken halfway, and
+// it never opens under a question, a pop-up or half a shortcut. It's
 // asked after everything that comes to the window.
 func (m *Model) placeFormsBack() {
 	p := m.settingsPage
-	if p == nil || len(p.formsBack) == 0 || m.saving() || !m.placeShowing() || p.typing() || m.unsaved() != "" {
+	if p == nil || len(p.formsBack) == 0 || m.mode != modeTab || m.saving() || !m.placeShowing() || p.typing() || m.unsaved() != "" {
 		return
 	}
 	first := p.formsBack[0]
@@ -557,9 +558,10 @@ func (m *Model) placeGoTo(c placeMove) {
 	}
 	for _, r := range p.rows {
 		if r.kind != rowChange && r.fileKey() == c.Name && r.project == c.Project {
-			m.placeGroup(groupOf(r))
-			m.placeSelect(r.id())
-			m.placeScroll()
+			if m.placeGroup(groupOf(r)) {
+				m.placeSelect(r.id())
+				m.placeScroll()
+			}
 			return
 		}
 	}
@@ -641,12 +643,12 @@ func (m *Model) placeLastLine(w int) (string, []placeHit) {
 	say, style := p.news, text
 	switch {
 	case say != "" && ok:
-		undo = " Also undo " + ansi.Truncate(c.label, 24, "…") + " "
+		undo = " Also undo " + ansi.Truncate(c.label, max(w-ansi.StringWidth(say+all+" Also undo ")-7, 24), "…") + " "
 	case say != "":
 	case p.hiddenLast() != "":
 		say = "Last changed: " + p.hiddenLast() + ", which can't be undone"
 		if ok {
-			undo = " Undo " + ansi.Truncate(c.label, 24, "…") + " "
+			undo = " Undo " + ansi.Truncate(c.label, max(w-ansi.StringWidth(say+all+" Undo ")-7, 24), "…") + " "
 		}
 	case ok:
 		say = "Last changed: " + c.label + ", " + c.from + " → " + c.to + ", " + m.changeWhen(c.At, true)

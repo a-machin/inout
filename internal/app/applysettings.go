@@ -24,7 +24,7 @@ const unreadableSettings = "settings.json can't be read: "
 // has. Everything else reads m.set as it draws, or the clock and the wheel,
 // which the window's code asks wherever it is.
 func (m *Model) applySettings(s settings.Settings) {
-	m.set = s
+	m.set, m.summariesOff = s, summariesOff(s)
 	timetext.Use(s.Clock)
 	wheelstep.Use(func() int { return s.WheelLines })
 	m.takeTheme(s.Theme)

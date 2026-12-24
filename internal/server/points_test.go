@@ -6,6 +6,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -16,7 +17,10 @@ const threeThings = "good! but\n1. the map jumps\n2. fewer colours\n3. where did
 func pointsTab(t *testing.T, low bool) (srv *Server, hook func(e claude.Event) string, lists func() []protocol.PointList) {
 	t.Helper()
 	srv, tab, _, _ := hookTab(t)
-	srv.pointsLow = func() bool { return low }
+	srv.spend.Set(spend.High)
+	if low {
+		srv.spend.Set(spend.Low)
+	}
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	hook = func(e claude.Event) string {
 		e.SessionID = "s1"
@@ -141,9 +145,6 @@ func TestPointsOnLowTokenUseAddNothing(t *testing.T) {
 	hook(itsReply("2. Done"))
 	if l := lists(); len(l) != 1 || l[0].Asked || statesOf(l[0]) != "- done -" {
 		t.Fatalf("on low: %+v", l)
-	}
-	if !pointsLow() {
-		t.Error("token use isn't low before the setting's check is here")
 	}
 }
 

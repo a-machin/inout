@@ -17,7 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
-// themesHarness is a window with the themes pop-up open, its settings file
+// themesHarness is a window with Settings open on the list of themes, its settings file
 // holding text.
 func themesHarness(t *testing.T, text string, own map[string]string) (*harness, string) {
 	t.Helper()
@@ -29,8 +29,8 @@ func themesHarness(t *testing.T, text string, own map[string]string) (*harness, 
 		t.Fatal(err)
 	}
 	h.m.openThemes()
-	if h.m.mode != modeThemes {
-		t.Fatal("the pop-up didn't open")
+	if !h.m.themesUp() {
+		t.Fatal("the list didn't open")
 	}
 	h.srv.take()
 	return h, path
@@ -38,8 +38,18 @@ func themesHarness(t *testing.T, text string, own map[string]string) (*harness, 
 
 func (h *harness) themeBox() string {
 	h.t.Helper()
-	box, _, _ := h.m.themesBox()
+	box, _, _ := h.themeRoom()
 	return ansi.Strip(box)
+}
+
+// themeRoom is what the list's room has in it, and where that is.
+func (h *harness) themeRoom() (box string, x, y int) {
+	h.t.Helper()
+	if !h.m.placeShowing() || h.m.editorNow() == nil {
+		return "", 0, 0
+	}
+	r, in := h.m.themesRoomAt(), h.m.openScope().Inner(h.m)
+	return h.m.editorNow().View(h.m, r.W, r.H), in.X + r.X, in.Y + r.Y
 }
 
 // toTheme moves to the theme with id, a key at a time.
@@ -52,6 +62,12 @@ func (h *harness) toTheme(id string) {
 		if h.press("down"); p.sel == was {
 			h.t.Fatalf("no %s in the list", id)
 		}
+	}
+}
+
+func (h *harness) wheelThemes() {
+	if e := h.m.editorNow(); e != nil {
+		e.Wheel(h.m, 1)
 	}
 }
 
@@ -104,11 +120,16 @@ func TestEnterKeepsTheTheme(t *testing.T) {
 	h, path := themesHarness(t, `{"vim":true}`, nil)
 	h.toTheme("dracula")
 	h.press("enter")
-	if h.m.theme != loaded(t, "dracula") || h.m.themes != nil || fileValue(t, path, "theme") != `"dracula"` || fileValue(t, path, "vim") != "true" {
+	if h.m.theme != loaded(t, "dracula") || !strings.Contains(h.themeBox(), "✓ Dracula") || fileValue(t, path, "theme") != `"dracula"` || fileValue(t, path, "vim") != "true" {
 		t.Errorf("kept %q, the file says %s", h.m.look.id, fileValue(t, path, "theme"))
 	}
 	if sent := h.srv.take(); !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeSettingsChanged }) {
 		t.Error("the other windows weren't told")
+	}
+	h.toTheme("nord")
+	h.press("esc")
+	if h.m.theme != loaded(t, "dracula") {
+		t.Error("esc after it didn't go back to the one kept")
 	}
 }
 
@@ -435,7 +456,7 @@ func themesByMouse(t *testing.T, w, height int) {
 	h.resize(w, height)
 	at := func(text string) (x, y int) {
 		t.Helper()
-		box, bx, by := h.m.themesBox()
+		box, bx, by := h.themeRoom()
 		for i, l := range strings.Split(ansi.Strip(box), "\n") {
 			if c := columnOf(l, text); c >= 0 {
 				return bx + c, by + i
@@ -473,7 +494,7 @@ func themesByMouse(t *testing.T, w, height int) {
 		t.Fatalf("saved %q\n%s", h.m.look.id, h.plain())
 	}
 	was := h.m.themes.sel
-	_, bx, by := h.m.themesBox()
+	_, bx, by := h.themeRoom()
 	h.update(tea.MouseWheelMsg{X: bx + 3, Y: by + 3, Button: tea.MouseWheelDown})
 	if h.m.themes.sel != was+1 {
 		t.Error("the wheel didn't move")
@@ -481,7 +502,7 @@ func themesByMouse(t *testing.T, w, height int) {
 	if x, y := at("Dracula"); !h.point(x, y) || h.lit() != "Dracula" {
 		t.Errorf("lit %q", h.lit())
 	}
-	h.clicked(2, 2)
+	h.clicked(0, 5)
 	if h.m.themes != nil || h.m.look.id != "my-nord" || h.m.theme != loadedFrom(t, path, "my-nord") {
 		t.Error("a click outside didn't close it")
 	}
@@ -496,21 +517,21 @@ func loadedFrom(t *testing.T, path, id string) theme.Theme {
 	return r.Theme
 }
 
-// It fits, every row as wide as the next, at each size and stage.
+// It fits its room at each size and stage.
 func TestThemesFits(t *testing.T) {
-	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}, {60, 19}} {
+	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}} {
 		h, _ := themesHarness(t, `{}`, map[string]string{"long": `{"name":"A very long name for a theme indeed","extends":"nord"}`})
 		h.resize(size[0], size[1])
 		for _, keys := range [][]string{nil, {"end"}, {"home", "c"}, {"down", "right", "s"}} {
 			h.press(keys...)
-			box, x, y := h.m.themesBox()
+			box, x, y := h.themeRoom()
 			if box == "" {
 				t.Fatalf("%v: nothing drawn", size)
 			}
 			lines := strings.Split(box, "\n")
 			for _, l := range lines {
-				if ansi.StringWidth(l) != ansi.StringWidth(lines[0]) {
-					t.Fatalf("%v %v: ragged\n%s", size, keys, ansi.Strip(box))
+				if room := h.m.themesRoomAt(); ansi.StringWidth(l) > room.W || len(lines) > room.H {
+					t.Fatalf("%v %v: more than the room\n%s", size, keys, ansi.Strip(box))
 				}
 			}
 			if x < 0 || x+ansi.StringWidth(lines[0]) > size[0] || y+len(lines) >= size[1] {
@@ -541,23 +562,119 @@ func TestThemesSaysThereAreMore(t *testing.T) {
 	}
 }
 
+// The key, the palette and the row all lead to the same list.
 func TestThemesFromThePaletteAndSettings(t *testing.T) {
 	h, _ := themeHarness(t, `{}`)
 	h.palettePick("theme")
-	if h.m.mode != modeThemes {
-		t.Fatalf("typing theme in the palette left mode %v", h.m.mode)
+	if !h.m.themesUp() || h.m.settingsPage.group != "Look" {
+		t.Fatalf("typing theme in the palette left\n%s", h.plain())
 	}
 	h.press("esc")
+	h.m.CloseFloat()
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Theme")
 	h.press("enter")
-	if h.m.mode != modeThemes {
-		t.Fatalf("enter on the row left mode %v", h.m.mode)
+	if !h.m.themesUp() {
+		t.Fatalf("enter on the row left\n%s", h.plain())
 	}
 	h.toTheme("nord")
-	h.press("enter")
-	if !h.m.placeShowing() || !strings.Contains(pageRow(t, h, "Theme"), "Nord") {
-		t.Errorf("back in mode %v, %s", h.m.mode, h.plain())
+	h.press("enter", "esc")
+	if !h.m.placeShowing() || h.m.themes != nil || !strings.Contains(pageRow(t, h, "Theme"), "Nord") {
+		t.Errorf("back in %s", h.plain())
+	}
+}
+
+// However it's left, the window goes back to the theme in use, and colours
+// that aren't saved are there when it's opened again.
+func TestEachWayOutOfAPreview(t *testing.T) {
+	for name, leave := range map[string]func(h *harness){
+		"its key":       func(h *harness) { h.press("ctrl+shift+,") },
+		"outside":       func(h *harness) { h.clicked(0, h.m.h-3) },
+		"another tab":   func(h *harness) { h.m.openScope().show(h.m, h.m.openScope().tabs(h.m)[0].Name); h.m.Update(nil) },
+		"the palette":   func(h *harness) { h.press("ctrl+b", "p") },
+		"the overview":  func(h *harness) { h.press("ctrl+b", "w") },
+		"another float": func(h *harness) { h.press("ctrl+b", "?") },
+	} {
+		for _, edit := range []bool{false, true} {
+			h, path := themesHarness(t, `{}`, nil)
+			h.resize(160, 45)
+			was := h.m.themes.base
+			h.toTheme("nord")
+			made := ""
+			if edit {
+				h.press("c", "down", "down", "right")
+				made = h.m.themes.edit.draft.Colour("accent")
+			}
+			leave(h)
+			if h.m.placeShowing() {
+				t.Fatalf("%s: still there", name)
+			}
+			if h.m.theme != was {
+				t.Errorf("%s, changing colours %v: the window kept the preview", name, edit)
+			}
+			if h.m.CloseFloat(); h.m.shell.float != nil {
+				h.m.CloseFloat()
+			}
+			h.m.Update(nil)
+			h.m.openThemes()
+			if edit && (h.m.themes.edit == nil || h.m.themes.edit.draft.Colour("accent") != made || h.m.theme == was) {
+				t.Errorf("%s: the colours went", name)
+			}
+			if !edit && (h.m.theme != was || h.m.themes.edit != nil) {
+				t.Errorf("%s: it didn't open on the theme in use", name)
+			}
+			if len(filesIn(t, path)) != 1 {
+				t.Errorf("%s: wrote something", name)
+			}
+		}
+	}
+}
+
+// Going to another setting asks once, and the second time lets them go.
+func TestAnotherSettingAsksAboutColours(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, nil)
+	h.resize(160, 45)
+	was := h.m.themes.base
+	h.toTheme("nord")
+	h.press("c", "down", "down", "right")
+	clickOn(t, h, "Time format", 2)
+	if h.m.themes == nil || h.m.themes.edit == nil || !strings.Contains(h.plain(), "isn't saved") {
+		t.Fatalf("it didn't ask:\n%s", h.plain())
+	}
+	clickOn(t, h, "Time format", 2)
+	if h.m.themes != nil || h.m.theme != was {
+		t.Error("it's still there after the second time")
+	}
+}
+
+// Space moves the settings aside, and the list goes on working from the strip.
+func TestTheListFromTheStrip(t *testing.T) {
+	h, path := themesHarness(t, `{}`, nil)
+	h.toTheme("nord")
+	h.press("space")
+	if !h.m.settingsPage.aside || !strings.Contains(h.plain(), "◉ Nord") {
+		t.Fatalf("\n%s", h.plain())
+	}
+	h.press("down")
+	p := h.m.themes
+	if h.m.theme != p.all[p.sel].Theme || p.all[p.sel].ID == "nord" {
+		t.Error("down didn't try the next")
+	}
+	h.press("up", "c", "right")
+	if !h.m.settingsPage.aside || p.edit == nil || !p.edit.draft.Changed("background") {
+		t.Errorf("the colours can't be changed from the strip:\n%s", h.plain())
+	}
+	h.press("esc")
+	if h.m.settingsPage.aside || !strings.Contains(h.themeBox(), "aren't saved") {
+		t.Errorf("esc didn't ask in the room:\n%s", h.plain())
+	}
+	h.press("esc", "space", "enter")
+	if fileValue(t, path, "theme") != `"nord"` {
+		t.Error("enter didn't keep it")
+	}
+	h.press("esc")
+	if h.m.settingsPage.aside || !h.m.themesUp() {
+		t.Error("esc didn't bring the settings back")
 	}
 }
 
@@ -653,7 +770,8 @@ func TestAClipboardReadLateIsDropped(t *testing.T) {
 	h, _ := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`})
 	h.m.readClipboard = func() (string, error) { return `{"extends":"dark"}`, nil }
 	h.toTheme("mine")
-	late := h.m.themesKey("p", "p")()
+	read, _ := h.m.themesKey("p", "p")
+	late := read()
 	h.press("r")
 	was := h.m.themes.name.input.Value()
 	h.update(late)
@@ -670,14 +788,14 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	h.press("c", "down", "down", "right")
 	made := h.m.themes.edit.draft.Colour("accent")
 	h.resize(80, 12)
-	h.m.themesClick(3, 3)
-	h.m.themesClick(3, 3)
-	h.m.themesWheel(false)
+	h.clicked(h.m.w/2, h.m.h/2)
+	h.clicked(h.m.w/2, h.m.h/2)
+	h.wheelThemes()
 	h.press("esc")
 	if h.m.themes == nil || h.m.themes.edit == nil {
 		t.Fatal("the change went unasked")
 	}
-	if !strings.Contains(h.plain(), "again drops") {
+	if !strings.Contains(h.plain(), "again leaves without it") {
 		t.Errorf("nothing says so:\n%s", h.plain())
 	}
 	h.resize(200, 50)
@@ -695,8 +813,8 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	h.toTheme("nord")
 	sel := h.m.themes.sel
 	h.resize(80, 12)
-	h.m.themesWheel(false)
-	h.m.themesClick(3, 3)
+	h.wheelThemes()
+	h.clicked(h.m.w/2, h.m.h/2)
 	if h.m.themes == nil || h.m.themes.sel != sel {
 		t.Error("the mouse did something to a list that isn't showing")
 	}
@@ -707,14 +825,16 @@ func TestAPastedColourIsForTheOneSelectedThen(t *testing.T) {
 	h.toTheme("nord")
 	h.m.readClipboard = func() (string, error) { return "#ffcc00", nil }
 	h.press("c", "down", "down")
-	late := h.m.themesKey("ctrl+v", "")()
+	read, _ := h.m.themesKey("ctrl+v", "")
+	late := read()
 	h.press("down")
 	h.update(late)
 	if h.m.themes.edit.draft.Changed("") {
 		t.Error("it changed another colour")
 	}
 	h.press("up")
-	h.update(h.m.themesKey("ctrl+v", "")())
+	read, _ = h.m.themesKey("ctrl+v", "")
+	h.update(read())
 	if got := h.m.themes.edit.draft.Colour("accent"); got != "#ffcc00" {
 		t.Errorf("the accent is %s", got)
 	}
@@ -735,13 +855,13 @@ func TestPastingInANameKeepsTheSpaceBeforeIt(t *testing.T) {
 func TestAClickTakesTheThemesQuestionAway(t *testing.T) {
 	h, path := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`, "other": `{"extends":"nord"}`})
 	inside := func(row int) {
-		_, x, y := h.m.themesBox()
+		_, x, y := h.themeRoom()
 		h.clicked(x+4, y+1+row)
 	}
 	h.toTheme("mine")
 	h.press("x")
 	sel := h.m.themes.sel
-	h.m.themesWheel(false)
+	h.wheelThemes()
 	if h.m.themes.sel != sel || !strings.Contains(h.themeBox(), "Delete") {
 		t.Error("the wheel moved off the theme it asks about")
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/points"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -31,7 +32,7 @@ const pointsMark = "?"
 // pointsOff is said where the answers would be on low token use, and
 // pointsOffWhy after it where there's room.
 const (
-	pointsOff    = "Off: token use is low"
+	pointsOff    = spend.Off
 	pointsOffWhy = ", so the session isn't asked to answer each"
 )
 
@@ -143,7 +144,7 @@ func pointLines(th theme.Theme, t protocol.TabInfo, w int) (head, open []styledL
 		head = append(head, l)
 	}
 	if newest.Current && !newest.Asked {
-		open = append([]styledLine{{{text: pointsOff, style: muted, act: actPointsLow}}}, open...)
+		open = append([]styledLine{{{text: pointsOff, style: muted, act: actTokenUse}}}, open...)
 	}
 	return head, open
 }
@@ -358,7 +359,7 @@ func (f *pointsFloat) rows(m *Model, w int) []pointRow {
 			if r.list.Current && !r.list.Asked {
 				for _, l := range wrapSegs([]lineSeg{{text: pointsOff + pointsOffWhy, style: muted}}, w) {
 					for j := range l {
-						l[j].act = actPointsLow
+						l[j].act = actTokenUse
 					}
 					add(-1, l)
 				}
@@ -513,8 +514,8 @@ func (f *pointsFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	r := rows[f.scroll+y]
-	if r.line.actAt(e.X-2) == actPointsLow {
-		return m.openSettings()
+	if r.line.actAt(e.X-2) == actTokenUse {
+		return m.openTokenUse()
 	}
 	if r.ref >= 0 {
 		f.moveTo(m, r.ref)

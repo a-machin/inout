@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -2586,6 +2587,53 @@ func TestPluginToldSettingsChanged(t *testing.T) {
 	}
 	if n := len(heard(late, "settings/changed")); n != 0 {
 		t.Errorf("late, not running then, was told %d times", n)
+	}
+}
+
+// Every running plugin is told when token use changes, whatever else it hears,
+// and one started later has it from the start.
+func TestPluginsAreToldTokenUse(t *testing.T) {
+	dir := setup(t)
+	file := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(file, []byte(`{"shell": "/bin/sh"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msgs := installFake(t, "fake", nil, []string{"startup"}, map[string]any{})
+	late := installFake(t, "late", []string{"tabs.read"}, []string{"event:tab/opened"}, map[string]any{})
+	set, err := settings.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := NewTabs(set)
+	ts.claudeHome = t.TempDir()
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts, "test", withSettingsFile(file))
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	c := pipeClient(t, srv)
+	c.hello()
+	if got := heard(msgs, "initialize")[0]["tokenUse"]; got != "high" {
+		t.Fatalf("it started with %v", got)
+	}
+	if err := os.WriteFile(file, []byte(`{"shell": "/bin/sh", "tokenUse": "low"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	eventually(t, 10*time.Second, "tokenUse/changed", func() bool { return len(heard(msgs, "tokenUse/changed")) == 1 })
+	if got := heard(msgs, "tokenUse/changed")[0]["tokenUse"]; got != "low" {
+		t.Fatalf("told %v", got)
+	}
+	if srv.spend.Level() != spend.Low {
+		t.Error("the server's own is still high")
+	}
+	if _, err := ts.New("shell", dir, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "late to start", func() bool { return len(heard(late, "initialize")) == 1 })
+	if got := heard(late, "initialize")[0]["tokenUse"]; got != "low" {
+		t.Errorf("late started with %v", got)
 	}
 }
 

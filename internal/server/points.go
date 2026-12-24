@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/points"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -23,11 +24,6 @@ const (
 	pointSaid      = 400 // characters kept of what a session says of one
 	pointNoted     = 60  // characters of a point said again to the session
 )
-
-// pointsLow is whether token use is low, when no session is given the note.
-// TOKEN USE: ask the token-use branch's spend.Gate here once this is built on
-// it. Until then it's always low, so nothing is spent that shouldn't be.
-func pointsLow() bool { return true }
 
 // points takes a hook event from tab's Claude. For a message with several
 // things in it from the user the answer is the note for its session, "" on low.
@@ -49,24 +45,24 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return nextMessage(lists, false) })
 			return ""
 		}
-		asked := !s.pointsLow()
 		made := protocol.PointList{ID: strconv.FormatInt(now.UnixNano(), 36), At: now.Unix(),
-			Message: record.Redact(e.Prompt), Intro: record.Redact(list.Intro), Asked: asked, Current: true}
+			Message: record.Redact(e.Prompt), Intro: record.Redact(list.Intro), Current: true}
 		for _, p := range list.Points {
 			made.Points = append(made.Points, protocol.Point{Text: record.Redact(p)})
 		}
+		note := ""
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList {
 			// The session may still be answering the list before by its
 			// numbers, so this one's have to be told from them.
 			if n := len(lists); n > 0 {
 				made.Named = lists[n-1].Current && !lists[n-1].Named
 			}
+			note = s.spend.Text(spend.PointsNote, pointsNote(list, made.Named), "")
+			made.Asked = note != ""
 			lists = append(nextMessage(lists, true), made)
 			return lists[max(len(lists)-pointListsKept, 0):]
 		})
-		if asked {
-			return pointsNote(list, made.Named)
-		}
+		return note
 	case "StopFailure", "Interrupt":
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false) })
 	case "SessionStart":

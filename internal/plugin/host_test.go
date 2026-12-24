@@ -212,7 +212,7 @@ func TestStartupActivation(t *testing.T) {
 		"api": 1.0, "apiCompatible": 1.0, "inout": "0.6.0-test", "plugin": "fake",
 		"granted": []any{"tabs.read"}, "pluginDir": paths.PluginDir("fake"),
 		"dataDir": paths.PluginData("fake"), "settings": map[string]any{"colour": "blue"},
-		"theme": map[string]any{"accent": "#a98bff"},
+		"theme": map[string]any{"accent": "#a98bff"}, "tokenUse": "high",
 	}
 	if !reflect.DeepEqual(init["params"], want) {
 		t.Errorf("initialize params\n got %v\nwant %v", init["params"], want)

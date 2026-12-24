@@ -1,0 +1,86 @@
+package notes
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func (h *fakeHost) tokenUse(level string) {
+	h.notify("tokenUse/changed", map[string]any{"tokenUse": level})
+}
+
+// ran is whether the fake claude in logs has been run.
+func ran(logs string) bool {
+	_, err := os.Stat(filepath.Join(logs, "argv"))
+	return err == nil
+}
+
+// On low a turn writes no record and an Ask no card, one asked for by hand
+// is written, and back on high the next turn writes one.
+func TestLowWritesNoRecordButOneAskedFor(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, dossier(t, map[string]any{"title": "Fix the deploy"}))
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "deploy", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.tokenUse("low")
+	h.stop("t1", project, "")
+	time.Sleep(200 * time.Millisecond)
+	if ran(logs) {
+		t.Fatal("a turn ran a model on low")
+	}
+
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+	eventually(t, "the record asked for", func() bool { return recordTitle(project, noteOf(h, 0)) == "Fix the deploy" })
+
+	if err := os.Remove(filepath.Join(logs, "argv")); err != nil {
+		t.Fatal(err)
+	}
+	h.tokenUse("high")
+	time.Sleep(200 * time.Millisecond)
+	if ran(logs) {
+		t.Fatal("going back to high made up for the turn")
+	}
+	h.stop("t1", project, "")
+	eventually(t, "the next turn's record", func() bool { return ran(logs) })
+}
+
+// Going to low while a record is being written ends it, and nothing is
+// written or tried again.
+func TestLowEndsARecordBeingWritten(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, dossier(t, map[string]any{"title": "Fix the deploy"}))
+	t.Setenv("FAKE_SLEEP", "3")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "deploy", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+	h.stop("t1", project, "")
+	eventually(t, "the run to start", func() bool { return ran(logs) })
+	h.tokenUse("low")
+	time.Sleep(4 * time.Second)
+	if got := recordTitle(project, noteOf(h, 0)); got != "" {
+		t.Fatalf("wrote %q after going to low", got)
+	}
+}
+
+// A question at the end of a reply still flags the tab, with no model.
+func TestLowStillFlagsAQuestion(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, "")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "deploy", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+	h.tokenUse("low")
+	path := filepath.Join(t.TempDir(), "asks.jsonl")
+	text := `{"type":"user","message":{"role":"user","content":"tidy it"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Tidied.\n\nShall I push it?"}]}}
+`
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.notify("claude/stop", map[string]any{"tab": "t1", "session": "s1", "cwd": project, "transcriptPath": path})
+	h.wait("the flag", "tab/flag", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Shall I push it?" })
+	if ran(logs) {
+		t.Fatal("it ran a model")
+	}
+}

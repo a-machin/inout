@@ -71,7 +71,7 @@ The session also writes a line for each point, about 20 tokens each by my guess,
 
 On **low** no note is added. The list still shows, as splitting and reading the reply cost nothing, and a tick still appears if the session happens to answer by number. Under it is "Off: token use is low", with why in the full list, and a click there opens Settings. Without being asked most sessions won't answer by number, so on low a point with nothing said is "not matched", not "no answer", and column 2 has no mark.
 
-The setting's check is on the `token-use` branch, which this isn't built on. `pointsLow` in `internal/server/points.go` is the one place for it, and answers "low" until then, so nothing is spent by mistake. This waits for that branch before it merges.
+The note goes through the setting's one check, `s.spend.Text(spend.PointsNote, ...)` in `internal/server/points.go`, and is on its list in `internal/spend/list.go`.
 
 ## Numbers to meet
 

@@ -33,6 +33,8 @@ type sessionFacts struct {
 	Home     string  // A's home folder, drawn as ~
 	Now      time.Time
 	Projects []protocol.ProjectInfo // what a harness is called goes by its project
+	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
+	SummariesOff bool
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -66,8 +68,8 @@ const (
 	actDecisions
 	actClose
 	actKeep
-	actPoints    // opens the user's points
-	actPointsLow // opens Settings, as token use is why no session was asked
+	actPoints   // opens the user's points
+	actTokenUse // the setting that has the summaries off, or no session asked to answer the points
 )
 
 // lineSeg is a piece of a line in one style.
@@ -542,6 +544,16 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			summary = plain("No summary yet", 1, muted)
 		}
 	}
+	if off := summaryOff(f); off != "" {
+		rows := plain(off, 2, muted)
+		for i := range rows {
+			rows[i][0].act = actTokenUse
+		}
+		if a.Summary == "" && a.Now == "" && cleanWhole(t.LastPrompt) == "" {
+			summary = nil // which would say there's none yet
+		}
+		summary = append(summary, rows...)
+	}
 	// What it's doing, or what it asks.
 	var doing []styledLine
 	switch ask := cleanWhole(t.NeedsYou); {
@@ -559,7 +571,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			}
 			doing = append(doing, styledLine{{text: r, style: text}})
 		}
-	case a.Old && a.Summary != "":
+	case a.Old && a.Summary != "" && summaryOff(f) == "":
 		doing = plain("As of "+clockTime(a.At, f.Now), 1, muted)
 	}
 	var plan []styledLine

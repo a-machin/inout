@@ -175,6 +175,9 @@ type Settings struct {
 	// ArchiveAfterHours is how long a project has to be finished and quiet
 	// before it archives itself. 0 is never.
 	ArchiveAfterHours int `json:"archiveAfterHours"`
+	// TokenUse is whether InOut spends the user's plan by itself: "high", or
+	// "low" for only when they ask. internal/spend goes by it.
+	TokenUse string `json:"tokenUse"`
 	// Clock is how a time is written: "24h" (15:04) or "12h" (3:04pm).
 	Clock string `json:"clock"`
 	// Column1Width and Column2Width are the widest the columns get, in
@@ -286,6 +289,7 @@ func plainDefaults() Settings {
 		ReopenTabs:   true,
 
 		ArchiveAfterHours: 24,
+		TokenUse:          "high",
 		Clock:             "24h",
 		Column1Width:      layout.Col1Max,
 		Column2Width:      layout.Col2Max,
