@@ -93,9 +93,37 @@ func Nearly(text string) bool {
 		parts := strings.Split(w, "+")
 		last := parts[len(parts)-1]
 		return len(parts) < 2 || !namedKeys[last] && utf8.RuneCountInString(last) != 1 ||
-			slices.ContainsFunc(parts[:len(parts)-1], func(p string) bool {
-				return p == "" || len(p) > 7 || strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsLetter(r) })
-			})
+			slices.ContainsFunc(parts[:len(parts)-1], func(p string) bool { return !nearModifier(strings.ToLower(p)) })
+	})
+}
+
+// nearModifier reports whether p is a modifier, as some write it too, or one
+// with a letter wrong, missing, added or out of order.
+func nearModifier(p string) bool {
+	sorted := func(s string) string {
+		b := []byte(s)
+		slices.Sort(b)
+		return string(b)
+	}
+	return slices.ContainsFunc(append([]string{"cmd", "control", "option", "opt", "command"}, modifiers...), func(m string) bool {
+		if p == m || sorted(p) == sorted(m) {
+			return true
+		}
+		same := 0 // from the start
+		for same < min(len(p), len(m)) && p[same] == m[same] {
+			same++
+		}
+		wrong, missing, added := false, false, false
+		if same < len(p) && same < len(m) {
+			wrong = p[same+1:] == m[same+1:]
+		}
+		if same < len(m) {
+			missing = p[same:] == m[same+1:]
+		}
+		if same < len(p) {
+			added = p[same+1:] == m[same:]
+		}
+		return wrong || missing || added
 	})
 }
 

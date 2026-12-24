@@ -243,9 +243,9 @@ func TestKeysThatWontDo(t *testing.T) {
 func TestNoKeyAndThenOne(t *testing.T) {
 	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
 	clickOn(t, h, "Any time", 1)
-	h.press("esc", "x")
+	h.press("esc", "backspace")
 	wantFile(t, path, "keys", `{"new-tab":""}`)
-	h.press("down", "x")
+	h.press("down", "backspace")
 	wantFile(t, path, "keys", `{"new-tab":"noneprefixnone"}`)
 	wantSaid(t, "the row", room(h), "Any time none", "After ^b none", "is now without a key")
 	h.press("enter", "T")
@@ -301,6 +301,7 @@ func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
 	h.m.placeTook()
 	e := editorOf(h)
 	e.done, e.means = []string{"New shell tab is now ^p any time."}, e.keysNow()
+	e.findMine(h.m) // as it does when the files are read
 	wantSaid(t, "set", room(h), "This one can't be undone")
 	if strings.Contains(room(h), "Undo") {
 		t.Error("it offers an undo")
@@ -482,7 +483,7 @@ func TestAHandEditIsntWrittenOver(t *testing.T) {
 	h.update(nil)
 	wantFile(t, path, "keys.board", `"ctrl+y"`)
 	wantFile(t, path, "keys.new-tab", "")
-	if text := pageText(t, h); strings.Contains(text, "is now") || !strings.Contains(text, "changed in the file") {
+	if text := foot(t, h); strings.Contains(text, "is now") || !strings.Contains(text, "changed in the file") {
 		t.Errorf("it says\n%s", text)
 	}
 	h.press("enter", "ctrl+p")
@@ -518,7 +519,10 @@ func TestOneClickFromOutside(t *testing.T) {
 		if h.m.settingsPage.inside {
 			t.Fatal("still inside")
 		}
-		wantSaid(t, "from outside", room(h), "While this has ^r, your sessions don't get it.", "search what you've typed before")
+		wantSaid(t, "from outside", room(h), "While this has ^r, your sessions don't get it.")
+		if size[0] == 160 {
+			wantSaid(t, "with room", room(h), "search what you've typed before")
+		}
 		clickOn(t, h, "Use default", 1)
 		h.update(nil)
 		wantFile(t, path, "keys", "")
@@ -550,6 +554,45 @@ func TestNoKeyWhileWaiting(t *testing.T) {
 	wantFile(t, path, "keys", `{"new-tab":""}`)
 }
 
+// No letter does anything on a row, nor while it asks, for someone who thinks
+// they're typing.
+func TestTypingOnARowDoesNothing(t *testing.T) {
+	const was = `{"vim": false, "keys": {"zoom": "ctrl+g"}}`
+	for _, ask := range []bool{false, true} {
+		h, path := keysPage(t, was, keys.Zoom)
+		if h.press("enter"); ask {
+			h.press("ctrl+t")
+		} else {
+			h.press("esc")
+		}
+		step := editorOf(h).step
+		for _, r := range "use an extra sentence here G5" {
+			k := string(r)
+			if k == " " {
+				k = "space"
+			}
+			h.press(k)
+		}
+		h.update(nil)
+		if data, _ := os.ReadFile(path); string(data) != was || editorOf(h).step != step || !h.m.settingsPage.inside || h.m.settingsPage.aside {
+			t.Errorf("asking %v: at step %d, and the file has %s", ask, editorOf(h).step, data)
+		}
+	}
+	h, path := settingsPageHarness(t, was)
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	const first = `{"vim": false, "prefix": "ctrl+a"}`
+	writeSettings(t, path, first)
+	if err := h.m.reloadSettings(false); err != nil {
+		t.Fatal(err)
+	}
+	h.m.placeGoToItem("prefix", "")
+	h.press("enter", "esc", "u", "s", "e")
+	h.update(nil)
+	if data, _ := os.ReadFile(path); string(data) != first {
+		t.Errorf("on the first key, the file has %s", data)
+	}
+}
+
 func TestChangingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+p"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
@@ -576,7 +619,7 @@ func TestChangingThePrefix(t *testing.T) {
 	h.press("enter")
 	wantFile(t, path, "prefix", "")
 	h.press("enter", "ctrl+t")
-	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Use ^t")
+	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Your sessions get ^b again.", "Use ^t")
 }
 
 // In a small window what a new first key costs, and every choice, are on
@@ -653,10 +696,15 @@ func TestWaysOutOfWaiting(t *testing.T) {
 	ways := map[string]func(h *harness){
 		"another row": func(h *harness) { clickOn(t, h, "Next tab", 1) },
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
-		"a heading":   func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
-		"the room":    func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
-		"the search":  func(h *harness) { clickOn(t, h, "Find a setting", 1) },
-		"the float":   func(h *harness) { h.m.CloseFloat() },
+		"the frame": func(h *harness) {
+			r := h.m.openScope().Inner(h.m) // its top edge is the line above
+			h.update(tea.MouseClickMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+			h.update(tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+		},
+		"a heading":  func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
+		"the room":   func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
+		"the search": func(h *harness) { clickOn(t, h, "Find a setting", 1) },
+		"the float":  func(h *harness) { h.m.CloseFloat() },
 	}
 	for name, out := range ways {
 		h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
@@ -775,7 +823,7 @@ func TestEveryKeyChoiceCanBeClicked(t *testing.T) {
 			if set := fileValue(t, path, "keys") != ""; set != (i < 2) || editorOf(h).step == keyAsk {
 				t.Errorf("at %v, clicking %q: set %v, step %d", size, label, set, editorOf(h).step)
 			}
-			if swapped := strings.Contains(fileValue(t, path, "keys"), "\"prefix F\"") || strings.Contains(fileValue(t, path, "keys"), "\"prefix f\""); swapped != (i == 1) {
+			if swapped := strings.Contains(fileValue(t, path, "keys"), `"prefixf"`); swapped != (i == 1) {
 				t.Errorf("at %v, clicking %q wrote %s", size, label, fileValue(t, path, "keys"))
 			}
 		}

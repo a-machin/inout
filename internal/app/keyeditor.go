@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -67,6 +68,8 @@ type keyEditor struct {
 	ask   keyAsking
 	done  []string        // what the last change here means
 	means string          // the keys it was about, as done goes once they are others
+	since time.Time       // when that was
+	waits int             // how many times it has waited for a key
 	wrote json.RawMessage // what that change made the setting
 	mine  string          // that change in the list of them, "" until it's saved
 	odd   []string        // what has an entry that could be a password, by name
@@ -125,7 +128,7 @@ func (e *keyEditor) Took(m *Model) {
 			e.on = i
 		}
 		e.items = append(e.items, placeItem{
-			Entry:   settings.Entry{Name: string(r.Action), Label: r.Label, About: r.About, Find: r.Find},
+			Entry:   settings.Entry{Name: string(r.Action), Label: r.Label, About: r.About, Find: r.Find, Last: true},
 			Heading: string(r.Group) + "\t" + keyColumns("ANY TIME", "AFTER "+shortKey(e.km.Prefix())),
 			Value:   keyValue(r.Direct, r.After), Changed: r.Changed})
 	}
@@ -139,7 +142,11 @@ func (e *keyEditor) Took(m *Model) {
 	for _, name := range slices.Sorted(maps.Keys(written)) {
 		one, err := json.Marshal(map[string]json.RawMessage{name: written[name]})
 		if err != nil || !settingslog.Keeps(settings.Move{Name: "keys", To: one}, nil) {
-			e.odd = append(e.odd, cmp.Or(e.label[keys.ActionOf(name)], cleanWhole(name)))
+			label := e.label[keys.ActionOf(name)]
+			if one, _ = json.Marshal(map[string]string{name: ""}); label == "" || !settingslog.Keeps(settings.Move{Name: "keys", To: one}, nil) {
+				label = "one entry" // its name could be the password
+			}
+			e.odd = append(e.odd, label)
 		}
 	}
 	e.findMine(m)
@@ -171,6 +178,9 @@ func (e *keyEditor) findMine(m *Model) {
 		if c.Hidden {
 			e.lost = true
 			return
+		}
+		if c.At.Before(e.since) {
+			return // it isn't in the list, and one before it isn't it
 		}
 		if len(c.To) == 0 && len(e.wrote) == 0 || len(c.To) > 0 && len(e.wrote) > 0 && settings.SameValue(c.To, e.wrote) {
 			e.mine = c.ID
@@ -219,7 +229,19 @@ func (e *keyEditor) Entered(m *Model, k string) {
 
 // wait has the next key be the new one.
 func (e *keyEditor) wait(kind keys.Kind) {
+	e.waits++
 	e.step, e.kind, e.at, e.no, e.other, e.done = keyWait, kind, 0, "", "", nil
+}
+
+// waitingEditor is the shortcuts editor while it waits for a key, or nil.
+func (m *Model) waitingEditor() *keyEditor {
+	if m.settingsPage == nil || !m.settingsPage.inside {
+		return nil
+	}
+	if e, ok := m.editorNow().(*keyEditor); ok && e.step == keyWait {
+		return e
+	}
+	return nil
 }
 
 // Fills is while it asks: what the setting is has been read by then, and what
@@ -250,12 +272,15 @@ func (e *keyEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		e.at = max(min(e.at+1, len(choices)-1), 0)
 	case name == "enter" && len(choices) > 0:
 		choices[e.at].do(m)
-	case name == "x" && len(choices) > 0 && choices[e.at].none != nil:
+	case (name == "backspace" || name == "delete") && len(choices) > 0 && choices[e.at].none != nil:
 		choices[e.at].none(m)
 	case name == "ctrl+z" && e.step == keyRow:
 		e.undo(m)
 	case name == "esc" && e.step == keyAsk:
 		e.back()
+	case k.Text != "" || name == "space":
+		// Someone who thinks they're typing: no letter does anything here, nor
+		// goes on to the page, where it could open the file or put this back.
 	default:
 		return false, nil
 	}
@@ -476,6 +501,7 @@ func (e *keyEditor) take(m *Model, w *keys.Way, others ...keys.Action) {
 // changed makes the change c, and has the row say what it means.
 func (e *keyEditor) changed(m *Model, c placeChange, say func() []string) {
 	e.back()
+	e.since = time.Now()
 	c.Refused = func(*Model) { e.done = nil } // the row then says why it wasn't saved
 	if err := m.changeInPlace(c); err != nil {
 		m.settingsPage.said = err.Error()
@@ -542,7 +568,11 @@ func (e *keyEditor) tryingPrefix(k string) (ask keyAsking) {
 		lost += " Pressing " + to + " twice still sends it."
 	}
 	if _, taken := t.Keymap.Direct(e.km.Prefix()); !taken {
-		lost = strings.TrimSpace(lost + " They get " + was + " again.")
+		if lost == "" {
+			lost = "Your sessions get " + was + " again."
+		} else {
+			lost += " They get " + was + " again."
+		}
 	}
 	if lost != "" {
 		ask.costs = append(ask.costs, lost)
@@ -737,7 +767,13 @@ func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item st
 	switch len(names) {
 	case 1:
 	case 2:
-		before, after = before+" and "+says(was, names[1]), after+" and "+says(now, names[1])
+		both := func(a, b string) string {
+			if a == b {
+				return a
+			}
+			return a + " and " + b
+		}
+		before, after = both(before, says(was, names[1])), both(after, says(now, names[1]))
 	default:
 		before, after = "as they were", "changed"
 	}

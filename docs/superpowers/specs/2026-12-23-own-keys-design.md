@@ -46,7 +46,7 @@ The file is left with only what differs: an entry that says what would be so wit
 
 In Settings, under Keys, everything InOut and its plugins can do is a row with its two keys. You press a new key and it's set, or you're told what has it and what you can do about it.
 
-- `enter` waits for an any-time key and `right` for one after the prefix. `esc`, Cancel or a click anywhere stops it, and "No key" takes the key away.
+- `enter` waits for an any-time key and `right` for one after the prefix. `esc`, Cancel or a click anywhere stops it, and "No key" takes the key away, as `backspace` does on the row. No letter does anything on a row, for someone who thinks they're typing.
 - A free key that costs nothing is set at once. Anything that takes a key from something else asks first, and so do `ctrl+d` and `ctrl+z`, which close or pause what's running in a session.
 - A row whose key is one that shells and Claude use says that sessions don't get it, for someone who finds later that it does nothing there.
 - Undo on a row takes back the change made on that row, whatever else has changed since.

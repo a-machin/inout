@@ -563,3 +563,23 @@ func TestAKeyTheFileGivesToMoreThanOne(t *testing.T) {
 		t.Errorf("given: %+v, wrong: %q", use.Edits, problems(then))
 	}
 }
+
+// A key three are given can be moved off the one that has it, and one that two
+// are given by other names of the press can be taken by a third.
+func TestLettingGoOfASharedKey(t *testing.T) {
+	own := map[string]string{"board": "ctrl+y", "forum": "ctrl+y", "zoom": "ctrl+y"}
+	has, _ := setup(own).Keymap().Direct("ctrl+y")
+	w := setup(own).Try(has, DirectKey, "ctrl+p").Use
+	if w == nil {
+		t.Fatal("it can't be moved")
+	}
+	then := setup(made(own, w))
+	if gets, _ := then.Keymap().Direct("ctrl+y"); gets == has || own[string(gets)] == "" || len(OwnProblems(then.Settings)) > 0 {
+		t.Errorf("ctrl+y does %q after %+v: %v", gets, w.Edits, OwnProblems(then.Settings))
+	}
+
+	own = map[string]string{"close-tab": "ctrl+?", "forum": "ctrl+shift+/"}
+	if got := setup(own).Try("focus-left", DirectKey, "ctrl+shift+?"); got.Use == nil || !got.Use.Keymap.has("focus-left", DirectKey, got.Key) {
+		t.Errorf("focus-left can't have it: %+v", got)
+	}
+}
