@@ -534,6 +534,8 @@ type Server struct {
 	finish finishing
 	// finishLeft is the files being written of where those got to.
 	finishLeft sync.WaitGroup
+	// usage is how much of the week is gone (see usage.go).
+	usage usageKept
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -701,6 +703,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
 	s.loadFinish()
+	s.loadUsage()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerSideCalls()
@@ -709,6 +712,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerClosedCalls()
 	s.registerFindCalls()
 	s.calls["act"] = s.act
+	s.calls["usage"] = s.usageGiven
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
