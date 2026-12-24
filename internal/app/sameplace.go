@@ -76,8 +76,9 @@ func (m *Model) samePlaces(t protocol.TabInfo) []samePlace {
 }
 
 // sameLines is two lines for each of same, up to sameShown: which session, and
-// where. The last says how many more there are.
-func sameLines(th theme.Theme, same []samePlace) []styledLine {
+// where. Then how many more there are, and with untold that no session is told
+// of it: a click on that opens Settings.
+func sameLines(th theme.Theme, same []samePlace, untold bool) []styledLine {
 	mark := lipgloss.NewStyle().Foreground(th.Running)
 	text := lipgloss.NewStyle().Foreground(th.Text)
 	muted := lipgloss.NewStyle().Foreground(th.Muted)
@@ -97,6 +98,9 @@ func sameLines(th theme.Theme, same []samePlace) []styledLine {
 		out = append(out,
 			styledLine{{text: sameMark + " ", style: mark}, {text: what + s.name, style: text}},
 			styledLine{{text: "  " + where, style: muted}})
+	}
+	if untold && len(same) > 0 {
+		out = append(out, styledLine{{text: "  "}, {text: "Off: token use is low", style: muted, act: actTokenUse}})
 	}
 	return out
 }

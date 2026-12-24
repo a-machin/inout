@@ -202,6 +202,15 @@ func TestRelated(t *testing.T) {
 	}
 }
 
+// A file main added isn't the other's new file, though it has taken it in.
+func TestMeetsMainsNewFile(t *testing.T) {
+	b := made(t, "/b", "--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+package a\n")
+	b.files["new.go"][0].Mains = true
+	if _, ok := made(t, "/a", "").Meets(b, "new.go", nil); ok {
+		t.Error("main's file is taken as the other session's")
+	}
+}
+
 // While what main has changed isn't known, only functions are compared.
 func TestMainNotFollowedYet(t *testing.T) {
 	a, b := made(t, "/a", ""), made(t, "/b", hunk("k.go", 10, "func draw() {", "y"))
@@ -403,7 +412,7 @@ func TestSplitAndFrom(t *testing.T) {
 		if !a.Related(b) {
 			t.Fatal("they aren't related")
 		}
-		split, err := Split(ctx, login, a.Heads(b))
+		split, err := a.Split(ctx, b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,12 +424,24 @@ func TestSplitAndFrom(t *testing.T) {
 		}
 		return a.Shares(b)
 	}
-	write(t, filepath.Join(login, "list.txt"), text(map[int]string{21: " login", 50: " batch"}))
+	write(t, filepath.Join(login, "list.txt"), text(map[int]string{23: " login", 50: " batch"}))
 	if got := shares(); len(got) != 0 {
 		t.Errorf("only what batch and main changed is shared, but got %v", got)
 	}
-	write(t, filepath.Join(photo, "list.txt"), text(map[int]string{20: " main", 24: " photo", 50: " batch"}))
+	write(t, filepath.Join(photo, "list.txt"), text(map[int]string{20: " main", 26: " photo", 50: " batch"}))
 	if got := shares(); len(got) != 1 {
-		t.Errorf("lines 21 and 24 are changed, but got %v", got)
+		t.Errorf("lines 23 and 26 are changed, but got %v", got)
+	}
+
+	// login takes main in too, then main changes its line again. The batch's
+	// line 50 is only login's to have changed, and line 20 is main's.
+	gitIn(t, login, "commit", "-q", "-am", "login")
+	gitIn(t, login, "merge", "-q", "-m", "take main in", "main")
+	write(t, filepath.Join(repo, "list.txt"), text(map[int]string{20: " main again"}))
+	gitIn(t, repo, "commit", "-q", "-am", "main again")
+	write(t, filepath.Join(login, "list.txt"), text(map[int]string{18: " login", 20: " main", 50: " batch login"}))
+	write(t, filepath.Join(photo, "list.txt"), text(map[int]string{20: " main", 50: " batch"}))
+	if got := shares(); len(got) != 0 {
+		t.Errorf("photo has changed nothing of its own, but got %v", got)
 	}
 }

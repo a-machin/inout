@@ -1367,6 +1367,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
 			info.SamePlace = same[r.ID]
+			info.SameUntold = len(info.SamePlace) > 0 && s.same.low()
 		}
 		if r.Role != "" {
 			if _, ok := labels[r.Role]; !ok {

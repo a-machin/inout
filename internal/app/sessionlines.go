@@ -67,6 +67,7 @@ const (
 	actDecisions
 	actClose
 	actKeep
+	actTokenUse // opens Settings, for the token use setting
 )
 
 // lineSeg is a piece of a line in one style.
@@ -527,7 +528,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	same := sameLines(th, f.Same)
+	same := sameLines(th, f.Same, t.SameUntold)
 	if h < sameRoom && len(same) > 0 {
 		if same = same[:1]; t.NeedsYou != "" || t.Look != "" {
 			same = nil // what it asks comes first, and the row has the mark

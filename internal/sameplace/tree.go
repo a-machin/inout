@@ -165,7 +165,7 @@ func (t *Tree) Meets(o *Tree, file string, spans []Span) (fn string, ok bool) {
 	if len(spans) == 0 {
 		// Only a file main hasn't got is the same new file.
 		theirs := o.files[file]
-		return "", len(theirs) == 1 && theirs[0].Old == 0 && theirs[0].OldN == 0
+		return "", len(theirs) == 1 && theirs[0].Old == 0 && theirs[0].OldN == 0 && !theirs[0].Mains
 	}
 	return meet(edit, without(o.spots(file), t.spots(file)))
 }

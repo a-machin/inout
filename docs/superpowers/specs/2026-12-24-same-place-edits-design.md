@@ -62,15 +62,19 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 - Agents other than Claude, sessions in other repos, and closed sessions' branches.
 - The main checkout, until a session there edits a file in it: what's changed there may be the user's own. From then on all of it counts as that session's.
 - A session merging others into a batch has their changes too, so an edit can be told of both the batch's session and the one that made the change.
+- A session started from main, compared with one started from an unmerged batch, sees all the batch's changes as that session's. They are unmerged changes it will meet, but the name can be of a session that didn't make them.
+- A session that takes back one of the batch's changes. It looks the same as main never having had it.
 - A merge done on GitHub shows once the repo has been fetched. A squashed one still shows as unmerged until the branch is brought up to date or its session closed.
 - A branch with more than 3,000 changed files or 16 MB of changes.
 - The marks are on the rows of a project's sessions and the top level's, not in Everything or on a harness's row.
 
 ## Does it spend tokens without being asked?
 
-A little. InOut calls no model and types nothing into a session. It adds one line to what a session reads, at most once for each pair of sessions and file: 214 characters in the example above, about 50 tokens. If several other sessions have changed the same place, it's up to three lines at once. Nothing is added when there's no clash.
+Token use: on high, one line added to a session as it edits, 211 characters in the example above (about 50 tokens), at most once for each pair of sessions and file, and up to three at once. Nothing on low. No model is called and nothing is typed into a session.
 
-It stays on when InOut's token use is set to low. It's a warning the session needs, like a forum post, and costs far less than the merge it saves. So the code has no place marked for that setting's check.
+On low the mark and the Session block's lines stay, as they come from git and cost nothing. The block then says "Off: token use is low", and a click on it opens Settings. A clash that wasn't said on low is said at the next edit there once it's back on high. There's no key to send the note once, as the mark already says what it would.
+
+The check goes in one place, marked TOKEN USE in `newSamePlaces` (internal/server/sameplace.go). Until the setting is there that place says low, so no session is told anything. This branch waits for the setting before it merges.
 
 ## When my turn comes
 
@@ -85,6 +89,7 @@ Run in this order from the worktree. It stops at the first failure.
 
 Then by hand, in a throwaway InOut with its own home, settings and state folders and a made-up repo with two worktrees. A stand-in plays each Claude, so no tokens are spent:
 
-7. Photo upload edits `handleKey`, then Login page does. Login page is told once, a second edit isn't, and both rows and the Session block have the mark.
+7. With the token use setting on high: Photo upload edits `handleKey`, then Login page does. Login page is told once, a second edit isn't, and both rows and the Session block have the mark.
 8. Photo upload is merged into main, and the marks go within 30 seconds.
-9. Time 20 hooks before an edit against 20 before a read, which does no work for this. The aim is under 10 ms more each.
+9. On low, Login page is told nothing and the block says so.
+10. Time 20 hooks before an edit against 20 before a read, which does no work for this. The aim is under 10 ms more each.

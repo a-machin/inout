@@ -33,6 +33,10 @@ const (
 	filesAtOnce = 400
 )
 
+// ErrTooBig is a tree with too much changed to compare. Trying again is no
+// use until it or main has changed.
+var ErrTooBig = errors.New("there's too much changed to compare")
+
 // Find is the root of the working tree that path is in, and the git folder
 // that every working tree of its repo shares; both "" outside git. path need
 // not exist. It reads files and runs nothing.
@@ -100,7 +104,7 @@ func Real(path string) string {
 // Read reads what the working tree at root has that main doesn't, committed
 // or not. It asks git and changes nothing.
 func Read(ctx context.Context, root string) (*Tree, error) {
-	main, err := mainOf(ctx, root)
+	main, err := Main(ctx, root)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +127,7 @@ func Read(ctx context.Context, root string) (*Tree, error) {
 		return nil, err
 	}
 	if len(t.files) > mostFiles {
-		return nil, fmt.Errorf("%d changed files are too many to compare", len(t.files))
+		return nil, ErrTooBig
 	}
 	t.stamp()
 	return t, nil
@@ -138,25 +142,39 @@ func (t *Tree) stamp() {
 	}
 }
 
-// Split is the last commit that two related trees both have, heads being
-// theirs.
-func Split(ctx context.Context, root string, heads [2]string) (string, error) {
-	out, err := git(ctx, root, "merge-base", heads[0], heads[1])
-	return strings.TrimSpace(string(out)), err
+// Split is the last commit that t and o, which are related, both have. When
+// each has merged main in there's one of main's and one of their shared
+// branch's, and it's the branch's: from main's, the branch's changes would
+// count as each one's own.
+func (t *Tree) Split(ctx context.Context, o *Tree) (string, error) {
+	out, err := git(ctx, t.Root, "merge-base", "--all", t.head, o.head)
+	if err != nil {
+		return "", err
+	}
+	all := strings.Fields(string(out))
+	for _, c := range all {
+		if t.commits[c] {
+			return c, nil
+		}
+	}
+	if len(all) == 0 {
+		return "", errors.New("they share no commit")
+	}
+	return all[0], nil
 }
 
-// From is t as it differs from commit, in place of main. What main has done
-// since is left out: a branch that has taken main in didn't make it.
+// From is t as it differs from commit, in place of main. What it has from main
+// since then, up to when it last took main in, is left out as not its own.
 func (t *Tree) From(ctx context.Context, commit string) (*Tree, error) {
 	files, err := diff(ctx, t.Root, commit)
 	if err != nil {
 		return nil, err
 	}
 	if len(files) > mostFiles {
-		return nil, fmt.Errorf("%d changed files are too many to compare", len(files))
+		return nil, ErrTooBig
 	}
-	if _, err := git(ctx, t.Root, "merge-base", "--is-ancestor", t.Main, commit); err != nil {
-		mains, err := diff(ctx, t.Root, commit, t.Main, "--")
+	if _, err := git(ctx, t.Root, "merge-base", "--is-ancestor", t.base, commit); err != nil {
+		mains, err := diff(ctx, t.Root, commit, t.base, "--")
 		if err != nil {
 			return nil, err
 		}
@@ -224,9 +242,9 @@ func diff(ctx context.Context, root, from string, rest ...string) (map[string][]
 	return parseDiff(bytes.NewReader(out))
 }
 
-// mainOf is main's commit: that of main or master, or of what origin's HEAD
+// Main is main's commit: that of main or master, or of what origin's HEAD
 // names. origin's copy is used when it's ahead of the local one.
-func mainOf(ctx context.Context, root string) (string, error) {
+func Main(ctx context.Context, root string) (string, error) {
 	const format = "--format=%(refname) %(objectname) %(symref)"
 	refs := func(names ...string) (map[string]string, string, error) {
 		out, err := git(ctx, root, append([]string{"for-each-ref", format}, names...)...)
@@ -311,7 +329,7 @@ func runGit(ctx context.Context, root string, args []string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &out, &said, pipeWait
 	if err := cmd.Run(); err != nil {
 		if out.full {
-			return nil, errors.New("there's too much changed to compare")
+			return nil, ErrTooBig
 		}
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
 	}

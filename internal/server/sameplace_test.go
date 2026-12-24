@@ -50,6 +50,7 @@ func twoSessions(t *testing.T) (p *samePlaces, login, photo string, changes func
 		end:  reads.Done,
 		done: done,
 		now:  time.Now,
+		low:  func() bool { return false },
 		in:   map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{},
 	}
 	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, photo)) }
@@ -190,6 +191,50 @@ func TestSessionWorksWhereItEdits(t *testing.T) {
 	}
 }
 
+// On low no session is told, but the marks are still made. Back on high it's
+// told, as it never was.
+func TestSamePlaceOnLowTokenUse(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	low := true
+	p.low = func() bool { return low } // only asked on this goroutine
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	if told := changeKeys(t, p, "login", login, "b := 2", "b := 20"); told != "" {
+		t.Errorf("on low it was told %q", told)
+	}
+	marksBecome(t, p, login, photo, "login", []protocol.SamePlace{{Tab: "photo", File: "keys.go", Func: "handleKey"}})
+	low = false
+	if told := changeKeys(t, p, "login", login, "b := 20", "b := 21"); !strings.Contains(told, "Photo upload") {
+		t.Errorf("back on high it was told %q", told)
+	}
+}
+
+// Until the setting's check is wired in, nothing is told.
+func TestSamePlaceTellsNothingUnchecked(t *testing.T) {
+	if !newSamePlaces(&Server{}).low() {
+		t.Error("a session would be told with nothing checking token use: this test goes once the setting's check is in")
+	}
+}
+
+// A merge made from the main checkout, by a session that has edited nothing
+// there, clears the marks too.
+func TestSamePlaceGoesOnceMergedFromTheMainCheckout(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	_, repo := sameplace.Find(login)
+	repo = filepath.Dir(repo)
+	p.sessions = func() []openSession {
+		return p.openIn(append(sessionsIn(login, photo), &Tab{Record: store.TabRecord{ID: "main", Name: "Recipe app", Kind: "claude", Cwd: repo}}))
+	}
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	changeKeys(t, p, "login", login, "b := 2", "b := 20")
+	marksBecome(t, p, login, photo, "login", []protocol.SamePlace{{Tab: "photo", File: "keys.go", Func: "handleKey"}})
+	gitIn(t, photo, "commit", "-q", "-am", "photo")
+	gitIn(t, repo, "merge", "-q", "photo-upload")
+	p.hook("main", claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	marksBecome(t, p, login, photo, "login", nil)
+}
+
 // Both started from a branch that isn't merged, as sessions building on a batch
 // do: a clash is still found, and the batch's own changes aren't one.
 func TestSamePlaceOnASharedBranch(t *testing.T) {
@@ -210,11 +255,11 @@ func TestMainCheckoutCountsOnceEdited(t *testing.T) {
 	p, login, _, _ := twoSessions(t)
 	_, repo := sameplace.Find(login)
 	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, filepath.Dir(repo))) }
-	if got := p.sessions(); len(got) != 1 || got[0].tab != "login" {
+	if got := p.sessions(); len(got) != 2 || got[0].apart || !got[1].apart {
 		t.Errorf("before it edits: %+v", got)
 	}
 	p.in["photo"] = filepath.Join(filepath.Dir(repo), "keys.go")
-	if got := p.sessions(); len(got) != 2 {
+	if got := p.sessions(); len(got) != 2 || got[1].apart {
 		t.Errorf("after: %+v", got)
 	}
 }

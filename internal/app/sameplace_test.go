@@ -59,12 +59,30 @@ func TestSameLines(t *testing.T) {
 			[]string{"≈ Near the same lines as A", "  keys.go", "≈ Near the same lines as B", "  keys.go and 1 more file", "  and 1 more session"}},
 	} {
 		var got []string
-		for _, l := range sameLines(theme.Default(), c.same) {
+		for _, l := range sameLines(theme.Default(), c.same, false) {
 			got = append(got, l.text())
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// On low the block says no session is told, and a click there opens Settings.
+func TestSameLinesOnLowTokenUse(t *testing.T) {
+	tabs := sessionTabs()
+	tabs[3].SamePlace = []protocol.SamePlace{{Tab: "a", File: "pane/text.go", Func: "drawBox"}}
+	tabs[3].SameUntold = true
+	h := sessionWindow(t, "k", tabs)
+	if got := sessionText(h); !strings.Contains(got, "text.go, drawBox\n  Off: token use is low") {
+		t.Fatalf("the block:\n%s", got)
+	}
+	clickSession(h, "Off: token use")
+	if !h.m.placeShowing() {
+		t.Error("the click didn't open Settings")
+	}
+	if got := sameLines(theme.Default(), nil, true); len(got) != 0 {
+		t.Errorf("with nothing in the same place: %v", got)
 	}
 }
 

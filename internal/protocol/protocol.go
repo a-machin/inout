@@ -813,6 +813,9 @@ type TabInfo struct {
 	// SamePlace is the other sessions with unmerged changes in the same place
 	// as this one's, by their order.
 	SamePlace []SamePlace `json:"samePlace,omitempty"`
+	// SameUntold is set with SamePlace while token use is low, when no session
+	// is told of it as it edits.
+	SameUntold bool `json:"sameUntold,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
 	// LookCleared is when a session last put the tab's flag out, as it was

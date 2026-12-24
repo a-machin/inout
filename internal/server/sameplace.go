@@ -36,7 +36,12 @@ const (
 )
 
 // openSession is a Claude session with a tab, and the folder it works in.
-type openSession struct{ tab, name, root, repo string }
+type openSession struct {
+	tab, name, root, repo string
+	// apart is set in the main checkout until it has edited there: what's
+	// changed there is as likely the user's own, so it isn't compared.
+	apart bool
+}
 
 // samePlaces is what the server knows of what sessions have changed.
 type samePlaces struct {
@@ -48,6 +53,7 @@ type samePlaces struct {
 	now      func() time.Time
 	edit     time.Duration // afterEdit, or a test's
 	other    time.Duration // afterOther, or a test's
+	low      func() bool   // whether token use is low, when no session is told
 
 	mu    sync.Mutex
 	in    map[string]string // the file each tab last edited, for the folder it's in
@@ -72,14 +78,16 @@ func newSamePlaces(s *Server) *samePlaces {
 	p := &samePlaces{changed: s.resendTabs, begin: s.begin, end: s.wg.Done, done: s.done, now: time.Now, edit: afterEdit, other: afterOther,
 		in: map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{}}
 	p.sessions = func() []openSession { return p.openIn(s.tabs.Listed()) }
+	// TOKEN USE: the setting's one check goes here, in place of true, and the
+	// windows are sent the tabs again when it changes (resendTabs). Until it
+	// does nothing is told, as nothing may be spent unchecked.
+	p.low = func() bool { return true }
 	return p
 }
 
 // openIn is the Claude sessions among tabs, each with the folder it works in:
 // the working tree it last edited a file in, when that's of the repo it
-// started in or it started outside git, else the one it started in. One in the
-// main checkout counts once it has edited there: what's changed there before
-// that is as likely the user's own.
+// started in or it started outside git, else the one it started in.
 func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 	p.mu.Lock()
 	edited := make([]string, len(tabs))
@@ -101,7 +109,8 @@ func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 				o.root, o.repo, here = root, repo, true
 			}
 		}
-		if o.root != "" && (here || o.repo != filepath.Join(o.root, ".git")) {
+		o.apart = !here && o.repo == filepath.Join(o.root, ".git")
+		if o.root != "" {
 			out = append(out, o)
 		}
 	}
@@ -194,7 +203,7 @@ func (p *samePlaces) read(repo string) {
 		return
 	}
 	r.reading, r.due = true, time.Time{}
-	stale, had, broken := r.stale, r.known, r.failed
+	stale, had := r.stale, r.known
 	r.stale = nil
 	p.mu.Unlock()
 
@@ -207,8 +216,8 @@ func (p *samePlaces) read(repo string) {
 		case <-ctx.Done():
 		}
 	}()
-	sessions := slices.DeleteFunc(p.sessions(), func(o openSession) bool { return o.repo != repo })
-	known, failed := readChanges(ctx, sessions, had, stale, broken)
+	sessions := slices.DeleteFunc(p.sessions(), func(o openSession) bool { return o.repo != repo || o.apart })
+	known, failed := readChanges(ctx, sessions, had, stale)
 	marks := marksOf(sessions, known)
 
 	p.mu.Lock()
@@ -239,11 +248,15 @@ func (p *samePlaces) read(repo string) {
 // changesKnown is what each session of a repo has changed. It's never changed
 // once made.
 type changesKnown struct {
+	main  string                     // main's commit
 	trees map[string]*sameplace.Tree // by root, against main
 	// splits are where two related trees split, by their last commits, and
 	// views a tree against such a commit, by its root and the commit.
 	splits map[[2]string]string
 	views  map[[2]string]*sameplace.Tree
+	// big are those with too much changed to compare, by root and what they
+	// were read against ("" for main).
+	big map[[2]string]bool
 }
 
 // pair is the trees at roots a and b as they're compared with each other: from
@@ -266,39 +279,43 @@ func (k changesKnown) pair(a, b string) (as, bs *sameplace.Tree) {
 }
 
 // readChanges reads the working trees of sessions, keeping those in had that
-// aren't stale and whose main hasn't moved. One that failed before is left
-// until it's stale. With fewer than two there's nothing to compare, and none
-// is read.
-func readChanges(ctx context.Context, sessions []openSession, had changesKnown, stale, broken map[string]bool) (changesKnown, map[string]error) {
+// aren't stale and whose main hasn't moved. One that failed is tried again,
+// unless it was too big and nothing has changed since. With fewer than two
+// there's nothing to compare, and none is read.
+func readChanges(ctx context.Context, sessions []openSession, had changesKnown, stale map[string]bool) (changesKnown, map[string]error) {
 	var roots []string
 	for _, o := range sessions {
 		if !slices.Contains(roots, o.root) {
 			roots = append(roots, o.root)
 		}
 	}
-	known := changesKnown{trees: map[string]*sameplace.Tree{}, splits: map[[2]string]string{}, views: map[[2]string]*sameplace.Tree{}}
+	known := changesKnown{trees: map[string]*sameplace.Tree{}, splits: map[[2]string]string{}, views: map[[2]string]*sameplace.Tree{}, big: map[[2]string]bool{}}
 	failed := map[string]error{}
 	if len(roots) < 2 {
 		return known, failed
 	}
-	main := ""
+	// Main may have moved with none of these stale, when it was merged into
+	// from elsewhere. With no answer each read says for itself.
+	main, _ := sameplace.Main(ctx, roots[0])
 	read := func(root string) {
 		t, err := sameplace.Read(ctx, root)
 		if err != nil {
 			delete(known.trees, root)
 			failed[root] = err
+			known.big[[2]string{root, ""}] = errors.Is(err, sameplace.ErrTooBig)
 			return
 		}
 		known.trees[root], main = t, t.Main
 	}
 	for _, root := range roots {
 		switch t := had.trees[root]; {
-		case stale[root] || t == nil && !broken[root]:
-			read(root)
-		case t != nil:
+		case t != nil && !stale[root]:
 			known.trees[root] = t
+		case t == nil && !stale[root] && had.big[[2]string{root, ""}] && had.main == main:
+			failed[root] = sameplace.ErrTooBig
+			known.big[[2]string{root, ""}] = true
 		default:
-			failed[root] = errors.New("it couldn't be read before")
+			read(root)
 		}
 	}
 	// Main may have moved since the others were read, or while these were.
@@ -310,6 +327,8 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 		}
 	}
 
+	known.main = main
+
 	view := func(root, split string) error {
 		key := [2]string{root, split}
 		t := known.trees[root]
@@ -320,11 +339,17 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 			known.views[key] = v
 			return nil
 		}
-		v, err := t.From(ctx, split)
-		if err == nil {
-			known.views[key] = v
+		if known.big[key] || had.big[key] && had.trees[root] == t {
+			known.big[key] = true
+			return sameplace.ErrTooBig
 		}
-		return err
+		v, err := t.From(ctx, split)
+		if err != nil {
+			known.big[key] = errors.Is(err, sameplace.ErrTooBig)
+			return err
+		}
+		known.views[key] = v
+		return nil
 	}
 	// Two that aren't related are compared as lines of main now, so each needs
 	// to know what main has done to the files the other changed.
@@ -344,7 +369,7 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 			split := cmp.Or(known.splits[heads], had.splits[heads])
 			if split == "" {
 				var err error
-				if split, err = sameplace.Split(ctx, a, heads); err != nil {
+				if split, err = as.Split(ctx, bs); err != nil {
 					failed[a] = err
 					continue
 				}
@@ -461,7 +486,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	}
 	file = filepath.ToSlash(file)
 
-	open := p.sessions()
+	low, open := p.low(), p.sessions()
 	p.mu.Lock()
 	p.in[tab] = edit.File
 	r := p.repos[repo]
@@ -478,7 +503,8 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	}
 	var clashes []clash
 	for _, o := range oneEach(r.sessions) {
-		if o.tab == tab || o.root == root || len(clashes) == mostTold {
+		// On low nothing is noted as told either, so it can be once it's high.
+		if low || o.tab == tab || o.root == root || len(clashes) == mostTold {
 			continue
 		}
 		mine, theirs := r.known.pair(root, o.root)

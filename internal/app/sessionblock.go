@@ -323,6 +323,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actTokenUse:
+		m.unpress()
+		return m.openSettings()
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:
