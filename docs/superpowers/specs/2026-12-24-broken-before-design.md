@@ -48,6 +48,15 @@ It never says a failure is fine, never runs a test again by itself, and the run 
 | Store after 1,000 runs | 10 MB | kept to by the code; that test says the size |
 | Text for one failing test | 600 characters | `TestWhatASessionReads` |
 
+**Measured** on 24 December, with other sessions' tests keeping the Mac very busy (load 30 to 44), so the times are rough:
+
+- A run that passes: 0.1 to 0.15 s more.
+- A run that fails, with 1,000 runs kept: 1.8 s more by the median of 12, 0.35 s by the fastest. That's over the 1 s on a Mac this busy. It was 5 s until the kept runs were read 16 at a time.
+- The store: 220 KB for 1,000 small runs.
+- What's added to the output: about 210 characters a failing test.
+
+Starting the tool with `go run` took 1.5 to 2 s each time, so `scripts/test` keeps it built, in `inout-tests/bin`, and builds it again when its source changes.
+
 ## Our calls
 
 - The session is told in the output alone. A tool would cost tokens in every session and has to be thought of.

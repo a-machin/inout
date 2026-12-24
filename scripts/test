@@ -284,6 +284,26 @@ bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TE
 GOFLAGS="${GOFLAGS:-} -buildvcs=false"
 export GOFLAGS
 
+# keeper starts scripts/testkeep with its arguments. It's built once, and again
+# when its source changes, as go run takes a second or two each time on a busy
+# Mac. INOUT_TEST_KEEP=run uses go run all the same.
+keeper() {
+	built=
+	if [ "${INOUT_TEST_KEEP:-}" != run ] && kept=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+		kept=$kept/inout-tests/bin
+		built=$kept/testkeep-$(cat go.mod scripts/testkeep/*.go | cksum | tr ' ' -)
+		if [ ! -x "$built" ] && mkdir -p "$kept" && go build -o "$built.$$" ./scripts/testkeep; then
+			mv "$built.$$" "$built"
+			find "$kept" -name 'testkeep-*' -mtime +7 -delete 2>/dev/null
+		fi
+	fi
+	if [ -x "$built" ]; then
+		nice "$built" "$@"
+	else
+		nice go run ./scripts/testkeep "$@"
+	fi
+}
+
 # tests runs go test in the folder $1 with the rest, through scripts/testkeep. If
 # that can't start, go test runs without it. If it dies, the run has failed.
 tests() {
@@ -293,7 +313,7 @@ tests() {
 		[ -n "$files" ] || files=$(mktemp -d "${TMPDIR:-/tmp}/inout-testkeep.XXXXXX") || files=
 		if [ -n "$files" ]; then
 			rm -f "$files/code"
-			nice go run ./scripts/testkeep -files "$files" ${in:+-dir "$in"} ${INOUT_TEST_BASE:+-base} $bare go test -timeout "$limit" "$@"
+			keeper -files "$files" ${in:+-dir "$in"} ${INOUT_TEST_BASE:+-base} $bare go test -timeout "$limit" "$@"
 			if [ -e "$files/code" ]; then # it started, so never run them again
 				code=$(cat "$files/code")
 				case $code in "" | *[!0-9]*) return 1 ;; esac

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -125,12 +126,29 @@ func prune(dir string, now time.Time) {
 	}
 }
 
+// atOnce is how many files load reads at a time. Opening one can take two
+// milliseconds on a Mac, which is two seconds for them all one by one.
+const atOnce = 16
+
 // load is every run kept, newest first. One that can't be read is left out.
 func load(dir string) []record {
+	files := saved(dir)
+	runs := make([]*record, len(files))
+	var wg sync.WaitGroup
+	for n := range atOnce {
+		wg.Go(func() {
+			for i := n; i < len(files); i += atOnce {
+				if r, err := read(filepath.Join(dir, files[i].Name())); err == nil {
+					runs[i] = &r
+				}
+			}
+		})
+	}
+	wg.Wait()
 	var out []record
-	for _, e := range saved(dir) {
-		if r, err := read(filepath.Join(dir, e.Name())); err == nil {
-			out = append(out, r)
+	for _, r := range runs {
+		if r != nil {
+			out = append(out, *r)
 		}
 	}
 	return out
