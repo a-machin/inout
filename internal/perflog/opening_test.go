@@ -41,8 +41,8 @@ func TestASlowStartSaysWhereItWent(t *testing.T) {
 		cause Cause
 		says  string
 	}{
-		{"before InOut's own code", slowStart(t, true, 3250*ms, StepProgram, 3*s, StepSettings, 100*ms, "Starting InOut", 200*ms), MacOS,
-			"Opening InOut took 3.3 s, with nothing on screen for 3.2 s. It took 3.0 s before any of InOut's own code ran: macOS starting the program, or the shell that became it."},
+		{"before InOut's own code", slowStart(t, true, 3250*ms, StepProgram, 3*s, StepSettings, 100*ms, "Starting InOut", 200*ms), Starting,
+			"Opening InOut took 3.3 s, with nothing on screen for 3.2 s. It took 3.0 s before any of InOut's own code ran: the computer starting the program, or the shell that became it."},
 		{"reading a file", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepSettings, 2*s, "Starting InOut", 200*ms), InOut, "2.0 s went on the settings file, most of it waiting"},
 		{"the terminal", slowStart(t, true, 2200*ms, StepProgram, 20*ms, StepTerminal, 2*s, "Starting InOut", 200*ms), Terminal, "2.0 s went on setting up the terminal"},
 		{"the server", slowStart(t, true, 300*ms, StepProgram, 20*ms, "Waiting for the old server", 4*s, "Getting your tabs", 200*ms), TheServer,
@@ -125,8 +125,8 @@ func TestTwoSlowStartsOnABusyComputer(t *testing.T) {
 		mac.Load = 26
 		list[i].From, list[i].Kind, list[i].Mac = Window, KindSlow, mac
 	}
-	const want = "InOut was slow to open 2 times, the slowest 3.0 s, with nothing on screen for 3.0 s. It took 3.0 s before any of InOut's own code ran: macOS starting the program, or the shell that became it, while the computer was busy, with a load of 26 on 10 cores. Also 2.0 s went on the settings file, most of it waiting, such as for a file, while the computer was busy, with a load of 26 on 10 cores."
-	if e := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour)).Episodes[0]; e.Cause != MacOS || e.Says != want {
+	const want = "InOut was slow to open 2 times, the slowest 3.0 s, with nothing on screen for 3.0 s. It took 3.0 s before any of InOut's own code ran: the computer starting the program, or the shell that became it, while the computer was busy, with a load of 26 on 10 cores. Also 2.0 s went on the settings file, most of it waiting, such as for a file, while the computer was busy, with a load of 26 on 10 cores."
+	if e := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour)).Episodes[0]; e.Cause != Starting || e.Says != want {
 		t.Errorf("%s: %s", e.Cause, e.Says)
 	}
 }
