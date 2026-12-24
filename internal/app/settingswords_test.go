@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,6 +80,16 @@ func TestASmallWindowShowsWhatItIsNow(t *testing.T) {
 			if i < l.detail.H {
 				text += ansi.Strip(line.text) + "\n"
 			}
+		}
+		if h.m.editor(r.project, r.key) != nil {
+			// An editor draws under that, so its setting's own line has the value.
+			label, value := strings.Fields(r.label), strings.Fields(h.m.placeValue(r))
+			if !slices.ContainsFunc(strings.Split(h.plain(), "\n"), func(line string) bool {
+				return strings.Contains(strings.Join(strings.Fields(line), " "), strings.Join(append(label, value...), " "))
+			}) {
+				t.Errorf("no line has %s, now %q", r.label, value)
+			}
+			continue
 		}
 		if !strings.Contains(text, h.m.placeValue(r)) || r.usual != "" && !strings.Contains(text, "Default") {
 			t.Errorf("under %s:\n%s", r.label, text)

@@ -68,6 +68,14 @@ func TestFindPutsTheNameBeforeTheSentence(t *testing.T) {
 	}
 }
 
+// A shortcut called the same as a setting comes after it.
+func TestFindPutsLastAfterItsEqual(t *testing.T) {
+	entries := []Entry{{Name: "a", Label: "Sleep", Last: true}, {Name: "b", Label: "Sleep"}, {Name: "c", Label: "Other", About: "Sleep."}}
+	if got := NewFinder(entries).Find("sleep"); !slices.Equal(got, []int{1, 0, 2}) {
+		t.Errorf("found %v", got)
+	}
+}
+
 // Every setting there is comes first or near it for its own label, and for
 // its name in the file.
 func TestEverySettingIsFound(t *testing.T) {

@@ -44,3 +44,16 @@ func TestParseOwn(t *testing.T) {
 		}
 	}
 }
+
+// A slip in a shortcut is told from what could be a password.
+func TestNearly(t *testing.T) {
+	for text, want := range map[string]bool{
+		"": true, "ctrl+g": true, "ctlr+g": true, "ctr+g": true, "ctrll+g": true, "Ctrl+g": true, "crtl+shfit+g": true, "control+g": true, "opt+left": true,
+		"prefix F": true, "none prefix ctlr+g": true, "bar 5": true, "ctrl+a ctrl+b": true,
+		"hunter2": false, "escpe": false, "Tiger+7": false, "P+ssw0rd": false, "ctrl+hunter2": false, "+x": false, "bar hunter2": false, "ctrl+g hunter2": false,
+	} {
+		if got := Nearly(text); got != want {
+			t.Errorf("%q is nearly a shortcut: %v", text, got)
+		}
+	}
+}

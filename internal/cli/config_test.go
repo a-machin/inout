@@ -211,6 +211,23 @@ func TestConfigPrintsNothingFromABrokenFile(t *testing.T) {
 	}
 }
 
+// Nor is a shortcut that isn't nearly one, though the file can be read.
+func TestConfigDoesntPrintWhatIsntAShortcut(t *testing.T) {
+	r := newConfigRun(t)
+	const text = `{"vim": false, "keys": {"zoom": "Qwerty", "help": "ctrl+y"}}`
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), text)
+	bad := r.write(filepath.Join(r.computer.Home, "bad.json"), `{"inoutSetup": 1, "settings": `+text+`}`)
+	_, saved := r.run(nil, "save")
+	_, loaded := r.run([]string{"y"}, "load", bad)
+	if all := saved + loaded; strings.Contains(all, "Qwerty") {
+		t.Errorf("it's printed:\n%s", all)
+	}
+	slip := r.write(filepath.Join(r.computer.Home, "slip.json"), `{"inoutSetup": 1, "settings": {"keys": {"zoom": "ctlr+g"}}}`)
+	if _, out := r.run([]string{"y"}, "load", slip); !strings.Contains(out, "ctlr+g") {
+		t.Errorf("the slip isn't said:\n%s", out)
+	}
+}
+
 // What was left out is named, so it can be set on the other computer.
 func TestConfigSaveNamesWhatItLeftOut(t *testing.T) {
 	r := newConfigRun(t)
