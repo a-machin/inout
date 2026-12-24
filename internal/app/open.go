@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // openTarget hands target (a web address or a path) to the system to open,
@@ -32,6 +34,7 @@ var openTarget = func(target string, show bool) error {
 	case show:
 		args = []string{"-R"}
 	}
+	defer perflog.Ran("open")()
 	return exec.Command(name, append(args, target)...).Run()
 }
 

@@ -193,6 +193,12 @@
       "title": "Line numbers beside a session",
       "type": "string"
     },
+    "memoryNotice": {
+      "default": true,
+      "description": "When your computer has been very short of memory for a minute or so, InOut says so in its window. It names what takes the most: sessions you've left idle for two hours, or another program. It closes nothing, and warns you at most every four hours. Quiet hours don't stop it.",
+      "title": "Warn when memory is short",
+      "type": "boolean"
+    },
     "model": {
       "default": "",
       "description": "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project or role that names its own agent doesn't use this.",

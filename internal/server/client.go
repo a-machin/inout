@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -40,6 +41,7 @@ type client struct {
 	srv   *Server
 	name  string // what Tabs records as a tab's LastUser
 	conn  net.Conn
+	out   *countedConn // conn, as enc writes to it
 	enc   *protocol.Encoder
 	done  chan struct{} // closed when the client is dropped
 	wake  chan struct{} // something is queued
@@ -68,7 +70,7 @@ type client struct {
 	findBusy bool
 	findLast *protocol.Message
 
-	mu      sync.Mutex // guards the fields below; never held across a Term call
+	mu      perflog.Mutex // guards the fields below; never held across a Term call
 	greeted bool
 	build   string // the window's own build, from its hello ("" from an older window)
 	// takesChanges is that its hello said it takes tabs messages with only
@@ -179,8 +181,9 @@ type queuedScreen struct {
 }
 
 func newClient(s *Server, nc net.Conn, name string) *client {
+	out := &countedConn{Conn: nc}
 	return &client{
-		srv: s, name: name, conn: nc, enc: protocol.NewEncoder(nc),
+		srv: s, name: name, conn: nc, out: out, enc: protocol.NewEncoder(out),
 		done: make(chan struct{}), wake: make(chan struct{}, 1), ended: make(chan struct{}),
 		views: map[string]*view{}, sentSide: map[string]int64{},
 	}
@@ -210,7 +213,12 @@ func (c *client) serve() {
 		case err != nil:
 			return
 		}
-		if !c.handle(m) {
+		from := perflog.Begin()
+		stays := c.handle(m)
+		if m.Type != protocol.TypeCall { // call times those
+			perflog.End(perflog.Message, typeName(m.Type), from)
+		}
+		if !stays {
 			return
 		}
 	}
@@ -1774,6 +1782,7 @@ func (c *client) runView(v *view) {
 			case <-time.After(wait):
 			}
 		}
+		from := perflog.Begin()
 		c.mu.Lock()
 		claim := v.claim
 		v.claim = false
@@ -1816,6 +1825,7 @@ func (c *client) runView(v *view) {
 		}
 		select {
 		case <-q.written:
+			perflog.End(perflog.Screen, "", from)
 		case <-v.stop:
 			return
 		case <-c.done:
@@ -1958,9 +1968,14 @@ func (c *client) write() {
 			// Worked out now, not when it was queued, so it's against the last
 			// list written and not one this replaced.
 			if m.Type == protocol.TypeTabs && takesChanges {
+				from := perflog.Begin()
 				m = lists.Next(m)
+				perflog.End(perflog.List, "", from)
 			}
+			from, was := perflog.Begin(), c.out.n
 			err = c.enc.Send(m)
+			perflog.End(perflog.Send, m.Type, from)
+			perflog.Sent(m.Type, c.out.n-was)
 			if err != nil && m.Type == protocol.TypeTabs {
 				lists.Forget()
 			}
