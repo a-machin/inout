@@ -4,6 +4,7 @@
 package setups
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -85,6 +86,28 @@ func Runs(runs []setupfile.Run) []Row {
 	return rows
 }
 
+// Changes is what becomes of settings, in words.
+func Changes(all []setupfile.Change) []Row {
+	var rows []Row
+	for _, s := range all {
+		rows = append(rows, Row{s.What, s.Was + " → " + s.Now})
+	}
+	return rows
+}
+
+// Unsaid is rows without what looks like a password. It's for undoing, which
+// puts back what was here. What a setup brings is always said, as somebody has
+// to see what it would start before they say yes.
+func Unsaid(rows []Row) []Row {
+	out := slices.Clone(rows)
+	for i, r := range out {
+		if raw, err := json.Marshal(r.Says); err != nil || setupfile.LooksSecret("", raw) {
+			out[i].Says = "not shown, as it looks like it has a password in it"
+		}
+	}
+	return out
+}
+
 // Parts is what loading p would do, in words.
 func Parts(p setupfile.Plan) []Part {
 	var out []Part
@@ -93,10 +116,7 @@ func Parts(p setupfile.Plan) []Part {
 			out = append(out, Part{heading, rows})
 		}
 	}
-	var rows []Row
-	for _, s := range p.Settings {
-		rows = append(rows, Row{s.What, s.Was + " → " + s.Now})
-	}
+	rows := Changes(p.Settings)
 	for _, f := range p.Files {
 		says := "new"
 		switch f.Was {

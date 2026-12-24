@@ -96,7 +96,7 @@ func (g *Gate) Set(l Level) {
 }
 
 // Changed has f called after each change, one at a time and in order, until
-// stop is called. f must not call Set.
+// stop is called. The Gate's level can be read in f, but f must not call Set.
 func (g *Gate) Changed(f func(Level)) (stop func()) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -183,6 +183,7 @@ func (g *Gate) Text(u Use, full, short string) string {
 
 // MayWake is whether a session may be woken now, which starts a turn in it.
 // When it's false, what it was for is held, never dropped.
+// It calls nothing of its caller's, so it can be asked with a lock held.
 func (g *Gate) MayWake(u Use, needsAnswer bool) bool {
 	return needsAnswer || g.Level() == High || Listed(u).Low == Kept
 }

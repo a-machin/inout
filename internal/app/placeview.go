@@ -470,6 +470,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		add(plain.Foreground(t.Focus).Render(back), placeHit{1, ansi.StringWidth(back), func(m *Model) tea.Cmd {
 			if m.mayLeave("esc") {
 				m.settingsPage.drop()
+				m.placeGone() // without what wasn't saved
 			}
 			return nil
 		}})

@@ -39,7 +39,7 @@ A click on the quiet line opens the setting. Claude's record has the same line, 
 | Weekly run the user started | Works | Carries on | - |
 | First prompt of the harness and standing projects | The session opens and waits. The Session block says "Its first message wasn't sent: token use is low" | - | Sent for sessions started from then on |
 | Asking for a project's description | Isn't asked, and isn't marked as asked | - | Asked at that main agent's next prompt |
-| Forum wakes | As today until InOut performance holds them | Theirs | Theirs |
+| Forum wakes | As today until InOut performance holds those marked as able to wait. The rest always wake | Theirs | Theirs |
 
 **Being told a session has asked something.** A record sometimes flags a tab when Claude stopped on a question. On `low` a plain rule does part of that: when the last line of Claude's reply ends in a question mark, the tab is flagged with that line. It reads the reply from the conversation's file, as the record does, and calls no model. It misses a question in the middle of a reply, which is why the setting's words say so.
 

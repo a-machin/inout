@@ -260,11 +260,18 @@ func (e *setupsEditor) look(m *Model) {
 			parts = append(parts, setups.Part{Heading: "Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Those changes go too."})
 		}
 		parts = append(parts, setups.Part{Heading: "It would do this:", Rows: setupFiles(back)})
+		if len(back.Runs) > 0 {
+			parts = append(parts, setups.Part{Heading: "These start programs, or tell an agent what to do:", Rows: setups.Unsaid(setups.Runs(back.Runs))})
+		}
+		if len(back.Unread) > 0 {
+			parts = append(parts, setups.Part{Heading: "In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + "."})
+		}
 		e.show("What was here before the last setup was loaded comes back. Nothing has changed yet.", parts)
 	})
 }
 
 func setupFiles(b setupfile.Back) (rows []setups.Row) {
+	rows = setups.Unsaid(setups.Changes(b.Settings))
 	for _, f := range b.Files {
 		rows = append(rows, setups.Row{Name: f})
 	}
@@ -464,6 +471,9 @@ func (e *setupsEditor) room(m *Model, w, h int) (d themesRoom) {
 		default:
 			words(themeWord{do, "enter"})
 		}
+	}
+	if e.key == undoSetupKey && !e.busy && e.said == "" { // it looks by itself once it's gone into
+		words(themeWord{"See what it would do", "enter"})
 	}
 	if e.busy {
 		add(muted.Render("One moment…"))
