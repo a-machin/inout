@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/spend"
 )
 
@@ -48,8 +47,9 @@ func TestAProgramsNameIsNeverSaid(t *testing.T) {
 // What a call used is counted from claude's own answer, which has more in it
 // than is read: this one has the shape of a real one.
 func TestWhatACallUsedIsCounted(t *testing.T) {
-	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	dir := t.TempDir()
+	gate := spend.New(spend.High)
+	gate.Log = filepath.Join(dir, "token-use.jsonl")
 	program := filepath.Join(dir, "claude")
 	answer := `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","structured_output":{"title":"Kitchen timer"},` +
 		`"usage":{"input_tokens":2,"cache_creation_input_tokens":4048,"cache_read_input_tokens":649,"output_tokens":4,` +
@@ -59,7 +59,7 @@ func TestWhatACallUsedIsCounted(t *testing.T) {
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\necho '"+answer+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p, err := spend.New(spend.High).Asked(context.Background(), spend.Records)
+	p, err := gate.Asked(context.Background(), spend.Records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestWhatACallUsedIsCounted(t *testing.T) {
 	if got, err := Run(Ask{Permit: p, Claude: program, Model: "haiku", Cwd: dir, Timeout: 20 * time.Second}); err != nil || string(got) != `{"title":"Kitchen timer"}` {
 		t.Fatalf("got %s, %v", got, err)
 	}
-	b, err := os.ReadFile(paths.TokenUse())
+	b, err := os.ReadFile(gate.Log)
 	if want := `"use":"records","asked":true,"model":"haiku","in":2,"out":4,"cacheRead":649,"cacheWrite":4048}`; err != nil || !strings.HasSuffix(strings.TrimSpace(string(b)), want) {
 		t.Errorf("counted %s, %v, want it to end %s", b, err, want)
 	}

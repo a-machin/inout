@@ -81,6 +81,14 @@ func (s *Scheduler) Pending(tab string) bool {
 	return t != nil && (t.timer != nil || t.again)
 }
 
+// Running says whether an update of the tab's is going now.
+func (s *Scheduler) Running(tab string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tabs[tab]
+	return t != nil && t.running
+}
+
 // DropUnasked drops every update still to start that the user didn't ask for.
 // One going now isn't ended: its Permit does that.
 func (s *Scheduler) DropUnasked() {
