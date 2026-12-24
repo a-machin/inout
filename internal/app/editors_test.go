@@ -571,8 +571,11 @@ func TestAPluginsTableItDoesntDeclare(t *testing.T) {
 		wantSaid(t, table, pageRow(t, h, "accounts"), hiddenText)
 		goToRow(t, h, "accounts")
 		h.press("enter")
-		wantSaid(t, table, foot(t, h), "can't be undone")
 		text := pageText(t, h)
+		h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24}) // where the form has the whole width
+		small := pageText(t, h)
+		wantSaid(t, table, strings.Join(strings.Fields(small), " "), "can't be undone")
+		text += small
 		h.press("esc", "esc")
 		h.m.placeGroup(groupChanged)
 		if text += pageText(t, h); strings.Contains(text, "made-up-1") {
