@@ -378,7 +378,7 @@ func TestAnEntryGivenTwice(t *testing.T) {
 	if _, ok := s.Keys["zoom"]; ok || s.Keys["board"] != "ctrl+u" || len(s.ContextWindows) != 0 || len(s.Plugins) != 0 {
 		t.Errorf("%+v %+v %+v", s.Keys, s.ContextWindows, s.Plugins)
 	}
-	wantProblems(t, s, "1 keys.zoom: banana", "1 keys.board: is there twice, and this one counts", "2 contextWindows.m: whole number", "2 plugins.a: object")
+	wantProblems(t, s, "1 keys.zoom: has something", "1 keys.board: is there twice, and this one counts", "2 contextWindows.m: whole number", "2 plugins.a: object")
 }
 
 // Nothing Reload keeps is shared with what InOut is running on.
