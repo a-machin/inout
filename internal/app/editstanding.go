@@ -184,6 +184,16 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	}
 }
 
+func (e *standingEditor) Add() func(m *Model) {
+	form := e.form
+	return func(*Model) { e.toAdd(form) }
+}
+
+// toAdd has form, made for a project that isn't in the list any more, add it.
+func (e *standingEditor) toAdd(form *placeForm) {
+	e.form, e.was, form.buttons = form, nil, form.buttons[:2]
+}
+
 // save is Save. The folder and the role are looked for first, off the keys.
 func (e *standingEditor) save(m *Model) tea.Cmd {
 	p, form, was, at := m.settingsPage, e.form, e.was, e.at()
@@ -297,7 +307,7 @@ func (e *standingEditor) put(m *Model, at int, was, to json.RawMessage) {
 	c := tableChange("standingProjects", raw)
 	c.Refused = m.formBack("standingProjects", e.name, form, func() {
 		if e.form = form; e.at() < 0 {
-			e.was, form.buttons = nil, form.buttons[:2] // to be added again
+			e.toAdd(form)
 		}
 	})
 	if to == nil {

@@ -201,6 +201,11 @@ func (e *modelsEditor) pick(m *Model, i int) tea.Cmd {
 	return nil
 }
 
+func (e *modelsEditor) Add() func(m *Model) {
+	id, form := e.name, e.form
+	return func(m *Model) { e.form.fill(m, id, form.values()[0]) }
+}
+
 // add is Save for another model.
 func (e *modelsEditor) add(m *Model) tea.Cmd {
 	p, typed := m.settingsPage, e.form.values()

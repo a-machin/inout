@@ -474,6 +474,9 @@ func (e *setupsEditor) room(m *Model, w, h int) (d themesRoom) {
 			words(themeWord{do, "enter"})
 		}
 	}
+	if e.key == undoSetupKey && !e.busy && e.said == "" { // it looks by itself once it's gone into
+		words(themeWord{"See what it would do", "enter"})
+	}
 	if e.busy {
 		add(muted.Render("One moment…"))
 	}

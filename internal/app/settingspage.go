@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -440,6 +441,7 @@ type settingsPage struct {
 	mixed       bool                  // a colour's box was the last thing used, not its choices
 	leaving     bool                  // leaving has been asked for once, with something unsaved
 	leavingFor  string                // and what for: a group, a row, or a word for a way out
+	askedAt     time.Time             // when that was asked
 	mix         colourDials           // the dials while a colour is typed
 	mixLike     string                // the state the colour on them could be taken for
 
