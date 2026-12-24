@@ -37,11 +37,11 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 
 **Token use: none unasked.** It only runs when Ash picks it, or asks an agent to and then presses y. So it works the same with InOut's token use on low, and needs no check of that setting.
 
-When he does run it:
-
 A budget Ash has set counts as him asking (settled by the main agent, forum p52), so it holds on low too.
 
 With nobody asked, the change to the hook adds nothing for a session to read.
+
+When he does run it:
 
 - **InOut calls no model.**
 - **Text added to a hook:** about 254 tokens to each session asked, once, and about 92 more to a main agent. One told as it's about to stop takes one more turn, to commit and say where it got to.
@@ -125,8 +125,8 @@ A session that starts again after it stopped stays on the page as "working again
 Run from the worktree, in this order, stopping at the first failure:
 
 ```
-go vet ./internal/gitstate ./internal/protocol ./internal/keys ./internal/acts ./internal/mcp ./internal/cli ./internal/server ./internal/app
-scripts/test ./internal/gitstate ./internal/keys ./internal/acts
+go vet ./internal/claude ./internal/gitstate ./internal/protocol ./internal/keys ./internal/acts ./internal/mcp ./internal/cli ./internal/server ./internal/app
+scripts/test ./internal/claude ./internal/gitstate ./internal/keys ./internal/acts
 scripts/test ./internal/app -run 'TestFinishUpPage' -update
 scripts/test ./internal/app -run '(?i)(finishup|finishsays|keysset|showseverywhere|carryon|signedout)'
 scripts/test ./internal/server -run '(?i)(finishup|finishundo|carryon|handsover|hookstop)' -bench 'FinishUpWithNobodyAsked'
@@ -143,6 +143,6 @@ go build -o $T/inout ./cmd/inout
 scripts/seed-demo fakebin $T
 ```
 
-Then its window opens in a tab of my own, `scripts/seed-demo` fills it, and I run the command on three fake sessions: one with everything committed, one with a file left, one that keeps working. I check the ticks, `enter`, `a` and `c`, and that a no asks nobody. Then I quit that InOut from its own palette.
+Then its window opens in a tab of my own, `scripts/seed-demo` fills it, and I run the command on three fake sessions: one with everything committed, one with a file left, one that keeps working. I check the ticks, the files in `handovers/`, `enter`, `a` and `c`, and that a no asks nobody. Then I quit that InOut from its own palette.
 
 The agent half isn't in this turn: `finish-up-agents` only compiles once `agents-own-tab` and this are merged.
