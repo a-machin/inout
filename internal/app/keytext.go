@@ -11,6 +11,11 @@ func (m *Model) keyOr(a keys.Action) string {
 	return labelInPalette(a)
 }
 
+// columnsHidden says the columns are, and what brings them back.
+func (m *Model) columnsHidden() string {
+	return "The columns are hidden. " + m.keyOr(keys.Zoom) + " shows them"
+}
+
 // labelInPalette is how a sentence says action a is in the palette.
 func labelInPalette(a keys.Action) string { return `"` + a.Label() + `" in the palette` }
 

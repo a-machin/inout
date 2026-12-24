@@ -78,6 +78,9 @@ func defaultKeys(t *testing.T) *regexp.Regexp {
 
 // keySentences are what the window says in words with a key in them.
 func keySentences(h *harness) []string {
+	if h.m.helpUp() {
+		return h.m.helpLines().plain // all of it, not only what's on screen
+	}
 	out := []string{h.m.notice, h.m.noTabsText(), h.m.pinsEmpty()}
 	for _, r := range colRows(h) {
 		if r.Dim && (r.Kind == lrText || r.Kind == lrNote) {
@@ -94,8 +97,8 @@ var gapInWords = regexp.MustCompile(`^ |  |\( *\)| [,.]|· *(·|$)`)
 // an odd key no default shows anywhere, and with no keys at all none does
 // either, and no sentence or hint has a gap where one was.
 //
-// Help, the palette and the settings are left out: they show the README and
-// the settings' own text, and have tests of their own.
+// The palette and the settings are left out: they show the settings' own
+// text, and have tests of their own.
 func TestTheWindowNamesOnlyTheKeysSet(t *testing.T) {
 	list := func(t *testing.T) *harness { return listWindow(t, "b2") }
 	empty := func(t *testing.T) *harness { return colWindow(t, nil, nil, "") }
@@ -146,6 +149,8 @@ func TestTheWindowNamesOnlyTheKeysSet(t *testing.T) {
 			h.update(keyPress("ß"))
 		}},
 		{name: "a new project with the columns hidden", says: true, open: list, then: does(keys.Zoom, keys.NewProject)},
+		{name: "help", open: list, then: does(keys.Help)},
+		{name: "hiding the columns", says: true, open: list, then: does(keys.Zoom)},
 		{name: "arranging with no split", says: true, open: list, then: does(keys.ArrangePanes)},
 	}
 	for _, a := range []keys.Action{keys.Overview, keys.CatchUp, keys.Changes, keys.Timeline, keys.RecordFloat,
@@ -168,6 +173,9 @@ func TestTheWindowNamesOnlyTheKeysSet(t *testing.T) {
 				}
 				sentences := keySentences(h)
 				for _, text := range append(strings.Split(h.plain(), "\n"), sentences...) {
+					if strings.Contains(text, `"ctrl+b"`) || strings.Contains(text, "Tally wants ") {
+						continue // help's table of defaults, and a message it quotes
+					}
 					if k := old.FindStringSubmatch(text); k != nil {
 						t.Errorf("%s is a default key, and isn't set: %q", k[2], strings.TrimSpace(text))
 					}
@@ -177,7 +185,7 @@ func TestTheWindowNamesOnlyTheKeysSet(t *testing.T) {
 						t.Errorf("the bar has no key for %q", hint.Label)
 					}
 				}
-				if i := slices.IndexFunc(sentences, gapInWords.MatchString); set.gone && i >= 0 {
+				if i := slices.IndexFunc(sentences, gapInWords.MatchString); set.gone && i >= 0 && !h.m.helpUp() { // help is laid out in columns
 					t.Errorf("a gap where a key was: %q", sentences[i])
 				}
 			})

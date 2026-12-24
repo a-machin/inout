@@ -262,13 +262,17 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	}
 	n := m.waitingElsewhere(here) // the key goes on to the rest
 	text := "◆ " + strconv.Itoa(n) + " " + needYou(n)
-	key := ""
-	if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
+	keyTo := func(n int) string {
+		k := m.keymap.KeyFor(keys.GoToNeedsYou)
+		if k == "" || !keysShown {
+			return ""
+		}
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Focus).Render(shortKey(k)) + muted.Render(" "+goVerb(n))
+		return muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Focus).Render(shortKey(k)) + muted.Render(" "+goVerb(n))
 	}
-	if nameRoom := room - ansi.StringWidth("◆  needs you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
-		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " needs you"
+	key := keyTo(n)
+	if nameRoom := room - ansi.StringWidth("◆  needs you"+keyTo(1)); blocked == 1 && nameRoom >= 5 && name != "" {
+		text, key = "◆ "+ansi.Truncate(name, min(nameRoom, 42), "…")+" needs you", keyTo(1)
 	}
 	if ansi.StringWidth(text+key) > room {
 		key = ""

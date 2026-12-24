@@ -186,7 +186,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
 		t.Error("the instructions don't say when to use open_side_view and when offer_file")
 	}
-	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
+	if !strings.Contains(Instructions, "or work still running in the background. Clear it once it's settled.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
 		t.Errorf("instructions lack the session_notes line after flag's")
 	}
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||

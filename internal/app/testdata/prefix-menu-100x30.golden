@@ -1,4 +1,6 @@
 ╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
+│                                                                                                  │
+│                                                                                                  │
 ╭────────────────────────────────────────────────────────────────────────────╮                     │
 │ GLOBAL                    SESSION                 VIEW                     │                     │
 │ space   main harness      n p  next, previous     b       column 2         │                     │
@@ -7,23 +9,21 @@
 │ w       overview          t    new shell          z       hide columns     │                     │
 │ y       catch me up       c    new Claude         v       side view        │                     │
 │ g G     needs you, back   C    new, pick agent                             │                     │
-│ : /     palette           x    close              SPLIT                    │                     │
-│ J K     step projects     r    rename             s       split with a tab │                     │
-│ o ⇧tab  projects, last    X    clear its notes    - M     split last, main │                     │
-│ ? ,     help, settings    m    move to project    % "     new shell beside │                     │
-│ d Q     leave, stop all   < >  move up, down      +       Claude beside    │                     │
-│ I       improvements      L    reload tab         F ! =   fill, out, even  │                     │
-│                           H    closed tabs        ; { }   last pane, swap  │                     │
-│ PROJECT                   u    reopen closed      Z       arrange panes    │                     │
-│ S       project harness   R    Claude's record                             │                     │
-│ e       notes             Y    timeline                                    │                     │
-│ f       forum             i    its decisions                               │                     │
-│ B V     board, changes    W    improve prompt                              │                     │
-│ .       its settings      P    pins                                        │                     │
-│ \       project float     l    links                                       │                     │
-│ O       all notes         E    add a note                                  │                     │
-│                           a    ask a question                              │                     │
-│                           A    asks                                        │                     │
+│ : /     palette           x r  close, rename      SPLIT                    │                     │
+│ J K     step projects     X    clear its notes    s       split with a tab │                     │
+│ o ⇧tab  projects, last    m    move to project    - M     split last, main │                     │
+│ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │
+│ d Q     leave, stop all   L    reload tab         +       Claude beside    │                     │
+│ I       improvements      H u  closed, reopen     F ! =   fill, out, even  │                     │
+│                           R Y  record, timeline   ; { }   last pane, swap  │                     │
+│ PROJECT                   i    its decisions      Z       arrange panes    │                     │
+│ S       project harness   W    improve prompt                              │                     │
+│ e       notes             P    pins                                        │                     │
+│ f       forum             l    links                                       │                     │
+│ B V     board, changes    E    add a note                                  │                     │
+│ .       its settings      a    ask a question                              │                     │
+│ \       project float     A    asks                                        │                     │
+│ O       all notes                                                          │                     │
 │                                                                            │                     │
 │ ctrl+b again sends ctrl+b to the program                                   │                     │
 ╰────────────────────────────────────────────────────────────────────────────╯─────────────────────╯

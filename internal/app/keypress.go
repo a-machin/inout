@@ -492,7 +492,14 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openPalette(false)
 	case keys.Zoom:
 		m.stopSlide()
+		had := m.shellLayout().Mode
 		m.zoomed = !m.zoomed
+		if m.zoomed && !m.zoomSaid && m.shellLayout().Mode != had {
+			m.zoomSaid = true // once a window: after that they know
+			m.notice = m.columnsHidden()
+		} else if m.notice == m.columnsHidden() {
+			m.notice = ""
+		}
 		m.refocus()   // zoomed, the columns go
 		m.takeSides() // as for a resize
 		m.syncShow()

@@ -1,24 +1,24 @@
-╭────────────────────────────────────────────────────────────────────────╮gram ╮
-│ GLOBAL                    PROJECT                SESSION               │     │
-│ space   main harness      S    project harness   n p  next, previous   │     │
-│ |       global float      e    notes             tab  previous session │     │
-│ N       notifications     f    forum             1-9  go to session    │     │
-│ w       overview          B V  board, changes    t    new shell        │     │
-│ y       catch me up       .    its settings      c    new Claude       │     │
-│ g G     needs you, back   \    project float     C    new, pick agent  │     │
-│ : /     palette           O    all notes         x    close            │     │
-│ J K     step projects                            r    rename           │     │
-│ o ⇧tab  projects, last                           X    clear its notes  │     │
-│ ? ,     help, settings                           m    move to project  │     │
-│ d Q     leave, stop all                          < >  move up, down    │     │
-│ I       improvements                             L    reload tab       │     │
-│                                                  H    closed tabs      │     │
-│                                                  u    reopen closed    │     │
-│                                                  R    Claude's record  │     │
-│                                                  Y    timeline         │     │
-│                                                  i    its decisions    │     │
-│                                                  W    improve prompt   │     │
-│                                                                        │     │
-│ ? has every key                                                        │     │
-╰────────────────────────────────────────────────────────────────────────╯─────╯
+╭────────────────────────────────────────────────────────────────────────────╮ ╮
+│ GLOBAL                    PROJECT                 SESSION                  │ │
+│ space   main harness      O    all notes          E       add a note       │ │
+│ |       global float      SESSION                 a       ask a question   │ │
+│ N       notifications     n p  next, previous     A       asks             │ │
+│ w       overview          tab  previous session   VIEW                     │ │
+│ y       catch me up       1-9  go to session      b       column 2         │ │
+│ g G     needs you, back   t    new shell          arrows  focus a block    │ │
+│ : /     palette           c    new Claude         [       copy mode        │ │
+│ J K     step projects     C    new, pick agent    z       hide columns     │ │
+│ o ⇧tab  projects, last    x r  close, rename      v       side view        │ │
+│ ? ,     help, settings    X    clear its notes    SPLIT                    │ │
+│ d Q     leave, stop all   m    move to project    s       split with a tab │ │
+│ I       improvements      < >  move up, down      - M     split last, main │ │
+│ PROJECT                   L    reload tab         % "     new shell beside │ │
+│ S       project harness   H u  closed, reopen     +       Claude beside    │ │
+│ e       notes             R Y  record, timeline   F ! =   fill, out, even  │ │
+│ f       forum             i    its decisions      ; { }   last pane, swap  │ │
+│ B V     board, changes    W    improve prompt     Z       arrange panes    │ │
+│ .       its settings      P    pins                                        │ │
+│ \       project float     l    links                                       │ │
+│ ctrl+b again sends ctrl+b to the program                                   │ │
+╰────────────────────────────────────────────────────────────────────────────╯─╯
 prefix › waiting for a key · esc cancel                               InOut Term

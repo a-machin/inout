@@ -19,32 +19,32 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-╭────────────────────────────────────────────────────────────────────────────╮                                                                                                                         │
-│ GLOBAL                    SESSION                 VIEW                     │                                                                                                                         │
-│ space   main harness      n p  next, previous     b       column 2         │                                                                                                                         │
-│ |       global float      tab  previous session   arrows  focus a block    │                                                                                                                         │
-│ N       notifications     1-9  go to session      [       copy mode        │                                                                                                                         │
-│ w       overview          t    new shell          z       hide columns     │                                                                                                                         │
-│ y       catch me up       c    new Claude         v       side view        │                                                                                                                         │
-│ g G     needs you, back   C    new, pick agent                             │                                                                                                                         │
-│ : /     palette           x    close              SPLIT                    │                                                                                                                         │
-│ J K     step projects     r    rename             s       split with a tab │                                                                                                                         │
-│ o ⇧tab  projects, last    X    clear its notes    - M     split last, main │                                                                                                                         │
-│ ? ,     help, settings    m    move to project    % "     new shell beside │                                                                                                                         │
-│ d Q     leave, stop all   < >  move up, down      +       Claude beside    │                                                                                                                         │
-│ I       improvements      L    reload tab         F ! =   fill, out, even  │                                                                                                                         │
-│                           H    closed tabs        ; { }   last pane, swap  │                                                                                                                         │
-│ PROJECT                   u    reopen closed      Z       arrange panes    │                                                                                                                         │
-│ S       project harness   R    Claude's record                             │                                                                                                                         │
-│ e       notes             Y    timeline                                    │                                                                                                                         │
-│ f       forum             i    its decisions                               │                                                                                                                         │
-│ B V     board, changes    W    improve prompt                              │                                                                                                                         │
-│ .       its settings      P    pins                                        │                                                                                                                         │
-│ \       project float     l    links                                       │                                                                                                                         │
-│ O       all notes         E    add a note                                  │                                                                                                                         │
-│                           a    ask a question                              │                                                                                                                         │
-│                           A    asks                                        │                                                                                                                         │
-│                                                                            │                                                                                                                         │
-│ ctrl+b again sends ctrl+b to the program                                   │                                                                                                                         │
-╰────────────────────────────────────────────────────────────────────────────╯─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+╭───────────────────────────────────────────────────────────────────────────────────────────────────╮                                                                                                  │
+│ GLOBAL                    PROJECT                SESSION                 VIEW                     │                                                                                                  │
+│ space   main harness      S    project harness   n p  next, previous     b       column 2         │                                                                                                  │
+│ |       global float      e    notes             tab  previous session   arrows  focus a block    │                                                                                                  │
+│ N       notifications     f    forum             1-9  go to session      [       copy mode        │                                                                                                  │
+│ w       overview          B V  board, changes    t    new shell          z       hide columns     │                                                                                                  │
+│ y       catch me up       .    its settings      c    new Claude         v       side view        │                                                                                                  │
+│ g G     needs you, back   \    project float     C    new, pick agent                             │                                                                                                  │
+│ : /     palette           O    all notes         x r  close, rename      SPLIT                    │                                                                                                  │
+│ J K     step projects                            X    clear its notes    s       split with a tab │                                                                                                  │
+│ o ⇧tab  projects, last                           m    move to project    - M     split last, main │                                                                                                  │
+│ ? ,     help, settings                           < >  move up, down      % "     new shell beside │                                                                                                  │
+│ d Q     leave, stop all                          L    reload tab         +       Claude beside    │                                                                                                  │
+│ I       improvements                             H u  closed, reopen     F ! =   fill, out, even  │                                                                                                  │
+│                                                  R Y  record, timeline   ; { }   last pane, swap  │                                                                                                  │
+│                                                  i    its decisions      Z       arrange panes    │                                                                                                  │
+│                                                  W    improve prompt                              │                                                                                                  │
+│                                                  P    pins                                        │                                                                                                  │
+│                                                  l    links                                       │                                                                                                  │
+│                                                  E    add a note                                  │                                                                                                  │
+│                                                  a    ask a question                              │                                                                                                  │
+│                                                  A    asks                                        │                                                                                                  │
+│                                                                                                   │                                                                                                  │
+│ ctrl+b again sends ctrl+b to the program                                                          │                                                                                                  │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────────────────────────────────────────────────────────────────────────────╯
 prefix › waiting for a key · esc cancel

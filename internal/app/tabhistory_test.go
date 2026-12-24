@@ -196,11 +196,11 @@ func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed tabs") {
+	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed, reopen") {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "reopen closed") {
+	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "closed, reopen") {
 		t.Errorf("popup:\n%s", p)
 	}
 }

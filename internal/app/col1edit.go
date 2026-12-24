@@ -70,7 +70,7 @@ func (m *Model) newProject() tea.Cmd {
 	from := m.FocusedBlock()
 	m.Focus(BlockProjects)
 	if m.FocusedBlock() != BlockProjects {
-		m.notice = "The columns are hidden. " + m.keyOr(keys.Zoom) + " shows them"
+		m.notice = m.columnsHidden()
 		return nil
 	}
 	b := m.shell.projects

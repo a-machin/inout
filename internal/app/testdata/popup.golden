@@ -3,28 +3,28 @@
 │                                                                                                                      │
 │⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
 │                                                                                                                      │
-╭────────────────────────────────────────────────────────────────────────────╮                                         │
-│ GLOBAL                    SESSION                 VIEW                     │                                         │
-│ space   main harness      n p  next, previous     b       column 2         │                                         │
-│ |       global float      tab  previous session   arrows  focus a block    │                                         │
-│ N       notifications     1-9  go to session      [       copy mode        │                                         │
-│ w       overview          t    new shell          z       hide columns     │                                         │
-│ y       catch me up       c    new Claude         v       side view        │                                         │
-│ g G     needs you, back   C    new, pick agent                             │                                         │
-│ : /     palette           x    close              SPLIT                    │                                         │
-│ J K     step projects     r    rename             s       split with a tab │                                         │
-│ o ⇧tab  projects, last    X    clear its notes    - M     split last, main │                                         │
-│ ? ,     help, settings    m    move to project    % "     new shell beside │                                         │
-│ d Q     leave, stop all   < >  move up, down      +       Claude beside    │                                         │
-│                           L    reload tab         F ! =   fill, out, even  │                                         │
-│ PROJECT                   H    closed tabs        ; { }   last pane, swap  │                                         │
-│ S       project harness   u    reopen closed      Z       arrange panes    │                                         │
-│ e       notes             R    Claude's record                             │                                         │
-│ f       forum             Y    timeline                                    │                                         │
-│ B V     board, changes    i    its decisions                               │                                         │
-│ .       its settings      W    improve prompt                              │                                         │
-│ \       project float     P    pins                                        │                                         │
-│                                                                            │                                         │
-│ ctrl+b again sends ctrl+b to the program                                   │                                         │
-╰────────────────────────────────────────────────────────────────────────────╯─────────────────────────────────────────╯
+│⏺ Read(docs/specs/inout-design.md)                                                                                    │
+│  ⎿ Read 171 lines                                                                                                    │
+│                                                                                                                      │
+╭───────────────────────────────────────────────────────────────────────────────────────────────────╮                  │
+│ GLOBAL                    PROJECT                SESSION                 VIEW                     │                  │
+│ space   main harness      S    project harness   n p  next, previous     b       column 2         │                  │
+│ |       global float      e    notes             tab  previous session   arrows  focus a block    │                  │
+│ N       notifications     f    forum             1-9  go to session      [       copy mode        │                  │
+│ w       overview          B V  board, changes    t    new shell          z       hide columns     │                  │
+│ y       catch me up       .    its settings      c    new Claude         v       side view        │                  │
+│ g G     needs you, back   \    project float     C    new, pick agent                             │                  │
+│ : /     palette                                  x r  close, rename      SPLIT                    │                  │
+│ J K     step projects                            X    clear its notes    s       split with a tab │                  │
+│ o ⇧tab  projects, last                           m    move to project    - M     split last, main │                  │
+│ ? ,     help, settings                           < >  move up, down      % "     new shell beside │                  │
+│ d Q     leave, stop all                          L    reload tab         +       Claude beside    │                  │
+│                                                  H u  closed, reopen     F ! =   fill, out, even  │                  │
+│                                                  R Y  record, timeline   ; { }   last pane, swap  │                  │
+│                                                  i    its decisions      Z       arrange panes    │                  │
+│                                                  W    improve prompt                              │                  │
+│                                                  P    pins                                        │                  │
+│                                                                                                   │                  │
+│ ctrl+b again sends ctrl+b to the program                                                          │                  │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────╯──────────────────╯
 prefix › waiting for a key · esc cancel                                                                       InOut Term

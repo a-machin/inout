@@ -152,7 +152,7 @@ func TestReadmeITerm2SequencesAreTheirKeys(t *testing.T) {
 
 // The palette's cmd+k is never on its own in the README's text.
 func TestReadmeShowsCmdKBesideCtrlAltP(t *testing.T) {
-	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`)") {
+	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`)") {
 		t.Error("the README's section on the palette doesn't have both its direct keys")
 	}
 }

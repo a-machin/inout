@@ -708,6 +708,53 @@ func TestHelpHasEveryListKey(t *testing.T) {
 	}
 }
 
+// The README under the key list names the keys that are set, however it
+// writes them, and leaves a key that's still the default as it is.
+func TestHelpsReadmeNamesTheKeysSet(t *testing.T) {
+	was := keys.Resolve(testSettings(t))
+	s := testSettings(t)
+	s.Prefix = "ctrl+a"
+	s.Keys = map[string]string{"new-tab": "ctrl+n", "forum": "prefix F", "reopen-tab": "none", "float": "ctrl+g",
+		"catch-up": "none prefix none", "focus-down": "ctrl+shift+u", "record-float": "none", "notes": "none prefix e"}
+	now := keys.Resolve(s)
+	for md, want := range map[string]string{
+		"New shell (`ctrl+t`, or a click)":                        "New shell (`ctrl+n`, or a click)",
+		"The prefix then `f` opens it":                            "`ctrl+a F` opens it",
+		"press `ctrl+b` then `Z`, or `ctrl+b` `!`":                "press `ctrl+a Z`, or `ctrl+a !`",
+		"Press `ctrl+b`, let go":                                  "Press `ctrl+a`, let go",
+		"`ctrl+shift+t` reopens it":                               "`ctrl+a u` reopens it",
+		"The prefix then `y` (or \"Catch me up\" in the palette)": "\"Catch me up\" in the palette",
+		"`ctrl+shift+h` / `j` / `k` / `l` go":                     "`ctrl+shift+h` / `ctrl+shift+u` / `ctrl+shift+k` / `ctrl+shift+l` go",
+		"`ctrl+shift+e` (or the prefix then `e`) goes":            "`ctrl+a e` goes",
+		"| `ctrl+\\` | the float |":                               "| `ctrl+g` | the float |",
+		"`ctrl+n` moves down, `esc` closes, `f` filters":          "`ctrl+n` moves down, `esc` closes, `f` filters",
+		"| `prefix` | First key | `\"ctrl+b\"` |":                 "| `prefix` | First key | `\"ctrl+b\"` |",
+		"```\nctrl+b\n```":                                        "```\nctrl+b\n```",
+	} {
+		if got := readmeWithKeys(md, was, now, keys.Action.Label); got != want {
+			t.Errorf("%s\n got %s\nwant %s", md, got, want)
+		}
+	}
+	if got := readmeWithKeys(inout.Readme, was, was, keys.Action.Label); got != inout.Readme {
+		t.Error("with nothing changed the README isn't as it's written")
+	}
+}
+
+// The built-in plugins' keys are swapped as InOut's own are.
+func TestHelpsReadmeNamesAPluginsKey(t *testing.T) {
+	for own, want := range map[string]string{"prefix U": `ctrl+b U (or "Improvements" in the palette) opens the global float`, "prefix none": `"Improvements" in the palette opens the global float`} {
+		h := start(t, testSettings(t), 200, 50, threeTabs)
+		h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+		s := h.m.set
+		s.Keys = map[string]string{"improvements.show": own}
+		h.m.applySettings(s)
+		h.m.do(keys.Help)
+		if page := strings.Join(h.m.helpLines().plain, " "); !strings.Contains(page, want) {
+			t.Errorf("%s: help has no %q", own, want)
+		}
+	}
+}
+
 // Help draws the README's markdown, so none of its marks show.
 func TestHelpDrawsTheReadmesMarks(t *testing.T) {
 	plain := lipgloss.NewStyle()

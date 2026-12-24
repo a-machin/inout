@@ -268,6 +268,7 @@ type Model struct {
 	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
+	zoomSaid    bool                // how to get the columns back has been said
 	dock        dockState           // the plugin strip under the open session's terminal
 	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
 	dockExits   []time.Time         // when the strip's program was last started again

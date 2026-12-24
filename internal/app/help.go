@@ -15,7 +15,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -525,7 +524,7 @@ func (m *Model) helpLines() *helpPage {
 	add("")
 	add(title.Render("…then the README"))
 	add("")
-	for _, l := range readmeLines(inout.Readme, heading, keyStyle, text) {
+	for _, l := range readmeLines(m.readme(), heading, keyStyle, text) {
 		add(l)
 	}
 	for len(out) > 0 && out[len(out)-1] == "" {

@@ -375,20 +375,20 @@ Two or more open tabs can share the session panel (the part of the window beside
 
 ### The quick keys
 
-Press `ctrl+b`, let go, then one of these:
+Press `ctrl+b`, let go, then the second key:
 
 | Key | What it does |
 | --- | --- |
-| `M` | Puts this project's main agent on the left of the session you're in, or on another side if there's no room. Again from that session takes it out |
-| `-` | Puts the session you were in before this one beside it. You stay where you are |
-| `%` / `"` | Opens a new shell on the right / below, and you type in it |
-| `+` | Opens a new Claude beside this session, and you type in it |
-| `;` | Goes to the pane you were in before this one. Again comes back |
-| `{` / `}` | Swaps this pane with the one before / after it |
-| `=` | Makes the panes even |
-| `!` | Takes this pane out of the split. Its tab stays open. With two panes that ends the split |
+| `ctrl+b` `M` | Puts this project's main agent on the left of the session you're in, or on another side if there's no room. Again from that session takes it out |
+| `ctrl+b` `-` | Puts the session you were in before this one beside it. You stay where you are |
+| `ctrl+b` `%` / `ctrl+b` `"` | Opens a new shell on the right / below, and you type in it |
+| `ctrl+b` `+` | Opens a new Claude beside this session, and you type in it |
+| `ctrl+b` `;` | Goes to the pane you were in before this one. Again comes back |
+| `ctrl+b` `{` / `ctrl+b` `}` | Swaps this pane with the one before / after it |
+| `ctrl+b` `=` | Makes the panes even |
+| `ctrl+b` `!` | Takes this pane out of the split. Its tab stays open. With two panes that ends the split |
 
-In a split these need no `ctrl+b`:
+In a split these are one press:
 
 | Key | What it does |
 | --- | --- |
@@ -494,11 +494,11 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 | `up` / `ctrl+p` / `ctrl+k` | Previous result |
 | `tab` / `shift+tab` | The first result of the next / previous group (going round) |
 | `enter` | Go to the highlighted result and close search: into column 2 for a project, the terminal for a session, the project's forum for a post (a click does the same) |
-| `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new session with `ctrl+t`, say) |
+| `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new shell opened with `ctrl+t`, for example) |
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to search, and it lists matches in four groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s settings". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float over the terminal. Type to search, and it lists matches in four groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" its notes as "Open <project>'s notes", its changes as "Open <project>'s changes" and its settings as "Open <project>'s settings". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -544,7 +544,7 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 ## The project float and the global float
 
-There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Improvements and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
+There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Improvements and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. The prefix then `\` and the prefix then `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
 The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. One with something that needs you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
 
@@ -764,7 +764,7 @@ The harness is the Claude you talk to about any project: what's going on, starti
 
 Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in.
 
-After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area.
+The prefix then `space` and the prefix then `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area.
 
 Tell it what you want to work on ("I want to do AB-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the Decisions tab, which needs the decisions plugin. A one-session project that turns out bigger asks you before a planner is put above it.
 
@@ -811,11 +811,11 @@ Column 2 has it in every project of the repo:
  ☐ Board               3 · 1
 
  PROJECT
- ✳ Project harness       ^⇧s
- ✎ Notes                 ^⇧e
- # Forum                ^b f
+ ✳ Project harness
+ ✎ Notes
+ # Forum
 
- SESSIONS 2          ^t +new
+ SESSIONS 2             +new
  1 1A1 Sending             ◌
  2 zsh
 ```
