@@ -47,7 +47,8 @@ A value that looks like a password or key is left out of answers, and the list o
 
 A plugin can keep a password under a name that doesn't say so. So its value is only shown, returned, listed or kept when the plugin declares it as a switch, a number or a choice, and the value fits. Otherwise it's "set, not shown". `settings.PluginSettings.Shows` decides, as it does for the settings page and `inout config`. The server gives it what the plugins it has loaded declare, for changes and undos alike, so a switch can be put back and that undone again.
 
-- An agent can still set one. The question says it can't be undone.
+- A value is read as what the plugin declares: `on` and `off`, or its own two words, for a switch, a whole number in its range, one of its choices, or text as it was typed. Anything that doesn't fit is refused without saying it back, and so is a table with one in it. A setting the plugin doesn't declare can be anything.
+- An agent can still set a text. The question says it can't be undone.
 - The question starts with "a new text of 34 characters, not shown · v shows it". `v` shows the whole of it, in that question only, and `v` again hides it. It isn't in an answer, the list of changes, a log or a notification.
 - `y` works without pressing `v`, as you may be on a shared screen and know what it is.
 - InOut's own settings that are programs are whole from the start. A plugin can't say yet that a text setting is safe to show, or is a command, so those start hidden too. Its `shown` and `runs` marks come with the `setting-editors` branch.
