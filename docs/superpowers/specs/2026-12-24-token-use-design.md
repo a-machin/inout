@@ -73,7 +73,7 @@ What it prints says what was called, to call `Start`, `Asked`, `Text` or `MayWak
 - An Ask's card stops too, though the user opened the Ask: the card is a second model's rewrite of an answer that's already there.
 - The agent's own summary still shows on `low`. The session writes it as part of its work.
 - The standing projects' first message is left out rather than typed and not sent, as something half typed stops forum posts reaching the session.
-- An older window ignores the setting and shows "No summary yet". An older server ignores it and goes on spending; the row says a change needs InOut restarted when the server is the older one.
+- An older window ignores the setting and shows "No summary yet". An older server ignores it and goes on spending until InOut is restarted, as an install does.
 - A value that isn't understood counts as `low` when InOut starts, as whoever wrote it may have meant to save tokens. While it runs, the last one that worked stays. Any capitals are taken.
 - Nothing that calls a model can be on the list as carrying on: `Start` and `Asked` refuse such an entry. Only text and waking a session can be.
 - An agent that starts the weekly run or anything else on the list is InOut asking, not the user, so it's refused on `low` and told who can.
