@@ -186,6 +186,13 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
+		if strings.EqualFold(a.Name, budgetName) && !a.IfEmpty {
+			if to, ok := budgetTo(a.Value, nil); ok {
+				if err := s.askBudget(ask, p, to); err != nil {
+					return nil, err
+				}
+			}
+		}
 		var c settingslog.Change
 		if a.IfEmpty {
 			c, err = noted(s.fillProjectSetting(p.ID, a.Name, text, who))
@@ -801,6 +808,13 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 		p, err := s.settingsProject(r, c.Project)
 		if err != nil {
 			return nil, err
+		}
+		if c.Name == budgetName && !c.Undone {
+			if to, ok := budgetTo(nil, c.From); ok {
+				if err := s.askBudget(ask, p, to); err != nil {
+					return nil, err
+				}
+			}
 		}
 		back, err := noted(s.undoForProjectAs(p.ID, c, who))
 		if err != nil {

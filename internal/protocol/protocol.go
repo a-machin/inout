@@ -1081,6 +1081,9 @@ type ProjectInfo struct {
 	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
+	// Budget is what the project's usage budget has done, in words, "" for
+	// nothing.
+	Budget string `json:"budget,omitempty"`
 }
 
 // ProjectSettings is a project's settings: each one a project can have, with

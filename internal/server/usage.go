@@ -32,6 +32,16 @@ type usageKept struct {
 	saving sync.Mutex
 }
 
+// savedUsage is the file: the last figure, and the projects it stopped.
+type savedUsage struct {
+	weekUsage
+	Stops map[string]budgetStop `json:"stops,omitempty"`
+}
+
+// sameWeek reports whether two times a week resets at are one week's: they can
+// be some seconds apart.
+func sameWeek(a, b int64) bool { return max(a, b)-min(a, b) < int64(time.Hour/time.Second) }
+
 func usageFile() string { return filepath.Join(paths.StateDir(), "usage.json") }
 
 // loadUsage reads what the last server kept.
@@ -40,7 +50,7 @@ func (s *Server) loadUsage() {
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	var u weekUsage
+	var u savedUsage
 	if err == nil {
 		err = json.Unmarshal(b, &u)
 	}
@@ -49,8 +59,11 @@ func (s *Server) loadUsage() {
 		return
 	}
 	s.usage.mu.Lock()
-	s.usage.last = u
+	s.usage.last = u.weekUsage
 	s.usage.mu.Unlock()
+	s.budgets.mu.Lock()
+	s.budgets.stops = u.Stops
+	s.budgets.mu.Unlock()
 }
 
 // usageNow is the figure for the week it is now. Without one, why says what's
@@ -84,14 +97,17 @@ func (s *Server) usageGiven(_ string, raw json.RawMessage) (any, error) {
 	was := s.usage.last
 	// An idle session redraws its line with what it heard long ago. A week
 	// only goes up, so the most is the newest.
-	if u.Resets < was.Resets || u.Resets == was.Resets && u.Week < was.Week {
+	if same := sameWeek(u.Resets, was.Resets); !same && u.Resets < was.Resets || same && u.Week < was.Week {
 		s.usage.mu.Unlock()
 		return "ok", nil
 	}
 	s.usage.last = u
 	s.usage.mu.Unlock()
-	if u.Week != was.Week || u.Resets != was.Resets {
-		go s.saveUsage()
+	if u.Week != was.Week || !sameWeek(u.Resets, was.Resets) {
+		go func() {
+			s.saveUsage()
+			s.checkBudgets()
+		}()
 	}
 	return "ok", nil
 }
@@ -100,8 +116,12 @@ func (s *Server) saveUsage() {
 	s.usage.saving.Lock()
 	defer s.usage.saving.Unlock()
 	s.usage.mu.Lock()
-	b, err := json.Marshal(s.usage.last)
+	kept := savedUsage{weekUsage: s.usage.last}
 	s.usage.mu.Unlock()
+	s.budgets.mu.Lock()
+	kept.Stops = s.budgets.stops
+	b, err := json.Marshal(kept)
+	s.budgets.mu.Unlock()
 	if err == nil {
 		err = store.WriteFile(usageFile(), b)
 	}

@@ -536,6 +536,8 @@ type Server struct {
 	finishLeft sync.WaitGroup
 	// usage is how much of the week is gone (see usage.go).
 	usage usageKept
+	// budgets is what each project may use of the week (see budget.go).
+	budgets budgets
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -704,6 +706,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSplits()
 	s.loadFinish()
 	s.loadUsage()
+	go s.checkBudgets()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerSideCalls()
@@ -1436,6 +1439,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
+	for i := range facts {
+		facts[i].Budget = s.budgetSays(facts[i].ID)
+	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
 }
 

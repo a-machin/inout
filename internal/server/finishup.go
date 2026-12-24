@@ -172,15 +172,23 @@ func (s *Server) toFinish(now time.Time) []*Tab {
 
 // finishUp asks every working session to finish up and stop, and says how many
 // that was. Those asked already keep the time they were given.
-func (s *Server) finishUp() int {
+func (s *Server) finishUp() int { return len(s.finishAsk(nil, false)) }
+
+// finishAsk is finishUp for the projects that in is true of, nil for every
+// session, and gives the tabs asked. With atOnce they're only put on the page:
+// they're to be paused, not told (see budget.go), and one with a question up is
+// left out.
+func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	now := s.now()
 	f := &s.finish
 	f.mu.Lock()
 	f.sweep(now)
-	tabs := s.toFinish(now)
+	tabs := slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool {
+		return !ofProject(in, t.Record) || atOnce && finishDoes(t.Record, false) != protocol.FinishWorking
+	})
 	if len(tabs) == 0 {
 		f.mu.Unlock()
-		return 0
+		return nil
 	}
 	// One from another day stays while its tab does, so it can still be let
 	// carry on.
@@ -191,17 +199,23 @@ func (s *Server) finishUp() int {
 			Main: mainAgent(r, s.mainOf), Quiet: quiet, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
+	var ids []string
 	for _, t := range tabs {
 		ask(t.Record, false)
+		ids = append(ids, t.Record.ID)
+		if atOnce {
+			r := f.row(t.Record.ID)
+			r.Told, r.Left = now, true // nothing to say to it, or to keep
+		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
 			ask(r, true)
 		}
 	}
 	f.mu.Unlock()
 	s.finishNews()
-	return len(tabs)
+	return ids
 }
 
 // sweep takes away what can no longer be told. f.mu must be held.
@@ -389,11 +403,23 @@ func (s *Server) finishAgain() {
 // finishUndo lets every session that was asked carry on, and says how that
 // went. One that has stopped is typed into, and the rest are told by their next
 // hook. One that was never told isn't now.
-func (s *Server) finishUndo() string {
+func (s *Server) finishUndo() string { return s.finishLet(nil) }
+
+// finishLet is finishUndo for the projects that in is true of, nil for every
+// session.
+func (s *Server) finishLet(in func(project string) bool) string {
+	s.liftBudgets(in)
 	f := &s.finish
 	f.mu.Lock()
-	rows := f.rows
-	f.rows = nil
+	var rows, others []*finishRow
+	for _, r := range f.rows {
+		if in == nil || r.Project != "" && in(r.Project) {
+			rows = append(rows, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	f.rows = others
 	if f.on == nil {
 		f.on = map[string]string{}
 	}
