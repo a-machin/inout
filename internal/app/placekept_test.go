@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -390,5 +391,51 @@ func TestAClickOnMoreShowsTheRest(t *testing.T) {
 		if hit.do(h.m); p.top <= was || p.sel == sel {
 			t.Errorf("%v: it's still %d down, on %s", size, p.top, p.sel)
 		}
+	}
+}
+
+// With vim keys, and esc pressed in the list, a word typed there changes and
+// goes into nothing: not a theme, a setup, a project's setting, nor one with
+// choices or a number. The arrows still change those.
+func TestNoWordTypedInTheListChangesASetting(t *testing.T) {
+	for _, label := range []string{"Theme", "Switch with light and dark mode", "Animation", "Time format", "Save this setup to a file", "Load a setup from a file", "Undo the last setup loaded"} {
+		h, path := settingsPageHarness(t, `{"vim": true, "motion": "on"}`)
+		goToRow(t, h, label)
+		h.press("esc")
+		before, _ := os.ReadFile(path)
+		for _, typed := range []string{"close3lh", "use a sentence here"} {
+			for _, k := range strings.Split(typed, "") {
+				if h.press(k); h.m.settingsPage.inside {
+					t.Fatalf("on %s, %s went into it", label, k)
+				}
+			}
+		}
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Errorf("on %s, the file is %s", label, after)
+		}
+	}
+	for _, label := range []string{"Colour", "What it's for", "Put sessions to sleep"} {
+		h := projectPage(t, own("about", "Panes."), own("sleepAfterHours", float64(6)), own("colour", "#7dcfff"))
+		h.m.set.Vim = true
+		goToRow(t, h, label)
+		h.srv.take()
+		h.press("esc")
+		for _, k := range strings.Split("close3lhuse a sentence here", "") {
+			h.press(k)
+		}
+		if sent := h.srv.take(); len(sent) != 0 || h.m.settingsPage.inside {
+			t.Errorf("on %s, it sent %+v, inside %v", label, sent, h.m.settingsPage.inside)
+		}
+	}
+	h, path := settingsPageHarness(t, `{"vim": true, "motion": "on"}`)
+	goToRow(t, h, "Animation")
+	h.press("esc")
+	for _, hint := range h.m.barHints() {
+		if hint.Key == "u" {
+			t.Error("the bar offers u in the list")
+		}
+	}
+	if h.press("right"); fileValue(t, path, "motion") == `"on"` {
+		t.Error("the right arrow doesn't change it")
 	}
 }
