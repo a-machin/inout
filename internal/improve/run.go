@@ -27,6 +27,19 @@ const (
 	Failed    = "failed"
 )
 
+// StoppedByLow is the Error of a run InOut started that ended because token
+// use became low. Nothing went wrong, so it's said to have stopped, though its
+// State is Failed, which every InOut can read.
+const StoppedByLow = "token use was set to low"
+
+// EndedAs is how a run that's Failed is said to have ended, given its Error.
+func EndedAs(why string) string {
+	if why == StoppedByLow {
+		return "stopped"
+	}
+	return "failed"
+}
+
 // The verdicts on a change.
 const (
 	Accepted = "accepted"
@@ -43,7 +56,8 @@ type Run struct {
 	Head     string     `json:"head,omitempty"` // the last commit on the run's branch
 	Session  Session    `json:"session,omitzero"`
 	Verdicts []Verdict  `json:"verdicts,omitempty"`
-	Error    string     `json:"error,omitempty"` // only when State is Failed
+	ByHand   bool       `json:"byHand,omitempty"` // the user started it, so low token use doesn't end it
+	Error    string     `json:"error,omitempty"`  // only when State is Failed
 }
 
 // Session is where the run's Claude session is.

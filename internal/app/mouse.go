@@ -62,6 +62,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.popupMode() {
 		return nil
 	}
+	if press && e.Button == tea.MouseRight {
+		if cmd, on := m.rightPress(c); on {
+			return cmd
+		}
+	}
 	if press {
 		if cmd, on := m.topPress(c); on {
 			return cmd // what's open stays, unless the button is its own
@@ -144,7 +149,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeThemes, modeConfirm, modePins, modeSplitSide, modeArrange:
+	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeArrange:
 		return true
 	}
 	return false
@@ -177,8 +182,6 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modePluginInput:
 		return nil, true // the field waits for its own keys, as the rename does
-	case modeThemes:
-		return m.themesClick(x, y), true
 	case modePins:
 		m.pinsClick(x, y)
 		return nil, true
