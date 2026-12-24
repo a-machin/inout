@@ -325,6 +325,9 @@ func (m *Model) placeValue(r settingRow) string {
 	if r.kind == rowReset {
 		return ""
 	}
+	if r.misfit {
+		return hiddenText
+	}
 	v := m.settingsPage.now(r)
 	if r.kind == rowShown {
 		n, _ := v.(int)
@@ -522,6 +525,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	case r.picks():
 		columns, cell := choiceCells(r, w)
 		cur := choiceAt(r, v)
+		if r.misfit {
+			cur = -1
+		}
 		if n := m.placeChoices(r); brief && len(d.lines)+(n+columns-1)/columns+1 > l.detail.H {
 			now := "◉ " + m.placeValue(r)
 			more := " · " + strconv.Itoa(len(r.choices)-1) + " others, ⏎ to see them"

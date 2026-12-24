@@ -61,6 +61,7 @@ type settingRow struct {
 	count             func(int) string // a number, or how many a table has, in words
 	plugin, name      string
 	declared          settings.PluginSetting // what the plugin says it can be
+	misfit            bool                   // and the file has something else, so value isn't what's there
 	def               any
 
 	project string // whose it is, "" for the main settings
@@ -134,7 +135,9 @@ func (m *Model) settingsRows() []settingRow {
 				r := pluginRow(ps)
 				r.heading, _ = m.pluginName(ps.Plugin)
 				r.value = rowValue(p.set, r)
-				r.changed, r.usual = r.value != r.def, m.settingWords(r, r.def)
+				raw := pluginValue(p.set, r)
+				r.misfit = raw != nil && !sameValue(raw, r.value)
+				r.changed, r.usual = r.misfit || r.value != r.def, m.settingWords(r, r.def)
 				rows = append(rows, r)
 			}
 		}
@@ -658,7 +661,7 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if r.changed && r.project == "" && r.key != "plugins" && !hides(r, r.value) && !seen[r.fileKey()] {
+		if r.changed && r.project == "" && r.key != "plugins" && !r.hidden() && !seen[r.fileKey()] {
 			seen[r.fileKey()] = true
 			label := r.label
 			if set, ok := settings.Named(r.key); ok && r.item != "" {

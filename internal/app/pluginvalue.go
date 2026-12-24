@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -43,11 +44,27 @@ func hides(r settingRow, v any) bool {
 	return err != nil || !settings.PluginSettings{r.key: r.declared}.Shows(r.key, raw)
 }
 
+// hidden reports whether what the file has for r isn't shown.
+func (r settingRow) hidden() bool { return r.misfit || hides(r, r.value) }
+
+// mustBe is what a plugin's row takes, in words.
+func (r settingRow) mustBe() string {
+	switch r.kind {
+	case rowBool:
+		return r.choices[0].label + " or " + r.choices[1].label
+	case rowChoice:
+		return "one of its choices"
+	case rowNumber:
+		return strconv.Itoa(r.min) + " to " + strconv.Itoa(r.max)
+	}
+	return "text"
+}
+
 // hiddenNames is the plugins' settings in rows whose values are hidden, by
 // name, as notes.token.
 func hiddenNames(rows []settingRow) (names []string) {
 	for _, r := range rows {
-		if r.changed && hides(r, r.value) {
+		if r.changed && r.hidden() {
 			names = append(names, r.plugin+"."+r.name)
 		}
 	}
