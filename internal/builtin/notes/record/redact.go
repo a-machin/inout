@@ -41,7 +41,6 @@ func entropy(s string) float64 {
 func isUpper(c byte) bool { return 'A' <= c && c <= 'Z' }
 func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
-func isAlnum(c byte) bool { return isUpper(c) || isLower(c) || isDigit(c) }
 
 // mixed says whether s has upper case, lower case and digits.
 func mixed(s string) bool {
@@ -99,11 +98,16 @@ func redactValues(text string) string {
 		end := from + m[1]
 		out.WriteString(text[from:end])
 		from = end
+		// The name first: a value can run to the end of the text, so measuring one
+		// after every name in "key=key=key=..." reads the rest again each time.
+		if !secretName(name) {
+			continue
+		}
 		value := unquotedValue
 		if quote {
 			value = quotedValue
 		}
-		if v := value.FindStringIndex(text[from:]); v != nil && secretName(name) {
+		if v := value.FindStringIndex(text[from:]); v != nil {
 			out.WriteString(redacted)
 			from += v[1]
 		}
@@ -139,30 +143,6 @@ func replaceSubmatch(re *regexp.Regexp, s string, f func(m []string) (string, bo
 	return out.String()
 }
 
-// replaceFramed replaces each match of re with [redacted] where the byte before it
-// isn't in the class `before` (Lua's %f frontier at the start) and, when `alnumAfter`
-// is set, the byte after it isn't a letter or digit (a frontier at the end).
-func replaceFramed(re *regexp.Regexp, s string, before func(byte) bool, alnumAfter bool) string {
-	var out strings.Builder
-	last, from := 0, 0
-	for from <= len(s) {
-		loc := re.FindStringIndex(s[from:])
-		if loc == nil {
-			break
-		}
-		start, end := from+loc[0], from+loc[1]
-		if (start > 0 && before(s[start-1])) || (alnumAfter && end < len(s) && isAlnum(s[end])) {
-			from = start + 1
-			continue
-		}
-		out.WriteString(s[last:start])
-		out.WriteString(redacted)
-		last, from = end, end
-	}
-	out.WriteString(s[last:])
-	return out.String()
-}
-
 // Query (or fragment) parameters whose values are secrets, by a word in their name.
 var secretParams = []string{"token", "key", "secret", "password", "passwd", "signature"}
 
@@ -189,15 +169,17 @@ var (
 	privateKeyCut = regexp.MustCompile(`-----BEGIN[A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
 	authorization = regexp.MustCompile(`([Aa]uthorization[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*[\\"']*)[^\n"'\\]+`)
 	bearer        = regexp.MustCompile(`([Bb]earer[\t\n\v\f\r ]+)([A-Za-z0-9\-._~+/]+=*)`)
-	awsKeyID      = regexp.MustCompile(`A[KS]IA[A-Z0-9]{16}`)
-	githubToken   = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]+`)
-	githubPAT     = regexp.MustCompile(`github_pat_[A-Za-z0-9_]+`)
-	slackToken    = regexp.MustCompile(`xox[abposr]-[A-Za-z0-9-]+`)
-	jwt           = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
-	keyRun        = regexp.MustCompile(`[A-Za-z0-9+/=_-]+`)
+	alnumRun      = regexp.MustCompile(`[A-Za-z0-9]+`)
+	awsKeyID      = regexp.MustCompile(`^A[KS]IA[A-Z0-9]{16}$`)
+	// Each of these takes the character before it too, as one in the middle of a
+	// longer word isn't a key. Checking that afterwards would mean looking again
+	// from the next character, which is slow on a long run of them.
+	githubToken = regexp.MustCompile(`(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]+`)
+	githubPAT   = regexp.MustCompile(`(^|[^A-Za-z0-9])github_pat_[A-Za-z0-9_]+`)
+	slackToken  = regexp.MustCompile(`(^|[^A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]+`)
+	jwt         = regexp.MustCompile(`(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
+	keyRun      = regexp.MustCompile(`[A-Za-z0-9+/=_-]+`)
 )
-
-func isWordOrDash(c byte) bool { return isAlnum(c) || c == '_' || c == '-' }
 
 // Redact replaces anything that looks like a secret with [redacted]: private keys,
 // authorisation headers and bearer tokens, password, secret, token and API key
@@ -220,11 +202,15 @@ func Redact(text string) string {
 		return "", false
 	})
 	text = redactValues(text)
-	text = replaceFramed(awsKeyID, text, isAlnum, true)
-	text = replaceFramed(githubToken, text, isAlnum, false)
-	text = replaceFramed(githubPAT, text, isAlnum, false)
-	text = replaceFramed(slackToken, text, isAlnum, false)
-	text = replaceFramed(jwt, text, isWordOrDash, false)
+	text = alnumRun.ReplaceAllStringFunc(text, func(run string) string {
+		if awsKeyID.MatchString(run) {
+			return redacted
+		}
+		return run
+	})
+	for _, key := range []*regexp.Regexp{githubToken, githubPAT, slackToken, jwt} {
+		text = key.ReplaceAllString(text, "${1}"+redacted)
+	}
 	text = keyRun.ReplaceAllStringFunc(text, func(run string) string {
 		if looksRandom(run) {
 			return redacted
