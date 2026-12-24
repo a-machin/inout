@@ -413,9 +413,10 @@ type settingsPage struct {
 	entering bool
 	// giveBack puts back what was typed for changes that weren't saved.
 	giveBack  []func(m *Model)
-	formsBack []refusedForm // forms whose changes weren't saved, to put back
-	presses   int           // how many keys, clicks and pastes have come
-	justType  bool          // the last of them typed something
+	formsBack []refusedForm     // forms whose changes weren't saved, to put back
+	formSaves map[[2]string]int // how many times the form of a setting's entry has been saved
+	presses   int               // how many keys, clicks and pastes have come
+	justType  bool              // the last of them typed something, or asked for one setting
 	finder    *settings.Finder
 	find      *Input // the finding line
 	group     string // the group in the middle when nothing is typed there

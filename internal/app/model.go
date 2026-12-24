@@ -507,6 +507,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
+	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
 		if c := m.themesFollow(); c != nil {
 			cmd = tea.Batch(cmd, c)

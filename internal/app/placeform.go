@@ -468,8 +468,13 @@ func (m *Model) editorSave(c placeChange) bool {
 // formBack puts form, which has what was typed for item of the setting name,
 // back in the room when its change wasn't saved. put gives it to the editor.
 func (m *Model) formBack(name, item string, form *placeForm, put func()) func(m *Model) {
-	presses := m.settingsPage.presses
+	presses, which, save := m.settingsPage.presses, [2]string{name, item}, 0
 	if item != addItem { // one that still waits is older than this
+		if m.settingsPage.formSaves == nil {
+			m.settingsPage.formSaves = map[[2]string]int{}
+		}
+		m.settingsPage.formSaves[which]++
+		save = m.settingsPage.formSaves[which]
 		m.settingsPage.formsBack = slices.DeleteFunc(m.settingsPage.formsBack, func(r refusedForm) bool { return r.name == name && r.item == item })
 	}
 	back := func(m *Model) {
@@ -486,6 +491,9 @@ func (m *Model) formBack(name, item string, form *placeForm, put func()) func(m 
 		p.said, p.kept = "Not saved: the file was changed just before. Look at it, and save again.", false
 	}
 	return func(m *Model) {
+		if m.settingsPage.formSaves[which] != save {
+			return // it has been saved again since, with what was typed later
+		}
 		m.settingsPage.formsBack = append(m.settingsPage.formsBack, refusedForm{name, item, presses, back})
 		m.placeFormsBack()
 	}

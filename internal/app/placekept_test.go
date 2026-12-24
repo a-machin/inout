@@ -439,3 +439,69 @@ func TestNoWordTypedInTheListChangesASetting(t *testing.T) {
 		t.Error("the right arrow doesn't change it")
 	}
 }
+
+// Of two saves of the same thing that are both refused, the later comes back
+// and the earlier doesn't.
+func TestOnlyTheLastRefusedSaveComesBack(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"standingProjects": [{"name": "Ops"}]}`)
+	p, came := h.m.settingsPage, ""
+	form := func() *placeForm {
+		f := &placeForm{fields: []*formField{newField(h.m, "Name", "", "", "Ops")}}
+		f.fields[0].in = NewInput("Shed", false)
+		return f
+	}
+	first := h.m.formBack("standingProjects", "=ops", form(), func() { came += "first " })
+	second := h.m.formBack("standingProjects", "=ops", form(), func() { came += "second " })
+	first(h.m)
+	second(h.m)
+	if came != "second " || len(p.formsBack) != 0 {
+		t.Errorf("back: %q, with %d waiting", came, len(p.formsBack))
+	}
+}
+
+// Going straight to a setting stays on it: a refused form waits for the next
+// key, and then comes though there's nothing to save or read.
+func TestARefusedFormWaitsForWhatWasAskedFor(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false}`)
+	p, came := h.m.settingsPage, 0
+	p.formsBack = []refusedForm{{presses: p.presses - 1, back: func(*Model) { came++ }}}
+	h.m.openNotifySettings()
+	h.m.placeFormsBack()
+	if p.sel != "/notify/" || came != 0 {
+		t.Fatalf("on %s, with %d back", p.sel, came)
+	}
+	if h.press("down"); came != 1 {
+		t.Errorf("%d back after the next key", came)
+	}
+}
+
+// Text that looks like a number, refused for a plugin's setting that has gone
+// from the file, is still text when it's saved again. One being taken out
+// doesn't come back.
+func TestARefusedPluginTextStaysText(t *testing.T) {
+	for _, out := range []bool{false, true} {
+		h, path := settingsPageHarness(t, `{"vim": false, "plugins": {"notes": {"askHours": 6, "ex.tra": "5"}}}`)
+		wide(h)
+		goToRow(t, h, "ex.tra")
+		h.press("enter")
+		typeText(h, "7")
+		if err := os.WriteFile(path, []byte(`{"vim": false, "plugins": {"notes": {"askHours": 6}}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"notes":{"askHours":6,"ex.tra":"7"}}`
+		if out {
+			h.m.editorNow().(*pluginsEditor).remove(h.m)
+			h.update(themeSettledMsg{-1})
+			if want = `{"notes":{"askHours":6}}`; h.m.settingsPage.inside {
+				t.Error("taken out, it came back")
+			}
+		} else {
+			h.press("enter")
+			wantSaid(t, "refused", foot(t, h), "Not saved")
+			h.press("enter")
+		}
+		if got := fileValue(t, path, "plugins"); got != want {
+			t.Errorf("out %v: the file has %s", out, got)
+		}
+	}
+}

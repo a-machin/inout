@@ -144,6 +144,7 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 			id, into = p.rows[i].id(), false
 		}
 	}
+	p.justType = true // so that no refused form comes back over what was asked for
 	if i < 0 || p.sel == id && p.inside {
 		return cmd
 	}
@@ -196,6 +197,7 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 			p.drop()
 		}
 		p.here = id
+		p.justType = true
 		m.placeTook()
 		m.placeGroup(groupProject)
 		m.sayRowless()
