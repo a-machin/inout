@@ -115,6 +115,28 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 	}
 }
 
+// A key known by how it starts goes even when the rest doesn't look random.
+// These are made up, and split so nothing takes them for real ones.
+func TestRedactKnowsKeysByTheirStart(t *testing.T) {
+	letters := strings.Repeat("a", 36)
+	for _, start := range []string{
+		"sk-" + "ant-", "sk-" + "ant-api-", "sk-" + "proj-", "sk-" + "or-", "sk_" + "live_", "rk_" + "live_", "sk_" + "test_",
+		"gh" + "p_", "gh" + "o_", "gh" + "u_", "gh" + "s_", "gh" + "r_", "github" + "_pat_", "gl" + "pat-",
+		"xox" + "b-", "xox" + "p-", "xox" + "e-", "xa" + "pp-", "AI" + "za", "GOC" + "SPX-", "ya" + "29.", "np" + "m_", "hf" + "_", "wh" + "sec_",
+	} {
+		for _, text := range []string{"%s", "it's %s, for now", "https://example.com/%s/a", `{"a": "%s"}`, "a_%s"} {
+			if got := Redact(strings.ReplaceAll(text, "%s", start+letters)); strings.Contains(got, letters) {
+				t.Errorf("%s in %q leaves %q", start, text, got)
+			}
+		}
+	}
+	for _, id := range []string{"AK" + "IA", "AS" + "IA"} {
+		if got := Redact("it's " + id + strings.Repeat("A", 16) + "."); got != "it's [redacted]." {
+			t.Errorf("%s leaves %q", id, got)
+		}
+	}
+}
+
 // What reads like a secret and isn't one stays, as records and the search of
 // old sessions are of little use without it.
 func TestRedactKeepsTheRest(t *testing.T) {

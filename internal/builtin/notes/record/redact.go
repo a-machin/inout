@@ -224,14 +224,16 @@ var keyStarts = []func() *regexp.Regexp{
 	onUse(`(^|[^A-Za-z0-9])github_pat_[A-Za-z0-9_]+`),
 	onUse(`(^|[^A-Za-z0-9])(?:xox[a-z]|xapp)-[A-Za-z0-9-]+`),
 	onUse(`(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`),
-	onUse(`(^|[^A-Za-z0-9_-])(?:gl(?:pat|dt|rt)-|whsec_|AIza)[A-Za-z0-9_-]{8,}`),
+	onUse(`(^|[^A-Za-z0-9])(?:sk-(?:ant|proj|svcacct|admin|or)-|[sr]k_(?:live|test)_)[A-Za-z0-9_-]{6,}`), // Anthropic, OpenAI, OpenRouter, Stripe
+	onUse(`(^|[^A-Za-z0-9])(?:gl(?:pat|dt|rt)-|whsec_)[A-Za-z0-9_-]{8,}`),
+	onUse(`(^|[^A-Za-z0-9])(?:AIza|GOCSPX-|ya29\.)[A-Za-z0-9_-]{8,}`), // Google
 	// npm sets npm_config_cache and the like, so these have no _ in them.
-	onUse(`(^|[^A-Za-z0-9_-])(?:npm|hf)_[A-Za-z0-9]{20,}`),
+	onUse(`(^|[^A-Za-z0-9])(?:npm|hf)_[A-Za-z0-9]{20,}`),
 	onUse(`(^|[^A-Za-z0-9])[0-9]{8,10}:[A-Za-z0-9_-]{30,}`), // a Telegram bot's
 }
 
-// skKey is a key in the style of Stripe's or OpenAI's. It has a number in it, or
-// it's more likely a name: sk-loading-spinner.
+// skKey is any other key that starts as Stripe's and OpenAI's do. It has a number
+// in it, or it's more likely a name: sk-loading-spinner.
 var skKey = onUse(`((?:^|[^A-Za-z0-9_-])[srp]k[_-])([A-Za-z0-9_-]{8,})`)
 
 // Redact replaces anything that looks like a secret with [redacted]: private keys,
