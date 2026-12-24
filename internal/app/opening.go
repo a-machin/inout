@@ -22,6 +22,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // typedOpening starts what the window says of what was typed before it showed.
@@ -104,7 +106,11 @@ func (o *Opening) opening() bool {
 	return !o.joined || o.m.starting && o.m.link != linkUnreachable
 }
 
+// Time has t time InOut opening, for the log of slow moments.
+func (o *Opening) Time(t *perflog.Opening) { o.window.timing.opening = t }
+
 func (o *Opening) Init() tea.Cmd {
+	o.window.timing.step(o.what.what)
 	o.window.onHangup() // the terminal can be closed while InOut starts too
 	reach := func() tea.Msg {
 		defer close(o.said)
@@ -136,7 +142,9 @@ func (o *Opening) tick(d time.Duration) tea.Cmd {
 func (o *Opening) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case openingSaysMsg:
-		o.says(msg)
+		if !o.joined { // else it's late, and what it says is over
+			o.says(msg)
+		}
 		return o, o.hear()
 	case openingTickMsg:
 		if !o.opening() {
@@ -186,6 +194,7 @@ func (o *Opening) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // says notes what InOut is waiting for now.
 func (o *Opening) says(msg openingSaysMsg) {
+	o.window.timing.step(msg.what)
 	if msg.what != o.what.what {
 		o.since = o.now()
 	}
@@ -294,11 +303,15 @@ func (t *openingTyped) line() string {
 
 func (o *Opening) View() tea.View {
 	if !o.opening() {
+		o.window.timing.shows(showsWindow)
 		return o.window.View()
 	}
 	content := ""
 	if o.now().Sub(o.began) >= openingAfter {
 		content = o.loading()
+	}
+	if content != "" {
+		o.window.timing.shows(showsLoading)
 	}
 	v := tea.NewView(content)
 	v.AltScreen, v.ReportFocus, v.MouseMode = true, true, tea.MouseModeAllMotion // as the window has them

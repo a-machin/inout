@@ -1018,7 +1018,7 @@ Changing the agent takes out the model chosen for the old one. You can edit the 
 
 It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a slow terminal. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.
 
-A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal` or `not known`), a `why`, what InOut used of the processor, and `mac`, with how much was going in and out of swap at the time.
+A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal`, `macos` when macOS was slow to start InOut, or `not known`), a `why`, what InOut used of the processor, and `mac`, with how much was going in and out of swap at the time.
 
 The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
 

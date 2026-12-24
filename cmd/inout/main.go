@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/forumview"
 	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
@@ -126,6 +127,12 @@ func main() {
 
 // runApp runs the app window. Its log goes to a file: the window owns the terminal.
 func runApp() error {
+	made, err := machine.Started()
+	if err != nil {
+		made = time.Time{} // timed from here
+	}
+	opening := perflog.Open(made)
+	opening.Step(perflog.StepFolder)
 	if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
 		return err
 	}
@@ -138,6 +145,7 @@ func runApp() error {
 	// Before anything that can be slow, so that a slow start is in the log.
 	defer perflog.Start(paths.Perf(), perflog.Window)()
 
+	opening.Step(perflog.StepSettings)
 	s, err := settings.Load(paths.Settings())
 	notice := ""
 	if err != nil {
@@ -157,11 +165,14 @@ func runApp() error {
 	// After an install, connecting waits for the old server to stop (up to
 	// 10 s) and then for the new one to answer (up to 10 s, or 15 s when the
 	// first one it starts gives up waiting for the old one).
+	opening.Step(perflog.StepWindow)
 	m := app.NewOpening(opts, func(ctx context.Context, say app.Say) (app.Server, error) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		return connect(ctx, say)
 	})
+	m.Time(opening)
+	opening.Step(perflog.StepTerminal)
 	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter), tea.WithOutput(m.Terminal(os.Stdout))).Run()
 	m.Left()
 	if m.Err() != nil {
