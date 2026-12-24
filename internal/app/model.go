@@ -399,6 +399,7 @@ type (
 		gen    int
 		before []protocol.Message // screens that were waiting ahead of msg (see listen)
 		msg    protocol.Message
+		came   time.Time // when it came, for the log of slow moments
 	}
 	serverGoneMsg      struct{ gen int }
 	reconnectedMsg     struct{ srv Server }

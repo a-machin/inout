@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -659,16 +660,48 @@ func TestTheRowsThatOpenSomething(t *testing.T) {
 	}
 }
 
-// A plugin's password isn't on screen for whoever else is looking.
-func TestAPluginsPasswordIsNotShown(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"plugins": {"tally": {"token": "Qwerty-made-up-1", "note": "hello"}}}`)
+// Any text of a plugin's could be a password, so none is on screen or in the
+// list of changes, whatever it's called.
+func TestAPluginsTextIsNotShown(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"note": "Qwerty-1", "model": "small"}}}`)
+	h.m.settingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
 	wide(h)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
-		{Plugin: "tally", Key: "token", Title: "Token", Type: "text"}, {Plugin: "tally", Key: "note", Title: "Note", Type: "text"}}}})
-	wantSaid(t, "another text", pageRow(t, h, "Note"), "hello")
-	wantSaid(t, "the password", pageRow(t, h, "Token"), hiddenText)
-	goToRow(t, h, "Token")
-	if seen := h.plain(); strings.Contains(seen, "Qwerty") {
-		t.Error(seen)
+		{Plugin: "tally", Key: "note", Title: "Note", Type: "text"}, {Plugin: "tally", Key: "model", Title: "Model", Type: "choice", Choices: []string{"small", "large"}}}}})
+	never := func(when string) {
+		t.Helper()
+		list, _ := os.ReadFile(h.m.settingsLog)
+		if seen := h.plain() + h.m.notice + string(list); strings.Contains(seen, "Qwerty") {
+			t.Errorf("%s it's in %s", when, seen)
+		}
 	}
+	wantSaid(t, "a choice", pageRow(t, h, "Model"), "small")
+	wantSaid(t, "the text", pageRow(t, h, "Note"), hiddenText)
+	goToRow(t, h, "Note")
+	wantSaid(t, "before it's changed", strings.Join(strings.Fields(pageText(t, h)), " "), "can't be undone")
+	never("at first")
+	h.press("enter", "enter")
+	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "" {
+		t.Fatalf("the box has %+v", p.input)
+	}
+	never("typing")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-1") || h.m.settingsPage.input != nil {
+		t.Errorf("enter on nothing left %s", v)
+	}
+	h.press("enter")
+	typeText(h, "Qwerty-2")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-2") {
+		t.Fatalf("saved %s", v)
+	}
+	never("changed")
+	h.m.placeGroup(groupChanged)
+	never("in Changed")
+	h.m.placeReset()
+	h.m.startWork()
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-2") {
+		t.Errorf("putting everything back lost it: %s", v)
+	}
+	never("put back")
 }

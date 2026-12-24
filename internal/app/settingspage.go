@@ -60,6 +60,7 @@ type settingRow struct {
 	min, max, step    int
 	count             func(int) string // a number, or how many a table has, in words
 	plugin, name      string
+	declared          settings.PluginSetting // what the plugin says it can be
 	def               any
 
 	project string // whose it is, "" for the main settings
@@ -177,7 +178,7 @@ func (m *Model) settingsRows() []settingRow {
 	rows = append(rows, m.changeRows()...)
 	if names := p.mainChanged(rows); len(names) > 0 && p.broken == nil {
 		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
-			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back.",
+			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay, and so does what a plugin has that isn't shown. It's one change, so one undo brings them all back.",
 			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
@@ -226,7 +227,7 @@ func (m *Model) itemRows(r settingRow) []settingRow {
 // pluginRow is a plugin's setting as a row like InOut's own of its kind.
 func pluginRow(ps protocol.PluginSetting) settingRow {
 	r := settingRow{key: "plugins." + ps.Plugin + "." + ps.Key, label: ps.Title,
-		about: ps.About, plugin: ps.Plugin, name: ps.Key, group: "Plugins", heading: ps.Plugin}
+		about: ps.About, plugin: ps.Plugin, name: ps.Key, group: "Plugins", heading: ps.Plugin, declared: declaredOf(ps)}
 	r.entry = settings.Entry{Name: r.key, Label: ps.Title, About: ps.About, Choices: ps.Choices}
 	switch {
 	case ps.Type == "bool":
@@ -485,6 +486,10 @@ func (m *Model) settingsTyped(r settingRow) {
 	case rowWords:
 		v = strings.Fields(typed)
 	}
+	if typed == "" && hides(r, p.now(r)) {
+		p.input = nil // what it has stays: "Use default" is what clears it
+		return
+	}
 	if typed == "" && (r.kind == rowWords || r.empty == "") {
 		p.said = r.named() + " can't be empty"
 		return
@@ -618,7 +623,7 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if r.changed && r.project == "" && r.key != "plugins" && !seen[r.fileKey()] {
+		if r.changed && r.project == "" && r.key != "plugins" && !hides(r, r.value) && !seen[r.fileKey()] {
 			seen[r.fileKey()] = true
 			labels = append(labels, r.label)
 		}

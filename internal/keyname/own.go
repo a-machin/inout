@@ -1,6 +1,7 @@
 package keyname
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,13 +13,29 @@ import (
 // or both. One that isn't named (HasDirect, HasAfter) stays as it was.
 type Own struct {
 	Direct    string // "" with HasDirect is none
-	After     string
+	After     string // "" with HasAfter is none
 	HasDirect bool
 	HasAfter  bool
 }
 
+// None stands where a key would, for none: "none prefix F", "prefix none".
+const None = "none"
+
+// String is o as the keys setting writes it.
+func (o Own) String() string {
+	direct, after := o.Direct, ""
+	if o.HasAfter {
+		after = "prefix " + cmp.Or(o.After, None)
+		if o.HasDirect {
+			direct = cmp.Or(o.Direct, None)
+		}
+	}
+	return strings.TrimSpace(direct + " " + after)
+}
+
 // ParseOwn reads an entry of the keys setting: "ctrl+n", "prefix F" or
-// "ctrl+n prefix F", and "" for no direct key.
+// "ctrl+n prefix F", and "" for no direct key. None in place of either key is
+// no key of that kind.
 func ParseOwn(text string) (Own, error) {
 	words := strings.Fields(text)
 	if len(words) == 0 {
@@ -34,6 +51,10 @@ func ParseOwn(text string) (Own, error) {
 			if o.HasAfter {
 				return Own{}, errors.New("can only have one key after the prefix")
 			}
+			if words[i] == None {
+				o.HasAfter = true
+				continue
+			}
 			if !Valid(words[i]) {
 				return Own{}, notAKey(words[i])
 			}
@@ -46,6 +67,10 @@ func ParseOwn(text string) (Own, error) {
 		}
 		if o.HasDirect {
 			return Own{}, errors.New("can only have one direct key")
+		}
+		if w == None {
+			o.HasDirect = true
+			continue
 		}
 		if !Valid(w) {
 			return Own{}, notAKey(w)

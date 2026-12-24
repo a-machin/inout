@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
 )
@@ -29,12 +30,13 @@ func (m *Model) listen() tea.Cmd {
 		if !ok {
 			return serverGoneMsg{gen}
 		}
+		came := perflog.Now()
 		var before []protocol.Message
 		for onlyRows(msg) {
 			select {
 			case next, ok := <-ch:
 				if !ok {
-					return serverMsg{gen, before, msg} // the next listen finds it closed
+					return serverMsg{gen, before, msg, came} // the next listen finds it closed
 				}
 				before, msg = append(before, msg), next
 				continue
@@ -42,7 +44,7 @@ func (m *Model) listen() tea.Cmd {
 			}
 			break
 		}
-		return serverMsg{gen, before, msg}
+		return serverMsg{gen, before, msg, came}
 	}
 }
 

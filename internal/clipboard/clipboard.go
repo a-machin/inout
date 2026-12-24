@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // ErrNoTool is returned by Copy when the machine has no tool to copy with.
@@ -55,6 +57,7 @@ func Copy(text string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, way[0], way[1:]...)
 	cmd.Stdin = strings.NewReader(text)
+	defer perflog.Ran("clipboard")()
 	cmd.WaitDelay = copyWait
 	return cmd.Run()
 }
@@ -92,6 +95,7 @@ func Paste() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), copyWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, way[0], way[1:]...)
+	defer perflog.Ran("clipboard")()
 	// Without a language pbpaste turns anything past ASCII into ?.
 	cmd.Env = append(os.Environ(), "LC_CTYPE=UTF-8")
 	cmd.WaitDelay = copyWait

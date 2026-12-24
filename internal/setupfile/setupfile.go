@@ -64,10 +64,28 @@ type Computer struct {
 	Program func(name string) bool
 	// Plugin reports whether a plugin is installed.
 	Plugin func(id string) bool
-	Now    func() time.Time
+	// Declared is what the plugins here say their settings can be.
+	Declared func() settings.PluginSettings
+	Now      func() time.Time
 }
 
 func (c Computer) settingsFile() string { return filepath.Join(c.ConfigDir, "settings.json") }
+
+func (c Computer) declared() settings.PluginSettings {
+	if c.Declared == nil {
+		return nil
+	}
+	return c.Declared()
+}
+
+// dotted is p's name with dots, as plugins.tally.step.
+func dotted(p settings.Part) string {
+	return strings.Join(append([]string{p.Setting.Name}, p.Entry...), ".")
+}
+
+// MayBeSecret is Left's Why for a plugin's value that isn't known to be safe
+// to show. Its What is the setting's name.
+const MayBeSecret = "it could be a password"
 
 // Left is something that wasn't saved or won't be loaded, and why.
 type Left struct{ What, Why string }
@@ -401,8 +419,11 @@ func (c Computer) Save() (data []byte, f File, left []Left, err error) {
 	for _, name := range unknown {
 		left = append(left, Left{clean(name), "it isn't a setting this InOut knows"})
 	}
+	declared := c.declared()
 	parts = slices.DeleteFunc(parts, func(p settings.Part) bool {
 		switch {
+		case p.Setting.Name == "plugins" && !declared.Shows(dotted(p), p.Raw):
+			left = append(left, Left{clean(strings.TrimPrefix(dotted(p), "plugins.")), MayBeSecret})
 		case p.Wrong != "":
 			left = append(left, Left{label(p), clean(p.Wrong)})
 		case secretPart(p):
@@ -482,7 +503,7 @@ func Parse(data []byte) (File, error) {
 			return File{}, errors.New("this file stops before its end, so it wasn't copied or saved whole")
 		case errors.As(err, &syntax):
 			line := 1 + bytes.Count(data[:min(int(syntax.Offset), len(data))], []byte("\n"))
-			return File{}, fmt.Errorf("line %d isn't JSON: %w", line, err)
+			return File{}, fmt.Errorf("there's a mistake on line %d, so it can't be read", line) // not what's there, which may be a password
 		}
 		return File{}, ErrNotSetup
 	}

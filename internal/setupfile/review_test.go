@@ -106,7 +106,7 @@ func TestAPluginsSettingsSayWhatTheyCanDo(t *testing.T) {
 	if len(p.Runs) != 1 || !strings.Contains(p.Runs[0].Does, "can include starting a program") {
 		t.Errorf("%+v", p.Runs)
 	}
-	if got := show(settings.Part{}, []any{"a"}); got != `["a"]` {
+	if got := show(settings.Part{}, []any{"a"}, nil); got != `["a"]` {
 		t.Error(got)
 	}
 }

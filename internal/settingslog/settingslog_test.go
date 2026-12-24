@@ -26,9 +26,13 @@ func js(v any) json.RawMessage {
 
 func move(name string, to any) settings.Move { return settings.Move{Name: name, To: js(to)} }
 
+// declared is what the made-up plugin tally says of its settings.
+var declared = settings.PluginSettings{"plugins.tally.n": {Type: "number", Max: 9}, "plugins.tally.note": {Type: "text"}}
+
 // makes makes c in the main settings.
 func makes(t *testing.T, c Change) Change {
 	t.Helper()
+	c.Declared = declared
 	c, err := Make(paths.Settings(), paths.SettingChanges(), c)
 	if err != nil || c.ID == "" {
 		t.Fatalf("%+v, %v", c, err)
@@ -123,6 +127,38 @@ func TestUndoSaysWhoChangedItSince(t *testing.T) {
 	}
 	if value(t, "theme") != `"light"` {
 		t.Error("the setting was changed")
+	}
+}
+
+// Any text of a plugin's could be a password, whatever it's called.
+func TestAPluginsTextIsNeverKept(t *testing.T) {
+	home(t)
+	for _, c := range []Change{
+		{Move: move("plugins.tally.note", "made-up")},
+		{Move: move("plugins.tally.note", "made-up again")},
+		{Move: move("plugins.tally.undeclared", "made-up")},
+		{Move: move("plugins.tally.n", "made-up")},
+		{Move: move("vim", false), With: []settings.Move{move("plugins.tally.note", "made-up with it")}},
+		{Move: settings.Move{Name: "plugins.tally.note"}}, // cleared, so it's what was there before
+	} {
+		if made := makes(t, c); !made.Hidden {
+			t.Errorf("%s was kept", c.Name)
+		}
+	}
+	if text, _ := os.ReadFile(paths.SettingChanges()); strings.Contains(string(text), "made-up") {
+		t.Errorf("the file has it: %s", text)
+	}
+}
+
+func TestAPluginsNumberIsKept(t *testing.T) {
+	home(t)
+	c := set(t, "plugins.tally.n", 2)
+	if c.Hidden {
+		t.Fatal("it isn't kept")
+	}
+	u, err := UndoSeen(paths.Settings(), paths.SettingChanges(), c)
+	if err != nil || u.Hidden || value(t, "plugins.tally.n") != "" {
+		t.Errorf("undoing it: %+v, %v", u, err)
 	}
 }
 

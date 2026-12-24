@@ -240,7 +240,7 @@ func (m *Model) themeWrite(save func() (id string, err error), said func(name st
 		if c = was; !c.Pair() || c.Light != id && c.Dark != id {
 			c = settings.NamedTheme(id)
 		}
-		notSet = makeSetting(file, log, "theme", c)
+		notSet = makeSetting(file, log, "theme", c, nil)
 		return nil
 	}, func() tea.Cmd {
 		p.edit, p.name = nil, nil

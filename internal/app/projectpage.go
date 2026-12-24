@@ -6,7 +6,6 @@ package app
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"image/color"
 	"os"
@@ -21,7 +20,6 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
-	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -202,6 +200,9 @@ func ownText(all []settings.Value, name string) (string, bool) {
 
 // settingWords is value v of row r in words, for a sentence.
 func (m *Model) settingWords(r settingRow, v any) string {
+	if hides(r, v) {
+		return hiddenText
+	}
 	if n, ok := wholeNumber(v); ok {
 		return numberWords(r, n)
 	}
@@ -210,26 +211,11 @@ func (m *Model) settingWords(r settingRow, v any) string {
 	}
 	switch v := v.(type) {
 	case string:
-		if secretText(r, v) {
-			return hiddenText
-		}
 		return cmp.Or(v, r.empty)
 	case []string:
 		return strings.Join(v, " ")
 	}
 	return r.empty
-}
-
-// hiddenText is said for a plugin's text that looks like a password, key or
-// token. Going in to type a new one shows it.
-const hiddenText = "set, not shown"
-
-func secretText(r settingRow, text string) bool {
-	if r.plugin == "" || text == "" {
-		return false
-	}
-	raw, err := json.Marshal(text)
-	return err == nil && setupfile.LooksSecret(r.key, raw)
 }
 
 // colourChoices is no colour, the short set, and v when it's another.

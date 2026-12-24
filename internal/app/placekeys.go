@@ -325,7 +325,11 @@ func (m *Model) placeAct(r settingRow) {
 	case rowNumber:
 		p.input = NewInput(numberTyped(v), m.set.Vim)
 	case rowText:
-		p.input = NewInput(v.(string), m.set.Vim)
+		text := v.(string)
+		if hides(r, v) {
+			text = ""
+		}
+		p.input = NewInput(text, m.set.Vim)
 	case rowWords:
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowLong:

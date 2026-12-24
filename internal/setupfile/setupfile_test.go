@@ -3,6 +3,7 @@ package setupfile
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,7 +38,11 @@ func computer(t *testing.T, goos string, programs ...string) Computer {
 		OS: goos, Version: "v1.0.0",
 		Program: func(name string) bool { return slices.Contains(programs, name) },
 		Plugin:  func(id string) bool { return id == "notes" },
-		Now:     func() time.Time { at = at.Add(time.Minute); return at },
+		Declared: func() settings.PluginSettings {
+			return settings.PluginSettings{"plugins.notes.askHours": {Type: "number", Min: 1, Max: 24}, "plugins.notes.step": {Type: "number", Max: 9},
+				"plugins.notes.token": {Type: "text"}, "plugins.tally.step": {Type: "number", Max: 9}}
+		},
+		Now: func() time.Time { at = at.Add(time.Minute); return at },
 	}
 	for _, d := range []string{c.ConfigDir, c.Home} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -458,13 +463,70 @@ func TestNothingInAFileReachesTheTerminal(t *testing.T) {
 	}
 }
 
-// What a setup would change is printed, so a plugin's password isn't in it.
-func TestAPluginsPasswordIsNotInThePlan(t *testing.T) {
+// What a setup would change is printed, so none of a plugin's text is in it.
+// One saved before that was left out still loads.
+func TestAPluginsTextIsNotInThePlan(t *testing.T) {
 	c := computer(t, "darwin")
-	c.has(t, "settings.json", `{"plugins": {"notes": {"token": "Qwerty-1", "secretKey": "Qwerty-2", "step": 2}}}`)
-	p := planOf(t, c, []byte(`{"inoutSetup": 1, "settings": {"plugins": {"notes": {"token": "Qwerty-3", "step": 5}}}}`))
+	c.has(t, "settings.json", `{"plugins": {"notes": {"token": "Qwerty-1", "note": "Qwerty-2", "step": 2}}}`)
+	p := load(t, c, []byte(`{"inoutSetup": 1, "settings": {"plugins": {"notes": {"token": "Qwerty-3", "step": 5}, "tally": {"token": "Qwerty-4"}}}}`)) // tally isn't installed
 	said := fmt.Sprintf("%+v %+v %+v %+v", p.Settings, p.Kept, p.Left, p.Runs)
-	if strings.Contains(said, "Qwerty") || strings.Count(said, hiddenSecret) < 3 || !strings.Contains(said, "Was:2 Now:5") {
+	if strings.Contains(said, "Qwerty") || strings.Count(said, hiddenValue) < 2 || !strings.Contains(said, "Was:2 Now:5") || !strings.Contains(said, "tally") {
 		t.Error(said)
+	}
+	got, _ := os.ReadFile(c.settingsFile())
+	if !strings.Contains(string(got), "Qwerty-3") || !strings.Contains(string(got), "Qwerty-2") {
+		t.Errorf("loaded as %s", got)
+	}
+}
+
+// What was left out of a setup stays as it is where that's loaded, and undo
+// brings back the rest beside it.
+func TestWhatWasLeftOutStaysWhereItsLoaded(t *testing.T) {
+	a, b := computer(t, "darwin"), computer(t, "linux")
+	a.has(t, "settings.json", `{"plugins": {"notes": {"token": "Qwerty-1", "undeclared": 7, "step": 5}}}`)
+	data, left := save(t, a)
+	if strings.Contains(string(data), "Qwerty") || leftFor(left, "notes.token") != MayBeSecret || leftFor(left, "notes.undeclared") != MayBeSecret || len(left) != 2 {
+		t.Fatalf("saved %s, and left %+v", data, left)
+	}
+	b.has(t, "settings.json", `{"plugins": {"notes": {"token": "Qwerty-9", "step": 2}}}`)
+	of := func() string {
+		s, _ := settings.Load(b.settingsFile())
+		return string(s.Plugins["notes"])
+	}
+	load(t, b, data)
+	if got := of(); !strings.Contains(got, `"Qwerty-9"`) || !strings.Contains(got, "5") {
+		t.Errorf("loaded as %s", got)
+	}
+	back, err := b.Back()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Undo(back); err != nil {
+		t.Fatal(err)
+	}
+	if got := of(); !strings.Contains(got, `"Qwerty-9"`) || !strings.Contains(got, "2") {
+		t.Errorf("undone it's %s", got)
+	}
+}
+
+// A key taken away goes along, and is said in words.
+func TestKeysTakenAwayGoAlong(t *testing.T) {
+	a := computer(t, "darwin")
+	a.has(t, "settings.json", `{"keys": {"new-tab": "none prefix T", "zoom": "prefix none", "board": "none prefix none", "help": "", "forum": "f1"}}`)
+	data, _ := save(t, a)
+	b := computer(t, "linux")
+	p := load(t, b, data)
+	got := map[string]string{}
+	for _, c := range p.Settings {
+		got[c.What] = c.Now
+	}
+	want := map[string]string{"Shortcut for new-tab": "none at any time, prefix T", "Shortcut for zoom": "none after the prefix", "Shortcut for board": "none",
+		"Shortcut for help": "none at any time", "Shortcut for forum": "f1"}
+	if !maps.Equal(got, want) {
+		t.Errorf("said %v, want %v", got, want)
+	}
+	s, _ := settings.Load(filepath.Join(b.ConfigDir, "settings.json"))
+	if s.Keys["new-tab"] != "none prefix T" || s.Keys["board"] != "none prefix none" {
+		t.Errorf("loaded %v", s.Keys)
 	}
 }
