@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -44,7 +45,8 @@ type budgetStop struct {
 // budgets is each project's budget, as it was last looked at, and those that
 // were stopped, by project id.
 type budgets struct {
-	checking sync.Mutex // one look at a time
+	ready    atomic.Bool // every tab is back after a start, so none is missed
+	checking sync.Mutex  // one look at a time
 	mu       sync.Mutex
 	set      map[string]int
 	stops    map[string]budgetStop
@@ -62,10 +64,10 @@ func budgetAt(n int, finish bool) float64 {
 // one carry on whose budget was raised or taken away. It reads files, so never
 // call it with a lock held or while a window waits.
 func (s *Server) checkBudgets() {
-	if s.work == nil {
+	b := &s.budgets
+	if !b.ready.Load() || s.work == nil {
 		return
 	}
-	b := &s.budgets
 	b.checking.Lock()
 	defer b.checking.Unlock()
 	u, unseen := s.usageNow()

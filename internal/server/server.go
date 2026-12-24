@@ -110,6 +110,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go func() {
 		<-restored // so a budget reached meanwhile finds its sessions
 		if !tabs.isClosed() {
+			srv.budgets.ready.Store(true)
 			srv.checkBudgets()
 		}
 	}()

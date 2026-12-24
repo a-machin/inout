@@ -200,15 +200,19 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	}
 	if len(tabs) == 0 {
 		f.mu.Unlock()
+		s.finishSave()
 		return nil
 	}
 	// One from another day stays while its tab does, so it can still be let
 	// carry on.
 	f.drop(func(r *finishRow) bool { return r.info().Old(now) && r.Does == protocol.FinishClosed })
 	ask := func(r store.TabRecord, quiet bool) {
+		// One A asked by hand and that hasn't stopped yet stays his.
+		old := f.row(r.ID)
+		his := old != nil && !old.Budget && !old.Quiet && old.Stopped.IsZero()
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
-			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil, Asked: now, Does: finishDoes(r, false)})
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
 	var ids []string
@@ -226,7 +230,11 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		}
 	}
 	f.mu.Unlock()
-	s.finishNews()
+	if atOnce {
+		s.finishAgain() // one may have stopped since it was picked
+	} else {
+		s.finishNews()
+	}
 	return ids
 }
 

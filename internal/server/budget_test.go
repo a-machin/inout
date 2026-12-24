@@ -22,6 +22,7 @@ func budgetServer(t *testing.T, n, how string) (srv *Server, ts *Tabs, project, 
 	must(t, os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
 	one, out = sessionTab(t, ts, dir, "1B1", claude.Working)
 	inThe(ts, one, p.ID)
+	srv.budgets.ready.Store(true)
 	setBudget(t, srv, p.ID, budgetHow, how)
 	setBudget(t, srv, p.ID, budgetName, n)
 	return srv, ts, p.ID, one, out
@@ -235,5 +236,35 @@ func TestUndoingALowerBudgetAsks(t *testing.T) {
 	})
 	if n, _ := srv.projectSettings(project).OwnNumber(budgetName); err == nil || n != 60 || len(asked) != 1 || !strings.Contains(asked[0].Title, "85%") {
 		t.Errorf("a no gave %v, a budget of %d, asked %+v", err, n, asked)
+	}
+}
+
+// One the user asked by hand, and that the budget then paused, is still his:
+// raising the budget doesn't start it.
+func TestABudgetLeavesWhatWasAskedByHand(t *testing.T) {
+	srv, ts, project, one, out := budgetServer(t, "85", "now")
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Interrupt", Source: "user"})
+	setBudget(t, srv, project, budgetName, "95")
+	if _, asked := finishRowOf(srv, one); !asked || strings.Contains(typed(out), carryOnText) {
+		t.Errorf("raising it started one stopped by hand: %q", typed(out))
+	}
+}
+
+// Before every tab is back nothing is looked at, or a project would count as
+// stopped with nobody asked.
+func TestBudgetsWaitForTheTabs(t *testing.T) {
+	srv, _, project, one, _ := budgetServer(t, "85", "finish")
+	srv.budgets.ready.Store(false)
+	week(t, srv, 90, time.Now().Add(48*time.Hour))
+	if _, asked := finishRowOf(srv, one); asked || srv.budgetStopped(project) {
+		t.Error("it was looked at too soon")
+	}
+	srv.budgets.ready.Store(true)
+	srv.checkBudgets()
+	if _, asked := finishRowOf(srv, one); !asked {
+		t.Error("nobody was asked once they were back")
 	}
 }
