@@ -369,6 +369,7 @@ func (p *settingsPage) pressed(msg tea.Msg) {
 	p.presses++
 	k, key := msg.(tea.KeyPressMsg)
 	_, paste := msg.(tea.PasteMsg)
+	_, p.clicked = msg.(tea.MouseClickMsg)
 	moves := key && (k.String() == "up" || k.String() == "down" || p.moving && !p.inside && (k.String() == "j" || k.String() == "k"))
 	p.justType = paste || key && !moves && typesInto(k.String(), k.Text)
 }

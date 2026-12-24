@@ -544,13 +544,11 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
 		cmd := ed.Mouse(m, e)
 		p.entering = false
+		p.justType = p.justType || e.Kind == MousePress // so that no refused form comes back over it
 		return cmd
 	}
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
-	}
-	if p.leaving && m.now().Sub(p.askedAt) < doubleClick {
-		return nil // the second of a double click is no answer
 	}
 	defer m.placeScroll()
 	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {

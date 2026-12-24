@@ -70,7 +70,9 @@ func (e *standingEditor) Took(m *Model) {
 	p := m.settingsPage
 	raw := m.asWritten("standingProjects")
 	if p.broken != nil {
-		raw, _ = settings.Raw(p.set.StandingProjects)
+		if raw, _ = settings.Raw(p.set.StandingProjects); e.list != nil {
+			raw, _ = json.Marshal(e.list) // as they were read last, one with a mistake too
+		}
 	}
 	list, ok := settings.Items(raw)
 	names := standingItems(list)
@@ -184,14 +186,15 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	}
 }
 
-func (e *standingEditor) Add() func(m *Model) {
+func (e *standingEditor) Add(*Model) func(m *Model) {
 	form := e.form
 	return func(*Model) { e.toAdd(form) }
 }
 
 // toAdd has form, made for a project that isn't in the list any more, add it.
 func (e *standingEditor) toAdd(form *placeForm) {
-	e.form, e.was, form.buttons = form, nil, form.buttons[:2]
+	e.form, e.was, form.buttons, form.note = form, nil, form.buttons[:2], standingUse
+	form.on = min(form.on, len(form.fields)) // Save, when it was on Remove it
 }
 
 // save is Save. The folder and the role are looked for first, off the keys.

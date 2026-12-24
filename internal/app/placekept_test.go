@@ -331,9 +331,35 @@ func TestAClickOnCancelWarnsFirst(t *testing.T) {
 	if p := h.m.settingsPage; !p.typing() || !strings.Contains(p.said, "isn't saved") {
 		t.Fatalf("one click dropped it, saying %q", p.said)
 	}
+	if clickHint(t, h, "cancel"); !h.m.settingsPage.typing() {
+		t.Error("the second of a double click left")
+	}
+	h.m.settingsPage.askedAt = time.Time{}
 	clickHint(t, h, "cancel")
 	if h.m.settingsPage.typing() {
-		t.Error("the second didn't leave")
+		t.Error("the next didn't leave")
+	}
+}
+
+// A click behind Settings closes it, and one on a project's name opens it again
+// on that project: the second leaves what's typed, as the first said it would.
+func TestAClickBehindSettingsAsksOnce(t *testing.T) {
+	h := projectPage(t, own("about", "Panes."))
+	goToRow(t, h, "What it's for")
+	h.press("enter")
+	typeText(h, "More")
+	p := h.m.settingsPage
+	click := func() {
+		p.pressed(tea.MouseClickMsg{})
+		h.m.CloseFloat()
+		h.m.openProjectSettings("p")
+	}
+	if click(); !p.typing() || !strings.Contains(p.said, "isn't saved") {
+		t.Fatalf("the first didn't ask: %q", p.said)
+	}
+	p.askedAt = time.Time{} // not a double click
+	if click(); p.typing() || p.group != groupProject {
+		t.Errorf("the second is on %s, with %q typed", p.group, p.typed())
 	}
 }
 
@@ -533,7 +559,7 @@ func TestWhatsTypedStaysWhenItsSettingGoes(t *testing.T) {
 		if h.m.rowNow().item != addItem || !h.m.settingsPage.inside || h.m.unsaved() == "" {
 			t.Fatalf("%s: on %s, with %q unsaved", c.row, h.m.settingsPage.sel, h.m.unsaved())
 		}
-		wantSaid(t, c.row, foot(t, h), "What you typed is still here")
+		wantSaid(t, c.row, foot(t, h), "What you typed is still here: Save adds it.")
 		h.press("enter")
 		if got := fileValue(t, path, c.setting); got != c.want {
 			t.Errorf("%s: saved, it's %s; %s", c.row, got, foot(t, h))
