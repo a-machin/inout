@@ -532,7 +532,7 @@ func TestUnboundKeyAfterPrefixSaysSo(t *testing.T) {
 	if h.m.mode != modeTab {
 		t.Errorf("mode %v, want back to the tab", h.m.mode)
 	}
-	if want := "Prefix then alt+space does nothing"; h.m.notice != want {
+	if want := "^b ⌥space does nothing. ^⇧? shows every key"; h.m.notice != want {
 		t.Errorf("notice %q, want %q", h.m.notice, want)
 	}
 	h.press("ctrl+b", "esc")

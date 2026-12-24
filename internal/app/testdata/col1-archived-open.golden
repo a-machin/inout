@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-u restore · n new · j/k switch · esc back to terminal
+u restore · n new project · j/k move · esc back to session

@@ -187,6 +187,12 @@ const (
 // kind "" both. An open one found only by name is left out, as the palette
 // lists those itself.
 func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
+	return s.findSessionsIn(text, kind, false, nil)
+}
+
+// findSessionsIn is findSessions with, when named, the open ones found only by
+// name too, and only of the tabs may allows, nil for all.
+func (s *Server) findSessionsIn(text, kind string, named bool, may func(store.TabRecord) bool) []protocol.FoundSession {
 	if kind == "recent" {
 		return s.recentSessions()
 	}
@@ -205,7 +211,7 @@ func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
 	about := map[string]string{} // by conversation, for the search
 	var all []candidate
 	add := func(r store.TabRecord, f protocol.FoundSession) {
-		if (kind == "open") != (f.Tab != "") && kind != "" || ownKind(r) {
+		if (kind == "open") != (f.Tab != "") && kind != "" || ownKind(r) || may != nil && !may(r) {
 			return
 		}
 		if _, ok := labels[r.Role]; !ok && r.Role != "" {
@@ -263,7 +269,7 @@ func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
 	}
 	all = slices.DeleteFunc(all, func(c candidate) bool {
 		_, hit := hits[c.found.Session]
-		return !hit && (c.found.Tab != "" || !q.In(c.about))
+		return !hit && (c.found.Tab != "" && !named || !q.In(c.about))
 	})
 	for i := range all {
 		c := &all[i]

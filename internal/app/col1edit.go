@@ -70,7 +70,7 @@ func (m *Model) newProject() tea.Cmd {
 	from := m.FocusedBlock()
 	m.Focus(BlockProjects)
 	if m.FocusedBlock() != BlockProjects {
-		m.notice = "Unzoom to name a new project"
+		m.notice = m.columnsHidden()
 		return nil
 	}
 	b := m.shell.projects
@@ -329,9 +329,9 @@ func (e *rowEdit) hints() []Hint {
 	case editRename:
 		yes[1] = "rename"
 	case editArchive:
-		yes, no = [2]string{"y", "archive"}, [2]string{"n", "keep"}
+		yes, no = [2]string{"y", "archive"}, [2]string{"n", "keep it"}
 	case editAddAgent:
-		yes, no = [2]string{"y", "add main agent"}, [2]string{"n", "leave it"}
+		yes, no = [2]string{"y", "add main agent"}, [2]string{"n", "not now"}
 	}
 	return []Hint{{Key: yes[0], Label: yes[1], Action: keys.ListOpen}, {Key: no[0], Label: no[1], Action: keys.ListBack}}
 }

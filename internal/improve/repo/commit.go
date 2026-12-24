@@ -46,7 +46,11 @@ func (r *Repo) commit(ctx context.Context) (Committed, error) {
 	if err != nil {
 		return Committed{}, err
 	}
-	now := walk(r.home, l)
+	key, err := r.hideKey()
+	if err != nil {
+		return Committed{}, err
+	}
+	now := walk(r.home, l, key)
 	changes := map[string]*file{}
 	for p, f := range now.files {
 		if was[p] != (entry{f.mode, blobID(f.data)}) {

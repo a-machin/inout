@@ -140,6 +140,7 @@ func TestManifestParses(t *testing.T) {
 	want := []pluginapi.Setting{
 		{Key: "record", Title: "Keep a record of each session", About: "After each turn, a small extra Claude reads the session and notes what it's about, its plan and its links. To see them, search InOut for Claude's record.", Type: "bool", Default: true},
 		{Key: "model", Title: "Model that writes the record", About: "The Claude model that writes the record of each session, and writes up the answers in your list of Asks. Sonnet is the bigger model and uses more of your allowance.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		{Key: "claude", Title: "Program that writes the record", About: "The Claude program that writes the record of each session and improves a prompt. Leave it empty to use the claude you have. Give only the program, with no options after it.", Type: "text", Runs: true},
 		{Key: "askHours", Title: "Hours before an Ask closes", About: "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
 	}
 	if len(m.Settings) != len(want) {
@@ -147,7 +148,7 @@ func TestManifestParses(t *testing.T) {
 	}
 	for i, s := range want {
 		got := m.Settings[i]
-		if got.Key != s.Key || got.Title != s.Title || got.About != s.About || got.Type != s.Type ||
+		if got.Key != s.Key || got.Title != s.Title || got.About != s.About || got.Type != s.Type || got.Runs != s.Runs || got.Shown != s.Shown ||
 			!slices.Equal(got.Choices, s.Choices) || got.Min != s.Min || got.Max != s.Max || got.Default != s.Default {
 			t.Errorf("setting %d is %+v, want %+v", i, got, s)
 		}

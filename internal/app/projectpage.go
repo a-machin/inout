@@ -285,7 +285,7 @@ func (m *Model) projectSave(r settingRow, v any) {
 	if r.kind == rowColour && v == "" {
 		v = nil // no colour is the project having none
 	}
-	_ = m.changeInPlace(placeChange{r.project, r.key, v}) // the server says what it refuses
+	_ = m.changeInPlace(placeChange{Project: r.project, Name: r.key, To: v}) // the server says what it refuses
 	if v == nil {
 		v = ""
 	}

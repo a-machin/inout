@@ -103,7 +103,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 		use = append(use, p)
 		change := changed(p, now, p.Value(), declared)
 		plan.Settings = append(plan.Settings, change)
-		plan.Runs = addRuns(plan.Runs, p, change)
+		plan.Runs = addRuns(plan.Runs, p, change, declared)
 	}
 	for _, name := range unknown {
 		plan.Left = append(plan.Left, Left{clean(name), "this InOut has no setting called that"})
@@ -138,13 +138,17 @@ const hiddenValue = "set, not shown"
 // knows what they do.
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
 
-// addRuns is runs with what p, set as change says, can start.
-func addRuns(runs []Run, p settings.Part, change Change) []Run {
+// addRuns is runs with what p, set as change says, can start. declared is nil
+// for one that's taken out, as the program it has isn't one that will run.
+func addRuns(runs []Run, p settings.Part, change Change, declared settings.PluginSettings) []Run {
 	if p.Setting.Runs {
 		runs = append(runs, Run{What: change.What, Does: change.Now})
 	}
 	if p.Setting.Name == "standingProjects" {
 		runs = append(runs, standingRun(p))
+	}
+	if p.Setting.Name == "plugins" {
+		runs = append(runs, pluginPrograms(p, declared)...)
 	}
 	if p.Setting.Name == "plugins" && !slices.Contains(runs, pluginsRun) {
 		runs = append(runs, pluginsRun)
@@ -333,6 +337,26 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		}
 	}
 	return ""
+}
+
+// pluginPrograms are the programs in p, a plugin's setting or all of one's,
+// each whole: whoever says yes has to see what would run.
+func pluginPrograms(p settings.Part, declared settings.PluginSettings) (out []Run) {
+	add := func(name, what string, raw json.RawMessage) {
+		var program string
+		if declared[name].Runs && json.Unmarshal(raw, &program) == nil && program != "" {
+			out = append(out, Run{What: what, Does: "the plugin runs " + quoted(program)})
+		}
+	}
+	name := dotted(p)
+	add(name, label(p), p.Raw)
+	if len(p.Entry) == 1 {
+		inside, _ := settings.Entries(p.Raw)
+		for _, one := range inside {
+			add(name+"."+one.Name, label(p)+" "+clean(one.Name), one.Value)
+		}
+	}
+	return out
 }
 
 func standingRun(p settings.Part) Run {

@@ -84,7 +84,7 @@ func TestTabHistoryOpensWithPrefixHAndAsksTheServer(t *testing.T) {
 func TestTabHistoryRowsAreFormatted(t *testing.T) {
 	h := historyHarness(t)
 	rows := historyRows(t, h)
-	if !strings.Contains(rows[0], "Tab history") {
+	if !strings.Contains(rows[0], "Closed tabs") {
 		t.Fatalf("header %q", rows[0])
 	}
 	want := []string{
@@ -171,10 +171,10 @@ func TestTabHistoryIsInThePalette(t *testing.T) {
 	h.m.palette.input.Insert("tab hist")
 	found := false
 	for _, it := range h.m.paletteResults() {
-		found = found || it.action == keys.TabHistory && it.label == "Tab history"
+		found = found || it.action == keys.TabHistory && it.label == "Closed tabs"
 	}
 	if !found {
-		t.Fatal("the palette has no Tab history")
+		t.Fatal("the palette has no Closed tabs")
 	}
 	h.press("enter")
 	if h.m.mode != modeTabHistory {
@@ -196,11 +196,11 @@ func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed tabs") {
+	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed, reopen") {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "reopen closed") {
+	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "closed, reopen") {
 		t.Errorf("popup:\n%s", p)
 	}
 }

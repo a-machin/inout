@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in `/Users/aaronmachin/inout-home-by-repo`, branch `home-by-repo`. Never push, never run an installed `inout`, `make install` or `inout restart`. Never write under `~/.config/inout` or `~/.local/share/inout`. No bare `git stash`.
+- Work in `~/inout-home-by-repo`, branch `home-by-repo`. Never push, never run an installed `inout`, `make install` or `inout restart`. Never write under `~/.config/inout` or `~/.local/share/inout`. No bare `git stash`.
 - Tests run with `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` set to temp folders and `INOUT_SOCKET` and `INOUT_TAB_ID` set to empty, e.g. `env INOUT_CONFIG_DIR=$(mktemp -d) INOUT_STATE_DIR=$(mktemp -d) INOUT_SOCKET= INOUT_TAB_ID= go test ./internal/app -run 'TestHome'`.
 - `make build test lint` must pass. TestInfoIsQuick and TestReplayOnConnect are known flaky; rerun alone.
 - Every commit message ends with a blank line then `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
