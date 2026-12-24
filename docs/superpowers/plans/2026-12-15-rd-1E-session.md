@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build only after `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-shell redesign` and the same for `rd-facts` both succeed and main has posted it; then `git merge redesign` into `rd-session`.
+- Build only after `git -C ~/inout-redesign merge-base --is-ancestor rd-shell redesign` and the same for `rd-facts` both succeed and main has posted it; then `git merge redesign` into `rd-session`.
 - Files you may change: `internal/app/sessionblock.go`, `sessionlines.go`, `recordfloat.go`, `open.go` and their `_test.go`; goldens `internal/app/testdata/session-*.golden`; `internal/builtin/notes/inout-plugin.toml` (only the ctrl+shift+o line); Task 2's listed lines. Anything else is a forum request (0B/main server, 1H keys, 1F floats).
 - Goldens at 200x50 (decided.md, Records).
 - Colours from the boards via `internal/theme` (1C sets theme.NeedsYou to #c79bff): working #e5b567, needs-you/◆ purple, done #7fc98f, muted #8f95a0, plan bar #4fc1c9.
@@ -167,7 +167,7 @@ Cross-workstream: Tasks 3-8 need 0A (rd-shell) and 0B (rd-facts) merged. Task 6'
 - [ ] **Step 1:** `make test` and `make lint` in the worktree -> both pass (server tests take about 8 minutes).
 - [ ] **Step 2:** Start and seed (0B, p150), in a shell with INOUT_SOCKET and INOUT_TAB_ID empty:
 ```
-T=/private/tmp/inout-redesign/1E; R=/Users/aaronmachin/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
+T=/private/tmp/inout-redesign/1E; R=~/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
 PATH="$(scripts/seed-demo fakebin $T)":$PATH INOUT_DECISIONS_DIR=$T/decisions $R 1E $PWD start 200 50
 export INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions
 scripts/seed-demo; scripts/seed-demo dump   # check 5K1 has a record, plan 3 of 5, branch, a tool

@@ -288,7 +288,11 @@ func (m *Model) pinsEmpty() string {
 	if k == "" {
 		k = m.keymap.KeyFor(keys.CopyMode)
 	}
-	return "No pins yet. Select text in copy mode (" + k + ") and press p."
+	where := shortPrefixKey(k)
+	if where == "" {
+		where = labelInPalette(keys.CopyMode)
+	}
+	return "No pins yet. Select text with the mouse, then open this again to pin it. In copy mode (" + where + "), p pins what's selected."
 }
 
 // pinsBox draws the list, and where its top left goes: the top centre of

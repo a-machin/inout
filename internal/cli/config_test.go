@@ -17,6 +17,7 @@ type configRun struct {
 	t        *testing.T
 	computer setupfile.Computer
 	asked    []string
+	tab      string // it's run in
 }
 
 func newConfigRun(t *testing.T) *configRun {
@@ -38,7 +39,7 @@ func newConfigRun(t *testing.T) *configRun {
 // run is one inout config with answers typed in turn, nil for nobody there.
 func (r *configRun) run(answers []string, args ...string) (int, string) {
 	var out bytes.Buffer
-	c := configCmd{computer: r.computer, out: &out, err: &out, width: 80}
+	c := configCmd{computer: r.computer, out: &out, err: &out, width: 80, tab: r.tab}
 	if answers != nil {
 		c.ask = func(q string) string {
 			r.asked = append(r.asked, q)

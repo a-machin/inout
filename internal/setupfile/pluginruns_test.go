@@ -29,3 +29,31 @@ func TestAPluginsProgramIsShownBeforeYes(t *testing.T) {
 		t.Errorf("a text is shown:\n%s%s", runs, changes)
 	}
 }
+
+// Undoing a setup says which program a plugin runs again, and doesn't name one
+// that it stops running.
+func TestAnUndoSaysWhichPluginProgramComesBack(t *testing.T) {
+	setup := []byte(`{"inoutSetup": 1, "settings": {"plugins": {"notes": {"exporter": "made-up-new"}}}}`)
+	for _, c := range []struct{ before, comesBack string }{
+		{`{"plugins": {"notes": {"exporter": "made-up-old"}}}`, `the plugin runs "made-up-old"`},
+		{`{}`, ""},
+	} {
+		pc := computer(t, "darwin")
+		pc.Declared = func() settings.PluginSettings {
+			return settings.PluginSettings{"plugins.notes.exporter": {Type: "text", Runs: true}}
+		}
+		pc.has(t, "settings.json", c.before)
+		load(t, pc, setup)
+		back, err := pc.Back()
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs := ""
+		for _, r := range back.Runs {
+			runs += r.What + ": " + r.Does + "\n"
+		}
+		if strings.Contains(runs, "made-up-new") || c.comesBack != "" && !strings.Contains(runs, c.comesBack) || !strings.Contains(runs, "can include starting a program") {
+			t.Errorf("before it was %s:\n%s", c.before, runs)
+		}
+	}
+}

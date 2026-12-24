@@ -76,6 +76,15 @@ func From(p setupfile.Plan) string {
 	return from + "."
 }
 
+// Runs is what a setup would have InOut run, and tell an agent, in words.
+func Runs(runs []setupfile.Run) []Row {
+	var rows []Row
+	for _, r := range runs {
+		rows = append(rows, Row{upperFirst(r.What), r.Does})
+	}
+	return rows
+}
+
 // Parts is what loading p would do, in words.
 func Parts(p setupfile.Plan) []Part {
 	var out []Part
@@ -103,11 +112,7 @@ func Parts(p setupfile.Plan) []Part {
 		rows = append(rows, Row{upperFirst(f.What), says})
 	}
 	add("It would change these here:", rows)
-	rows = nil
-	for _, r := range p.Runs {
-		rows = append(rows, Row{upperFirst(r.What), r.Does})
-	}
-	add("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:", rows)
+	add("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:", Runs(p.Runs))
 	add("These don't fit here, so what this computer has stays. To get one, put right what's missing and load the file again:", left(p.Left))
 	rows = nil
 	for _, k := range p.Kept {

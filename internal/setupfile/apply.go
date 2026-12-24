@@ -8,8 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // This file writes a plan, keeping what was there, and puts it back.
@@ -203,7 +206,14 @@ type Back struct {
 	Files []string // what is put back or taken away, in words
 	// Edited is the files that have changed since, whose changes would go.
 	Edited []string
-	writes []write
+	// Settings is what changes in settings.json, Runs what that can start, and
+	// Unread the names in it, before or after, that this InOut can't read.
+	// Texts is each other file that comes back, all of it in Now, which can hold
+	// a secret.
+	Settings, Texts []Change
+	Runs            []Run
+	Unread          []string
+	writes          []write
 }
 
 // ErrNothingKept is for an undo with no setup loaded before it.
@@ -247,6 +257,11 @@ func (c Computer) Back() (Back, error) {
 			does = w.Path + " taken away"
 		}
 		out.Files = append(out.Files, does)
+		if w.Path == "settings.json" {
+			c.between(&out, now, w.Was)
+		} else if w.Existed {
+			out.Texts = append(out.Texts, Change{What: clean(w.Path), Now: cleanText(string(w.Was))})
+		}
 		out.writes = append(out.writes, write{Path: w.Path, Existed: err == nil, Was: now, Gone: !w.Existed, Linked: w.Linked, Now: w.Was, mode: modeOf(w.Path)})
 	}
 	// The other way round, so the settings never name a theme that has gone.
@@ -266,4 +281,52 @@ func modeOf(path string) os.FileMode {
 		}
 	}
 	return 0o644
+}
+
+// between adds to b what changes in settings.json as was becomes now.
+func (c Computer) between(b *Back, was, now []byte) {
+	parts := func(data []byte) (ps []settings.Part) {
+		if len(data) == 0 {
+			return nil
+		}
+		ps, unknown, err := settings.Parts(data)
+		if err != nil {
+			unknown = []string{"all of it"}
+		}
+		for _, p := range ps {
+			if p.Wrong != "" {
+				unknown = append(unknown, label(p))
+			}
+		}
+		for _, name := range unknown {
+			if name = clean(name); !slices.Contains(b.Unread, name) {
+				b.Unread = append(b.Unread, name)
+			}
+		}
+		return slices.DeleteFunc(ps, func(p settings.Part) bool { return p.Wrong != "" })
+	}
+	before, after := parts(was), parts(now)
+	in := func(ps []settings.Part, p settings.Part) int {
+		return slices.IndexFunc(ps, func(o settings.Part) bool { return samePart(o, p) })
+	}
+	for _, p := range after {
+		old := p.Default()
+		if i := in(before, p); i >= 0 {
+			old = before[i].Value()
+		}
+		if !reflect.DeepEqual(old, p.Value()) {
+			change := changed(p, old, p.Value(), c.declared())
+			b.Settings = append(b.Settings, change)
+			b.Runs = addRuns(b.Runs, p, change, c.declared())
+		}
+	}
+	for _, p := range before {
+		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
+			change := changed(p, p.Value(), p.Default(), c.declared())
+			b.Settings = append(b.Settings, change)
+			if p.Setting.Name == "plugins" { // its own default can start something too
+				b.Runs = addRuns(b.Runs, p, change, nil)
+			}
+		}
+	}
 }

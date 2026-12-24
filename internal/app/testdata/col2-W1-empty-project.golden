@@ -1,6 +1,6 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Billing exports › Project harness ────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌1││ Billing exports                   ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+│ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Main agent: working               ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││                                   ││                                                                                                                                 │
@@ -11,9 +11,9 @@
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 0                 ^t +new││                                                                                                                                 │
-│                              ││ Nothing yet. The harness starts   ││                                                                                                                                 │
-│                              ││ the first ones.                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
+│                              ││ No sessions yet. The harness      ││                                                                                                                                 │
+│                              ││ starts the first ones, or ^t opens││                                                                                                                                 │
+│                              ││ a shell.                          ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help
+^b more keys · ^⌥p palette · ^⇧? help

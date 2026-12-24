@@ -21,7 +21,7 @@ import (
 )
 
 // The overview's filters.
-var overviewFilters = [...]string{"All", "Waiting", "Working", "Done"}
+var overviewFilters = [...]string{"All", "Needs you", "Working", "Done"}
 
 // overviewWorking is where the sessions at work are in overviewFilters.
 const overviewWorking = 2
@@ -136,7 +136,7 @@ func (p *overviewPage) cards(m *Model) []string {
 // the sessions at work has it.
 func (m *Model) overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 	switch overviewFilters[filter] {
-	case "Waiting":
+	case "Needs you":
 		return slices.Contains(waits, t.ID)
 	case "Working":
 		return t.State == "working" && m.isTab(t.ID)
@@ -281,8 +281,15 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 		return p.listHints(m, list)
 	}
 	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
-	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)
+		{Key: "f/F", Label: "next, previous filter", Press: "f"}}
+	if len(p.cards(m)) > p.perPage(m) {
+		hints = append(hints, Hint{Key: "pgdn", Label: "next page", Press: "pgdown"})
+	}
+	move := "arrows"
+	if m.set.Vim {
+		move = "hjkl"
+	}
+	return append(append(hints, p.pickHints(m)...), Hint{Key: move, Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 // filterNames is what each filter's button says: its name, and how many
@@ -408,7 +415,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 	top := fitStyled(head.String(), max(inner-ansi.StringWidth(pages), 0), lipgloss.NewStyle()) + muted.Render(pages)
 	body := []string{top, ""}
 	if len(cards) == 0 {
-		body = append(body, muted.Render(" No sessions"+map[bool]string{true: "", false: " that are " + strings.ToLower(overviewFilters[m.overviewFilter])}[m.overviewFilter == 0]))
+		body = append(body, muted.Render(" "+map[string]string{"All": "No sessions", "Needs you": "Nothing needs you", "Working": "Nothing is working", "Done": "Nothing is done"}[overviewFilters[m.overviewFilter]]))
 	}
 	cardW := inner / cols
 	list, _ := p.picked(m)

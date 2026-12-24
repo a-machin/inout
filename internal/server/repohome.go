@@ -148,7 +148,7 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	named, name := strings.TrimSpace(a.Project), claude.OneLine(a.Name)
 	switch {
 	case strings.TrimSpace(a.Repo) == "":
-		return nil, errors.New("repo-home-create needs a repo")
+		return nil, errors.New("repo_home_create needs a repo")
 	case named != "" && name != "":
 		return nil, errors.New("give project for one that's there or name for a new one, not both")
 	}

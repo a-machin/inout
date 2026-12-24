@@ -154,7 +154,7 @@ func TestAKeyThatIsTaken(t *testing.T) {
 	start := func() (*harness, string) {
 		h, path := keysPage(t, `{"vim": false}`, keys.Forum)
 		h.press("right", "t")
-		wantSaid(t, "asked", room(h), "^b then t already does New shell", "Use it for", "New shell tab still has ^t", "Swap them", "New shell tab gets ^b then f", "Press a different key", "Leave both as they were")
+		wantSaid(t, "asked", room(h), "^b then t already does New shell", "Use it for", "New shell still has ^t", "Swap them", "New shell gets ^b then f", "Press a different key", "Leave both as they were")
 		wantFile(t, path, "keys", "")
 		return h, path
 	}
@@ -167,7 +167,7 @@ func TestAKeyThatIsTaken(t *testing.T) {
 
 	h, path = start()
 	choose(t, h, "Swap")
-	wantSaid(t, "swapped", room(h), "Forum is now t after ^b.", "New shell tab is now ^t any time, f after ^b.")
+	wantSaid(t, "swapped", room(h), "Forum is now t after ^b.", "New shell is now ^t any time, f after ^b.")
 	a, _ := h.m.keymap.AfterPrefix("t")
 	b, _ := h.m.keymap.AfterPrefix("f")
 	if a != keys.Forum || b != keys.NewTab {
@@ -300,7 +300,7 @@ func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
 	h.press("enter", "esc")
 	h.m.placeTook()
 	e := editorOf(h)
-	e.done, e.means = []string{"New shell tab is now ^p any time."}, e.keysNow()
+	e.done, e.means = []string{"New shell is now ^p any time."}, e.keysNow()
 	e.findMine(h.m) // as it does when the files are read
 	wantSaid(t, "set", room(h), "This one can't be undone")
 	if strings.Contains(room(h), "Undo") {
@@ -619,7 +619,7 @@ func TestChangingThePrefix(t *testing.T) {
 	h.press("enter")
 	wantFile(t, path, "prefix", "")
 	h.press("enter", "ctrl+t")
-	wantSaid(t, "a direct key", room(h), "New shell tab loses ^t. It still has ^t then t.", "Your sessions get ^b again.", "Use ^t")
+	wantSaid(t, "a direct key", room(h), "New shell loses ^t. It still has ^t then t.", "Your sessions get ^b again.", "Use ^t")
 }
 
 // In a small window what a new first key costs, and every choice, are on
@@ -630,7 +630,7 @@ func TestAPrefixThatCostsKeysFitsASmallWindow(t *testing.T) {
 	h.m.placeGoToItem("prefix", "")
 	h.press("enter", "ctrl+t")
 	page := strings.Join(strings.Fields(pageText(t, h)), " ")
-	for _, want := range []string{"^t instead of ^b", "New shell tab loses ^t", "Use ^t", "Press a different key", "Leave it as ^b"} {
+	for _, want := range []string{"^t instead of ^b", "New shell loses ^t", "Use ^t", "Press a different key", "Leave it as ^b"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("no %q in\n%s", want, pageText(t, h))
 		}
@@ -640,9 +640,9 @@ func TestAPrefixThatCostsKeysFitsASmallWindow(t *testing.T) {
 	}
 	e := editorOf(h)
 	h.press("esc", "enter", "ctrl+a") // one that sessions use, and two that lose a key
-	e.ask.costs = append(e.ask.costs, "New shell tab loses ^t. It still has ^a then t.", "Zoom loses ^⌥z. It still has ^a then z.")
+	e.ask.costs = append(e.ask.costs, "New shell loses ^t. It still has ^a then t.", "Hide or show the columns loses ^⌥z. It still has ^a then z.")
 	text := pageText(t, h)
-	for _, want := range []string{"line", "New shell tab loses", "Zoom loses", "Use ^a", "Press a different key", "Leave it as ^b"} {
+	for _, want := range []string{"line", "New shell loses", "Hide or show the columns loses", "Use ^a", "Press a different key", "Leave it as ^b"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}

@@ -19,7 +19,15 @@ type Child = {
 
 type Submit = { text: string; resolve: (value: unknown) => void; reject: (err: Error) => void }
 
-type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: (() => void)[] }
+/** What was run, less its `--token` and that, which `tokens` has. */
+function untoken(argv: string[], tokens: string[]): string[] {
+  const i = argv.indexOf('--token')
+  tokens.push(argv[i + 1]!)
+  return argv.toSpliced(i, 2)
+}
+
+/** `claims` are the claims made, and `texts` what each `plugin/id` is claimed as: absent, it was taken back. */
+type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: (() => void)[]; claims: string[][]; claimTokens: string[]; ackTokens: string[]; texts: Map<string, string>; changed: Set<string> }
 
 /**
  * A running `inout deliveries watch`: the test writes its lines and exits it; `return()` (the mod
@@ -28,6 +36,7 @@ type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: 
 function fakeChild(
   argv: readonly string[],
   at: number,
+  written?: (text: string) => void,
 ): { child: Child; stream: { next: () => Promise<IteratorResult<unknown>>; return: (value?: unknown) => Promise<IteratorResult<unknown>> } } {
   type Step = IteratorResult<unknown>
   const queue: Step[] = []
@@ -50,7 +59,10 @@ function fakeChild(
   }
   const child: Child = {
     argv: [...argv],
-    write: text => push({ done: false, value: { stream: 'stdout', text } }),
+    write: text => {
+      written?.(text)
+      push({ done: false, value: { stream: 'stdout', text } })
+    },
     exit: code => push({ done: true, value: { code, signal: null } }),
     killed: false,
     at,
@@ -83,15 +95,26 @@ function fakeChild(
  * Answers process.spawn with children the test drives, process.run (the ack) by recording it, and
  * prompt.submit with a promise the test settles.
  */
-function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number; holdAcks?: boolean } = {}): Seen {
-  const seen: Seen = { children: [], submits: [], runs: [], heldAcks: [] }
+function engine(on: On, clock: { now: () => number }, options: { failingClaims?: number; exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number; holdAcks?: boolean } = {}): Seen {
+  const seen: Seen = { children: [], submits: [], runs: [], heldAcks: [], claims: [], claimTokens: [], ackTokens: [], texts: new Map(), changed: new Set() }
+  // InOut has what it printed, until a test takes it back.
+  const written = (text: string) => {
+    for (const l of text.split('\n')) {
+      try {
+        const d = JSON.parse(l)
+        seen.texts.set(`${d.plugin}/${d.id}`, d.text)
+      } catch {
+        // not a delivery
+      }
+    }
+  }
   ;(on as any)('process.spawn', async function* (_$: any, e: any, next: any) {
     if ((options.spawnFails ?? 0) > 0) {
       options.spawnFails!--
       seen.children.push({ ...fakeChild(e.argv, clock.now()).child, killed: false })
       throw new Error('cannot start inout')
     }
-    const { child, stream } = fakeChild(e.argv, clock.now())
+    const { child, stream } = fakeChild(e.argv, clock.now(), written)
     seen.children.push(child)
     if (options.exitAtOnce !== undefined) {
       child.exit(options.exitAtOnce)
@@ -111,7 +134,19 @@ function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: nu
     }
   })
   on('process.run', async (_: any, e: any) => {
-    seen.runs.push([...(e.argv ?? e)])
+    const argv: string[] = [...(e.argv ?? e)]
+    const answer = (exitCode: number, stdout = '') => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (argv[2] === 'claim') {
+      seen.claims.push(untoken(argv, seen.claimTokens))
+      if ((options.failingClaims ?? 0) > 0) {
+        options.failingClaims!--
+        return answer(1)
+      }
+      const key = `${argv[6]}/${argv.at(-1)}`
+      const text = seen.texts.get(key)
+      return text === undefined ? answer(3) : answer(0, JSON.stringify({ claimed: true, text, changed: seen.changed.has(key) || undefined }))
+    }
+    seen.runs.push(untoken(argv, seen.ackTokens))
     if (options.holdAcks) {
       await new Promise<void>(resolve => seen.heldAcks.push(resolve))
     }
@@ -133,6 +168,9 @@ function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: nu
   })
   mock.env(on as any, { INOUT_TAB_ID: '7' })
   on('session.id', () => ({ value: 's1' }))
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.state', (_: any, e: any) => ({ status: e.status }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', () => ({ sessionId: 's1' }))
   return seen
@@ -149,7 +187,7 @@ async function end($: any): Promise<void> {
 }
 
 const line = (id: string, text: string, plugin = 'decisions') => JSON.stringify({ id, plugin, text }) + '\n'
-const WATCH = (session: string) => ['inout', 'deliveries', 'watch', '--session', session]
+const WATCH = (session: string) => ['inout', 'deliveries', 'watch', '--session', session, '--claims']
 const ack = (outcome: 'went' | 'back', id: string, plugin = 'decisions') => ['inout', 'deliveries', 'ack', '--plugin', plugin, `--${outcome}`, id]
 
 test('splitLines joins pieces split mid-line and keeps the remainder', () => {
@@ -501,3 +539,261 @@ test('a line sent again while its went ack is still running is not submitted twi
   await end($)
   await clock.settle()
 })
+
+const claim = (id: string, session = 's1') => ['inout', 'deliveries', 'claim', '--session', session, '--plugin', 'decisions', id]
+const turnStart = ($: any, turnId: string, agentId?: string) => $.turn.start({ text: '', turnId, ...(agentId ? { agentId } : {}) })
+const turnEnd = ($: any, turnId: string, agentId?: string) =>
+  $.turn.complete({ turnId, text: '', reason: 'answer', durationMs: 1, ...(agentId ? { agentId } : {}) })
+
+test('during a turn a delivery is held, then claimed and submitted when the turn ends', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one') + line('b', 'two'))
+  await clock.settle()
+  expect(seen.claims).toEqual([])
+  expect(seen.submits).toEqual([])
+  // A subagent's turn ending isn't the end of this one.
+  await turnEnd($, 't9', 'agent')
+  await clock.settle()
+  expect(seen.claims).toEqual([])
+  await turnEnd($, 't1')
+  await clock.settle()
+  expect(seen.claims).toEqual([claim('a'), claim('b')])
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'two'])
+  await end($)
+  await clock.settle()
+})
+
+test('one taken back during the turn is never submitted, and one replaced goes in as it is now', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one') + line('b', 'two'))
+  await clock.settle()
+  seen.texts.delete('decisions/a')
+  seen.texts.set('decisions/b', 'two, changed')
+  await turnEnd($, 't1')
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['two, changed'])
+  expect(seen.runs).toEqual([])
+  await end($)
+  await clock.settle()
+})
+
+test('a background agent running holds nothing up', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await turnStart($, 't1')
+  await turnEnd($, 't1')
+  await turnStart($, 't2', 'agent')
+  await $.session.state({ status: 'busy' } as any)
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  await end($)
+  await clock.settle()
+})
+
+test('a session that goes idle ends the hold, though no turn was heard to end', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits).toEqual([])
+  await $.session.state({ status: 'idle' } as any)
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  await end($)
+  await clock.settle()
+})
+
+test('without an answer to the claim nothing is submitted', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingClaims: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.advance(5000)
+  expect(seen.claims).toHaveLength(3)
+  expect(new Set(seen.claimTokens).size).toBe(1)
+  expect(seen.submits).toEqual([])
+  // Handed back, as InOut may have taken the claim for good.
+  expect(seen.runs).toEqual([ack('back', 'a')])
+  expect(seen.ackTokens[0]).toBe(seen.claimTokens[0])
+  // InOut gives it to the next watcher.
+  seen.children[0]!.exit(0)
+  await clock.advance(5000)
+  seen.children[1]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  await end($)
+  await clock.settle()
+})
+
+test('what is held when the session ends is never claimed', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  await end($)
+  await turnEnd($, 't1')
+  await clock.settle()
+  expect(seen.claims).toEqual([])
+  expect(seen.submits).toEqual([])
+})
+
+test('one that went in while InOut was away is acked, not submitted again, when it comes again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.children[0]!.exit(0)
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(5000)
+  expect(seen.runs).toHaveLength(3)
+  // The new InOut knows nothing of it, so the plugin has sent the same again.
+  seen.children[1]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  expect(seen.runs).toHaveLength(4)
+  expect(seen.runs[3]).toEqual(ack('went', 'a'))
+  expect(seen.ackTokens[3]).toBe(seen.claimTokens[1])
+  await end($)
+  await clock.settle()
+})
+
+test('one claimed again before its submit settles is acked under the new claim', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.settle()
+  expect(seen.submits).toHaveLength(1)
+  expect(seen.runs).toEqual([ack('went', 'a')])
+  expect(seen.ackTokens).toEqual([seen.claimTokens[1]])
+  await end($)
+  await clock.settle()
+})
+
+test('a change under the same id goes in too while the one before is going in', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'two'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'two'])
+  await end($)
+  await clock.settle()
+})
+
+test('busy with no turn heard to start, as after a reload, holds nothing up', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  await $.session.state({ status: 'busy' } as any)
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  await end($)
+  await clock.settle()
+})
+
+test('an entry set back to a text that went in before the last goes in again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000) // no ack is taken
+  for (const text of ['two', 'one']) {
+    seen.children[0]!.write(line('a', text))
+    await clock.settle()
+    seen.submits.at(-1)!.resolve({ text })
+    await clock.settle()
+  }
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'two', 'one'])
+  await end($)
+  await clock.settle()
+})
+
+test('one that went in already is claimed again at once, though a turn runs', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000)
+  await turnStart($, 't1')
+  seen.children[0]!.write(line('a', 'one') + line('b', 'two'))
+  await clock.settle()
+  expect(seen.claims).toEqual([claim('a'), claim('a')])
+  expect(seen.runs[3]).toEqual(ack('went', 'a'))
+  expect(seen.submits).toHaveLength(1)
+  await end($)
+  await clock.settle()
+})
+
+test('one InOut says was changed in between goes in again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 3 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(2000)
+  seen.changed.add('decisions/a') // a hook gave another meanwhile
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'one'])
+  await end($)
+  await clock.settle()
+})
+
+for (const dropped of [false, true]) {
+  test(`the one before ${dropped ? 'being refused' : 'going in'} doesn't make the mod forget the one after`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on, clock)
+    await start($)
+    await clock.settle()
+    for (const text of ['one', 'two']) {
+      seen.children[0]!.write(line('a', text))
+      await clock.settle()
+    }
+    seen.submits[0]!.resolve(dropped ? { drop: 'no' } : { text: 'one' })
+    await clock.settle()
+    seen.children[0]!.write(line('a', 'two'))
+    await clock.settle()
+    expect(seen.submits.map(s => s.text)).toEqual(['one', 'two'])
+    await end($)
+    await clock.settle()
+  })
+}

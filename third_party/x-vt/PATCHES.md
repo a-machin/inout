@@ -147,3 +147,39 @@ The alternate screen is cut as before: a full-screen program draws all of it
 again. The main screen under it keeps its rows.
 
 Covered by `shorter_test.go` in this directory.
+
+## A narrower screen keeps the ends of its rows
+
+Files: `narrower.go` (new), `Resize` in `emulator.go` calling `resizeKeeping`
+for the main screen, and in `screen.go` the `cut` field and what moves or
+forgets it: `Reset`, `SetCell`, `markUsed`, `Resize`, `ClearWithScrollback`,
+`FillArea`, `insertLines`, `deleteLines`, `rotateLines` and `blankLine`.
+
+Why: upstream cuts each row at the new width for good, so a pane split in two
+and made wide again had lost the end of every long line on it. Now what's cut
+is kept beside its row, moves with it and goes into the scrollback with it, and
+a wider screen shows it again.
+
+A row's is forgotten as soon as anything is written on the row or any of it is
+cleared: a program that draws again in place would otherwise get the end of its
+old text back after its new. The alternate screen keeps none. Long lines aren't
+wrapped again at the new width, as some terminals do.
+
+`RestoreCursor` puts the cursor on the screen when the one saved was on a
+taller or wider one. Below the screen, it had a resize move rows into the
+scrollback, and the first character written was lost.
+
+The scrollback now notes for each line whether it filled its screen
+(`Scrollback.Full`). A line longer than today's screen used to look like one
+that ran on into the next, and copying joined the two.
+
+Covered by `narrower_test.go` in this directory.
+
+## A wide character over half of another leaves no stray half
+
+`Screen.SetCell` blanks a wide character when the second half of a new one lands
+on its first half, keeping its background. The buffer does this only for the
+cell the new one starts at, so the old one's second half was left with no
+character, and the rest of the row was drawn a column too far left.
+
+Covered by `wide_test.go` in this directory.

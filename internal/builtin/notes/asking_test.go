@@ -538,3 +538,10 @@ func TestAskThatCantOpenSaysSo(t *testing.T) {
 		t.Fatal("went to an Ask that didn't open")
 	}
 }
+
+func TestAnAsksNameHasNoPartOfAKey(t *testing.T) {
+	const key = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA3bC5dE7fG9hJ2kL" // made up
+	if got := nameOf(key + " what is this for?"); strings.Contains(got, key[:8]) {
+		t.Errorf("part of a key: %q", got)
+	}
+}

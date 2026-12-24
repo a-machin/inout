@@ -27,4 +27,4 @@
 │        │                            │                                                                       │        │
 │        ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯        │
 ╰────────╯╰──────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · j/k move · esc close · ^t new shell · ^⇧n next tab · ^⇧p previous · ^b prefix · ^| close     ● 2 waiting ^⇧g next
+⏎ go to it · j/k move · esc close · ^t new shell · ^⇧n next tab · ^| close                   ● 2 need you ^⇧g go to next
