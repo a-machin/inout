@@ -90,6 +90,7 @@ func TestNotCommitted(t *testing.T) {
 // InOut keeps its notes in the checkout, and not everyone's git ignores them.
 func TestInOutsNotesDontCount(t *testing.T) {
 	dir := repo(t)
+	git(t, dir, false, "config", "core.excludesFile", "/dev/null") // this computer's may hide .nvim
 	notes := filepath.Join(dir, ".nvim", "fterm", "notes")
 	if err := os.MkdirAll(notes, 0o700); err != nil {
 		t.Fatal(err)
