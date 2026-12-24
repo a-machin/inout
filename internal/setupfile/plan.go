@@ -89,7 +89,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 			why = c.misfit(p, staged)
 		}
 		if why != "" {
-			plan.Left = append(plan.Left, Left{label(p), clean(why)})
+			plan.Left = append(plan.Left, Left{label(p), Said(clean(why))})
 			continue
 		}
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
@@ -101,12 +101,12 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		use = append(use, p)
-		change := changed(p, now, p.Value(), declared)
+		change := changed(p, showHere(p, now, declared), show(p, p.Value(), declared))
 		plan.Settings = append(plan.Settings, change)
-		plan.Runs = addRuns(plan.Runs, p, change, declared)
+		plan.Runs = addRuns(plan.Runs, p, change, declared, false)
 	}
 	for _, name := range unknown {
-		plan.Left = append(plan.Left, Left{clean(name), "this InOut has no setting called that"})
+		plan.Left = append(plan.Left, Left{Said(clean(name)), "this InOut has no setting called that"})
 	}
 	for _, name := range f.Unknown {
 		plan.Left = append(plan.Left, Left{clean(name), "this InOut doesn't know what that is, so a newer one may have saved it"})
@@ -116,7 +116,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		if !reflect.DeepEqual(h.Value(), h.Default()) {
-			plan.Kept = append(plan.Kept, Change{What: label(h), Now: show(h, h.Value(), declared)})
+			plan.Kept = append(plan.Kept, Change{What: label(h), Now: showHere(h, h.Value(), declared)})
 		}
 	}
 	if len(use) > 0 {
@@ -139,16 +139,17 @@ const hiddenValue = "set, not shown"
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
 
 // addRuns is runs with what p, set as change says, can start. declared is nil
-// for one that's taken out, as the program it has isn't one that will run.
-func addRuns(runs []Run, p settings.Part, change Change, declared settings.PluginSettings) []Run {
+// for one that's taken out, as the program it has isn't one that will run. back
+// is for an undo, where p was on this computer before.
+func addRuns(runs []Run, p settings.Part, change Change, declared settings.PluginSettings, back bool) []Run {
 	if p.Setting.Runs {
 		runs = append(runs, Run{What: change.What, Does: change.Now})
 	}
 	if p.Setting.Name == "standingProjects" {
-		runs = append(runs, standingRun(p))
+		runs = append(runs, standingRun(p, back))
 	}
 	if p.Setting.Name == "plugins" {
-		runs = append(runs, pluginPrograms(p, declared)...)
+		runs = append(runs, pluginPrograms(p, declared, back)...)
 	}
 	if p.Setting.Name == "plugins" && !slices.Contains(runs, pluginsRun) {
 		runs = append(runs, pluginsRun)
@@ -156,10 +157,10 @@ func addRuns(runs []Run, p settings.Part, change Change, declared settings.Plugi
 	return runs
 }
 
-// changed is setting p going from was to now, in words.
-func changed(p settings.Part, was, now any, declared settings.PluginSettings) Change {
-	change := Change{What: label(p), Was: show(p, was, declared), Now: show(p, now, declared), Applies: p.Setting.Applies}
-	if change.Was == change.Now && change.Now == hiddenValue {
+// changed is setting p going from was to now, both in words.
+func changed(p settings.Part, was, now string) Change {
+	change := Change{What: label(p), Was: was, Now: now, Applies: p.Setting.Applies}
+	if change.Was == change.Now && (change.Now == hiddenValue || change.Now == NotSaid) {
 		change.Now = "another, not shown"
 	} else if change.Was == change.Now { // a standing project's prompt, say
 		change.Now += ", with other details than here"
@@ -228,7 +229,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 				if err == nil {
 					continue
 				}
-				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, clean(reason(err))})
+				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, c.whyNot(err, staged, kind, item.ID)})
 				if err := restage(item.ID); err != nil {
 					return err
 				}
@@ -311,7 +312,7 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		chosen, _ := p.Value().(settings.ThemeChoice)
 		for _, light := range []bool{true, false} {
 			if _, err := theme.Load(staged, chosen.For(light)); err != nil {
-				return reason(err)
+				return c.whyNot(err, staged, folders[0], chosen.For(light))
 			}
 		}
 	case "plugins":
@@ -340,12 +341,17 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 }
 
 // pluginPrograms are the programs in p, a plugin's setting or all of one's,
-// each whole: whoever says yes has to see what would run.
-func pluginPrograms(p settings.Part, declared settings.PluginSettings) (out []Run) {
+// each whole: whoever says yes has to see what would run. back is for an undo,
+// which says one that looks like it has a password is there but not what it is.
+func pluginPrograms(p settings.Part, declared settings.PluginSettings, back bool) (out []Run) {
 	add := func(name, what string, raw json.RawMessage) {
 		var program string
 		if declared[name].Runs && json.Unmarshal(raw, &program) == nil && program != "" {
-			out = append(out, Run{What: what, Does: "the plugin runs " + quoted(program)})
+			does := "the plugin runs " + quoted(program)
+			if back && LooksSecret(name, raw) {
+				does = "the plugin runs a program that's " + NotSaid
+			}
+			out = append(out, Run{What: what, Does: does})
 		}
 	}
 	name := dotted(p)
@@ -359,10 +365,13 @@ func pluginPrograms(p settings.Part, declared settings.PluginSettings) (out []Ru
 	return out
 }
 
-func standingRun(p settings.Part) Run {
+func standingRun(p settings.Part, back bool) Run {
 	var e settings.StandingProject
 	_ = json.Unmarshal(p.Raw, &e)
 	does := "each time InOut's server starts, it starts a Claude session for this if there isn't one"
+	if back && LooksSecret(dotted(p), p.Raw) {
+		return Run{What: label(p), Does: does + ". The rest is " + NotSaid}
+	}
 	if e.Cwd != "" {
 		does += ", in " + clean(e.Cwd)
 	}
@@ -384,14 +393,14 @@ func label(p settings.Part) string {
 	if p.Entry == nil {
 		return p.Setting.Label
 	}
-	entry := clean(strings.Join(p.Entry, " "))
+	entry := Said(clean(strings.Join(p.Entry, " ")))
 	switch p.Setting.Name {
 	case "keys":
 		return "Shortcut for " + entry
 	case "contextWindows":
 		return "How much " + entry + " can hold"
 	case "plugins":
-		return "Plugin " + clean(strings.Join(p.Entry, ", "))
+		return "Plugin " + Said(clean(strings.Join(p.Entry, ", ")))
 	case "standingProjects":
 		return "Always-there project " + entry
 	}

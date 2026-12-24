@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -312,7 +313,7 @@ func pickProblem(problems []settings.Problem) error {
 func (ts *Tabs) claudeChoice(role roles.Role) agent.Choice {
 	c, err := ts.pickClaude(role)
 	if err != nil {
-		log.Printf("server: the person's own claude can't be used, so InOut's is: %v", err)
+		log.Printf("server: the person's own claude can't be used, so InOut's is: %s", setupfile.FileWhy(paths.ConfigDir(), "agent", "claude", err))
 	}
 	return c
 }
