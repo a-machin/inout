@@ -28,6 +28,8 @@ Pictures: a4 (a row), a4b (waiting), a4c (a clash) and acant (a key that won't d
 
 The place doesn't tell an editor it has been gone into, or by which key. An optional interface, so other editors needn't have it:
 
+1E1 agreed to it (forum p317). `Entered` is called once the row is selected and gone into, so `p.inside` is already true. The selected row is `m.rowNow()`.
+
 ```go
 // placeEntered is an editor that starts on something as it's gone into: k is
 // "enter", "right" or "" for a click.
@@ -53,6 +55,8 @@ type placeEntered interface{ Entered(m *Model, k string) }
 - `Nothing happens when you press it? The Mac or your terminal is keeping that key for itself, so pick another.`
 - `Cancel   or esc, which can't be a key itself`
 
+- In the bar: `press the new key · esc cancel`
+
 **A key that won't do** (it goes on waiting)
 
 | Why | Words |
@@ -73,12 +77,38 @@ type placeEntered interface{ Entered(m *Model, k string) }
 - The action's own other keys: `^⇧← stops working for this too.` It's above the choices, so it's read first. With no clash the heading is `^n would be the only any-time key for this`.
 - A plugin that isn't here: `^n is set for gone.cmd, from a plugin that isn't on.`
 
+**A key your sessions use.** An any-time key that's plain ctrl and a letter stops reaching sessions, even when nothing in InOut has it. It's set at once all the same, and the row then says so, with Undo beside it:
+- `Your sessions don't get ^r any more. Shells and Claude use it to search what you've typed before. ^b then ^r still sends it.`
+- One not in the table: `Your sessions don't get ^p any more. ^b then ^p still sends it.`
+- The last sentence is left out when `^r` after the prefix does something else.
+- `^d` and `^z` ask first: `Use ^z for Zoom`, `Press a different key`, `Leave it as it was`.
+- Not for the keys an action comes with, nor for one that was already a direct key of something else: sessions didn't get that one before either.
+
+| Key | Used for |
+|---|---|
+| `^a` | Shells and Claude use it to go to the start of the line. |
+| `^d` | It closes a shell, and pressing it twice leaves Claude. |
+| `^e` | Shells and Claude use it to go to the end of the line. |
+| `^g` | Claude uses it to open what you're typing in your editor. |
+| `^j` | Claude uses it to start a new line. |
+| `^k` | Shells and Claude use it to delete to the end of the line. |
+| `^l` | It clears a shell's screen, and redraws Claude's. |
+| `^o` | Claude uses it to show or hide the details of what it did. |
+| `^r` | Shells and Claude use it to search what you've typed before. |
+| `^u` | Shells and Claude use it to delete what's typed on the line. |
+| `^v` | Claude uses it to paste a picture. |
+| `^w` | Shells and Claude use it to delete the word before. |
+| `^z` | It pauses a program, Claude included, and goes back to the shell. |
+
+Checked on 24 December: zsh's own keys (`bindkey -M emacs`), bash's (`bind -p`), and Claude Code's docs (interactive-mode and keybindings). zsh with vi keys differs: there `^a`, `^e` and `^k` do nothing special.
+
 **Default, when something has the key now:** `^t now does Zoom`, then `Take it back` and `Leave it with Zoom`.
 
 **The prefix** always asks, as it moves everything:
 - `^a instead of ^b`
 - `Every shortcut that starts with ^b starts with ^a. ^b then t becomes ^a then t.`
 - `New shell loses ^t. It still has ^a then t.` for each it costs.
+- What sessions lose, from the same table: `Your sessions don't get ^a any more. Shells and Claude use it to go to the start of the line. Pressing ^a twice still sends it.` And what they get back: `They get ^b again.`
 - `Use ^a` / `Leave it as ^b`
 - Once set: `If you get stuck: ^a then : opens the search, and Settings is in it.`
 - One you've given to something: `You've given ^a to Zoom. Change that first.` with a button, `Go to Zoom`.
@@ -105,6 +135,9 @@ At 80x24 the heading, the costs and the choices come first, and what explains go
 15. `View` is exactly the size asked for, from 0 by 0 up, wide and narrow, with the longest names. It allocates the same with nothing changed.
 16. Every choice can be clicked, and the words fit at 48 by 13.
 
+17. A key sessions use: `^r` is set at once with its line and Undo, `^d` and `^z` ask, `^t` moved from New shell to something else has no line, nor has an action's own default. The last sentence goes when `^r` after the prefix is taken, and pressing it there really reaches the program.
+18. Every letter in the table has words, and they fit at 48 wide.
+
 ## Then
 
-By hand in one throwaway, dark and light, 160x45 and 80x24. A fresh agent changes the key for a new tab, makes it clash and puts it back. Two reviews, the first also reading the last six fixes in change.go.
+By hand in one throwaway, dark and light, 160x45 and 80x24. A fresh agent changes the key for a new tab, makes it clash and puts it back. Another job for it: "you've set a key and now something in your terminal doesn't work. Find out why and put it back." Two reviews, the first also reading the last six fixes in change.go.
