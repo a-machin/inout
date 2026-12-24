@@ -496,8 +496,8 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 // placeScrollBy scrolls the list by delta lines, and selects one that shows.
 func (m *Model) placeScrollBy(l placeLayout, delta int) {
 	p := m.settingsPage
-	if p.typing() || l.list.H == 0 {
-		return
+	if p.typing() || m.unsaved() != "" || l.list.H == 0 {
+		return // a turn of the wheel is no answer about what's typed
 	}
 	top := max(min(p.top+delta, len(p.list)-l.list.H), 0)
 	at := p.at(p.sel)
