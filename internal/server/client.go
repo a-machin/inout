@@ -232,7 +232,11 @@ func (c *client) serve() {
 func (c *client) answer(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	if err := c.srv.notItsTab(m, c.conn); err != nil {
-		reply.Error = err.Error()
+		if errors.As(err, new(unplaced)) && m.Op == "hook" {
+			reply.Data, _ = json.Marshal(hookRefused(m.Args, err))
+		} else {
+			reply.Error = err.Error()
+		}
 	} else {
 		reply = c.srv.call(m)
 	}
@@ -260,7 +264,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.Op == "deliveries-watch" {
 			return c.watch(m)
 		}
-		if m.Op == "theme-watch" {
+		if m.Op == "theme-watch" { // it's only told colours, so any program may
 			c.watchTheme()
 			return true
 		}

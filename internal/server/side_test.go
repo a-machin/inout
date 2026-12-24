@@ -324,6 +324,7 @@ func (c *testClient) waitBack(id string) {
 // sideCall is side-open over the socket.
 func sideCall(t *testing.T, caller, title, text string) protocol.Message {
 	t.Helper()
+	callsFrom(t, programOf(t, caller))
 	c := dial(t)
 	args, _ := json.Marshal(map[string]string{"title": title, "text": text, "format": "markdown"})
 	c.send(protocol.Message{Type: protocol.TypeCall, Op: "side-open", Caller: caller, Args: args})

@@ -39,6 +39,8 @@ type questionArgs struct {
 	// now is how things stand as it's asked, put after Body. It may change
 	// before the answer without that being to something else (see callOrAsk).
 	now string
+	// stays is that it has no time limit.
+	stays bool
 	// Own has a command the user typed themselves answered askOwn, with no
 	// question: it's theirs already. Changes is the folders the command
 	// changes, for one that is about another InOut (see usersOwn).
@@ -64,7 +66,7 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
-	c.answerLater(m, func() (any, error) { return c.srv.ask(m, proc.Peer(c.conn), c.ended) })
+	c.answerLater(m, func() (any, error) { return c.srv.ask(m, peerPID(c.conn), c.ended) })
 }
 
 // answerLater answers call m with what do gives, which can wait for the user.
@@ -103,10 +105,15 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	if a.Title == "" || a.Yes == "" {
 		return "", errors.New("ask needs a title and what yes does")
 	}
+	return s.put(a, m.Caller, pid, gone)
+}
+
+// put is ask for question a, claimed being the tab the call said it's from.
+func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct{}) (string, error) {
 	if s.answeredThere(pid, a.Page) {
 		return askYes, nil
 	}
-	if a.Own && s.usersOwn(pid, m.Caller, a.Changes) {
+	if a.Own && s.usersOwn(pid, claimed, a.Changes) {
 		return askOwn, nil
 	}
 	by := "\n\nAsked by " + s.whoAsks(pid)
@@ -137,13 +144,17 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	s.asks[q.msg.ID] = q
 	s.askMu.Unlock()
 	s.tellDesktop("", "InOut asks: "+claude.OneLine(a.Title))
-	late := time.NewTimer(askWait)
-	defer late.Stop()
+	var late <-chan time.Time
+	if !a.stays {
+		timer := time.NewTimer(askWait)
+		defer timer.Stop()
+		late = timer.C
+	}
 	answer := askNo
 	var err error
 	select {
 	case answer = <-q.answer:
-	case <-late.C:
+	case <-late:
 		answer = askLate
 	case <-gone:
 	case <-s.done:
@@ -211,7 +222,8 @@ func (s *Server) asksWaiting() bool {
 }
 
 // tabOf is the tab process pid runs in, "" for none: the one whose program is
-// the first among pid and what started it.
+// the first among pid and what started it, or whose terminal session pid is in
+// when what started it has gone, or the one the user said it's in (see apart).
 func (s *Server) tabOf(pid int) string {
 	program := map[int]string{}
 	for _, tab := range s.tabs.List() {
@@ -219,10 +231,16 @@ func (s *Server) tabOf(pid int) string {
 			program[tab.Term.ProgramPID()] = tab.Record.ID
 		}
 	}
-	for ; pid > 1 && pid != os.Getpid(); pid = proc.Parent(pid) {
-		if tab, ok := program[pid]; ok {
+	for p := pid; p > 1 && p != os.Getpid(); p = proc.Parent(p) {
+		if tab, ok := program[p]; ok {
 			return tab
 		}
+		if tab := s.tabs.apart.tab(p); tab != "" {
+			return tab
+		}
+	}
+	if first := proc.Session(pid); first > 1 {
+		return program[first]
 	}
 	return ""
 }
@@ -262,6 +280,12 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if id == "" {
 		return true
 	}
+	return s.usersShell(id, pid)
+}
+
+// usersShell is whether tab id is a shell the user opened, with no agent in it
+// that runs process pid.
+func (s *Server) usersShell(id string, pid int) bool {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		return false // it has closed, or isn't back yet after a restart

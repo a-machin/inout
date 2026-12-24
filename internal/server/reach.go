@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"regexp"
 	"slices"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -395,42 +393,3 @@ func appendLine(path string, line []byte) error {
 	_, err = f.Write(append(line, '\n'))
 	return errors.Join(err, f.Close())
 }
-
-// asMainAgent are the calls that let a main agent do more than another
-// session, and plugin-tool, as a plugin types into tabs for whoever called.
-var asMainAgent = map[string]bool{
-	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
-	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
-	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
-	"act":           true,
-	"sessions-find": true, "session-open": true, "notifications-list": true,
-}
-
-// notItsTab is why call m is refused when it says it's from a main agent's
-// tab and the program on the other end of conn isn't running in that tab. The
-// caller is only what INOUT_TAB_ID said, which any session can set.
-func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
-	if m.Op == "report" {
-		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
-			return errors.New("it didn't come from a program running in that tab, and a report can only be about the tab it's run in")
-		}
-		return nil
-	}
-	if m.Op == "settings" || m.Op == "themes" { // every session may change some, and the list says who did
-		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
-			return errors.New("it didn't come from a program running in that tab, and settings are changed as the tab it's run in")
-		}
-		return nil
-	}
-	if !asMainAgent[m.Op] {
-		return nil
-	}
-	r, ok := s.tabs.listedRecord(m.Caller)
-	if !ok || !mainAgent(r, s.mainOf) || s.runsIn(proc.Peer(conn), r.ID) {
-		return nil
-	}
-	return fmt.Errorf("this call says it's from tab %s, a main agent, but it didn't come from a program in that tab", s.numberOf(r.ID))
-}
-
-// runsIn reports whether process pid runs in tab id (see tabOf).
-func (s *Server) runsIn(pid int, id string) bool { return id != "" && s.tabOf(pid) == id }

@@ -19,7 +19,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -67,15 +66,11 @@ func (c *client) callAsking(m protocol.Message) {
 			return nil, err
 		}
 		return c.srv.callOrAsk(m, func(q questionArgs) (string, error) {
-			pid := proc.Peer(c.conn)
-			if !c.srv.runsIn(pid, m.Caller) {
-				return "", errors.New("it didn't come from a program running in that tab, and the user is only asked for the tab it's run in")
-			}
 			raw, err := json.Marshal(q)
 			if err != nil {
 				return "", err
 			}
-			return c.srv.ask(protocol.Message{Args: raw}, pid, c.ended)
+			return c.srv.ask(protocol.Message{Args: raw}, peerPID(c.conn), c.ended)
 		})
 	})
 }

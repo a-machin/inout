@@ -87,6 +87,9 @@ func (c *client) watch(m protocol.Message) bool {
 	if err != nil {
 		return refuse(err.Error())
 	}
+	if err := s.notItsTab(m, c.conn); err != nil {
+		return refuse(err.Error())
+	}
 	// A session that hasn't been recorded yet may watch: the record
 	// catches up once its first hook runs, and feed closes the watcher if
 	// it names another session.

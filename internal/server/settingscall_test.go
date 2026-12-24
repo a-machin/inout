@@ -252,7 +252,7 @@ func TestSettingsAreChangedAsTheTabTheyreRunIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	nc.SetReadDeadline(time.Now().Add(busy))
-	if m, err := protocol.NewDecoder(nc).Next(); err != nil || !strings.Contains(m.Error, "running in that tab") {
+	if m, err := protocol.NewDecoder(nc).Next(); err != nil || !strings.Contains(m.Error, "can't tell whether this program is running in tab") {
 		t.Errorf("got %+v, %v", m, err)
 	}
 }

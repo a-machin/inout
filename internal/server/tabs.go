@@ -190,6 +190,7 @@ type Tabs struct {
 	mu        perflog.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
+	apart     *apart                     // the programs that say they're in a tab and run apart from it
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -322,6 +323,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		wake:        make(chan struct{}, 1),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
+		apart:       loadApart(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},

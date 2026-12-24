@@ -24,7 +24,6 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -132,7 +131,7 @@ func (c *client) callSettings(m protocol.Message) {
 			if err != nil {
 				return "", err
 			}
-			return c.srv.ask(protocol.Message{Args: raw}, proc.Peer(c.conn), c.ended)
+			return c.srv.ask(protocol.Message{Args: raw}, peerPID(c.conn), c.ended)
 		})
 	})
 }

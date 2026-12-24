@@ -107,6 +107,7 @@ func boxed(t *testing.T, draft, brief string) *box {
 	eventually(t, 10*time.Second, "the claude to start", func() bool { return strings.TrimSpace(b.get("pid")) != "" })
 	pid, _ := strconv.Atoi(strings.TrimSpace(b.get("pid")))
 	hook := map[string]any{"pid": pid, "event": claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir}}
+	callsFrom(t, pid)
 	if err := inoutclient.Call(context.Background(), "hook", b.tab, hook, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -73,7 +73,7 @@ make; inout report done
 
 `--session` is the agent's own id for the conversation. InOut keeps it for an agent it started, to [carry on](#carrying-on-after-a-restart) from.
 
-- A report is always about the tab it's run in, and it has to come from a program running there. A program that has detached itself from the tab is refused.
+- A report is always about the tab it's run in, and it has to come from a program running there. For one that has detached itself from the tab, such as in tmux or `screen`, InOut asks you once whether it belongs to the tab, and refuses it until you say yes.
 - When an agent does both, what it prints wins.
 - In a Claude's tab neither counts, as Claude's hooks already say.
 - When a program in a shell ends, working and needs you go within a couple of seconds. Finished and stopped stay until you press Enter there.
@@ -142,7 +142,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || inout report --session \"$(jq -r '.session_id // empty')\" >/dev/null 2>&1 || true"
+            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || inout report --session \"$(jq -r '.session_id // empty')\" 2>&1 >/dev/null || true"
           }
         ]
       }
@@ -153,7 +153,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
 
 2. In Codex, type `/hooks`, read the hook and trust it. Codex skips it until you do, and asks again if the command changes.
 
-It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
+It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. Codex adds whatever a hook prints to the conversation, so `2>&1 >/dev/null` leaves out InOut's usual answer and keeps the reason when InOut refuses: Codex can then tell you about it. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
 
 This comes from Codex's documentation and the source of 0.178.0. It hasn't been tried with a real Codex session.
 

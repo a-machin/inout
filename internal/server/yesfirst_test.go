@@ -289,7 +289,7 @@ func TestOnlyTheTabItselfHasTheUserAsked(t *testing.T) {
 	nc.SetReadDeadline(time.Now().Add(busy))
 	m, err := protocol.NewDecoder(nc).Next()
 	must(t, err)
-	if !strings.Contains(m.Error, "didn't come from a program running in that tab") || ts.Get(ids["harness"]) == nil {
+	if !strings.Contains(m.Error, "can't tell whether this program is running in tab") || ts.Get(ids["harness"]) == nil {
 		t.Errorf("gave %+v", m)
 	}
 }

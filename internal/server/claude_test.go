@@ -305,6 +305,7 @@ func TestHookAcrossRestart(t *testing.T) {
 	prog := pidScript(t, dir, "prog", "exec sleep 60")
 	id := c.newTab("command", "sh", prog)
 	pid := scriptPID(t, dir, "prog")
+	callsFrom(t, pid)
 	for _, e := range []claude.Event{
 		{Name: "SessionStart", SessionID: "s1", Cwd: dir},
 		{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"},

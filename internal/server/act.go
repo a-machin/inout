@@ -120,7 +120,7 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 	var got protocol.Act
 	if what.Server {
 		if what.Name == acts.TabHistory {
-			return s.actHistory(), nil
+			return s.actHistory(from), nil
 		}
 		if got, err = s.actHere(from, &ask, a); err == nil {
 			if w := s.lastUsed(); w != nil {
@@ -322,8 +322,8 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		got = protocol.Act{Said: fmt.Sprint(said)}
 	case acts.ReopenTab:
 		id := strings.TrimSpace(a.On)
-		for _, c := range s.tabs.closedInfo() {
-			if id != "" && strings.EqualFold(claude.OneLine(c.Name), id) {
+		for _, was := range s.closedFor(from, false) {
+			if c := was.info(); id != "" && strings.EqualFold(claude.OneLine(c.Name), id) {
 				id = c.ID
 				break // the newest of that name
 			}
@@ -370,13 +370,14 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 }
 
 // actHistory is the tabs that closed lately, one to a line.
-func (s *Server) actHistory() string {
-	closed := s.tabs.closedInfo()
+func (s *Server) actHistory(from store.TabRecord) string {
+	closed := s.closedFor(from, false)
 	if len(closed) == 0 {
 		return "No tabs have closed lately."
 	}
 	var out []string
-	for _, c := range closed {
+	for _, was := range closed {
+		c := was.info()
 		line := c.ID + "  " + claude.OneLine(c.Name) + "  " + c.Kind + " in " + c.Cwd
 		if c.Reason != "" {
 			line += "  (" + claude.OneLine(c.Reason) + ")"
