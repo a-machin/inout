@@ -386,6 +386,22 @@ func (s *Server) finishAgain() {
 	s.finishNews()
 }
 
+// stopsNow reports whether the user has asked project's sessions to stop and
+// they haven't been let carry on, so nothing should wake one by itself. One that
+// has closed, or was started again, no longer holds the others. It reads no
+// file, and takes f.mu.
+func (s *Server) stopsNow(project string) bool {
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project) })
+}
+
+// holds is stopsNow for one row. Asked by hand, it's every project that stops.
+func (r *finishRow) holds(string) bool {
+	return !r.waiting() && r.Does != protocol.FinishClosed && (r.Stopped.IsZero() || r.info().Over())
+}
+
 // finishUndo lets every session that was asked carry on, and says how that
 // went. One that has stopped is typed into, and the rest are told by their next
 // hook. One that was never told isn't now.
@@ -439,6 +455,8 @@ func (s *Server) finishUndo() string {
 	}
 	f.mu.Unlock()
 	s.finishNews()
+	// Waits: the wakes held while stopsNow was true are given here (the
+	// wait-for-a-thing branch).
 	switch {
 	case len(rows) == 0:
 		return "No session has been asked to finish up"

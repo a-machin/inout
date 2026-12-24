@@ -81,6 +81,10 @@ A session that hit an error, that Ash stopped with esc or whose tab has closed s
 
 The line under a name is the session's newest note if it left one after it was asked, else what its record says it's doing.
 
+## Sessions waiting for something
+
+A session waiting for another (`inout wait`, on its own branch) isn't woken while sessions are asked to stop, or it would start work just after Ash stopped everything. `stopsNow` says when that is. The wake is held until he lets them carry on. It's also let go once every session that was asked has closed or been started again.
+
 ## What it leaves for a new agent
 
 Ash's words for the budget built on this: "wrap up, write a small file on where they are and how another toally fresh agent would pick it up".
