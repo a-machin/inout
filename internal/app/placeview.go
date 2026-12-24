@@ -252,7 +252,12 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 		if heading == groupProject {
 			heading = cleanWhole(m.projectName(p.here))
 		}
-		return fitStyled(base.Foreground(t.Muted).Bold(true).Render(" "+strings.ToUpper(heading)), w, base)
+		heading, columns, _ := strings.Cut(heading, "\t")
+		bold := base.Foreground(t.Muted).Bold(true)
+		if room := w - ansi.StringWidth(columns) - 1; columns != "" && room > ansi.StringWidth(heading)+2 {
+			return bold.Render(fit(" "+strings.ToUpper(heading), room)+columns) + base.Render(" ")
+		}
+		return fitStyled(bold.Render(" "+strings.ToUpper(heading)), w, base)
 	}
 	r := p.rows[line.row]
 	on := r.id() == p.sel
@@ -285,7 +290,14 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 // placeCells is r's name and its value, say, as they fit in a line w wide. The
 // value ends a cell before the line does.
 func placeCells(r settingRow, say string, w int) (name, value string) {
-	name = ansi.Truncate(r.label, max(w-14, w*3/5), "…")
+	most := max(w-14, w*3/5)
+	if r.item != "" { // what's at the right of an editor's rows is in columns
+		if ansi.StringWidth(r.label) > w-6-ansi.StringWidth(say) { // a long name needs their gap
+			say = strings.Join(strings.Fields(say), "  ")
+		}
+		most = max(w-6-ansi.StringWidth(say), w/3)
+	}
+	name = ansi.Truncate(r.label, most, "…")
 	room := w - 6 - ansi.StringWidth(name)
 	if room < 1 {
 		return name, ""
@@ -335,6 +347,9 @@ func (m *Model) placeValue(r settingRow) string {
 	}
 	if text, ok := v.(string); ok && r.kind == rowLong && text != "" && !hides(r, text) {
 		return cleanWhole(text)
+	}
+	if text, ok := v.(string); ok && r.kind == rowKey {
+		return shortKey(text) // as the shortcuts under it are drawn
 	}
 	return m.settingWords(r, v)
 }
@@ -468,8 +483,10 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		say()
 		return d
 	}
-	if m.editorNow() != nil {
-		wrapped(r.about, muted)
+	if e := m.editorNow(); e != nil {
+		if f, ok := e.(placeFills); !ok || !f.Fills() || !l.stacked || !p.inside {
+			wrapped(r.about, muted)
+		}
 		if r.wrong != "" {
 			wrapped(r.wrong, red)
 		}
@@ -493,8 +510,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 
 	// What it is, and how it's changed.
 	switch v := p.now(r); {
-	case p.capture:
-		add(plain.Foreground(t.Focus).Render("Press the new key"))
 	case p.box != nil:
 		p.box.SetMaxLines(max(min(l.detail.H-len(d.lines)-2, 6), 1))
 		d.y = len(d.lines)
@@ -511,6 +526,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		add(row)
 		if hides(r, v) {
 			wrapped("Type a new one, or esc to keep the one you have.", muted)
+		}
+		if r.usual != "" && p.input.Value() == "" && m.emptyPutsBack(r) {
+			wrapped("With nothing typed, enter puts it back to "+r.usual+".", muted)
 		}
 		if p.mixing(r) {
 			for i, dial := range p.mix.rows(t, w) {
@@ -576,13 +594,19 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	case r.kind == rowFixed:
 		wrapped(m.placeValue(r), text)
 	default:
-		label := map[rowKind]string{rowKey: "Set a new key", rowShown: "Open settings.json"}[r.kind]
+		label := map[rowKind]string{rowShown: "Open settings.json"}[r.kind]
 		if label == "" {
 			label = "Change it"
 		}
 		value := m.placeValue(r)
 		if r.kind == rowLong {
-			wrapped(value, text)
+			if own, _ := v.(string); own != "" && !brief {
+				for _, line := range strings.Split(own, "\n") { // as it was typed
+					wrapped(cleanWhole(line), text)
+				}
+			} else {
+				wrapped(value, text)
+			}
 			b, hit := button(0, label, (*Model).placeType)
 			add(b, hit)
 			break
@@ -594,7 +618,12 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	if r.plugin != "" && r.kind == rowText {
 		wrapped("InOut doesn't keep the old one, so a change to this can't be undone.", muted)
 	}
-	say()
+	// Under the buttons there when there's room, so that the second click of
+	// one that asks first is where the first was.
+	below := p.leaving && l.detail.H >= 16
+	if !below {
+		say()
+	}
 	gap()
 	if r.wrong != "" {
 		wrapped(r.wrong, red)
@@ -628,6 +657,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			wrapped("The main settings have no colour.", muted)
 		}
 	}
+	if below {
+		say()
+	}
 	if draw := placePreviews[r.key]; draw != nil && r.project == "" && !p.typing() {
 		v := p.now(r)
 		if p.inside && p.on < len(r.choices) {
@@ -650,7 +682,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		if r.project != "" {
 			in = "In this project's settings.json: "
 		}
-		add(muted.Render(ansi.Truncate(in+r.fileKey(), w, "…")))
+		in = ansi.Truncate(in+r.fileKey(), w, "…")
+		add(muted.Render(in), placeHit{1, ansi.StringWidth(in), func(m *Model) tea.Cmd { m.settingsEditFile(); return nil }})
 	}
 	return d
 }
@@ -694,8 +727,9 @@ func (m *Model) placeChoose(i int) tea.Cmd {
 // placeType is a click on the button that opens what a setting is typed in.
 func (m *Model) placeType() tea.Cmd {
 	if r, ok := m.settingsPage.row(); ok {
-		m.placeEnter()
-		m.placeAct(r)
+		if m.placeEnter(); !m.settingsPage.typing() {
+			m.placeAct(r)
+		}
 	}
 	return nil
 }
@@ -729,7 +763,7 @@ func (settingsPlace) Cursor(m *Model) (x, y int, ok bool) {
 	case p.input != nil:
 		d := m.placeDetail(l)
 		return l.detail.X + d.x, l.detail.Y + d.y, d.cursor && d.y < l.detail.H
-	case p.inside || p.box != nil || p.capture || p.moving || p.aside:
+	case p.inside || p.box != nil || p.moving || p.aside:
 		return 0, 0, false
 	}
 	_, at := settingsInputView(p.find, max(l.w-3-placeClearW, 1))

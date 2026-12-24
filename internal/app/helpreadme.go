@@ -18,7 +18,8 @@ func (m *Model) readme() string {
 			own = append(own, k)
 		}
 	}
-	was := keys.Setup{Settings: settings.Shipped(), Plugins: own, Commands: m.keymapCommands()}
+	was := m.keySetup()
+	was.Settings, was.Plugins = settings.Shipped(), own
 	return readmeWithKeys(inout.Readme, was.Keymap(), m.keymap, func(a keys.Action) string {
 		if c, ok := m.pluginCommand(string(a)); ok {
 			return c.Title

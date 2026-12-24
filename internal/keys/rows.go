@@ -79,7 +79,7 @@ func (u Setup) Rows() []Row {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Compact(names) {
 		if _, old := oldNames[name]; !old {
 			add(GroupUnknown, Action(name), name, "", "")
 		}

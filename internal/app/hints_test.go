@@ -221,12 +221,12 @@ func modeStates() []hintState {
 func placeStates() []hintState {
 	return []hintState{
 		{"settings, a choice", settingsOn("Icons in notifications and history"), "type to find · ↑/↓ move · ←/→ change · ⏎ go into it · ⇥ next group"},
-		{"settings, a text", settingsOn("Program for a shell tab"), "type to find · ↑/↓ move · ⏎ go into it · ⇥ next group"},
+		{"settings, a text", settingsOn("Program for a shell tab"), "type to find · ↑/↓ move · ⏎ type it · ⇥ next group"},
 		{"settings, in a choice", settingsOn("Icons in notifications and history", "enter"), "⏎ "},
-		{"settings, in a text", settingsOn("Program for a shell tab", "enter"), "⏎ type it"},
-		{"settings, typing", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ save"},
-		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter"), "⏎ set a new key"},
-		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter", "enter"), "esc "},
+		{"settings, a text saved", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ type it"},
+		{"settings, typing", settingsOn("Program for a shell tab", "enter"), "⏎ save"},
+		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter", "esc"), "⏎ press a new key"},
+		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter"), "press the new key"},
 	}
 }
 
@@ -690,7 +690,7 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 			if first := hintLine(hs[:1]); c.want != "" && !strings.HasPrefix(c.want, first) && !strings.HasPrefix(first, c.want) {
 				t.Errorf("the first hint is %q, want %q", first, c.want)
 			}
-			if hs[0].Press == "" && hs[0].Action == "" && hs[0].Key != "type" {
+			if hs[0].Press == "" && hs[0].Action == "" && hs[0].Key != "type" && hs[0].Key != "press" {
 				t.Errorf("the first hint, %q, only moves", hintLine(hs[:1]))
 			}
 			for _, hint := range []Hint{hs[0], hs[len(hs)-1]} {
