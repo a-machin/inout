@@ -6,18 +6,18 @@
 │ w       overview          tab  previous session   VIEW                     │ │
 │ y       catch me up       1-9  go to session      b       column 2         │ │
 │ g G     needs you, back   t    new shell          arrows  focus a block    │ │
-│ : /     palette           c    new Claude         [       copy mode        │ │
-│ J K     step projects     C    new, pick agent    h       grab by letter   │ │
-│ o ⇧tab  projects, last    x r  close, rename      z       hide columns     │ │
-│ ? ,     help, settings    X    clear its notes    v       side view        │ │
-│ d Q     leave, stop all   m    move to project    SPLIT                    │ │
-│ I       improvements      < >  move up, down      s       split with a tab │ │
-│ PROJECT                   L    reload tab         - M     split last, main │ │
-│ S       project harness   H u  closed, reopen     % "     new shell beside │ │
-│ e       notes             R Y  record, timeline   +       Claude beside    │ │
-│ f       forum             i    its decisions      F ! =   fill, out, even  │ │
-│ B V     board, changes    W    improve prompt     ; { }   last pane, swap  │ │
-│ .       its settings      P    pins               Z       arrange panes    │ │
+│ : /     palette           c    new Claude         [ h     copy mode, grab  │ │
+│ J K     step projects     C    new, pick agent    z       hide columns     │ │
+│ o ⇧tab  projects, last    x r  close, rename      v       side view        │ │
+│ ? ,     help, settings    X    clear its notes    SPLIT                    │ │
+│ d Q     leave, stop all   m    move to project    s       split with a tab │ │
+│ I       improvements      < >  move up, down      - M     split last, main │ │
+│ PROJECT                   L    reload tab         % "     new shell beside │ │
+│ S       project harness   H u  closed, reopen     +       Claude beside    │ │
+│ e       notes             R Y  record, timeline   F ! =   fill, out, even  │ │
+│ f       forum             i    its decisions      ; { }   last pane, swap  │ │
+│ B V     board, changes    W    improve prompt     Z       arrange panes    │ │
+│ .       its settings      P    pins                                        │ │
 │ \       project float     l    links                                       │ │
 │ ctrl+b again sends ctrl+b to the program                                   │ │
 ╰────────────────────────────────────────────────────────────────────────────╯─╯

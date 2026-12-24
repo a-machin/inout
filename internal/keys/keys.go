@@ -486,8 +486,7 @@ var afterPrefix = map[Group][]prefixItem{
 	GroupView: {
 		on("b", "column 2", FocusList),
 		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[", "copy mode", CopyMode),
-		on("h", "grab by letter", Grab),
+		on("[ h", "copy mode, grab", CopyMode, Grab),
 		on("z", "hide columns", Zoom),
 		on("v", "side view", SideView),
 	},

@@ -111,6 +111,10 @@ tmux -L grab -f /dev/null new-session -d -x 160 -y 45 "env -i HOME=$D/h INOUT_CO
 
 It ends with prefix `Q` in the throwaway, then its folder and `bin/` go.
 
+## In the prefix menu
+
+It shares copy mode's line (`[ h  copy mode, grab`). A line of its own didn't fit at 80x24 with another plugin's keys in the menu, and half the menu dropped off.
+
 ## Left out
 
 - Opening things: the links list does.
