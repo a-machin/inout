@@ -581,3 +581,106 @@ func TestQuickChangesToATableAreSeparate(t *testing.T) {
 		t.Errorf("three steps of a plugin's number are %+v", changes(t))
 	}
 }
+
+// A change that says it can be undone is made only when it can be: whatever
+// the file has by then, each value comes back or nothing is touched.
+func TestABackableChangeIsUndoneOrNotMade(t *testing.T) {
+	const secret = `["env", "API_KEY=made-up-3f9a1c", "vim"]`
+	for text, refused := range map[string]string{
+		`{"keys": {"new-tab": "ctrl+n"}, "wheelLines": 5, "plugins": {"tally": {"n": 3}}}`: "",
+		`{"wheelLines": 5, "edit": ["vi"], "edit": ["vi"]}`:                                "", // both the same
+		`{"wheelLines": 5, "edit": ` + secret + `}`:                                        "edit",
+		`{"wheelLines": 5, "EDIT": ` + secret + `}`:                                        "edit",
+		`{"wheelLines": 5, "edit": ` + secret + `, "edit": ["vi"]}`:                        "edit",
+		`{"wheelLines": 5, "edit": ["nano"], "edit": ["vi"]}`:                              "edit",
+		`{"wheelLines": 5, "plugins": {"tally": {"note": "Qwerty"}}}`:                      "plugins.tally.note",
+		`{"wheelLines": 5, "plugins": {"tally": {"n": 500}}}`:                              "plugins.tally.n",
+		`{"wheelLines": 5, "plugins": {"gone": {"n": 5}}}`:                                 "plugins.gone.n",
+	} {
+		home(t)
+		os.WriteFile(paths.Settings(), []byte(text), 0o600)
+		c := Change{Move: settings.Move{Name: "wheelLines"}, Declared: declared, Backable: true}
+		for _, name := range []string{"keys", "edit", "plugins.tally.n", "plugins.tally.note", "plugins.gone.n"} {
+			c.With = append(c.With, settings.Move{Name: name})
+		}
+		made, err := Make(paths.Settings(), paths.SettingChanges(), c)
+		if refused != "" {
+			var no *settings.NoWayBack
+			if now, _ := os.ReadFile(paths.Settings()); !errors.As(err, &no) || no.Name != refused || string(now) != text || len(changes(t)) != 0 {
+				t.Errorf("%s: %v, noted %d, and the file is %s", text, err, len(changes(t)), now)
+			}
+			continue
+		}
+		if err != nil || made.Hidden || value(t, "wheelLines") != "" {
+			t.Fatalf("%s: %+v, %v", text, made, err)
+		}
+		if _, err := undo(made.ID, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if now, _ := os.ReadFile(paths.Settings()); !settings.SameValue(now, []byte(text)) {
+			t.Errorf("%s came back as %s", text, now)
+		}
+	}
+}
+
+// One that can't be put in the list has no undo either.
+func TestABackableChangeThatCantBeNotedGoesBack(t *testing.T) {
+	home(t)
+	os.WriteFile(paths.Settings(), []byte(`{"wheelLines": 5}`), 0o600)
+	os.MkdirAll(paths.SettingChanges(), 0o700) // so it can't be written
+	_, err := Make(paths.Settings(), paths.SettingChanges(), Change{Move: settings.Move{Name: "wheelLines"}, Backable: true})
+	if err == nil || errors.Is(err, ErrNotNoted) || value(t, "wheelLines") != "5" {
+		t.Errorf("%v, and it's %s", err, value(t, "wheelLines"))
+	}
+}
+
+// Joined to the step before it, undo would pass over the value it took.
+func TestABackableChangeIsNoStep(t *testing.T) {
+	home(t)
+	set(t, "wheelLines", 5)
+	set(t, "wheelLines", 6)
+	c := makes(t, Change{Move: settings.Move{Name: "wheelLines"}, Backable: true})
+	if _, err := undo(c.ID, "", ""); err != nil || value(t, "wheelLines") != "6" {
+		t.Errorf("%v, and it's %s", err, value(t, "wheelLines"))
+	}
+}
+
+// A shortcut or a model's size is never a password, whatever it's for, so
+// changing one can be undone. What could be one still isn't kept.
+func TestShortcutsAndSizesAreKept(t *testing.T) {
+	for _, c := range []struct {
+		name, value string
+		kept        bool
+	}{
+		{"keys", `{"vault.copy-credential": "prefix P", "zoom": "ctrl+g"}`, true},
+		{"keys", `{"vault.copy-credential": "none prefix none"}`, true},
+		{"keys", `{"zoom": "ctlr+g", "vault.copy-credential": "prefix P"}`, true}, // a slip of the finger
+		{"keys", `{"zoom": "sk-ant-REDACTED"}`, false},
+		{"keys", `{"zoom": "sk-ant-REDACTED", "zoom": "ctrl+g"}`, false},
+		{"keys", `{"sk-ant-REDACTED": "ctrl+g"}`, false},
+		{"keys", `{"vault.credential": "Qwerty"}`, false},
+		{"keys", `"sk-ant-REDACTED"`, false},
+		{"contextWindows", `{"my-credential-model": 200000}`, true},
+		{"contextWindows", `{"my-credential-model": "made-up"}`, false},
+		{"contextWindows", `{"sk-ant-REDACTED": 200000}`, false},
+		{"contextWindows", `{"opus": "sk-ant-REDACTED", "opus": 5}`, false},
+	} {
+		for _, m := range []settings.Move{{Name: c.name, To: json.RawMessage(c.value)}, {Name: c.name, From: json.RawMessage(c.value)}} {
+			if got := Keeps(m, nil); got != c.kept {
+				t.Errorf("%s %s is kept: %v", c.name, c.value, got)
+			}
+		}
+	}
+
+	home(t)
+	set(t, "keys", map[string]string{"vault.copy-credential": "prefix P"})
+	c := set(t, "keys", map[string]string{"vault.copy-credential": "prefix P", "new-tab": "ctrl+shift+n", "next-tab": "ctrl+t"})
+	if _, err := undo(c.ID, "", ""); err != nil || value(t, "keys.new-tab") != "" || value(t, "keys.next-tab") != "" {
+		t.Errorf("a swap undone left %s, %v", value(t, "keys"), err)
+	}
+	set(t, "contextWindows", map[string]int{"my-credential-model": 200000})
+	c = set(t, "contextWindows", map[string]int{"my-credential-model": 1000000})
+	if _, err := undo(c.ID, "", ""); err != nil || !strings.Contains(value(t, "contextWindows"), "200000") {
+		t.Errorf("a size undone left %s, %v", value(t, "contextWindows"), err)
+	}
+}

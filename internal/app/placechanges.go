@@ -442,28 +442,24 @@ func (m *Model) placeNews(say string) {
 const undoTail = " · ^z undo"
 
 // placeSaid is placeNews of a change just made to r, where the last line isn't
-// there to say it.
-func (m *Model) placeSaid(r settingRow, from, to string) {
+// there to say it. undoable is whether undo is offered: one whose values aren't
+// kept is passed over, so it would take back the change before.
+func (m *Model) placeSaid(r settingRow, from, to string, undoable bool) {
 	if from != to && (m.placeLayout().stacked || m.settingsPage.aside) {
 		m.notice = r.label + ": " + to
-		if from != hiddenText && to != hiddenText {
+		if undoable {
 			m.notice += undoTail
 		}
 	}
 }
 
-// placeReset puts every main setting that isn't as InOut comes back, as one
-// change.
+// placeReset puts back every main setting that isn't as InOut comes and that
+// undo can bring back, as one change.
 func (m *Model) placeReset() {
 	p := m.settingsPage
-	var names []string
-	for _, r := range p.rows {
-		// A plugin's that's hidden stays, as undo couldn't bring it back.
-		if r.changed && r.project == "" && r.key != "plugins" && !r.hidden() && !slices.Contains(names, r.fileKey()) {
-			names = append(names, r.fileKey())
-		}
-	}
+	names, _, _ := m.mainChanged(p.rows)
 	if len(names) == 0 {
+		p.said, p.kept = "There's nothing to put back.", true
 		return
 	}
 	next := m.files.settings
@@ -476,7 +472,7 @@ func (m *Model) placeReset() {
 		moves = append(moves, settings.Move{Name: name})
 	}
 	file, log := m.settingsFile, m.settingsLog
-	c := settingslog.Change{Move: moves[0], With: moves[1:], Declared: m.declared()}
+	c := settingslog.Change{Move: moves[0], With: moves[1:], Declared: m.declared(), Backable: true}
 	var on string // where the selection is left
 	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, func(m *Model, err error) {
 		m.settingSaved(err)

@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/textbox"
 )
 
@@ -82,6 +83,8 @@ type settingRow struct {
 	// two and in a sentence, and whether u puts it back.
 	from, source string
 	back         bool
+
+	idle bool // for the one that puts them all back: there's none it can
 }
 
 // picks reports whether r's values are in the row to choose from.
@@ -158,7 +161,7 @@ func (m *Model) settingsRows() []settingRow {
 			rows = append(rows, m.themeRows(r)...)
 			continue
 		case "plugins":
-			n := m.extraPlugins()
+			n, _ := m.extraPlugins()
 			r.value, r.changed = n, n > 0
 		}
 		rows = append(rows, m.itemRows(r)...)
@@ -179,20 +182,24 @@ func (m *Model) settingsRows() []settingRow {
 		rows = append(rows, m.projectPageRows(p.here)...)
 	}
 	rows = append(rows, m.changeRows()...)
-	if names := p.mainChanged(rows); len(names) > 0 && p.broken == nil {
-		stay := ""
-		if hidden := hiddenNames(rows); len(hidden) > 0 {
-			stay = " Not " + strings.Join(hidden, ", ") + ": undo couldn't bring back what isn't shown."
+	if _, goes, stays := m.mainChanged(rows); len(goes)+len(stays) > 0 && p.broken == nil {
+		about := "There's nothing to put back."
+		if len(goes) > 0 {
+			about = "Every one of the main settings goes back to its default: " + strings.Join(goes, ", ") + ". A project's own stay. It's one change, so one undo brings them all back."
+		}
+		if len(stays) > 0 {
+			about += " Not " + strings.Join(stays, ", ") + ": undo couldn't bring back a value that isn't kept, as it could be a password."
 		}
 		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
-			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back." + stay,
+			about: about, idle: len(goes) == 0,
 			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
 }
 
-// extraPlugins is how many plugins have something set that no row shows.
-func (m *Model) extraPlugins() (n int) {
+// extraPlugins is how many plugins have something set that no row shows, and
+// the names of those settings, as gone.token.
+func (m *Model) extraPlugins() (n int, names []string) {
 	for id, raw := range m.settingsPage.set.Plugins {
 		var obj map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &obj) // one that isn't an object has nothing in it
@@ -204,8 +211,12 @@ func (m *Model) extraPlugins() (n int) {
 		if len(obj) > 0 {
 			n++
 		}
+		for key := range obj {
+			names = append(names, cleanWhole(id+"."+key))
+		}
 	}
-	return n
+	slices.Sort(names)
+	return n, names
 }
 
 // The rows that aren't settings: the way to the project's, and to a file that
@@ -522,7 +533,7 @@ func (m *Model) settingsSave(r settingRow, v any) {
 		m.projectSave(r, v)
 		return
 	}
-	from, to := m.placeValue(r), r.usual
+	from, to, had := m.placeValue(r), r.usual, m.files.settings.Taken(r.fileKey())
 	if v != nil {
 		to = m.settingWords(r, v)
 	}
@@ -538,7 +549,7 @@ func (m *Model) settingsSave(r settingRow, v any) {
 		return
 	}
 	if p.broken == nil {
-		m.placeSaid(r, from, to)
+		m.placeSaid(r, from, to, m.undoable(r.fileKey(), had, m.files.settings.Raw(r.fileKey())))
 	}
 	if r.when != "" && p.broken == nil {
 		p.said, p.kept = "Saved. It takes effect "+r.when+".", true
@@ -616,21 +627,41 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 	return ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, ""), before - offset
 }
 
-// mainChanged is the main settings in rows that aren't as InOut comes and can
-// be put back together, by label. What a plugin keeps to itself isn't one.
-func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
+// mainChanged is the main settings in rows that aren't as InOut comes. names
+// are those that can be put back together, by name in the file, and goes is
+// what they're called. stays is the rest: undo couldn't bring back a value the
+// list of changes doesn't keep, whether or not it's shown.
+func (m *Model) mainChanged(rows []settingRow) (names, goes, stays []string) {
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if r.changed && r.project == "" && r.key != "plugins" && !r.hidden() && !seen[r.fileKey()] {
-			seen[r.fileKey()] = true
-			label := r.label
-			if set, ok := settings.Named(r.key); ok && r.item != "" {
-				label = set.Label // not only the row's
-			}
-			labels = append(labels, label)
+		key := r.fileKey()
+		if !r.changed || r.project != "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		label := r.label
+		if set, ok := settings.Named(key); ok && r.item != "" {
+			label = set.Label // r is one of its entries
+		}
+		switch {
+		case key == "plugins":
+			_, extra := m.extraPlugins()
+			stays = append(stays, extra...)
+		case m.undoable(key, m.files.settings.Taken(key), nil):
+			names, goes = append(names, key), append(goes, label)
+		case r.plugin != "":
+			stays = append(stays, r.plugin+"."+r.name)
+		default:
+			stays = append(stays, label)
 		}
 	}
-	return labels
+	return names, goes, stays
+}
+
+// undoable reports whether the setting called name can be put back to what the
+// file had for it, which is had, once it has been given to.
+func (m *Model) undoable(name string, had []json.RawMessage, to json.RawMessage) bool {
+	return settingslog.Returns(settings.Move{Name: name, To: to}, had, m.declared())
 }
 
 // projectSaid is placeSaid of a project's r given v, nil for the main one's.
@@ -639,7 +670,16 @@ func (m *Model) projectSaid(r settingRow, v any) {
 	if v != nil {
 		to = m.settingWords(r, v)
 	}
-	m.placeSaid(r, m.placeValue(r), to)
+	var had []json.RawMessage
+	if r.changed {
+		raw, _ := settings.Raw(m.settingsPage.now(r))
+		had = append(had, raw)
+	}
+	var next json.RawMessage
+	if v != nil {
+		next, _ = settings.Raw(v)
+	}
+	m.placeSaid(r, m.placeValue(r), to, m.undoable(r.key, had, next))
 }
 
 // idleWhy is what stops the main setting r from doing anything as things are, or

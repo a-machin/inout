@@ -312,6 +312,27 @@ func TestAChangeThatCantBeUndoneIsSaid(t *testing.T) {
 	}
 }
 
+// A command whose name sounds like a password doesn't cost shortcuts their
+// undo, nor their place in "Put everything back".
+func TestAShortcutIsntAPassword(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false, "keys": {"vault.copy-credential": "prefix P"}}`, keys.Forum)
+	before := fileValue(t, path, "keys")
+	h.press("right", "t")
+	choose(t, h, "Swap")
+	if fileValue(t, path, "keys") == before {
+		t.Fatal("nothing was swapped")
+	}
+	h.press("ctrl+z")
+	wantFile(t, path, "keys", before)
+	h.press("esc")
+	h.m.placeReset()
+	h.update(nil)
+	wantFile(t, path, "keys", "")
+	h.m.placeUndo("")
+	h.update(nil)
+	wantFile(t, path, "keys", before)
+}
+
 func TestChangingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+p"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
