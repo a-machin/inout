@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/starting"
@@ -265,7 +266,12 @@ func (c *client) answer(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	if err := c.srv.notItsTab(m, c.conn); err != nil {
 		reply.Error = err.Error()
+	} else if m.Op == improveRunOwn {
+		reply.Error = "only InOut says whose a call is"
 	} else {
+		if m.Op == improveRunOp && c.srv.usersOwn(proc.Peer(c.conn), m.Caller, nil) {
+			m.Op = improveRunOwn
+		}
 		reply = c.srv.call(m)
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))

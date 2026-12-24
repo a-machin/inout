@@ -147,6 +147,9 @@ func (f *recordFloat) Hints(m *Model) []Hint {
 	if m.Selection().Tab == f.tab { // d opens the open session's
 		hints = append(hints, Hint{Key: "d", Label: "decisions", Press: "d"})
 	}
+	if m.summariesOff {
+		hints = append(hints, Hint{Key: "r", Label: "summarise once", Press: "r"})
+	}
 	return append(hints, Hint{Key: "y", Label: "copy it all", Press: "y"},
 		Hint{Key: m.dropMoves(), Label: "scroll"}, Hint{Key: "esc", Label: "close", Action: keys.RecordFloat})
 }
@@ -376,6 +379,15 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	}
 	facts, d := m.factsOf(t), f.detailOf(t)
 	a := accountOf(t)
+	off := summaryOff(facts)
+	if off != "" {
+		for _, l := range wrapSegs([]lineSeg{{text: off + ". r summarises it once.", style: muted}}, max(w, 1)) {
+			for i := range l {
+				l[i].act = actTokenUse
+			}
+			add(l)
+		}
+	}
 	if d != nil && d.Question != "" {
 		section("QUESTION", d.Question)
 		// An Ask's answer is InOut's, whatever its agent's record says it is for.
@@ -449,7 +461,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	if len(times) > 0 {
 		heading(strings.Join(times, " · "))
 	}
-	if !wrote && w > 0 {
+	if !wrote && w > 0 && off == "" {
 		out = append([]recordRow{{line: styledLine{{text: "Nothing written yet. It comes after its next turn.", style: muted}}.fit(w)}}, out...)
 	}
 	return out
@@ -646,6 +658,10 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "y":
 		m.writeClipboard(f.text(m), "")
 		return true, nil
+	case "r":
+		if m.summariesOff {
+			return true, f.summarise(m)
+		}
 	case "esc":
 		return false, nil
 	}
@@ -705,6 +721,10 @@ func (f *recordFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if r.line.actAt(e.X-2) == actDecisions {
 		return f.decisions(m)
+	}
+	if r.line.actAt(e.X-2) == actTokenUse {
+		m.unpress()
+		return m.openTokenUse()
 	}
 	return nil
 }

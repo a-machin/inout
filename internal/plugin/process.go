@@ -57,6 +57,7 @@ type InitParams struct {
 	PluginDir     string            `json:"pluginDir"`
 	DataDir       string            `json:"dataDir"`
 	Settings      json.RawMessage   `json:"settings"`
+	TokenUse      string            `json:"tokenUse"` // "low" or "high"
 	Theme         map[string]string `json:"theme"`
 }
 

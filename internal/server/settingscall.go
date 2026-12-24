@@ -384,7 +384,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move) error {
 		if settings.SameValue(was[i], m.To) {
 			continue
 		}
-		asks = asks || settings.AsksFirst(m.Name)
+		asks = asks || settings.AsksFirst(m.Name, m.To)
 		set, known := settings.Named(m.Name)
 		label := visible(m.Name)
 		if known {
@@ -592,7 +592,7 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 			continue
 		}
 		raw, _ := settings.RawValue(s.settingsFile, v.Name)
-		row := ownSetting{Name: v.Name, Label: v.Label, Value: v.Value(set), Set: raw != nil, AsksFirst: settings.AsksFirst(v.Name)}
+		row := ownSetting{Name: v.Name, Label: v.Label, Value: v.Value(set), Set: raw != nil, AsksFirst: settings.AsksFirst(v.Name, nil)}
 		row.hide(d, raw)
 		if name != "" && made == (changeMade{}) {
 			row.About, row.Applies = v.About, string(v.Applies)
