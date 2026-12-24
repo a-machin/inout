@@ -112,7 +112,7 @@ func (e *keyEditor) Took(m *Model) {
 		e.items = append(e.items, placeItem{
 			Entry:   settings.Entry{Name: string(r.Action), Label: r.Label, About: r.About, Find: r.Find},
 			Heading: string(r.Group) + "\t" + keyColumns("ANY TIME", "AFTER "+shortKey(e.km.Prefix())),
-			Value:   keyColumns(oneKey(r.Direct), oneKey(r.After)), Changed: r.Changed})
+			Value:   keyValue(r.Direct, r.After), Changed: r.Changed})
 	}
 	if e.on >= len(e.rows) || !e.prefix && e.row().Action != was {
 		e.on, e.step = 0, keyRow

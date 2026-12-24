@@ -130,6 +130,9 @@ func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 
+// Perf is the folder of the log of slow moments, which inout perf reads.
+func Perf() string { return filepath.Join(StateDir(), "perf") }
+
 // UpdateState is what the updater remembers between runs; UpdateLog is
 // where it writes what it did, build output included.
 func UpdateState() string { return filepath.Join(StateDir(), "update.json") }

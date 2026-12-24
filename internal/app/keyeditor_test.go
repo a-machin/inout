@@ -147,7 +147,7 @@ func TestAKeyThatIsTaken(t *testing.T) {
 	start := func() (*harness, string) {
 		h, path := keysPage(t, `{"vim": false}`, keys.Forum)
 		h.press("right", "t")
-		wantSaid(t, "asked", room(h), "^b then t already does New shell", "Use it for", "New shell tab still has ^t", "Swap them", "New shell tab gets ^b then F", "Press a different key", "Leave both as they were")
+		wantSaid(t, "asked", room(h), "^b then t already does New shell", "Use it for", "New shell tab still has ^t", "Swap them", "New shell tab gets ^b then f", "Press a different key", "Leave both as they were")
 		wantFile(t, path, "keys", "")
 		return h, path
 	}
@@ -161,9 +161,9 @@ func TestAKeyThatIsTaken(t *testing.T) {
 	h, path = start()
 	choose(t, h, "Swap")
 	a, _ := h.m.keymap.AfterPrefix("t")
-	b, _ := h.m.keymap.AfterPrefix("F")
+	b, _ := h.m.keymap.AfterPrefix("f")
 	if a != keys.Forum || b != keys.NewTab {
-		t.Errorf("swapped, t does %q and F does %q", a, b)
+		t.Errorf("swapped, t does %q and f does %q", a, b)
 	}
 	if m := h.m.settingsPage.moves[0]; !strings.HasPrefix(m.label, "Shortcuts for ") {
 		t.Errorf("the change is %q", m.label)
@@ -220,9 +220,16 @@ func TestKeysThatWontDo(t *testing.T) {
 		h.press(k)
 		wantSaid(t, "after: "+k, room(h), want)
 	}
-	h.press("esc", "up", "enter", "G")
-	clickOn(t, h, "Use G after", 1)
-	wantFile(t, path, "keys", `{"new-tab":"prefixG"}`)
+	free := ""
+	for _, k := range strings.Split("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "") {
+		if _, taken := h.m.keymap.AfterPrefix(k); !taken {
+			free = k
+			break
+		}
+	}
+	h.press("esc", "up", "enter", free)
+	clickOn(t, h, "Use "+free+" after", 1)
+	wantFile(t, path, "keys", `{"new-tab":"prefix`+free+`"}`)
 }
 
 func TestNoKeyAndThenOne(t *testing.T) {
@@ -330,7 +337,7 @@ func TestAMistakeInAnotherKeyIsLeft(t *testing.T) {
 
 func TestWaysOutOfWaiting(t *testing.T) {
 	ways := map[string]func(h *harness){
-		"another row": func(h *harness) { clickOn(t, h, "Close", 1) },
+		"another row": func(h *harness) { clickOn(t, h, "Next tab", 1) },
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
 		"the room":    func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
 		"the search":  func(h *harness) { clickOn(t, h, "Find a setting", 1) },

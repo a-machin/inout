@@ -339,7 +339,7 @@ func (m *Model) placeValue(r settingRow) string {
 		n, _ := v.(int)
 		return numberWords(r, n)
 	}
-	if text, ok := v.(string); ok && r.kind == rowLong && text != "" && !secretText(r, text) {
+	if text, ok := v.(string); ok && r.kind == rowLong && text != "" && !hides(r, text) {
 		return cleanWhole(text)
 	}
 	return m.settingWords(r, v)
@@ -511,6 +511,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			row = fitStyled(row, w-len(tag), plain) + muted.Render(tag)
 		}
 		add(row)
+		if hides(r, v) {
+			wrapped("Type a new one, or esc to keep the one you have.", muted)
+		}
 		if p.mixing(r) {
 			for i, dial := range p.mix.rows(t, w) {
 				add(dial, placeHit{1, w, func(m *Model) tea.Cmd { return nil }})
@@ -586,6 +589,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		value = r.fit(value, max(w-ansi.StringWidth(label)-4, 1))
 		b, hit := button(ansi.StringWidth(value)+2, label, (*Model).placeType)
 		add(text.Render(value)+"  "+b, hit)
+	}
+	if r.plugin != "" && r.kind == rowText {
+		wrapped("InOut doesn't keep the old one, so a change to this can't be undone.", muted)
 	}
 	say()
 	gap()

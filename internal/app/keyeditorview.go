@@ -213,6 +213,15 @@ func keyColumns(direct, after string) string {
 	return fit(direct, keyDirectW) + strings.Repeat(" ", keyAfterW-ansi.StringWidth(after)) + after
 }
 
+// keyValue is a row's keys at its right. One with no any-time key has only the
+// other, as its name needs the room.
+func keyValue(direct, after []string) string {
+	if len(direct) == 0 {
+		return oneKey(after)
+	}
+	return keyColumns(oneKey(direct), oneKey(after))
+}
+
 // keyLine is a line of the editor's room. When there's no room for them all,
 // those with the highest spare go first.
 type keyLine struct {
@@ -434,11 +443,11 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 	}
 	c := choices[max(min(e.at, len(choices)-1), 0)]
 	if e.step == keyAsk {
-		return []Hint{{Key: "↑/↓", Label: "choose"}, {Key: "⏎", Label: "do it", Press: "enter"}, {Key: "esc", Label: "leave it as it was", Press: "esc"}}
+		return []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}, {Key: "esc", Label: "leave it as it was", Press: "esc"}}
 	}
-	out := []Hint{{Key: "↑/↓", Label: "choose"}, {Key: "⏎", Label: "do it", Press: "enter"}}
+	out := []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 	if c.keys != nil {
-		out[1].Label = "press a new key"
+		out[0].Label = "press a new key"
 	}
 	if c.none != nil {
 		out = append(out, Hint{Key: "x", Label: "no key", Press: "x"})

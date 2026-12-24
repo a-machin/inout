@@ -81,6 +81,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 	given, left := c.agentAndModel(given, here, staged)
 	plan.Left = append(plan.Left, left...)
 
+	declared := c.declared()
 	var use []settings.Part
 	for _, p := range given {
 		why := p.Wrong
@@ -100,8 +101,10 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		use = append(use, p)
-		change := Change{What: label(p), Was: show(p, now), Now: show(p, p.Value()), Applies: p.Setting.Applies}
-		if change.Was == change.Now { // a standing project's prompt, say
+		change := Change{What: label(p), Was: show(p, now, declared), Now: show(p, p.Value(), declared), Applies: p.Setting.Applies}
+		if change.Was == change.Now && change.Now == hiddenValue {
+			change.Now = "another, not shown"
+		} else if change.Was == change.Now { // a standing project's prompt, say
 			change.Now += ", with other details than here"
 		}
 		plan.Settings = append(plan.Settings, change)
@@ -126,7 +129,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		if !reflect.DeepEqual(h.Value(), h.Default()) {
-			plan.Kept = append(plan.Kept, Change{What: label(h), Now: show(h, h.Value())})
+			plan.Kept = append(plan.Kept, Change{What: label(h), Now: show(h, h.Value(), declared)})
 		}
 	}
 	if len(use) > 0 {
@@ -140,13 +143,13 @@ func (c Computer) Plan(f File) (Plan, error) {
 	return plan, nil
 }
 
-// hiddenSecret is said for a plugin's value that looks like a secret, as what
-// a setup would change is printed where others may see it.
-const hiddenSecret = "a password, key or token, not shown"
+// hiddenValue is said for a plugin's value that could be a secret, as what a
+// setup would change is printed where others may see it.
+const hiddenValue = "set, not shown"
 
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
-var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings above say, which can include starting a program"}
+var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
 
 func samePart(a, b settings.Part) bool {
 	if a.Setting.Name == "standingProjects" { // which go by name whatever its case
@@ -359,10 +362,13 @@ func label(p settings.Part) string {
 	return p.Setting.Label + " " + entry
 }
 
-// show is v, a value of p's, in the settings page's words.
-func show(p settings.Part, v any) string {
-	if raw, err := json.Marshal(v); err == nil && v != nil && p.Setting.Name == "plugins" && secretPart(settings.Part{Setting: p.Setting, Entry: p.Entry, Raw: raw}) {
-		return hiddenSecret
+// show is v, a value of p's, in the settings page's words. A plugin's that
+// declared doesn't say may be shown isn't.
+func show(p settings.Part, v any, declared settings.PluginSettings) string {
+	if p.Setting.Name == "plugins" && v != nil {
+		if raw, err := json.Marshal(v); err != nil || !declared.Shows(dotted(p), raw) {
+			return hiddenValue
+		}
 	}
 	if p.Entry == nil && p.Setting.Choices != nil {
 		for _, c := range p.Setting.Choices() {

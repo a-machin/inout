@@ -327,7 +327,11 @@ func (m *Model) placeAct(r settingRow) {
 	case rowNumber:
 		p.input = NewInput(numberTyped(v), m.set.Vim)
 	case rowText:
-		p.input = NewInput(v.(string), m.set.Vim)
+		text := v.(string)
+		if hides(r, v) {
+			text = ""
+		}
+		p.input = NewInput(text, m.set.Vim)
 	case rowWords:
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowLong:
@@ -448,7 +452,11 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		step, from = -1, top+l.list.H-1
 	}
 	for ; from >= top && from < min(top+l.list.H, len(p.list)); from += step {
-		if row := p.list[from].row; row >= 0 {
+		head := from // with its heading, which is always shown too
+		for head > 0 && p.list[head-1].row < 0 {
+			head--
+		}
+		if row := p.list[from].row; row >= 0 && head >= top {
 			m.placeSelect(p.rows[row].id())
 			break
 		}

@@ -185,6 +185,8 @@ func TestNothingFromABrokenFileIsShown(t *testing.T) {
 			_ = h.m.reloadSettings(true)
 			h.m.settingsAtStart()
 			seen += h.plain() + h.m.notice + h.m.settingsSaid
+			h.m.OpenScope(GlobalFloat, notesTab)
+			seen += h.plain()
 			for _, part := range []string{"Qwerty", "made-up", "oops", "invalid character"} {
 				if at := strings.Index(seen, part); at >= 0 {
 					t.Errorf("%s is shown: %q", part, seen[max(at-150, 0):min(at+60, len(seen))])

@@ -655,7 +655,7 @@ func (m *Model) themeDelete() tea.Cmd {
 			return err
 		}
 		if used {
-			notSet = makeSetting(file, log, "theme", c)
+			notSet = makeSetting(file, log, "theme", c, nil)
 		}
 		return nil
 	}, func() tea.Cmd {

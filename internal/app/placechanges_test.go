@@ -555,3 +555,20 @@ func TestArchivingIsWithTheProjects(t *testing.T) {
 	h.m.placeGroup("Projects")
 	wantSaid(t, "Projects", pageText(t, h), "Archive projects", "Projects that are always there")
 }
+
+// In a small window the bar has the only undo, so it's a button.
+func TestAClickOnTheBarsUndo(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	goToRow(t, h, "Animation")
+	h.press("right")
+	lead, _, _ := h.m.barParts()
+	before, _, ok := strings.Cut(lead, "^z undo")
+	if !ok || fileValue(t, path, "motion") == "" {
+		t.Fatalf("the bar says %q", lead)
+	}
+	h.clicked(h.m.shellLayout().Bar.X+ansi.StringWidth(before)+3, h.m.shellLayout().Bar.Y)
+	if v := fileValue(t, path, "motion"); v != "" {
+		t.Errorf("motion is still %s", v)
+	}
+}

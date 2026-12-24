@@ -50,12 +50,12 @@ func makeChange(file, log string, c settingslog.Change) error {
 }
 
 // makeSetting is makeChange of the one setting name, to value.
-func makeSetting(file, log, name string, value any) error {
+func makeSetting(file, log, name string, value any, declared settings.PluginSettings) error {
 	to, err := settings.Raw(value)
 	if err != nil {
 		return err
 	}
-	return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: name, To: to}})
+	return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: name, To: to}, Declared: declared})
 }
 
 // asMain is what a project's setting is when it has none of its own.
@@ -152,6 +152,9 @@ func (m *Model) changeRow(c settingslog.Change) settingRow {
 func (m *Model) rawWords(r settingRow, raw json.RawMessage) string {
 	if raw == nil {
 		return r.usual
+	}
+	if strings.HasPrefix(r.key, "plugins.") && !(settings.PluginSettings{r.key: r.declared}).Shows(r.key, raw) {
+		return hiddenText
 	}
 	if r.key == "theme" {
 		var c settings.ThemeChoice
@@ -348,6 +351,7 @@ func (m *Model) placeUndo(id string) {
 		}
 	}
 	file, log := m.settingsFile, m.settingsLog
+	c.Declared = m.declared()
 	err = m.settingChange(next, err, func() error {
 		_, err := settingslog.UndoSeen(file, log, c.Change)
 		return err
@@ -434,11 +438,17 @@ func (m *Model) placeNews(say string) {
 	m.settingsPage.news = say
 }
 
+// undoTail ends the bar's words on a change. A click on it undoes (hintAt).
+const undoTail = " · ^z undo"
+
 // placeSaid is placeNews of a change just made to r, where the last line isn't
 // there to say it.
 func (m *Model) placeSaid(r settingRow, from, to string) {
 	if from != to && (m.placeLayout().stacked || m.settingsPage.aside) {
-		m.notice = r.label + ": " + to + " · ^z undo"
+		m.notice = r.label + ": " + to
+		if from != hiddenText && to != hiddenText {
+			m.notice += undoTail
+		}
 	}
 }
 
@@ -448,7 +458,8 @@ func (m *Model) placeReset() {
 	p := m.settingsPage
 	var names []string
 	for _, r := range p.rows {
-		if r.changed && r.project == "" && r.key != "plugins" && !slices.Contains(names, r.fileKey()) {
+		// A plugin's that's hidden stays, as undo couldn't bring it back.
+		if r.changed && r.project == "" && r.key != "plugins" && !hides(r, r.value) && !slices.Contains(names, r.fileKey()) {
 			names = append(names, r.fileKey())
 		}
 	}
@@ -465,7 +476,7 @@ func (m *Model) placeReset() {
 		moves = append(moves, settings.Move{Name: name})
 	}
 	file, log := m.settingsFile, m.settingsLog
-	c := settingslog.Change{Move: moves[0], With: moves[1:]}
+	c := settingslog.Change{Move: moves[0], With: moves[1:], Declared: m.declared()}
 	var on string // where the selection is left
 	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, func(m *Model, err error) {
 		m.settingSaved(err)
@@ -514,7 +525,7 @@ func (m *Model) changeDetail(c placeMove, w int, add func(string, ...placeHit), 
 	t := m.theme
 	text, muted := lipgloss.NewStyle().Foreground(t.Text), lipgloss.NewStyle().Foreground(t.Muted)
 	if c.Hidden {
-		wrapped("Its values looked like a password or key, so they weren't kept.", text)
+		wrapped("Its values could be a password or key, so they weren't kept.", text)
 	} else {
 		wrapped(c.from+" → "+c.to, text)
 	}
@@ -550,7 +561,7 @@ func (m *Model) changeDetail(c placeMove, w int, add func(string, ...placeHit), 
 }
 
 // hiddenLast is the setting changed last when what it was isn't kept, as it
-// looked like a password or key, or "".
+// could be a password or key, or "".
 func (p *settingsPage) hiddenLast() string {
 	i := slices.IndexFunc(p.moves, func(c placeMove) bool { return !c.Undone && c.Undoes == "" })
 	if i < 0 || !p.moves[i].Hidden {
