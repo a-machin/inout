@@ -51,6 +51,7 @@ func (m *Model) topButtons(w int) []topButton {
 		if used > w && level < topLevels {
 			continue
 		}
+		left, right, used = m.topSettings(left, right, w-used, used)
 		// What's spare goes to the palette, the last at the left.
 		p := &left[len(left)-1]
 		if grow := min(w-used, paletteButtonMax-p.width()); level == 0 && grow > 0 {
@@ -69,6 +70,44 @@ func (m *Model) topButtons(w int) []topButton {
 			x -= topGap
 		}
 		return append(left, right...)
+	}
+}
+
+// topSettings is the bar with Settings beside Help, in the cells spare once
+// everything else is where it goes, so that nothing moves for it. With too
+// few, Search has fewer words, then none, before Settings is left out.
+func (m *Model) topSettings(left, right []topButton, spare, used int) (l, r []topButton, now int) {
+	b := topButton{name: "settings", on: m.placeShowing(), press: func(m *Model) tea.Cmd {
+		if m.placeShowing() {
+			return m.CloseFloat()
+		}
+		return m.do(keys.Settings)
+	}}
+	mark, key := "⚙", m.rowKey(keys.Settings)
+	if m.files.settings.Err() != nil {
+		mark, b.fg = "!", m.theme.Red // as its row has it
+	}
+	at := slices.IndexFunc(right, func(b topButton) bool { return b.name == "notifications" }) + 1
+	search := &left[len(left)-1]
+	short := []string{"Search", ""}
+	if search.text == "Search" {
+		short = short[1:]
+	}
+	for whole := search.text; ; short = short[1:] {
+		for _, as := range [][2]string{{" Settings", key}, {" Settings", ""}, {"", key}, {"", ""}} {
+			b.mark, b.text, b.key = mark, strings.TrimSpace(as[0]), as[1]
+			if n := b.width() + topGap; n <= spare {
+				return left, slices.Insert(right, at, b), used + n
+			}
+		}
+		was := search.width()
+		if len(short) == 0 {
+			search.text = whole
+			return left, right, used + search.width() - was
+		}
+		search.text = short[0]
+		was -= search.width()
+		spare, used = spare+was, used-was
 	}
 }
 

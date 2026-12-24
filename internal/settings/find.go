@@ -99,6 +99,35 @@ func (f *Finder) Find(typed string) []int {
 	return nil
 }
 
+// Whole is which entries have every word typed, best first, the idle ones aside.
+// It's Find without the near misses.
+func (f *Finder) Whole(typed string) []int {
+	words := findSplit(typed)
+	telling := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return idle[w] })
+	if len(telling) == 0 {
+		return nil
+	}
+	if out := f.having(words, len(words), startsWith); out != nil {
+		return out
+	}
+	return f.having(telling, len(telling), startsWith)
+}
+
+// Word is which entries have typed, one short word, as a whole word of their
+// name, their other words or their choices.
+func (f *Finder) Word(typed string) (out []int) {
+	words := findSplit(typed)
+	if len(words) != 1 || idle[words[0]] {
+		return nil
+	}
+	for _, i := range f.having(words, 1, func(string, string) bool { return false }) {
+		if e := f.entries[i]; e.cost(words[0], func(string, string) bool { return false }) < 2*inName {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // having is the entries with at least n of words, best first.
 func (f *Finder) having(words []string, n int, like func(word, typed string) bool) []int {
 	type found struct{ at, cost int }

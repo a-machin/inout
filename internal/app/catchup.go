@@ -17,6 +17,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // catchupRow is a session listed, or, with no id, a section's heading or a
@@ -254,6 +255,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	}
 	if otherAgent(t) {
 		return "No summary: " + unread(t)
+	}
+	if m.summariesOff {
+		return spend.Off
 	}
 	return "No summary yet"
 }

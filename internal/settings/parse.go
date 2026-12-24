@@ -110,11 +110,17 @@ var atOnce = map[string]bool{
 }
 
 // AsksFirst is whether an agent's change to InOut's own setting called name is
-// put to the user first. Every one is that isn't in atOnce, so a new one is
-// until someone says it needn't be.
-func AsksFirst(name string) bool {
+// put to the user first, to being what it would be and nil when it's taken out.
+// Every one is that isn't in atOnce, so a new one is until someone says it
+// needn't be. Token use asks for anything but low, as that spends the user's
+// plan.
+func AsksFirst(name string, to json.RawMessage) bool {
 	if s, ok := Named(name); ok {
 		name = s.Name
+	}
+	if name == "tokenUse" {
+		var level string
+		return json.Unmarshal(to, &level) != nil || !strings.EqualFold(strings.TrimSpace(level), "low")
 	}
 	return !atOnce[name]
 }

@@ -22,6 +22,7 @@ import (
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // improverRole is the role a weekly run's session starts in.
@@ -51,6 +52,16 @@ func (s *Server) startImprove() {
 			runner.Tick(ctx)
 		}
 	})
+	// One InOut started ends as soon as token use is low, not at the next look.
+	stop := s.spend.Changed(func(l spend.Level) {
+		if l == spend.Low && s.begin() {
+			go func() {
+				defer s.wg.Done()
+				runner.Tick(ctx)
+			}()
+		}
+	})
+	context.AfterFunc(ctx, stop)
 	left, trouble := "", commitTrouble{}
 	s.every(improveAfter, commitEvery, func() {
 		if othersFiles() != nil {
@@ -109,7 +120,15 @@ func (t *commitTrouble) look(err error, now time.Time) bool {
 	return false
 }
 
-// registerImprove adds the improve-run op and gives the Runner behind it.
+// improveRunOp starts a weekly run for an agent, or whoever isn't known to be
+// the user, and improveRunOwn for the user. Which it is goes by the process
+// that asked (client.answer), as anything can say it's from another tab.
+const (
+	improveRunOp  = "improve-run"
+	improveRunOwn = "improve-run-own"
+)
+
+// registerImprove adds the ops that start a run and gives the Runner behind them.
 func (s *Server) registerImprove() *weekly.Runner {
 	runner := &weekly.Runner{
 		Now:      s.clock,
@@ -119,9 +138,11 @@ func (s *Server) registerImprove() *weekly.Runner {
 		Close:    s.closeImprover,
 		Notify:   s.tellImprove,
 		CanStart: func() bool { return s.tabs.plainClaude() == nil },
+		Spend:    s.spend,
+		End:      s.endImprover,
 	}
 	ctx := s.untilClosed()
-	s.calls["improve-run"] = func(_ string, raw json.RawMessage) (any, error) {
+	start := func(byHand bool, raw json.RawMessage) (any, error) {
 		var a struct {
 			Force bool `json:"force"`
 		}
@@ -131,12 +152,17 @@ func (s *Server) registerImprove() *weekly.Runner {
 		if err := othersFiles(); err != nil {
 			return nil, err
 		}
-		id, err := runner.Start(ctx, a.Force)
+		id, err := runner.Start(ctx, a.Force, byHand)
+		if errors.Is(err, spend.ErrLow) && !byHand {
+			return nil, errors.New("token use is low, so only the user can start a run: tell them, and they can run inout improve run in a shell")
+		}
 		if err != nil {
 			return nil, err
 		}
 		return id, nil
 	}
+	s.calls[improveRunOp] = func(_ string, raw json.RawMessage) (any, error) { return start(false, raw) }
+	s.calls[improveRunOwn] = func(_ string, raw json.RawMessage) (any, error) { return start(true, raw) }
 	return runner
 }
 

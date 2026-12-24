@@ -52,7 +52,9 @@ func (e *modelsEditor) Took(m *Model) {
 	p, was := m.settingsPage, e.raw
 	e.raw = m.asWritten("contextWindows")
 	if p.broken != nil {
-		e.raw, _ = settings.Raw(p.set.ContextWindows)
+		if e.raw = was; was == nil { // as they were read last, one with a mistake too
+			e.raw, _ = settings.Raw(p.set.ContextWindows)
+		}
 	}
 	entries, ok := settings.Entries(e.raw)
 	e.models = nil
@@ -201,6 +203,11 @@ func (e *modelsEditor) pick(m *Model, i int) tea.Cmd {
 	return nil
 }
 
+func (e *modelsEditor) Add(*Model) func(m *Model) {
+	id, form := e.name, e.form
+	return func(m *Model) { e.form.fill(m, id, form.values()[0]) }
+}
+
 // add is Save for another model.
 func (e *modelsEditor) add(m *Model) tea.Cmd {
 	p, typed := m.settingsPage, e.form.values()
@@ -265,7 +272,7 @@ func (e *modelsEditor) Hints(m *Model) []Hint {
 	if e.form != nil {
 		return e.form.hints(m)
 	}
-	return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
+	return []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "move"}}
 }
 
 func (e *modelsEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

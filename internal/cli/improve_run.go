@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -130,7 +131,7 @@ func improveStatus(ctx context.Context, args []string, stdout, stderr io.Writer)
 	case s.ID == "":
 		fmt.Fprintln(stdout, "No runs yet.")
 	case s.Error != "":
-		fmt.Fprintf(stdout, "%s: %s: %s\n", s.ID, s.State, s.Error)
+		fmt.Fprintf(stdout, "%s: %s: %s\n", s.ID, improve.EndedAs(s.Error), s.Error)
 	default:
 		fmt.Fprintf(stdout, "%s: %s, %s in %s (%d accepted, %d rejected)\n", s.ID, s.State,
 			countOf(s.Changes, "change"), countOf(s.Files, "file"), s.Accepted, s.Rejected)

@@ -54,6 +54,12 @@ type Last struct {
 	Tried time.Time `json:"tried,omitzero"`
 	// Told is the due time the user was last told a run waits on them for.
 	Told time.Time `json:"told,omitzero"`
+	// Skipped is when token use was last known to be low: a run due by then
+	// went by, and isn't made up for once it's high.
+	Skipped time.Time `json:"skipped,omitzero"`
+	// Low is whether token use was low when last looked at, kept so that one
+	// changed while InOut was closed is seen.
+	Low bool `json:"low,omitempty"`
 	// Project is the id of the project the sessions are in.
 	Project string `json:"project,omitempty"`
 }
@@ -77,6 +83,9 @@ const tryAgain = 24 * time.Hour
 // after it, or within the day before, as when it was started by hand on Sunday
 // night or the time has been moved since.
 func (l Last) covers(slot time.Time) bool {
+	if !l.Skipped.IsZero() && !l.Skipped.Before(slot) {
+		return true
+	}
 	if l.ID == "" {
 		return !l.At.Before(slot)
 	}
@@ -127,6 +136,12 @@ func readLast() (Last, error) {
 		return Last{}, fmt.Errorf("%s: %w", lastFile(), err)
 	}
 	return l, nil
+}
+
+// skipTo lets every due time up to now go by.
+func (l *Last) skipTo(now time.Time) error {
+	l.Skipped = now
+	return l.save()
 }
 
 func (l Last) save() error {
