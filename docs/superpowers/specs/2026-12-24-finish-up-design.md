@@ -116,7 +116,7 @@ Run from the worktree, in this order, stopping at the first failure:
 go vet ./internal/gitstate ./internal/protocol ./internal/keys ./internal/acts ./internal/mcp ./internal/cli ./internal/server ./internal/app
 scripts/test ./internal/gitstate ./internal/keys ./internal/acts
 scripts/test ./internal/app -run 'TestFinishUpPage' -update
-scripts/test ./internal/app -run '(?i)(finishup|finishsays|help|carryon|signedout)'
+scripts/test ./internal/app -run '(?i)(finishup|finishsays|keysset|showseverywhere|carryon|signedout)'
 scripts/test ./internal/server -run '(?i)(finishup|finishundo|carryon|handsover|hookstop)' -bench 'FinishUpWithNobodyAsked'
 ```
 
