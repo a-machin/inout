@@ -47,7 +47,7 @@ func openSettingsBox(h *harness) {
 			continue
 		}
 		goToRow(h.t, h, r.label)
-		h.press("enter", "enter", "ctrl+u")
+		h.press("enter", "ctrl+u")
 		return
 	}
 	h.t.Fatal("no text box on the settings page")

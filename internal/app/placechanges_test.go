@@ -248,7 +248,7 @@ func TestAProjectsAnswerAfterMovingOn(t *testing.T) {
 	h.press("right")
 	first := h.srv.last(t, protocol.TypeProjectSet)
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed("Beds")
 	h.m.placeUndo("") // not before the colour's answer
 	h.srv.none(t, protocol.TypeProjectSet)
@@ -309,12 +309,12 @@ func TestBackAtItsDefaultInChanged(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"wheelLines": 4}`)
 	h.m.placeGroup(groupChanged)
 	h.m.placeSelect("/wheelLines/")
-	h.press("enter", "h")
+	h.press("left")
 	p := h.m.settingsPage
-	if r := h.m.rowNow(); r.key != "wheelLines" || r.changed || !p.inside {
-		t.Fatalf("on %q, changed %v, inside %v", r.key, r.changed, p.inside)
+	if r := h.m.rowNow(); r.key != "wheelLines" || r.changed {
+		t.Fatalf("on %q, changed %v", r.key, r.changed)
 	}
-	h.press("l")
+	h.press("right")
 	if p.find.Value() != "" {
 		t.Error("the next key typed")
 	}
@@ -349,7 +349,7 @@ func TestSettingsInTheSmallestWindows(t *testing.T) {
 func TestPasteIsAskedAbout(t *testing.T) {
 	h := projectPage(t, own("about", "Panes"))
 	goToRow(t, h, "What it's for")
-	h.press("enter", "enter")
+	h.press("enter")
 	h.typed(" and more")
 	h.press("esc")
 	h.update(tea.PasteMsg{Content: " pasted"})
@@ -687,7 +687,7 @@ func TestTheBarOffersNoUndoOfWhatIsntKept(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"edit": `+madeUpEdit+`}`)
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	goToRow(t, h, "Open files to edit with")
-	h.press("enter", "enter", "ctrl+u")
+	h.press("enter", "ctrl+u")
 	typeText(h, "nano")
 	h.press("enter")
 	if h.m.notice == "" || strings.Contains(h.m.notice, "undo") {
