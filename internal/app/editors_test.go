@@ -574,7 +574,7 @@ func TestAPluginsTableItDoesntDeclare(t *testing.T) {
 		text := pageText(t, h)
 		h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24}) // where the form has the whole width
 		small := pageText(t, h)
-		wantSaid(t, table, strings.Join(strings.Fields(small), " "), "can't be undone")
+		wantSaid(t, table, strings.Join(strings.Fields(small), " "), "InOut doesn't keep the old one")
 		text += small
 		h.press("esc", "esc")
 		h.m.placeGroup(groupChanged)
