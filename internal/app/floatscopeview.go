@@ -359,6 +359,7 @@ func (f *scopeFloat) wheel(m *Model, msg tea.MouseWheelMsg) {
 	case f.page(m) == nil:
 		m.wheel(msg)
 	case delta != 0:
+		m.hover.x, m.hover.y = msg.X, msg.Y // a page with rooms scrolls the one it's over
 		f.page(m).Wheel(m, delta)
 	}
 }

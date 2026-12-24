@@ -83,9 +83,11 @@ func (m *Model) themesFollow() tea.Cmd {
 		return nil
 	}
 	if key == "" {
-		if m.placeShowing() && p.unsaved() && !p.away && !m.themesRowThere(p.key) {
+		if m.placeShowing() && !p.away && !m.themesRowThere(p.key) {
 			m.themesRowAgain() // the row went, and not by being left
-			key = m.themesFor()
+			if key = m.themesFor(); key != "" {
+				p.key = key // the same list, with what it said
+			}
 		}
 	}
 	if key == "" {
@@ -93,12 +95,12 @@ func (m *Model) themesFollow() tea.Cmd {
 		if p.away = true; !kept || !p.unsaved() && !p.waiting {
 			m.themes = nil
 		}
-		m.themesWear(p, p.base)
+		m.themesTakeOff(p)
 		return nil
 	}
 	if p == nil || p.key != key && !p.unsaved() {
 		if p != nil {
-			m.themesWear(p, p.base)
+			m.themesTakeOff(p)
 		}
 		p = &themesPop{dropList: newDropList(m.set.Vim), base: m.theme, key: key}
 		m.themes = p
@@ -111,7 +113,7 @@ func (m *Model) themesFollow() tea.Cmd {
 	}
 	m.themesClamp()
 	show := p.base // too small to show it's a preview
-	if m.themesFit() {
+	if p.fits = m.themesFit(); p.fits {
 		show = p.themeShown()
 	}
 	return m.themesWear(p, show)
@@ -143,19 +145,23 @@ func (m *Model) themesRow() string {
 }
 
 // themesWear puts the window in t. What's slow to draw again waits until it
-// has stayed, unless t is the theme in use.
+// has stayed.
 func (m *Model) themesWear(p *themesPop, t theme.Theme) tea.Cmd {
 	if t == m.theme {
 		return nil
 	}
-	m.theme = t
-	if t == p.base {
-		m.dropDrawn()
-		return nil
-	}
+	m.theme, p.wore = t, true
 	p.moves++
 	moves := p.moves
 	return tea.Tick(themesSettle, func(time.Time) tea.Msg { return themeSettledMsg{moves} })
+}
+
+// themesTakeOff has the window in the theme in use again, all of it at once.
+func (m *Model) themesTakeOff(p *themesPop) {
+	if m.theme != p.base || p.wore {
+		m.theme, p.wore = p.base, false
+		m.dropDrawn()
+	}
 }
 
 // openThemes opens the place on the theme in use, and closes it when that's

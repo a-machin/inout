@@ -192,20 +192,13 @@ type settingsPlace struct{}
 // Shown reads everything again. Where it was, and what was being typed, stay.
 func (settingsPlace) Shown(m *Model) {
 	m.settingsShut = time.Time{}
-	p := m.settingsPage
-	if p == nil {
-		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
-		m.settingsPage = p
-	}
+	p := m.settingsPageMade()
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
 	if m.unsaved() == "" && !p.typing() {
 		p.inside, p.capture = false, false // letters find again
 	}
-	p.usually = map[string]any{}
-	for _, set := range settings.List() {
-		p.usually[set.Name] = set.Default()
-	}
+	p.usual()
 	if !p.typing() {
 		p.here = m.projectHere()
 	}
@@ -223,6 +216,24 @@ func (settingsPlace) Shown(m *Model) {
 		}
 		return nil
 	}})
+}
+
+// settingsPageMade is the place's state, made the first time it's needed: as it
+// opens, or for the palette.
+func (m *Model) settingsPageMade() *settingsPage {
+	if m.settingsPage == nil {
+		m.settingsPage = &settingsPage{set: m.set, group: "Look", find: NewInput("", false), nav: keys.NewNav(m.set.Vim)}
+		m.settingsPage.usual()
+	}
+	return m.settingsPage
+}
+
+// usual takes each setting's default.
+func (p *settingsPage) usual() {
+	p.usually = map[string]any{}
+	for _, set := range settings.List() {
+		p.usually[set.Name] = set.Default()
+	}
 }
 
 // settingsRead has the place show the settings as the window has them now,

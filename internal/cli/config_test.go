@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/setups"
 )
 
 // configRun is a computer to run inout config on, with somebody to answer.
@@ -75,7 +76,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes, no agents and 1") {
 		t.Fatalf("%d %s", code, out)
 	}
-	file := filepath.Join(a.computer.Home, setupName)
+	file := filepath.Join(a.computer.Home, setups.Name)
 	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v", st, err)
 	}
@@ -219,7 +220,7 @@ func TestConfigSaveNamesWhatItLeftOut(t *testing.T) {
 	if code != 0 || !strings.Contains(strings.Join(strings.Fields(out), " "), "Left out, as they could be passwords: notes.token, tally.note.") {
 		t.Errorf("%d %s", code, out)
 	}
-	saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setupName))
+	saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setups.Name))
 	if all := out + string(saved); strings.Contains(all, "Qwerty") || strings.Contains(all, "hello-there") {
 		t.Errorf("a value is in %s", all)
 	}

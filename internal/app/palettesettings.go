@@ -1,0 +1,206 @@
+package app
+
+// This file is the settings in the palette: a group after everything else, of
+// those that have the words typed in them. Enter on one with a few choices
+// lists them there, on the one it has, and enter again changes it. Any other
+// opens Settings on it.
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+const (
+	// paletteSettingsFrom is how much is typed before settings are looked for:
+	// two letters are in most of them.
+	paletteSettingsFrom = 3
+	// settingScore ranks a setting under a row found by its name or its state,
+	// and over one that only has the letters scattered in it.
+	settingScore = 400
+)
+
+// paletteChoosing is a setting whose choices are listed.
+type paletteChoosing struct {
+	row   settingRow
+	typed string // what found it
+	sel   int
+}
+
+// paletteRowsKept is the settings as the palette lists them, made when they're
+// first looked for in it.
+type paletteRowsKept struct {
+	in     *palette
+	here   string
+	rows   []settingRow
+	finder *settings.Finder
+}
+
+// settingsListed is every setting there is to find, with its value now. The
+// open palette keeps it until the settings change.
+func (m *Model) settingsListed() *paletteRowsKept {
+	k := &m.paletteKept
+	here := m.viewed()
+	if k.in == m.palette && k.here == here && k.finder != nil {
+		return k
+	}
+	*k = paletteRowsKept{in: m.palette, here: here}
+	p := m.settingsPageMade()
+	if !m.placeShowing() { // it reads them again as it opens
+		p.set, p.broken = m.set, nil
+		if m.settingsFile != "" {
+			p.set, p.broken = m.files.settings.Settings(m.set)
+		}
+		p.themes = m.themeChoices(p.set.Theme)
+	}
+	for _, r := range m.mainRows() {
+		if r.item == "" && r.kind != rowOpens {
+			k.rows = append(k.rows, r)
+		}
+	}
+	if here != "" {
+		k.rows = append(k.rows, m.projectRowsListed(here)...)
+	}
+	var entries []settings.Entry
+	for _, r := range k.rows {
+		entries = append(entries, r.entry)
+	}
+	k.finder = settings.NewFinder(entries)
+	return k
+}
+
+func (m *Model) projectRowsListed(id string) (out []settingRow) {
+	for _, r := range m.projectPageRows(id) {
+		if r.kind != rowFixed && r.kind != rowOpens {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// paletteSettings are the settings with every word of q in them.
+func (m *Model) paletteSettings(q string) []palItem {
+	if len([]rune(strings.TrimSpace(q))) < paletteSettingsFrom {
+		return nil
+	}
+	k := m.settingsListed()
+	var out []palItem
+	for _, i := range k.finder.Whole(q) {
+		r := k.rows[i]
+		label := r.label + " · " + groupOf(r)
+		if r.project != "" {
+			label = r.label + " · " + cleanWhole(m.projectName(r.project))
+		}
+		out = append(out, palItem{kind: palSetting, project: r.project, setting: r.id(), label: label, right: m.placeValue(r), score: settingScore})
+	}
+	return out
+}
+
+func (k *paletteRowsKept) row(id string) (settingRow, bool) {
+	for _, r := range k.rows {
+		if r.id() == id {
+			return r, true
+		}
+	}
+	return settingRow{}, false
+}
+
+// paletteChoose lists the choices of a setting, and is false for one that's
+// changed in Settings: what's typed, the themes, which are seen as they're
+// chosen, and what a file that won't read has.
+func (m *Model) paletteChoose(it palItem) bool {
+	r, ok := m.settingsListed().row(it.setting)
+	if !ok || r.kind != rowBool && r.kind != rowChoice || r.listsThemes() || m.settingsPage.stuck(r) {
+		return false
+	}
+	p := m.palette
+	p.choosing = &paletteChoosing{row: r, typed: p.input.Value(), sel: p.sel}
+	p.input = NewInput("", m.set.Vim)
+	p.sel, p.top = max(choiceAt(r, m.settingsPage.now(r)), 0), 0
+	m.scrollPalette()
+	return true
+}
+
+// paletteUnchoose goes back to what was typed.
+func (m *Model) paletteUnchoose() {
+	p := m.palette
+	p.input, p.sel = NewInput(p.choosing.typed, m.set.Vim), p.choosing.sel
+	p.choosing = nil
+	m.scrollPalette()
+}
+
+func (m *Model) paletteChoiceRows(q string) []palItem {
+	r := m.palette.choosing.row
+	at := choiceAt(r, m.settingsPage.now(r))
+	if r.misfit {
+		at = -1
+	}
+	var out []palItem
+	for i, c := range r.choices {
+		s := 0
+		if q != "" {
+			if s = matchScore(q, c.label); s < 0 {
+				continue
+			}
+		}
+		it := palItem{kind: palChoice, setting: r.id(), choice: i, label: "○ " + c.label, said: r.label, score: s}
+		if i == at {
+			it.label, it.right = "◉ "+c.label, "now"
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// paletteChose gives r its choice i, and says so in the bar.
+func (m *Model) paletteChose(r settingRow, i int) {
+	p := m.settingsPage
+	if !m.placeShowing() {
+		p.said = ""
+	}
+	from := m.placeValue(r)
+	v := r.choices[i].value
+	if v == p.now(r) && !r.misfit {
+		m.notice = r.label + ": it's " + from + " already"
+		return
+	}
+	if err := m.settingGive(r, v); err != nil {
+		m.notice = r.label + ": " + sentence(err.Error())
+		return
+	}
+	soundChosen(r, v)
+	m.notice = r.label + ": " + r.choices[i].label
+	if r.when != "" {
+		m.notice += ", " + r.when
+	}
+}
+
+// paletteSettingSays is the line under the list about a setting.
+func (m *Model) paletteSettingSays(it palItem) string {
+	r, ok := m.settingsListed().row(it.setting)
+	if !ok {
+		return ""
+	}
+	if it.kind == palSetting && m.settingsPage.broken != nil && r.project == "" {
+		return "settings.json can't be read: ⏎ opens Settings, which says why"
+	}
+	return cleanWhole(r.about)
+}
+
+// paletteListAgain has the settings listed again after msg, which isn't a key
+// or the mouse, so that drawing the palette never does.
+func (m *Model) paletteListAgain(msg tea.Msg) {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
+		return
+	}
+	if m.palette == nil || m.palette.split != nil || m.leavesColumns(msg) {
+		return
+	}
+	m.paletteKept = paletteRowsKept{}
+	if len([]rune(m.paletteQuery())) >= paletteSettingsFrom || m.palette.choosing != nil {
+		m.settingsListed()
+	}
+}

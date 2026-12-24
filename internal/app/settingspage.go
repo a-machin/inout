@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -133,6 +132,41 @@ func inoutRow(set settings.Setting) settingRow {
 // project the place is on.
 func (m *Model) settingsRows() []settingRow {
 	p := m.settingsPage
+	rows := append(setupRows(), m.mainRows()...)
+	if p.here != "" {
+		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
+		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",
+			about: "What this project has of its own: its name, colour, agent and the rest.", entry: settings.Entry{Name: projectKey, Label: name}})
+	}
+	if p.broken != nil {
+		rows = append([]settingRow{{key: brokenKey, label: "Open settings.json", kind: rowOpens, value: "", empty: "›", entry: settings.Entry{Name: brokenKey, Label: "Open settings.json"},
+			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
+	}
+	for i := range rows {
+		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
+	}
+	if p.here != "" {
+		rows = append(rows, m.projectPageRows(p.here)...)
+	}
+	rows = append(rows, m.changeRows()...)
+	if _, goes, stays := m.mainChanged(rows); len(goes)+len(stays) > 0 && p.broken == nil {
+		about := "There's nothing to put back."
+		if len(goes) > 0 {
+			about = "Every one of the main settings goes back to its default: " + strings.Join(goes, ", ") + ". A project's own stay. It's one change, so one undo brings them all back."
+		}
+		if len(stays) > 0 {
+			about += " Not " + strings.Join(stays, ", ") + ": undo couldn't bring back a value that isn't kept, as it could be a password."
+		}
+		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
+			about: about, idle: len(goes) == 0,
+			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
+	}
+	return rows
+}
+
+// mainRows are the main settings' rows.
+func (m *Model) mainRows() []settingRow {
+	p := m.settingsPage
 	var rows []settingRow
 	for _, set := range settings.List() {
 		if set.Name == "plugins" {
@@ -165,34 +199,6 @@ func (m *Model) settingsRows() []settingRow {
 			r.value, r.changed = n, n > 0
 		}
 		rows = append(rows, m.itemRows(r)...)
-	}
-	if p.here != "" {
-		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
-		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",
-			about: "What this project has of its own: its name, colour, agent and the rest.", entry: settings.Entry{Name: projectKey, Label: name}})
-	}
-	if p.broken != nil {
-		rows = append([]settingRow{{key: brokenKey, label: "Open settings.json", kind: rowOpens, value: "", empty: "›", entry: settings.Entry{Name: brokenKey, Label: "Open settings.json"},
-			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
-	}
-	for i := range rows {
-		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
-	}
-	if p.here != "" {
-		rows = append(rows, m.projectPageRows(p.here)...)
-	}
-	rows = append(rows, m.changeRows()...)
-	if _, goes, stays := m.mainChanged(rows); len(goes)+len(stays) > 0 && p.broken == nil {
-		about := "There's nothing to put back."
-		if len(goes) > 0 {
-			about = "Every one of the main settings goes back to its default: " + strings.Join(goes, ", ") + ". A project's own stay. It's one change, so one undo brings them all back."
-		}
-		if len(stays) > 0 {
-			about += " Not " + strings.Join(stays, ", ") + ": undo couldn't bring back a value that isn't kept, as it could be a password."
-		}
-		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
-			about: about, idle: len(goes) == 0,
-			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
 }
@@ -537,14 +543,7 @@ func (m *Model) settingsSave(r settingRow, v any) {
 	if v != nil {
 		to = m.settingWords(r, v)
 	}
-	if r.fileKey() == "theme" && r.key != "theme" {
-		var err error
-		if v, err = m.themeFor(r, v); err != nil {
-			p.said = err.Error()
-			return
-		}
-	}
-	if err := m.changeInPlace(placeChange{Name: r.fileKey(), To: v}); err != nil {
+	if err := m.settingGive(r, v); err != nil {
 		p.said = sentence(err.Error())
 		return
 	}
@@ -554,6 +553,21 @@ func (m *Model) settingsSave(r settingRow, v any) {
 	if r.when != "" && p.broken == nil {
 		p.said, p.kept = "Saved. It takes effect "+r.when+".", true
 	}
+}
+
+// settingGive makes v the value of r. What the server refuses of a project's
+// it says itself.
+func (m *Model) settingGive(r settingRow, v any) (err error) {
+	if r.project != "" {
+		m.projectSave(r, v)
+		return nil
+	}
+	if r.fileKey() == "theme" && r.key != "theme" {
+		if v, err = m.themeFor(r, v); err != nil {
+			return err
+		}
+	}
+	return m.changeInPlace(placeChange{Name: r.fileKey(), To: v})
 }
 
 // settingsBack puts the selected setting back: a main one to its default, and
@@ -586,17 +600,6 @@ func (m *Model) settingsEditFile() {
 	}
 	m.closeFloats()
 	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(file), Argv: append(slices.Clone(edit), file)})
-}
-
-// setupTab opens a tab where inout config does what sub says ("save", "load"
-// or "undo") with the user's setup, asking what it needs to.
-func (m *Model) setupTab(sub string) {
-	exe, err := os.Executable()
-	if err != nil {
-		m.notice = "Can't find InOut's own program: " + err.Error()
-		return
-	}
-	m.askNewTab(protocol.Message{Kind: "command", Argv: []string{exe, "config", sub, "--wait"}})
 }
 
 // directKeyOf is the name of the action or plugin command whose direct key

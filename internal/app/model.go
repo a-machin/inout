@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/side/draw"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -58,6 +59,9 @@ type Options struct {
 	// SettingsLog is the list of changes made to settings
 	// (paths.SettingChanges()), "" for a window that never changes one.
 	SettingsLog string
+	// Computer is this one, as a setup is saved from it or loaded on it. With no
+	// config folder there are none to move.
+	Computer setupfile.Computer
 	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
 	Now func() time.Time
 }
@@ -105,9 +109,10 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	settingsLog  string // Options.SettingsLog
-	savesDue     int    // changes to settings made here that aren't in the copy of that yet
-	light        bool   // a light and dark pair of themes shows its light side, as the server says
+	computer     setupfile.Computer // for moving a setup (setupsplace.go)
+	settingsLog  string             // Options.SettingsLog
+	savesDue     int                // changes to settings made here that aren't in the copy of that yet
+	light        bool               // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -299,6 +304,7 @@ type Model struct {
 	agents         *agentPicker                  // the list of agents, while it shows
 	agentsSeq      int                           // counts the asks for them
 	themes         *themesPop                    // the list of themes, while its row has been gone into (themesplace.go)
+	paletteKept    paletteRowsKept               // the settings as the open palette lists them
 	themesKept     themesList                    // every theme, worked out
 	themesShown    int                           // how many lines of the list are in view
 	settingsPage   *settingsPage                 // the settings place, from when it first opens
@@ -424,7 +430,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, settingsLog: o.SettingsLog, starting: true, shell: newShellState(), light: o.Light,
+		settingsFile: o.SettingsFile, settingsLog: o.SettingsLog, computer: o.Computer, starting: true, shell: newShellState(), light: o.Light,
 	}
 	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
@@ -493,12 +499,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
-	if follow := m.themesFollow(); follow != nil {
-		cmd = tea.Batch(cmd, follow)
+	follow := func() {
+		if c := m.themesFollow(); c != nil {
+			cmd = tea.Batch(cmd, c)
+		}
+		m.setupsFollow()
 	}
-	if work := m.startWork(); work != nil {
-		cmd = tea.Batch(cmd, work)
+	follow()
+	if m.worker.busy() {
+		if work := m.startWork(); work != nil {
+			cmd = tea.Batch(cmd, work)
+		}
+		follow() // the work may have been done, and have an answer
 	}
+	m.paletteListAgain(msg)
 	if m.copyCmd != nil {
 		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}

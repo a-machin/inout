@@ -28,6 +28,11 @@ const (
 	changedMark = "*"
 	// placeLeast is the narrowest room the settings are drawn in.
 	placeLeast = 30
+	// placeFillsLeast is the narrowest room beside the list for an editor that
+	// fills it: the themes' colours fit in it, with what's wrong with one. Under
+	// placeShort lines high it goes without the sentence over it.
+	placeFillsLeast = 44
+	placeShort      = 26
 	// yoursMark is at the left of what's selected.
 	yoursMark = "▎"
 )
@@ -50,6 +55,9 @@ func (m *Model) placeLayout() placeLayout {
 		body.H = max(body.H-2, 1) // the last line, and the rule over it
 		l.groups.H = body.H
 		list := min(53, (in.W-placeGroupsW-2)/2)
+		if e, ok := m.editorNow().(placeFills); ok && e.Fills() && m.settingsPage.inside {
+			list = min(list, in.W-placeGroupsW-2-placeFillsLeast)
+		}
 		l.list = Rect{X: placeGroupsW + 1, Y: body.Y, W: list, H: body.H}
 		x := l.list.X + list + 1
 		l.detail = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H}
@@ -469,7 +477,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	if e := m.editorNow(); e != nil {
-		if f, ok := e.(placeFills); !ok || !f.Fills() || !p.inside || !l.stacked {
+		if f, ok := e.(placeFills); !ok || !f.Fills() || !p.inside || !l.stacked && l.detail.H >= placeShort {
 			wrapped(r.about, muted)
 		}
 		if r.wrong != "" {

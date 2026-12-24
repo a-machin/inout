@@ -558,11 +558,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		}})
 	case keys.SaveSetup:
-		m.setupTab("save")
+		return m.openPlaceOn(settingRow{key: saveSetupKey}.id(), true)
 	case keys.LoadSetup:
-		m.setupTab("load")
+		return m.openPlaceOn(settingRow{key: loadSetupKey}.id(), true)
 	case keys.UndoSetup:
-		m.setupTab("undo")
+		return m.openPlaceOn(settingRow{key: undoSetupKey}.id(), true)
 	}
 	return nil
 }

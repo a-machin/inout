@@ -34,7 +34,9 @@ func wantWholeRows(t *testing.T, h *harness) {
 				text += ansi.Strip(line.text) + "\n"
 			}
 		}
-		if got := squash.Replace(text); !strings.Contains(got, squash.Replace(r.label)) || !strings.Contains(got, squash.Replace(r.about)) {
+		f, ok := h.m.editorNow().(placeFills)
+		fills := ok && f.Fills() && l.detail.H < placeShort // it has the room, and what it does is said before it's gone into
+		if got := squash.Replace(text); !strings.Contains(got, squash.Replace(r.label)) || !fills && !strings.Contains(got, squash.Replace(r.about)) {
 			t.Errorf("%dx%d: what %q does is cut:\n%s", h.m.w, h.m.h, r.label, text)
 		}
 		p.drop()

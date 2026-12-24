@@ -224,11 +224,13 @@ func TestPaletteArgumentsOnlyFromTheColon(t *testing.T) {
 	}
 	h.press("enter")
 	h.srv.none(t, protocol.TypeRename)
+	h.m.CloseFloat()
 	// With the : key, a first word that isn't the start of the action's name isn't a command.
 	h.press("ctrl+b", ":")
 	typeText(h, "tab left")
 	h.press("enter")
 	h.srv.none(t, protocol.TypeRename)
+	h.m.CloseFloat()
 	// And a prefix of it is.
 	h.press("ctrl+b", ":")
 	typeText(h, "ren x")
@@ -773,7 +775,7 @@ func TestPaletteQuery(t *testing.T) {
 		"Open AB-616's board|^b B",
 		"Open AB-616's notes|^⇧e",
 		"Open AB-616's changes|^b V",
-		"Open AB-616's settings|^b .",
+		"Open AB-616's project settings|^b .",
 		"✳ Ask Claude: “ab616”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

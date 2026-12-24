@@ -66,6 +66,10 @@ type themesPop struct {
 	tried    bool        // it has been moved in, so a click on the selected one keeps it
 	edit     *themeEdit
 	name     *themeName
+	// wore is whether a preview has shown, so there may be things drawn in it.
+	wore bool
+	// fits is whether there's room to show what the keys do.
+	fits bool
 	// waiting is while a file is written, whose answer says what shows next.
 	// The keys pressed meanwhile are held for it.
 	waiting bool
@@ -331,7 +335,7 @@ func (m *Model) themesKey(k, text string) (cmd tea.Cmd, back bool) {
 		return nil, false
 	}
 	p.said = ""
-	if !m.themesFit() { // nothing shows what a key would do
+	if !p.fits { // nothing shows what a key would do
 		return nil, k == "esc"
 	}
 	switch {
@@ -423,15 +427,14 @@ func (m *Model) themeInUse(id string) bool {
 // useTheme takes c, and has it written to settings.json. When it can't, that's
 // said and it reports false.
 func (m *Model) useTheme(c settings.ThemeChoice) bool {
-	p := m.settingsPage
-	from := m.placeValue(m.rowNow())
-	r := m.rowNow()
+	p, r := m.settingsPage, m.rowNow()
+	from, had := m.placeValue(r), m.files.settings.Taken("theme")
 	if err := m.changeInPlace(placeChange{Name: "theme", To: c}); err != nil {
 		p.said = sentence(err.Error())
 		return false
 	}
 	if p.broken == nil {
-		m.placeSaid(r, from, m.settingWords(r, c))
+		m.placeSaid(r, from, m.settingWords(r, c), m.undoable("theme", had, m.files.settings.Raw("theme")))
 	}
 	return m.set.Theme == c && m.look.id == c.For(m.light)
 }

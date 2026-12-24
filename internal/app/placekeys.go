@@ -344,9 +344,15 @@ func (m *Model) placeAct(r settingRow) {
 func (m *Model) placePick(r settingRow, i int) {
 	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
-		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" && name != "off" {
-			playSound(name) // so that A hears what was chosen
-		}
+		soundChosen(r, r.choices[i].value)
+	}
+}
+
+// soundChosen plays v when it's the sound chosen for notifications, so that
+// Ash hears it.
+func soundChosen(r settingRow, v any) {
+	if name, _ := v.(string); r.key == "notifications.sound" && name != "" && name != "off" {
+		playSound(name)
 	}
 }
 
@@ -466,7 +472,10 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		step, from = -1, top+l.list.H-1
 	}
 	for ; from >= top && from < min(top+l.list.H, len(p.list)); from += step {
-		if row := p.list[from].row; row >= 0 {
+		// The list keeps the selected row's heading in view, so one whose
+		// heading has gone off the top would pull it back.
+		headed := from <= top+1 && from > 0 && p.list[from-1].row < 0 && (from == top || p.list[max(from-2, 0)].row < 0)
+		if row := p.list[from].row; row >= 0 && !(headed && step > 0) {
 			m.placeSelect(p.rows[row].id())
 			break
 		}

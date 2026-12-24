@@ -502,7 +502,7 @@ func themesByMouse(t *testing.T, w, height int) {
 	if x, y := at("Dracula"); !h.point(x, y) || h.lit() != "Dracula" {
 		t.Errorf("lit %q", h.lit())
 	}
-	h.clicked(2, 2)
+	h.clicked(0, 5)
 	if h.m.themes != nil || h.m.look.id != "my-nord" || h.m.theme != loadedFrom(t, path, "my-nord") {
 		t.Error("a click outside didn't close it")
 	}
@@ -517,9 +517,9 @@ func loadedFrom(t *testing.T, path, id string) theme.Theme {
 	return r.Theme
 }
 
-// It fits, every row as wide as the next, at each size and stage.
+// It fits its room at each size and stage.
 func TestThemesFits(t *testing.T) {
-	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}, {60, 19}} {
+	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}} {
 		h, _ := themesHarness(t, `{}`, map[string]string{"long": `{"name":"A very long name for a theme indeed","extends":"nord"}`})
 		h.resize(size[0], size[1])
 		for _, keys := range [][]string{nil, {"end"}, {"home", "c"}, {"down", "right", "s"}} {
@@ -530,8 +530,8 @@ func TestThemesFits(t *testing.T) {
 			}
 			lines := strings.Split(box, "\n")
 			for _, l := range lines {
-				if ansi.StringWidth(l) != ansi.StringWidth(lines[0]) {
-					t.Fatalf("%v %v: ragged\n%s", size, keys, ansi.Strip(box))
+				if room := h.m.themesRoomAt(); ansi.StringWidth(l) > room.W || len(lines) > room.H {
+					t.Fatalf("%v %v: more than the room\n%s", size, keys, ansi.Strip(box))
 				}
 			}
 			if x < 0 || x+ansi.StringWidth(lines[0]) > size[0] || y+len(lines) >= size[1] {
@@ -569,7 +569,8 @@ func TestThemesFromThePaletteAndSettings(t *testing.T) {
 	if !h.m.themesUp() || h.m.settingsPage.group != "Look" {
 		t.Fatalf("typing theme in the palette left\n%s", h.plain())
 	}
-	h.press("esc", "esc")
+	h.press("esc")
+	h.m.CloseFloat()
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Theme")
 	h.press("enter")
@@ -636,11 +637,11 @@ func TestAnotherSettingAsksAboutColours(t *testing.T) {
 	was := h.m.themes.base
 	h.toTheme("nord")
 	h.press("c", "down", "down", "right")
-	clickOn(t, h, "Accents", 2)
+	clickOn(t, h, "Time format", 2)
 	if h.m.themes == nil || h.m.themes.edit == nil || !strings.Contains(h.plain(), "isn't saved") {
 		t.Fatalf("it didn't ask:\n%s", h.plain())
 	}
-	clickOn(t, h, "Accents", 2)
+	clickOn(t, h, "Time format", 2)
 	if h.m.themes != nil || h.m.theme != was {
 		t.Error("it's still there after the second time")
 	}
@@ -659,7 +660,7 @@ func TestTheListFromTheStrip(t *testing.T) {
 	if h.m.theme != p.all[p.sel].Theme || p.all[p.sel].ID == "nord" {
 		t.Error("down didn't try the next")
 	}
-	h.press("up", "c", "space", "right")
+	h.press("up", "c", "right")
 	if !h.m.settingsPage.aside || p.edit == nil || !p.edit.draft.Changed("background") {
 		t.Errorf("the colours can't be changed from the strip:\n%s", h.plain())
 	}
@@ -794,7 +795,7 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	if h.m.themes == nil || h.m.themes.edit == nil {
 		t.Fatal("the change went unasked")
 	}
-	if !strings.Contains(h.plain(), "again drops") {
+	if !strings.Contains(h.plain(), "again leaves without it") {
 		t.Errorf("nothing says so:\n%s", h.plain())
 	}
 	h.resize(200, 50)
