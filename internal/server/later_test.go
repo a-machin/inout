@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -241,8 +242,124 @@ func TestTheTimerWakesForHeldPosts(t *testing.T) {
 		t.Fatalf("the project is %s", p.ID)
 	}
 	_, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	go srv.watchForums()
+	pf, err := srv.forumFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 15*time.Second, "the timer's first look", func() bool {
+		pf.mu.Lock()
+		defer pf.mu.Unlock()
+		return pf.heldReads > 0
+	})
 	post := laterPost(t, srv, "One")
 	after(srv, laterWait+time.Minute)
-	go srv.watchForums()
 	eventually(t, 15*time.Second, "the wake", func() bool { return typed(out) == wakeText(post)+"\n" })
+}
+
+// A post made after a look at the forum is looked for once it's due, though
+// the next look would have been later.
+func TestAPostHeldAfterALookIsDueInTime(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	_, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	pf, err := srv.forumFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf.mu.Lock()
+	pf.heldNext = time.Now().Add(4 * laterWait) // as if it had just been looked at
+	pf.mu.Unlock()
+	p := laterPost(t, srv, "One")
+	after(srv, laterWait-time.Minute)
+	srv.wakeForHeld(forumProject)
+	after(srv, laterWait+time.Minute)
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+// A post for a workstream stays with the session that had it then, when a
+// newer one starts there before it has been given.
+func TestAHeldPostStaysWithTheSessionItNamed(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1A1"}, Kind: "status", Text: "One",
+		Affects: []string{"1B"}, Later: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, theirs := sessionTab(t, ts, dir, "1B2", claude.Done)
+	ts.update(newer, func(r *store.TabRecord) bool { r.Created = p.At + 5; return true })
+	if got := waitingIDs(srv, id); !slices.Equal(got, []string{p.ID}) {
+		t.Fatalf("1B1's next prompt gives it %v, want %s", got, p.ID)
+	}
+	if got := waitingIDs(srv, newer); len(got) != 0 {
+		t.Fatalf("1B2 is given %v, from before it started", got)
+	}
+	after(srv, laterWait+time.Minute)
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "1B1's wake", func() bool { return typed(out) == wakeText(p)+"\n" })
+	if got := typed(theirs); got != "" {
+		t.Fatalf("1B2 was woken: %q", got)
+	}
+}
+
+// Only Claude's prompts bring posts, so another agent is woken as ever.
+func TestAPostForLaterWakesAnotherAgent(t *testing.T) {
+	r := store.TabRecord{Kind: agentKind, Key: "1B1"}
+	p := work.Post{ID: "p1", From: work.From{Tab: "x", Key: "1A1"}, Kind: "status", Text: "One", Affects: []string{"1B1"}, Later: []string{"1B1"}}
+	if heldFor([]work.Post{p}, r, p, true) {
+		t.Fatal("it's held for an agent whose prompts don't bring it")
+	}
+	r.Kind = "claude"
+	if !heldFor([]work.Post{p}, r, p, true) {
+		t.Fatal("it isn't held for a Claude")
+	}
+}
+
+// Claude's cache lasts an hour from its last turn, not from the post.
+func TestAHeldPostGoesInWhileTheCacheLasts(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.Since = time.Now().Add(-30 * time.Minute)
+		r.Claude = &c
+		return true
+	})
+	p := laterPost(t, srv, "One")
+	srv.wakeForHeld(forumProject)
+	after(srv, 20*time.Minute)
+	srv.wakeForHeld(forumProject)
+	leftAlone(t, srv, id, out, "50 minutes after its last turn")
+	after(srv, 27*time.Minute)
+	srv.wakeForHeld(forumProject)
+	eventually(t, 10*time.Second, "the wake, 57 minutes after its last turn", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+// An answer to what the session asked wakes it, whatever its author marked:
+// as it's posted, and after a turn that was going then.
+func TestAnAnswerIsNeverHeld(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Working)
+	asked, err := srv.postToForum(forumProject, work.Post{From: work.From{Tab: id, Key: "1B1"}, Kind: "question", Text: "Which way?", Affects: []string{"1A1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := func(text string) work.Post {
+		t.Helper()
+		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Tab: "x", Key: "1A1"}, Kind: "decision", Text: text,
+			Affects: []string{"1B1"}, Later: []string{"1B1"}, ReplyTo: asked.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := answer("Left")
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-1B1"})
+	eventually(t, 10*time.Second, "the wake after its turn", func() bool { return typed(out) == wakeText(first)+"\n" })
+	srv.markDelivered(id, []string{first.ID})
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: wakeText(first)})
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-1B1"})
+	second := answer("No, right")
+	eventually(t, 10*time.Second, "the wake as it's posted", func() bool { return typed(out) == wakeText(first)+"\n"+wakeText(second)+"\n" })
 }

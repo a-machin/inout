@@ -17,9 +17,13 @@ import (
 
 const (
 	// laterWait is how long a held post waits for a turn before it wakes its
-	// session. Claude's cache lasts an hour, and a wake after that writes the
-	// whole conversation again, at about 20 times the price of reading it.
+	// session.
 	laterWait = 45 * time.Minute
+	// cacheWait is how long after its last turn a session is woken at the
+	// latest, if the post came before then. Claude's cache lasts an hour, and a
+	// wake after that writes the whole conversation again, at about 20 times
+	// the price of reading it.
+	cacheWait = 55 * time.Minute
 	// laterRetry is how long until the next try at a session that couldn't be
 	// woken, and laterLook the longest between looks at a forum, for a tab
 	// that has come back since the last.
@@ -28,9 +32,10 @@ const (
 )
 
 // heldFor reports whether p, one of posts, is held for session r. newest is
-// whether r is the newest on its workstream.
+// whether r was the newest on its workstream when p was made. Nothing is held
+// for another agent than Claude, as its prompts don't bring it posts.
 func heldFor(posts []work.Post, r store.TabRecord, p work.Post, newest bool) bool {
-	if len(p.Later) == 0 {
+	if len(p.Later) == 0 || r.Kind == agentKind {
 		return false
 	}
 	var to work.Post
@@ -40,14 +45,21 @@ func heldFor(posts []work.Post, r store.TabRecord, p work.Post, newest bool) boo
 	return p.CanWait(r.Key, newest, to)
 }
 
-// dueAt is when a held post wakes its session.
-func dueAt(p work.Post) time.Time { return time.Unix(p.At, 0).Add(laterWait) }
+// dueAt is when p, held for r, wakes it.
+func (s *Server) dueAt(r store.TabRecord, p work.Post) time.Time {
+	made := time.Unix(p.At, 0)
+	at := made.Add(laterWait)
+	if cold := finishedAt(r, s.wakeFactsOf(r.ID)).Add(cacheWait); cold.After(made) && cold.Before(at) {
+		return cold
+	}
+	return at
+}
 
 // heldStill reports whether p, held for r, still mustn't wake it: it isn't
 // due, r is asleep, or token use is low, when it waits for r's next turn
 // however long that is.
 func (s *Server) heldStill(r store.TabRecord, p work.Post) bool {
-	return r.Asleep || s.now().Before(dueAt(p)) || !s.mayWakeHeld()
+	return r.Asleep || s.now().Before(s.dueAt(r, p)) || !s.mayWakeHeld()
 }
 
 // wakeForHeld wakes each session in project with a held post that's due. It's
@@ -75,14 +87,14 @@ func (s *Server) wakeForHeld(project string) {
 		if r.Key == "" {
 			continue
 		}
-		newest, due := newestOnWorkstream(records, r.Key), false
+		due := false
 		for _, p := range posts {
-			if p.From.Tab == r.ID || p.At < r.Created || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || !heldFor(posts, r, p, newest) {
+			if p.From.Tab == r.ID || p.At < r.Created || pf.has(r.ID, p.ID, false) || pf.has(r.ID, p.ID, true) || !heldFor(posts, r, p, newestThen(records, r.Key, p.At)) {
 				continue
 			}
 			if !s.heldStill(r, p) {
 				due = true
-			} else if at := dueAt(p); now.Before(at) {
+			} else if at := s.dueAt(r, p); now.Before(at) {
 				pf.lookBy(at)
 			}
 		}

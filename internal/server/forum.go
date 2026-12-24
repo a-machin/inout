@@ -105,7 +105,7 @@ func (s *Server) addPost(project string, p work.Post, quiet string) (work.Post, 
 		return work.Post{}, err
 	}
 	pf.mu.Lock() // so nobody finds the post before its mark
-	posted, err := pf.forum.Post(p, s.clock())
+	posted, err := pf.forum.Post(p, s.now())
 	if err == nil && quiet != "" {
 		pf.markWoken(quiet, posted.ID)
 	}
@@ -202,12 +202,12 @@ func (s *Server) wake(project string, p work.Post) {
 	records := projectRecords(s.tabs.List(), project)
 	var woken []store.TabRecord
 	for _, r := range records {
-		newest := newestOnWorkstream(records, r.Key)
+		newest := newestThen(records, r.Key, p.At)
 		if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
 			continue
 		}
 		if heldFor(posts, r, p, newest) {
-			pf.lookBy(dueAt(p))
+			pf.lookBy(s.dueAt(r, p))
 			continue
 		}
 		if s.claimWake(pf, r, p) {
@@ -248,12 +248,18 @@ func (s *Server) wakeWaiting(tab string) {
 		return
 	}
 	r := records[i]
-	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !work.Names(p.Affects, r.Key, newest) {
+		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) {
+			continue
+		}
+		newest := newestThen(records, r.Key, p.At)
+		if !work.Names(p.Affects, r.Key, newest) {
 			continue
 		}
 		if heldFor(posts, r, p, newest) && s.heldStill(r, p) {
+			if at := s.dueAt(r, p); s.now().Before(at) {
+				pf.lookBy(at)
+			}
 			continue
 		}
 		claimed := s.claimWake(pf, r, p)
@@ -342,7 +348,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.now())
 		if err != nil {
 			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
 			return
@@ -619,7 +625,7 @@ func (s *Server) unseenPosts(tab string) []work.Post {
 		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
 		return nil
 	}
-	newest := newestOnWorkstream(projectRecords(s.tabs.List(), rec.ProjectID), rec.Key)
+	records := projectRecords(s.tabs.List(), rec.ProjectID)
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
 	var out []work.Post
@@ -627,7 +633,7 @@ func (s *Server) unseenPosts(tab string) []work.Post {
 		if p.From.Tab == tab || p.At < rec.Created || pf.has(tab, p.ID, false) {
 			continue
 		}
-		if slices.Contains(p.Affects, "all") || (rec.Key != "" && work.Names(p.Affects, rec.Key, newest)) {
+		if slices.Contains(p.Affects, "all") || (rec.Key != "" && work.Names(p.Affects, rec.Key, newestThen(records, rec.Key, p.At))) {
 			out = append(out, p)
 		}
 	}
@@ -745,17 +751,18 @@ func projectRecords(tabs []*Tab, project string) []store.TabRecord {
 	return out
 }
 
-// newestOnWorkstream is whether key, a session such as "1B2", is the newest
-// open session on its workstream ("1B") among records: no other has the
-// same workstream and a higher number. A key that isn't a session is
-// never newest.
-func newestOnWorkstream(records []store.TabRecord, key string) bool {
+// newestThen is whether key, a session such as "1B2", was the newest on its
+// workstream ("1B") when a post was made, at at: no other open session among
+// records has the same workstream, a higher number and was there by then. A
+// session opened since doesn't take what the one before it hasn't been given
+// yet. A key that isn't a session is never newest.
+func newestThen(records []store.TabRecord, key string, at int64) bool {
 	ws, n, ok := splitSession(key)
 	if !ok {
 		return false
 	}
 	for _, r := range records {
-		if ows, on, ok := splitSession(r.Key); ok && ows == ws && on > n {
+		if ows, on, ok := splitSession(r.Key); ok && ows == ws && on > n && r.Created <= at {
 			return false
 		}
 	}

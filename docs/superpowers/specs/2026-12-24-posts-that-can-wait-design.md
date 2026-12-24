@@ -97,3 +97,25 @@ in use, as it depends on agents marking posts.
 
 The line in the instructions that would teach it is the user's to add:
 "In `later`, name anyone in `affects` with nothing to do about it now."
+
+## Changed after review
+
+- A post for a workstream stays with the session that was its newest when it was
+  posted. Before, starting 1B2 while 1B1 had a held post meant neither got it.
+- Nothing is held for Codex and other agents: only Claude's prompts bring posts,
+  so another agent could have worked on without knowing one was there.
+- The wake comes 45 minutes after the post or 55 minutes after the session's last
+  turn, whichever is sooner, unless those 55 minutes were up before the post came.
+  Claude's cache lasts an hour from the last turn, not from the post.
+- A reply from another project is never held, as the question it answers is in
+  the other project's forum and can't be looked up.
+
+## Known limits
+
+- A session whose Claude was started again after a reboot, or whose tab was closed
+  and reopened, isn't woken at 45 minutes, as InOut wakes none until they've had
+  a turn. The post still comes with its next prompt.
+- Opening a sleeping session that has an overdue held post, then leaving it
+  without typing, wakes it for the post.
+- A project with a due post for a session that can't be woken has its forum looked
+  at each minute, not every ten.
