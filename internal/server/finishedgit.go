@@ -64,21 +64,18 @@ func leftInFolders(ctx context.Context, cwd string, d deeds, known map[string]fo
 		unsure = append(unsure, fmt.Sprintf("it changed files in more than %d folders", mostFolders))
 	}
 	home, _ := os.UserHomeDir()
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
 	for _, root := range roots {
 		own, name := linked[root], filepath.Base(root)
-		if !own && root == home && len(files[root]) == 0 {
-			continue // everything on the computer is in it
+		if root == home {
+			continue // a repo of dotfiles: everything is in it, and git takes seconds
 		}
 		st, ok := known[root]
 		if !ok {
-			var only []string
-			if root == home {
-				only = files[root]
-			}
-			st = lookAt(ctx, root, only)
-			if root != home {
-				known[root] = st
-			}
+			st = lookAt(ctx, root)
+			known[root] = st
 		}
 		if st.why != "" {
 			unsure = append(unsure, st.why+" in "+name)
@@ -140,14 +137,9 @@ func checkout(dir string) (root string, linked bool) {
 	}
 }
 
-// lookAt asks git about the checkout at root, about only those files when any
-// are given.
-func lookAt(ctx context.Context, root string, only []string) (st folderState) {
-	args := []string{"status", "--porcelain", "-z"}
-	if len(only) > 0 {
-		args = append(append(args, "--"), only...)
-	}
-	out, err := gitSays(ctx, root, args...)
+// lookAt asks git about the checkout at root.
+func lookAt(ctx context.Context, root string) (st folderState) {
+	out, err := gitSays(ctx, root, "status", "--porcelain", "-z")
 	if err != nil {
 		return folderState{why: "git couldn't say what has changed"}
 	}

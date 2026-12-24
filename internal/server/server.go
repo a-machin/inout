@@ -526,11 +526,13 @@ type Server struct {
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// looking is held by whoever is finding out what is left to do in
-	// sessions (finished.go). It guards lookedAt, what was found by tab, and
-	// didFiles, how far each tab's conversations have been read.
-	looking  chan struct{}
-	lookedAt map[string]looked
-	didFiles map[string]map[string]*didFile
+	// sessions (finished.go). It guards lookedAt, what was found by tab,
+	// didFiles, how far each tab's conversations have been read, and
+	// decisionFiles, what the decisions plugin's files say.
+	looking       chan struct{}
+	lookedAt      map[string]looked
+	didFiles      map[string]map[string]*didFile
+	decisionFiles map[string]decisionFile
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex

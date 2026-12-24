@@ -197,8 +197,17 @@ func TestWhatIsLeft(t *testing.T) {
 		}, "couldn't be opened again", ""},
 		{"its folder gone", record(func(r *store.TabRecord) { r.Cwd = "/gone/for/good" }), "", "folder has gone"},
 		{"cleared", record(func(r *store.TabRecord) { r.Argv = []string{"claude", "--resume", "before"} }), "", "another conversation"},
-		{"an open decision", write("d1.json", `{"session":"s-1B1","state":"open"}`), "1 open decision", ""},
+		{"an open decision", write("d1.json", `{"session":"s-1B1","state":"open"}`), "1 decision still open", ""},
 		{"an answered decision", write("d1.json", `{"session":"s-1B1","state":"sent"}`), "", ""},
+		{"an answer not sent yet", write("d1.json", `{"session":"s-1B1","state":"ready","section":"needs-you"}`), "1 decision still open", ""},
+		{"a decision it took itself", write("d1.json", `{"session":"s-1B1","state":"open","section":"claudes-call"}`), "", ""},
+		{"a program running in its float", func(t *testing.T, s setup) {
+			tab, err := s.ts.New("command", t.TempDir(), "float", []string{"sleep", "60"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.ts.update(tab.Record.ID, func(r *store.TabRecord) bool { r.FloatOf = s.id; return true })
+		}, "running in its float", ""},
 		{"somebody else's decision", write("d1.json", `{"session":"other","state":"open"}`), "", ""},
 		{"a plan part done", write("session-s-1B1.json", `{"plan":[{"text":"a","status":"done"},{"text":"b","status":"todo"}]}`), "1 of 2 steps", ""},
 		{"a post for it", func(t *testing.T, s setup) { postFor(t, s.srv, "1B1") }, "1 forum post", ""},
@@ -292,7 +301,7 @@ func TestMainAgentsAndHarnessesAreNeverLookedAt(t *testing.T) {
 // What takes ps, git and the conversation isn't looked at again within a
 // minute, unless the session has done something or it's about to be closed.
 func TestLookingFurtherIsRare(t *testing.T) {
-	srv, ts, id, _, _, _ := finisher(t)
+	srv, _, id, transcript, _, _ := finisher(t)
 	was, asked := listProcesses, 0
 	t.Cleanup(func() { listProcesses = was })
 	listProcesses = func() ([]process, error) { asked++; return was() }
@@ -306,7 +315,7 @@ func TestLookingFurtherIsRare(t *testing.T) {
 	if asked != 2 {
 		t.Fatalf("looked %d times, the last afresh", asked)
 	}
-	ts.update(id, func(r *store.TabRecord) bool { r.OutputAt = time.Now().Unix() + 5; return true })
+	appendTo(t, transcript, saysAt(time.Now(), "More."))
 	look(false)
 	if asked != 3 {
 		t.Fatalf("looked %d times, the last after it was used", asked)
@@ -326,7 +335,7 @@ func TestOutOfTimeSaysSo(t *testing.T) {
 }
 
 func TestProjectStatusSaysWhatIsFinished(t *testing.T) {
-	srv, ts, id, _, _, tree := finisher(t)
+	srv, ts, id, transcript, _, tree := finisher(t)
 	p, err := srv.work.Create("Shop", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +365,7 @@ func TestProjectStatusSaysWhatIsFinished(t *testing.T) {
 		t.Errorf("the main agent: %+v", agent)
 	}
 	appendTo(t, filepath.Join(tree, "a.txt"), "two\n")
-	ts.update(id, func(r *store.TabRecord) bool { r.OutputAt = time.Now().Unix() + 5; return true })
+	appendTo(t, transcript, saysAt(time.Now(), "More."))
 	if got, _ = status(); got.Finished || len(got.Left) != 1 {
 		t.Errorf("with a file changed: %+v", got)
 	}

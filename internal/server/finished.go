@@ -50,13 +50,18 @@ type leftover struct {
 	Holds  []string // what closing it would leave undone or cut short
 	Unsure []string // what may be, and can't be told from here
 	Memory uint64   // what it and all it started take, in bytes
+	// Last is when its conversation last gained anything, zero when that
+	// wasn't looked at. A tab's own output isn't it: a redraw counts there.
+	Last time.Time
 }
 
 func (l leftover) finished() bool { return len(l.Holds)+len(l.Unsure) == 0 }
 
 // looked is what was found by looking further than the tab itself.
 type looked struct {
-	at, used      time.Time
+	at            time.Time
+	as            string // what the session was like then (seenAs)
+	last          time.Time
 	holds, unsure []string
 }
 
@@ -88,6 +93,7 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 	for id, l := range s.lookFurther(ctx, further, fresh) {
 		o := out[id]
 		o.Holds, o.Unsure = append(o.Holds, l.holds...), append(o.Unsure, l.unsure...)
+		o.Last = l.last
 		out[id] = o
 	}
 	for id, n := range s.memoryOf(out) {
@@ -145,9 +151,6 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 	posts := slices.DeleteFunc(s.unseenPosts(id), func(p work.Post) bool { return slices.Contains(p.Affects, "all") })
 	hold(len(posts) > 0, counted(len(posts), "forum post")+" for it that it hasn't been given")
 	hold(s.deliveries.hasVisible(id), "an answer for it that it hasn't been given")
-	if n := openDecisions(decisionsDir(), r.Conversation()); n > 0 {
-		hold(true, counted(n, "open decision")+" for the user")
-	}
 	for _, path := range recordFiles(decisionsDir(), r.Conversation()) {
 		if rec, err := readRecord(path); err == nil && rec.PlanDone < rec.PlanTotal {
 			hold(true, fmt.Sprintf("its own plan has %d of %d steps not done", rec.PlanTotal-rec.PlanDone, rec.PlanTotal))
@@ -170,25 +173,59 @@ func counted(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-// openDecisions is how many decisions of session are still waiting for the
-// user in the decisions plugin's files under dir.
-func openDecisions(dir, session string) int {
-	if dir == "" || session == "" {
-		return 0
+// decisionFile is what one of the decisions plugin's files says, as it was
+// at a time and size.
+type decisionFile struct {
+	at      time.Time
+	size    int64
+	session string // the one it waits in, "" when it doesn't wait
+}
+
+// openDecisions is how many decisions wait in each session, for the user to
+// answer or for their answer to be sent. One the agent took itself, or that
+// was settled already, doesn't. There can be thousands of files, so each is
+// read again only once it has changed. lookFurther has the turn.
+func (s *Server) openDecisions(ctx context.Context, dir string) map[string]int {
+	out := map[string]int{}
+	if dir == "" {
+		return out
 	}
-	n := 0
 	files, _ := filepath.Glob(filepath.Join(dir, "*", "d*.json"))
+	known := make(map[string]decisionFile, len(files))
 	for _, path := range files {
-		var d struct {
-			Session string `json:"session"`
-			State   string `json:"state"`
+		info, err := os.Stat(path)
+		if err != nil || ctx.Err() != nil {
+			continue
 		}
-		data, err := os.ReadFile(path)
-		if err == nil && json.Unmarshal(data, &d) == nil && d.Session == session && (d.State == "open" || d.State == "ready") {
-			n++
+		f, ok := s.decisionFiles[path]
+		if !ok || f.size != info.Size() || !f.at.Equal(info.ModTime()) {
+			f = decisionFile{at: info.ModTime(), size: info.Size()}
+			var d struct{ Session, State, Section string }
+			if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &d) == nil &&
+				(d.State == "ready" || d.State == "open" && (d.Section == "" || d.Section == "needs-you")) {
+				f.session = d.Session
+			}
+		}
+		known[path] = f
+		if f.session != "" {
+			out[f.session]++
 		}
 	}
-	return n
+	s.decisionFiles = known
+	return out
+}
+
+// seenAs is what a session's state and conversation were like, to tell that
+// it has done something since.
+func seenAs(r store.TabRecord) string {
+	if r.Claude == nil {
+		return ""
+	}
+	size := int64(-1)
+	if info, err := os.Stat(r.Claude.Transcript); err == nil {
+		size = info.Size()
+	}
+	return fmt.Sprint(r.Claude.Transcript, size, r.Claude.State, r.Claude.PID, r.Asleep)
 }
 
 // lookFurther is what the processes, conversations and folders of tabs say is
@@ -220,11 +257,11 @@ func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[s
 	}
 	var procs []process
 	var procsErr error
-	listed := false
+	listed, open := false, map[string]int{}
 	folders := map[string]folderState{} // two sessions in one folder share a look
 	for _, t := range tabs {
-		id, used := t.Record.ID, s.tabs.lastUse(t.Record.ID)
-		if l, ok := s.lookedAt[id]; ok && !fresh && l.used.Equal(used) {
+		id, as := t.Record.ID, seenAs(t.Record)
+		if l, ok := s.lookedAt[id]; ok && !fresh && l.as == as {
 			out[id] = l
 			continue
 		}
@@ -234,14 +271,20 @@ func (s *Server) lookFurther(ctx context.Context, tabs []*Tab, fresh bool) map[s
 		}
 		if !listed {
 			procs, procsErr = listProcesses()
+			open = s.openDecisions(ctx, decisionsDir())
 			listed = true
 		}
-		l := s.look1(ctx, t, procs, procsErr, folders)
+		var l looked
+		if n := open[t.Record.Conversation()]; n > 0 {
+			l.holds = []string{counted(n, "decision") + " still open for the user"}
+		} else {
+			l = s.look1(ctx, t, procs, procsErr, folders)
+		}
 		if ctx.Err() != nil {
 			out[id] = looked{unsure: []string{noTime}}
 			continue
 		}
-		l.at, l.used = now, used
+		l.at, l.as = now, as
 		s.lookedAt[id], out[id] = l, l
 	}
 	return out
@@ -279,6 +322,7 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 		l.holds = append(l.holds, "its conversation can't be read, so it couldn't be opened again")
 		return l
 	}
+	l.last = d.last
 	if d.cutShort && claudeState(r) != claude.Done {
 		l.holds = append(l.holds, "it stopped part way through")
 	}
