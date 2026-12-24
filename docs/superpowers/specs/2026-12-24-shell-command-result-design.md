@@ -63,9 +63,18 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 - **Ctrl+C is `✗ exit 130`** and ctrl+Z `✗ exit 146`: that's the code the shell gives, and the brief is to show it.
 - **A tab the user named keeps its name**, with the result at the right. The Session block says the command.
 - **No setting.** To go without it, one line at the end of `.zshrc`: `precmd_functions=(${precmd_functions:#_inout_ready})`.
-- **The mark doesn't turn by itself** for a running shell. It turns while a session works, and `npm run dev` would keep it redrawing five times a second all day. Its time does go up by the once-a-second tick that working sessions use. What that costs with only a shell running isn't measured.
+- **The mark doesn't turn by itself** for a running shell. It turns while a session works, and `npm run dev` would keep it redrawing five times a second all day. Its time does go up by the once-a-second tick that working sessions use (see What it may cost).
 - **A row shows what was typed**, so an alias shows as itself.
 - **The project float's list of shells is as it was.** Those shells have the marks, so it could say more later.
+
+## What it may cost
+
+- **Processor:** at most 1% of one processor more in the window, with one shell running and nothing else going on, than with that command ended. That's 0.6 s in a minute. Measured as the window's processor time over 60 s of each, in a throwaway InOut. Over that, a command past its first minute gets a slower tick, as its time then only changes once a minute.
+- **Starting a command:** nothing you'd notice. In zsh alone, a review found no measurable time for an ordinary command and about 55 ms for one a megabyte long.
+
+## Does it spend tokens without being asked?
+
+No. It calls no model, types nothing into a session and adds nothing to a hook. What a session reads of a shell (`read_tab`, `list_tabs`) is no longer than it was.
 
 ## Not covered
 
@@ -77,3 +86,14 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 - Going between commands, running one again, and a notification when one ends.
 - `npm test | tee log` has `tee`'s exit code, as the shell itself does.
 - A shell where an agent other than Claude has run goes on showing how that ended, as it does now.
+
+## When my turn comes
+
+In order, from the worktree, each once:
+
+1. `scripts/build`
+2. `scripts/test ./internal/app -run '^TestShellRowsLook$' -update`, then read `internal/app/testdata/col2-shells.golden`.
+3. `scripts/test ./internal/shellmarks ./internal/term ./internal/store ./internal/protocol ./internal/paths`
+4. `scripts/test ./internal/app -run '(ShellR|AShellsCommand|RunningShell|RestoredShell|HistorySaysWhatRan|LookColumn2|TestBlockLines|SessionBlockGoldens|StateLineOfAShell|ReadmeKeys)'`
+5. `scripts/test ./internal/server -run '(RanCommand|RanInShell|ShellEnv|ShellSaysHow|DiedInAShell|UnmarkedEnd|RestoredShell|RestoredCommandTab|ShellsOwnStart|Reconnect)'`
+6. By hand, in a throwaway InOut with its own home folder: a command that passes, one that fails, a password in the arguments, `exec zsh`, a plain `sh`, a long one stopped with ctrl+C, and the processor time above.
