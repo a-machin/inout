@@ -63,6 +63,16 @@ func HasTerminal(pid int) bool {
 		k.Eproc.Pgid > 0 && k.Eproc.Pgid == k.Eproc.Tpgid
 }
 
+// Front is the process group that gets what is typed into pid's terminal now,
+// which is its leader's pid. It is 0 when there is none.
+func Front(pid int) int {
+	k, ok := kinfo(pid)
+	if !ok {
+		return 0
+	}
+	return max(int(k.Eproc.Tpgid), 0)
+}
+
 // Name is the name pid was started as (its argv[0], without the folder),
 // as ps shows it: /bin/sh runs bash, but a shell started as sh is named sh.
 // When the arguments can't be read it is the executable's name, of which

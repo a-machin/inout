@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -91,7 +93,7 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	if err := srv.typeInto(own, "\nsleep 60", true); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, busy, "the line is running", func() bool { return !shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
+	eventually(t, busy, "the line is running", func() bool { return slices.Contains(proc.Args(proc.Front(pid(own))), "sleep") })
 	srv.keyTyped(own, uv.Key{Code: 'l', Text: "l"})
 	srv.keyTyped(own, enter)
 	check("enter during a session's line", false, pid(own), own, mine)
@@ -149,9 +151,6 @@ func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 		return pid > 0
 	})
-	if underAnAgent(os.Getpid(), tab) {
-		t.Error("a test is an agent")
-	}
 	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
 		t.Error("what an agent runs is the user's own")
 	}

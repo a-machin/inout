@@ -19,6 +19,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -457,7 +458,17 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 // doesn't only answer or wait out a line a session sent: there's something of
 // theirs to send, and a shell is what takes it, the tab's own or one begun in it.
 func entersOwn(t *Tab) bool {
-	return t.Record.Draft && (!hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) || t.Busy && hasShell(strings.Fields(strings.TrimPrefix(t.Command, "-"))))
+	if !t.Record.Draft {
+		return false
+	}
+	if !hasShell(t.Record.Argv) || shellAtPrompt(t.Record, t.Term) {
+		return true
+	}
+	if t.Term == nil {
+		return false
+	}
+	front := proc.Args(proc.Front(t.Term.ProgramPID()))
+	return len(front) > 0 && hasShell(append([]string{strings.TrimPrefix(front[0], "-")}, front[1:]...))
 }
 
 // recalls reports whether a key brings back an earlier command at a shell's
