@@ -343,6 +343,18 @@ Each session has two lines while they fit, and one when they don't. One with no 
 
 The arrows move (or `j`/`k` with vim keys on), and `enter` or a click goes there. `space` peeks, `t` shows that session's timeline, `c` shows its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and the lists in column 2.
 
+### While you were away
+
+After three days or more without a key or a click in any window, Catch me up opens as a page of what happened meanwhile. A window you open then has it up already, saying "You've been away 15 days". A window that was open all along says that on its Catch me up button instead, so your first keys go where you meant them, and the button or its usual key opens the page. At any other time it's `w` in Catch me up, or "While you were away" in the palette: with no break that ended in the last 14 days, it covers the last 7 days.
+
+Each project has what it's for, what happened (merges, sessions that finished, stopped or closed, cards done, decisions, forum posts), what's left and its open questions, the ones with most questions first. Projects where nothing happened share a row at the end. A project with nothing left that InOut can see can be archived with `a`, which asks first.
+
+The arrows move. `space` opens a count to its list, and a line to where it came from: the commit, the post, the decision, or the session and when its summary was written. `enter` goes there when there's somewhere to go, `w` shows Catch me up as usual, and `esc` closes.
+
+A question is folded away as one that no longer matters only when that's on record: its session was closed after it was asked, its branch was merged since or deleted, or an answered question says it replaced this one. Each gives its reason, and `z` shows them all. None is answered or closed for you.
+
+It's put together from InOut's own records and git, with no model, so it uses no tokens. Merges are those on the repo's main branch, here and on origin as last fetched. When something can't be read, the page says so.
+
 ## Mouse
 
 Whatever a click would act on lights up under the pointer.

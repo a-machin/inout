@@ -1,0 +1,223 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+var (
+	awayLeft = time.Date(2026, 12, 9, 18, 0, 0, 0, time.Local).Unix()
+	awayBack = time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local).Unix()
+)
+
+func awayOn(day int) int64 { return time.Date(2026, 12, day, 14, 2, 0, 0, time.Local).Unix() }
+
+func awayOffered() protocol.Message {
+	return protocol.Message{Type: protocol.TypeAway, Away: &protocol.Away{From: awayLeft, To: awayBack}}
+}
+
+func awayAnswer() protocol.Message {
+	return protocol.Message{Type: protocol.TypeAway, Away: &protocol.Away{From: awayLeft, To: awayBack, Read: true,
+		Projects: []protocol.AwayProject{
+			{ID: "p", Name: "Recipe app", About: "A site for recipes, with a shopping list",
+				Facts: []protocol.AwayItem{
+					{Kind: "merged", Text: "Merge login: sign in", At: awayOn(12), Source: "Commit 1a2b3c4 on main in recipe-app, 12 Dec 14:02\nMerge login: sign in"},
+					{Kind: "finished", Text: "Login page: no summary was written for this session", At: awayOn(13), Tab: "d", Source: "Its last turn finished 13 Dec 14:02\nNo summary was written for this session."},
+				},
+				Left: []protocol.AwayItem{{Kind: "todo", Text: "Add a way out", At: awayOn(3), Card: "b1", Source: "Card b1 on the board, there since 3 Dec 14:02"}},
+				Questions: []protocol.AwayItem{
+					{Kind: "question", Text: "Which colour the button is", At: awayOn(10), Tab: "w1", Source: "Decision d4, asked 10 Dec 14:02 by Login page"},
+					{Kind: "question", Text: "Whether to keep the old form", At: awayOn(11), Why: "its branch was merged on 12 Dec", Source: "Decision d5, asked 11 Dec 14:02 by Login page"},
+				}},
+			{ID: "q", Name: "Photo sorter", Facts: []protocol.AwayItem{{Kind: "finished", Text: "Sort by date: it works", At: awayOn(12), Tab: "g", Source: "Its last turn finished 12 Dec 14:02"}}, Finished: true},
+			{ID: "r1", Name: "Garden diary"}, {ID: "r2", Name: "Book club"},
+		},
+		Repos:   []protocol.AwayProject{{Name: "shared-tools", Facts: []protocol.AwayItem{{Kind: "commit", Text: "Fix a typo", At: awayOn(14), Source: "Commit 9f8e7d6 on main in shared-tools"}}}},
+		Loose:   2,
+		Missing: []string{"Git didn't answer for old-site, so what was merged there isn't here."},
+	}}
+}
+
+// awayWindow is a window just opened after the break, the page answered.
+func awayWindow(t *testing.T) *harness {
+	t.Helper()
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.m.touched = false
+	h.server(awayOffered())
+	h.server(awayAnswer())
+	return h
+}
+
+func awayShown(h *harness) *awayPage {
+	h.t.Helper()
+	p, ok := h.m.shell.float.(*awayPage)
+	if !ok {
+		h.t.Fatalf("the page isn't up:\n%s", h.plain())
+	}
+	return p
+}
+
+func wantText(t *testing.T, h *harness, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(h.plain(), w) {
+			t.Errorf("no %q in:\n%s", w, h.plain())
+		}
+	}
+}
+
+func TestAwayOpensByItselfInANewWindow(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.m.touched = false
+	h.server(awayOffered())
+	awayShown(h)
+	h.srv.last(t, protocol.TypeAway)
+	wantText(t, h, "Reading what happened")
+	h.server(awayAnswer())
+	wantText(t, h, "You've been away 15 days, 9 Dec to 24 Dec. 1 question is waiting.")
+}
+
+func TestAwayNeverTakesTheKeys(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.press("x")
+	h.server(awayOffered())
+	if h.m.shell.float != nil {
+		t.Fatalf("it opened over what's being typed:\n%s", h.plain())
+	}
+	h.press("y") // clears the notice; the button still says it
+	wantText(t, h, "You've been away 15 days")
+	h.press("ctrl+b", "y")
+	awayShown(h)
+	h.press("ctrl+b", "y")
+	if h.m.shell.float != nil {
+		t.Fatal("the same key closes it")
+	}
+	if strings.Contains(h.plain(), "You've been away") {
+		t.Fatalf("it's still offered once opened:\n%s", h.plain())
+	}
+	h.press("ctrl+b", "y")
+	catchup(h)
+}
+
+func TestAwayGoesWhenAnotherWindowOpenedIt(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.press("x")
+	h.server(awayOffered())
+	h.server(protocol.Message{Type: protocol.TypeAway})
+	h.press("y")
+	if strings.Contains(h.plain(), "You've been away") {
+		t.Fatalf("still offered:\n%s", h.plain())
+	}
+}
+
+func TestAwayFromCatchMeUp(t *testing.T) {
+	h := catchupWindow(t)
+	wantText(t, h, "While you were away")
+	h.press("w")
+	awayShown(h)
+	h.press("w")
+	catchup(h)
+	x, y := cellOf(t, h, "While you were away")
+	h.clicked(x, y)
+	awayShown(h)
+}
+
+func TestAwayShowsFactsAndWhereTheyreFrom(t *testing.T) {
+	h := awayWindow(t)
+	wantText(t, h, "A site for recipes", "1 merged · 1 session finished", "Left: 1 card to do", "● Which colour the button is",
+		"Nobody has said what it's for", "Nothing left that InOut can see", "2 projects where nothing happened",
+		"InOut can't tie these to one project", "2 open questions are from sessions InOut has no record of", "Git didn't answer for old-site")
+	if strings.Contains(h.plain(), "Garden diary") || strings.Contains(h.plain(), "1a2b3c4") {
+		t.Fatalf("what's folded shows:\n%s", h.plain())
+	}
+	h.press("j", "space", "j", "space")
+	wantText(t, h, "Merge login: sign in", "Commit 1a2b3c4 on main in recipe-app", "no summary was written for this session")
+	h.press("space")
+	if strings.Contains(h.plain(), "1a2b3c4") {
+		t.Fatal("space again folds it")
+	}
+}
+
+func TestAwayOldQuestionsAreOneKeyAway(t *testing.T) {
+	h := awayWindow(t)
+	wantText(t, h, "1 question that no longer matters")
+	if strings.Contains(h.plain(), "Whether to keep the old form") {
+		t.Fatal("it isn't folded")
+	}
+	h.press("z")
+	wantText(t, h, "Whether to keep the old form", "its branch was merged on 12 Dec")
+	h.press("z")
+	if strings.Contains(h.plain(), "Whether to keep the old form") {
+		t.Fatal("z again folds them")
+	}
+}
+
+func TestAwayGoesToTheSession(t *testing.T) {
+	h := awayWindow(t)
+	p := awayShown(h)
+	p.sel = "p/asks/0"
+	h.press("enter")
+	if h.m.shell.float != nil || h.m.focused != "w1" {
+		t.Fatalf("enter went to %q", h.m.focused)
+	}
+}
+
+func TestAwayArchivesOnlyWhatsFinishedAndAsks(t *testing.T) {
+	h := awayWindow(t)
+	p := awayShown(h)
+	h.srv.take()
+	h.press("a")
+	if h.m.mode == modeConfirm {
+		t.Fatal("a project with a question is offered for archiving")
+	}
+	p.sel = "q"
+	h.press("a")
+	h.srv.none(t, protocol.TypeArchiveProject)
+	if h.m.mode != modeConfirm {
+		t.Fatalf("it doesn't ask first:\n%s", h.plain())
+	}
+	h.press("y")
+	if m := h.srv.last(t, protocol.TypeArchiveProject); m.Project != "q" {
+		t.Fatalf("archived %q", m.Project)
+	}
+}
+
+func TestAwayWithNoBreakSaysSo(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.press("ctrl+b", "y", "w")
+	m := awayAnswer()
+	m.Away.None, m.Away.From = true, awayOn(17)
+	h.server(m)
+	wantText(t, h, "The last 7 days. No break of three days or more has ended lately.")
+}
+
+func TestAwayMovesOverEveryRow(t *testing.T) {
+	h := awayWindow(t)
+	p := awayShown(h)
+	var want []string
+	for _, r := range p.rows() {
+		if r.key != "" {
+			want = append(want, r.key)
+		}
+	}
+	var got []string
+	for range want {
+		got = append(got, p.rows()[p.at(p.rows())].key)
+		h.press("down")
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("went over %v, want %v", got, want)
+	}
+}
+
+func TestAwayLook(t *testing.T) {
+	h := awayWindow(t)
+	h.press("z")
+	golden(t, h, "away-200x50")
+	h.update(windowSize(100, 30))
+	golden(t, h, "away-100x30")
+}

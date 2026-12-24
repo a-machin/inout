@@ -99,6 +99,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	records = prepareStart(tabs, records)
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
+	srv.away.load() // before a window can say hello
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
@@ -137,6 +138,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := ws.StartClocks(srv.now()); err != nil {
 		log.Printf("server: can't start the projects' activity clocks: %v", err)
 	}
+	srv.wg.Add(1)
+	go srv.watchAway()
 	srv.wg.Add(1)
 	go srv.runAutoArchive()
 	srv.wg.Add(1)
@@ -396,6 +399,8 @@ type Server struct {
 	// lastInput is when a window last had a key, paste, wheel notch or
 	// click; zero when none has since the server started.
 	lastInput time.Time
+
+	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
 
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.
@@ -870,9 +875,13 @@ func (s *Server) pickedIn(ask string) (*client, string) {
 // for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
+	at := s.lastInput.Unix()
+	s.mu.Unlock()
+	if s.away.used(at) {
+		s.cameBack()
+	}
 }
 
 // greeted puts window c, which has just said hello, last in the order of

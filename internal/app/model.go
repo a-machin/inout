@@ -325,6 +325,8 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
+	awayOffer     *protocol.Away      // a time away to say so of, nil for none (away.go)
+	touched       bool                // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
@@ -487,6 +489,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
+		m.touched = true
 		m.active()
 	}
 	switch msg.(type) {

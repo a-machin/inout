@@ -1,0 +1,98 @@
+# While you were away
+
+A page for coming back after a long break: what happened in each project, what's left, and which questions still need an answer. It's a form of Catch me up, which stays as it is for an ordinary day.
+
+Written from batch-6 at 108d07b5. Written, not compiled: no test here has been run yet.
+
+## Ash's three conditions
+
+> yes, as long as we make it something A) easy to find, it should ideally understand you've been away for a while so does this for you and B) not too token heavy and C) informative - not misrepresenting
+
+**A, easy to find, and it knows you've been away.** InOut keeps when a window was last used. Three days or more without a key or a click counts as being away.
+
+- Open a new window after that and the page is there, saying "You've been away 15 days". Nothing has been typed in that window yet, so it takes no keys from anything.
+- In a window that was open all along, the page doesn't open by itself, as your first keys may be meant for a session. The Catch me up button says "You've been away 15 days" instead, and that button or its usual key (the prefix then `y`) opens this page. It says so until you've opened it.
+- At any other time: `w` in Catch me up, on a line at its top, or "While you were away" in the palette.
+
+**B, not too token heavy.** It spends none. Everything comes from records InOut already keeps and from git. Time is the cost to watch instead: at most 500ms for 12 projects and 2,000 decisions, git aside, measured by `BenchmarkAwayDigest`. Git gets 5 seconds a repo, and the page says so when it doesn't answer.
+
+**C, informative, not misrepresenting.** Every line is a fact, and `space` on it shows where it came from: the commit, the post, the decision, or the session and when its summary was written. A count is only ever of lines you can open. What InOut doesn't know, it says. No live question may be folded as one that no longer matters: `TestNoLiveQuestionIsFolded` has made-up records with known answers, and the number allowed is 0.
+
+## Token use
+
+Token use: none unasked. No model call, nothing typed into a session, no text added to a hook. The page is the same on low and on high, and there's no stage 2 in this branch.
+
+## What it shows
+
+For each project, the ones with most questions first, then the ones where most happened:
+
+| Line | From |
+|---|---|
+| What it's for | The project's description, or "Nobody has said what it's for" |
+| What happened, as counts that open to a list | See below |
+| What's left | Cards to do and being done, sessions still working |
+| Its open questions | Decisions still waiting for an answer, and sessions waiting on you now |
+| Questions that no longer matter, folded | The four rules below, each with its reason |
+| "Nothing left that InOut can see" | No questions, no cards, nothing working or stopped. `a` offers to archive it, and asks first |
+
+What happened is made of:
+
+| Count | What it is |
+|---|---|
+| merged, commits | What went on to `main` (or `master`, or what origin says is the main branch), here or on origin as last fetched |
+| sessions finished | Open sessions that finished a turn while you were away and have done nothing since |
+| sessions stopped part way | An error, a usage limit or a pause |
+| sessions closed | With why |
+| cards done | Moved to done |
+| decisions answered, decisions taken without you | From the decisions records |
+| forum posts | Status and decision posts, and any that said it needs you |
+
+Projects where nothing happened share one row. A commit InOut can't tie to one project goes under its repo's name, saying that.
+
+## When a question no longer matters
+
+It's folded only when one of these is on record. Anything else stays in the list.
+
+| Reason shown | Rule |
+|---|---|
+| "the session was closed on 14 Dec" | Its tab was closed on purpose (from the window, by `close_tab`, or with its project) after the question was last changed, and its conversation isn't open in another tab. One that crashed or was lost doesn't count |
+| "its branch was merged on 12 Dec" | A merge on the main branch took in exactly the branch's last commit, after the question was last changed. Not when the branch has commits since, when another branch ends on the same commit, or when the session is working or waiting on you |
+| "its branch was deleted" | The branch InOut last saw the session on has gone from the repo, and so has the session's folder |
+| "replaced by a later question" | An answered decision says it supersedes or follows up this one |
+
+`z` shows them all, and again folds them. Nothing here answers or closes a question.
+
+## Our picks
+
+- **Three days**, and no setting for it. A weekend is under three days, a long weekend is over.
+- **The page opens by itself only in a new window**, for the reason under A.
+- **"A later one in its group was answered" isn't a rule**, though the plan had it. A group is often one review with many separate findings. Counted on real records, it would have folded 16 of 324 open questions, and none of the 16 had anything saying it was replaced.
+- **What the page covers**: from when you left to when you came back. Opened more than 14 days after you came back, or with no break on record, it covers the last 7 days and says so.
+- **Parked decisions aren't listed**, as you set those aside yourself.
+- **Questions from sessions InOut has no record of** are one count at the end, pointing at the decisions pane.
+- **The state is one small file**, `away.json` in InOut's state folder: when a window was last used, the last break, and the branch each session was last on (a closed tab's record doesn't have it). It's written in the background, at most once a minute.
+- **"Away" goes by the clock on the wall.** The one Go measures with stops while a Mac sleeps, which is most of a fortnight.
+- **No act for agents**: it's your page, and they have the forum and `list_tabs`.
+
+## Not covered
+
+- Merges to a branch other than the main one, such as a batch branch.
+- Closed tabs beyond the 200 InOut lists. The page says when it has reached that.
+- A few sentences of story written by a model. If this reads too thin, that's a separate piece with its cost posted first.
+
+## Tests, for our turn to compile
+
+Once each, in this order:
+
+```
+gofmt -l internal
+scripts/test ./internal/away
+scripts/test ./internal/server -run '(?i)(TestAway|TestWindowTypes)'
+scripts/test ./internal/app -run '(TestAway|TestCatchUp|TestTopBar|TestNextAndPrevious|TestHelp)' -update
+scripts/test ./internal/keys ./internal/acts ./internal/protocol
+go test ./internal/server -run '^$' -bench BenchmarkAwayDigest -benchtime 20x
+```
+
+`-update` writes the two golden screens (`away-200x50`, `away-100x30`): read them both, and `git diff` any other golden it touched.
+
+Then by hand, in a throwaway InOut with made-up projects: `away.json` with `last` set 15 days back, once with a new window and once with one already open.

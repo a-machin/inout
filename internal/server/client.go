@@ -335,6 +335,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
 		c.srv.sendAsksTo(c)
+		c.srv.sendAwayTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
@@ -666,6 +667,16 @@ func (c *client) handle(m protocol.Message) bool {
 		// Reads every project's forum file: never on the reader.
 		go func() {
 			c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		}()
+	case protocol.TypeAway:
+		// Reads every project's files and asks git: never on the reader.
+		go func() {
+			c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayPage()})
+			for _, w := range c.srv.windows() {
+				if w != c {
+					w.send(protocol.Message{Type: protocol.TypeAway}) // no longer to be offered
+				}
+			}
 		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)

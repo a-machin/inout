@@ -218,6 +218,12 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
+	// TypeAway, to a window, says Ash has been away: Away has from when to
+	// when, with Read false. It comes after a window's hello, and to every
+	// window at the first key or click after the break. Once a window has
+	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened (no fields), and the answer,
+	// to that window only, has the same type, with Read true.
+	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open.
 	TypeBoard = "board"
@@ -637,6 +643,9 @@ type Message struct {
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
 	ForumAll []ProjectPost `json:"forumAll,omitempty"`
+
+	// away: what happened while Ash was away.
+	Away *Away `json:"away,omitempty"`
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
@@ -1078,6 +1087,51 @@ type ProjectSettings struct {
 	Name     string           `json:"name"`
 	Settings []settings.Value `json:"settings"`
 	Problems []string         `json:"problems,omitempty"`
+}
+
+// Away is a time Ash was away, From to To in unix seconds, and, once Read,
+// what happened in it. None is that no such time is on record, or it's long
+// past, so From to To is the last few days.
+type Away struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+	Read bool  `json:"read,omitempty"`
+	None bool  `json:"none,omitempty"`
+
+	Projects []AwayProject `json:"projects,omitempty"`
+	// Repos has the commits that couldn't be tied to one project, by repo.
+	Repos []AwayProject `json:"repos,omitempty"`
+	// Loose is how many open questions are from sessions there's no record of.
+	Loose int `json:"loose,omitempty"`
+	// Missing says, a sentence each, what couldn't be read.
+	Missing []string `json:"missing,omitempty"`
+}
+
+// AwayProject is what happened in a project (Facts), what is left in it and
+// the questions it has open, those that no longer matter with Why.
+type AwayProject struct {
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name"`
+	About    string `json:"about,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+	// Finished is that nothing is left in it that InOut can see.
+	Finished  bool       `json:"finished,omitempty"`
+	Facts     []AwayItem `json:"facts,omitempty"`
+	Left      []AwayItem `json:"left,omitempty"`
+	Questions []AwayItem `json:"questions,omitempty"`
+}
+
+// AwayItem is one thing on record. Source says where, in lines. Tab, Post and
+// Card are what to go to for it: an open tab, a forum post or a card.
+type AwayItem struct {
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	At     int64  `json:"at,omitempty"`
+	Source string `json:"source,omitempty"`
+	Why    string `json:"why,omitempty"`
+	Tab    string `json:"tab,omitempty"`
+	Post   string `json:"post,omitempty"`
+	Card   string `json:"card,omitempty"`
 }
 
 // ProjectPost is a forum post and the id of the project whose forum it is in.

@@ -82,6 +82,10 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 		on: up && page == lrOverview}
 	catchUp := topButton{name: "catchup", mark: "◎", text: "Catch me up", key: m.rowKey(keys.CatchUp), press: do(keys.CatchUp),
 		on: up && page == lrCatchUp}
+	been := m.beenAway()
+	if been != "" {
+		catchUp.text = been
+	}
 	palette := topButton{name: "palette", mark: "⌕", text: "Search or run a command", key: shortKey(paletteKeys(m.keymap)[0]), on: m.paletteUp(),
 		press: func(m *Model) tea.Cmd {
 			if m.paletteUp() {
@@ -110,7 +114,7 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 		}
 	}
 	left = []topButton{overview, catchUp, palette}
-	if level >= 2 {
+	if level >= 2 && been == "" {
 		left = []topButton{overview, palette}
 	}
 	if atWork > 0 && level < 3 {

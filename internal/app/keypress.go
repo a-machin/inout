@@ -407,6 +407,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.togglePage(lrOverview)
 	case keys.CatchUp:
 		return m.togglePage(lrCatchUp)
+	case keys.Away:
+		return m.openAway()
 	case keys.PrevSession:
 		return m.previousSession()
 	case keys.NextPlace:

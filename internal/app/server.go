@@ -258,6 +258,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.harnessArrived(msg)
 	case protocol.TypeSpaceTab:
 		m.scopeArrived(msg.ID, msg.Tab)
+	case protocol.TypeAway:
+		m.awayCame(msg.Away)
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
