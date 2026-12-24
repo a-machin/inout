@@ -38,12 +38,7 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 	p := h.m.settingsPage
 	for _, set := range settings.List() {
 		for _, typed := range []string{set.Label, set.Name} {
-			if set.Kind == settings.Table && len(h.m.editorItems(set.Name)) > 0 { // it has rows of its own
-				h.press("esc", "esc")
-				if !h.m.placeShowing() {
-					h.press("ctrl+b", ",")
-				}
-			} else {
+			if len(h.m.editorItems(set.Name)) == 0 { // one with an editor has rows of its own
 				goToRow(t, h, set.Label)
 			}
 			p.find = NewInput("", false)
