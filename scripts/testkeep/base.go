@@ -52,8 +52,9 @@ type start struct {
 // findBase is the commit that st's branch started from: where its own line of
 // commits meets main's or a batch's, whichever is nearest. Going by the line,
 // not by what a branch contains, a branch that has since been merged there
-// still started where it left. main has nothing it started from: there it's the
-// commit before the change.
+// still started where it left. One that has merged main or a batch in starts at
+// what it merged last, unless that has some of this branch's own work in it.
+// main has nothing it started from: there it's the commit before the change.
 func findBase(dir string, st gitState) start {
 	line := func(ref string) []string {
 		out, err := git(dir, "rev-list", "--first-parent", ref, "--")
@@ -63,12 +64,15 @@ func findBase(dir string, st gitState) start {
 		return strings.Fields(out)
 	}
 	own := line("HEAD")
-	depth := map[string]int{}
-	for i, c := range own {
-		depth[c] = i
-	}
 	if st.branch == "main" {
 		return before(st, own)
+	}
+	merged := map[string][]string{} // what each merge on it brought in
+	merges, _ := git(dir, "rev-list", "--first-parent", "--merges", "--parents", "HEAD", "--")
+	for _, l := range strings.Split(merges, "\n") {
+		if c := strings.Fields(l); len(c) > 2 {
+			merged[c[0]] = c[2:]
+		}
 	}
 	refs, _ := git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/main", "refs/heads/batch-*")
 	var best start
@@ -78,22 +82,43 @@ func findBase(dir string, st gitState) start {
 			continue
 		}
 		theirs := line("refs/heads/" + ref)
+		at := map[string]int{}
 		for i, c := range theirs {
-			d, ok := depth[c]
-			if !ok {
-				continue
-			}
-			if nearest < 0 || d < nearest || d == nearest && i < tip {
-				best = start{name: ref, commit: c, away: away(theirs, i)}
-				nearest, tip = d, i
-			}
-			break
+			at[c] = i
+		}
+		d, i := meets(dir, own, merged, at)
+		if d >= 0 && (nearest < 0 || d < nearest || d == nearest && i < tip) {
+			best = start{name: ref, commit: theirs[i], away: away(theirs, i)}
+			nearest, tip = d, i
 		}
 	}
 	if best.commit == "" { // a repo with no main
 		return before(st, own)
 	}
 	return best
+}
+
+// meets is where own, a branch's line of commits, last met another's: how far
+// down own, and where on the other line, whose commits are at. -1 is never.
+func meets(dir string, own []string, merged map[string][]string, at map[string]int) (d, i int) {
+	for d, c := range own {
+		if i, ok := at[c]; ok {
+			return d, i
+		}
+		for _, m := range merged[c] {
+			i, ok := at[m]
+			if !ok || d+1 >= len(own) {
+				continue
+			}
+			// What this branch had before the merge may have been merged there
+			// first. Then a run there isn't one without the change.
+			shared, _ := git(dir, "merge-base", own[d+1], m)
+			if _, theirs := at[shared]; theirs {
+				return d, i
+			}
+		}
+	}
+	return -1, 0
 }
 
 // before is the commit before the change, on own, the line of commits it's on.

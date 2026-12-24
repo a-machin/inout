@@ -65,7 +65,7 @@ func TestWhatASessionReads(t *testing.T) {
 		{"what was there had changes", mine, []record{ran("a", "base", false, "TestSave")},
 			[]string{"Without your change: not known"}, nil},
 		{"only on one before", mine, []record{ran("a", "older", true), ran("a", "later", true, "TestSave")},
-			[]string{"passed, 1 of 1 run on batch-2, 3 commits before this branch started"}, nil},
+			[]string{"not known. It passed, 1 of 1 run on batch-2, 3 commits before this branch started", "scripts/test -base"}, nil},
 		{"only on one after, which may have the change in it", mine, []record{ran("a", "later", true, "TestSave")},
 			[]string{"Without your change: not known"}, []string{"failed too"}},
 		{"now and then, elsewhere", mine, []record{ran("a", "x", false, "TestSave"), ran("b", "y", false, "TestSave"), ran("b", "y", false), ran("c", "z", false)},
@@ -419,6 +419,50 @@ func TestWhereABranchStarted(t *testing.T) {
 	is("main, with nothing changed", "main", first)
 	r.write("new.txt", "x")
 	is("main, with a change", "main", second)
+}
+
+// A branch that merges its batch in starts from what it merged, unless its own
+// work was in there.
+func TestWhereABranchStartedAfterAMerge(t *testing.T) {
+	r := newRepo(t)
+	from := func(what, want string) {
+		t.Helper()
+		if b := findBase("", readState("")); b.name != "batch-1" || b.commit != want {
+			t.Errorf("%s: from %s %s, want batch-1 %s", what, b.name, b.commit, want)
+		}
+	}
+	r.git("switch", "-q", "-c", "batch-1")
+	r.commit("on the batch")
+	r.git("switch", "-q", "-c", "login-page")
+	r.commit("mine")
+	r.git("switch", "-q", "batch-1")
+	later := r.commit("later on the batch")
+	r.git("switch", "-q", "login-page")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1", "batch-1")
+	from("after merging it", later)
+	r.commit("more of mine")
+	from("with more since", later)
+
+	r.git("switch", "-q", "batch-1")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge login-page", "login-page")
+	r.commit("after it was merged")
+	r.git("switch", "-q", "login-page")
+	r.commit("still more")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1 again", "batch-1")
+	from("merging back what has its own work", later)
+}
+
+// One left half added by a run that was killed is locked, and doesn't stop the
+// next.
+func TestALockedWorktreeIsCleared(t *testing.T) {
+	r := newRepo(t)
+	r.git("switch", "-q", "-c", "login-page")
+	r.commit("mine")
+	at := baseTree(readState("").common)
+	r.git("worktree", "add", "-q", "--detach", "--lock", at, "main")
+	if code, out, _ := r.test(true, "./app", "-run", "TestSave"); code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
 }
 
 // A run that was stopped isn't kept, as go calls the test it was in failed.

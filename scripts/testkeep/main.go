@@ -136,7 +136,13 @@ func (r runner) onBase() int {
 	if r.toldToStop() { // while it waited
 		return 130
 	}
-	remove := func() { exec.Command("git", "worktree", "remove", "--force", at).Run() }
+	remove := func() {
+		// Twice, as git locks one while it's being added, which a run that was
+		// killed then leaves locked.
+		exec.Command("git", "worktree", "remove", "--force", "--force", at).Run()
+		os.RemoveAll(at)
+		exec.Command("git", "worktree", "prune").Run()
+	}
 	remove() // one left by a run that was killed
 	if out, err := exec.Command("git", "worktree", "add", "--detach", "--force", at, b.commit).CombinedOutput(); err != nil {
 		return fail("its worktree", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out))))

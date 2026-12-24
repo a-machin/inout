@@ -169,15 +169,15 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 		return "can't be told: this run is of " + b.where(0) + ", with nothing uncommitted. If your change is already in there, it counts too."
 	}
 	t := f.base
+	find := ""
+	if canRun {
+		find = " To find out: scripts/test -base " + at + " -run '^" + regexp.QuoteMeta(f.test) + "$'"
+	}
 	if t.ran == 0 {
 		if b.commit == "" {
 			return "not known, as the commit this branch started from wasn't found."
 		}
-		s := "not known, as nobody has run it on " + b.where(0) + "."
-		if canRun {
-			s += " To find out: scripts/test -base " + at + " -run '^" + regexp.QuoteMeta(f.test) + "$'"
-		}
-		return s
+		return "not known, as nobody has run it on " + b.where(0) + "." + find
 	}
 	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
@@ -185,6 +185,8 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 		return fmt.Sprintf("it failed too, %d of %s.", t.failed, on)
 	case t.failed > 0:
 		return fmt.Sprintf("it failed sometimes, %d of %s.", t.failed, on)
+	case f.baseAway > 0:
+		return fmt.Sprintf("not known. It passed, %d of %s, and something since may have broken it.%s", t.ran-t.elsewhere, on, find)
 	case t.elsewhere > 0:
 		return fmt.Sprintf("another part of it failed, not this one, in %d of %s. Look at your change first.", t.elsewhere, on)
 	}
@@ -257,7 +259,7 @@ func (s *summary) add(found []finding, failed bool) {
 			s.Too++
 		case f.base.failed > 0:
 			s.Before++
-		case f.base.ran > 0:
+		case f.base.ran > 0 && f.baseAway == 0: // on an earlier commit it says little
 			s.Not++
 		}
 		if f.sometimes() {

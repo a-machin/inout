@@ -83,9 +83,8 @@ Once, when nothing else is compiling:
 
 Then by hand, in a made-up repo with one test that always fails and one that fails every third run, and the times in the table above.
 
-## Not ready: what a second reader found, still to do
+## After a second reader
 
-1. After main or a batch is merged into a branch, `findBase` still gives the commit the branch first left, so a test the batch broke since reads as "passed without your change". The newest merged commit of main or the batch should be the base.
-2. A pass some commits before the start counts as a pass without the change. Only one on the start itself should: otherwise say it isn't known and give the `-base` command.
-3. A `-base` run killed while git adds its worktree may stop later ones (suspected): remove with `--force` twice, then the folder, then `git worktree prune`.
-4. Time a failing run with 1,000 runs kept again on a quiet Mac.
+- A branch that has merged main or a batch in starts from what it merged last. If that already had some of the branch's own work in it, the merge before it counts instead.
+- A pass on a commit before the start is said, but as "not known", with the `-base` command. The Session block says it isn't known.
+- What a `-base` run that was killed left behind is cleared even when git had locked it.
