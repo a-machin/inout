@@ -50,7 +50,8 @@ const inHere = "built/inout-hold"
 
 func dir() string { return filepath.Join(paths.StateDir(), "bin") }
 
-// what is a sum of the small holder this build carries, or "" for none. It's worked out once, as the server asks at each new tab.
+// what is a sum of the small holder this build carries, or "" for none.
+// It's worked out once.
 var what = sync.OnceValue(readWhat)
 
 func readWhat() string {
@@ -88,17 +89,14 @@ func Installed() string {
 }
 
 // Usable is this build's small holder for a process that hasn't installed it,
-// tried now, or "" when there's none that runs.
+// or "" when it isn't there, whole. It isn't tried here, which can take
+// seconds on a busy Mac: a file only gets its name once it has run.
 func Usable() string {
 	name := what()
-	if name == "" {
+	if name == "" || !holds(file(name), name) {
 		return ""
 	}
-	p := file(name)
-	if !holds(p, name) || Try(p) != nil {
-		return ""
-	}
-	return p
+	return file(name)
 }
 
 // Discard has nothing use the small holder at p again until the server next
@@ -158,6 +156,17 @@ func InPlace() bool {
 // Try runs the small holder at p and has it say which build it is, which has
 // to be this one.
 func Try(p string) error {
+	done := make(chan error, 1)
+	go func() { done <- try(p) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(tryLimit): // macOS can freeze a start, which no context ends
+		return fmt.Errorf("the small holder didn't answer in %v", tryLimit)
+	}
+}
+
+func try(p string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), tryLimit)
 	defer cancel()
 	var out []byte

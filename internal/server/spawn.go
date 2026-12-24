@@ -63,13 +63,21 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	if small := smallHolder(bin, self); small != "" {
 		from := append(slices.Clone(env), holderbin.FromEnv+"="+bin)
 		pid, err := startHolder(id, logPath, append([]string{small}, args...), from, w)
-		// Stuck, or slow, it may have the program running. So may one that
-		// stopped, unless it's the kind that never runs at all.
-		if err == nil || errors.Is(err, starting.ErrStuck) || errors.Is(err, errHolderSlow) || errors.Is(err, errHolderStopped) && holderbin.Try(small) == nil {
+		// Stuck, or slow, it may have the program running.
+		if err == nil || errors.Is(err, starting.ErrStuck) || errors.Is(err, errHolderSlow) {
 			return pid, err
 		}
-		log.Printf("server: the small holder doesn't run, so inout holds tab %s and later ones itself: %v", id, err)
-		holderbin.Discard(small) // or inout would become it
+		stopped := errors.Is(err, errHolderStopped)
+		if stopped && exists(paths.HolderExit(id)) {
+			return pid, err // the program ran, and has ended
+		}
+		if bad := holderbin.Try(small); bad != nil {
+			log.Printf("server: the small holder doesn't run, so inout holds later tabs itself: %v", bad)
+			holderbin.Discard(small) // or inout would become it
+		} else if stopped {
+			return pid, err // it does run, so it may have started the program
+		}
+		log.Printf("server: inout holds tab %s itself: %v", id, err)
 	}
 	return startHolder(id, logPath, append([]string{bin}, args...), env, w)
 }

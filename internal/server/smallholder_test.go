@@ -9,7 +9,9 @@ import (
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/testprocs"
+	"github.com/AaronMachin/inout/internal/version"
 )
 
 // useSmall has tabs held by the small holder at path.
@@ -56,6 +58,37 @@ func TestASmallHolderThatDoesntRun(t *testing.T) {
 		}
 		if exists(bad) {
 			t.Fatalf("%s: the file is still there to be used", name)
+		}
+	}
+}
+
+// One that may have run the tab's program isn't followed by inout, which would
+// run it again, and one that a passing fault kept from starting isn't deleted.
+func TestASmallHolderThatMayHaveRunTheProgram(t *testing.T) {
+	answers := "#!/bin/sh\n[ $1 = version ] && echo " + version.Version + " && exit\n"
+	for name, c := range map[string]struct {
+		script string
+		env    []string
+	}{
+		"it runs when tried":       {script: answers + "exit 1\n"},
+		"its program has ended":    {script: "#!/bin/sh\necho '{}' >$EXIT_FILE\n"},
+		"it couldn't be run today": {script: answers + "exit 1\n", env: []string{"BAD=\x00"}},
+	} {
+		dir := setup(t)
+		small := filepath.Join(dir, "small")
+		if err := os.WriteFile(small, []byte(c.script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		useSmall(t, small)
+		env := append([]string{"EXIT_FILE=" + paths.HolderExit("may")}, c.env...)
+		if _, err := spawnHolder("may", []string{"sh", "-c", "echo ran >>" + dir + "/ran; exec cat"}, dir, 80, 24, env, starting.Watch{}); err == nil {
+			t.Fatalf("%s: a second holder was started", name)
+		}
+		if exists(filepath.Join(dir, "ran")) {
+			t.Fatalf("%s: its program was run again", name)
+		}
+		if !exists(small) {
+			t.Fatalf("%s: the file was deleted", name)
 		}
 	}
 }

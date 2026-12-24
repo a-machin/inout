@@ -112,3 +112,23 @@ func TestADamagedFileIsWrittenAgain(t *testing.T) {
 		t.Fatal("it's used after it was discarded")
 	}
 }
+
+// A server waits 5 s for a tab being reloaded, so looking for the small holder
+// then doesn't run it.
+func TestLookingForItDoesntRunIt(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	ran := filepath.Join(t.TempDir(), "ran")
+	carry(t, "#!/bin/sh\necho x >>"+ran+"\necho "+version.Version+"\n")
+	if err := Install(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(ran); err != nil {
+		t.Fatalf("it wasn't tried before it was put in place: %v", err)
+	}
+	if Usable() == "" || !InPlace() {
+		t.Fatal("it isn't there")
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Fatalf("it was run: %v", err)
+	}
+}
