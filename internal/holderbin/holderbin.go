@@ -121,7 +121,7 @@ func Install() error {
 		return err
 	}
 	p := file(name)
-	if !holds(p, name) {
+	if Installed() != p && !holds(p, name) {
 		if err := write(p); err != nil {
 			return err
 		}
@@ -140,10 +140,19 @@ func Install() error {
 }
 
 // InPlace is whether Install has nothing to write, so takes no time: the file
-// is there and whole, or this build has none.
+// is there and whole, or this build has none. Install doesn't read it again.
 func InPlace() bool {
 	name := what()
-	return name == "" || holds(file(name), name)
+	if name == "" {
+		return true
+	}
+	p := file(name)
+	if !holds(p, name) {
+		installed.Store(nil)
+		return false
+	}
+	installed.Store(&p)
+	return true
 }
 
 // Try runs the small holder at p and has it say which build it is, which has
