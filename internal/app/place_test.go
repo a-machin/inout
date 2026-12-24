@@ -453,7 +453,6 @@ func TestAPluginsSettingsAreInThePlace(t *testing.T) {
 	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"record":false`) {
 		t.Fatalf("right on a switch wrote %s", v)
 	}
-	h.press("tab")
 	wantSaid(t, "the group", pageText(t, h), "NOTES")
 }
 

@@ -292,6 +292,9 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 func placeCells(r settingRow, say string, w int) (name, value string) {
 	most := max(w-14, w*3/5)
 	if r.item != "" { // what's at the right of an editor's rows is in columns
+		if ansi.StringWidth(r.label) > w-6-ansi.StringWidth(say) { // a long name needs their gap
+			say = strings.Join(strings.Fields(say), "  ")
+		}
 		most = max(w-6-ansi.StringWidth(say), w/3)
 	}
 	name = ansi.Truncate(r.label, most, "…")

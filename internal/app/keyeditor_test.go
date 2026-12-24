@@ -438,6 +438,9 @@ func TestTheKeyEditorFitsItsRoom(t *testing.T) {
 		}
 	}
 	e.wait(keys.DirectKey)
+	if view := ansi.Strip(e.View(h.m, 34, 14)); !strings.Contains(view, "waiting for a key") || !strings.Contains(view, "It stays") {
+		t.Errorf("waiting in 34 by 14:\n%s", view)
+	}
 	if view := ansi.Strip(e.View(h.m, 48, 13)); !strings.Contains(view, "Press the new key") || !strings.Contains(view, "Cancel") {
 		t.Errorf("waiting in 48 by 13:\n%s", view)
 	}

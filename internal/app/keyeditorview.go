@@ -300,14 +300,13 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			}
 		}
 	}
-	name := e.label[e.row().Action]
-	if e.prefix {
-		name = "shortcuts to start with"
-	}
 	switch step {
 	case keyWait:
+		name := e.label[e.row().Action]
 		title := "Press the new key for " + name
-		if e.kind == keys.AfterKey {
+		if e.prefix {
+			title = "Press the new first key"
+		} else if e.kind == keys.AfterKey {
 			title = "Press the key to follow " + prefix + " for " + name
 		}
 		say(title, focus.Bold(true), 0)
@@ -372,11 +371,13 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			say("A key that works any time needs ctrl, alt or cmd, or it'd get in the way of typing. After "+prefix+", any key will do.", muted, spareTell)
 		}
 	}
-	for spare := spareTell; spare > 0 && len(out) > h; spare-- {
+	// without is the lines but those of that spare, and never two gaps together.
+	without := func(spare int) {
 		var kept []keyLine
 		f, l := from, to
 		for i, one := range out {
-			if one.spare != spare {
+			gap := one.spare == spareGap && (len(kept) == 0 || kept[len(kept)-1].spare == spareGap || i == len(out)-1)
+			if one.spare != spare && !gap {
 				kept = append(kept, one)
 				continue
 			}
@@ -388,6 +389,10 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			}
 		}
 		out = kept
+	}
+	without(-1)
+	for spare := spareTell; spare > 0 && len(out) > h; spare-- {
+		without(spare)
 	}
 	if len(out) > h { // the choice the keys are on is what has to be seen
 		top := min(max(to-h, 0), from)
