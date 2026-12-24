@@ -480,7 +480,10 @@ type Server struct {
 	// projectSet is each project's own settings as last read, under
 	// projectSetMu, which is held while the windows are told.
 	projectSetMu sync.Mutex
-	projectSet   map[string]projectSet
+	// projectRecordMu is held from reading a project's name or repo to its
+	// change being in the list of changes. It's taken before projectSetMu.
+	projectRecordMu sync.Mutex
+	projectSet      map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
 	boardMu sync.Mutex

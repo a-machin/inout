@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -229,7 +231,10 @@ func TestProjectSetUndoes(t *testing.T) {
 	}
 	ask(protocol.Message{Name: "name", Text: "Kitchen timer"})
 	name := last()
-	if a := ask(protocol.Message{Undoes: name.ID}); a.Type != protocol.TypeProjectSet {
+	if a := ask(protocol.Message{Undoes: name.ID, Text: name.At.Add(-time.Second).Format(time.RFC3339Nano)}); a.Type != protocol.TypeError || a.Text != settingslog.ErrStepped.Error() {
+		t.Fatalf("one seen before its last step was answered with %+v", a)
+	}
+	if a := ask(protocol.Message{Undoes: name.ID, Text: name.At.Format(time.RFC3339Nano)}); a.Type != protocol.TypeProjectSet {
 		t.Fatalf("undoing the name was answered with %+v", a)
 	}
 	if p, _ := srv.work.Get("ab-700"); p.Name != was.Name {
@@ -246,6 +251,21 @@ func TestProjectSetUndoes(t *testing.T) {
 	}
 	if u := last(); u.Undoes != colour.ID {
 		t.Errorf("the undo is in the list as %+v", u)
+	}
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, Project: "ab-700", Name: "Egg timer"})
+	c.next("that the list has it", isType(protocol.TypeSettingsNoted))
+	renamed := last()
+	if renamed.Name != "name" || string(renamed.To) != `"Egg timer"` {
+		t.Errorf("a rename from the list on the left is %+v", renamed)
+	}
+	if _, err := settingslog.Record(paths.SettingChanges(), settingslog.Change{Project: "ab-700", By: "Helper", Move: settings.Move{Name: "name", To: json.RawMessage(`"Oven"`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.Rename("ab-700", "Oven"); err != nil {
+		t.Fatal(err)
+	}
+	if a := ask(protocol.Message{Undoes: renamed.ID}); a.Type != protocol.TypeError || !strings.Contains(a.Text, "by Helper") {
+		t.Errorf("one changed since was answered with %+v", a)
 	}
 	if a := ask(protocol.Message{Undoes: "gone"}); a.Type != protocol.TypeError {
 		t.Errorf("one that isn't there was answered with %+v", a)

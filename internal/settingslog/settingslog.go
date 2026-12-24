@@ -53,6 +53,8 @@ var (
 	ErrHidden = errors.New("a value in it looked like a password or key, so it wasn't kept to put back")
 	// ErrRecorded is Undo's error for a change that isn't in a settings file.
 	ErrRecorded = errors.New("it isn't in the settings, so it can't be put back from here")
+	// ErrStepped is UndoSeen's error for a change that a later step was joined to.
+	ErrStepped = errors.New("it has just been changed again, so look at it before undoing it")
 	// ErrNotNoted is wrapped by the error for a change that was made and
 	// couldn't be added to the list, so it can't be undone.
 	ErrNotNoted = errors.New("saved, but it can't be undone")
@@ -161,13 +163,14 @@ func noted(log string, c Change) (Change, error) {
 	rand.Read(id)
 	c.ID, c.At, c.Undone = hex.EncodeToString(id), time.Now(), false
 	put := add
-	if one, ok := joined(log, c); ok {
+	ms := c.moves()
+	secret := slices.ContainsFunc(ms, func(m settings.Move) bool {
+		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
+	})
+	if one, ok := joined(log, c); ok && !secret { // which would lose the values before it
 		c, put = one, replace
 	}
-	ms := c.moves()
-	if slices.ContainsFunc(ms, func(m settings.Move) bool {
-		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
-	}) {
+	if secret {
 		c.Hidden = true
 		for i := range ms {
 			ms[i].From, ms[i].To = nil, nil
@@ -231,8 +234,18 @@ func replace(log string, line []byte) error {
 		return err
 	}
 	data = bytes.TrimRight(data, "\n")
+	return write(log, append(data[:bytes.LastIndexByte(data, '\n')+1], line...))
+}
+
+// write makes data the whole list, or leaves it as it was.
+func write(log string, data []byte) error {
 	tmp := log + ".tmp" // the lock keeps it to one writer
-	if err := os.WriteFile(tmp, append(data[:bytes.LastIndexByte(data, '\n')+1], line...), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp, log)
@@ -248,11 +261,7 @@ func add(log string, line []byte) error {
 		line = append([]byte{'\n'}, line...) // one cut short mustn't take this one with it
 	}
 	if lines := slices.Collect(bytes.Lines(append(data, line...))); len(lines) > kept {
-		tmp := log + ".tmp" // the lock keeps it to one writer
-		if err := os.WriteFile(tmp, bytes.Join(lines[len(lines)-kept:], nil), 0o600); err != nil {
-			return err
-		}
-		return os.Rename(tmp, log)
+		return write(log, bytes.Join(lines[len(lines)-kept:], nil))
 	}
 	f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -310,14 +319,25 @@ func ToUndo(newestFirst []Change, skip ...string) (c Change, ok bool) {
 // other, and is what it returns.
 func Undo(file, log, id, by, tab string) (undo Change, err error) {
 	err = locked(log, func() error {
-		undo, err = undone(file, log, id, by, tab)
+		undo, err = undone(file, log, id, by, tab, time.Time{})
 		return err
 	})
 	return undo, err
 }
 
-// undone is Undo with the list locked.
-func undone(file, log, id, by, tab string) (Change, error) {
+// UndoSeen is the person's Undo of c as they saw it: when a step has been
+// joined to it since, which they didn't see, it's ErrStepped.
+func UndoSeen(file, log string, c Change) (undo Change, err error) {
+	err = locked(log, func() error {
+		undo, err = undone(file, log, c.ID, "", "", c.At)
+		return err
+	})
+	return undo, err
+}
+
+// undone is Undo with the list locked, of the change as it was at seen, unless
+// that's zero.
+func undone(file, log, id, by, tab string, seen time.Time) (Change, error) {
 	changes, err := Changes(log, 0)
 	if err != nil {
 		return Change{}, err
@@ -330,6 +350,8 @@ func undone(file, log, id, by, tab string) (Change, error) {
 	switch {
 	case c.Undone:
 		return Change{}, ErrUndone
+	case !seen.IsZero() && !c.At.Equal(seen):
+		return Change{}, ErrStepped
 	case c.Hidden:
 		return Change{}, ErrHidden
 	case c.Recorded:

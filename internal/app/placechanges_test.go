@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -28,7 +30,7 @@ func TestUndoStepsBackThroughTheGroups(t *testing.T) {
 	goToRow(t, h, "Wait before the shortcut list")
 	h.press("right")
 	text := pageText(t, h)
-	wantSaid(t, "the last line", text, "Last changed: Wait before the shortcut list, 300 milliseconds → 400 milliseconds, just now", "Undo", "All 3 changes")
+	wantSaid(t, "the last line", text, "Last changed: Wait before the shortcut list, 300 milliseconds → 400 milliseconds, just now", "Undo", "See all changes")
 	wantSaid(t, "beside it", foot(t, h), "Before", "300 milliseconds")
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
@@ -47,21 +49,32 @@ func TestUndoStepsBackThroughTheGroups(t *testing.T) {
 	wantSaid(t, "with none left", pageText(t, h), "There's nothing to undo.")
 }
 
-// Several keys before the first save is back still undo the latest.
-func TestUndoWaitsForWhatIsBeingSaved(t *testing.T) {
+// While a change is being saved nothing is undone, as it isn't known which is
+// the latest, and nothing is kept to undo later.
+func TestNoUndoWhileSaving(t *testing.T) {
 	w := realHarness(t, `{}`)
 	w.does(keys.Settings)
 	w.settle()
 	goToRow(t, w.harness, "Notification sound")
 	w.keys("right")
-	goToRow(t, w.harness, "Animation")
-	w.keys("right", "ctrl+z")
 	w.settle()
-	if v := fileValue(t, w.path, "motion"); v != "" {
-		t.Errorf("the latest is still %s", v)
+	goToRow(t, w.harness, "Mouse wheel speed")
+	w.keys("right", "ctrl+z", "ctrl+z")
+	if said := w.m.settingsPage.news + w.m.notice; !strings.Contains(said, "Still saving") {
+		t.Errorf("it says %q", said)
+	}
+	w.keys("right")
+	w.settle()
+	if v := fileValue(t, w.path, "wheelLines"); v != "5" {
+		t.Errorf("the wheel is at %q", v)
+	}
+	w.keys("ctrl+z")
+	w.settle()
+	if v := fileValue(t, w.path, "wheelLines"); v != "" {
+		t.Errorf("then an undo left %q", v)
 	}
 	if v := fileValue(t, w.path, "notifications.sound"); v == "" {
-		t.Error("the one before it was undone")
+		t.Error("the change before it went too")
 	}
 }
 
@@ -234,9 +247,9 @@ func TestAProjectsAnswerAfterMovingOn(t *testing.T) {
 	goToRow(t, h, "What it's for")
 	h.press("enter", "enter")
 	h.typed("Beds")
-	h.m.placeUndo("") // of the colour, so it waits
-	if p := h.m.settingsPage; len(p.undoing) != 1 || len(p.asks) != 1 {
-		t.Fatalf("undoing %q with %d asked", p.undoing, len(p.asks))
+	h.m.placeUndo("") // not before the colour's answer
+	if u := h.srv.last(t, protocol.TypeProjectSet); u.ID != first.ID {
+		t.Fatalf("it asked %+v", u)
 	}
 	to, _ := settings.Raw("#88c0d0")
 	c, err := settingslog.Record(h.m.settingsLog, settingslog.Change{Project: "p", Move: settings.Move{Name: "colour", To: to}})
@@ -244,7 +257,8 @@ func TestAProjectsAnswerAfterMovingOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: first.ID})
-	if u := h.srv.last(t, protocol.TypeProjectSet); u.Undoes != c.ID {
+	h.m.placeUndo("")
+	if u := h.srv.last(t, protocol.TypeProjectSet); u.Undoes != c.ID || u.Text != c.At.Format(time.RFC3339Nano) {
 		t.Errorf("it then asked %+v", u)
 	}
 	if p := h.m.settingsPage; !p.typing() || p.typed() != "Beds" {
@@ -388,6 +402,7 @@ func TestStepsAreOneChange(t *testing.T) {
 		t.Errorf("it offers %+v", c)
 	}
 	h.m.placeUndo(p.moves[0].ID) // the undo itself
+	h.m.startWork()
 	if v := fileValue(t, path, "wheelLines"); v != "6" {
 		t.Errorf("undoing the undo left %s", v)
 	}
@@ -410,25 +425,6 @@ func TestASettingThatDoesNothingSaysWhy(t *testing.T) {
 	}
 }
 
-// Undos that waited for a save are all done or dropped with it, never kept for
-// a later change.
-func TestNoUndoIsLeftWaiting(t *testing.T) {
-	w := realHarness(t, `{}`)
-	w.does(keys.Settings)
-	w.settle()
-	goToRow(t, w.harness, "Mouse wheel speed")
-	w.keys("right", "ctrl+z", "ctrl+z", "ctrl+z")
-	w.settle()
-	if n := len(w.m.settingsPage.undoing); n != 0 {
-		t.Fatalf("%d undos wait", n)
-	}
-	w.keys("right")
-	w.settle()
-	if v := fileValue(t, w.path, "wheelLines"); v != "4" {
-		t.Errorf("the next change ended as %q", v)
-	}
-}
-
 // Putting everything back goes to what it did, unless you've gone on.
 func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 	for _, on := range []bool{false, true} {
@@ -439,7 +435,7 @@ func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 		w.keys("right")
 		w.settle()
 		w.m.placeGroup(groupChanged)
-		w.m.placeSelect("/" + resetKey)
+		w.m.placeSelect(settingRow{key: resetKey}.id())
 		w.keys("enter", "enter")
 		if on {
 			w.keys("up")
@@ -456,29 +452,50 @@ func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 	}
 }
 
-// Closing with two undos of a project's settings waiting asks for both.
-func TestLeavingWithTwoOfAProjectsUndosWaiting(t *testing.T) {
-	h := projectPage(t, own("colour", "#7dcfff"))
-	var ids []string
-	for _, name := range []string{"about", "colour"} {
-		to, _ := settings.Raw("#88c0d0")
-		c, err := settingslog.Record(h.m.settingsLog, settingslog.Change{Project: "p", Move: settings.Move{Name: name, To: to}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, c.ID)
+// One refused as another was in its way is offered again once that's undone.
+func TestARefusedUndoIsOfferedAgain(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "Animation")
+	h.press("right")
+	goToRow(t, h, "Mouse wheel speed")
+	h.press("right")
+	p := h.m.settingsPage
+	first := p.moves[1]
+	h.m.undone(first, &settingslog.Since{Name: "motion"})
+	h.press("ctrl+z")
+	if c, ok := p.toUndo(); !ok || c.ID != first.ID {
+		t.Errorf("next is %+v, %v", c, ok)
 	}
-	h.m.settingsPage.undoing = []string{"", ""}
-	if err := h.m.undoLeft(); err != nil {
-		t.Fatal(err)
+}
+
+// What can't be undone, as its values weren't kept, isn't passed over quietly.
+func TestTheLastLineNamesOneThatCantBeUndone(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	p := h.m.settingsPage
+	p.moves = []placeMove{
+		{Change: settingslog.Change{ID: "b", Move: settings.Move{Name: "shell"}, Hidden: true}, label: "Program for a shell tab"},
+		{Change: settingslog.Change{ID: "a", Move: settings.Move{Name: "motion"}}, label: "Animation", from: "on", to: "off"},
 	}
-	var asked []string
-	for _, m := range h.srv.sent {
-		if m.Undoes != "" {
-			asked = append(asked, m.Undoes)
-		}
+	line, _ := h.m.placeLastLine(120)
+	wantSaid(t, "the last line", ansi.Strip(line), "Program for a shell tab, which can't be undone", "Undo Animation")
+}
+
+// Undoing the undo of several settings says which way they went.
+func TestUndoingTheUndoOfEverything(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"motion": "off", "vim": false}`)
+	wide(h)
+	h.m.placeReset()
+	h.m.startWork()
+	h.press("ctrl+z")
+	p := h.m.settingsPage
+	h.m.placeUndo(p.moves[0].ID)
+	h.m.startWork()
+	if len(p.moves) != 3 || p.moves[0].to != "how InOut comes" || p.moves[1].to != "yours" || p.moves[2].to != "how InOut comes" {
+		t.Fatalf("%+v", p.moves)
 	}
-	if len(asked) != 2 || asked[0] != ids[1] || asked[1] != ids[0] {
-		t.Errorf("it asked for %q of %q", asked, ids)
+	if rows := h.m.changeRows(); rows[0].label != "Redid 2 settings" || rows[1].label != "Undid 2 settings" {
+		t.Errorf("%q, %q", rows[0].label, rows[1].label)
 	}
 }

@@ -378,7 +378,6 @@ type settingsPage struct {
 	older   bool              // Changed has them all
 	news    string            // what just happened, on the last line until the next key
 	refused []string          // the changes that couldn't be undone
-	undoing []string          // the undos that wait for a save
 	before  map[string]string // what each was before it last changed, by project and name
 }
 

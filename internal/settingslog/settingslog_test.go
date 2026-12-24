@@ -496,3 +496,24 @@ func must(b []byte, err error) []byte {
 	}
 	return b
 }
+
+func TestAStepNotSeenIsntUndone(t *testing.T) {
+	home(t)
+	seen := set(t, "wheelLines", 4)
+	set(t, "wheelLines", 5)
+	if _, err := UndoSeen(paths.Settings(), paths.SettingChanges(), seen); !errors.Is(err, ErrStepped) || value(t, "wheelLines") != "5" {
+		t.Fatalf("%v, at %s", err, value(t, "wheelLines"))
+	}
+	if _, err := UndoSeen(paths.Settings(), paths.SettingChanges(), changes(t)[0]); err != nil || value(t, "wheelLines") != "" {
+		t.Errorf("as it is now: %v, at %s", err, value(t, "wheelLines"))
+	}
+}
+
+func TestASecretIsntJoined(t *testing.T) {
+	home(t)
+	first := set(t, "shell", "zsh")
+	set(t, "shell", "env TOKEN=sk-ant-REDACTED zsh")
+	if all := changes(t); len(all) != 2 || !all[0].Hidden || all[1].Hidden || all[1].ID != first.ID {
+		t.Errorf("%+v", all)
+	}
+}

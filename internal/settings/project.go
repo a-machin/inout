@@ -347,16 +347,47 @@ const NotJSON = "it isn't JSON InOut can read: "
 // and the Problem with its line.
 func unreadable(path string, data []byte, err error) error {
 	p := &Problem{Path: path, Text: NotJSON + err.Error()}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	cut := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "unexpected end")
+	if cut {
 		p.Text = NotJSON + "it stops before its end"
 	}
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		p.Line = lineAt(data, int(syntax.Offset)-1)
+		if !cut {
+			p.Near = wordAt(data, int(syntax.Offset)-1)
+		}
 	} else if len(bytes.TrimSpace(data)) > 0 {
 		p.Line = lineAt(data, len(bytes.TrimRight(data, " \t\r\n"))-1)
 	}
 	return fmt.Errorf("%w: %w", ErrUnreadable, p)
+}
+
+// wordAt is the word that byte at of data is in, without quotes, or the one
+// character there when it isn't in a word.
+func wordAt(data []byte, at int) string {
+	if at < 0 || at >= len(data) {
+		return ""
+	}
+	in := func(b byte) bool {
+		return b == '_' || b == '.' || b == '-' || b >= 0x80 || b >= '0' && b <= '9' || b|0x20 >= 'a' && b|0x20 <= 'z'
+	}
+	from, to := at, at+1
+	if data[at] == '"' && to < len(data) && in(data[to]) { // the start of a text
+		from, to = to, to+1
+	} else if !in(data[at]) {
+		return strings.TrimSpace(string(data[at:to]))
+	}
+	for from > 0 && in(data[from-1]) {
+		from--
+	}
+	for to < len(data) && in(data[to]) {
+		to++
+	}
+	if word := string(data[from:to]); len(word) <= 40 {
+		return word
+	}
+	return ""
 }
 
 // lineAt is the line, from 1, that byte at of data is on.

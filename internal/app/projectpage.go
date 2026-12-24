@@ -19,6 +19,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -119,6 +120,9 @@ func ownFirst(r settingRow) int {
 	return 1
 }
 
+// repoWorked is a project's repo when none was chosen for it.
+const repoWorked = "the one its sessions are in"
+
 // repoSettingRow is the row of the repo project p belongs to.
 func repoSettingRow(p protocol.ProjectInfo) settingRow {
 	r := settingRow{key: "repo", label: "Git repo", kind: rowText, value: underHome(p.Repo), empty: "no repo",
@@ -127,7 +131,7 @@ func repoSettingRow(p protocol.ProjectInfo) settingRow {
 	case isHome(p):
 		r.kind, r.value, r.about = rowFixed, underHome(p.Home), "This is the repo's own project, so its repo can't change."
 	case p.RepoStored:
-		r.from, r.back, r.source = fromProject, true, "Chosen for this project."
+		r.from, r.back, r.source, r.usual = fromProject, true, "Chosen for this project.", repoWorked
 	case p.RepoUnsure:
 		r.from, r.source = fromWorked, "Its sessions are in several repos and InOut isn't sure which."
 	case p.Repo != "":
@@ -183,6 +187,7 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 		}
 	}
 	if set.Name == "colour" && r.value != "" {
+		r.source += " The main settings have no colour."
 		if like := m.inks.like(m.theme, r.value.(string)); like != "" {
 			r.about = "This looks like the theme's colour for \"" + like + "\", so it could be taken for that."
 		}
@@ -328,8 +333,9 @@ func (m *Model) projectTyped(r settingRow, typed string) {
 }
 
 // projectSetAnswered is the server's answer to a change made on a project's
-// page: why is "" when it was taken. It reports whether the place asked.
-func (m *Model) projectSetAnswered(id, why string) bool {
+// page: err is nil when it was taken, and settingslog.ErrNotNoted when it was
+// but isn't in the list of changes. It reports whether the place asked.
+func (m *Model) projectSetAnswered(id string, err error) bool {
 	p := m.settingsPage
 	if p == nil || id == "" {
 		return false
@@ -344,14 +350,13 @@ func (m *Model) projectSetAnswered(id, why string) bool {
 	m.savesDue++
 	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { m.savedOne(); return nil }})
 	if a.undoes != nil {
-		var err error
-		if why != "" {
-			err = errors.New(why)
-		}
 		m.undone(*a.undoes, err)
 		return true
 	}
-	if why != "" {
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		m.placeNews(sentence(err.Error()))
+	} else if err != nil {
+		why := err.Error()
 		if m.notice = ""; p.sel == a.row && m.placeShowing() { // that it changed
 			p.said = why
 		} else {
@@ -376,7 +381,7 @@ func (m *Model) asksLost() {
 	if p == nil || len(p.asks) == 0 {
 		return
 	}
-	p.asks, p.undoing = nil, nil
+	p.asks = nil
 	m.notice = "InOut's server started again, so your last change to the project may not have been saved."
 	m.placeTook()
 }

@@ -82,9 +82,8 @@ func (m *Model) takeSettings(s settings.Settings) {
 // sayUnreadable says in the strip why settings.json won't read.
 func (m *Model) sayUnreadable(err error) {
 	m.notice = settingsUnreadable(err)
-	if !m.placeShowing() {
-		// e only opens the file from the settings.
-		m.notice = strings.TrimSuffix(m.notice, ". e to fix it") + ". Settings then e to fix it"
+	if !m.placeShowing() { // where it's said how
+		m.notice += " Open Settings to fix it."
 	}
 }
 

@@ -37,7 +37,7 @@ const (
 var placeGroups = []string{groupChanged, "Look", "Keys", "Notifications", "Sessions", "Agents", "Projects", "Programs", "Plugins", "Setup"}
 
 // movedGroups are settings that go under another group than their own.
-var movedGroups = map[string]string{"agent": "Agents", "model": "Agents", "standingProjects": "Projects", "plugins": "Plugins"}
+var movedGroups = map[string]string{"agent": "Agents", "archiveAfterHours": "Projects", "model": "Agents", "standingProjects": "Projects", "plugins": "Plugins"}
 
 // renamedGroups are the list of settings' groups that the place calls something else.
 var renamedGroups = map[string]string{"InOut": "Setup"}
@@ -173,6 +173,10 @@ func (settingsPlace) Shown(m *Model) {
 		p.group = "Look"
 	}
 	m.settingsRead()
+	if p.broken != nil && !p.typing() && !p.finding() && !p.inside { // what puts it right
+		m.placeSelect(settingRow{key: brokenKey}.id())
+		m.placeScroll()
+	}
 	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { // it may have changed since it was read
 		if m.placeShowing() {
 			m.sayRowless()
@@ -336,6 +340,11 @@ func (p *settingsPage) relist(best bool) {
 		}
 	case p.group == groupChanged:
 		for i, r := range p.rows {
+			if r.key == brokenKey {
+				add("", i)
+			}
+		}
+		for i, r := range p.rows {
 			if r.kind == rowChange || r.key == olderKey {
 				add("What changed, latest first", i)
 			}
@@ -355,7 +364,7 @@ func (p *settingsPage) relist(best bool) {
 			}
 		}
 		if n > 0 && len(p.list) == n {
-			p.list = append(p.list, placeLine{row: -1}, placeLine{heading: "Your main settings are as InOut comes", row: -1})
+			p.list = append(p.list, placeLine{row: -1}, placeLine{heading: "Main settings as InOut comes", row: -1})
 		}
 		for i, r := range p.rows {
 			if r.kind == rowReset {

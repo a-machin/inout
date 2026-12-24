@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/wheelstep"
@@ -545,14 +546,7 @@ func (c *client) handle(m protocol.Message) bool {
 				c.fail(m.ID, err.Error())
 			}
 		})
-	case protocol.TypeRenameProject:
-		c.srv.used(c)
-		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
-			c.fail(m.ID, err.Error())
-		} else {
-			c.srv.resendTabs()
-		}
-	case protocol.TypeProjectSet:
+	case protocol.TypeRenameProject, protocol.TypeProjectSet:
 		c.srv.used(c)
 		// Never on the reader: a repo asks git, and a save may wait for another
 		// program's. One at a time, in the order they were asked for.
@@ -564,16 +558,26 @@ func (c *client) handle(m protocol.Message) bool {
 				<-before
 			}
 			var err error
-			if m.Undoes != "" {
-				err = c.srv.undoForProject(m.Project, m.Undoes)
-			} else {
+			switch {
+			case m.Type == protocol.TypeRenameProject:
+				err = c.srv.setForProject(m.Project, "name", m.Name, false)
+			case m.Undoes != "":
+				seen, _ := time.Parse(time.RFC3339Nano, m.Text)
+				err = c.srv.undoForProject(m.Project, settingslog.Change{ID: m.Undoes, At: seen})
+			default:
 				err = c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear)
 			}
-			if err != nil {
-				c.fail(m.ID, err.Error())
-				return
+			kept := ""
+			if errors.Is(err, settingslog.ErrNotNoted) {
+				log.Printf("server: a change to project %s: %v", m.Project, err)
+				kept, err = settingslog.ErrNotNoted.Error(), nil
 			}
-			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
+			switch {
+			case err != nil:
+				c.fail(m.ID, err.Error())
+			case m.Type == protocol.TypeProjectSet:
+				c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name, Text: kept})
+			}
 		}()
 	case protocol.TypeForum:
 		c.srv.used(c)
