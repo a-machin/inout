@@ -2,8 +2,6 @@
 
 A shell's row in column 2 only says `zsh`. Start the tests in one, go and talk to a main agent, and ten minutes later there are three rows called zsh and nothing to say which one failed. The row now says what ran, whether it worked and how long it took.
 
-Written, not compiled yet: the Mac's disk is nearly full.
-
 ## What the user sees
 
 ```
@@ -54,9 +52,9 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 
 ### A command whose end isn't marked
 
-`exec zsh` puts another zsh in the shell's place, and that one has none of InOut's lines. The hook sees an `exec` it's given, by an alias too, and clears the row. One inside a function (`omz reload`) it can't see, and hooks can be cleared by reading `.zshrc` again. So when InOut's look every two seconds finds the shell itself with the terminal twice in a row, while a command is said to be running, the row goes back to `zsh`. A command that waits inside the shell, such as `read`, loses its `◌` that way, and still says how it ended.
+`exec zsh` puts another zsh in the shell's place, and that one has none of InOut's lines. The hook sees an `exec` it's given, by an alias too, and clears the row. One inside a function (`omz reload`) it can't see, and hooks can be cleared by reading `.zshrc` again. So InOut also looks at whether zsh is back at its prompt while a command is said to be running. zsh says so itself: it turns bracketed paste on at the prompt and off while anything runs, `read` and `x=$(make)` included. Two such looks in a row and the row goes back to `zsh`. That's a few seconds, or up to about 20 in a tab that has printed nothing for a while. A zsh with bracketed paste turned off in its own files doesn't get this.
 
-## Our calls
+## Our picks
 
 - **The result stays until the next command starts.** It's what the user comes back for.
 - **A failure is red**, as `✗` is on a Claude's row. There it's "stopped part way"; here `exit 1` beside it says which it is.
@@ -69,12 +67,12 @@ A command can hold a password. The mark has up to four words, and InOut cuts tho
 
 ## What it may cost
 
-- **Processor:** at most 1% of one processor more in the window, with one shell running and nothing else going on, than with that command ended. That's 0.6 s in a minute. Measured as the window's processor time over 60 s of each, in a throwaway InOut. Over that, a command past its first minute gets a slower tick, as its time then only changes once a minute.
+- **Processor:** at most 1% of one processor more in the window, with one shell running and nothing else going on, than with that command ended. That's 0.6 s in a minute. Measured as the window's processor time over 60 s of each, in a throwaway InOut. **Measured on 24 December: 0.24 s with one running, 0 with it ended, so 0.4%.** The server's was the same for both.
 - **Starting a command:** nothing you'd notice. In zsh alone, a review found no measurable time for an ordinary command and about 55 ms for one a megabyte long.
 
 ## Does it spend tokens without being asked?
 
-No. It calls no model, types nothing into a session and adds nothing to a hook. What a session reads of a shell (`read_tab`, `list_tabs`) is no longer than it was.
+Token use: none, on low and high alike. It calls no model, types nothing into a session and adds nothing to a hook. What a session reads of a shell (`read_tab`, `list_tabs`) is no longer than it was.
 
 ## Not covered
 
@@ -87,7 +85,7 @@ No. It calls no model, types nothing into a session and adds nothing to a hook. 
 - `npm test | tee log` has `tee`'s exit code, as the shell itself does.
 - A shell where an agent other than Claude has run goes on showing how that ended, as it does now.
 
-## When my turn comes
+## Tests
 
 In order, from the worktree, each once:
 
@@ -95,5 +93,5 @@ In order, from the worktree, each once:
 2. `scripts/test ./internal/app -run '^TestShellRowsLook$' -update`, then read `internal/app/testdata/col2-shells.golden`.
 3. `scripts/test ./internal/shellmarks ./internal/term ./internal/store ./internal/protocol ./internal/paths`
 4. `scripts/test ./internal/app -run '(ShellR|AShellsCommand|RunningShell|RestoredShell|HistorySaysWhatRan|LookColumn2|TestBlockLines|SessionBlockGoldens|StateLineOfAShell|ReadmeKeys)'`
-5. `scripts/test ./internal/server -run '(RanCommand|RanInShell|ShellEnv|ShellSaysHow|DiedInAShell|UnmarkedEnd|RestoredShell|RestoredCommandTab|ShellsOwnStart|Reconnect)'`
+5. `scripts/test ./internal/server -run '(RanCommand|RanInShell|ShellEnv|ShellFree|ShellSaysHow|DiedInAShell|UnmarkedEnd|RestoredShell|RestoredCommandTab|ShellsOwnStart|Reconnect)'`
 6. By hand, in a throwaway InOut with its own home folder: a command that passes, one that fails, a password in the arguments, `exec zsh`, a plain `sh`, a long one stopped with ctrl+C, and the processor time above.

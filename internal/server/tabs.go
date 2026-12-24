@@ -175,7 +175,7 @@ type entry struct {
 	factsForce     bool                  // a forced read was asked for while one was going
 	signal         term.Signal           // what its program last printed that it's doing (said.go)
 	ranSeq         uint64                // how many of its shell's marks Record.Ran is from (shellrun.go)
-	ranIdle        int                   // how many looks in a row found the shell itself with the terminal while Record.Ran runs
+	ranIdle        int                   // how many looks in a row found the shell free while Record.Ran runs
 	report         *report               // what inout report last said in it, nil for nothing
 	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
 	stop           chan struct{}         // closed to stop watch
@@ -1769,6 +1769,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	if busy {
 		ran = ranCommand(args)
 	}
+	free := pid != 0 && !busy && shellFree(args, tm.Modes())
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	changed := false
@@ -1783,7 +1784,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		changed = e.tab.Busy != busy || e.tab.Command != command
 		e.tab.Busy, e.tab.Command = busy, command
 	}
-	over := e != nil && e.tab.Term == tm && e.ranIdleLocked(pid != 0 && !busy)
+	over := e != nil && e.tab.Term == tm && e.ranIdleLocked(free)
 	ts.mu.Unlock()
 	if changed {
 		ts.events.push(Event{EventChanged, id})
@@ -1805,8 +1806,10 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		}
 		// A shell that marks its commands has said what ran (readShell), but
 		// not what runs in another shell inside it.
-		marked := r.Ran != nil && (r.Ran.Ended || r.Ran.Command != "")
-		if ran != "" && r.Kind == "shell" && !marked && (r.LastRan != ran || r.RanBefore != "") {
+		if run := r.Ran; run != nil && (run.Ended || run.Command != "") {
+			ran = run.Command
+		}
+		if ran != "" && r.Kind == "shell" && (r.LastRan != ran || r.RanBefore != "") {
 			r.LastRan, r.RanBefore, changed = ran, "", true
 		}
 		return changed

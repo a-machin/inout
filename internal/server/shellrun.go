@@ -66,19 +66,25 @@ func (ts *Tabs) readShell(id string, tm *term.Term) {
 	ts.update(id, func(r *store.TabRecord) bool { return ranInShell(r, run) })
 }
 
-// ranIdleLooks is how many looks in a row at a shell that has its own terminal
-// mean the command it's said to run has ended without a mark. One could fall
-// between two parts of a loop.
+// ranIdleLooks is how many looks in a row at a shell that's free mean the
+// command it's said to run has ended without a mark: one may come between the
+// prompt and the mark of what's typed at it.
 const ranIdleLooks = 2
 
-// ranIdleLocked takes a look at e, idle when its shell has the terminal, and
-// reports whether the command it's said to run has gone unmarked: an exec
-// inside a function, or hooks cleared while it ran. One that waits in the shell
-// itself (read) looks the same, and its end says how it went all the same.
-// ts.mu must be held.
-func (e *entry) ranIdleLocked(idle bool) bool {
+// shellFree reports whether a zsh whose own program, run with args, has the
+// terminal is at its prompt, or has been replaced. zsh turns bracketed paste on
+// at its prompt and off while anything runs, so a command that waits inside the
+// shell (read, or x=$(make)) isn't taken for the prompt.
+func shellFree(args []string, m store.Modes) bool {
+	return m.BracketedPaste || len(args) > 0 && strings.TrimPrefix(filepath.Base(args[0]), "-") != "zsh"
+}
+
+// ranIdleLocked takes a look at e, whose shell is free or isn't, and reports
+// whether the command it's said to run has gone unmarked: an exec inside a
+// function, or hooks cleared while it ran. ts.mu must be held.
+func (e *entry) ranIdleLocked(free bool) bool {
 	r := e.tab.Record
-	if !idle || r.Kind != "shell" || r.Ran == nil || r.Ran.Ended {
+	if !free || r.Kind != "shell" || r.Ran == nil || r.Ran.Ended {
 		e.ranIdle = 0
 		return false
 	}

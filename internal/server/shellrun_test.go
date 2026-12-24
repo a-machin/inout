@@ -62,11 +62,29 @@ func TestAClaudeThatDiedInAShellIsntStillRunning(t *testing.T) {
 	}
 }
 
+func TestShellFree(t *testing.T) {
+	prompt, running := store.Modes{BracketedPaste: true}, store.Modes{}
+	for name, c := range map[string]struct {
+		args []string
+		m    store.Modes
+		want bool
+	}{
+		"at its prompt":        {[]string{"-zsh"}, prompt, true},
+		"waiting in the shell": {[]string{"/bin/zsh", "-l"}, running, false},
+		"sh in its place":      {[]string{"sh"}, running, true},
+		"not known":            {nil, running, false},
+	} {
+		if got := shellFree(c.args, c.m); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // A command whose end is never marked isn't running for ever.
 func TestAnUnmarkedEndIsNoticed(t *testing.T) {
 	e := &entry{tab: Tab{Record: store.TabRecord{Kind: "shell", Ran: &protocol.ShellRun{Command: "reload", Started: 1000}}}}
-	for i, look := range []struct{ idle, over bool }{{true, false}, {false, false}, {true, false}, {true, true}} {
-		if got := e.ranIdleLocked(look.idle); got != look.over {
+	for i, look := range []struct{ free, over bool }{{true, false}, {false, false}, {true, false}, {true, true}} {
+		if got := e.ranIdleLocked(look.free); got != look.over {
 			t.Errorf("look %d: %v, want %v", i, got, look.over)
 		}
 	}

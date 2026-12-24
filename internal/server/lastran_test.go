@@ -34,6 +34,8 @@ func TestRanCommandLeavesSecretsOut(t *testing.T) {
 		"claude …":                      {"claude", "--resume", "abc"},
 		"echo …":                        {"echo", "hunter"},
 		"printf …":                      {"/usr/bin/printf", "hunter"},
+		"bw unlock …":                   {"bw", "unlock", "correct-horse-battery"},
+		"vault unseal …":                {"vault", "unseal", "hunter"},
 		"time echo …":                   {"time", "echo", "hunter"},
 	} {
 		if got := ranCommand(args); got != want {

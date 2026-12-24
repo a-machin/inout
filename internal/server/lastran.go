@@ -17,7 +17,7 @@ var (
 	ranWord    = regexp.MustCompile(`^[a-z][a-z:_-]*$`)
 	ranScript  = regexp.MustCompile(`^[A-Za-z][A-Za-z_-]*\.(sh|bash|zsh|py|rb|pl|php|js|mjs|ts)$`)
 	// ranSecret is a word that what follows may be the secret of.
-	ranSecret = regexp.MustCompile(`pass|pwd|secret|token|auth|login|key|cred`)
+	ranSecret = regexp.MustCompile(`pass|pwd|secret|token|auth|login|key|cred|unlock|unseal|crypt|phrase`)
 )
 
 // ranSays are the programs whose words are often a secret on its way into a
