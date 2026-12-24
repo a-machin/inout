@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -138,6 +139,7 @@ func TestAgentsLookInOneSession(t *testing.T) {
 
 func TestAgentsOpenASession(t *testing.T) {
 	srv, ts, ids, _ := oldSessions(t)
+	withState(ts, ids["onework"], "caller", claude.Done) // so a tab can be said to be opened by it
 	before := len(barIDs(ts))
 	for _, session := range []string{"s2", "nope", ""} {
 		if _, why := opCall(t, srv, "session-open", ids["onework"], map[string]any{"session": session}); !strings.Contains(why, "that this one may read") {
@@ -157,8 +159,8 @@ func TestAgentsOpenASession(t *testing.T) {
 		t.Fatalf("opened %+v: %+v", got, tab)
 	}
 	// Opening it doesn't make it the caller's to type into.
-	if _, why := opCall(t, srv, "send-tab", ids["onework"], map[string]any{"id": got.ID, "text": "hi"}); why == "" {
-		t.Error("the session that opened it could type into it")
+	if _, why := opCall(t, srv, "send-tab", ids["onework"], map[string]any{"id": got.ID, "text": "hi"}); !strings.Contains(why, "wasn't opened by this session") {
+		t.Errorf("typing into it: %q", why)
 	}
 	id := got.ID
 	if opAnswer(t, srv, "session-open", ids["onework"], map[string]any{"session": "s1"}, &got); !got.Existing || got.ID != id {
@@ -167,7 +169,7 @@ func TestAgentsOpenASession(t *testing.T) {
 }
 
 func TestAgentsReadNotifications(t *testing.T) {
-	srv, _, ids, _ := oldSessions(t)
+	srv, ts, ids, _ := oldSessions(t)
 	now := time.Now()
 	add := func(ago time.Duration, tab, project, kind, text string) {
 		srv.history.add(protocol.Notification{At: now.Add(-ago).UnixMilli(), Tab: tab, Name: "x", Project: project, Kind: kind, Text: text})
@@ -180,6 +182,9 @@ func TestAgentsReadNotifications(t *testing.T) {
 		Notifications []struct{ At, Kind, Tab, Name, Project, Text string }
 		More          int
 	}
+	// About a tab of the same repo, in no project: its tab is why it can be read.
+	add(4*time.Hour, "c3", "", protocol.NotifyDone, "of the repo")
+	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = "/r"; return true })
 	read := func(caller string, args map[string]any) (a answer) {
 		t.Helper()
 		opAnswer(t, srv, "notifications-list", ids[caller], args, &a)
@@ -192,7 +197,7 @@ func TestAgentsReadNotifications(t *testing.T) {
 		return out
 	}
 	got := read("onework", nil)
-	if len(got.Notifications) != 2 || got.Notifications[0].Kind != "needs_you" || got.Notifications[0].Tab != ids["onemain"] || got.Notifications[1].Text != "yesterday" {
+	if len(got.Notifications) != 3 || got.Notifications[1].Text != "of the repo" || got.Notifications[0].Kind != "needs_you" || got.Notifications[0].Tab != ids["onemain"] || got.Notifications[2].Text != "yesterday" {
 		t.Fatalf("a session read %+v", got)
 	}
 	if text := got.Notifications[0].Text; strings.Contains(text, "hunter2") || !strings.HasPrefix(text, "Which key?") {
@@ -207,7 +212,7 @@ func TestAgentsReadNotifications(t *testing.T) {
 	if got := texts(read("onemain", map[string]any{"hours": 24})); slices.Contains(got, "yesterday") || !slices.Contains(got, "payroll done") {
 		t.Errorf("the last day: %q", got)
 	}
-	if got := read("onework", map[string]any{"limit": 1}); len(got.Notifications) != 1 || got.More != 1 {
+	if got := read("onework", map[string]any{"limit": 1}); len(got.Notifications) != 1 || got.More != 2 {
 		t.Errorf("one of them: %+v", got)
 	}
 }
@@ -229,5 +234,82 @@ func TestFindingAsAMainAgentIsChecked(t *testing.T) {
 		if !asMainAgent[op] {
 			t.Errorf("%s isn't checked", op)
 		}
+	}
+}
+
+// longKey is made up: long, with upper case, lower case and digits, as a key is.
+const longKey = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA3bC5dE7fG9hJ2kL"
+
+// What an agent reads may have been cut short before, which must not leave
+// part of a key that's no longer seen to be one.
+func TestAgentsDontGetPartOfAKey(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	ts.record.Closed(store.TabEntry{At: saidAt.UnixMilli(), Record: store.TabRecord{ID: "c1", Name: "Keys token=abcdefabcdef1234", Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: "s1", ProjectID: "one", Repo: dir, NoteID: "n1"}})
+	notes := filepath.Join(dir, ".nvim", "fterm", "notes")
+	must(t, os.MkdirAll(notes, 0o700))
+	must(t, os.WriteFile(filepath.Join(notes, "n1.claude.json"), []byte(`{"session":"s1","decisions":["`+strings.Repeat("word ", 72)+`prefix `+longKey+`"]}`), 0o600))
+	inside, why := opCall(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix", "session": "s1"})
+	if why != "" || !strings.Contains(inside, `"part":"decided"`) {
+		t.Fatalf("inside it: %q %s", why, inside)
+	}
+	list, _ := opCall(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "prefix"})
+	srv.history.add(protocol.Notification{At: time.Now().UnixMilli(), Tab: ids["onework"], Name: "Keys token=abcdefabcdef1234", Project: "one", Kind: protocol.NotifyDone, Text: claude.OneLine(strings.Repeat("word ", 32) + longKey)})
+	news, _ := opCall(t, srv, "notifications-list", ids["onework"], nil)
+	if !strings.Contains(news, "word word") {
+		t.Errorf("news %s", news)
+	}
+	for what, got := range map[string]string{"inside": inside, "the list": list, "notifications": news} {
+		if strings.Contains(got, longKey[:8]) || strings.Contains(got, "abcdef") {
+			t.Errorf("%s: part of a key: %s", what, got)
+		}
+		if !strings.Contains(got, "not a request to you") {
+			t.Errorf("%s: doesn't say what it is: %s", what, got)
+		}
+	}
+}
+
+// An ordinary session can't get, by opening an old session, what it's refused
+// by name: an archived project brought back, or a main agent started.
+func TestOpeningASessionStartsNoMainAgent(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	ts.update(ids["onework"], func(r *store.TabRecord) bool { r.Repo = "/r"; return true })
+	mustCreate(t, srv, "Gone")
+	must(t, srv.work.Archive("gone"))
+	closed := func(id, session, project, key string) {
+		ts.record.Closed(store.TabEntry{At: saidAt.UnixMilli(), Record: store.TabRecord{ID: id, Name: id, Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: session, ProjectID: project, Key: key, Repo: "/r"}})
+		saidIn(t, ts, session, "Something.")
+	}
+	closed("c4", "s4", "gone", "1A")
+	closed("c5", "s5", "one", "main")
+	before := len(barIDs(ts))
+	for session, want := range map[string]string{
+		"s4": "its project is archived, and only the harness or a main agent can bring it back",
+		"s5": "it was a main agent's session, and only the harness or a main agent can open one again",
+	} {
+		if _, why := opCall(t, srv, "session-open", ids["onework"], map[string]any{"session": session}); why != want {
+			t.Errorf("%s: %q", session, why)
+		}
+	}
+	if p, _ := srv.work.Get("gone"); !p.Archived || len(barIDs(ts)) != before {
+		t.Error("it was opened, or its project brought back")
+	}
+	if _, why := opCall(t, srv, "session-open", ids["onemain"], map[string]any{"session": "s4"}); why != "" {
+		t.Errorf("a main agent: %q", why)
+	}
+	if p, _ := srv.work.Get("gone"); p.Archived {
+		t.Error("a main agent opened it, and its project is still archived")
+	}
+}
+
+// An open session is found by its name, and one that never had a
+// conversation, such as a shell, isn't there to be opened.
+func TestAgentsFindSessionsByName(t *testing.T) {
+	srv, ts, ids, dir := oldSessions(t)
+	ts.update(ids["onemain"], func(r *store.TabRecord) bool { r.ClaudeSession = "live"; return true })
+	ts.record.Closed(store.TabEntry{At: saidAt.UnixMilli(), Record: store.TabRecord{ID: "sh", Name: "onemain shell", Renamed: true, Kind: "command", Cwd: dir, ProjectID: "one"}})
+	var got foundAnswer
+	opAnswer(t, srv, "sessions-find", ids["onework"], map[string]any{"text": "onemain"}, &got)
+	if len(got.Sessions) != 1 || got.Sessions[0].Session != "live" || got.Sessions[0].Tab != ids["onemain"] {
+		t.Errorf("found %+v", got)
 	}
 }
