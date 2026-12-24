@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -77,7 +78,7 @@ func (s *Server) registerClaudeCalls() {
 			return hookAnswer{}, nil
 		}
 		ans := s.handOver(caller, a.Event)
-		if note := s.same.hook(caller, a.Event); note != "" {
+		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
 		return ans, nil

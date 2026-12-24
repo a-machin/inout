@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -107,6 +108,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	srv.spend.Log = paths.TokenUse()
+	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
+		log.Printf("server: couldn't shorten the count of tokens: %v", err)
+	}
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -428,7 +433,9 @@ type Server struct {
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
-	host          *plugin.Host
+	host *plugin.Host
+	// spend is asked before anything of the server's own spends tokens.
+	spend         *spend.Gate
 	same          *samePlaces // which sessions have changed the same place
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
@@ -639,6 +646,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
+		spend:          spend.New(spend.Level(tabs.cfg().TokenUse)),
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		projectSet:     map[string]projectSet{},
@@ -682,6 +690,15 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		Gone:     s.pluginGone,
 	})
 	s.same = newSamePlaces(s)
+	// The windows show whether sessions are told, so they hear of a change.
+	s.spend.Changed(func(spend.Level) {
+		if s.begin() {
+			go func() {
+				defer s.wg.Done()
+				s.resendTabs()
+			}()
+		}
+	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onSaid(s.saidMoved)

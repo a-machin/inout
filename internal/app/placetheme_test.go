@@ -61,6 +61,7 @@ func TestSwitchingWithLightAndDark(t *testing.T) {
 	if v := fileValue(t, path, "theme"); v != `{"light":"light","dark":"dark"}` {
 		t.Fatalf("choosing the dark side's wrote %s", v)
 	}
+	h.press("esc")
 	if h.m.themes != nil || !h.m.placeShowing() {
 		t.Error("it should be back in the settings")
 	}

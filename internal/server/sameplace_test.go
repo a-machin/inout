@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -211,10 +212,16 @@ func TestSamePlaceOnLowTokenUse(t *testing.T) {
 	}
 }
 
-// Until the setting's check is wired in, nothing is told.
-func TestSamePlaceTellsNothingUnchecked(t *testing.T) {
-	if !newSamePlaces(&Server{}).low() {
-		t.Error("a session would be told with nothing checking token use: this test goes once the setting's check is in")
+// Whether a session is told goes by the token use setting, as it is now.
+func TestSamePlaceGoesByTokenUse(t *testing.T) {
+	gate := spend.New(spend.Low)
+	p := newSamePlaces(&Server{spend: gate})
+	if !p.low() {
+		t.Error("on low a session would be told")
+	}
+	gate.Set(spend.High)
+	if p.low() {
+		t.Error("on high no session would be told")
 	}
 }
 

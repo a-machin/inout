@@ -144,7 +144,7 @@ func TestTheWeeklyLookFollowsItsRunWithoutClaude(t *testing.T) {
 	ctx := srv.untilClosed()
 	withoutClaude(t)()
 	t.Setenv("HOME", home)
-	id, err := runner.Start(ctx, true)
+	id, err := runner.Start(ctx, true, true)
 	must(t, err)
 	withoutClaude(t)
 	t.Setenv("HOME", home)

@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -80,10 +81,7 @@ func newSamePlaces(s *Server) *samePlaces {
 	p := &samePlaces{changed: s.resendTabs, begin: s.begin, end: s.wg.Done, done: s.done, now: time.Now, edit: afterEdit, other: afterOther,
 		in: map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{}}
 	p.tabs = s.tabs.Listed
-	// TOKEN USE: the setting's one check goes here, in place of true, and the
-	// windows are sent the tabs again when it changes (resendTabs). Until it
-	// does nothing is told, as nothing may be spent unchecked.
-	p.low = func() bool { return true }
+	p.low = func() bool { return s.spend.Level() == spend.Low }
 	return p
 }
 

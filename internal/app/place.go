@@ -74,9 +74,20 @@ type placeEditor interface {
 	Unsaved() string
 }
 
-// placeFills is an editor that needs the room its setting's sentence takes in a
-// small window, once it has been gone into.
+// placeStrip is an editor that can be used with the settings moved aside.
+type placeStrip interface {
+	Strip(m *Model, w int) []string // three lines at most
+	StripHit(m *Model, w, x, y int) (placeHit, bool)
+}
+
+// placeFills is an editor that needs the room its setting's sentence takes in
+// a small window, once it has been gone into.
 type placeFills interface{ Fills() bool }
+
+// placeHover is an editor that says what a click at x, y of its room would act on.
+type placeHover interface {
+	Hover(m *Model, x, y int) hoverSpot
+}
 
 // placeItem is a row of an editor's.
 type placeItem struct {
@@ -117,6 +128,44 @@ func (m *Model) openSettings() tea.Cmd {
 	return m.OpenScope(GlobalFloat, settingsTab)
 }
 
+// openPlaceOn opens the place with the row id selected, and gone into when into.
+// Something typed there that isn't saved keeps it where it is, and says so.
+func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
+	var cmd tea.Cmd
+	if !m.placeShowing() {
+		if cmd = m.OpenScope(GlobalFloat, settingsTab); !m.placeShowing() {
+			return cmd
+		}
+	}
+	p := m.settingsPage
+	i := slices.IndexFunc(p.rows, func(r settingRow) bool { return r.id() == id })
+	if i < 0 { // one that's listed a row for each thing in it
+		if i = slices.IndexFunc(p.rows, func(r settingRow) bool { return settingRow{project: r.project, key: r.key}.id() == id }); i >= 0 {
+			id, into = p.rows[i].id(), false
+		}
+	}
+	p.justType = true // so that no refused form comes back over what was asked for
+	if i < 0 || p.sel == id && p.inside {
+		return cmd
+	}
+	if p.sel != id {
+		if !m.mayLeave(id) {
+			return cmd
+		}
+		p.drop()
+	}
+	if !m.placeGroup(cmp.Or(groupOf(p.rows[i]), p.group)) || p.at(id) < 0 || !m.placeSelect(id) {
+		return cmd
+	}
+	if into {
+		if m.placeInto(); p.rows[i].typed() && m.editorNow() == nil {
+			m.placeAct(p.rows[i])
+		}
+	}
+	m.placeScroll()
+	return cmd
+}
+
 // openProjectSettings opens the place on project id's own settings, and closes
 // it when that's what it shows. The top level is no project, so it has the main
 // settings, and says so.
@@ -138,13 +187,17 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 	}
 	cmd := m.OpenScope(GlobalFloat, settingsTab)
 	if p := m.settingsPage; m.placeShowing() {
-		if p.here != id && !m.mayLeave() {
+		if p.here != id && !m.mayLeave("project "+id) {
 			return cmd // it's another project's that something is typed for
 		}
 		if p.here == id && p.beingSaved() {
 			return cmd // it's kept until it's known to be saved
 		}
+		if p.here != id {
+			p.drop()
+		}
 		p.here = id
+		p.justType = true
 		m.placeTook()
 		m.placeGroup(groupProject)
 		m.sayRowless()
@@ -159,20 +212,13 @@ type settingsPlace struct{}
 // Shown reads everything again. Where it was, and what was being typed, stay.
 func (settingsPlace) Shown(m *Model) {
 	m.settingsShut = time.Time{}
-	p := m.settingsPage
-	if p == nil {
-		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
-		m.settingsPage = p
-	}
+	p := m.settingsPageMade()
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
 	if _, ok := p.row(); m.unsaved() == "" && !p.beingSaved() && (ok || !p.typing()) {
 		p.drop() // letters find again
 	}
-	p.usually = map[string]any{}
-	for _, set := range settings.List() {
-		p.usually[set.Name] = set.Default()
-	}
+	p.usual()
 	if !p.typing() {
 		p.here = m.projectHere()
 	}
@@ -181,6 +227,15 @@ func (settingsPlace) Shown(m *Model) {
 	}
 	m.settingsRead()
 	m.placeFactsRead()
+	m.readOwnUse()
+	if r, ok := p.row(); p.finding() && !p.typing() && !p.inside && m.unsaved() == "" {
+		// The last search is over with, and what it found is where it's in its group.
+		m.placeGroup(cmp.Or(groupOf(r), p.group))
+		if ok && p.at(r.id()) >= 0 {
+			m.placeSelect(r.id())
+		}
+		m.placeScroll()
+	}
 	if p.broken != nil && !p.typing() && !p.finding() && !p.inside { // what puts it right
 		m.placeSelect(settingRow{key: brokenKey}.id())
 		m.placeScroll()
@@ -191,6 +246,24 @@ func (settingsPlace) Shown(m *Model) {
 		}
 		return nil
 	}})
+}
+
+// settingsPageMade is the place's state, made the first time it's needed: as it
+// opens, or for the palette.
+func (m *Model) settingsPageMade() *settingsPage {
+	if m.settingsPage == nil {
+		m.settingsPage = &settingsPage{set: m.set, group: "Look", find: NewInput("", false), nav: keys.NewNav(m.set.Vim)}
+		m.settingsPage.usual()
+	}
+	return m.settingsPage
+}
+
+// usual takes each setting's default.
+func (p *settingsPage) usual() {
+	p.usually = map[string]any{}
+	for _, set := range settings.List() {
+		p.usually[set.Name] = set.Default()
+	}
 }
 
 // settingsRead has the place show the settings as the window has them now,
@@ -216,6 +289,11 @@ func (m *Model) placeTook() {
 		e.Took(m)
 	}
 	p.moves, p.before = m.placeMoves(), m.placeBefores()
+	first := m.terminalHints()[0]
+	p.barKeys = first.Key + " " + first.Label
+	if k := m.rowKey(keys.NewTab); k != "" {
+		p.barKeys += " · " + k + " new shell"
+	}
 	p.rows = m.settingsRows()
 	entries := make([]settings.Entry, len(p.rows))
 	for i, r := range p.rows {
@@ -502,7 +580,7 @@ func (m *Model) unsaved() string {
 	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !p.beingSaved() {
 		return "What you typed"
 	}
-	if p.input != nil && p.typed() != p.opened {
+	if p.input != nil && p.typed() != p.opened && !p.beingSaved() {
 		return "What you typed"
 	}
 	if e := m.editor(r.project, r.key); e != nil && p.inside {
@@ -518,12 +596,16 @@ func (m *Model) holdsText() bool {
 	return p.typing() && (m.unsaved() != "" || p.beingSaved())
 }
 
-// mayLeave reports whether the selected row can be left. The first time that
-// would lose something it says so instead, and the second time it's let go.
-func (m *Model) mayLeave() bool {
+// mayLeave reports whether the selected row can be left for what to names. The
+// first time that would lose something it says so instead, and asked for the
+// same again it's let go. Anything else asked for is a first time too.
+func (m *Model) mayLeave(to string) bool {
 	p := m.settingsPage
-	if lost := m.unsaved(); lost != "" && !p.leaving {
-		p.leaving, p.said = true, upperFirst(lost)+" isn't saved. The same again leaves without it."
+	if lost := m.unsaved(); lost != "" && (!p.leaving || p.leavingFor != to) {
+		if r, ok := p.row(); ok && r.project != "" {
+			lost += " for " + m.projectName(r.project)
+		}
+		p.leaving, p.leavingFor, p.said = true, to, upperFirst(lost)+" isn't saved. The same again leaves without it."
 		return false
 	}
 	return true
@@ -531,13 +613,13 @@ func (m *Model) mayLeave() bool {
 
 // shutBox closes the open text box, when there is one, as something else is
 // changing the setting it's for. It reports false for one with something in it
-// that would be lost, which it says the first time.
-func (m *Model) shutBox() bool {
+// that would be lost, which it says the first time it's for to.
+func (m *Model) shutBox(to string) bool {
 	p := m.settingsPage
 	if !p.typing() {
 		return true
 	}
-	if !m.mayLeave() {
+	if !m.mayLeave(to) {
 		return false
 	}
 	p.input, p.box, p.leaving, p.said = nil, nil, false, ""
@@ -550,7 +632,7 @@ func (m *Model) placeSelect(id string) bool {
 	if id == p.sel {
 		return true
 	}
-	if !m.mayLeave() {
+	if !m.mayLeave(id) {
 		return false
 	}
 	p.drop()
@@ -581,22 +663,25 @@ func (m *Model) placeMove(n int) {
 	}
 }
 
-// placeGroup shows a group, with nothing typed.
-func (m *Model) placeGroup(group string) {
+// placeGroup shows a group, with nothing typed. It's false when something typed
+// that isn't saved keeps the place where it is.
+func (m *Model) placeGroup(group string) bool {
 	p := m.settingsPage
-	if !m.mayLeave() {
-		return
+	if !m.mayLeave(group) {
+		return false
 	}
 	p.drop()
 	p.find, p.group = NewInput("", false), group
 	p.relist(p.group != groupChanged)
 	m.placeGone()
+	return true
 }
 
 // placeStep goes to the next group that way, round the ends. From what typing
 // found it first goes to the group of the setting that's selected.
 func (m *Model) placeStep(by int) {
 	p := m.settingsPage
+	p.justType = true // so that no refused form comes back over it
 	groups := p.groups()
 	if r, ok := p.row(); ok && p.finding() {
 		if m.placeGroup(cmp.Or(groupOf(r), p.group)); !p.finding() {

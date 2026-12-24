@@ -1,7 +1,6 @@
 package record
 
 import (
-	"context"
 	"sync"
 	"time"
 )
@@ -53,6 +52,9 @@ func (s *Scheduler) queue(j Job, now bool) {
 		t = &tabRuns{}
 		s.tabs[j.Tab] = t
 	}
+	// One the user asked for that hasn't started stays asked for, whichever
+	// turn it's then for.
+	j.Asked = j.Asked || (t.timer != nil || t.again) && t.job.Asked
 	t.job = j
 	wait := s.settle
 	if now {
@@ -77,6 +79,23 @@ func (s *Scheduler) Pending(tab string) bool {
 	defer s.mu.Unlock()
 	t := s.tabs[tab]
 	return t != nil && (t.timer != nil || t.again)
+}
+
+// DropUnasked drops every update still to start that the user didn't ask for.
+// One going now isn't ended: its Permit does that.
+func (s *Scheduler) DropUnasked() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tab, t := range s.tabs {
+		if t.job.Asked {
+			continue
+		}
+		t.again = false
+		if t.timer != nil {
+			t.timer.Stop()
+			delete(s.tabs, tab)
+		}
+	}
 }
 
 // Forget drops the tab's updates: one still settling never starts, and a run
@@ -122,8 +141,8 @@ func (s *Scheduler) mayWrite(j Job) bool { return s.MayWrite == nil || s.MayWrit
 // Update is one update of the job's record: Run, then Write if MayWrite still
 // allows it. wrote says whether the record was written; v is the record either
 // way when err is nil.
-func (s *Scheduler) Update(ctx context.Context, j Job) (v any, wrote bool, err error) {
-	v, err = Run(ctx, j)
+func (s *Scheduler) Update(j Job) (v any, wrote bool, err error) {
+	v, err = Run(j)
 	if err != nil {
 		return nil, false, err
 	}

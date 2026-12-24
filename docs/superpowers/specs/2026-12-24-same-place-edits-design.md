@@ -78,9 +78,9 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 
 Token use: on high, one line added to a session as it edits, 211 characters in the example above (about 50 tokens), at most once for each pair of sessions and file until InOut restarts, and up to three at once. Nothing on low. No model is called and nothing is typed into a session.
 
-On low the mark and the Session block's lines stay, as they come from git and cost nothing. The block then says "Off: token use is low", and a click on it opens Settings. A clash that wasn't said on low is said at the next edit there once it's back on high. There's no key to send the note once, as the mark already says what it would.
+On low the mark and the Session block's lines stay, as they come from git and cost nothing. The block then says "Off: token use is low", and a click on it opens the setting. A clash that wasn't said on low is said at the next edit there once it's back on high. There's no key to send the note once, as the mark already says what it would.
 
-The check goes in one place, marked TOKEN USE in `newSamePlaces` (internal/server/sameplace.go). Until the setting is there that place says low, so no session is told anything. This branch waits for the setting before it merges.
+The setting is asked twice: before a clash is noted as told, and as the line is added to the hook's answer. It's `same-place` on the list in internal/spend/list.go.
 
 ## When my turn comes
 
