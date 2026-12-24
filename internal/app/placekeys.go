@@ -479,11 +479,14 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
 		room := l.editor(m)
-		if e.Kind == MousePress && !p.inside {
+		p.entering = e.Kind == MousePress && !p.inside
+		if p.entering {
 			m.placeIntoBy("")
 		}
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
-		return ed.Mouse(m, e)
+		cmd := ed.Mouse(m, e)
+		p.entering = false
+		return cmd
 	}
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil

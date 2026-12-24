@@ -370,6 +370,9 @@ type settingsPage struct {
 
 	rows    []settingRow
 	editors map[string]placeEditor
+	// entering is whether the click being handled is the one that goes into an
+	// editor, which was drawn as it is from outside.
+	entering bool
 	// giveBack puts back what was typed for a change that wasn't saved.
 	giveBack func(m *Model)
 	finder   *settings.Finder

@@ -327,6 +327,9 @@ func (p *settingsPage) relist(best bool) {
 	case p.finding():
 		// The groups in the order of the best thing found in each.
 		found := slices.DeleteFunc(p.finder.Find(p.find.Value()), func(i int) bool { return p.rows[i].kind == rowChange || p.rows[i].key == olderKey })
+		if has := p.keyRows(p.find.Value()); len(has) > 0 {
+			found = append(has, slices.DeleteFunc(found, func(i int) bool { return slices.Contains(has, i) })...)
+		}
 		var order []string
 		by := map[string][]int{}
 		for _, i := range found {

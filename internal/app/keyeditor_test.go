@@ -507,6 +507,50 @@ func TestAKeyThatCantBeSaved(t *testing.T) {
 	}
 }
 
+// One click on "Use default" is enough, though the row was drawn from outside,
+// without what the last change meant.
+func TestOneClickFromOutside(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {80, 24}} {
+		h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+		h.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		h.press("enter", "ctrl+r")
+		h.update(nil)
+		h.press("esc")
+		if h.m.settingsPage.inside {
+			t.Fatal("still inside")
+		}
+		wantSaid(t, "from outside", room(h), "While this has ^r, your sessions don't get it.", "search what you've typed before")
+		clickOn(t, h, "Use default", 1)
+		h.update(nil)
+		wantFile(t, path, "keys", "")
+	}
+}
+
+func TestTypingAKeyFindsWhatHasIt(t *testing.T) {
+	for _, typed := range []string{"ctrl+r", "^r"} {
+		h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+r"}}`)
+		h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+		for _, r := range typed {
+			h.press(string(r))
+		}
+		if r := h.m.rowNow(); r.item != string(keys.Zoom) {
+			t.Errorf("%s finds %q first", typed, r.label)
+		}
+	}
+}
+
+func TestNoKeyWhileWaiting(t *testing.T) {
+	h, path := keysPage(t, `{"vim": false}`, keys.NewTab)
+	h.press("enter")
+	clickOn(t, h, "No key", 1)
+	h.update(nil)
+	if editorOf(h).step == keyAsk {
+		h.press("enter")
+		h.update(nil)
+	}
+	wantFile(t, path, "keys", `{"new-tab":""}`)
+}
+
 func TestChangingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+p"}}`)
 	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
