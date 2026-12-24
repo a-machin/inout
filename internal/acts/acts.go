@@ -5,7 +5,6 @@ package acts
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -127,16 +126,6 @@ var whyNot = map[string]string{
 	"list-down": inList, "list-up": inList, "list-top": inList, "list-bottom": inList, "list-open": inList, "list-back": inList,
 	"list-fold": "fold and unfold do that for the heading you name", "search": needsHands, "next-link": inList, "prev-link": inList,
 	"record": "record-float opens it", "new-project": "project_create makes one", "archive": "project_close archives one", "restore": "project_restore brings one back",
-}
-
-// FinishQuestion is what the user is asked before n sessions are asked to finish
-// up.
-func FinishQuestion(n int) (title, body string) {
-	title = "Ask 1 working session to finish up and stop?"
-	if n != 1 {
-		title = "Ask " + strconv.Itoa(n) + " working sessions to finish up and stop?"
-	}
-	return title, "Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on."
 }
 
 // All is every action an agent can run, those that go nowhere first.

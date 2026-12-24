@@ -14,7 +14,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -81,8 +80,8 @@ func (m *Model) finishUp() tea.Cmd {
 		m.notice = "No session is working"
 		return nil
 	}
-	title, body := acts.FinishQuestion(n)
-	m.ask(title, body, "ask them", "not now", func() tea.Cmd {
+	m.ask("Ask "+plural(n, "working session")+" to finish up and stop?",
+		"Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on.", "ask them", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeFinishUp})
 		return m.openFinish(true)
 	})
