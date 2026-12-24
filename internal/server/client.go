@@ -544,7 +544,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		go func() {
 			if _, err := c.srv.repoHomeFor(m.Project); err != nil {
-				c.fail(m.ID, err.Error())
+				c.failFor(m.ID, "", err)
 				return
 			}
 			c.srv.resendTabs()
@@ -1718,6 +1718,16 @@ func (c *client) keptIn(project string) bool {
 	return kept
 }
 
+// failFor is fail with err after what it stopped, or with only the reason when
+// that's a noClaude, however far down.
+func (c *client) failFor(id, what string, err error) {
+	var none noClaude
+	if errors.As(err, &none) {
+		what, err = "", none
+	}
+	c.fail(id, what+err.Error())
+}
+
 // harness opens the harness for the window's float (see openHarness)
 // and only then tells the window which tab it is, so the window never
 // shows it before it is ready. With m.Project set it is that project's
@@ -1727,7 +1737,7 @@ func (c *client) harness(m protocol.Message) {
 	if m.Project != "" {
 		var err error
 		if id, err = c.srv.startMain(m.Project, c.onNow()); err != nil {
-			c.fail(m.ID, "The harness couldn't be started: "+err.Error())
+			c.failFor(m.ID, "The harness couldn't be started: ", err)
 			return
 		}
 	} else {
@@ -1735,7 +1745,7 @@ func (c *client) harness(m protocol.Message) {
 	}
 	switch {
 	case id == "":
-		c.fail(m.ID, "the harness couldn't be opened")
+		c.failFor(m.ID, "", c.srv.tabs.noHarness())
 		return
 	case c.srv.tabs.Get(id) == nil:
 		c.fail(m.ID, "the harness is still starting")
