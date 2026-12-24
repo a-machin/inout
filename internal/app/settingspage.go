@@ -411,6 +411,7 @@ type settingsPage struct {
 	kept        bool                  // it's the second
 	opened      string                // what the text box opened with
 	refusedText map[string]settingAsk // by row, what was typed and left while it was being saved, and then wasn't
+	barKeys     string                // the bottom bar in the pictures, with the keys as they're set
 	mixed       bool                  // a colour's box was the last thing used, not its choices
 	leaving     bool                  // leaving has been asked for once, with something unsaved
 	mix         colourDials           // the dials while a colour is typed

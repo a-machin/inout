@@ -511,9 +511,9 @@ func (e *keyEditor) Hints(m *Model) []Hint {
 	}
 	c := choices[max(min(e.at, len(choices)-1), 0)]
 	if e.step == keyAsk {
-		return []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}, {Key: "esc", Label: "leave it as it was", Press: "esc"}}
+		return []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "move"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
-	out := []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
+	out := []Hint{{Key: "⏎", Label: "do it", Press: "enter"}, {Key: "↑/↓", Label: "move"}}
 	if c.keys != nil {
 		out[0].Label = "press a new key"
 	}

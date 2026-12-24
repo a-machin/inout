@@ -277,6 +277,10 @@ func (m *Model) placeTook() {
 		e.Took(m)
 	}
 	p.moves, p.before = m.placeMoves(), m.placeBefores()
+	p.barKeys = shortKey(m.keymap.Prefix()) + " prefix"
+	if k := m.rowKey(keys.NewTab); k != "" {
+		p.barKeys += " · " + k + " new shell"
+	}
 	p.rows = m.settingsRows()
 	entries := make([]settings.Entry, len(p.rows))
 	for i, r := range p.rows {

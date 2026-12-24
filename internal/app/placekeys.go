@@ -672,19 +672,16 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if c, ok := p.toUndo(); ok && p.canUndo(c) {
 		undo = []Hint{{Key: "^z", Label: "undo", Press: "ctrl+z"}}
 	}
-	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
-	if narrow {
-		esc.Label = "back"
-	}
+	esc := Hint{Key: "esc", Label: "back", Press: "esc"}
 	switch {
 	case p.aside && !(p.inside && m.stripEditor() != nil):
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
 	case p.mixing(r):
-		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, m.escTyping(fieldHints("save"))...)
 	case p.box != nil:
 		return slices.Insert(fieldHints("save"), 1, Hint{Key: "⇧⏎", Label: "new line", Press: "shift+enter"})
 	case p.typing():
-		return fieldHints("save")
+		return m.escTyping(fieldHints("save"))
 	case p.inside && m.editorNow() != nil:
 		out := m.editorNow().Hints(m)
 		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" }) {
@@ -706,7 +703,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		switch {
 		case p.stuck(r):
 		case r.picks():
-			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
+			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "move"}}
 		case r.kind == rowNumber:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}, {Key: "←/→", Label: "change"}}
 		case r.kind == rowShown:
@@ -750,23 +747,31 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	}
 	out = append(out, into...)
 	out = append(out, undo...)
-	shut := Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings}
-	if narrow && !p.moving && p.find.Value() == "" {
-		return append(out, shut)
+	if !narrow {
+		out = append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"})
 	}
-	if m.set.Vim && !p.moving {
-		if narrow {
-			return append(out, Hint{Key: "esc", Label: "stop typing", Press: "esc"})
-		}
-		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"}, shut)
-	}
+	esc.Label = "close"
 	if p.find.Value() != "" {
-		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})
+		esc.Label = "clear"
 	}
-	if narrow {
-		return append(out, Hint{Key: "esc", Label: "close", Press: "esc"})
+	if m.set.Vim && !p.moving { // the first stops the typing
+		esc.Key, esc.Press = escTwice, escTwice
 	}
-	return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+	return append(out, esc)
+}
+
+// escTwice is how a way out that takes two escs is said, and what a click on
+// it presses.
+const escTwice = "esc esc"
+
+// escTyping is hs with the way out of the open box as it is now: with vim keys
+// the first esc only stops the typing.
+func (m *Model) escTyping(hs []Hint) []Hint {
+	if in := m.settingsPage.input; in != nil && m.set.Vim && !in.Normal() {
+		hs = slices.Clone(hs)
+		hs[len(hs)-1].Key, hs[len(hs)-1].Press = escTwice, escTwice
+	}
+	return hs
 }
 
 // placeBack is what putting r back is called.

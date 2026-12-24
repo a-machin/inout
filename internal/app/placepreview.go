@@ -286,7 +286,7 @@ func (m *Model) previewWindow(w int, boxes, strip, top, hints bool) []string {
 		out = append(out, a[i]+b[i]+c[i])
 	}
 	if hints {
-		out = append(out, plain.Foreground(t.Muted).Render(ansi.Truncate(" ^b prefix · ^t new shell", w, "")))
+		out = append(out, plain.Foreground(t.Muted).Render(ansi.Truncate(" "+m.settingsPage.barKeys, w, "…")))
 	}
 	return out
 }

@@ -667,12 +667,8 @@ func (m *Model) themesHints() []Hint {
 		}
 		out = append(out, Hint{Key: "x", Label: "delete", Press: "x"})
 	}
-	esc := "back to the list"
-	if m.w < 100 {
-		esc = "back"
-	}
+	esc := "back"
 	if r.ID != m.look.id { // it's only being looked at
-		esc = "go back"
 		if i := themeAt(p.all, m.look.id); i >= 0 && ansi.StringWidth(p.all[i].Name) <= 16 {
 			esc = "keep " + p.all[i].Name
 		}

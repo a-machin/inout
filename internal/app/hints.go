@@ -466,6 +466,9 @@ func (m *Model) programHintsChanged(was []Hint) {
 // field only ends its insert mode: a click on "esc cancel" presses it again,
 // so it does what it says.
 func (m *Model) pressHint(name string) tea.Cmd {
+	if name == escTwice { // Settings' own, which knows when it takes two
+		return tea.Batch(m.key(keyPress("esc")), m.key(keyPress("esc")))
+	}
 	field := m.openField()
 	cmd := m.key(keyPress(name))
 	if name == "esc" && field != nil && m.openField() == field {
