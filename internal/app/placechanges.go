@@ -345,11 +345,12 @@ type refusedForm struct {
 
 // placeFormsBack puts the first form that was refused back in the room. When
 // something has been pressed since it was saved, that waits until nothing is
-// gone into, looked for or typed, so that the keys aren't taken halfway. It's
+// gone into, looked for or typed, so that the keys aren't taken halfway, and
+// it never opens under a question, a pop-up or half a shortcut. It's
 // asked after everything that comes to the window.
 func (m *Model) placeFormsBack() {
 	p := m.settingsPage
-	if p == nil || len(p.formsBack) == 0 || m.saving() || !m.placeShowing() || p.typing() || m.unsaved() != "" {
+	if p == nil || len(p.formsBack) == 0 || m.mode != modeTab || m.saving() || !m.placeShowing() || p.typing() || m.unsaved() != "" {
 		return
 	}
 	first := p.formsBack[0]

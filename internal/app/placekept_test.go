@@ -418,6 +418,7 @@ func TestOnlyTheLastRefusedSaveComesBack(t *testing.T) {
 func TestARefusedFormWaitsForWhatWasAskedFor(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"vim": false}`)
 	p, came := h.m.settingsPage, 0
+	p.justType = false // as after a click
 	p.formsBack = []refusedForm{{presses: p.presses - 1, back: func(*Model) { came++ }}}
 	h.m.openNotifySettings()
 	h.m.placeFormsBack()
@@ -457,5 +458,52 @@ func TestARefusedPluginTextStaysText(t *testing.T) {
 		if got := fileValue(t, path, "plugins"); got != want {
 			t.Errorf("out %v: the file has %s", out, got)
 		}
+	}
+}
+
+// Something typed in a form is kept by the wheel over the list, and asked about
+// by a click on its own setting's name and on how many more there are.
+func TestAFormIsntLeftUnasked(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false, "standingProjects": [{"name": "Ops"}]}`)
+	wide(h)
+	goToRow(t, h, "Ops")
+	h.press("enter")
+	typeText(h, "x")
+	p, was := h.m.settingsPage, h.m.settingsPage.sel
+	if h.m.unsaved() == "" {
+		t.Fatal("nothing's typed")
+	}
+	l := h.m.placeLayout()
+	for range 5 {
+		h.m.placeScrollBy(l, 3)
+	}
+	if h.m.unsaved() == "" || p.sel != was || p.leaving {
+		t.Fatalf("the wheel left it: on %s", p.sel)
+	}
+	y := l.list.Y + p.at(was) - h.m.placeTop(l.list.H)
+	hit, ok := h.m.placeHitAt(l, l.list.X+3, y)
+	if !ok {
+		t.Fatal("its name can't be clicked")
+	}
+	if hit.do(h.m); h.m.unsaved() == "" || !strings.Contains(p.said, "isn't saved") {
+		t.Fatalf("a click on its name left it, saying %q", p.said)
+	}
+	if hit.do(h.m); p.inside || h.m.unsaved() != "" {
+		t.Error("the same again didn't leave")
+	}
+}
+
+// A refused form waits under a question or half a shortcut.
+func TestARefusedFormWaitsUnderAQuestion(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"vim": false}`)
+	p, came := h.m.settingsPage, 0
+	p.justType = false
+	p.formsBack = []refusedForm{{presses: p.presses - 1, back: func(*Model) { came++ }}}
+	if h.press("ctrl+b"); h.m.mode == modeTab || came != 0 {
+		t.Fatalf("mode %v, %d back", h.m.mode, came)
+	}
+	h.press("esc")
+	if h.press("down"); came != 1 {
+		t.Errorf("%d back after it", came)
 	}
 }

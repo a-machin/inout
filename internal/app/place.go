@@ -680,6 +680,7 @@ func (m *Model) placeGroup(group string) bool {
 // found it first goes to the group of the setting that's selected.
 func (m *Model) placeStep(by int) {
 	p := m.settingsPage
+	p.justType = true // so that no refused form comes back over it
 	groups := p.groups()
 	if r, ok := p.row(); ok && p.finding() {
 		if m.placeGroup(cmp.Or(groupOf(r), p.group)); !p.finding() {

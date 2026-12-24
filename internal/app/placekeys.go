@@ -577,7 +577,14 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		}
 		return placeHit{}, false
 	case y == l.list.Y+l.list.H && x >= l.list.X && x < l.list.X+l.list.W && !(l.stacked && p.inside) && m.placeMore(l) != "":
-		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd { m.placeScrollBy(l, l.list.H); return nil }}, true
+		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd {
+			if m.mayLeave("more") {
+				m.settingsPage.drop()
+				m.placeGone()
+				m.placeScrollBy(l, l.list.H)
+			}
+			return nil
+		}}, true
 	case y == 0:
 		return placeHit{0, l.w, func(m *Model) tea.Cmd {
 			if p := m.settingsPage; m.mayLeave("find") {
@@ -587,7 +594,11 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		}}, true
 	case within(l.groups, x, y):
 		if g := m.placeGroupLines(l)[y-l.groups.Y]; g.group != "" {
-			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd { m.placeGroup(g.group); return nil }}, true
+			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd {
+				m.placeGroup(g.group)
+				m.settingsPage.justType = true // as for a name in the list
+				return nil
+			}}, true
 		}
 	case within(l.list, x, y):
 		i := m.placeTop(l.list.H) + y - l.list.Y
@@ -614,9 +625,11 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			}
 			if p := m.settingsPage; r.id() != p.sel {
 				m.placeSelect(r.id())
-			} else if !p.typing() {
+			} else if !p.typing() && m.mayLeave("esc") {
 				p.drop() // the keys come back to the list
+				m.placeGone()
 			}
+			m.settingsPage.justType = true // so that no refused form comes back over it
 			return nil
 		}}, true
 	case within(l.detail, x, y):
