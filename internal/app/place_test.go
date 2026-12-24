@@ -663,7 +663,7 @@ func TestTheRowsThatOpenSomething(t *testing.T) {
 // Any text of a plugin's could be a password, so none is on screen or in the
 // list of changes, whatever it's called.
 func TestAPluginsTextIsNotShown(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"note": "Qwerty-1", "model": "small"}}}`)
+	h, path := settingsPageHarness(t, `{"plugins": {"tally": {"note": "Qwerty-1", "model": "large"}}}`)
 	h.m.settingsLog = filepath.Join(t.TempDir(), "changes.jsonl")
 	wide(h)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
@@ -675,7 +675,7 @@ func TestAPluginsTextIsNotShown(t *testing.T) {
 			t.Errorf("%s it's in %s", when, seen)
 		}
 	}
-	wantSaid(t, "a choice", pageRow(t, h, "Model"), "small")
+	wantSaid(t, "a choice", pageRow(t, h, "Model"), "large")
 	wantSaid(t, "the text", pageRow(t, h, "Note"), hiddenText)
 	goToRow(t, h, "Note")
 	wantSaid(t, "before it's changed", strings.Join(strings.Fields(pageText(t, h)), " "), "can't be undone")
@@ -698,6 +698,10 @@ func TestAPluginsTextIsNotShown(t *testing.T) {
 	never("changed")
 	h.m.placeGroup(groupChanged)
 	never("in Changed")
+	i := slices.IndexFunc(h.m.settingsPage.rows, func(r settingRow) bool { return r.kind == rowReset })
+	if i < 0 || !strings.Contains(h.m.settingsPage.rows[i].about, "Not tally.note: undo") {
+		t.Error("it doesn't say what stays")
+	}
 	h.m.placeReset()
 	h.m.startWork()
 	if v := fileValue(t, path, "plugins"); !strings.Contains(v, "Qwerty-2") {

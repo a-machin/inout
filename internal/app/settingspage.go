@@ -177,8 +177,12 @@ func (m *Model) settingsRows() []settingRow {
 	}
 	rows = append(rows, m.changeRows()...)
 	if names := p.mainChanged(rows); len(names) > 0 && p.broken == nil {
+		stay := ""
+		if hidden := hiddenNames(rows); len(hidden) > 0 {
+			stay = " Not " + strings.Join(hidden, ", ") + ": undo couldn't bring back what isn't shown."
+		}
 		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
-			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay, and so does what a plugin has that isn't shown. It's one change, so one undo brings them all back.",
+			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back." + stay,
 			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows

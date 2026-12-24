@@ -42,3 +42,14 @@ func hides(r settingRow, v any) bool {
 	raw, err := json.Marshal(v)
 	return err != nil || !settings.PluginSettings{r.key: r.declared}.Shows(r.key, raw)
 }
+
+// hiddenNames is the plugins' settings in rows whose values are hidden, by
+// name, as notes.token.
+func hiddenNames(rows []settingRow) (names []string) {
+	for _, r := range rows {
+		if r.changed && hides(r, r.value) {
+			names = append(names, r.plugin+"."+r.name)
+		}
+	}
+	return names
+}
