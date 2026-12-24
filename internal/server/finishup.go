@@ -31,9 +31,6 @@ const (
 	// finishReach is how long after it was asked a session can still be told:
 	// one that has a question up is told when A answers, but not days later.
 	finishReach = 2 * time.Hour
-	// finishOld is when a row left from another day goes, as sessions are asked
-	// again.
-	finishOld = 12 * time.Hour
 )
 
 // What a session is told: one that's working, a main agent as well, and a main
@@ -79,6 +76,12 @@ type finishRow struct {
 
 // waiting reports whether r is a note that nothing has given yet.
 func (r *finishRow) waiting() bool { return r.Quiet && r.Told.IsZero() }
+
+// cutOff reports whether r stopped before it could be told, by A's esc or an
+// error. What starts it again is A, with something else for it to do.
+func (r *finishRow) cutOff() bool {
+	return r.Told.IsZero() && (r.Does == protocol.FinishPaused || r.Does == protocol.FinishError)
+}
 
 func (r *finishRow) info() protocol.FinishRow {
 	unix := func(t time.Time) int64 {
@@ -160,11 +163,11 @@ func finishBusy(r store.TabRecord) bool {
 }
 
 // toFinish is the sessions that would be asked now: those at work that haven't
-// been, or that had stopped and were started again. f.mu must be held.
-func (s *Server) toFinish() []*Tab {
+// been today, or that had stopped and were started again. f.mu must be held.
+func (s *Server) toFinish(now time.Time) []*Tab {
 	return s.tabsWhere(func(r store.TabRecord) bool {
 		row := s.finish.row(r.ID)
-		return finishBusy(r) && (row == nil || row.waiting() || !row.Stopped.IsZero())
+		return finishBusy(r) && (row == nil || row.waiting() || !row.Stopped.IsZero() || row.info().Old(now))
 	})
 }
 
@@ -175,12 +178,12 @@ func (s *Server) finishUp() int {
 	f := &s.finish
 	f.mu.Lock()
 	f.sweep(now)
-	tabs := s.toFinish()
+	tabs := s.toFinish(now)
 	if len(tabs) == 0 {
 		f.mu.Unlock()
 		return 0
 	}
-	f.drop(func(r *finishRow) bool { return now.Sub(r.Asked) > finishOld })
+	f.drop(func(r *finishRow) bool { return r.info().Old(now) })
 	ask := func(r store.TabRecord, quiet bool) {
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
@@ -220,12 +223,13 @@ func (s *Server) finishTell(tab, session, event string) string {
 	defer f.mu.Unlock()
 	if of, ok := f.on[tab]; ok {
 		delete(f.on, tab)
+		s.finishSave()
 		if of == "" || of == session {
 			return finishUndoText
 		}
 	}
 	r := f.row(tab)
-	if r == nil || !r.Told.IsZero() || r.Session != "" && r.Session != session {
+	if r == nil || !r.Told.IsZero() || r.Session != "" && r.Session != session || r.cutOff() {
 		return ""
 	}
 	late := now.Sub(r.Asked)
@@ -249,20 +253,12 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	if e.AgentID != "" || !s.finish.about(tab) {
 		return
 	}
-	rec, ok := s.tabs.listedRecord(tab)
-	if !ok {
-		return
-	}
 	now := s.now()
 	f := &s.finish
 	f.mu.Lock()
 	r := f.row(tab)
-	if r == nil {
-		f.mu.Unlock()
-		s.finishSave() // what it was told is no longer to come
-		return
-	}
-	if r.waiting() {
+	rec, ok := s.tabs.listedRecord(tab) // with f.mu held, so an older state never lands last
+	if r == nil || !ok || r.waiting() {
 		f.mu.Unlock()
 		return
 	}
@@ -274,12 +270,9 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {
 		r.Held = false
 	}
-	stopped := r.Does == protocol.FinishStopped
+	cutOff := r.cutOff()
 	news, look := r.goes(finishDoes(rec, r.Held), now)
-	switch other := currentSession(rec); {
-	case r.Session != "" && other != "" && other != r.Session,
-		// A has started it again since.
-		news && stopped && !r.info().Over() && !r.Told.IsZero() && now.Sub(r.Asked) > finishTime:
+	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || cutOff && !r.info().Over() {
 		f.drop(func(o *finishRow) bool { return o == r })
 		news, look = true, false
 	}
@@ -405,13 +398,19 @@ func (s *Server) finishUndo() string {
 		}
 	}
 	var stopped []*Tab
-	going := 0
+	going, back := 0, 0
 	for _, r := range rows {
-		t := s.tabs.Get(r.Tab)
-		if r.Told.IsZero() || t == nil || r.Session != "" && currentSession(t.Record) != r.Session {
+		rec, ok := s.tabs.listedRecord(r.Tab)
+		if r.Told.IsZero() || !ok || r.Session != "" && currentSession(rec) != r.Session {
 			continue
 		}
-		if !r.Quiet && !r.Held && turnOver(t.Record) {
+		t := s.tabs.Get(r.Tab)
+		if t == nil { // InOut has just started, and is still opening it
+			f.on[r.Tab] = r.Session
+			back++
+			continue
+		}
+		if !r.Quiet && !r.Held && finishRests(rec) {
 			stopped = append(stopped, t)
 			continue
 		}
@@ -438,6 +437,8 @@ func (s *Server) finishUndo() string {
 	switch {
 	case len(rows) == 0:
 		return "No session has been asked to finish up"
+	case len(stopped) == 0 && going == 0 && back > 0:
+		return plural(back, "session") + " still opening, and told to carry on with your next prompt there"
 	case len(stopped) == 0 && going == 0:
 		return "None had been told to stop yet, so they go on as they were"
 	case len(stopped) == 0:
@@ -450,13 +451,23 @@ func (s *Server) finishUndo() string {
 	return said
 }
 
-// turnOver reports whether r's Claude has finished its turn.
-func turnOver(r store.TabRecord) bool { return r.Claude != nil && r.Claude.TurnOver() }
+// finishRests reports whether r's Claude does nothing until it's typed into:
+// it finished its turn, A pressed esc, or an error stopped it.
+func finishRests(r store.TabRecord) bool {
+	if r.Claude == nil {
+		return false
+	}
+	switch finishDoes(r, false) {
+	case protocol.FinishStopped, protocol.FinishBackground, protocol.FinishError, protocol.FinishPaused:
+		return true
+	}
+	return false
+}
 
 // carryOnFinished starts t again, waking it first if it's asleep.
 func (s *Server) carryOnFinished(t *Tab) error {
 	if !t.Record.Asleep {
-		return s.typeCarryOn(t, turnOver)
+		return s.typeCarryOn(t, finishRests)
 	}
 	id := t.Record.ID
 	_, _, err := s.queueDelivery(id, delivery{Plugin: "inout", ID: newID(), Text: carryOnText, Session: currentSession(t.Record), Visible: true, At: time.Now()})
@@ -498,12 +509,9 @@ func (s *Server) finishNews() {
 	s.finishSave()
 }
 
-// sendFinishTo sends window c, which has just opened, how it's going.
-func (s *Server) sendFinishTo(c *client) {
-	if m := s.finishMessage(); m.Finish != nil {
-		c.send(m)
-	}
-}
+// sendFinishTo sends window c, which has just connected, how it's going: with
+// no rows too, as it may have some from before.
+func (s *Server) sendFinishTo(c *client) { c.send(s.finishMessage()) }
 
 // savedFinishing is finishing in its file.
 type savedFinishing struct {

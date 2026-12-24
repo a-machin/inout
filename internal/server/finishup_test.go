@@ -277,28 +277,86 @@ func TestFinishUpClosedAndRestarted(t *testing.T) {
 	})
 }
 
-// After the time it was given, one that A starts again himself is off the page.
-// Before that it says it's working again.
+// One that was told and starts again stays on the page, as it may be a report
+// that woke it, so carrying on still reaches it. It can be asked again too.
 func TestFinishUpStartedAgain(t *testing.T) {
-	for _, late := range []bool{false, true} {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	then := time.Now().Add(finishTime + time.Minute)
+	srv.setClock(func() time.Time { return then })
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "1C1 has reported"})
+	if r, ok := finishRowOf(srv, one); !ok || r.Does != protocol.FinishWorking || r.Stopped == 0 {
+		t.Errorf("started again it's %v %+v", ok, r)
+	}
+	if n := srv.finishUp(); n != 1 {
+		t.Errorf("asked again, it asked %d", n)
+	}
+}
+
+// One that A stopped before it was told, and then gave something else to do,
+// isn't told to stop.
+func TestFinishUpLeavesOneAStoppedFirst(t *testing.T) {
+	for _, state := range []claude.State{claude.Paused, claude.Error} {
 		srv, ts, dir := forumServer(t)
 		one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 		srv.finishUp()
-		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
-		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
-		if late {
-			then := time.Now().Add(finishTime + time.Minute)
-			srv.setClock(func() time.Time { return then })
+		withState(ts, one, "s-1B1", state)
+		srv.finishMoved(one, claude.Event{}, false)
+		if got := finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"}); strings.Contains(got.Context, finishText) {
+			t.Errorf("%s: it was told %q", state, got.Context)
 		}
-		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "now the bread"})
-		r, ok := finishRowOf(srv, one)
-		if ok == late || ok && (r.Does != protocol.FinishWorking || r.Stopped == 0) {
-			t.Errorf("late %v: %v %+v", late, ok, r)
-		}
-		if n := srv.finishUp(); n != 1 {
-			t.Errorf("late %v: asked again, it asked %d", late, n)
+		if r, ok := finishRowOf(srv, one); ok {
+			t.Errorf("%s: it still shows: %+v", state, r)
 		}
 	}
+}
+
+// Carrying on types into those an error or esc stopped as well.
+func TestFinishUndoStartsThoseCutOff(t *testing.T) {
+	for _, state := range []claude.State{claude.Paused, claude.Error} {
+		srv, ts, dir := forumServer(t)
+		one, out := sessionTab(t, ts, dir, "1B1", claude.Working)
+		srv.finishUp()
+		finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+		withState(ts, one, "s-1B1", state)
+		if got := srv.finishUndo(); got != "Carrying on 1 session" {
+			t.Errorf("%s: it says %q", state, got)
+		}
+		eventually(t, busy, "carry on to be typed", func() bool { return typed(out) == "carry on\n" })
+	}
+}
+
+// One still going from another day is asked again.
+func TestFinishUpAsksAgainAnotherDay(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	then := time.Now().Add(13 * time.Hour)
+	srv.setClock(func() time.Time { return then })
+	if n := srv.finishUp(); n != 1 {
+		t.Fatalf("it asked %d", n)
+	}
+	if r, _ := finishRowOf(srv, one); r.Asked != then.Unix() || r.Told != 0 {
+		t.Errorf("its row is %+v", r)
+	}
+}
+
+// What's still to be said is forgotten in the file too once it's said, so a
+// restart doesn't say it twice.
+func TestFinishUndoIsSaidOnceAcrossARestart(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	tool := claude.Event{Name: "PostToolUse", ToolName: "Edit"}
+	finishHook(t, srv, ts, one, "1B1", tool)
+	srv.finishUndo()
+	eventually(t, busy, "it to be saved", func() bool { var next Server; next.loadFinish(); return next.finish.on[one] != "" })
+	finishHook(t, srv, ts, one, "1B1", tool)
+	eventually(t, busy, "it to be forgotten", func() bool { _, err := os.Stat(finishFile()); return os.IsNotExist(err) })
 }
 
 // Windows hear how it's going as it changes, and one that opens later does too.
@@ -308,8 +366,8 @@ func TestFinishUpReachesTheWindows(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.hello()
 	c.send(protocol.Message{Type: protocol.TypeFinishUp})
-	m := c.next("who was asked", isType(protocol.TypeFinishUp))
-	if m.Finish == nil || len(m.Finish.Rows) != 1 || m.Finish.Rows[0].Tab != one {
+	m := c.next("who was asked", func(m protocol.Message) bool { return m.Type == protocol.TypeFinishUp && m.Finish != nil })
+	if len(m.Finish.Rows) != 1 || m.Finish.Rows[0].Tab != one {
 		t.Fatalf("the window got %+v", m.Finish)
 	}
 	later := pipeClient(t, srv)

@@ -85,7 +85,7 @@ The line under a name is the session's newest note if it left one after it was a
 
 `c` types "carry on" into each session that was told and has stopped, by the rules "Carry on stopped sessions" already has: its prompt box has to be empty. An asleep one is woken and given it as a prompt. One that's still going, or has something half typed, is told by its next hook that Ash says to carry on. One that was never told just isn't. The bottom bar says how many.
 
-After the 15 minutes, a session that Ash starts again himself goes off the page.
+A session that starts again after it stopped stays on the page as "working again". InOut can't tell Ash's own prompt from a report that woke it, and `c` has to reach the second kind. One he stopped with esc before it was told, or that an error stopped first, isn't told when he starts it again, and goes off the page.
 
 ## Our calls
 

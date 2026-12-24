@@ -56,7 +56,7 @@ func finishWindow(t *testing.T) *harness {
 func finishOffer(h *harness) string {
 	h.press("ctrl+alt+p")
 	typeText(h, "finish up")
-	defer h.press("esc")
+	defer h.press("esc", "esc") // out of the query, then the palette
 	for _, it := range h.m.paletteResults() {
 		if it.action == keys.FinishUp {
 			return it.label

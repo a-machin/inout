@@ -351,7 +351,7 @@ Each session is told after the tool call it's on, or as it's about to stop. One 
 
 A page in the session panel ticks them off, going by git and not by what the session says: "all committed", "3 files not committed", "in the middle of a merge", or how long it has been finishing. After 15 minutes a row says it wasn't finished in time. Pick the command again to go back to the page.
 
-`enter` or a click goes to a session. `c` lets them all carry on, days later if you like: it types "carry on" into those that stopped, and tells those still going. `a` asks any that have started working since. `esc` closes the page.
+`enter` or a click goes to a session. `c` lets them all carry on, days later if you like: it types "carry on" into those that stopped, and tells those still going. `a` asks any that have started working since, without a y or n. `esc` closes the page.
 
 Two sessions in one folder both show what isn't committed there, and so do changes of your own.
 

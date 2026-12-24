@@ -38,7 +38,7 @@ func (m *Model) finishRows() []protocol.FinishRow {
 func (m *Model) toFinish() int {
 	asked := map[string]bool{}
 	for _, r := range m.finishRows() {
-		asked[r.Tab] = r.Stopped == 0
+		asked[r.Tab] = r.Stopped == 0 && !r.Old(m.now())
 	}
 	n := 0
 	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {

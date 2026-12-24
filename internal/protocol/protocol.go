@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -1518,3 +1519,11 @@ func (r FinishRow) Over() bool {
 	}
 	return false
 }
+
+// finishOld is how long after it was asked a session counts as asked: after
+// that it's from another day.
+const finishOld = 12 * time.Hour
+
+// Old reports whether the session was asked on another day, so it's asked
+// again when it's working.
+func (r FinishRow) Old(now time.Time) bool { return now.Sub(time.Unix(r.Asked, 0)) > finishOld }
