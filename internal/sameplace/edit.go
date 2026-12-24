@@ -79,8 +79,8 @@ func funcAt(lines []string, at int) string {
 			return name
 		}
 		// A function's lines are indented, but for the end of a long list of
-		// parameters. A comment above one belongs to what's below it.
-		if l != "" && !indented(l) && !strings.HasPrefix(l, ")") && !strings.HasPrefix(l, "//") {
+		// parameters and a label. A comment above one belongs to what's below it.
+		if l != "" && !indented(l) && !strings.HasPrefix(l, ")") && !strings.HasPrefix(l, "//") && !strings.HasSuffix(l, ":") {
 			return ""
 		}
 	}

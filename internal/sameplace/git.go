@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -112,7 +113,10 @@ func Read(ctx context.Context, root string) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{Root: root, Main: main, base: strings.TrimSpace(string(base)), commits: map[string]bool{}, edited: map[string]time.Time{}}
-	for _, c := range strings.Fields(string(own)) {
+	for i, c := range strings.Fields(string(own)) {
+		if i == 0 {
+			t.head = c
+		}
 		t.commits[c] = true
 	}
 	if t.files, err = diff(ctx, root, t.base); err != nil {
@@ -121,12 +125,52 @@ func Read(ctx context.Context, root string) (*Tree, error) {
 	if len(t.files) > mostFiles {
 		return nil, fmt.Errorf("%d changed files are too many to compare", len(t.files))
 	}
+	t.stamp()
+	return t, nil
+}
+
+// stamp notes when each file the tree has changed was last written.
+func (t *Tree) stamp() {
 	for f := range t.files {
-		if info, err := os.Lstat(filepath.Join(root, f)); err == nil {
+		if info, err := os.Lstat(filepath.Join(t.Root, f)); err == nil {
 			t.edited[f] = info.ModTime()
 		}
 	}
-	return t, nil
+}
+
+// Split is the last commit that two related trees both have, heads being
+// theirs.
+func Split(ctx context.Context, root string, heads [2]string) (string, error) {
+	out, err := git(ctx, root, "merge-base", heads[0], heads[1])
+	return strings.TrimSpace(string(out)), err
+}
+
+// From is t as it differs from commit, in place of main. What main has done
+// since is left out: a branch that has taken main in didn't make it.
+func (t *Tree) From(ctx context.Context, commit string) (*Tree, error) {
+	files, err := diff(ctx, t.Root, commit)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) > mostFiles {
+		return nil, fmt.Errorf("%d changed files are too many to compare", len(files))
+	}
+	if _, err := git(ctx, t.Root, "merge-base", "--is-ancestor", t.Main, commit); err != nil {
+		mains, err := diff(ctx, t.Root, commit, t.Main, "--")
+		if err != nil {
+			return nil, err
+		}
+		for f, changes := range files {
+			for i, c := range changes {
+				changes[i].Mains = slices.ContainsFunc(mains[f], func(m change) bool {
+					return m.Sum == c.Sum && m.Old == c.Old && m.OldN == c.OldN
+				})
+			}
+		}
+	}
+	from := &Tree{Root: t.Root, Main: commit, base: commit, files: files, edited: map[string]time.Time{}}
+	from.stamp()
+	return from, nil
 }
 
 // Follow is t knowing also what main has changed in files since t left it. was
@@ -249,6 +293,8 @@ func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 	select {
 	case s := <-got:
 		return s.out, s.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-late.C:
 		// It never started, as its own limit begins once it has (see starting).
 		starting.EndFrozen(gitLimit * 3 / 4)

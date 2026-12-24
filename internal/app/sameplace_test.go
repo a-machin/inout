@@ -76,3 +76,22 @@ func TestSamePlaceWithAClosedSession(t *testing.T) {
 		t.Errorf("the block names a closed session:\n%s", got)
 	}
 }
+
+// In a short window it's one line, and none while the session asks something.
+func TestSameLinesGiveWay(t *testing.T) {
+	same := []samePlace{{"2 Photo upload", protocol.SamePlace{File: "src/keys.go", Func: "handleKey"}}}
+	draw := func(tab protocol.TabInfo) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), sessionFacts{Tab: tab, Now: sessionNow, Same: same}, 40, 5) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := draw(textBoxTab()); !strings.Contains(got, "≈ Same function") || strings.Contains(got, "keys.go") {
+		t.Errorf("in 5 rows:\n%s", got)
+	}
+	asks := withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", "Drop the old box?" })
+	if got := draw(asks); strings.Contains(got, sameMark) || !strings.Contains(got, "Drop the old box?") {
+		t.Errorf("asking, in 5 rows:\n%s", got)
+	}
+}

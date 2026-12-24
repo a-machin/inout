@@ -18,6 +18,7 @@ type Tree struct {
 	Main string // main's commit when it was read
 
 	base    string               // the commit where it left main
+	head    string               // its last commit, "" when main has it
 	commits map[string]bool      // its commits that main doesn't have
 	files   map[string][]change  // from base to its files as they are, by path from Root
 	edited  map[string]time.Time // when each of those was last written
@@ -44,20 +45,25 @@ func (t *Tree) Files() []string { return slices.Sorted(maps.Keys(t.files)) }
 // hasn't changed it or has deleted it.
 func (t *Tree) Edited(file string) time.Time { return t.edited[file] }
 
-// comparable reports whether what t and o have changed can clash. Two that
-// share commits main doesn't have are built one on the other, or one is being
-// merged into the other, and would match everywhere.
-func (t *Tree) comparable(o *Tree) bool {
-	if t.Root == o.Root || t.Main != o.Main {
-		return false
-	}
+// comparable reports whether what t and o have changed can be compared: they
+// are two folders, read against the same commit.
+func (t *Tree) comparable(o *Tree) bool { return t.Root != o.Root && t.Main == o.Main }
+
+// Related reports whether t and o share commits main doesn't have: they were
+// started from the same unmerged branch, or one is built on or merged into the
+// other. What they share is no clash, so they're compared from where they
+// split (see Split and From), not from main.
+func (t *Tree) Related(o *Tree) bool {
 	for c := range t.commits {
 		if o.commits[c] {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
+
+// Heads are the last commits of t and o, in the same order whichever is which.
+func (t *Tree) Heads(o *Tree) [2]string { return [2]string{min(t.head, o.head), max(t.head, o.head)} }
 
 // now is lines first to last of file at t's base as lines of main now. ok is
 // false when what main has changed there isn't known yet.
@@ -85,6 +91,9 @@ type spot struct {
 func (t *Tree) spots(file string) []spot {
 	var out []spot
 	for _, c := range t.files[file] {
+		if c.Mains {
+			continue
+		}
 		s := spot{funcs: c.Funcs, sum: c.Sum}
 		s.lo, s.hi, s.placed = t.now(file, c.Old, c.Old+max(c.OldN-1, 0))
 		out = append(out, s)

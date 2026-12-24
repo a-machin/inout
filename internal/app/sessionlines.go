@@ -527,7 +527,13 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	head = append(head, sameLines(th, f.Same)...)
+	same := sameLines(th, f.Same)
+	if h < sameRoom && len(same) > 0 {
+		if same = same[:1]; t.NeedsYou != "" || t.Look != "" {
+			same = nil // what it asks comes first, and the row has the mark
+		}
+	}
+	head = append(head, same...)
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}

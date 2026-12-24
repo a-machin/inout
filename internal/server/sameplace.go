@@ -6,9 +6,12 @@ package server
 // waits. The comparing itself is internal/sameplace.
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,7 +58,7 @@ type samePlaces struct {
 // sameRepo is one repo's sessions, by the git folder they share.
 type sameRepo struct {
 	sessions []openSession
-	trees    map[string]*sameplace.Tree // by root
+	known    changesKnown
 	marks    map[string][]protocol.SamePlace
 	stale    map[string]bool // roots to read again
 	failed   map[string]bool // roots whose last read failed, which is logged once
@@ -74,7 +77,9 @@ func newSamePlaces(s *Server) *samePlaces {
 
 // openIn is the Claude sessions among tabs, each with the folder it works in:
 // the working tree it last edited a file in, when that's of the repo it
-// started in or it started outside git, else the one it started in.
+// started in or it started outside git, else the one it started in. One in the
+// main checkout counts once it has edited there: what's changed there before
+// that is as likely the user's own.
 func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 	p.mu.Lock()
 	edited := make([]string, len(tabs))
@@ -90,12 +95,13 @@ func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 		}
 		o := openSession{tab: r.ID, name: claude.OneLine(r.Name)}
 		o.root, o.repo = sameplace.Find(r.Cwd)
+		here := false
 		if edited[i] != "" {
 			if root, repo := sameplace.Find(edited[i]); root != "" && (o.repo == "" || o.repo == repo) {
-				o.root, o.repo = root, repo
+				o.root, o.repo, here = root, repo, true
 			}
 		}
-		if o.root != "" {
+		if o.root != "" && (here || o.repo != filepath.Join(o.root, ".git")) {
 			out = append(out, o)
 		}
 	}
@@ -145,7 +151,17 @@ func (p *samePlaces) touched(tab string, rest time.Duration) {
 		r.stale = map[string]bool{}
 	}
 	r.stale[all[i].root] = true
-	at := r.ended.Add(rest)
+	for repo, other := range p.repos {
+		// It has moved here from another repo, whose marks it's still in.
+		if other != r && other.due.IsZero() && slices.ContainsFunc(other.sessions, func(o openSession) bool { return o.tab == tab }) {
+			other.due = p.now()
+			p.arm(repo, other)
+		}
+	}
+	at := p.now()
+	if !r.ended.IsZero() {
+		at = r.ended.Add(rest)
+	}
 	if r.due.IsZero() || at.Before(r.due) {
 		r.due = at
 		p.arm(all[i].repo, r)
@@ -178,7 +194,7 @@ func (p *samePlaces) read(repo string) {
 		return
 	}
 	r.reading, r.due = true, time.Time{}
-	stale, had := r.stale, r.trees
+	stale, had, broken := r.stale, r.known, r.failed
 	r.stale = nil
 	p.mu.Unlock()
 
@@ -192,8 +208,8 @@ func (p *samePlaces) read(repo string) {
 		}
 	}()
 	sessions := slices.DeleteFunc(p.sessions(), func(o openSession) bool { return o.repo != repo })
-	trees, failed := readTrees(ctx, sessions, had, stale)
-	marks := marksOf(sessions, trees)
+	known, failed := readChanges(ctx, sessions, had, stale, broken)
+	marks := marksOf(sessions, known)
 
 	p.mu.Lock()
 	for root, err := range failed {
@@ -206,7 +222,7 @@ func (p *samePlaces) read(repo string) {
 		r.failed[root] = true
 	}
 	moved := !sameMarks(r.marks, marks)
-	r.sessions, r.trees, r.marks = sessions, trees, marks
+	r.sessions, r.known, r.marks = sessions, known, marks
 	r.reading, r.ended = false, p.now()
 	if !r.due.IsZero() {
 		if soonest := r.ended.Add(p.edit); r.due.Before(soonest) {
@@ -220,79 +236,153 @@ func (p *samePlaces) read(repo string) {
 	}
 }
 
-// readTrees reads the working trees of sessions, keeping those in had that
-// aren't stale and whose main hasn't moved. With fewer than two there's
-// nothing to compare, and none is read.
-func readTrees(ctx context.Context, sessions []openSession, had map[string]*sameplace.Tree, stale map[string]bool) (map[string]*sameplace.Tree, map[string]error) {
+// changesKnown is what each session of a repo has changed. It's never changed
+// once made.
+type changesKnown struct {
+	trees map[string]*sameplace.Tree // by root, against main
+	// splits are where two related trees split, by their last commits, and
+	// views a tree against such a commit, by its root and the commit.
+	splits map[[2]string]string
+	views  map[[2]string]*sameplace.Tree
+}
+
+// pair is the trees at roots a and b as they're compared with each other: from
+// main, or when they're related from where they split. Both are nil when that
+// isn't known.
+func (k changesKnown) pair(a, b string) (as, bs *sameplace.Tree) {
+	as, bs = k.trees[a], k.trees[b]
+	if as == nil || bs == nil {
+		return nil, nil
+	}
+	if !as.Related(bs) {
+		return as, bs
+	}
+	split := k.splits[as.Heads(bs)]
+	as, bs = k.views[[2]string{a, split}], k.views[[2]string{b, split}]
+	if as == nil || bs == nil {
+		return nil, nil
+	}
+	return as, bs
+}
+
+// readChanges reads the working trees of sessions, keeping those in had that
+// aren't stale and whose main hasn't moved. One that failed before is left
+// until it's stale. With fewer than two there's nothing to compare, and none
+// is read.
+func readChanges(ctx context.Context, sessions []openSession, had changesKnown, stale, broken map[string]bool) (changesKnown, map[string]error) {
 	var roots []string
 	for _, o := range sessions {
 		if !slices.Contains(roots, o.root) {
 			roots = append(roots, o.root)
 		}
 	}
-	trees, failed := map[string]*sameplace.Tree{}, map[string]error{}
+	known := changesKnown{trees: map[string]*sameplace.Tree{}, splits: map[[2]string]string{}, views: map[[2]string]*sameplace.Tree{}}
+	failed := map[string]error{}
 	if len(roots) < 2 {
-		return trees, failed
-	}
-	fresh := map[string]bool{}
-	read := func(root string) string {
-		fresh[root] = true
-		t, err := sameplace.Read(ctx, root)
-		if err != nil {
-			delete(trees, root)
-			failed[root] = err
-			return ""
-		}
-		trees[root] = t
-		return t.Main
+		return known, failed
 	}
 	main := ""
-	for _, root := range roots {
-		if t := had[root]; t != nil && !stale[root] {
-			trees[root] = t
-		} else if m := read(root); m != "" {
-			main = m
+	read := func(root string) {
+		t, err := sameplace.Read(ctx, root)
+		if err != nil {
+			delete(known.trees, root)
+			failed[root] = err
+			return
 		}
+		known.trees[root], main = t, t.Main
 	}
 	for _, root := range roots {
-		if t := trees[root]; t != nil && !fresh[root] && main != "" && t.Main != main {
+		switch t := had.trees[root]; {
+		case stale[root] || t == nil && !broken[root]:
 			read(root)
+		case t != nil:
+			known.trees[root] = t
+		default:
+			failed[root] = errors.New("it couldn't be read before")
 		}
 	}
-	// Each needs to know what main has done to the files the others changed.
-	for _, root := range roots {
-		t := trees[root]
-		if t == nil {
-			continue
-		}
-		var files []string
-		for other, o := range trees {
-			if other != root {
-				files = append(files, o.Files()...)
+	// Main may have moved since the others were read, or while these were.
+	for range 2 {
+		for _, root := range roots {
+			if t := known.trees[root]; t != nil && main != "" && t.Main != main {
+				read(root)
 			}
 		}
+	}
+
+	view := func(root, split string) error {
+		key := [2]string{root, split}
+		t := known.trees[root]
+		if known.views[key] != nil {
+			return nil
+		}
+		if v := had.views[key]; v != nil && had.trees[root] == t {
+			known.views[key] = v
+			return nil
+		}
+		v, err := t.From(ctx, split)
+		if err == nil {
+			known.views[key] = v
+		}
+		return err
+	}
+	// Two that aren't related are compared as lines of main now, so each needs
+	// to know what main has done to the files the other changed.
+	follow := map[string][]string{}
+	for i, a := range roots {
+		for _, b := range roots[i+1:] {
+			as, bs := known.trees[a], known.trees[b]
+			if as == nil || bs == nil {
+				continue
+			}
+			if !as.Related(bs) {
+				follow[a] = append(follow[a], bs.Files()...)
+				follow[b] = append(follow[b], as.Files()...)
+				continue
+			}
+			heads := as.Heads(bs)
+			split := cmp.Or(known.splits[heads], had.splits[heads])
+			if split == "" {
+				var err error
+				if split, err = sameplace.Split(ctx, a, heads); err != nil {
+					failed[a] = err
+					continue
+				}
+			}
+			known.splits[heads] = split
+			for _, root := range []string{a, b} {
+				if err := view(root, split); err != nil {
+					failed[root] = err
+				}
+			}
+		}
+	}
+	followed := map[string]*sameplace.Tree{}
+	for root, files := range follow {
 		slices.Sort(files)
-		next, err := t.Follow(ctx, had[root], slices.Compact(files))
+		next, err := known.trees[root].Follow(ctx, had.trees[root], slices.Compact(files))
 		if err != nil {
 			failed[root] = err
 			continue // it can still be compared by function
 		}
-		trees[root] = next
+		followed[root] = next
 	}
-	return trees, failed
+	maps.Copy(known.trees, followed)
+	return known, failed
 }
 
 // marksOf is the sessions each has changed the same place as, by tab. Two in
 // one folder can't be told apart, so the first stands for both.
-func marksOf(sessions []openSession, trees map[string]*sameplace.Tree) map[string][]protocol.SamePlace {
+func marksOf(sessions []openSession, known changesKnown) map[string][]protocol.SamePlace {
 	marks := map[string][]protocol.SamePlace{}
 	first := oneEach(sessions)
 	for i, a := range first {
 		for _, b := range first[i+1:] {
-			if trees[a.root] == nil || trees[b.root] == nil {
+			as, bs := known.pair(a.root, b.root)
+			if as == nil || bs == nil {
 				continue
 			}
-			places := trees[a.root].Shares(trees[b.root])
+			places := as.Shares(bs)
 			if len(places) == 0 {
 				continue
 			}
@@ -371,24 +461,30 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	}
 	file = filepath.ToSlash(file)
 
+	open := p.sessions()
 	p.mu.Lock()
 	p.in[tab] = edit.File
 	r := p.repos[repo]
-	if r == nil || r.trees[root] == nil {
+	if r == nil || r.known.trees[root] == nil {
 		p.mu.Unlock()
 		p.touched(tab, p.edit) // its first edit here
 		return ""
 	}
 	type clash struct {
-		with   openSession
+		name   string
+		root   string
 		fn     string
 		edited time.Time
 	}
 	var clashes []clash
-	mine := r.trees[root]
 	for _, o := range oneEach(r.sessions) {
-		theirs := r.trees[o.root]
-		if o.tab == tab || o.root == root || theirs == nil || len(clashes) == mostTold {
+		if o.tab == tab || o.root == root || len(clashes) == mostTold {
+			continue
+		}
+		mine, theirs := r.known.pair(root, o.root)
+		// It may have closed, or been renamed, since it was last read.
+		i := slices.IndexFunc(open, func(x openSession) bool { return x.tab == o.tab })
+		if mine == nil || theirs == nil || i < 0 {
 			continue
 		}
 		pair := [3]string{min(tab, o.tab), max(tab, o.tab), file}
@@ -397,7 +493,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 		}
 		if fn, ok := mine.Meets(theirs, file, edit.Spans); ok {
 			p.told[pair] = true
-			clashes = append(clashes, clash{o, sameplace.FuncTitle(fn), theirs.Edited(file)})
+			clashes = append(clashes, clash{open[i].name, o.root, sameplace.FuncTitle(fn), theirs.Edited(file)})
 		}
 	}
 	now := p.now()
@@ -406,14 +502,8 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	if len(clashes) == 0 {
 		return ""
 	}
-	open := p.sessions()
 	var lines []string
 	for _, c := range clashes {
-		// It may have closed, or been renamed, since they were last read.
-		i := slices.IndexFunc(open, func(o openSession) bool { return o.tab == c.with.tab })
-		if i < 0 {
-			continue
-		}
 		what := "next to these lines in " + file
 		switch {
 		case c.fn != "":
@@ -421,11 +511,11 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 		case len(edit.Spans) == 0:
 			what = "that add this same new file, " + file
 		}
-		line := "InOut: another session, " + open[i].name + ", has unmerged changes " + what
+		line := "InOut: another session, " + c.name + ", has unmerged changes " + what
 		if !c.edited.IsZero() {
 			line += ", last changed " + agoText(now.Sub(c.edited))
 		}
-		if b := branchOf(c.with.root); b != "" {
+		if b := branchOf(c.root); b != "" {
 			line += " on branch " + b
 		}
 		lines = append(lines, line+". Your edit goes ahead, and this is said once for this file.")

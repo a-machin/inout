@@ -31,7 +31,8 @@ Lines are compared as lines of main as it is now. Each branch started from a dif
 These don't count, as each would warn about something that isn't a clash:
 
 - The same change in both, such as a commit picked onto two branches.
-- Two branches that share commits main doesn't have. One is built on the other, or is a branch the others are being merged into, and would match all of them everywhere.
+- What two branches both have from a third that isn't merged, such as a batch they were both started from. They're compared from where the two split instead of from main.
+- What main has done, when one of them has merged main in.
 - Two sessions in one folder. They already see each other's edits.
 
 ## How it works
@@ -40,7 +41,9 @@ These don't count, as each would warn about something that isn't a clash:
 
 In the background the server reads each session's changes from git: from where its branch left main to its files as they are now, committed or not. It reads a folder again after its session edits (at most every 5 seconds) or runs a command, finishes a turn or starts (at most every 30). It reads the others in the repo again when main has moved, which is how a merge clears a mark. With only one session in a repo it runs nothing.
 
-Measured with git alone on 24 December, on 15 of this repo's worktrees: about 150 ms for most and 570 ms for the largest (1.3 MB of changes). Across a dozen sessions that's too slow for every edit, and fine in the background.
+The Session block gives the mark's lines up when it's short: one line under 10 rows, and none while the session is asking something.
+
+Measured with git alone on 24 December, on 15 of this repo's worktrees: about 150 ms for most and 570 ms for the largest (1.3 MB of changes). Four sessions started from one unmerged batch took 70 to 135 ms more each, to be compared from where they split. Across a dozen sessions that's too slow for every edit, and fine in the background.
 
 Main is `main` or `master`, or what `origin/HEAD` names when it's something else. The copy on `origin` is used when it's ahead of the local one.
 
@@ -57,6 +60,8 @@ Main is `main` or `master`, or what `origin/HEAD` names when it's something else
 - New files git hasn't been told about (never added). Counting them would match any untracked file every worktree has, such as local settings.
 - Edits made by a shell command (`sed`) or in a notebook. They aren't warned about, but the marks still show them.
 - Agents other than Claude, sessions in other repos, and closed sessions' branches.
+- The main checkout, until a session there edits a file in it: what's changed there may be the user's own. From then on all of it counts as that session's.
+- A session merging others into a batch has their changes too, so an edit can be told of both the batch's session and the one that made the change.
 - A merge done on GitHub shows once the repo has been fetched. A squashed one still shows as unmerged until the branch is brought up to date or its session closed.
 - A branch with more than 3,000 changed files or 16 MB of changes.
 - The marks are on the rows of a project's sessions and the top level's, not in Everything or on a harness's row.

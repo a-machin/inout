@@ -35,17 +35,25 @@ func twoSessions(t *testing.T) (p *samePlaces, login, photo string, changes func
 	var mu sync.Mutex
 	n := 0
 	var reads sync.WaitGroup
-	done := make(chan struct{})
+	closed, done := false, make(chan struct{})
 	p = &samePlaces{
 		changed: func() { mu.Lock(); n++; mu.Unlock() },
-		begin:   func() bool { reads.Add(1); return true },
-		end:     reads.Done,
-		done:    done,
-		now:     time.Now,
-		in:      map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{},
+		begin: func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			if closed {
+				return false
+			}
+			reads.Add(1)
+			return true
+		},
+		end:  reads.Done,
+		done: done,
+		now:  time.Now,
+		in:   map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{},
 	}
 	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, photo)) }
-	t.Cleanup(func() { close(done); reads.Wait() })
+	t.Cleanup(func() { mu.Lock(); closed = true; mu.Unlock(); close(done); reads.Wait() })
 	return p, login, photo, func() int { mu.Lock(); defer mu.Unlock(); return n }
 }
 
@@ -86,7 +94,7 @@ func known(t *testing.T, p *samePlaces, root string) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for _, r := range p.repos {
-			if tree := r.trees[root]; tree != nil && len(tree.Files()) > 0 && !r.reading {
+			if tree := r.known.trees[root]; tree != nil && len(tree.Files()) > 0 && !r.reading {
 				return true
 			}
 		}
@@ -161,7 +169,7 @@ func TestOneSessionIsntRead(t *testing.T) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for _, r := range p.repos {
-			return !r.ended.IsZero() && !r.reading && len(r.trees) == 0
+			return !r.ended.IsZero() && !r.reading && len(r.known.trees) == 0
 		}
 		return false
 	})
@@ -179,6 +187,35 @@ func TestSessionWorksWhereItEdits(t *testing.T) {
 	p.in["login"] = filepath.Join(t.TempDir(), "notes.md")
 	if got := p.sessions()[0].root; got != login {
 		t.Errorf("after an edit outside git it's in %s, want %s", got, login)
+	}
+}
+
+// Both started from a branch that isn't merged, as sessions building on a batch
+// do: a clash is still found, and the batch's own changes aren't one.
+func TestSamePlaceOnASharedBranch(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	gitIn(t, login, "commit", "-q", "--allow-empty", "-m", "batch")
+	gitIn(t, photo, "merge", "-q", "login")
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	if told := changeKeys(t, p, "login", login, "b := 2", "b := 20"); !strings.Contains(told, "Photo upload") {
+		t.Errorf("told %q", told)
+	}
+	marksBecome(t, p, login, photo, "photo", []protocol.SamePlace{{Tab: "login", File: "keys.go", Func: "handleKey"}})
+}
+
+// The main checkout may have the user's own edits: a session there counts only
+// once it has edited a file in it.
+func TestMainCheckoutCountsOnceEdited(t *testing.T) {
+	p, login, _, _ := twoSessions(t)
+	_, repo := sameplace.Find(login)
+	p.sessions = func() []openSession { return p.openIn(sessionsIn(login, filepath.Dir(repo))) }
+	if got := p.sessions(); len(got) != 1 || got[0].tab != "login" {
+		t.Errorf("before it edits: %+v", got)
+	}
+	p.in["photo"] = filepath.Join(filepath.Dir(repo), "keys.go")
+	if got := p.sessions(); len(got) != 2 {
+		t.Errorf("after: %+v", got)
 	}
 }
 

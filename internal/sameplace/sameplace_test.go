@@ -160,7 +160,6 @@ func TestShares(t *testing.T) {
 		{"two functions", made(t, "/a", hunk("k.go", 10, key, "x")), made(t, "/b", hunk("k.go", 30, draw, "y")), nil},
 		{"another file", made(t, "/a", hunk("k.go", 10, key, "x")), made(t, "/b", hunk("j.go", 10, key, "y")), nil},
 		{"the same change", made(t, "/a", hunk("k.go", 10, key, "x")), made(t, "/b", hunk("k.go", 10, key, "x")), nil},
-		{"one built on the other", made(t, "/a", hunk("k.go", 10, key, "x"), "c1"), made(t, "/b", hunk("k.go", 10, key, "y"), "c1", "c2"), nil},
 		{"one folder", made(t, "/a", hunk("k.go", 10, key, "x")), made(t, "/a", hunk("k.go", 10, key, "y")), nil},
 		{"functions come first", made(t, "/a", hunk("a.txt", 1, "", "x")+hunk("k.go", 10, key, "x")), made(t, "/b", hunk("a.txt", 1, "", "y")+hunk("k.go", 12, key, "y")),
 			[]Place{{"k.go", "handleKey"}, {"a.txt", ""}}},
@@ -193,6 +192,13 @@ func TestMeets(t *testing.T) {
 		if fn, ok := a.Meets(b, c.file, c.spans); fn != c.fn || ok != c.ok {
 			t.Errorf("%s: %q %v, want %q %v", c.name, fn, ok, c.fn, c.ok)
 		}
+	}
+}
+
+func TestRelated(t *testing.T) {
+	a, b, c := made(t, "/a", "", "c1", "c2"), made(t, "/b", "", "c2", "c3"), made(t, "/c", "", "c4")
+	if !a.Related(b) || !b.Related(a) || a.Related(c) || c.Related(made(t, "/d", "")) {
+		t.Error("only a and b share a commit")
 	}
 }
 
@@ -347,5 +353,74 @@ func TestReadAndFollow(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "photo")
 	if a, b = read(login), read(photo); len(a.Shares(b)) != 0 {
 		t.Errorf("merged, they still share %v", a.Shares(b))
+	}
+}
+
+// Two branches started from one that isn't merged share its changes, which
+// are no clash. Main's own, which one of them has since taken in, aren't
+// either.
+func TestSplitAndFrom(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, login, photo := filepath.Join(dir, "recipes"), filepath.Join(dir, "login"), filepath.Join(dir, "photo")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	text := func(change map[int]string) string {
+		var b strings.Builder
+		for i := 1; i <= 100; i++ {
+			b.WriteString("line " + strconv.Itoa(i) + change[i] + "\n")
+		}
+		return b.String()
+	}
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "list.txt"), text(nil))
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "first")
+	gitIn(t, repo, "checkout", "-q", "-b", "batch")
+	write(t, filepath.Join(repo, "list.txt"), text(map[int]string{50: " batch"}))
+	gitIn(t, repo, "commit", "-q", "-am", "batch")
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "login", login)
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "photo", photo)
+	gitIn(t, repo, "checkout", "-q", "main")
+	write(t, filepath.Join(repo, "list.txt"), text(map[int]string{20: " main"}))
+	gitIn(t, repo, "commit", "-q", "-am", "main")
+	gitIn(t, photo, "merge", "-q", "-m", "take main in", "main")
+
+	ctx := context.Background()
+	shares := func() []Place {
+		t.Helper()
+		a, err := Read(ctx, login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Read(ctx, photo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !a.Related(b) {
+			t.Fatal("they aren't related")
+		}
+		split, err := Split(ctx, login, a.Heads(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err = a.From(ctx, split); err != nil {
+			t.Fatal(err)
+		}
+		if b, err = b.From(ctx, split); err != nil {
+			t.Fatal(err)
+		}
+		return a.Shares(b)
+	}
+	write(t, filepath.Join(login, "list.txt"), text(map[int]string{21: " login", 50: " batch"}))
+	if got := shares(); len(got) != 0 {
+		t.Errorf("only what batch and main changed is shared, but got %v", got)
+	}
+	write(t, filepath.Join(photo, "list.txt"), text(map[int]string{20: " main", 24: " photo", 50: " batch"}))
+	if got := shares(); len(got) != 1 {
+		t.Errorf("lines 21 and 24 are changed, but got %v", got)
 	}
 }

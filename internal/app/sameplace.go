@@ -21,6 +21,9 @@ const sameMark = "≈"
 // sameShown is how many other sessions a row and the block name.
 const sameShown = 2
 
+// sameRoom is how many lines the block needs to say it in full.
+const sameRoom = 10
+
 // samePlace is one other session, as the block says it.
 type samePlace struct {
 	name string // with its number in column 2 when it's in the same list

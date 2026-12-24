@@ -21,6 +21,7 @@ type change struct {
 	Old, OldN, New, NewN int
 	Funcs                []string // the Go functions it's in, or adds or takes out
 	Sum                  uint64   // of the lines taken out and added
+	Mains                bool     // main has made it too, so it's not the tree's own
 }
 
 // funcLine is a line that starts a Go function: its receiver's type, if it
