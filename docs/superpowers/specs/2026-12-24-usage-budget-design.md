@@ -62,3 +62,24 @@ Budgets in money or tokens, one per session, one across projects, forecasts, the
 - An agent raising it asks first, and lowering it doesn't.
 - Golden screens of the Session block and the palette's question.
 - By hand in a throwaway InOut with a made-up figure piped into `inout usage`.
+
+## Known limits
+
+- A project is stopped once a week. A session Ash starts himself after that goes on.
+- With "at once", a session's work in the background isn't stopped.
+- The message sessions get is Finish up and stop's own. It says the user asked, and doesn't name the budget.
+
+## When my turn comes
+
+After Finish up and stop's own commands, on this branch:
+
+```
+go vet ./internal/settings ./internal/protocol ./internal/keys ./internal/acts ./internal/cli ./internal/server ./internal/app ./cmd/inout
+scripts/test ./internal/settings ./internal/keys ./internal/acts
+scripts/test ./internal/cli -run '(?i)(usage|help)'
+scripts/test ./internal/app -run 'TestTheSessionBlockSaysWhyItStopped' -update
+scripts/test ./internal/app -run '(?i)(budget|sayswhyitstopped|rename|finishup)'
+scripts/test ./internal/server -run '(?i)(budget|theweeksusage|finishup|finishundo|settings)'
+```
+
+Then by hand in the throwaway InOut, with a made-up figure piped into `inout usage`.

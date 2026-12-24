@@ -528,6 +528,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}
+	if b := budgetOf(f.Projects, t.ProjectID); b != "" {
+		head = append(head, plain(b, 2, text)...)
+	}
 
 	// What it's for: its summary, else what A last asked.
 	var summary []styledLine
