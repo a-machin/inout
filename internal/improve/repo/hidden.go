@@ -170,15 +170,17 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`(?s)(?:(?i:curl)|\b(?:wget|xh|hey|https?))\b.*\s` + headerFlag),
 	regexp.MustCompile(`^` + headerFlag), // the flag and the text after it, in a list of arguments
 	// The rest go by secretWords, in more of the ways a name is given its value.
-	regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `\s*=(?:["']?[^\s"'$][^\s"']|\s+["']?[^\s"'$&|;)][^\s"'])`),
+	regexp.MustCompile(`(?:^|--|[^\w-])` + secretWords + `=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']`),
+	// With spaces, $key = x is a comparison, and so is key == x.
+	regexp.MustCompile(`(?:^|--|[^\w$-])` + secretWords + `(?:\s+=(?:\\*["'][^\s"'$]|[^\s"'$=])[^\s"']|\s*=\s+(?:\\*[\"'][^\s\"'$]|[^\s\"'$&|;)=])[^\s\"'])`),
 	// {"tokens": ["..."]}. MAX_TOKENS=4096 is no secret, so tokens are only here.
-	regexp.MustCompile(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:[\s\[]*\\?["'][^\s"'$\\]`),
+	regexp.MustCompile(`["'](?:` + secretWords + `|(?i:[\w-]*tokens))\\?["']\s*:\s*(?:\[[^\]]*)?\\?["'][^\s"'$\\,\]}]`),
 	// ["--password", "..."]
 	regexp.MustCompile(`["']--(?:` + secretWords + `|(?i:[\w-]*token))\\?["']\s*,\s*\\?["'][^\s"'$\\-]`),
+	regexp.MustCompile(`["'](?:-[a-zA-Z]*H|--header)\\?["'][\s,]+\\?["']` + secretWords + `:\s*[^\s"'$]`), // and ["-H", "key: ..."]
 	// HTTPie's headers
 	regexp.MustCompile(`\bhttps?\s[^|;&]*["'\s]` + secretWords + `:\s*[^\s"'$/]`),
 	regexp.MustCompile(`[?&]` + secretWords + `=[^\s$&"']`),
-	regexp.MustCompile(`(?:^|\s)--` + flagWords + `\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`(?i)(?:\bcookie|[_-](?:pass|auth|pat|key|session)):\s*[^\s"'$]`), // a header
 	regexp.MustCompile(`(?i)--(?:auth|key|pass)\s+["']?[^\s"'$-]`),
 	regexp.MustCompile(`(?s)\bcurl\b.*\s(?:-u|--user|-U|--proxy-user)[\s=]*[^\s:]+:["']?[^\s"'$]`),
@@ -191,7 +193,7 @@ var secretName = regexp.MustCompile(`(?i)(?:^|[_-])(?:tokens|secrets|passwords|(
 // secretWords are the names of secrets, with whatever is before them: DB_PASS,
 // x-api-key, dbPass. flagWords leave out session, as in tmux new --session work.
 const (
-	secretWords = `(?:(?i:(?:[\w-]*[_-])?(?:pass(?:word|wd|phrase|code)?s?|auth|pat|cookies?|session(?:[_-]?id)?|credentials?|secrets?|key)|(?:[\w-]*[_-])?(?:api|access|private|secret|signing)[_-]?keys?)|\w*[a-z](?:Pass|Auth|Pat|Key))`
+	secretWords = `(?:(?i:(?:[\w-]*[_-])?(?:pass(?:word|wd|phrase|code)?s?|auth|pat|cookies?|session(?:[_-]?id)?|credentials?|secrets?|key)|(?:[\w-]*[_-])?(?:api|access|private|secret|signing)[_-]?keys?)|\w*[a-z](?:Pass(?:word)?|Auth|Pat|Key|Secret))`
 	flagWords   = `(?:(?i:(?:[\w-]*[_-])?(?:pass(?:word|wd|phrase|code)?|auth|pat|cookies?|credentials?|secrets?|key))|\w*[a-z](?:Pass|Auth|Key))`
 )
 
@@ -199,7 +201,14 @@ const (
 var grepFlags = regexp.MustCompile(`(^|[|;&(]\s*|\b(?:xargs|git)\s+)([efz]?grep)(?:\s+-[a-zA-Z]{1,6})+(\s)`)
 
 // anyHeader is a header with a secret in it given to any program.
-var anyHeader = regexp.MustCompile(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*["']?` + secretWords + `:\s*[^\s"'$]`)
+var anyHeader = regexp.MustCompile(`(?:^|\s)(?:-[a-zA-Z]*H|--header)[\s=]*\\*["']?` + secretWords + `:\s*[^\s"'$]`)
+
+// anyFlag is a flag with a secret after it, and plainFlags are those that only
+// sound like one: --ask-pass, --no-cookies.
+var (
+	anyFlag    = regexp.MustCompile(`(?:^|\s)--` + flagWords + `\s+(?:\\*["'][^\s"'$-]|[^\s"'$\\-])`)
+	plainFlags = regexp.MustCompile(`--(?:no-[\w-]+|(?:[\w-]+-)?ask-[\w-]+|(?:default|sort)-key)\b`)
+)
 
 // headerFlag is a header with a secret in it, given on a command line.
 const headerFlag = `(?:-[a-zA-Z]*H|--header)[\s=]*["']?(?i:[\w-]*(?:pass|auth|pat|cookie|session|credentials?|key)):\s*[^\s"'$]`
@@ -216,7 +225,8 @@ func (t text) tellsSecret() bool {
 		return false
 	}
 	found := func(s string) bool {
-		return record.Redact(s) != s || anyHeader.MatchString(grepFlags.ReplaceAllString(s, "$1$2$3")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
+		return record.Redact(s) != s || anyHeader.MatchString(grepFlags.ReplaceAllString(s, "$1$2$3")) ||
+			anyFlag.MatchString(plainFlags.ReplaceAllString(s, "")) || slices.ContainsFunc(secretShapes, func(re *regexp.Regexp) bool { return re.MatchString(s) })
 	}
 	value := anyArguments.ReplaceAllString(t.value, "")
 	name := t.name()

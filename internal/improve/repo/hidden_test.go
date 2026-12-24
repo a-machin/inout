@@ -862,6 +862,35 @@ var commands = map[string]bool{
 	`tool -H "content-type: json"`:      false,
 	`git commit -m "fix-hotkey: x"`:     false,
 
+	// Escaped quotes, and past the first item of a list.
+	`bash -c "export DB_PASS=\"hunter22\"; run"`: true,
+	`bash -c "DB_PASS= \"hunter22\" run"`:        true,
+	`bash -c "tool -H \"key: hunter22\""`:        true,
+	`run '{"tokens":["", "hunter22"]}'`:          true,
+	`run '{"tokens":["$X", "$Y"]}'`:              false,
+	`run '["--dbPassword","hunter22"]'`:          true,
+	`run '["--header","auth: hunter22"]'`:        true,
+	`run '["-H", "key: hunter22"]'`:              true,
+	`tool '-H' 'key: hunter22'`:                  true,
+
+	`perl -e '$pass="hunter22"'`:   true,
+	`$dbPass=hunter22`:             true,
+	`DB_PASS= "=hunter22"`:         true,
+	`export DB_PASS='\hunter22'`:   true,
+	`bash -c "DB_PASS=\"$X\" run"`: false,
+
+	`run --db-pass '\hunter22'`: true,
+
+	// Switches and comparisons.
+	`ansible-playbook --ask-pass site.yml`: false,
+	`wget --no-cookies https://x.test/f`:   false,
+	`gpg --default-key me --sign f`:        false,
+	`tool --sort-key name`:                 false,
+	`tool --ask-pass x --db-pass hunter22`: true,
+	`[ $session = main ] && run`:           false,
+	`[[ $key = enter ]] && run`:            false,
+	`node -e 'e.key === "Enter"'`:          false,
+
 	// Other flags and addresses.
 	`run --credential hunter22`:                   true,
 	`run --db-pass hunter22`:                      true,
