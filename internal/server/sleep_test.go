@@ -279,6 +279,104 @@ func TestWhatNeverSleeps(t *testing.T) {
 	}
 }
 
+// watcherArgs is Claude Code's own file watcher, and watcherShellOf args in the shell
+// it runs that in.
+var watcherArgs = []string{"/opt/homebrew/bin/git", "-c", "core.fsmonitor=", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "fsmonitor--daemon", "run"}
+
+func watcherShellOf(args ...string) []string {
+	return append([]string{"/bin/sh", "-c", watcherShell, "sh"}, args...)
+}
+
+// claudeRuns has Claude pid run each command line in under, by process id, whose
+// parent is parents's or else Claude, all begun long after it.
+func claudeRuns(t *testing.T, pid int, under map[int][]string, parents map[int]int) {
+	list, args := listProcesses, processArgs
+	t.Cleanup(func() { listProcesses, processArgs = list, args })
+	listProcesses = func() ([]process, error) {
+		ps := []process{{pid, 1, 30 * time.Hour, "claude"}}
+		for id, a := range under {
+			parent := pid
+			if p, ok := parents[id]; ok {
+				parent = p
+			}
+			command := "gone"
+			if len(a) > 0 {
+				command = a[0]
+			}
+			ps = append(ps, process{id, parent, time.Hour, command})
+		}
+		return ps, nil
+	}
+	processArgs = func(id int) []string { return under[id] }
+}
+
+// A session whose Claude only has its own watcher going sleeps, and wakes in
+// its conversation. With a server of the session's going too it stays awake.
+func TestClaudesWatcherDoesntKeepASessionAwake(t *testing.T) {
+	shell := watcherShellOf(watcherArgs...)
+	const sh, git, stopper, dev = 900001, 900002, 900003, 900004
+	parents := map[int]int{git: sh, stopper: sh}
+
+	srv, ts, id, _ := sleeper(t)
+	pid := ts.Get(id).Record.Claude.PID
+	claudeRuns(t, pid, map[int][]string{sh: shell, git: watcherArgs, stopper: shell, dev: {"node", "server.js"}}, parents)
+	if got := srv.sleepIdle(later2h()); len(got) != 0 {
+		t.Fatalf("with a dev server, put to sleep %v", got)
+	}
+	claudeRuns(t, pid, map[int][]string{sh: shell, git: watcherArgs, stopper: shell}, parents)
+	ts.update(id, func(r *store.TabRecord) bool { r.OutputAt = time.Now().Add(-3 * time.Hour).Unix(); return true })
+	if got := srv.sleepIdle(later2h()); !slices.Equal(got, []string{id}) {
+		t.Fatalf("with only the watcher, put to sleep %v", got)
+	}
+	was := awakeArgv
+	t.Cleanup(func() { awakeArgv = was })
+	resumed := make(chan []string, 1)
+	awakeArgv = func(r store.TabRecord) []string {
+		resumed <- was(r)
+		return []string{"/bin/sh", "-c", drawBox + "; exec cat"}
+	}
+	srv.wakeAsleep(id)
+	select {
+	case got := <-resumed:
+		if want := []string{"claude", "--resume", "s-1B1"}; !slices.Equal(got, want) {
+			t.Errorf("woken with %q, want %q", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("not woken")
+	}
+	eventually(t, 10*time.Second, "it to be awake", func() bool { return !asleep(ts, id) })
+	if idle := time.Since(ts.lastUse(id)); idle > time.Minute {
+		t.Errorf("just woken, it looks idle for %v", idle)
+	}
+}
+
+func TestWhatIsntClaudesWatcher(t *testing.T) {
+	const pid, a, b = 10, 11, 12
+	other := watcherShellOf(watcherArgs...)
+	other[2] += "; npm run dev"
+	for name, c := range map[string]struct {
+		under   map[int][]string
+		parents map[int]int
+		want    bool
+	}{
+		"the watcher with no shell":        {map[int][]string{a: watcherArgs}, nil, false},
+		"another git command":              {map[int][]string{a: {"git", "-c", "x=y", "fetch"}}, nil, true},
+		"its shell round another command":  {map[int][]string{a: watcherShellOf("npm", "run", "dev")}, nil, true},
+		"another fsmonitor command":        {map[int][]string{a: {"git", "fsmonitor--daemon", "start"}}, nil, true},
+		"more after it":                    {map[int][]string{a: append(slices.Clone(watcherArgs), "extra")}, nil, true},
+		"a shell that does something else": {map[int][]string{a: other}, nil, true},
+		"one that can't be read":           {map[int][]string{a: nil}, nil, true},
+		"one under a shell of its own":     {map[int][]string{a: {"/bin/zsh"}, b: watcherArgs}, map[int]int{b: a}, true},
+		"something under the watcher":      {map[int][]string{a: watcherShellOf(watcherArgs...), b: {"sleep", "9"}}, map[int]int{b: a}, true},
+	} {
+		claudeRuns(t, pid, c.under, c.parents)
+		list, _ := listProcesses()
+		if got := startedBySession(list, pid); got != c.want {
+			t.Errorf("%s: counts as its work %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 // Something the session started itself is still running; what came up with
 // its Claude, and InOut's own, isn't that.
 func TestStartedBySession(t *testing.T) {
