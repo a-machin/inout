@@ -107,6 +107,7 @@ var actionWords = map[Action]words{
 	CatchUp:       {"Shows what waits for you, what has finished and what is in progress, full screen.", "recap summary away"},
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
+	FinishUp:      {"Asks every working session to finish its step, commit and stop, and ticks them off.", "wind down end day usage limit pause commit"},
 	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
 	Palette:       {"Opens the palette, which finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in column 1, such as the next project.", "step project down"},

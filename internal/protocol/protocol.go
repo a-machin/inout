@@ -56,6 +56,15 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeFinishUp asks every working session to finish the step it's on,
+	// commit and stop. From the server it's how that is going, in Finish: sent
+	// to every window when it changes, with no Finish once nobody is on it.
+	// TypeFinishLook says the page has opened, so git is looked at again, and
+	// TypeFinishUndo lets them all carry on. The window hears how that went as
+	// an info.
+	TypeFinishUp   = "finish-up"
+	TypeFinishLook = "finish-look"
+	TypeFinishUndo = "finish-undo"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -467,6 +476,9 @@ type Message struct {
 	// welcome, settings-changed, theme-side: a pair of themes shows its light
 	// side.
 	Light bool `json:"light,omitempty"`
+
+	// finish-up, from the server.
+	Finish *Finish `json:"finish,omitempty"`
 
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
@@ -1454,4 +1466,55 @@ func (d *Decoder) Next() (Message, error) {
 		return Message{}, err
 	}
 	return Message{}, io.EOF
+}
+
+// What a session asked to finish up is doing (FinishRow.Does), and what git
+// says of its folder (FinishRow.Git).
+const (
+	FinishWorking    = "working"
+	FinishNeedsYou   = "needs-you"
+	FinishBackground = "background" // its turn is over, with work of its own still running
+	FinishStopped    = "stopped"
+	FinishError      = "error"
+	FinishPaused     = "paused"
+	FinishClosed     = "closed"
+
+	GitClean   = "clean"
+	GitDirty   = "dirty"
+	GitNone    = "none"    // the folder is in no checkout
+	GitUnknown = "unknown" // git didn't answer
+)
+
+// Finish is the sessions asked to finish up and stop, in the order they were
+// asked.
+type Finish struct {
+	Rows []FinishRow `json:"rows"`
+}
+
+// FinishRow is one of them. Name and Project are for a tab that has closed.
+// Times are unix seconds: Until ends the time it was given, Told is when it
+// was told (0 before that), and Stopped when it last stopped, which stays if it
+// starts again. Git is "" until it has been looked at. Files is how many files
+// aren't committed and Mid what the checkout is in the middle of, "merge" say.
+type FinishRow struct {
+	Tab     string `json:"tab"`
+	Name    string `json:"name"`
+	Project string `json:"project,omitempty"`
+	Asked   int64  `json:"asked"`
+	Until   int64  `json:"until"`
+	Told    int64  `json:"told,omitempty"`
+	Stopped int64  `json:"stopped,omitempty"`
+	Does    string `json:"does"`
+	Git     string `json:"git,omitempty"`
+	Files   int    `json:"files,omitempty"`
+	Mid     string `json:"mid,omitempty"`
+}
+
+// Over reports whether the session has stopped, for whatever reason.
+func (r FinishRow) Over() bool {
+	switch r.Does {
+	case FinishStopped, FinishError, FinishPaused, FinishClosed:
+		return true
+	}
+	return false
 }

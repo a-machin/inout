@@ -5,6 +5,7 @@ package acts
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -33,6 +34,8 @@ const (
 	CloseTab    = "close-tab"
 	ReopenTab   = "reopen-tab"
 	TabHistory  = "tab-history"
+	FinishUp    = "finish-up"
+	FinishUndo  = "finish-up-undo"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -48,6 +51,9 @@ type Act struct {
 	Goes bool
 	// Server is that it needs no window.
 	Server bool
+	// Asks is that InOut asks the user first, in its window, so the answer can
+	// take minutes.
+	Asks bool
 }
 
 var all = []Act{
@@ -63,6 +69,8 @@ var all = []Act{
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
+	{Name: FinishUp, Server: true, Asks: true, What: "asks every working session to finish the step it's on, commit and stop, once the user says yes in InOut's window"},
+	{Name: FinishUndo, Server: true, Asks: true, What: "lets the sessions finish-up asked carry on, once the user says yes there"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
@@ -125,6 +133,16 @@ var whyNot = map[string]string{
 	"list-down": inList, "list-up": inList, "list-top": inList, "list-bottom": inList, "list-open": inList, "list-back": inList,
 	"list-fold": "fold and unfold do that for the heading you name", "search": needsHands, "next-link": inList, "prev-link": inList,
 	"record": "record-float opens it", "new-project": "project_create makes one", "archive": "project_close archives one", "restore": "project_restore brings one back",
+}
+
+// FinishQuestion is what the user is asked before n sessions are asked to finish
+// up, the same from the palette and for an agent.
+func FinishQuestion(n int) (title, body string) {
+	title = "Ask 1 working session to finish up and stop?"
+	if n != 1 {
+		title = "Ask " + strconv.Itoa(n) + " working sessions to finish up and stop?"
+	}
+	return title, "Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on."
 }
 
 // All is every action an agent can run, those that go nowhere first.

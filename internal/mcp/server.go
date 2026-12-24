@@ -14,6 +14,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -286,8 +287,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Takes the window the user last typed in to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	add(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them (the same as inout act).",
-		func(a actArgs) (string, any) { return "act", a })
+	addWithin(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab, have every session finish up and stop), and with no action lists them (the same as inout act).",
+		actWait, func(a actArgs) (string, any) { return "act", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the list: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
 	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
@@ -476,6 +477,15 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 // something may ask the user first, for 10 minutes at most.
 func settingsWait(a settingsArgs) time.Duration {
 	if a.Value != nil || a.Clear || a.Undo != "" {
+		return 11 * time.Minute
+	}
+	return callWait
+}
+
+// actWait is how long a run_action call gives the server: some actions ask the
+// user first too.
+func actWait(a actArgs) time.Duration {
+	if what, _ := acts.Find(strings.TrimSpace(a.Action)); what.Asks {
 		return 11 * time.Minute
 	}
 	return callWait

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/acts"
 )
 
 // actFlags are the flags of inout act.
@@ -86,7 +88,11 @@ func Act(args []string, stdout, stderr io.Writer, env func(string) string) int {
 		return fail("not running in an InOut tab")
 	}
 	var answer string
-	if err := ask("act", tab, a, &answer); err != nil {
+	wait := commandWait
+	if what, _ := acts.Find(a.Action); what.Asks {
+		wait = answerWait
+	}
+	if err := askWithin(wait, "act", tab, a, &answer); err != nil {
 		return fail(err.Error())
 	}
 	fmt.Fprintln(stdout, answer)
