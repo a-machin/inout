@@ -476,6 +476,23 @@ func TestReopenedClaudeIsToldItWasReopened(t *testing.T) {
 	}
 }
 
+// A server started from inside a session InOut reopened has that session's
+// mark in its own environment, and doesn't pass it on to the tabs it starts.
+func TestAServerDropsTheRestartedMarkItWasStartedWith(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	t.Setenv("INOUT_RESTARTED", "reopen")
+	if err := store.Save(paths.Tabs(), []store.TabRecord{{ID: "gone", Kind: "claude", ClaudeSession: "sess-gone", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-gone"}}}); err != nil {
+		t.Fatal(err)
+	}
+	runServer(t, dir)
+	claudeArgs(t, dir, "gone")
+	if got := claudeRestarted(t, dir, "gone"); got != "unset" {
+		t.Fatalf("a fresh claude was told it was restarted: %q", got)
+	}
+}
+
 func TestLaunchArgvNamesAClaudeTabOnlyWhenItWasNamed(t *testing.T) {
 	cases := []struct {
 		name string
