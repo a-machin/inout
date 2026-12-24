@@ -26,6 +26,8 @@ The three ways this goes wrong elsewhere:
 
 If it had happened before the wait was set, the command says so (`TestAWaitForWhatHasHappened`).
 
+**Measured** on 24 December in a throwaway InOut: with no waits the server used 0.25% of one processor, and with 20 (18 on branches, 2 on sessions) 0.28%, over five and a half minutes. By the code, that's about 500 file looks a minute, and git for each branch every 5 minutes.
+
 ## What a session can wait for
 
 | Command | Ends when |
