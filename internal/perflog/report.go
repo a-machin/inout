@@ -19,6 +19,7 @@ const (
 	TheServer Cause = "server"    // InOut's server was slow
 	Program   Cause = "program"   // the program in the tab took that long to answer
 	Terminal  Cause = "terminal"  // the terminal took that long to take the drawing
+	MacOS     Cause = "macos"     // macOS took that long to start InOut
 	Unknown   Cause = "not known" // kept waiting, and nothing here says by what
 )
 
@@ -77,7 +78,7 @@ type Report struct {
 
 // feltBy is whether what is something Ash feels, rather than a part of it.
 func feltBy(what string) bool {
-	return slices.ContainsFunc([]What{Key, Click, Wheel, Paste, Switch, Several}, func(w What) bool { return w.String() == what })
+	return slices.ContainsFunc([]What{Key, Click, Wheel, Paste, Switch, Several, Opened}, func(w What) bool { return w.String() == what })
 }
 
 // Around is how much of the log to either side of a stretch explains what was
@@ -190,6 +191,9 @@ type around struct {
 
 // causeOf is what e is put down to, and why.
 func (l around) causeOf(e Entry) (Cause, string) {
+	if e.What == Opened.String() {
+		return e.opening()
+	}
 	part, longest := "", e.Ms
 	if feltBy(e.What) {
 		part, longest = e.longest()
@@ -209,6 +213,38 @@ func (l around) causeOf(e Entry) (Cause, string) {
 		return InOut, otherWait(e)
 	}
 	return cause, why
+}
+
+// lateLoading is how long nothing on screen is too long for a window that only
+// waits for its server: the loading screen comes after 0.3 s.
+const lateLoading = 1000
+
+// opening is what e, a slow start, is put down to.
+func (e Entry) opening() (Cause, string) {
+	s := e.longestStep()
+	most := "most of it was " + s.Name + ", " + length(s.Ms)
+	switch s.Name {
+	case StepProgram:
+		return e.other(MacOS, "it took macOS "+length(s.Ms)+" to start the program, before any of InOut's own code ran")
+	case StepTerminal:
+		return e.other(Terminal, most)
+	case StepFolder, StepSettings, StepWindow:
+		if s.CPU >= s.Ms*0.6 {
+			return InOut, most + ", spent working it out"
+		}
+		if cause, why := e.computer(); cause != Unknown {
+			return cause, most + ", as " + why
+		}
+		return InOut, most + ", spent waiting for a file"
+	}
+	if e.Blank >= lateLoading && e.Blank >= e.Ms/2 {
+		why := "the loading screen was due and didn't come, so the window itself was held up"
+		if cause, says := e.computer(); cause != Unknown {
+			return cause, why + ", as " + says
+		}
+		return Unknown, why + ", and nothing in the log says by what"
+	}
+	return e.other(TheServer, fmt.Sprintf("it was waiting for InOut's server, and the loading screen said %q for %s", s.Name, length(s.Ms)))
 }
 
 // unanswered is what e, which waited ms for the tab to show anything new, is
@@ -364,7 +400,7 @@ func (e Entry) describe() string {
 		"update": "handling " + e.Name, "draw": "drawing", "busy": "one thing after another", "waited": "a " + e.Name + " message waiting for the window",
 		"message": "a window's " + e.Name + " message", "call": "the call " + e.Name, "event": "a tab's " + e.Name + " event",
 		"typed": "a " + e.Name + " on its way to the tab", "screen": "a tab's screen", "list": "the tab list", "send": "sending a " + e.Name + " message",
-		"lock": e.Name + " held a lock", "command": "running " + e.Name, "late": "its own timer",
+		"open": "opening, most of it " + e.Name, "lock": e.Name + " held a lock", "command": "running " + e.Name, "late": "its own timer",
 	}[e.What]
 	if says == "" {
 		says = "handling a " + e.What
@@ -412,6 +448,8 @@ func (e *Episode) tell() {
 	var what []string
 	for _, k := range slices.SortedFunc(maps.Keys(worst), func(a, b string) int { return cmp.Compare(worst[b].Ms, worst[a].Ms) }) {
 		switch as, ok := feltAs[k]; {
+		case k == Opened.String():
+			what = append(what, worst[k].openingTook())
 		case !ok:
 		case count[k] == 1:
 			what = append(what, as[0]+" took "+length(worst[k].Ms))
@@ -442,6 +480,19 @@ func whyOf(list []Moment, c Cause) string {
 		}
 	}
 	return worst.Why
+}
+
+// openingTook is how long e, a slow start, took, and how much of it showed
+// nothing.
+func (e Entry) openingTook() string {
+	says := "opening InOut took " + length(e.Ms)
+	if e.Unanswered {
+		says = "InOut was still opening after " + length(e.Ms) + " when it ended"
+	}
+	if e.Blank >= lateLoading {
+		says += ", with nothing on screen for " + length(e.Blank)
+	}
+	return says
 }
 
 func upper(s string) string {
