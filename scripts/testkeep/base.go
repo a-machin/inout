@@ -53,7 +53,7 @@ type start struct {
 // commits meets main's or a batch's, whichever is nearest. Going by the line,
 // not by what a branch contains, a branch that has since been merged there
 // still started where it left. One that has merged main or a batch in starts at
-// what it merged last, unless that has some of this branch's own work in it.
+// what it merged last, unless its own work went there since the merge before.
 // main has nothing it started from: there it's the commit before the change.
 func findBase(dir string, st gitState) start {
 	line := func(ref string) []string {
@@ -114,6 +114,18 @@ func meets(dir string, own []string, merged map[string][]string, at map[string]i
 			// first. Then a run there isn't one without the change.
 			shared, _ := git(dir, "merge-base", own[d+1], m)
 			if _, theirs := at[shared]; theirs {
+				return d, i
+			}
+			// Or they share another branch's work, which both merged. It's this
+			// one's own if the first commit after it left is in there.
+			first := own[d+1]
+			for _, c := range own[d+1:] {
+				if _, theirs := at[c]; theirs {
+					break
+				}
+				first = c
+			}
+			if _, err := git(dir, "merge-base", "--is-ancestor", first, m); err != nil {
 				return d, i
 			}
 		}

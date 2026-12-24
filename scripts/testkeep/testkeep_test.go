@@ -452,6 +452,27 @@ func TestWhereABranchStartedAfterAMerge(t *testing.T) {
 	from("merging back what has its own work", later)
 }
 
+// Another branch's work that both have merged isn't this one's own.
+func TestWhereABranchStartedWithAnothersWork(t *testing.T) {
+	r := newRepo(t)
+	r.git("switch", "-q", "-c", "batch-1")
+	r.commit("on the batch")
+	r.git("switch", "-q", "-c", "recipes")
+	r.commit("recipes")
+	r.git("switch", "-q", "batch-1")
+	r.git("switch", "-q", "-c", "login-page")
+	r.commit("mine")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge recipes", "recipes")
+	r.git("switch", "-q", "batch-1")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge recipes there", "recipes")
+	later := r.commit("later on the batch")
+	r.git("switch", "-q", "login-page")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1", "batch-1")
+	if b := findBase("", readState("")); b.commit != later {
+		t.Errorf("from %s %s, want %s", b.name, b.commit, later)
+	}
+}
+
 // One left half added by a run that was killed is locked, and doesn't stop the
 // next.
 func TestALockedWorktreeIsCleared(t *testing.T) {

@@ -85,6 +85,6 @@ Then by hand, in a made-up repo with one test that always fails and one that fai
 
 ## After a second reader
 
-- A branch that has merged main or a batch in starts from what it merged last. If that already had some of the branch's own work in it, the merge before it counts instead.
+- A branch that has merged main or a batch in starts from what it merged last. If that already had some of the branch's own work in it, the merge before it counts instead. Merging the batch a second time after that does move the start, so a test the branch itself broke can then read as failing without its change. In git it looks the same as a branch started from one that has since been merged, where that answer is right.
 - A pass on a commit before the start is said, but as "not known", with the `-base` command. The Session block says it isn't known.
 - What a `-base` run that was killed left behind is cleared even when git had locked it.
