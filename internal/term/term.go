@@ -686,13 +686,13 @@ func (t *Term) plainLines(from, count int) []Plain {
 	var out []Plain
 	var held uv.Line
 	for i := max(from, 0); i < from+count && i < total; i++ {
-		var line uv.Line
 		if i < history {
 			held = sb.AppendLine(held[:0], i)
-			line = held
-		} else {
-			line = t.screenLine(i - history)
+			// The pane may have been another width then.
+			out = append(out, Plain{Text: held.String(), Wrapped: sb.Full(i)})
+			continue
 		}
+		line := t.screenLine(i - history)
 		out = append(out, Plain{Text: line.String(), Wrapped: continues(line, width)})
 	}
 	return out
@@ -708,7 +708,7 @@ func (t *Term) screenLine(y int) uv.Line {
 	return line
 }
 
-// continues reports whether a row runs on into the next. uv.Line has no wrap
+// continues reports whether a row on the screen runs on into the next. uv.Line has no wrap
 // marker, so a row counts as wrapped when its last column holds something:
 // a non-blank character, or the second half of a wide one.
 func continues(l uv.Line, width int) bool {

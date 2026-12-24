@@ -584,3 +584,19 @@ func TestLinkTargets(t *testing.T) {
 		t.Fatalf("LinkTargets() = %+v, want %+v (each once, at its last appearance)", got, want)
 	}
 }
+
+// Rows that scrolled away in a narrow pane are copied as the lines they were:
+// a long one isn't joined to the next, and a wrapped one still is.
+func TestHistoryRowsOfANarrowedPaneAreTheirOwnLines(t *testing.T) {
+	tm := newTerm(20, 3, 100, store.Modes{}, func([]byte) {})
+	defer tm.emu.Close()
+	tm.emu.WriteString("ab        long tail\r\n" + strings.Repeat("w", 25))
+	tm.emu.Resize(6, 3)
+	tm.emu.WriteString("\r\n\r\n\r\n\r\n")
+	want := []Plain{{Text: "ab        long tail"}, {Text: strings.Repeat("w", 20), Wrapped: true}, {Text: "wwwww"}}
+	for i, got := range tm.PlainLines(0, 3) {
+		if got != want[i] {
+			t.Errorf("row %d: %+v, want %+v", i, got, want[i])
+		}
+	}
+}
