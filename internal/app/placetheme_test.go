@@ -42,7 +42,7 @@ func TestSwitchingWithLightAndDark(t *testing.T) {
 	if v := fileValue(t, path, "theme"); v != `{"light":"light","dark":"nord"}` {
 		t.Fatalf("on wrote %s", v)
 	}
-	if r := h.m.placeNow(); r.key != pairKey || !r.changed {
+	if r := h.m.rowNow(); r.key != pairKey || !r.changed {
 		t.Errorf("then on %q", r.label)
 	}
 	pageRow(t, h, "Theme in light mode")

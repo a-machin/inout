@@ -463,7 +463,7 @@ func (m *Model) placeReset() {
 	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, func(m *Model, err error) {
 		m.settingSaved(err)
 		q := m.settingsPage
-		if err != nil || q != p || q.group != groupChanged || q.finding() || q.inside || q.typing() || m.placeNow().id() != on {
+		if err != nil || q != p || q.group != groupChanged || q.finding() || q.inside || q.typing() || m.rowNow().id() != on {
 			return // gone on to something else
 		}
 		if i := slices.IndexFunc(q.moves, func(was placeMove) bool { return was.Undoes == "" && len(was.With) == len(names)-1 }); i >= 0 {
@@ -474,7 +474,7 @@ func (m *Model) placeReset() {
 		p.said = sentence(err.Error())
 		return
 	}
-	p.inside, on = false, m.placeNow().id()
+	p.inside, on = false, m.rowNow().id()
 }
 
 // placeGoTo goes to the setting c changed.

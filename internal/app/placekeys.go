@@ -588,7 +588,7 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 	if id == p.sel && p.typing() || !m.placeSelect(id) {
 		return nil
 	}
-	r := m.placeNow()
+	r := m.rowNow()
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil

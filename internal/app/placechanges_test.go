@@ -156,7 +156,7 @@ func TestChangedHasWhatChanged(t *testing.T) {
 		t.Errorf("a later one went too: %s", v)
 	}
 	h.press("enter", "g")
-	if r := h.m.placeNow(); r.key != "notifications.sound" || p.group != "Notifications" {
+	if r := h.m.rowNow(); r.key != "notifications.sound" || p.group != "Notifications" {
 		t.Errorf("g went to %s in %s", r.key, p.group)
 	}
 }
@@ -311,7 +311,7 @@ func TestBackAtItsDefaultInChanged(t *testing.T) {
 	h.m.placeSelect("/wheelLines/")
 	h.press("enter", "h")
 	p := h.m.settingsPage
-	if r := h.m.placeNow(); r.key != "wheelLines" || r.changed || !p.inside {
+	if r := h.m.rowNow(); r.key != "wheelLines" || r.changed || !p.inside {
 		t.Fatalf("on %q, changed %v, inside %v", r.key, r.changed, p.inside)
 	}
 	h.press("l")
@@ -442,14 +442,14 @@ func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
 		if on {
 			w.m.placeGroup("Look")
 		}
-		was := w.m.placeNow().id()
+		was := w.m.rowNow().id()
 		w.settle()
-		c, ok := w.m.settingsPage.moveOf(w.m.placeNow())
-		if on && w.m.placeNow().id() != was {
-			t.Errorf("it went from %s to %s", was, w.m.placeNow().id())
+		c, ok := w.m.settingsPage.moveOf(w.m.rowNow())
+		if on && w.m.rowNow().id() != was {
+			t.Errorf("it went from %s to %s", was, w.m.rowNow().id())
 		}
 		if !on && (!ok || len(c.With) != 2 || c.Undoes != "") {
-			t.Errorf("it went to %s", w.m.placeNow().id())
+			t.Errorf("it went to %s", w.m.rowNow().id())
 		}
 	}
 }

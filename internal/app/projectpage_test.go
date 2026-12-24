@@ -172,7 +172,7 @@ func TestProjectPageTypedColour(t *testing.T) {
 	h := projectPage(t)
 	goToRow(t, h, "Colour")
 	h.press("enter")
-	h.m.settingsPage.on = len(h.m.placeNow().choices) // another colour
+	h.m.settingsPage.on = len(h.m.rowNow().choices) // another colour
 	h.press("enter")
 	h.typed("teal")
 	h.press("enter")
@@ -340,7 +340,7 @@ func TestProjectPageMixesAColour(t *testing.T) {
 	h := projectPage(t, own("colour", "#88c0d0"))
 	goToRow(t, h, "Colour")
 	h.press("enter")
-	h.m.settingsPage.on = len(h.m.placeNow().choices)
+	h.m.settingsPage.on = len(h.m.rowNow().choices)
 	h.press("enter")
 	p := h.m.settingsPage
 	if got := foot(t, h); !strings.Contains(ansi.Strip(got), "Hue") || !strings.Contains(ansi.Strip(got), "Strength") {

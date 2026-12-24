@@ -40,12 +40,12 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 			goToRow(t, h, set.Label)
 			p.find = NewInput("", false)
 			typeText(h, typed)
-			if r := h.m.placeNow(); r.key != set.Name {
+			if r := h.m.rowNow(); r.key != set.Name {
 				t.Errorf("typing %q is on %q", typed, r.label)
 			}
 		}
 		h.press("tab") // to its group
-		if r := h.m.placeNow(); r.key != set.Name || p.group != groupOf(r) || p.finding() {
+		if r := h.m.rowNow(); r.key != set.Name || p.group != groupOf(r) || p.finding() {
 			t.Errorf("tab from %s went to %q in %s", set.Name, r.label, p.group)
 		}
 	}
@@ -59,7 +59,7 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 func TestTypingFindsAndEscGoesBack(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "motoin")
-	if r := h.m.placeNow(); r.label != "Animation" {
+	if r := h.m.rowNow(); r.label != "Animation" {
 		t.Errorf("a slip finds %q", r.label)
 	}
 	h.press("ctrl+u")
@@ -99,7 +99,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	}
 	h.m.placeSelect("/notify/")
 	h.press("enter")
-	r := h.m.placeNow()
+	r := h.m.rowNow()
 	wantSaid(t, "beside it", foot(t, h), "changed", "Default", "Use default")
 	h.press("u")
 	if v := fileValue(t, path, r.key); v != "" {
@@ -204,12 +204,12 @@ func TestChoosingThePrefix(t *testing.T) {
 func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
 	h.press("ctrl+b", ",")
-	if r := h.m.placeNow(); r.key != brokenKey {
+	if r := h.m.rowNow(); r.key != brokenKey {
 		t.Errorf("it opened on %s", r.key)
 	}
 	goToRow(t, h, "Wait before the shortcut list")
 	wantSaid(t, "beside it", foot(t, h), "can't be read", "it stops before its end", "Choose \"Open settings.json\"")
-	if v := h.m.placeListValue(h.m.placeNow()); strings.Contains(v, "‹") || strings.Contains(foot(t, h), "Type it") {
+	if v := h.m.placeListValue(h.m.rowNow()); strings.Contains(v, "‹") || strings.Contains(foot(t, h), "Type it") {
 		t.Errorf("%q still looks as if it can change", v)
 	}
 	h.press("right")
@@ -360,7 +360,7 @@ func TestClickingAValueInTheList(t *testing.T) {
 		t.Errorf("a click on its value wrote %q", v)
 	}
 	goToRow(t, h, "Icons in notifications and history")
-	value := h.m.placeListValue(h.m.placeNow())
+	value := h.m.placeListValue(h.m.rowNow())
 	click(l.list.W - 1 - ansi.StringWidth(value)/2) // not on its arrows, which change it
 	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
 		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
@@ -517,7 +517,7 @@ func TestAnEditorsItemsAreRows(t *testing.T) {
 	defer delete(placeEditors, "keys")
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "close tab")
-	if r := h.m.placeNow(); r.item != "close" || e.on != "close" {
+	if r := h.m.rowNow(); r.item != "close" || e.on != "close" {
 		t.Fatalf("on %+v, and the editor on %q", r, e.on)
 	}
 	wantSaid(t, "its row", pageRow(t, h, "Close tab"), "* Close tab", "no key")
@@ -622,7 +622,7 @@ func TestWhatYoullSee(t *testing.T) {
 		h.m.placeSelect("/" + name + "/")
 		h.m.placeInto()
 		seen := map[string]bool{}
-		for i := range h.m.placeNow().choices {
+		for i := range h.m.rowNow().choices {
 			h.m.settingsPage.on = i
 			l := h.m.placeLayout()
 			text := ""

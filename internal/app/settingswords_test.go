@@ -131,7 +131,7 @@ func TestPingHasTheKindsBeforeAllOfThem(t *testing.T) {
 	}
 	h.press("ctrl+u")
 	typeText(h, "desktop")
-	if r := h.m.placeNow(); r.key != "notify" {
+	if r := h.m.rowNow(); r.key != "notify" {
 		t.Errorf("desktop is on %s", r.key)
 	}
 }
