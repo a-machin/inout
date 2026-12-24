@@ -625,11 +625,11 @@ func TestRestoreRepassesRole(t *testing.T) {
 	Start(ts, []store.TabRecord{{ID: "b1", Kind: "claude", Role: "builder", ClaudeSession: "sess-b", Cwd: dir,
 		Argv: []string{"claude", "--session-id", "sess-b"}}})
 	got := fakeClaudeArgv(t, argvFile)
-	want := role.Argv("sess-b")[1:]
+	want := roleArgv(t, role, "sess-b")[1:]
 	if !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
-	if r := ts.Get("b1").Record; r.Role != "builder" || !slices.Equal(r.Argv, role.Argv("sess-b")) {
+	if r := ts.Get("b1").Record; r.Role != "builder" || !slices.Equal(r.Argv, roleArgv(t, role, "sess-b")) {
 		t.Fatalf("record %+v", r)
 	}
 }
@@ -639,7 +639,7 @@ func TestRestoreStartsANewSessionAsTheRole(t *testing.T) {
 	dir := setup(t)
 	role, _ := builderRole(t, dir)
 	rec, _ := newTabs(t).restored(store.TabRecord{ID: "b2", Kind: "claude", Role: "builder", Cwd: dir})
-	want := append(role.Argv(""), "--session-id", rec.ClaudeSession)
+	want := append(roleArgv(t, role, ""), "--session-id", rec.ClaudeSession)
 	if rec.ClaudeSession == "" || !slices.Equal(rec.Argv, want) {
 		t.Fatalf("argv %q, want %q", rec.Argv, want)
 	}

@@ -359,8 +359,9 @@ func cloneOrigin(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// stdinIsTerminal says whether there is someone to ask a question of.
-func stdinIsTerminal() bool { return term.IsTerminal(os.Stdin.Fd()) }
+// stdinIsTerminal says whether there is someone to ask a question of. Swapped
+// by the tests.
+var stdinIsTerminal = func() bool { return term.IsTerminal(os.Stdin.Fd()) }
 
 // askOnTerminal is a y/n question put on stdout and answered on stdin. Only
 // y or yes counts as yes. Nil when stdin isn't a terminal.

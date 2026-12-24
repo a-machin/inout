@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/wheelstep"
@@ -58,9 +59,9 @@ type client struct {
 
 	// improving stops the prompt this window is having improved, nil for none,
 	// and improveID is its ID. Only the reader uses them.
-	improving context.CancelFunc
-	repoSet   chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
-	improveID string
+	improving  context.CancelFunc
+	projectSet chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
+	improveID  string
 
 	// findMu guards the same for find: the newest ask not taken yet, whether
 	// a search is running, and the last ask answered, which is answered again
@@ -76,6 +77,7 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
+	takesAsks    bool // its hello said it shows InOut's own questions
 	takesActs    bool // and that it does what an agent asks of it (act.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
@@ -262,6 +264,10 @@ func (c *client) handle(m protocol.Message) bool {
 			c.watchTheme()
 			return true
 		}
+		if m.Op == "ask" {
+			c.askUser(m)
+			return true
+		}
 		c.answer(m)
 		return false
 	}
@@ -283,6 +289,7 @@ func (c *client) handle(m protocol.Message) bool {
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
+		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
 		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
@@ -291,6 +298,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
+		c.srv.sendAsksTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
@@ -404,7 +412,7 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
-				c.fail(m.ID, err.Error()+`. "New session on an agent" in the palette has others.`)
+				c.fail(m.ID, err.Error()+". Palette: New session on an agent.")
 				return true
 			}
 		}
@@ -484,6 +492,9 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
+	case protocol.TypeAsk:
+		c.srv.used(c)
+		c.askAnswer(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
 	case protocol.TypeListChosen:
@@ -557,37 +568,43 @@ func (c *client) handle(m protocol.Message) bool {
 				c.fail(m.ID, err.Error())
 			}
 		})
-	case protocol.TypeRenameProject:
+	case protocol.TypeRenameProject, protocol.TypeProjectSet:
 		c.srv.used(c)
-		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
-			c.fail(m.ID, err.Error())
-		} else {
-			c.srv.resendTabs()
-		}
-	case protocol.TypeProjectSet:
-		c.srv.used(c)
-		set := func() {
-			if err := c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear); err != nil {
-				c.fail(m.ID, err.Error())
-				return
+		// Never on the reader: a repo asks git, and a save may wait for another
+		// program's. One at a time, in the order they were asked for.
+		before, done := c.projectSet, make(chan struct{})
+		c.projectSet = done
+		go func() {
+			defer close(done)
+			if before != nil {
+				<-before
 			}
-			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
-		}
-		if m.Name == "repo" {
-			// Asks git: never on the reader. One at a time, in the order they
-			// were asked for.
-			before, done := c.repoSet, make(chan struct{})
-			c.repoSet = done
-			go func() {
-				defer close(done)
-				if before != nil {
-					<-before
+			var err error
+			switch {
+			case m.Type == protocol.TypeRenameProject:
+				err = c.srv.setForProject(m.Project, "name", m.Name, false)
+			case m.Undoes != "":
+				seen, _ := time.Parse(time.RFC3339Nano, m.Text)
+				err = c.srv.undoForProject(m.Project, settingslog.Change{ID: m.Undoes, At: seen})
+			default:
+				err = c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear)
+			}
+			kept := ""
+			if errors.Is(err, settingslog.ErrNotNoted) {
+				log.Printf("server: a change to project %s: %v", m.Project, err)
+				kept, err = settingslog.ErrNotNoted.Error(), nil
+			}
+			switch {
+			case err != nil:
+				c.fail(m.ID, err.Error())
+			case m.Type == protocol.TypeRenameProject:
+				if kept != "" {
+					c.fail("", "The project's new name is saved, but it can't be undone.")
 				}
-				set()
-			}()
-		} else {
-			set() // in the order they were changed
-		}
+			default:
+				c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name, Text: kept})
+			}
+		}()
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
@@ -625,7 +642,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
-		go c.carryOnSignedOut()
+		go c.carryOnStopped()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

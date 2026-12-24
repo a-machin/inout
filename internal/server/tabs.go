@@ -145,7 +145,7 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	listed         time.Time             // when this server listed it
+	redrawn        time.Time             // when InOut last did something its program may draw itself again for (see redrawing)
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
 	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
@@ -555,7 +555,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		rec.ClaudeSession, rec.Agent = o.Resume, ts.sessionsOwnClaude(o.Resume)
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
-		if !slices.Contains(o.ClaudeArgs, "--model") {
+		if shippedClaude().ModelIn(o.ClaudeArgs) == nil {
 			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
 		}
 		role, _ := loadRole(rec.Role)
@@ -565,7 +565,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		}
 	case o.Kind == "claude":
 		c := ts.claudeChoice(roles.Role{})
-		if slices.Contains(o.ClaudeArgs, "--model") { // the plugin's, in its arguments
+		if shippedClaude().ModelIn(o.ClaudeArgs) != nil { // the plugin's, in its arguments
 			c.Model, c.ModelFrom = "", ""
 		}
 		if err := startOnClaude(&rec, c, roles.Role{}, o.ClaudeArgs, o.Prompt); err != nil {
@@ -618,8 +618,8 @@ func (ts *Tabs) sessionModel(session string) []string {
 		if r.ClaudeSession != session && r.Resume != session {
 			continue
 		}
-		if i := slices.Index(r.ClaudeArgs, "--model"); i >= 0 && i+1 < len(r.ClaudeArgs) {
-			return slices.Clone(r.ClaudeArgs[i : i+2])
+		if args := shippedClaude().ModelIn(r.ClaudeArgs); args != nil {
+			return args
 		}
 	}
 	return nil
@@ -970,7 +970,7 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 	if launched {
 		newRun(&rec)
 	}
-	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
+	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, redrawn: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
 	if launched {
 		e.resumedLocked(rec)
 	}
@@ -1620,6 +1620,7 @@ func (ts *Tabs) keyed(id string) {
 	defer ts.mu.Unlock()
 	if e := ts.tabs[id]; e != nil {
 		e.tab.Keyed = time.Now()
+		e.tab.Record.OutputAt = time.Now().Unix()
 	}
 }
 
@@ -1686,11 +1687,22 @@ func (ts *Tabs) wasLeftHalf(id string) bool {
 	return e != nil && e.leftHalf
 }
 
-// replayed is how long after a server lists a tab its output may be what was
-// there already, or the program drawing itself again.
-const replayed = 15 * time.Second
+// redrawFor is how long after InOut lists, reloads, resizes or recolours a
+// tab, or tells it that it is shown, its output may be what was there already
+// or the program drawing itself again.
+const redrawFor = 15 * time.Second
 
-// lastUse is when tab id's program last wrote anything of its own.
+// redrawing notes that tab id's program may be about to draw itself again.
+func (ts *Tabs) redrawing(id string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.redrawn = time.Now()
+	}
+}
+
+// lastUse is when tab id's program last wrote anything of its own, or
+// something was last typed in it.
 func (ts *Tabs) lastUse(id string) time.Time {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -1698,17 +1710,18 @@ func (ts *Tabs) lastUse(id string) time.Time {
 	if e == nil {
 		return time.Now()
 	}
-	if at := e.tab.Record.OutputAt; at != 0 && e.tab.LastOutput.Sub(e.listed) <= replayed {
+	if at := e.tab.Record.OutputAt; at != 0 {
 		return time.Unix(at, 0)
 	}
 	return e.tab.LastOutput
 }
 
-// outputAt records that e's screen changed at t, for list's idle time.
+// outputAt records that e's screen changed at t, for list's idle time. The
+// first thing a program writes counts as use, as nothing else is known yet.
 func (ts *Tabs) outputAt(e *entry, t time.Time) {
 	ts.mu.Lock()
 	e.tab.LastOutput = t
-	if t.Sub(e.listed) > replayed {
+	if e.tab.Record.OutputAt == 0 || t.Sub(e.redrawn) > redrawFor {
 		e.tab.Record.OutputAt = t.Unix() // saved with the next change
 	}
 	ts.mu.Unlock()
@@ -2137,6 +2150,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		// one, so what was known of the old one goes with it.
 		r := &e.tab.Record
 		r.Argv, r.Modes = rec.Argv, rec.Modes
+		if rec.Waking || r.Asleep && !rec.Asleep {
+			r.OutputAt = time.Now().Unix() // it was wanted again
+		}
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
@@ -2150,7 +2166,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
 		}
-		e.tab.Term = tm
+		e.tab.Term, e.redrawn = tm, time.Now()
 		e.signal = term.Signal{} // tm has the saved output to read it from again
 		claudes = claudesTab(*r)
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match

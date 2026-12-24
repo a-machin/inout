@@ -13,10 +13,13 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/client"
@@ -28,7 +31,7 @@ import (
 )
 
 var (
-	pluginInstallFlags = []flagDoc{{"--yes", "", "Skip the Install it? question (the list of what it asks for is still printed)"}}
+	pluginInstallFlags = []flagDoc{{"--yes", "", "Ask nothing here: InOut's window still asks whether to install it, and a key that's taken is left out"}}
 	pluginRemoveFlags  = []flagDoc{
 		{"--data", "", "Also delete the plugin's data folder"},
 		{"--yes", "", "Skip the question"},
@@ -90,6 +93,7 @@ var permissionLines = map[string]string{
 
 // pluginCmd is one run of inout plugin.
 type pluginCmd struct {
+	stopped  bool // the user stopped it at a question, so it asks nothing more
 	in       *bufio.Reader
 	out, err io.Writer
 	env      func(string) string
@@ -353,6 +357,9 @@ func (c *pluginCmd) installFromLock(s settings.Settings) int {
 		if rc := c.installGit(s, l.URL, l.Tag, l.Commit, id); rc != 0 {
 			code = rc
 		}
+		if c.stopped {
+			break
+		}
 	}
 	return code
 }
@@ -367,31 +374,51 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	if p.wantID != "" && m.ID != p.wantID {
 		return c.fail("plugins.lock has %s at %s, but what it holds is %s", p.wantID, p.describe(), m.ID)
 	}
-	reg, err := plugin.LoadRegistry(paths.PluginsFile())
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	others := plugin.Registry{}
-	for _, id := range reg.IDs {
-		if id != m.ID {
-			others.Put(id, reg.Plugins[id])
-		}
-	}
-	res := plugin.ReservedFor(s)
-	cat := plugin.Build(others, readInstalledManifest, res)
-
-	if problems := c.refusals(m, reg, cat, res); len(problems) > 0 {
-		for _, msg := range problems {
-			fmt.Fprintf(c.err, "inout plugin: %s can't be installed: %s\n", m.Name, msg)
-		}
+	reg, ok := c.fits(m, s)
+	if !ok {
 		return 1
 	}
 
 	old, isUpdate := reg.Plugins[m.ID]
+	var told strings.Builder // what the question says, too
+	out := c.out
+	c.out = io.MultiWriter(out, &told)
 	ask := c.describePlan(m, p, old, isUpdate)
-	if ask && !c.yes && !c.confirm("Install it? [y/N] ") {
-		c.say("Nothing changed.")
-		return 0
+	c.out = out
+	if ask {
+		inTerminal := func() bool { return c.confirm("Install it? [y/N] ") }
+		if c.yes {
+			inTerminal = nil
+		}
+		// The first line is the name, which the title has.
+		_, body, _ := strings.Cut(told.String(), "\n")
+		// Stopping it here still clears up a clone.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		yes, err := agreed(ctx, c.env("INOUT_TAB_ID"), question{Title: fmt.Sprintf("Install the plugin %s %s?", m.Name, m.Version),
+			Body: "From " + p.describe() + "\n" + strings.TrimSpace(body), Yes: "install it"}, inTerminal)
+		stop()
+		if err != nil {
+			c.stopped = errors.Is(err, errStopped)
+			return c.fail("%v", err)
+		}
+		if !yes {
+			c.say("Nothing changed.")
+			return 0
+		}
+		// The answer can take minutes, so all of it is looked at again.
+		if now, err := plugin.Read(p.dir); err != nil || !reflect.DeepEqual(now, m) {
+			return c.fail("%s changed while you were being asked, so it wasn't installed: run it again", m.Name)
+		}
+		if s, err = settings.Load(paths.Settings()); err != nil {
+			return c.fail("%v: fix the settings file before installing", err)
+		}
+		if reg, ok = c.fits(m, s); !ok {
+			return 1
+		}
+		// An update's question only named what was new to the one there then.
+		if now, there := reg.Plugins[m.ID]; there != isUpdate || !reflect.DeepEqual(now, old) {
+			return c.fail("the %s you have changed while you were being asked, so nothing was installed: run it again", m.Name)
+		}
 	}
 
 	answers, err := c.askKeys(m, s, reg)
@@ -402,7 +429,30 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	if err := c.build(m); err != nil {
 		return c.fail("%s's build failed: %v", m.Name, err)
 	}
-	return c.record(m, p, reg, answers)
+	return c.record(m, p, answers)
+}
+
+// fits checks m against the plugins installed now and the settings s, and says
+// what's wrong when ok is false.
+func (c *pluginCmd) fits(m *plugin.Manifest, s settings.Settings) (reg plugin.Registry, ok bool) {
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		c.fail("%v", err)
+		return reg, false
+	}
+	others := plugin.Registry{}
+	for _, id := range reg.IDs {
+		if id != m.ID {
+			others.Put(id, reg.Plugins[id])
+		}
+	}
+	res := plugin.ReservedFor(s)
+	cat := plugin.Build(others, readInstalledManifest, res)
+	problems := c.refusals(m, reg, cat, res)
+	for _, msg := range problems {
+		fmt.Fprintf(c.err, "inout plugin: %s can't be installed: %s\n", m.Name, msg)
+	}
+	return reg, len(problems) == 0
 }
 
 // refusals are the reasons m can't be installed: what Check refuses, and a
@@ -495,7 +545,11 @@ func (c *pluginCmd) build(m *plugin.Manifest) error {
 // record puts the built plugin in its place and writes what A's answers and
 // the install change: the folder or link, A's keys, plugins.json and
 // plugins.lock.
-func (c *pluginCmd) record(m *plugin.Manifest, p plan, reg plugin.Registry, answers map[string]string) int {
+func (c *pluginCmd) record(m *plugin.Manifest, p plan, answers map[string]string) int {
+	reg, err := plugin.LoadRegistry(paths.PluginsFile()) // as it is now, not before the question and the build
+	if err != nil {
+		return c.fail("%v", err)
+	}
 	dest := paths.PluginDir(m.ID)
 	if err := os.MkdirAll(paths.Plugins(), 0o755); err != nil {
 		return c.fail("%v", err)
@@ -701,7 +755,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, reg plugin.
 				break // none: the taken key is already left out, so nothing to write
 			}
 			own, err := keyname.ParseOwn(answer)
-			if err != nil || own.HasDirect && own.HasAfter {
+			if err != nil || own.HasDirect && own.HasAfter || own.Direct == "" && own.After == "" {
 				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix U).", answer)
 				continue
 			}

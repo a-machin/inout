@@ -147,13 +147,16 @@ func setting(key string, value any) (func([]entry) ([]entry, error), error) {
 	if err != nil {
 		return nil, err
 	}
-	return func(entries []entry) ([]entry, error) {
-		entries, err := putPath(entries, strings.Split(key, "."), raw)
-		if s, ok := Named(key); err == nil && ok && s.Name == key {
-			entries = without(entries, func(name string) bool { return name != key && s.called(name) })
-		}
-		return entries, err
-	}, nil
+	return func(entries []entry) ([]entry, error) { return withValue(entries, key, raw) }, nil
+}
+
+// withValue is entries with key at value, under that name only.
+func withValue(entries []entry, key string, value json.RawMessage) ([]entry, error) {
+	entries, err := putPath(entries, strings.Split(key, "."), value)
+	if s, ok := Named(key); err == nil && ok && s.Name == key {
+		entries = without(entries, func(name string, _ json.RawMessage) bool { return name != key && s.called(name) })
+	}
+	return entries, err
 }
 
 // Clear takes the setting called key out of the file at path, by any name it
@@ -168,12 +171,29 @@ func Clear(path, key string) error {
 
 // clearing is the edit that takes key out.
 func clearing(key string) func([]entry) ([]entry, error) {
-	return func(entries []entry) ([]entry, error) {
-		return without(entries, func(name string) bool {
-			s, ok := Named(key)
-			return name == key || ok && s.called(name)
-		}), nil
-	}
+	return func(entries []entry) ([]entry, error) { return withoutKey(entries, key), nil }
+}
+
+// withoutKey is entries without key, by any name it goes by.
+func withoutKey(entries []entry, key string) []entry {
+	s, ok := Named(key)
+	return without(entries, func(name string, _ json.RawMessage) bool { return name == key || ok && s.called(name) })
+}
+
+// taken is every value withoutKey would take out of entries for key. There's
+// more than one when it's there twice, or by an old name too.
+func taken(entries []entry, key string) (values []json.RawMessage) {
+	s, ok := Named(key)
+	without(entries, func(name string, value json.RawMessage) bool {
+		if name != key && !(ok && s.called(name)) {
+			return false
+		}
+		if string(value) != "null" { // null is not set
+			values = append(values, value)
+		}
+		return true
+	})
+	return values
 }
 
 // called reports whether name is one s goes by, whatever its case.
@@ -181,12 +201,12 @@ func (s Setting) called(name string) bool { return strings.EqualFold(s.Name, nam
 
 // without is entries less those whose full name, dotted inside an object,
 // gone reports, and less an object that leaves empty.
-func without(entries []entry, gone func(name string) bool) []entry {
+func without(entries []entry, gone func(name string, value json.RawMessage) bool) []entry {
 	var in func(entries []entry, under string) []entry
 	in = func(entries []entry, under string) []entry {
 		var out []entry
 		for _, e := range entries {
-			if gone(under + e.key) {
+			if gone(under+e.key, e.value) {
 				continue
 			}
 			if inner, err := parseObject(e.value); err == nil && len(inner) > 0 {
@@ -215,6 +235,19 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	// The folder is locked, so of two programs changing the file at once the
+	// second reads what the first wrote.
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := Lock(dir); err != nil {
+		return err
+	}
 	mode := os.FileMode(0o644)
 	data, err := os.ReadFile(path)
 	if err == nil {
@@ -224,9 +257,6 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	}
 	text, err := changed(path, data, err, edit)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	// A temporary file of its own, so two writers at once never share one.
@@ -261,7 +291,7 @@ func changed(path string, data []byte, err error, edit func([]entry) ([]entry, e
 		return nil, err
 	default:
 		if entries, err = parseObject(data); err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+			return nil, unreadable(path, data, err)
 		}
 	}
 	if entries, err = edit(entries); err != nil {

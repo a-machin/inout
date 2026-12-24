@@ -153,7 +153,7 @@ func runApp() error {
 	}
 	quietly := func(ctx context.Context) (app.Server, error) { return connect(ctx, func(string, string) {}) }
 	home, _ := os.UserHomeDir()
-	opts := app.Options{Settings: s, Connect: quietly, Home: home, Notice: notice, AppState: paths.AppState(), SettingsFile: paths.Settings()}
+	opts := app.Options{Settings: s, Connect: quietly, Home: home, Notice: notice, AppState: paths.AppState(), SettingsFile: paths.Settings(), SettingsLog: paths.SettingChanges()}
 	// After an install, connecting waits for the old server to stop (up to
 	// 10 s) and then for the new one to answer (up to 10 s, or 15 s when the
 	// first one it starts gives up waiting for the old one).

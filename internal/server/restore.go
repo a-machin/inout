@@ -754,7 +754,7 @@ func launchArgv(rec store.TabRecord) []string {
 		}
 	}
 	argv := slices.Clone(rec.Argv[:end])
-	argv = append(argv, "--name="+rec.Name)
+	argv = append(argv, shippedClaude().NameArgs(rec.Name)...)
 	return append(argv, rec.Argv[end:]...)
 }
 
@@ -767,7 +767,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	}
 	c := *r.Claude
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
-	c.NeedsYou, c.Stopped, c.Background = "", "", 0
+	c.NeedsYou, c.Stopped, c.Lifts, c.Background = "", "", time.Time{}, 0
 	r.Claude = &c
 }
 
@@ -779,7 +779,7 @@ func stillStopped(r *store.TabRecord, was *claude.Session) {
 		return
 	}
 	c := *r.Claude
-	c.State, c.Since, c.Stopped = was.State, was.Since, was.Stopped
+	c.State, c.Since, c.Stopped, c.Lifts = was.State, was.Since, was.Stopped, was.Lifts
 	r.Claude = &c
 }
 

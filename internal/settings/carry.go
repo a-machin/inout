@@ -179,7 +179,7 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 			return nil, fmt.Errorf("settings.json: %w", err)
 		}
 		if p.Entry == nil {
-			entries = without(entries, func(name string) bool { return name != p.Setting.Name && p.Setting.called(name) })
+			entries = without(entries, func(name string, _ json.RawMessage) bool { return name != p.Setting.Name && p.Setting.called(name) })
 		}
 	}
 	return fileText(entries)

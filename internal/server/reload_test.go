@@ -644,8 +644,8 @@ func TestRestartRecordLeavesTheRoleForLaunch(t *testing.T) {
 		t.Fatalf("argv %q", rec.Argv)
 	}
 	roles.InstalledPlugins = func() []string { return nil }
-	if got := withRole(rec).Argv; !slices.Equal(got, role.Argv("now")) {
-		t.Fatalf("withRole argv %q, want %q", got, role.Argv("now"))
+	if got := withRole(rec).Argv; !slices.Equal(got, roleArgv(t, role, "now")) {
+		t.Fatalf("withRole argv %q, want %q", got, roleArgv(t, role, "now"))
 	}
 	plain := restartRecord(store.TabRecord{Kind: "claude", ClaudeSession: "s", Cwd: dir})
 	if got := withRole(plain).Argv; !slices.Equal(got, []string{"claude", "--resume", "s"}) {
@@ -671,10 +671,10 @@ func TestReloadRestartsARoleTabAsItsRole(t *testing.T) {
 	if got, err := ts.Reload(id); err != nil || got != Restarted {
 		t.Fatalf("Reload = %q, %v; want restarted", got, err)
 	}
-	if got, want := fakeClaudeArgv(t, argvFile), role.Argv("sess-now")[1:]; !slices.Equal(got, want) {
+	if got, want := fakeClaudeArgv(t, argvFile), roleArgv(t, role, "sess-now")[1:]; !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
-	if r := ts.Get(id).Record; !slices.Equal(r.Argv, role.Argv("sess-now")) {
+	if r := ts.Get(id).Record; !slices.Equal(r.Argv, roleArgv(t, role, "sess-now")) {
 		t.Fatalf("saved argv %q", r.Argv)
 	}
 }

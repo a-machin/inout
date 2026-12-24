@@ -302,7 +302,7 @@ func (m *Model) paletteResults() []palItem {
 		}
 		stopped := 0
 		if a == keys.CarryOn {
-			if stopped, _ = m.signedOutTabs(nil); stopped == 0 {
+			if stopped = m.toCarryOn(); stopped == 0 {
 				continue
 			}
 		}
@@ -318,7 +318,7 @@ func (m *Model) paletteResults() []palItem {
 				}
 			}
 			if stopped > 0 {
-				label += " · " + plural(stopped, "session")
+				label += " · " + strconv.Itoa(stopped)
 			}
 			right := shortPrefixKey(m.keymap.KeyFor(a))
 			if a == keys.Palette {
@@ -1021,7 +1021,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palChanges:
 		return m.goToChanges(it.project)
 	case palSettings:
-		m.openProjectSettings(it.project)
+		return m.openProjectSettings(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
