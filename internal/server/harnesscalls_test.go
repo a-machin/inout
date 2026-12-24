@@ -888,7 +888,7 @@ func TestHarnessHistory(t *testing.T) {
 	if got != `Nothing in the harness's earlier conversations has "nowhere".` {
 		t.Fatalf("no match gave %q", got)
 	}
-	if _, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": " "}); fail != "harness-history needs a query" {
+	if _, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": " "}); fail != "harness_history needs a query" {
 		t.Fatalf("an empty query failed with %q", fail)
 	}
 }
@@ -927,11 +927,11 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"harness-history", ids["builder"], map[string]any{"query": "x"}, "only the harness can search its history"},
 		{"project-status", ids["main"], map[string]any{"project": q.ID}, "only the harness or this project's main agent can read its status"},
 		{"project-status", ids["builder"], nil, "only the harness or this project's main agent can read its status"},
-		{"project-status", ids["harness"], nil, "project-status needs a project"},
+		{"project-status", ids["harness"], nil, "project_status needs a project"},
 		{"project-grow", ids["builder"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["main"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["harness"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
-		{"project-grow", ids["othermain"], nil, "project-grow needs a brief"},
+		{"project-grow", ids["othermain"], nil, "project_grow needs a brief"},
 		{"project-restore", ids["builder"], map[string]any{"project": p.ID}, "only the harness or a main agent can restore a project"},
 		{"project-restore", float.Record.ID, map[string]any{"project": p.ID}, "only the harness or a main agent can restore a project"},
 		{"project-close", ids["builder"], nil, "only the harness or a main agent can close a project"},
@@ -1021,7 +1021,7 @@ func TestProjectSetRepo(t *testing.T) {
 		"a folder outside git":     {ids["main"], map[string]any{"repo": dir}, dir + " isn't in a git repo"},
 		"an unknown name":          {ids["main"], map[string]any{"repo": "nowhere"}, `no repo called "nowhere"; the ones known are ` + repo},
 		"an ordinary session":      {ids["worker"], map[string]any{"repo": repo}, "only the harness or this project's main agent can set its repo"},
-		"the harness, no project":  {ids["harness"], map[string]any{"repo": repo}, "project-set-repo needs a project"},
+		"the harness, no project":  {ids["harness"], map[string]any{"repo": repo}, "project_set_repo needs a project"},
 		"a main agent, another":    {ids["main"], map[string]any{"project": other.ID, "repo": repo}, "only the harness or this project's main agent can set its repo"},
 		"the harness, bad project": {ids["harness"], map[string]any{"project": "nope", "repo": repo}, `no project "nope"`},
 	} {
@@ -1141,7 +1141,7 @@ func TestProjectCloseByHarness(t *testing.T) {
 	if _, fail := opCall(t, srv, "look", ids["s"], map[string]any{"text": "Done, have a look"}); fail != "" {
 		t.Fatal(fail)
 	}
-	if _, fail := opCall(t, srv, "project-close", ids["harness"], nil); fail != "project-close needs a project" {
+	if _, fail := opCall(t, srv, "project-close", ids["harness"], nil); fail != "project_close needs a project" {
 		t.Fatalf("project-close with no project failed with %q", fail)
 	}
 	got, fail := opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": p})

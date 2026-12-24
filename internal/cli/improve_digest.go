@@ -25,7 +25,7 @@ var improveDigestFlags = []flagDoc{
 
 var improveDigestUsage = usage{
 	what: "Turns the week's Claude transcripts into one short markdown file: corrections, interruptions, rejected calls, errors " +
-		"and repeated work, counted, with a few redacted lines of what you typed. It runs on this machine, uses no AI and sends nothing anywhere.",
+		"and repeated work, counted. When improvements.excerpts is on, it has a few redacted lines of what you typed too. It runs on this machine, uses no AI and sends nothing anywhere.",
 	forms:    []string{"inout improve digest " + synopsis(improveDigestFlags)},
 	flags:    improveDigestFlags,
 	examples: []string{"inout improve digest --out digest.md", "inout improve digest --since 14d --no-excerpts"},

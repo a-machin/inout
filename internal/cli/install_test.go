@@ -591,7 +591,7 @@ func TestInstallClaudeUninstallWithNoFile(t *testing.T) {
 	}
 }
 
-// A claude that stops to ask something doesn't hold install-claude up.
+// A claude that stops to ask something doesn't hold setup up.
 func TestInstallClaudeGivesUpOnAStuckClaude(t *testing.T) {
 	s := newClaudeSetup(t, nil)
 	stuck := "#!/bin/sh\nexec sleep 30\n"
@@ -608,7 +608,7 @@ func TestInstallClaudeGivesUpOnAStuckClaude(t *testing.T) {
 	if d := time.Since(start); d > 3*time.Second {
 		t.Fatalf("took %v", d)
 	}
-	if code != 1 || !strings.Contains(errOut.String(), "inout install-claude: claude mcp get inout gave no answer in 200ms") {
+	if code != 1 || !strings.Contains(errOut.String(), "inout setup: claude mcp get inout gave no answer in 200ms") {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 }

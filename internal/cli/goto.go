@@ -7,9 +7,9 @@ import (
 )
 
 var gotoUsage = usage{
-	what:     "Takes the window the user last typed in to the tab with that id (inout tab new prints ids). It prints ok, and never starts a server. Only switch the user's window when they asked to be taken somewhere.",
+	what:     "Takes the window the user last typed in to the tab with that id, which has to be the whole id (inout tab new prints ids). It prints ok, and never starts a server. Only switch the user's window when they asked to be taken somewhere.",
 	forms:    []string{"inout goto <id>"},
-	examples: []string{"inout goto 9c1e"},
+	examples: []string{"inout goto 53da8ac9b83397df"},
 }
 
 // Goto is `inout goto <id>`: the InOut window last typed in goes to tab id.

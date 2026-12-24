@@ -992,7 +992,7 @@ func TestStartSessionRefuses(t *testing.T) {
 		{map[string]any{"role": "harness"}, "only InOut starts the harness"},
 		{map[string]any{"role": "builder", "key": "main"}, "a project's main agent is made with project_create, not start_session"},
 		{map[string]any{"role": "builder", "key": " Main\n"}, "a project's main agent is made with project_create, not start_session"},
-		{map[string]any{}, "start-session needs a role"},
+		{map[string]any{}, "start_session needs a role"},
 		{map[string]any{"role": "nobody"}, "no role nobody"},
 		{map[string]any{"role": "builder", "cwd": dir, "worktree": "x"}, "give a cwd or a worktree, not both"},
 	} {

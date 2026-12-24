@@ -234,7 +234,7 @@ func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, er
 		}
 	}
 	if a.Project == "" {
-		return nil, errors.New("project-restore needs a project")
+		return nil, errors.New("project_restore needs a project")
 	}
 	p, err := s.projectNamed(a.Project, true)
 	if err != nil {

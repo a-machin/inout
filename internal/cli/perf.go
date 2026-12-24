@@ -16,9 +16,9 @@ import (
 )
 
 var perfFlags = []flagDoc{
-	{"--for", "<duration>", "how long a stretch to look at, such as 20m or 3h: with a time, half of it on each side"},
-	{"--days", "<n>", "look at the last n days, up to the 7 that are kept"},
-	{"--json", "", "print everything as JSON, each slow moment and its cause included"},
+	{"--for", "<duration>", "How long a stretch to look at, such as 20m or 3h: with a time, half of it on each side"},
+	{"--days", "<n>", "Look at the last n days, up to the 7 that are kept"},
+	{"--json", "", "Print everything as JSON, each slow moment and its cause included"},
 }
 
 var perfUsage = usage{
@@ -52,7 +52,7 @@ func perf(args []string, stdout, stderr io.Writer, dir string, now time.Time) in
 		}
 		f, ok := findFlag(perfFlags, name)
 		if !ok || f.value == "" && joined {
-			return no("doesn't know " + args[i])
+			return no("don't know " + args[i])
 		}
 		if f.value != "" && !joined {
 			if i++; i == len(args) {

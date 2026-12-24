@@ -31,7 +31,7 @@ var updateUsage = usage{
 }
 
 // cloneHint is how to make InOut's own clone when there isn't one.
-const cloneHint = "git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source"
+const cloneHint = "git clone https://github.com/a-machin/inout ~/.local/share/inout/source"
 
 // updateEnv is everything inout update reads from the machine.
 type updateEnv struct {

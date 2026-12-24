@@ -164,6 +164,7 @@ func TestHookNoteSaysHowToOpenATab(t *testing.T) {
 		`/opt/x/inout tab new --under --claude "<prompt>" --label "<name>"`,
 		"leave out --claude for a shell",
 		"/opt/x/inout help lists the rest.",
+		"clear it (look --clear) once it's settled",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("note lacks %q:\n%s", want, got)
