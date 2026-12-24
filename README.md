@@ -28,6 +28,8 @@ Reloading a tab moves it to the new build. Press the prefix then `L`, or take "R
 - **A Claude tab whose program starts again** uses `claude --resume`, carrying on with the same conversation, only when its session id is known. Otherwise it starts with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way.
 - **A program that ignores being hung up** is stopped after 5 s.
 
+While InOut starts, a loading screen says what it's waiting for. Text you type then goes to the tab that opens. Enter, other keys and a paste of several lines aren't kept, and nothing is sent to a session that's asking you something. `ctrl+c` leaves.
+
 When the server starts and has to start tabs' programs again (after a Mac restart, say), the tab on screen comes back first, then the ones you were in last. Claude tabs start up to 1.5 s apart, the bottom bar counts them as they come back, and a toast says how many it reopened. Going to a tab that isn't back yet moves it to the front, and what you type for it is kept until it is.
 
 A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once. So does one reopened from Closed tabs.
