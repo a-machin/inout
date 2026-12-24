@@ -14,9 +14,11 @@ const secretWords = `(?i:pass(?:word|wd|phrase|code)|secret|token|(?:api|access|
 
 var (
 	// "the password is", "the token for the shop was", up to what it is.
-	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was)(?: now| set to)?:? +([*`\"']*)([^\\s*`\"']+)")
+	saidIs = onUse("(?:\\b|_)" + secretWords + "[*`\"'_]*(?: (?:for|to|of|on|in) [^\\n.,:;|]{1,40}?)? (?:is|was)(?: now)?(?: set to)?:? +([*`\"']*)([^\\s*`\"']+)")
 	// A cell of a table that ends in what a secret is called.
 	namesIt = onUse(secretWords + "[ \\t*`:]*$")
+	// What a secret is kept in, or a setting's name: $DEPLOY_TOKEN, --space-2.
+	keptIn = onUse(`^\$?\{?[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\}?$|^\$\{?[A-Z]+\}?$|^--[a-z]`)
 	// The line under a table's headings.
 	underHeadings = onUse(`^[ \t>]*\|[ \t|:-]*-[ \t|:-]*\r?\n?$`)
 )
@@ -39,7 +41,7 @@ var plainWords = sync.OnceValue(func() map[string]bool {
 
 func isPlain(word string) bool {
 	low := strings.ToLower(word)
-	return plainWords()[low] || low[1:] == word[1:] && (strings.HasSuffix(word, "ed") || strings.HasSuffix(word, "ing") || strings.HasSuffix(word, "able"))
+	return plainWords()[low] || keptIn().MatchString(word) || low[1:] == word[1:] && (strings.HasSuffix(word, "ed") || strings.HasSuffix(word, "ing") || strings.HasSuffix(word, "able"))
 }
 
 // givesIt says whether word, said of a secret, is likely to be the secret: it
@@ -56,7 +58,7 @@ func givesIt(word string, last bool) bool {
 		case isUpper(c):
 			upper++
 			odd = odd || lower > 0
-		case strings.IndexByte("@#$%^&*!+=~_", c) >= 0:
+		case strings.IndexByte("@#$%^&*!+=~", c) >= 0:
 			odd = true
 		}
 	}
@@ -70,11 +72,17 @@ func givesIt(word string, last bool) bool {
 }
 
 // anyGives says whether words, in quotes or in a cell of a table, are likely to
-// be a secret. Longer ones are about it, and a link set aside is none.
+// be a secret. Longer ones are about it, and a link set aside is none. Of a few
+// in a cell, one has to be long enough not to be a time: expires in 24h.
 func anyGives(words string, quoted bool) bool {
 	all := strings.Fields(words)
 	return len(all) <= 4 && !strings.HasPrefix(words, "\x01") &&
-		slices.ContainsFunc(all, func(w string) bool { return givesIt(w, quoted && len(all) == 1) })
+		slices.ContainsFunc(all, func(w string) bool {
+			if !quoted && len(all) > 1 && (len(w) < 6 || !strings.ContainsAny(w, "0123456789")) {
+				return false
+			}
+			return givesIt(w, quoted && len(all) == 1)
+		})
 }
 
 // redactSaid redacts the secrets text gives in a sentence or a table.

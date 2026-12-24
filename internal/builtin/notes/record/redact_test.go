@@ -70,6 +70,8 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 		"programs without":   "curl a mysql b ",
 		"programs together":  "mysql redis-cli -a p ",
 		"flags in a flag":    "--a \"b --c 'd ",
+		"private key heads":  "-----BEGIN PRIVATE KEY-----a: !",
+		"tags":               "<token>a ",
 		"headings":           "| token |\n| --- |\n",
 		"passwords":          "password: ",
 		"passwords in words": "password: a b c ",
@@ -111,7 +113,8 @@ func TestRedactLeavesNoSecret(t *testing.T) {
 		`deploy --command "run --token zebra7 now"`, `"{""password"":""zebra7""}"`, "password = ''zebra7'';", "Bearer glpat" + "-abcdefgh12345678.01.zebra7",
 		"Bearer eyJhbGciOiJ.eyJzdWIi.sigsig.zebra7.tag", "id sk" + "-Ab3dE5fG7hJ9+Zq8Rt2LmXp4Vn7KdBw3Hs9JfGa6Yc1zebra7", "ghp_token=zebra7",
 		"| User | Password |\n| --- | --- |\n| ann | b4 |\n| sam | zebra7 |", "| password | abc7 | token | zebra7 |", `{"text": "keys\nsk` + `-ant-zebra7zebra7"}`,
-		"the password is now zebra7", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
+		"the password is now zebra7", "the password is now set to zebra7", `{"text":"password: correct horse zebra7"}`, `password: correct horse zebra7\nnext`,
+		"DB_PASS= --token zebra7 run", "https://example.com/?sk_" + "test_1_token=zebra7", "API key (prod): zebra7", "| token | it is zebra7 |", `password: abc token: "zebra7"`, "password: .:zebra7", "password: ab.=zebra7", `password: abc --token "zebra7"`, "-----BEGIN PRIVATE KEY----- --token zebra7", "The token was set to zebra7.", "Password (admin): zebra7", "docker login -u sam -p zebra7", "<password>zebra7</password>",
 		"CREATE USER sam IDENTIFIED BY 'zebra7'", "https://sam:zebra7@dev.example.com/a",
 	} {
 		if got := Redact("Before.\n" + text); strings.Contains(got, "zebra7") || !strings.HasPrefix(got, "Before.\n") {
@@ -165,7 +168,10 @@ func TestRedactKeepsTheRest(t *testing.T) {
 		"| Token | Purpose |", "| Max token | 4096 |", "| cost per token | 0.003 |", "| API key | https://example.com/keys |", "  | grep token | sort",
 		"| Password | Notes |\n| --- | --- |\n| what they type | at least 12 |", "Stop if the token is absent.", "If the password is present, go on", "The token is JSON.",
 		"the token is per-user", "- First-pass: read the diff", "renderPass := begin()", "CACHE_KEY: v2-linux", "private key: ~/.ssh/id_ed25519",
-		"https://git@example.com/a/b.git", "apiKeys: []", "sk-admin-dashboard", "my_sk_test_helper", "use-xapp-mode", "Keys start sk-" + "ant-api03-.", "pypi-publish-to-the-test-index",
+		"https://git@example.com/a/b.git", "apiKeys: []", "sk-admin-dashboard", "my_sk_test_helper", "use-xapp-mode", "password: [redacted] and the rest",
+		`curl -H "X-Auth: Bearer <token>" https://example.com`, "inout pair <token> <name>", "const x: Promise<Token> = get()",
+		"| Secret | Used by |\n| --- | --- |\n| `DEPLOY_TOKEN` | the deploy job |", "The token is $DEPLOY_TOKEN.", "the token is `DEPLOY_TOKEN`",
+		"| Token | Value |\n| --- | --- |\n| --space-2 | 8px |\n| color_bg | white |", "| Token | expires in 24h |", "token (optional): string", "first_pass: true", "--first-pass x", "Keys start sk-" + "ant-api03-.", "pypi-publish-to-the-test-index",
 	} {
 		if got := Redact(text); got != text {
 			t.Errorf("%q becomes %q", text, got)

@@ -31,13 +31,13 @@ var apiKeyName = onUse(`api[ _-]?key$`)
 // capitals is _KEY more a secret than a column. plainName is those that aren't.
 var (
 	likelyName = onUse(`(?i:passphrase|passcode|(?:access|private|signing|encryption)[ _-]?key|_pass|_pwd)$|^pwd$|PGPASS$|^(?:db|user|admin)Pass$|[A-Z0-9]_KEY$`)
-	plainName  = onUse(`(?:SORT|CACHE|PRIMARY|FOREIGN|PARTITION|PUBLIC)_KEY$`)
+	plainName  = onUse(`(?:SORT|CACHE|PRIMARY|FOREIGN|PARTITION|PUBLIC)_KEY$|(?i:first|second|two|single|render)_pass$`)
 )
 
 // hasSecret says whether value, given to name, is a secret.
 func hasSecret(name, value string) bool {
 	return secretName(name) || likelyName().MatchString(name) && !plainName().MatchString(name) &&
-		(value == "" || strings.IndexByte("$~/.", value[0]) < 0)
+		(value == "" || strings.IndexByte("$~/.", value[0]) < 0) && !strings.HasPrefix(value, "--")
 }
 
 func entropy(s string) float64 {
@@ -98,6 +98,7 @@ var (
 	// So can a password written out after a colon, up to the end of the sentence.
 	passwordName = onUse(`(?i)pass(?:word|wd|phrase|code)|^pwd$`)
 	restOfLine   = onUse(`^(?:[^\n\\"'&;,.:=]|\.[^\s\\"'&;,:=])+`)
+	leadsOn      = onUse(`\b(?:is|was|to|now) *$`)
 	flagName     = onUse(`--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+`)
 	flagValue    = onUse(`^(?:"[^"\n]*"|'[^'\n]*'|[^\t\n\v\f\r -])[^\t\n\v\f\r ]*`)
 	// A flag that only sounds like one: --ask-pass, --no-db-pass.
@@ -125,14 +126,18 @@ func redactValues(text string) string {
 		if !hasSecret(name, text[from:]) || (quote == `""` || quote == "''") && (from == len(text) || strings.IndexByte(" \t\r\n,;)}]&|", text[from]) >= 0) {
 			continue // or it's given nothing: password = ""
 		}
+		if strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
+			continue // what kind it is: token (optional): string
+		}
 		value := unquotedValue
 		if quote != "" {
 			value = quotedValue
 		} else if strings.Contains(separator, ":") && !strings.ContainsAny(separator, "\n=") && passwordName().MatchString(name) {
-			// Not when it runs into another name: password: abc token: "def"
+			// Not when it runs into what another is: password: abc token: "def",
+			// or when it's been taken out already.
 			rest := restOfLine().FindString(text[from:])
 			next := text[from+len(rest):]
-			if len(rest) > len(unquotedValue().FindString(text[from:])) && !strings.Contains(rest, " --") && (next == "" || strings.IndexByte(`:="'\`, next[0]) < 0) {
+			if len(rest) > len(unquotedValue().FindString(text[from:])) && !strings.HasPrefix(rest, redacted) && !strings.Contains(rest, " --") && (next == "" || strings.IndexByte(":=", next[0]) < 0) && !leadsOn().MatchString(rest) {
 				value = restOfLine
 			}
 		}
@@ -219,8 +224,7 @@ func redactURL(url string) string {
 		return m[1] + redacted + "@", secret != "" && secret[0] != '$'
 	})
 	url = openLink().ReplaceAllString(url, "${1}"+redacted)
-	url = redactKeys(jwt().ReplaceAllString(url, "${1}"+redacted))
-	return replaceSubmatch(urlParam(), url, func(m []string) (string, bool) {
+	url = replaceSubmatch(urlParam(), url, func(m []string) (string, bool) {
 		lower := strings.ToLower(m[2])
 		for _, word := range secretParams {
 			if m[3] != "" && strings.Contains(lower, word) {
@@ -229,13 +233,14 @@ func redactURL(url string) string {
 		}
 		return "", false
 	})
+	return redactKeys(jwt().ReplaceAllString(url, "${1}"+redacted))
 }
 
 var (
 	link          = onUse("https?://[^\t\n\v\f\r \"'<>\\\\`]+")
 	linkHeld      = onUse("\x01([0-9]+)\x02")
 	privateKey    = onUse(`(?s)-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END[A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
-	privateKeyCut = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----\s*(?:[A-Za-z-]+: [^\n\\]*(?:\n|\\n))*[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
+	privateKeyCut = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----\s*(?:[A-Za-z-]+: [^\n\\]{0,200}(?:\n|\\n))*[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
 	authorization = onUse(`([Aa]uthorization[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*[\\"']*)[^\n"'\\]+`)
 	cookie        = onUse(`(\b(?:[Ss]et-)?[Cc]ookie: ?)[^\n"'= ]+=[^\n"']+`)
 	bearer        = onUse(`([Bb]earer[\t\n\v\f\r ]+)([A-Za-z0-9\-._~+/]+=*)`)
@@ -259,7 +264,7 @@ var inPrograms = []func() *regexp.Regexp{
 	onUse(`(\bmysql\w*\b[^\n|;&]*?[ \t]-p["']?)[^\s"'$:-][^\s"']*`),
 	onUse(`(\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+["']?)[^\s"'$:-][^\s"']*`),
 	onUse(`(\bdocker[ \t]+login\b[^\n|;&]*?[ \t]-p[ \t]+["']?)[^\s"'$:-][^\s"']*`),
-	onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+`),
+	onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+(</)`),
 	onUse(`((?i:\bidentified by) ["'])[^"'\n]+`),
 }
 
@@ -273,15 +278,16 @@ const beforeKey = `(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9])`
 var keyStarts = []func() *regexp.Regexp{
 	onUse(beforeKey + `gh[pousr]_[A-Za-z0-9]+`),
 	onUse(beforeKey + `github_pat_[A-Za-z0-9_]+`),
-	onUse(beforeKey + `(?:xox[a-z]-|xapp-[0-9])[A-Za-z0-9-]+`),                                       // Slack
-	onUse(beforeKey + `sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{12,}`),                                  // Anthropic, OpenAI
-	onUse(beforeKey + `(?:sk-|sk-(?:admin|or)-|[sr]k_(?:live|test)_)[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`), // and OpenRouter, Stripe
+	onUse(beforeKey + `(?:xox[a-z]-|xapp-[0-9])[A-Za-z0-9-]+`),                                               // Slack
+	onUse(beforeKey + `sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{12,}`),                                          // Anthropic, OpenAI
+	onUse(beforeKey + `(?:sk-|sk-(?:admin|or(?:-v1)?)-|[sr]k_(?:live|test)_)[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`), // and OpenRouter, Stripe
 	onUse(beforeKey + `(?:gl(?:pat|dt|rt|ptt|cbt|soat)-|whsec_)[A-Za-z0-9_-]{8,}`),
 	onUse(beforeKey + `(?:AIza|GOCSPX-)[A-Za-z0-9_-]{8,}`), // Google
 	onUse(beforeKey + `ya29\.[A-Za-z0-9._-]{8,}`),
 	onUse(beforeKey + `SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`), // SendGrid
 	// The start of these can be a name's too: npm_config_cache, pypi-publish.
-	onUse(beforeKey + `(?:npm_|hf_|PMAK-|shp(?:at|ss|ca)_|dop_v1_|AGE-SECRET-KEY-1|ATATT3|gsk_|xai-|hvs\.|figd_|lin_api_|dckr_pat_|pypi-|tskey-[a-z]+-|nvapi-|pplx-|r8_)[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`),
+	onUse(beforeKey + `(?:npm_|hf_|PMAK-|shp(?:at|ss|ca)_|dop_v1_|AGE-SECRET-KEY-1|gsk_|xai-|lin_api_|pypi-|tskey-[a-z]+-|pplx-|r8_)[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`),
+	onUse(beforeKey + `(?:ATATT3|hvs\.|figd_|dckr_pat_|nvapi-)[A-Za-z0-9_-]{20,}`),
 	onUse(beforeKey + `[0-9]{8,10}:[A-Za-z0-9_-]{30,}`), // a Telegram bot's
 }
 
@@ -325,7 +331,7 @@ func Redact(text string) string {
 	})
 	text = login().ReplaceAllString(text, "${1}"+redacted+"@")
 	for _, password := range inPrograms {
-		text = password().ReplaceAllString(text, "${1}"+redacted)
+		text = password().ReplaceAllString(text, "${1}"+redacted+"${2}")
 	}
 	text = hexKey().ReplaceAllString(text, "${1}"+redacted)
 	text = redactSaid(redactValues(text))
