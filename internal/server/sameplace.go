@@ -59,7 +59,7 @@ type samePlaces struct {
 	low     func() bool   // whether token use is low, when no session is told
 
 	mu    sync.Mutex
-	in    map[string]string // the file each tab last edited, for the folder it's in
+	in    map[string]string // the working tree each tab last edited a file in
 	repos map[string]*sameRepo
 	told  map[[3]string]bool // two tabs, by id, and a file
 }
@@ -111,9 +111,9 @@ func (p *samePlaces) openIn(tabs []*Tab) []openSession {
 		o := openSession{tab: r.ID, name: claude.OneLine(r.Name)}
 		o.root, o.repo = sameplace.Find(r.Cwd)
 		here := false
-		// One whose folder has gone may have been in a worktree since removed,
-		// inside another checkout.
-		if edited[i] != "" && there(filepath.Dir(edited[i])) {
+		// One that's been removed may have been inside another checkout, which
+		// isn't where the session works.
+		if edited[i] != "" && there(filepath.Join(edited[i], ".git")) {
 			if root, repo := sameplace.Find(edited[i]); root != "" && (o.repo == "" || o.repo == repo) {
 				o.root, o.repo, here = root, repo, true
 			}
@@ -502,7 +502,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 
 	low, open := p.low(), p.tabs()
 	p.mu.Lock()
-	p.in[tab] = edit.File
+	p.in[tab] = root
 	r := p.repos[repo]
 	if r == nil || r.known.trees[root] == nil {
 		p.mu.Unlock()

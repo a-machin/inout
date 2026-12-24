@@ -182,13 +182,13 @@ func TestOneSessionIsntRead(t *testing.T) {
 // A session that edits in another worktree of its repo is counted there.
 func TestSessionWorksWhereItEdits(t *testing.T) {
 	p, login, photo, _ := twoSessions(t)
-	p.in["login"] = filepath.Join(photo, "keys.go")
+	p.in["login"] = photo
 	for _, o := range p.openIn(p.tabs()) {
 		if o.root != photo {
 			t.Errorf("%s is in %s, want %s", o.name, o.root, photo)
 		}
 	}
-	p.in["login"] = filepath.Join(t.TempDir(), "notes.md")
+	p.in["login"] = t.TempDir()
 	if got := p.openIn(p.tabs())[0].root; got != login {
 		t.Errorf("after an edit outside git it's in %s, want %s", got, login)
 	}
@@ -275,9 +275,19 @@ func TestSamePlaceWhenAWorktreeHasGone(t *testing.T) {
 	p, login, _, _ := twoSessions(t)
 	_, repo := sameplace.Find(login)
 	repo = filepath.Dir(repo)
-	p.in["login"] = filepath.Join(repo, "worktrees", "old", "keys.go")
+	p.in["login"] = filepath.Join(repo, "worktrees", "old")
 	if got := p.openIn(p.tabs()); got[0].root != login {
 		t.Errorf("it's placed in %s", got[0].root)
+	}
+}
+
+// A session started in one worktree that edits in another stays placed there
+// when the folder it edited in is moved.
+func TestSamePlaceAfterItsFolderMoved(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	p.hook("login", claude.Event{Name: "PreToolUse", ToolName: "Write", Edit: &claude.Edit{File: filepath.Join(photo, "old", "new.go")}})
+	if got := p.openIn(p.tabs()); got[0].root != photo {
+		t.Errorf("it's placed in %s, started in %s", got[0].root, login)
 	}
 }
 
@@ -304,7 +314,7 @@ func TestMainCheckoutCountsOnceEdited(t *testing.T) {
 	if got := p.openIn(p.tabs()); len(got) != 2 || got[0].apart || !got[1].apart {
 		t.Errorf("before it edits: %+v", got)
 	}
-	p.in["photo"] = filepath.Join(filepath.Dir(repo), "keys.go")
+	p.in["photo"] = filepath.Dir(repo)
 	if got := p.openIn(p.tabs()); len(got) != 2 || got[1].apart {
 		t.Errorf("after: %+v", got)
 	}
