@@ -18,6 +18,7 @@ Model sizes, the projects that are always there and plugins' settings can be cha
 - **A project is known by its name, not its place in the list**, so what's half typed for one stays when others are added or removed.
 - **Save on a project is kept when the window closes** while its folder is still being looked for. If the folder isn't there, that's said in the terminal. Cancelled before that, it isn't saved.
 - **A form whose save was refused comes back with what was typed.** If you have pressed something since, it waits until you are not typing, looking for a setting or inside one.
+- **From the list, only `→`, enter and a click go into an editor.** With vim keys on, `h` and `l` do nothing on its row, so typing "close" there can't set a shortcut.
 - **With vim keys, `j` and `k` go down a form and back up**, and `i` types in the field you stop at. First message has no vim keys of its own, so they go over it until `i`. `tab` and the arrows come to a field ready to type in.
 - **No letter changes anything**, for someone who thinks they're typing. A digit on a model starts a size.
 - The roles and the models seen are read once, off the keys, as Settings opens (`placefacts.go`). A folder and a role are looked for off the keys too.

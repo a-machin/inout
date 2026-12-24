@@ -116,9 +116,10 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Bottom:
 		m.placeMove(len(p.rows))
 	case keys.Left, keys.Right:
-		if _, ok := m.editorNow().(placeEntered); ok && move == keys.Right {
-			m.placeIntoBy("right")
-		} else if r, ok := p.row(); ok && !r.typed() { // the arrows do step a number
+		if m.editorNow() != nil {
+			return // somebody may think they're typing: the right arrow and enter go in
+		}
+		if r, ok := p.row(); ok && !r.typed() { // the arrows do step a number
 			m.placeSide(r, move == keys.Right, count)
 		}
 	}
@@ -169,7 +170,7 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 	case "shift+tab":
 		m.placeStep(-1)
 	case "left", "right":
-		if _, ok := m.editorNow().(placeEntered); ok && k == "right" {
+		if m.editorNow() != nil && k == "right" {
 			m.placeIntoBy(k)
 		} else if r, ok := p.row(); ok {
 			m.placeSide(r, k == "right", 1)

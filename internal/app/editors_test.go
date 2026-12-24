@@ -840,3 +840,37 @@ func TestVimKeysOverFirstMessage(t *testing.T) {
 		t.Errorf("the role is %q", v[standRole])
 	}
 }
+
+// With vim keys, and esc pressed in the list, letters only move there. None of
+// them goes into an editor or changes what it has: the right arrow and enter
+// go in.
+func TestNoLetterGoesIntoAnEditorFromTheList(t *testing.T) {
+	for _, label := range []string{"First key of a shortcut", "Zoom", "made-up-large", "+ Another model", "Ops", "+ Add a project", "extra", "+ Set something not listed"} {
+		on := func() (*harness, string) {
+			seenModels(t)
+			h, path := settingsPageHarness(t, `{"vim": true, "keys": {"zoom": ["ctrl+b f"]}, "contextWindows": {"made-up-large": 400000}, "standingProjects": [{"name": "Ops"}], "plugins": {"notes": {"extra": 5}}}`)
+			wide(h)
+			goToRow(t, h, label)
+			h.press("esc")
+			return h, path
+		}
+		for _, typed := range []string{"close", "use a sentence here", "l", "3l", "h", "5h"} {
+			h, path := on()
+			before, _ := os.ReadFile(path)
+			for _, r := range typed {
+				if h.press(string(r)); h.m.settingsPage.inside {
+					t.Fatalf("on %s, %q of %q went into it", label, r, typed)
+				}
+			}
+			if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+				t.Errorf("on %s, %q made the file %s (%v)", label, typed, after, err)
+			}
+		}
+		for _, k := range []string{"right", "enter"} {
+			h, _ := on()
+			if h.press(k); !h.m.settingsPage.inside {
+				t.Errorf("on %s, %s doesn't go into it", label, k)
+			}
+		}
+	}
+}
