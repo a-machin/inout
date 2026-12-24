@@ -505,8 +505,6 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	}
 	f.mu.Unlock()
 	s.finishNews()
-	// Waits: the wakes held while stopsNow was true are given here (the
-	// wait-for-a-thing branch).
 	switch {
 	case len(rows) == 0:
 		return "No session has been asked to finish up"

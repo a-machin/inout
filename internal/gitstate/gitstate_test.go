@@ -87,6 +87,25 @@ func TestNotCommitted(t *testing.T) {
 }
 
 // A file that was renamed is one file, though git gives both names.
+// InOut keeps its notes in the checkout, and not everyone's git ignores them.
+func TestInOutsNotesDontCount(t *testing.T) {
+	dir := repo(t)
+	git(t, dir, false, "config", "core.excludesFile", "/dev/null") // this computer's may hide .nvim
+	notes := filepath.Join(dir, ".nvim", "fterm", "notes")
+	if err := os.MkdirAll(notes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, notes, "20261224-ab12.md", "salt the soup")
+	if s := of(t, dir, ""); !s.Clean() {
+		t.Errorf("a note counts: %+v", s)
+	}
+	write(t, filepath.Join(dir, ".nvim"), "init.lua", "-- theirs")
+	write(t, dir, "bread.txt", "flour")
+	if s := of(t, dir, ""); s.Files != 2 {
+		t.Errorf("their own two files give %+v", s)
+	}
+}
+
 func TestARenameIsOneFile(t *testing.T) {
 	dir := repo(t)
 	git(t, dir, false, "mv", "soup.txt", "stew.txt")

@@ -44,7 +44,8 @@ func Of(ctx context.Context, dir, home string) (State, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	defer perflog.Ran("git")()
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "--no-optional-locks", "status", "--porcelain", "-z", untracked)
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "--no-optional-locks", "status", "--porcelain", "-z", untracked,
+		"--", ".", ":(exclude).nvim/fterm") // InOut's own notes
 	// It never goes on to a repo above root.
 	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root), "LC_ALL=C")
 	cmd.WaitDelay = time.Second // a program git started may keep its output open
