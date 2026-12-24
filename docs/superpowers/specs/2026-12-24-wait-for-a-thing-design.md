@@ -12,7 +12,7 @@ Token use: none unasked, but for one sentence. A waiting session uses none. When
 |---|---|---|---|
 | No paying to find out that nothing has happened | 0 tokens between asking and being woken | InOut looks. Nothing is typed or given to the session until the wait ends | `TestAWaitSaysNothingUntilItEnds` |
 | The wake always comes | Every wait ends in exactly one message: it happened, the time ran out, or it can't happen any more | Tried again every 2 seconds until it's given. A wait with no limit is refused | `TestEveryEndingIsGivenOnce`, `TestAWaitNeedsALimit` |
-| It outlives the process | Lasts through InOut restarting, and the session being reloaded, compacted or put to sleep | InOut keeps it in `waits.json`, by tab | `TestAWaitLastsThroughARestart` |
+| It outlives the process | Lasts through InOut restarting, and the session being reloaded, compacted or put to sleep | InOut keeps it in `waits.json`, by tab | `TestAWaitLastsThroughARestart`, `TestAWaitWakesAReloadedSession` |
 | Ash sees it | He can tell a waiting session from a working or finished one, and end it | The row says `◷38m`, and the Session block says for what | `TestARowSaysItWaits`, `TestAshEndsAWait` |
 | It's cheap for the Mac | 20 waits: under 0.5% of one processor, under 1,000 file looks a minute, git only when a branch moved or every 5 minutes | It looks at file times, not git | Measured in a throwaway InOut before hand-over |
 
@@ -41,14 +41,16 @@ If it's true already, the command says so and nothing is set. `--for` is from a 
 
 ## How it ends
 
-The message starts "InOut: a wait you set at 14:24 has ended." and says what happened, then what to do about it. These are the ones that can't happen any more:
+The message reads "InOut: a wait you set at 14:24, for 1B1 to finish, has ended. 1B1 has finished." These are the ones that can't happen any more:
 
 - the branch was deleted and its last commit isn't in main
 - the session closed, or stopped part way (it says why)
 - the check's `--unless` word came up
 - Ash ended it
 
-**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever takes it first, takes it out of the list, so it's given once.
+**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or the typed prompt's own hook comes), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If InOut dies in the second between, the session could hear twice, never not at all.
+
+**A session that was started again** says nothing until its next prompt, so it's woken if its box is empty. So is one that stopped on an error, once its limit has lifted. One Ash paused with `esc` isn't: it's told with his next prompt there.
 
 One thing differs from a forum post. A post waits while Ash is looking at the session. A wait doesn't, or one he sits watching would never wake: it only waits until he hasn't pressed a key there for 30 seconds.
 
@@ -62,7 +64,7 @@ One thing differs from a forum post. A post waits while Ash is looking at the se
 
 - **A branch:** every 10 seconds, whether the few files git keeps the two branches in have changed. git itself runs only when they have, or every 5 minutes.
 - **A session:** every 2 seconds, in memory. One whose turn is over but which is itself waiting, or has work in the background, hasn't finished.
-- **A check:** once a minute. Only `gh pr view`, `pr checks`, `run view`, `issue view` and `release view`, run without a shell, as InOut runs it outside the session's permissions. What it printed is never put in the message, as others can write it.
+- **A check:** once a minute. Only `gh pr view`, `pr checks`, `run view`, `issue view` and `release view`, run without a shell, as InOut runs it outside the session's permissions. `--says` is matched as a whole word. What it printed is never put in the message, as others can write it.
 
 Nothing is read while the window handles a key.
 
@@ -97,6 +99,8 @@ offline-mode to reach main                      frees 1
 ## Limits
 
 - `main` is the one on this Mac. A pull request merged on GitHub shows up there after a fetch: use `check` for those. A squash merge never puts the branch's own commits in main, so it's `check` for those too.
+- Rebased, merged and deleted within 10 seconds, a branch looks deleted without being merged. The message says to look in main for the work.
+- A command that had ended before the wait on its shell was set isn't noticed: the next one is waited for.
 - A branch with no commits of its own yet is in main already, and the command says that.
 - A shell says that its command ended, not whether it worked. The branch that shows how a shell's command ended will know.
 - An empty Enter at a shell's prompt counts as a command that ended.

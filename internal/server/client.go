@@ -506,7 +506,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeClearAgentNotes:
 		c.srv.tabs.ClearAgentNotes(m.Tab)
 	case protocol.TypeEndWaits:
-		c.srv.endedByUser(m.Tab, m.ID)
+		go c.srv.endedByUser(m.Tab, m.ID) // it writes a file
 	case protocol.TypeImprove:
 		c.improve(m)
 	case protocol.TypeRecord:

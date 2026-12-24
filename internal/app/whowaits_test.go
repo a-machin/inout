@@ -81,6 +81,28 @@ func TestWhoWaitsThroughABranch(t *testing.T) {
 	}
 }
 
+// A session under one that waits for two things is there twice, and the
+// arrows go past both.
+func TestWhoWaitsMovesPastASessionThatIsThereTwice(t *testing.T) {
+	tabs := waitingTabs()
+	tabs[2].Waits = append(tabs[2].Waits, protocol.Wait{ID: "w5", What: "15:00"})
+	h := col1Window(t, overviewProjects, tabs, "n")
+	h.m.do(keys.WhoWaits)
+	p := h.m.shell.float.(*whoPage)
+	sessions := 0
+	for _, r := range p.rows(h.m) {
+		if r.id != "" {
+			sessions++
+		}
+	}
+	for range sessions - 1 {
+		h.press("down")
+	}
+	if rows := p.rows(h.m); p.at(rows) != len(rows)-1 {
+		t.Errorf("the arrows stop at row %d of %d", p.at(rows), len(rows))
+	}
+}
+
 func TestWhoWaitsPage(t *testing.T) {
 	h := col1Window(t, overviewProjects, waitingTabs(), "n")
 	h.m.do(keys.WhoWaits)

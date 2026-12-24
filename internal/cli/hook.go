@@ -125,6 +125,7 @@ type hookAnswer struct {
 	Taken   bool   `json:"taken"`
 	Context string `json:"context,omitempty"`
 	Block   string `json:"block,omitempty"`
+	Waits   bool   `json:"waits,omitempty"` // a wait's end is in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -178,6 +179,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
+	if answer.Waits {
+		// Only now has the session been told: without this it's told again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "waits-given", tab, nil, nil)
+	}
 	if len(given) > 0 {
 		// Only now are the posts the tab's: a failure here leaves them on
 		// offer for the next hook.

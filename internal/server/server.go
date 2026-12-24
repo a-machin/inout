@@ -165,6 +165,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
 	srv.closeMains()
+	srv.waits.stop()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -1009,6 +1010,7 @@ func (s *Server) stop(how int) {
 // goroutines.
 func (s *Server) close() {
 	s.host.Stop()
+	s.waits.stop()
 	s.mu.Lock()
 	close(s.done)
 	clients := s.clientList()

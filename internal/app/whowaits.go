@@ -62,10 +62,10 @@ type whoRow struct {
 	depth int
 	frees int
 	since int64
-	head  string
+	path  string // the sessions above it, as one can be there twice
 }
 
-func (r whoRow) key() string { return r.id + "/" + r.wait }
+func (r whoRow) key() string { return r.path + "/" + r.id + "/" + r.wait }
 
 // whoWaits is the page's rows. What holds others up starts a tree: those that
 // need A first, then those that free the most.
@@ -140,7 +140,7 @@ func whoWaits(tabs []protocol.TabInfo) []whoRow {
 				continue // round in a circle, through a branch
 			}
 			shown[l.tab] = true
-			out = append(out, whoRow{id: l.tab, wait: l.wait.ID, tab: byID[l.tab], depth: depth, since: l.wait.Since, thing: l.wait.What, frees: count(l.tab)})
+			out = append(out, whoRow{id: l.tab, wait: l.wait.ID, tab: byID[l.tab], depth: depth, since: l.wait.Since, thing: l.wait.What, frees: count(l.tab), path: strings.Join(path, "/")})
 			add(l.tab, depth+1, append(slices.Clone(path), l.tab))
 		}
 	}

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
@@ -48,9 +50,12 @@ var (
 	// waitQuiet is how long A must have pressed no key in a session before a
 	// wait's end is typed into it.
 	waitQuiet = 30 * time.Second
-	// waitsGrace is how long after InOut starts a tab that isn't there may
-	// still be on its way back.
-	waitsGrace = time.Minute
+	// readsShells is how long after InOut starts it takes to know what runs in
+	// each shell.
+	readsShells = 10 * time.Second
+	// hookGives and typedGives are how long a wait's end may take to reach its
+	// session, by a hook and typed, before it's given again.
+	hookGives, typedGives = 10 * time.Second, time.Minute
 	// ranAfter is how long after Enter a shell at its prompt has run something.
 	ranAfter = 4 * time.Second
 )
@@ -97,19 +102,29 @@ type wait struct {
 	// Answer is what came of it, "" while it's open.
 	Answer string `json:"answer,omitempty"`
 
-	files    string    // what the branches' files last looked like
-	filesAt  time.Time // when they were looked at
-	ranAt    time.Time // when git or gh last ran
-	running  bool      // it is running
-	last     bool      // it has been asked a last time, its limit being up
-	lastFail string    // why it last didn't work
+	files   string    // what the branches' files last looked like
+	filesAt time.Time // when they were looked at
+	ranAt   time.Time // when git or gh last ran
+	running bool      // it is running
+	lastAt  time.Time // when it was asked a last time, its limit being up
+	giving  time.Time // until when its end is on its way to the session
+	typed   bool      // it was typed, so the prompt's hook says it got there
+	failed  bool      // the last look didn't work
 }
 
 // waitList is every tab's.
 type waitList struct {
 	mu      sync.Mutex
 	list    []*wait
+	next    int // the last id's number: one is never used again
 	started time.Time
+	stopped bool // InOut is stopping: nothing changes any more
+
+	// The file is written outside mu, which the tab list takes. saves counts
+	// the changes, and saved is the last one written.
+	saves   int
+	writing sync.Mutex
+	saved   int
 }
 
 func waitsFile() string { return filepath.Join(paths.StateDir(), "waits.json") }
@@ -124,17 +139,43 @@ func (w *waitList) load() {
 		log.Printf("server: can't read %s, so what sessions waited for is lost: %v", waitsFile(), err)
 		w.list = nil
 	}
+	for _, x := range w.list {
+		n, _ := strconv.Atoi(strings.TrimPrefix(x.ID, "w"))
+		w.next = max(w.next, n)
+	}
 }
 
-// save writes the waits. mu must be held.
-func (w *waitList) save() {
+// save takes the waits as they are, and gives what writes them, to be called
+// once mu, which must be held, is let go.
+func (w *waitList) save() func() {
 	data, err := json.Marshal(w.list)
-	if err == nil {
-		err = store.WriteFile(waitsFile(), data)
+	w.saves++
+	n := w.saves
+	return func() {
+		w.writing.Lock()
+		defer w.writing.Unlock()
+		if n <= w.saved {
+			return // a later one has been written
+		}
+		if err == nil {
+			err = store.WriteFile(waitsFile(), data)
+		}
+		if err != nil {
+			log.Printf("server: can't save %s: %v", waitsFile(), err)
+			return
+		}
+		w.saved = n
 	}
-	if err != nil {
-		log.Printf("server: can't save %s: %v", waitsFile(), err)
-	}
+}
+
+// stop keeps the waits as they are from now on, for the server that comes
+// next: the tabs are about to be let go of, which isn't their having closed.
+func (w *waitList) stop() {
+	w.mu.Lock()
+	w.stopped = true
+	w.mu.Unlock()
+	w.writing.Lock() // one being written ends first
+	w.writing.Unlock()
 }
 
 // of is copies of tab's waits, open and ended.
@@ -157,15 +198,18 @@ func (w *waitList) any(tab string) bool { return len(w.of(tab)) > 0 }
 // change makes a change to wait id while it's open, and reports whether it did.
 func (w *waitList) change(id string, save bool, f func(*wait)) bool {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	i := slices.IndexFunc(w.list, func(x *wait) bool { return x.ID == id && x.Answer == "" })
-	if i < 0 {
+	if i < 0 || w.stopped {
+		w.mu.Unlock()
 		return false
 	}
 	f(w.list[i])
+	write := func() {}
 	if save {
-		w.save()
+		write = w.save()
 	}
+	w.mu.Unlock()
+	write()
 	return true
 }
 
@@ -197,6 +241,10 @@ type waitArgs struct {
 }
 
 func (s *Server) registerWaits() {
+	s.calls["waits-given"] = func(caller string, _ json.RawMessage) (any, error) {
+		s.waitsGiven(caller, false)
+		return "ok", nil
+	}
 	s.calls["wait"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a waitArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -238,16 +286,21 @@ func (s *Server) stopWaiting(tab, id string) (string, error) {
 func (s *Server) dropWaits(is func(*wait) bool) int {
 	w := &s.waits
 	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
+		return 0
+	}
 	had := len(w.list)
 	w.list = slices.DeleteFunc(w.list, is)
 	n := had - len(w.list)
-	if n > 0 {
-		w.save()
+	if n == 0 {
+		w.mu.Unlock()
+		return 0
 	}
+	write := w.save()
 	w.mu.Unlock()
-	if n > 0 {
-		s.resendTabs()
-	}
+	write()
+	s.resendTabs()
 	return n
 }
 
@@ -307,15 +360,16 @@ func (s *Server) setWait(r store.TabRecord, a waitArgs) (string, error) {
 		list.mu.Unlock()
 		return "", fmt.Errorf("a session can wait for %d things at once: end one first (inout wait list)", maxWaits)
 	}
-	last := 0
-	for _, x := range list.list {
-		n, _ := strconv.Atoi(strings.TrimPrefix(x.ID, "w"))
-		last = max(last, n)
+	if list.stopped {
+		list.mu.Unlock()
+		return "", errors.New("InOut is restarting: try again in a few seconds")
 	}
-	w.ID = "w" + strconv.Itoa(last+1)
+	list.next++
+	w.ID = "w" + strconv.Itoa(list.next)
 	list.list = append(list.list, w)
-	list.save()
+	write := list.save()
 	list.mu.Unlock()
+	write()
 	s.resendTabs()
 	return fmt.Sprintf("Waiting for %s, until %s at the latest (%s). Finish what else you have, then end your turn: InOut wakes you with the answer. Don't sleep or look yourself.",
 		w.What, s.clockText(w.Until), w.ID), nil
@@ -385,11 +439,15 @@ func (w *wait) setMain(a waitArgs) (already string, err error) {
 		return "", fmt.Errorf("there's no branch %q here", claude.OneLine(into))
 	}
 	if w.Ref, err = fullRef(w.Git, name); errors.Is(err, errNo) {
-		w.Ref = "" // it may be a commit
-		w.Commit, err = commitOf(w.Git, name)
+		// It may be a commit. Asked for in the session's own folder, as HEAD is
+		// another one in each worktree.
+		w.Ref = ""
+		out, err = exec.CommandContext(ctx, "git", "-C", a.Cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}").Output()
+		w.Commit = strings.TrimSpace(string(out))
+		name = w.Commit[:min(9, len(w.Commit))]
 	}
 	if err != nil {
-		return "", fmt.Errorf("there's no branch or commit %q here", claude.OneLine(name))
+		return "", fmt.Errorf("there's no branch or commit %q here", claude.OneLine(a.What))
 	}
 	w.IntoAt, _ = commitOf(w.Git, w.Into)
 	if w.Ref == w.Into {
@@ -451,7 +509,7 @@ func (w *wait) askGit() (answer string, ended bool, err error) {
 	}
 	w.Moved = at != w.IntoAt
 	if gone {
-		return "It can't happen any more: the branch " + branchName(w.Ref) + " was deleted, and its last commit " + short + " isn't in " + into + ".", true, nil
+		return "It can't happen any more: the branch " + branchName(w.Ref) + " was deleted, and the last commit InOut saw on it, " + short + ", isn't in " + into + ". If it was rebased or squashed first, look in " + into + " for the work itself.", true, nil
 	}
 	return "", false, nil
 }
@@ -495,7 +553,7 @@ func (s *Server) setOnSession(w *wait, r store.TabRecord, a waitArgs) (already s
 		if !t.Busy {
 			w.What = "a command to end in " + w.Name
 		}
-		return "", nil // at its prompt: the next one is meant
+		return "", nil // at its prompt: the next one is meant, as What says
 	}
 	w.Began = !over
 	if over && !a.Next {
@@ -523,8 +581,20 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 	name := claude.OneLine(t.Record.Name)
 	c := doing(t.Record)
 	switch {
+	case t.Record.Kind == agentKind: // one that's idle has nothing to say, but is done
+		over := settled(t.Record.Said) && !t.Record.Said.Replayed && !s.waits.any(t.Record.ID)
+		if over && (c == nil || c.State != claude.Error && c.State != claude.Paused) {
+			return true, name + " has finished."
+		} else if !over {
+			return false, ""
+		}
 	case c == nil && t.Record.Kind == "shell":
+		if s.waits.young() {
+			return false, "" // what runs in it isn't known yet
+		}
 		return !t.Busy, "The command in " + name + " has ended. InOut can't say whether it worked: read_tab shows what it printed."
+	}
+	switch {
 	case c == nil:
 		return false, "" // it hasn't said yet
 	case c.State == claude.Error:
@@ -541,8 +611,8 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 func (s *Server) lookAtSession(w wait) (string, bool) {
 	t := s.tabs.Get(w.On)
 	if t == nil {
-		if s.settlingWaits() {
-			return "", false // it may be on its way back
+		if _, coming := s.tabs.listedRecord(w.On); coming || s.tabs.isClosed() {
+			return "", false
 		}
 		return "It can't happen any more: " + w.Name + " has closed.", true
 	}
@@ -619,20 +689,41 @@ func (w *wait) askGH() (answer string, ended bool, err error) {
 			err = errors.New(claude.OneLine(string(exit.Stderr)))
 		}
 		return "", false, err
-	case strings.Contains(string(out), w.Says):
+	case hasWord(string(out), w.Says):
 		return claude.OneLine(said + " says " + w.Says + "."), true, nil
-	case w.Unless != "" && strings.Contains(string(out), w.Unless):
+	case w.Unless != "" && hasWord(string(out), w.Unless):
 		return claude.OneLine("It can't happen any more: " + said + " says " + w.Unless + "."), true, nil
 	}
 	return "", false, nil
 }
 
-// settlingWaits reports whether InOut has only just started, so tabs may still
-// be coming back.
-func (s *Server) settlingWaits() bool {
-	s.waits.mu.Lock()
-	defer s.waits.mu.Unlock()
-	return time.Since(s.waits.started) < waitsGrace
+// hasWord reports whether text has word in it by itself: MERGED isn't in
+// UNMERGED.
+func hasWord(text, word string) bool {
+	letter := func(r rune, n int) bool { return n > 0 && (r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) }
+	for from := 0; ; {
+		i := strings.Index(text[from:], word)
+		if i < 0 {
+			return false
+		}
+		at, end := from+i, from+i+len(word)
+		before, n := utf8.DecodeLastRuneInString(text[:at])
+		first, _ := utf8.DecodeRuneInString(word)
+		after, m := utf8.DecodeRuneInString(text[end:])
+		last, _ := utf8.DecodeLastRuneInString(word)
+		if !(letter(before, n) && letter(first, 1)) && !(letter(after, m) && letter(last, 1)) {
+			return true
+		}
+		from = at + 1
+	}
+}
+
+// young reports whether InOut has only just started, so it doesn't know yet
+// what runs in each shell.
+func (w *waitList) young() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return time.Since(w.started) < readsShells
 }
 
 // watchWaits goes through the waits until the server stops.
@@ -668,7 +759,7 @@ func (s *Server) lookAtWaits(now time.Time) {
 		}
 		if w.Answer == "" {
 			answer, ended := s.lookAtWait(w, now)
-			if late := now.Unix() - w.Until; !ended && late >= 0 && (w.last && !w.running || w.Kind == waitSession || w.Kind == waitTime || late >= int64(lastLook/time.Second)) {
+			if late := now.Unix() - w.Until; !ended && late >= 0 && (w.Kind == waitSession || w.Kind == waitTime || !w.lastAt.IsZero() && (!w.running || now.Sub(w.lastAt) >= lastLook)) {
 				answer, ended = timeUp(w), true
 			}
 			if !ended {
@@ -687,9 +778,9 @@ func (s *Server) lookAtWaits(now time.Time) {
 
 // waiterGone is why nobody is there any more to tell of w, "" when somebody is.
 func (s *Server) waiterGone(w wait) string {
-	if s.tabs.Get(w.Tab) == nil {
-		if s.settlingWaits() {
-			return ""
+	if _, there := s.tabs.listedRecord(w.Tab); !there {
+		if s.tabs.isClosed() {
+			return "" // InOut is stopping, and the next one has it
 		}
 		return "has closed"
 	}
@@ -710,8 +801,8 @@ func timeUp(w wait) string {
 	if w.Moved {
 		text += " " + branchName(w.Into) + " has moved since, but without it."
 	}
-	if w.lastFail != "" {
-		text += " The last look didn't work: " + w.lastFail + "."
+	if w.failed {
+		text += " The last look didn't work, so try it yourself."
 	}
 	return text
 }
@@ -721,7 +812,7 @@ func timeUp(w wait) string {
 // last time: the Mac may have slept through both.
 func (s *Server) lookAtWait(w wait, now time.Time) (string, bool) {
 	last := now.Unix() >= w.Until
-	if last && w.last {
+	if !w.lastAt.IsZero() {
 		return "", false
 	}
 	switch w.Kind {
@@ -736,7 +827,10 @@ func (s *Server) lookAtWait(w wait, now time.Time) (string, bool) {
 		s.waits.change(w.ID, false, func(w *wait) {
 			w.files, w.filesAt = files, now
 			if ask {
-				w.ranAt, w.running, w.last = now, true, last
+				w.ranAt, w.running = now, true
+				if last {
+					w.lastAt = now
+				}
 			}
 		})
 		if ask {
@@ -746,7 +840,12 @@ func (s *Server) lookAtWait(w wait, now time.Time) (string, bool) {
 		if w.running || !last && now.Sub(w.ranAt) < checksEvery {
 			return "", false
 		}
-		s.waits.change(w.ID, false, func(w *wait) { w.ranAt, w.running, w.last = now, true, last })
+		s.waits.change(w.ID, false, func(w *wait) {
+			w.ranAt, w.running = now, true
+			if last {
+				w.lastAt = now
+			}
+		})
 		go s.askWait(w, (*wait).askGH)
 	}
 	return "", false
@@ -756,13 +855,14 @@ func (s *Server) lookAtWait(w wait, now time.Time) (string, bool) {
 func (s *Server) askWait(w wait, ask func(*wait) (string, bool, error)) {
 	had, moved := w.Commit, w.Moved
 	answer, ended, err := ask(&w)
-	s.waits.change(w.ID, w.Commit != had || w.Moved != moved, func(x *wait) {
-		x.running, x.Commit, x.Moved, x.lastFail = false, w.Commit, w.Moved, ""
-		if err != nil {
-			x.lastFail = strings.TrimSuffix(claude.OneLine(err.Error()), ".")
+	open := s.waits.change(w.ID, ended || w.Commit != had || w.Moved != moved, func(x *wait) {
+		x.running, x.Commit, x.Moved, x.failed = false, w.Commit, w.Moved, err != nil
+		if ended {
+			x.Answer = answer
 		}
 	})
-	if ended && s.endWait(w.ID, answer) {
+	if open && ended {
+		s.resendTabs()
 		s.giveWaits(w.Tab)
 	}
 }
@@ -779,12 +879,24 @@ func (s *Server) endWait(id, answer string) bool {
 // endedByUser ends wait id of tab, or all its open ones without an id, because
 // A said so. The session is told, as it would sit there for good otherwise.
 func (s *Server) endedByUser(tab, id string) {
-	for _, w := range s.waits.of(tab) {
-		if w.Answer == "" && (id == "" || w.ID == id) {
-			s.endWait(w.ID, "The user ended it before it happened. Carry on without it if you can, and otherwise say what you need.")
+	w := &s.waits
+	w.mu.Lock()
+	n := 0
+	for _, x := range w.list {
+		if x.Tab == tab && x.Answer == "" && (id == "" || x.ID == id) && !w.stopped {
+			x.Answer = "The user ended it before it happened. Carry on without it if you can, and otherwise say what you need."
+			n++
 		}
 	}
-	go s.giveWaits(tab)
+	if n == 0 {
+		w.mu.Unlock()
+		return
+	}
+	write := w.save()
+	w.mu.Unlock()
+	write()
+	s.resendTabs()
+	s.giveWaits(tab)
 }
 
 // waitsHeld reports whether tab's project has been asked to stop, so a wait
@@ -795,30 +907,35 @@ var waitsHeld = func(s *Server, tab string) bool { return false }
 
 func (s *Server) waitsHeld(tab string) bool { return waitsHeld(s, tab) }
 
-// takeEnded takes tab's ended waits, so that they're given once, and is the
-// message for them, "" for none.
-func (s *Server) takeEnded(tab string) string {
+// takeEnded is the message for tab's ended waits, "" for none. They're on their
+// way from then on, typed or by a hook, and gone once waitsGiven says they got
+// there. One that didn't is given again.
+func (s *Server) takeEnded(tab string, typed bool) string {
 	if s.waitsHeld(tab) {
 		return ""
 	}
 	w := &s.waits
 	w.mu.Lock()
-	var texts []string
-	w.list = slices.DeleteFunc(w.list, func(x *wait) bool {
-		if x.Tab != tab || x.Answer == "" {
-			return false
-		}
-		texts = append(texts, fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(x.Since), x.What, x.Answer))
-		return true
-	})
-	if len(texts) > 0 {
-		w.save()
+	defer w.mu.Unlock()
+	now, takes := time.Now(), hookGives
+	if typed {
+		takes = typedGives
 	}
-	w.mu.Unlock()
-	if len(texts) > 0 {
-		go s.resendTabs() // a hook is waiting for this
+	var texts []string
+	for _, x := range w.list {
+		if x.Tab != tab || x.Answer == "" || now.Before(x.giving) || w.stopped {
+			continue
+		}
+		x.giving, x.typed = now.Add(takes), typed
+		texts = append(texts, fmt.Sprintf("InOut: a wait you set at %s, for %s, has ended. %s", s.clockText(x.Since), x.What, x.Answer))
 	}
 	return strings.Join(texts, " ")
+}
+
+// waitsGiven forgets the ended waits of tab that were on their way: its
+// session has them.
+func (s *Server) waitsGiven(tab string, typed bool) {
+	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && !w.giving.IsZero() && w.typed == typed })
 }
 
 // mayGive reports whether tab may be typed into now, by the rules for a forum
@@ -828,7 +945,22 @@ func (s *Server) mayGive(t *Tab) bool {
 	r, facts := t.Record, s.wakeFactsOf(t.Record.ID)
 	facts.Held = time.Since(t.Keyed) < waitQuiet
 	r.ProjectID = cmp.Or(r.ProjectID, topLevel) // which has no forum, but has waits
+	r = wakeable(r)
 	return !facts.Sleeping && !r.Waking && mayWake(r, work.Post{ID: "wait", From: inoutFrom}, r.ProjectID, facts) == nil
+}
+
+// wakeable is r with its Claude's turn over when it's one that a wait's end
+// may be typed into though it doesn't say so: started again, by a reload or
+// after a restart of the Mac, it says nothing until its next prompt, and one
+// that stopped on an error may as well go on. One A paused isn't: what it
+// waited for goes with their next prompt there.
+func wakeable(r store.TabRecord) store.TabRecord {
+	if c := r.Claude; r.Kind == "claude" && c != nil && (c.State == "" || c.State == claude.Error && !time.Now().Before(c.Lifts)) {
+		over := *c
+		over.State = claude.Done
+		r.Claude = &over
+	}
+	return r
 }
 
 // giveWaits types what came of tab's ended waits into it and presses Enter, if
@@ -836,7 +968,17 @@ func (s *Server) mayGive(t *Tab) bool {
 // the session's may take them first.
 func (s *Server) giveWaits(id string) {
 	t := s.tabs.Get(id)
-	if t == nil || s.waitsHeld(id) || !slices.ContainsFunc(s.waits.of(id), func(w wait) bool { return w.Answer != "" }) || !s.mayGive(t) {
+	due := func(w wait) bool { return w.Answer != "" && !time.Now().Before(w.giving) }
+	ended := slices.DeleteFunc(s.waits.of(id), func(w wait) bool { return !due(w) })
+	if t == nil || s.waitsHeld(id) || len(ended) == 0 {
+		return
+	}
+	if slices.ContainsFunc(ended, func(w wait) bool { return w.typed }) {
+		// It was typed and no turn came of it. If it's in the box still,
+		// boxHeld stops this one.
+		s.setWakeFact(id, func(f *wakeFacts) { f.Starting = false })
+	}
+	if !s.mayGive(t) {
 		return
 	}
 	if t.Record.Asleep {
@@ -853,12 +995,12 @@ func (s *Server) giveWaits(id string) {
 	queued := s.input(id, "a wait's end", func(in *tabInput) {
 		s.tabs.readSignal(id)
 		t := s.tabs.Get(id)
-		if t == nil || !takesWake(t) || s.wakeFactsOf(id).Draft || !s.up(id) || boxHeld(t) {
+		if t == nil || !takesWake(&Tab{Record: wakeable(t.Record), Term: t.Term, Entered: t.Entered, Started: t.Started}) || s.wakeFactsOf(id).Draft || !s.up(id) || boxHeld(t) {
 			release()
 			return
 		}
-		text := s.takeEnded(id)
-		if text == "" { // a hook had them
+		text := s.takeEnded(id, true)
+		if text == "" { // a hook has them
 			release()
 			return
 		}
@@ -867,6 +1009,9 @@ func (s *Server) giveWaits(id string) {
 			s.tabs.entered(id)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
+		if t.Record.Kind == agentKind { // it has no hook to say so
+			s.waitsGiven(id, true)
+		}
 	})
 	if !queued {
 		release()
