@@ -203,11 +203,11 @@ func TestChangesDoesNotWaitForGit(t *testing.T) {
 	t.Cleanup(func() { gitWait = was })
 	slowGit(t, h)
 	git := loadEdits(t, h)
-	inTurn(t, h.plain(), "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "Asking git…")
+	inTurn(t, h.plain(), "alpha.go", "ALSO CHANGED, BY A COMMAND OR ANOTHER EDITOR", "Asking git…")
 
 	h.update(git())
 	got := h.plain()
-	inTurn(t, got, "git didn't answer · Claude sessions in open tabs", "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "git didn't answer for notes · r to retry")
+	inTurn(t, got, "git didn't answer · Claude sessions in open tabs", "alpha.go", "ALSO CHANGED, BY A COMMAND OR ANOTHER EDITOR", "git didn't answer for notes · r tries again")
 	if strings.Contains(got, "Asking git…") {
 		t.Fatalf("still asking:\n%s", got)
 	}
@@ -322,7 +322,7 @@ func TestChangesOneSlowCheckout(t *testing.T) {
 	h.m.allTabs[len(h.m.allTabs)-1].ProjectID = h.m.viewed()
 	h.m.allTabs[len(h.m.allTabs)-1].Cwd = quick
 	loadActivity(h, loadEdits(t, h))
-	inTurn(t, h.plain(), "?? new.md", "git didn't answer for notes · r to retry")
+	inTurn(t, h.plain(), "?? new.md", "git didn't answer for notes · r tries again")
 }
 
 // Leaving InOut stops it too, before the program ends.
@@ -365,7 +365,7 @@ func TestChangesInTheHomeFolder(t *testing.T) {
 		h.m.allTabs[i].Cwd = h.m.home
 	}
 	h.update(loadEdits(t, h)())
-	inTurn(t, h.plain(), "NOT RECORDED", "M .zshrc", "New files in the home folder aren't listed")
+	inTurn(t, h.plain(), "ALSO CHANGED", "M .zshrc", "New files in the home folder aren't listed")
 	if b, _ := os.ReadFile(asked); !strings.Contains(string(b), "--untracked-files=no") || strings.Contains(string(b), "=all") {
 		t.Fatalf("git was asked:\n%s", b)
 	}
@@ -406,7 +406,7 @@ func TestChangesListsWhatTheCheckoutHasUnrecorded(t *testing.T) {
 	}
 	loadActivity(h, h.press("ctrl+b", "V"))
 	got := h.plain()
-	inTurn(t, got, "recorded.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "go.sum")
+	inTurn(t, got, "recorded.go", "ALSO CHANGED, BY A COMMAND OR ANOTHER EDITOR", "go.sum")
 	if strings.Count(got, "recorded.go") != 1 {
 		t.Fatalf("a recorded file is listed once:\n%s", got)
 	}

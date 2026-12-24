@@ -234,9 +234,9 @@ func TestEverythingPicksEverythingView(t *testing.T) {
 	if !strings.Contains(col, "EVERYTHING") {
 		t.Fatalf("column 2 isn't titled EVERYTHING:\n%s", col)
 	}
-	waiting, working, finished := strings.Index(col, "WAITING"), strings.Index(col, "WORKING"), strings.Index(col, "FINISHED")
+	waiting, working, finished := strings.Index(col, "NEEDS YOU"), strings.Index(col, "WORKING"), strings.Index(col, "FINISHED")
 	if waiting < 0 || working < waiting || finished < working {
-		t.Fatalf("column 2 hasn't WAITING, WORKING, FINISHED in order:\n%s", col)
+		t.Fatalf("column 2 hasn't NEEDS YOU, WORKING, FINISHED in order:\n%s", col)
 	}
 	if b3 := strings.Index(col, "beta three"); b3 < waiting || b3 > working {
 		t.Errorf("beta three isn't under WAITING:\n%s", col)

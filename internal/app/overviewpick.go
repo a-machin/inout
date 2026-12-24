@@ -269,7 +269,7 @@ func (p *overviewPage) pickHints(m *Model) []Hint {
 	if len(p.pickRows(m, pickClosed))+len(p.pickRows(m, pickAsks)) == 0 {
 		return nil
 	}
-	return []Hint{{Key: "⇥", Label: "closed and Asks", Press: "tab"}}
+	return []Hint{{Key: "⇥", Label: "closed, Asks", Press: "tab"}}
 }
 
 // listHints is what the keys do with the highlight in list. Tab goes on to
@@ -283,6 +283,14 @@ func (p *overviewPage) listHints(m *Model, list int) []Hint {
 		}
 	}
 	return []Hint{{Key: "⏎", Label: pick, Press: "enter"}, {Key: "⇥", Label: next, Press: "tab"}, {Key: "esc", Label: "close", Press: "esc"}}
+}
+
+// asksOne is how to ask the first Ask: its key, or the palette without one.
+func (m *Model) asksOne() string {
+	if k := m.rowKey("notes.ask"); k != "" {
+		return k + " asks one"
+	}
+	return "The palette asks one"
 }
 
 // withPicks is the page's body with the lists along its bottom, h rows in all.
@@ -308,12 +316,12 @@ func (p *overviewPage) pickLines(m *Model, list, room int) []string {
 		return slices.Repeat([]string{strings.Repeat(" ", w)}, room+1)
 	}
 	plain, muted := lipgloss.NewStyle(), lipgloss.NewStyle().Foreground(m.theme.Muted)
-	title, none := "Recently closed", ""
+	title, none := "Closed tabs", ""
 	if p.picks.answered {
 		none = "Nothing closed yet"
 	}
 	if list == pickAsks {
-		title, none = "Asks", "No Asks yet"
+		title, none = "Asks", "No Asks yet. "+m.asksOne()
 		if note := cleanLine(m.listNotes[asksList]); note != "" {
 			title += " · " + note
 		}

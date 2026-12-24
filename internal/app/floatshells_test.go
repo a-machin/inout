@@ -1052,11 +1052,11 @@ func TestShellHints(t *testing.T) {
 		return out
 	}
 	h.press(`ctrl+\`)
-	if got, want := labels(), []string{"new shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
+	if got, want := labels(), []string{"new shell", "next tab", "previous tab", "copy mode", "more keys", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on the harness the hints are %q, want %q", got, want)
 	}
 	h.press("ctrl+b", "5")
-	if got, want := labels(), []string{"new shell", "close shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
+	if got, want := labels(), []string{"new shell", "close shell", "next tab", "previous tab", "copy mode", "more keys", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on a shell the hints are %q, want %q", got, want)
 	}
 	h.srv.take()

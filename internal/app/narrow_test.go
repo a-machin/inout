@@ -294,7 +294,7 @@ func TestRailShowsWhatNeedsYou(t *testing.T) {
 	if rail := h.leftOf(4); rail[1] != "│ ●│" || rail[2] != "│ ✦│" {
 		t.Errorf("the harness and the top level waiting show as %q and %q", rail[1], rail[2])
 	}
-	if bar := shellBarText(h); !strings.Contains(bar, "waiting") {
+	if bar := shellBarText(h); !strings.Contains(bar, "need you") {
 		t.Errorf("the bottom bar has no waiting count: %q", bar)
 	}
 	// Too short for every project, an arrow stands for the ones out of
@@ -494,7 +494,7 @@ func TestRailCountsDecisions(t *testing.T) {
 	h := narrowWindow(t, layout.RailFrom)
 	withDecisions(h, "◆3 ◇2")
 	h.m.Focus(BlockList)
-	if bar := shellBarText(h); !strings.Contains(bar, "waiting") || !strings.Contains(bar, "◆ 3") {
+	if bar := shellBarText(h); !strings.Contains(bar, "need you") || !strings.Contains(bar, "◆ 3") {
 		t.Errorf("the bottom bar is %q, want what waits and ◆ 3", bar)
 	}
 	h.resize(130, 50)
@@ -509,7 +509,7 @@ func TestNarrowVimOff(t *testing.T) {
 	h.m.set.Vim = false
 	h.m.nav = keys.NewNav(false)
 	h.m.Focus(BlockList)
-	if got := hintLine(h.m.barHints()); !strings.Contains(got, "← strip · ↑/↓ switch") {
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "← projects · ↑/↓ move") {
 		t.Errorf("the hints are %q", got)
 	}
 	h.press("left")

@@ -31,14 +31,14 @@ func TestHints(t *testing.T) {
 		keys []string
 		want string
 	}{
-		{"the list", nil, "⏎ open · type to post · tab kind (note) · ↑/↓ move"},
-		{"further down", []string{"end"}, "⏎ open · type to post · tab kind (note) · ↑/↓ move · home newest"},
-		{"another kind", []string{"tab"}, "⏎ open · type to post · tab kind (decision) · ↑/↓ move"},
-		{"writing", []string{"Go with 409"}, "⏎ post · tab kind (note) · @1B who it affects · esc back to posts"},
-		{"back to the list", []string{"Go", "esc"}, "⏎ open · type to post · tab kind (note) · ↑/↓ move"},
+		{"the list", nil, "⏎ open · type to post · tab post as: note · ↑/↓ move"},
+		{"further down", []string{"end"}, "⏎ open · type to post · tab post as: note · ↑/↓ move · home newest"},
+		{"another kind", []string{"tab"}, "⏎ open · type to post · tab post as: decision · ↑/↓ move"},
+		{"writing", []string{"Go with 409"}, "⏎ post · tab post as: note · @1B tell a session · esc back to posts"},
+		{"back to the list", []string{"Go", "esc"}, "⏎ open · type to post · tab post as: note · ↑/↓ move"},
 		{"a post", []string{"down", "enter"}, "type to reply · ←/→ previous/next · esc back"},
 		{"a post with a decision", []string{"enter"}, "⏎ open d202 · type to reply · ←/→ previous/next · esc back"},
-		{"replying", []string{"enter", "ok"}, "⏎ post · tab kind (note) · @1B who it affects · esc back to the post"},
+		{"replying", []string{"enter", "ok"}, "⏎ post · tab post as: note · @1B tell a session · esc back to the post"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m, _ := busyView(t, 80, 10)
@@ -51,7 +51,7 @@ func TestHints(t *testing.T) {
 			}
 		})
 	}
-	if got := hintText(view(t, &fakeServer{}, 60, 8)); got != "type to post · tab kind (note)" {
+	if got := hintText(view(t, &fakeServer{}, 60, 8)); got != "type to post · tab post as: note" {
 		t.Errorf("an empty forum's hints are %q", got)
 	}
 }

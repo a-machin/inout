@@ -42,7 +42,7 @@ func TestReviewingRemembersWhereItStarted(t *testing.T) {
 
 func TestReviewingBackByClickOrByHand(t *testing.T) {
 	h := sessionWindow(t, "f", twoWaiting())
-	x, y := cellOf(t, h, "● 2 waiting")
+	x, y := cellOf(t, h, "● 2 need you")
 	h.clicked(x+1, y)
 	if h.m.focused != "a" {
 		t.Fatalf("a click on the count went to %q", h.m.focused)

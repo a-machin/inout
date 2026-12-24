@@ -361,9 +361,9 @@ func TestSessionBlockHasNoHints(t *testing.T) {
 		}
 	}
 	for on, want := range map[string]string{
-		"k": "⏎ open · o record · x close · k back to list · esc terminal",
-		"a": "⏎ open · o record · x close · k back to list · esc terminal",
-		"z": "⏎ open · x close · k back to list · esc terminal", "main": "⏎ open · o record · k back to list · esc terminal",
+		"k": "⏎ open · o record · x close · k back to list · esc back to session",
+		"a": "⏎ open · o record · x close · k back to list · esc back to session",
+		"z": "⏎ open · x close · k back to list · esc back to session", "main": "⏎ open · o record · k back to list · esc back to session",
 	} {
 		h := sessionWindow(t, on, sessionTabs())
 		h.m.Focus(BlockSession)
@@ -379,7 +379,7 @@ func TestCloseQuestionFits(t *testing.T) {
 	h := sessionWindow(t, "a", tabs)
 	h.m.Focus(BlockSession)
 	h.press("x")
-	want := "Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep"
+	want := "Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep it"
 	if got := strings.TrimRight(sessionText(h), "\n"); got != want {
 		t.Fatalf("the question is cut:\n%s", got)
 	}
@@ -407,12 +407,12 @@ func TestCloseKeepClick(t *testing.T) {
 	if !strings.Contains(sessionText(h), "Close 5K1") {
 		t.Fatalf("no question:\n%s", sessionText(h))
 	}
-	clickSession(h, "n keep")
+	clickSession(h, "n keep it")
 	if strings.Contains(sessionText(h), "Close 5K1") {
 		t.Error("the question is still up")
 	}
 	if n := closes(h.srv.take(), "k"); n != 0 {
-		t.Errorf("n keep closed the session %d times", n)
+		t.Errorf("n keep it closed the session %d times", n)
 	}
 }
 
@@ -487,15 +487,15 @@ func TestAskCloseText(t *testing.T) {
 		want     string
 	}{
 		{"working", "k", func(t *protocol.TabInfo) { t.Decorations = nil },
-			"Close 5K1 Text box?\nIt's working (2m). Claude stops;\nits record stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt's working (2m). Claude stops;\nits record stays.\ny close · n keep it"},
 		{"an open decision", "k", func(*protocol.TabInfo) {},
-			"Close 5K1 Text box?\nIt's working (2m). It has 1 open\ndecision. Claude stops; its\nrecord stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt's working (2m). It has 1 open\ndecision. Claude stops; its\nrecord stays.\ny close · n keep it"},
 		{"needs you", "k", func(t *protocol.TabInfo) { t.Decorations, t.State, t.Since = nil, "needs_you", ago(5*time.Minute) },
-			"Close 5K1 Text box?\nIt's waiting for you (5m). Claude\nstops; its record stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt needs you (5m). Claude stops;\nits record stays.\ny close · n keep it"},
 		{"no record", "a", func(*protocol.TabInfo) {},
-			"Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep"},
+			"Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep it"},
 		{"shell", "z", func(*protocol.TabInfo) {},
-			"Close zsh?\nIts program stops.\ny close · n keep"},
+			"Close zsh?\nIts program stops.\ny close · n keep it"},
 	} {
 		tabs := sessionTabs()
 		c.set(&tabs[slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == c.on })])
@@ -505,7 +505,7 @@ func TestAskCloseText(t *testing.T) {
 		if got := strings.TrimRight(sessionText(h), "\n"); got != c.want {
 			t.Errorf("%s: the block says\n%s\nwant\n%s", c.name, got, c.want)
 		}
-		if got := shellBarText(h); !strings.HasPrefix(got, "y close · n keep") {
+		if got := shellBarText(h); !strings.HasPrefix(got, "y close · n keep it") {
 			t.Errorf("%s: the bar is %q", c.name, got)
 		}
 	}
@@ -692,7 +692,7 @@ func TestAskCloseDoneWaiting(t *testing.T) {
 		want string
 	}{
 		"an open decision": {func(*protocol.TabInfo) {}, "It has 1 open"},
-		"flagged":          {func(t *protocol.TabInfo) { t.Decorations, t.Look = nil, "which colour?" }, "It's waiting for you"},
+		"flagged":          {func(t *protocol.TabInfo) { t.Decorations, t.Look = nil, "which colour?" }, "It needs you"},
 	} {
 		tabs := sessionTabs()
 		tabs[3].State = "done"

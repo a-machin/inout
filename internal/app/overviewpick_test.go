@@ -39,7 +39,7 @@ func pickWindow(t *testing.T, w, h, n int) *harness {
 
 func TestOverviewListsWhatToPickUp(t *testing.T) {
 	h := pickWindow(t, 160, 50, 6)
-	for _, want := range []string{"Recently closed", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "9 Nov", "closed and Asks"} {
+	for _, want := range []string{"Closed tabs", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "9 Nov", "closed, Asks"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("no %q:\n%s", want, h.plain())
 		}
@@ -51,13 +51,13 @@ func TestOverviewListsWhatToPickUp(t *testing.T) {
 	for _, s := range [][2]int{{160, 50}, {120, 40}, {80, 24}, {57, 30}} {
 		h = pickWindow(t, s[0], s[1], 6)
 		lines := strings.Split(h.plain(), "\n")
-		if len(lines) != s[1] || !strings.Contains(h.plain(), "Recently closed") {
+		if len(lines) != s[1] || !strings.Contains(h.plain(), "Closed tabs") {
 			t.Errorf("%v: %d rows:\n%s", s, len(lines), h.plain())
 		}
 	}
 	// With no room for a card as well, the cards have the page.
 	h = pickWindow(t, 100, 17, 6)
-	if strings.Contains(h.plain(), "Recently closed") || !strings.Contains(h.plain(), "session 0") || strings.Contains(h.plain(), "closed and Asks") {
+	if strings.Contains(h.plain(), "Closed tabs") || !strings.Contains(h.plain(), "session 0") || strings.Contains(h.plain(), "closed, Asks") {
 		t.Errorf("too small:\n%s", h.plain())
 	}
 }
@@ -178,7 +178,7 @@ func TestOverviewPickOlderServer(t *testing.T) {
 	h := col1Window(t, overviewProjects, overviewTabs(3), "s0")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
 	h.press("ctrl+b", "w")
-	if s := h.plain(); strings.Contains(s, "Recently closed") || strings.Contains(s, "Nothing closed") || !strings.Contains(s, "No Asks yet") {
+	if s := h.plain(); strings.Contains(s, "Closed tabs") || strings.Contains(s, "Nothing closed") || !strings.Contains(s, "No Asks yet") {
 		t.Errorf("it says:\n%s", s)
 	}
 }
@@ -191,7 +191,7 @@ func TestOverviewPickClicks(t *testing.T) {
 		h.update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
 	h.srv.take()
-	click("Recently closed")
+	click("Closed tabs")
 	h.srv.none(t, protocol.TypeReopen)
 	click("Price list")
 	if m := h.srv.last(t, protocol.TypeReopen); m.Tab != "c2" {
@@ -236,7 +236,7 @@ func TestOverviewPickHints(t *testing.T) {
 		}
 		return strings.Join(out, " · ")
 	}
-	if got := says(); got != "⏎ open · space peek · f filter · pgdn more · ⇥ closed and Asks · esc close" {
+	if got := says(); got != "⏎ open · space peek · f/F next, previous filter · ⇥ closed, Asks · hjkl move · esc close" {
 		t.Errorf("on the cards: %s", got)
 	}
 	h.press("tab")

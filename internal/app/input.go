@@ -44,6 +44,10 @@ func (in *Input) Normal() bool  { return in.normal }
 // Pending reports whether a d or c in normal mode is waiting for its motion.
 func (in *Input) Pending() bool { return in.op != "" }
 
+// escStays reports whether esc would leave the field open: it ends vim's
+// insert mode, or drops a d or c waiting for its motion.
+func (in *Input) escStays() bool { return in.vim && (!in.normal || in.Pending()) }
+
 // Insert puts s at the cursor (a paste). Newlines become spaces: it is one line.
 func (in *Input) Insert(s string) {
 	s = strings.TrimRight(s, "\r\n")

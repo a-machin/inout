@@ -532,12 +532,12 @@ func (p *movePicker) Mouse(m *Model, e BlockMouse) tea.Cmd {
 // Hints are the bottom bar's buttons while it's up. Cancel's action is the
 // window's MoveTab, which puts an open picker away.
 func (p *movePicker) Hints(m *Model) []Hint {
-	enter, cancel := Hint{Key: "⏎", Label: "move", Press: "enter"}, Hint{Key: "esc", Label: "cancel", Action: keys.MoveTab}
+	enter, cancel := Hint{Key: "⏎", Label: "move here", Press: "enter"}, Hint{Key: "esc", Label: "cancel", Action: keys.MoveTab}
 	if p.naming {
 		enter.Label = "create"
 		return []Hint{enter, cancel}
 	}
-	return []Hint{enter, {Key: "↑/↓", Label: "choose"}, cancel}
+	return []Hint{enter, {Key: "↑/↓", Label: "move"}, cancel}
 }
 
 func (*movePicker) Dims() bool { return false }

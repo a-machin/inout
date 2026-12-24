@@ -676,8 +676,8 @@ func (b *findBlock) Wheel(m *Model, delta int) {
 // Hints are the bottom bar's buttons.
 func (*findBlock) Hints(m *Model) []Hint {
 	return []Hint{
-		{Key: "⏎", Label: "go", Action: keys.ListOpen}, {Key: "tab", Label: "next group", Action: keys.NextLink},
-		{Key: "esc", Label: "clear", Action: keys.ListBack},
+		{Key: "⏎", Label: "go to it", Action: keys.ListOpen}, {Key: "tab", Label: "next group", Action: keys.NextLink},
+		{Key: "↑/↓", Label: "move"}, {Key: "esc", Label: "cancel", Action: keys.ListBack},
 	}
 }
 

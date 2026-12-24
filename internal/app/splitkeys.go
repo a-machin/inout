@@ -107,7 +107,7 @@ func (m *Model) toPanes() bool {
 		m.notice = noSplitSession
 		return false
 	case m.splitWith(m.focused) < 0:
-		m.notice = notSplit
+		m.notice = notSplit + " · " + m.keyOr(keys.SplitPane) + " splits it"
 		return false
 	}
 	m.dockLeave()

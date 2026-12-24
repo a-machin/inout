@@ -369,7 +369,7 @@ func TestMoreThanFiftyEndedTabsAllComeBack(t *testing.T) {
 					t.Fatalf("%s: %q", c.Record.Name, c.Reason)
 				}
 			}
-			if got := said(); !slices.Contains(got, "54 tabs had ended: they're in the tab history") {
+			if got := said(); !slices.Contains(got, "54 tabs had ended. \"Closed tabs\" in the palette has them") {
 				t.Fatalf("said %q", got)
 			}
 			ask := slices.Clone(wantIDs)

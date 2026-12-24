@@ -42,8 +42,8 @@ func TestDecisionJumpFromBarAndKey(t *testing.T) {
 		t.Run(via, func(t *testing.T) {
 			h := decisionWindow(t, "a2")
 			row := shellBarText(h)
-			const prompt = "◆ alpha two asks you · ^⇧g go there"
-			if !strings.HasSuffix(row, prompt) || !strings.HasPrefix(row, "^b prefix") {
+			const prompt = "◆ alpha two needs you · ^⇧g go to it"
+			if !strings.HasSuffix(row, prompt) || !strings.HasPrefix(row, "^b more keys") {
 				t.Fatalf("expected hints and a right-aligned prompt, got %q", row)
 			}
 			if via == "mouse" {
@@ -52,7 +52,7 @@ func TestDecisionJumpFromBarAndKey(t *testing.T) {
 				h.press("ctrl+shift+g")
 			}
 			checkDecisionJump(t, h, "a2")
-			if row := shellBarText(h); strings.Contains(row, "asks you") || strings.Contains(row, "^⇧g") {
+			if row := shellBarText(h); strings.Contains(row, "needs you") || strings.Contains(row, "^⇧g") {
 				t.Fatalf("arrival should clear the prompt: %q", row)
 			}
 		})
@@ -61,7 +61,7 @@ func TestDecisionJumpFromBarAndKey(t *testing.T) {
 
 func TestDecisionJumpCyclesAndPreservesOrdinaryAttention(t *testing.T) {
 	h := decisionWindow(t, "a2", "b3")
-	if row := shellBarText(h); !strings.HasSuffix(row, "◆ 2 waiting · ^⇧g next") {
+	if row := shellBarText(h); !strings.HasSuffix(row, "◆ 2 need you · ^⇧g go to next") {
 		t.Fatalf("multiple blocked sessions: %q", row)
 	}
 	h.press("ctrl+shift+g")
@@ -122,11 +122,11 @@ func TestDecisionJumpNarrowWindow(t *testing.T) {
 	h := decisionWindow(t, "a2")
 	h.resize(60, 26)
 	row := shellBarText(h)
-	if ansi.StringWidth(row) != 60 || !strings.HasSuffix(row, "asks you · ^⇧g go there") {
+	if ansi.StringWidth(row) != 60 || !strings.HasSuffix(row, "needs you · ^⇧g go to it") {
 		t.Fatalf("prompt did not fit: %q", row)
 	}
 	h.m.set.KeyHints = false
-	if row := shellBarText(h); !strings.HasSuffix(row, "◆ alpha two asks you") || strings.Contains(row, "^⇧g") {
+	if row := shellBarText(h); !strings.HasSuffix(row, "◆ alpha two needs you") || strings.Contains(row, "^⇧g") {
 		t.Fatalf("key hints off: %q", row)
 	}
 }
@@ -140,7 +140,7 @@ func TestDecisionJumpGoesToABlockedSessionFirst(t *testing.T) {
 			tabs := slices.Clone(h.m.allTabs)
 			tabs[tabIndex(tabs, "a2")].Attention = []protocol.Attention{{Source: "review", Mark: "✦", Text: "needs help"}}
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
-			const prompt = "◆ beta three asks you · ^⇧g go there"
+			const prompt = "◆ beta three needs you · ^⇧g go to it"
 			row := shellBarText(h)
 			if !strings.HasSuffix(row, prompt) || strings.Contains(row, "●") {
 				t.Fatalf("mixed waiting: %q", row)

@@ -411,12 +411,12 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.FloatOf != "" {
 			// An older window's ask for a shell of that tab's, which no tab
 			// has now. Never a new tab, which is what it would be below.
-			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), "Detach in the palette")+") and run inout again.")
+			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), `"`+keys.Detach.Label()+`" in the palette`)+") and run inout again.")
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
-				c.fail(m.ID, err.Error()+". Palette: New session on an agent.")
+				c.fail(m.ID, err.Error()+`. "`+keys.NewAgentTab.Label()+`" in the palette starts another.`)
 				return true
 			}
 		}

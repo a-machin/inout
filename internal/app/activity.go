@@ -105,7 +105,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 		msg := activityLoaded{f: f, ctx: ctx}
 		if len(sources) == 0 {
 			msg.unavailable = true
-			msg.status = "No Claude session connected"
+			msg.status = "There's no Claude session here"
 			return msg
 		}
 		partial := false
@@ -133,13 +133,13 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 		}
 		msg.status = "Recent activity"
 		if partial {
-			msg.status += " · partial history"
+			msg.status += " · some is missing"
 		}
 		if missing == len(sources) {
 			msg.unavailable = true
-			msg.status = "Local transcript unavailable"
+			msg.status = "Can't read this session's history"
 		} else if missing > 0 {
-			msg.status += fmt.Sprintf(" · %d unavailable", missing)
+			msg.status += fmt.Sprintf(" · %d couldn't be read", missing)
 		}
 		return msg
 	}
@@ -182,9 +182,9 @@ func (f *activityFloat) Closed(*Model) {
 	}
 }
 
-func (f *activityFloat) Hints(*Model) []Hint {
+func (f *activityFloat) Hints(m *Model) []Hint {
 	if f.filter != nil {
-		return []Hint{{Key: "⏎", Label: "apply", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
+		return []Hint{{Key: "⏎", Label: "find", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
 	if f.detail {
 		hints := []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "←", Label: "earlier", Press: "left"}, {Key: "→", Label: "later", Press: "right"}}
@@ -193,11 +193,12 @@ func (f *activityFloat) Hints(*Model) []Hint {
 		}
 		return append(hints, Hint{Key: "esc", Label: "back", Press: "esc"})
 	}
-	again := "refresh"
+	again := "read again"
 	if f.unavailable {
-		again = "retry"
+		again = "try again"
 	}
-	return []Hint{{Key: "⏎", Label: "details", Press: "enter"}, {Key: "/", Label: "filter", Press: "/"}, {Key: "r", Label: again, Press: "r"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return []Hint{{Key: "⏎", Label: "details", Press: "enter"}, {Key: "/", Label: "search", Press: "/"}, {Key: "r", Label: again, Press: "r"},
+		{Key: m.dropMoves(), Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -364,7 +365,7 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 	right := fmt.Sprintf("%d / %d", min(n, f.pick+1), n)
 	status := f.status
 	if f.busy {
-		status = "Reading local transcripts…"
+		status = "Reading what the session did…"
 	}
 	if f.query != "" {
 		status = "/ " + cleanWhole(f.query) + "  ·  " + status
@@ -383,9 +384,9 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		if f.unavailable {
 			break
 		}
-		empty := "No recent events"
+		empty := "Nothing here yet"
 		if len(f.rows) > 0 {
-			empty = "No matches · / to change the filter"
+			empty = "No matches · / to change the search"
 		}
 		body = append(body, "", muted.Render("  "+empty))
 	case f.detail:

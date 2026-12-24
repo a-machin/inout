@@ -44,7 +44,7 @@ func (f *peekFloat) Hints(m *Model) []Hint {
 	if !m.set.Vim {
 		move = "↑/↓"
 	}
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "next"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (f *peekFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

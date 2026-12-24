@@ -50,11 +50,14 @@ func (m *Model) barText() (string, bool) {
 	case m.link == linkReconnecting:
 		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
-		return "Couldn't reach the InOut server. q to quit.", true
+		return "Can't reach InOut's server. q closes this window, then run inout again.", true
 	case m.dropWords() != "":
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
-		return m.scrolledText() + " · any key returns", true
+		if len(m.promptsOf(m.termID())) > 0 {
+			return m.scrolledText() + " · [ ] your prompts · any other key goes back down", true
+		}
+		return m.scrolledText() + " · any key goes back down", true
 	}
 	return "", false
 }
@@ -159,6 +162,7 @@ const barFieldMin = 12
 // in the text.
 func (m *Model) barField(in *Input, before int) (shown, tag string, cursor int) {
 	hints, _ := m.modeHints()
+	hints = m.escTwice(hints)
 	room := m.shellLayout().Bar.W - before - 2 - hintsWidth(hints)
 	if t := "  normal"; m.set.Vim && in.Normal() && room-len(t) >= barFieldMin {
 		tag = t
@@ -222,15 +226,23 @@ func (m *Model) barCounts(room int) barCount {
 		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
 			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
 		}
-		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " waiting")
+		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n))
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
-			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("next")
+			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render(goVerb(n))
 		}
 		out.add(count, barSpan{jump: true})
 	}
 	out.add(decisions, barSpan{cmd: command})
 	out.atRight = out.text != ""
 	return out
+}
+
+// goVerb is what the key that goes to what needs A says, with n that do.
+func goVerb(n int) string {
+	if n == 1 {
+		return "go to it"
+	}
+	return "go to next"
 }
 
 // decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
@@ -248,18 +260,15 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	if blocked == 0 {
 		return ""
 	}
-	text := "◆ " + strconv.Itoa(m.waitingElsewhere(here)) + " waiting" // the key goes on to the rest
-	verb := "next"
-	if blocked == 1 {
-		verb = "go there"
-	}
+	n := m.waitingElsewhere(here) // the key goes on to the rest
+	text := "◆ " + strconv.Itoa(n) + " " + needYou(n)
 	key := ""
 	if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Focus).Render(shortKey(k)) + muted.Render(" "+verb)
+		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Focus).Render(shortKey(k)) + muted.Render(" "+goVerb(n))
 	}
-	if nameRoom := room - ansi.StringWidth("◆  asks you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
-		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " asks you"
+	if nameRoom := room - ansi.StringWidth("◆  needs you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
+		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " needs you"
 	}
 	if ansi.StringWidth(text+key) > room {
 		key = ""
@@ -406,7 +415,7 @@ func (m *Model) barRow() (string, []barSpan) {
 // the prefix, the palette and help, each shown as its key is bound. The bar is
 // short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
-	prefix := Hint{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true}
+	prefix := Hint{Key: shortKey(m.keymap.Prefix()), Label: "more keys", Press: m.keymap.Prefix(), Anywhere: true}
 	if m.topShown() {
 		return []Hint{prefix} // the top bar has the rest
 	}

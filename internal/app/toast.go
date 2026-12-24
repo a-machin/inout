@@ -641,7 +641,7 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 	}
 	message = t.line
 	if message == "" {
-		message = "Waiting on you"
+		message = "It can't go on without you"
 	}
 	return glyph, colour, word, message
 }

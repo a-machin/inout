@@ -1,6 +1,6 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects                 ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ Nothing waiting on you       ││                                   ││                                                                                                                                 │
+│ Nothing needs you            ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│▎1 zsh                             ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ 2 stage 1 plan                    ││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││ 3 日本語のメモ                    ││                                                                                                                                 │
@@ -10,10 +10,10 @@
 │ Tell the harness what you're ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
 │ working on ("I want to do    ││                                   ││              │ HELP · every key                                                                                 │               │
 │ AB-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
-│                              ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
-│                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
-│                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │
-│                              ││                                   ││              │ esc / q (in a list)           back to the terminal                                               │               │
+│ Or name one yourself with n  ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
+│ here.                        ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
+│                              ││                                   ││              │ h j k l / arrows (in a list)  the same, from inside a list                                       │               │
+│                              ││                                   ││              │ esc / q (in a list)           back to the session                                                │               │
 │                              ││                                   ││              │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
@@ -26,16 +26,16 @@
 │                              ││                                   ││              │ IN COLUMNS 1 AND 2                                                                               │               │
 │                              ││                                   ││              │ j k / arrows                  move (into the next block at the end)                              │               │
 │                              ││                                   ││              │ enter / click                 open                                                               │               │
-│                              ││                                   ││              │ space / za                    fold a repo or group                                               │               │
-│                              ││                                   ││              │ 1-9                           that project or session                                            │               │
+│                              ││                                   ││              │ space / za                    fold a repo or group, or peek at a session                         │               │
+│                              ││                                   ││              │ 1-9                           go to the row with that number                                     │               │
 │                              │╰───────────────────────────────────╯│              │ /                             search                                                             │               │
-│                              │╭ SESSION ──────────────────────────╮│              │ n                             new project                                                        │               │
-│                              ││ 1 zsh · shell                     ││              │ m a x r                       move, archive, close, rename                                       │               │
-│                              ││ ~/inout                           ││              │ u                             restore (Archived)                                                 │               │
-│                              ││                                   ││              │ J K                           move a session                                                     │               │
-│                              ││                                   ││              │ o                             Claude's record                                                    │               │
-│                              ││                                   ││              │ tab / shift+tab               links in Claude's record                                           │               │
-│                              ││                                   ││              │                                                                                                  │               │
+│                              │╭ SESSION ──────────────────────────╮│              │ n                             new project (column 1)                                             │               │
+│                              ││ 1 zsh · shell                     ││              │ .                             the project's settings                                             │               │
+│                              ││ ~/inout                           ││              │ r                             rename                                                             │               │
+│                              ││                                   ││              │ x                             close the session (in column 1, the one that's open)               │               │
+│                              ││                                   ││              │ m                             move it to another project (the same)                              │               │
+│                              ││                                   ││              │ J K                           move it down or up the list                                        │               │
+│                              ││                                   ││              │ a                             archive the project                                                │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

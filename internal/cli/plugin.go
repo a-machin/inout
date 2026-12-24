@@ -1225,7 +1225,7 @@ func (d *doctorRun) later(id string, a keys.Action) bool {
 	return mine >= 0 && theirs > mine
 }
 
-// holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
+// holderOf says what has key: "InOut's Go to what needs you", or "Aaa's Show
 // panel" for a plugin's command.
 func (d *doctorRun) holderOf(km keys.Keymap, holder func(string) string, key string) string {
 	if a, ok := boundTo(km, key); ok {

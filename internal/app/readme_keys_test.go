@@ -80,9 +80,7 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 	}
 	prefixed = append(prefixed, km.Prefix())
 	var list []string
-	for _, a := range []keys.Action{keys.ListOpen, keys.ListFold, keys.ListBack, keys.Search, keys.NewProject, keys.MoveTab,
-		keys.Archive, keys.Restore, keys.CloseTab, keys.RenameTab, keys.Record, keys.NextLink, keys.PrevLink,
-		keys.MoveTabLater, keys.MoveTabEarlier} {
+	for _, a := range keys.ListActions() {
 		list = append(list, km.ListKeys(a)...)
 	}
 	if len(list) == 0 {

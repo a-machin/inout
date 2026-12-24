@@ -1,6 +1,6 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ kitchen-timer › AB-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
 │ All projects               ◌1││ AB-616 Session policy             ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+│ Nothing needs you            ││ No description yet. ^b . adds one ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: PR 65 review answered;       ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 │ 1 ✳ Main harness      ^⇧space││ ◌1                                ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back
+⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back

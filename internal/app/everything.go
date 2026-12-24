@@ -153,7 +153,7 @@ func (b *everythingBlock) findRows(m *Model) []evRow {
 		rows = append(rows, evRow{kind: evMore, name: seg{text: "+ " + strconv.Itoa(more) + " more", fg: t.Muted}, right: m.keySegs(keys.GoToNeedsYou)})
 	}
 	if len(rows) == 1 {
-		rows = append(rows, evRow{kind: evNothing, name: seg{text: "Nothing waiting on you", fg: t.Muted}})
+		rows = append(rows, evRow{kind: evNothing, name: seg{text: "Nothing needs you", fg: t.Muted}})
 	}
 	if decisions > 0 {
 		text := strconv.Itoa(decisions) + " decisions"

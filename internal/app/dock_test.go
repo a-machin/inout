@@ -313,7 +313,7 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 		t.Errorf("the bar is %q, want the strip's keys", got)
 	}
 	// Then the keys that work anywhere, as everywhere else.
-	if got := h.bar(); !strings.Contains(got, "⏎ send · ^b prefix") || !strings.Contains(got, "help") {
+	if got := h.bar(); !strings.Contains(got, "⏎ send · ^b more keys") || !strings.Contains(got, "help") {
 		t.Errorf("the bar is %q, want it to end with the prefix and help", got)
 	}
 }

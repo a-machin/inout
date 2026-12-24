@@ -922,7 +922,7 @@ func TestUnreadableBoard(t *testing.T) {
 	if got := bottomLine(m); got != fail {
 		t.Fatalf("status %q", got)
 	}
-	if strings.Contains(plain(m), "no cards yet") {
+	if strings.Contains(plain(m), "No cards yet") {
 		t.Fatalf("it says there are no cards:\n%s", plain(m))
 	}
 	press(m, "a")

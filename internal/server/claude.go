@@ -36,7 +36,7 @@ const contextEvery = 5 * time.Second
 var carryOnAt = []time.Duration{200 * time.Millisecond, time.Second, 3 * time.Second, 8 * time.Second}
 
 // carriedOn is what the strip says when it has.
-const carriedOn = "Ctrl+Z suspends with no shell to resume it - carried on"
+const carriedOn = "Ctrl+Z can't pause this tab, so it was carried on"
 
 // hookArgs is what `inout hook` sends with the hook op: the pid of the
 // Claude that ran the hook, and the event.

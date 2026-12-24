@@ -314,7 +314,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 		}
 		if r.Kind == lrSession && !r.Float {
 			hints = append(hints, peekHint, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
-				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
+				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "to project", Action: keys.MoveTab})
 		}
 	}
 	if m.narrow() {
@@ -322,9 +322,9 @@ func (b *listBlock) Hints(m *Model) []Hint {
 		if !m.set.Vim {
 			left = "←"
 		}
-		hints = append(hints, Hint{Key: left, Label: "strip", Action: keys.FocusLeft})
+		hints = append(hints, Hint{Key: left, Label: "projects", Action: keys.FocusLeft})
 	}
-	return append(hints, Hint{Key: m.dropMoves(), Label: "switch"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
+	return append(hints, Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
 }
 
 // startRename turns session tab's row into a field holding its title. The

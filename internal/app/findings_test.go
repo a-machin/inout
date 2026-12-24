@@ -25,7 +25,7 @@ func TestGoThereGoesToTheNamedSession(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
 	h.m.SelectTab("b3")
-	if row := shellBarText(h); !strings.Contains(row, "alpha two asks you") {
+	if row := shellBarText(h); !strings.Contains(row, "alpha two needs you") {
 		t.Fatalf("bar %q", row)
 	}
 	h.press("ctrl+shift+g")
@@ -58,7 +58,7 @@ func TestTheStripsBarEndsWithPrefixAndHelp(t *testing.T) {
 	for _, hint := range h.m.barHints() {
 		got = append(got, hint.Label)
 	}
-	if strings.Join(got, ",") != "go to session,prefix,palette,help" {
+	if strings.Join(got, ",") != "go to session,more keys,palette,help" {
 		t.Fatalf("hints %v", got)
 	}
 }

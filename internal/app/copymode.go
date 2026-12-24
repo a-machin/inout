@@ -157,19 +157,25 @@ func (m *Model) copyHints() []Hint {
 	if m.copy.search != nil {
 		return fieldHints("find")
 	}
+	// With nothing selected y and p wait for what to take, and twice is the
+	// line. Once one waits, one more is enough.
+	copies, pins := Hint{Key: "yy", Label: "copy line", Press: "yy"}, Hint{Key: "pp", Label: "pin line", Press: "pp"}
+	if _, selected := m.copy.region(); selected || m.copy.op != "" {
+		copies, pins = Hint{Key: "y", Label: "copy", Press: "y"}, Hint{Key: "p", Label: "pin", Press: "p"}
+	}
 	hints := []Hint{
-		{Key: "y", Label: "copy", Press: "y"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
-		{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+		copies, {Key: "v V ^v", Label: "select", Press: "v"},
+		pins, {Key: "/ n N", Label: "search", Press: "/"},
 		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
 	}
 	if !m.set.Vim {
 		hints = []Hint{
 			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
-			{Key: "p", Label: "pin", Press: "p"}, {Key: "/", Label: "search", Press: "/"},
+			{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
 			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
 		}
 	}
-	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" || h.Press == "pp" })
 	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 

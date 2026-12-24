@@ -17,7 +17,7 @@ var boardHints = []protocol.TabHint{{Key: "a", Label: "add", Press: "a"}, {Key: 
 
 const (
 	boardBar    = "a add · / search · H/L move · esc clear search"
-	terminalBar = "^b prefix · ^⌥p palette · ^⇧? help"
+	terminalBar = "^b more keys · ^⌥p palette · ^⇧? help"
 )
 
 // hinting is threeTabs, then extra, with tab id's program sending hints.
@@ -134,7 +134,7 @@ func TestProgramHintsShortOfRoom(t *testing.T) {
 		want  string
 	}{
 		{w + 3 + ansi.StringWidth(terminalBar), boardBar + " · " + terminalBar},
-		{w + 3 + ansi.StringWidth("^b prefix"), boardBar + " · ^b prefix"},
+		{w + 3 + ansi.StringWidth("^b more keys"), boardBar + " · ^b more keys"},
 		{w, boardBar},
 		{w - 1, "a add · / search · esc clear search"},
 		{30, "a add · esc clear search"},

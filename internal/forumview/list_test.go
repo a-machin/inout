@@ -414,7 +414,7 @@ func TestEnterOpensTheDecision(t *testing.T) {
 		t.Fatalf("opened %v, writing %v", srv.opened, m.writing)
 	}
 	srv.openErr = errors.New("nope")
-	if press(m, "enter"); !strings.Contains(plain(m), "open it with ^⇧d") {
+	if press(m, "enter"); !strings.Contains(plain(m), "Couldn't open d201. It's in the Decisions tab") {
 		t.Fatalf("no hint:\n%s", plain(m))
 	}
 }

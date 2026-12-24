@@ -54,7 +54,7 @@ func TestTopBarSaysWhatOpensFromAnywhere(t *testing.T) {
 		t.Errorf("%d wide", ansi.StringWidth(row))
 	}
 	bottom := ansi.Strip(h.view()[43])
-	if strings.Contains(bottom, "palette") || strings.Contains(bottom, "help") || !strings.Contains(bottom, "waiting") {
+	if strings.Contains(bottom, "palette") || strings.Contains(bottom, "help") || !strings.Contains(bottom, "needs you") {
 		t.Errorf("bottom bar %q", bottom)
 	}
 	if strings.Contains(h.plain(), "InOut Term") || strings.Contains(h.plain(), "new notification") {

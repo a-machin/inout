@@ -131,14 +131,14 @@ func TestMouseCopyOverAHarnessPinsToIt(t *testing.T) {
 			if h.m.lastCopy == nil {
 				t.Fatalf("nothing copied, notice %q", h.m.notice)
 			}
-			offered := strings.Contains(h.m.notice, "to pin")
+			offered := strings.Contains(h.m.notice, "pins it")
 			if h.m.lastCopy.tab != p.owner {
 				t.Errorf("the copy is %s's to pin, want %s's", h.m.lastCopy.tab, p.owner)
 			}
 			h.srv.take()
 			h.press("ctrl+b", "P")
 			if offered && h.m.pins == nil {
-				t.Error("the bar offers ^b P to pin, and it opens nothing")
+				t.Error("the bar offers ^b P, and it opens nothing")
 			}
 			h.m.do(keys.PinCopied) // the palette's Pin copied text
 			if got := h.srv.last(t, protocol.TypePin).Tab; got != p.owner {
@@ -156,7 +156,7 @@ func TestPinsOverAFloatsShell(t *testing.T) {
 	h.m.OpenScope(ProjectFloat, "s1")
 	h.server(screenOf("s1", 40, map[int]string{0: "shell-line"}))
 	dragFloat(h)
-	if h.m.lastCopy != nil || strings.Contains(h.m.notice, "to pin") {
+	if h.m.lastCopy != nil || strings.Contains(h.m.notice, "pins it") {
 		t.Errorf("a drag offers to pin: %+v, %q", h.m.lastCopy, h.m.notice)
 	}
 	h.press("ctrl+b", "P")

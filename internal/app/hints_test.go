@@ -36,6 +36,38 @@ func barHintX(t *testing.T, h *harness, hint string) (x, y int) {
 	return ansi.StringWidth(row[:at]), y
 }
 
+// With y already pressed one more takes the line, so the bar says y, and a
+// click never types into the program.
+func TestCopyLineHintNeverTypes(t *testing.T) {
+	for _, first := range []string{"", "y"} {
+		h := copyHarness(t, testSettings(t), screenRows("one"), protocol.Cursor{})
+		hint := "yy copy line"
+		if first != "" {
+			h.press(first)
+			hint = "y copy"
+		}
+		h.srv.take()
+		clickHint(t, h, hint)
+		if h.m.mode == modeCopy {
+			t.Errorf("after %q, %s didn't copy", first, hint)
+		}
+		for _, msg := range h.srv.take() {
+			if msg.Type == protocol.TypeKey {
+				t.Errorf("after %q, %s typed %+v", first, hint, msg)
+			}
+		}
+	}
+	h := copyHarness(t, testSettings(t), screenRows("one"), protocol.Cursor{})
+	h.press("y")
+	h.srv.take()
+	h.m.pressHint("yy") // the button as it was before the bar was drawn again
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeKey {
+			t.Errorf("a late click typed %+v", msg)
+		}
+	}
+}
+
 // clickHint clicks hint "<key> <label>" where the bottom bar draws it, long
 // enough after any click before it.
 func clickHint(t *testing.T, h *harness, hint string) {
@@ -120,26 +152,26 @@ func modeStates() []hintState {
 			h.press("ctrl+b")
 			return h
 		}, "esc cancel"},
-		{"question", asked, "y reload · n/esc keep it"},
+		{"question", asked, "y reload · n/esc not now"},
 		{"rename", func(t *testing.T) *harness {
 			h := start(t, testSettings(t), 120, 30, threeTabs)
 			h.press("ctrl+b", "r")
 			return h
-		}, "⏎ save · esc cancel"},
+		}, "⏎ save · esc esc cancel"},
 		{"copy", func(t *testing.T) *harness {
 			h := copyHarness(t, testSettings(t), screenRows("one"), protocol.Cursor{})
 			return h
-		}, "y copy · v V ctrl+v select · p pin · / n N search · hjkl w b e f {} move · q leave"},
+		}, "yy copy line · v V ^v select · pp pin line · / n N search · hjkl w b e f {} move · q leave"},
 		{"copy, vim off", func(t *testing.T) *harness {
 			s := testSettings(t)
 			s.Vim = false
 			return copyHarness(t, s, screenRows("one"), protocol.Cursor{})
-		}, "⏎ copy · shift+arrows select · p pin · / search · arrows move · esc leave"},
+		}, "⏎ copy · shift+arrows select · p pin · / n N search · arrows move · esc leave"},
 		{"copy, searching", func(t *testing.T) *harness {
 			h := copyHarness(t, testSettings(t), screenRows("one"), protocol.Cursor{})
 			h.press("/")
 			return h
-		}, "⏎ find · esc cancel"},
+		}, "⏎ find · esc esc cancel"},
 		{"offer", offerUp, "v view · e edit · y copy path · n/esc don't open"},
 		{"plugin popup", popupUp, "⏎ pick · ↑/↓ move · esc close"},
 		{"pins", pinsOpen, "⏎ open · d delete · j/k move · esc close"},
@@ -180,7 +212,7 @@ func modeStates() []hintState {
 			h := inputHarness(t, true)
 			h.server(inputMessage("a", "i1", ""))
 			return h
-		}, "⏎ ok · esc cancel"},
+		}, "⏎ ok · esc esc cancel"},
 	}
 }
 
@@ -266,7 +298,7 @@ func TestBarGivesWayInOrder(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs,
 		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent"}}})
 	h.press("ctrl+alt+p")
-	const hints = "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close"
+	const hints = "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close"
 	w := ansi.StringWidth(hints)
 	for _, c := range []struct {
 		room int // what the notice and its two spaces leave
@@ -275,8 +307,8 @@ func TestBarGivesWayInOrder(t *testing.T) {
 		{w + 2 + 8 + 2 + 10, hints + "  rain 3pm  InOut Term"},
 		{w + 2 + 10, hints + "  InOut Term"},
 		{w, hints},
-		{w - 1, "⏎ go · tab next group · ^j/k move · ⌥t open only · esc close"},
-		{20, "⏎ go · esc close"},
+		{w - 1, "⏎ go · tab next group · ^j/k move · ⌥t open only · esc esc close"},
+		{20, "⏎ go · esc esc close"},
 	} {
 		h.m.notice = strings.Repeat("n", 120-2-c.room)
 		got := strings.TrimRight(strings.TrimLeft(shellBarRow(h), "n"), " ")
@@ -285,7 +317,7 @@ func TestBarGivesWayInOrder(t *testing.T) {
 		}
 	}
 	h.m.notice = strings.Repeat("n", 300)
-	if got := strings.TrimRight(shellBarRow(h), " "); !strings.HasSuffix(got, "n…  ⏎ go · esc close") || ansi.StringWidth(got) != 120 {
+	if got := strings.TrimRight(shellBarRow(h), " "); !strings.HasSuffix(got, "n…  ⏎ go · esc esc close") || ansi.StringWidth(got) != 120 {
 		t.Errorf("a long notice left %q", got)
 	}
 	// The click is on what's drawn.
@@ -391,7 +423,7 @@ func TestHintClickPressesItsKey(t *testing.T) {
 	})
 	t.Run("the prefix", func(t *testing.T) {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
-		clickHint(t, h, "^b prefix")
+		clickHint(t, h, "^b more keys")
 		if h.m.mode != modePrefix {
 			t.Fatalf("a click on the prefix hint left mode %v", h.m.mode)
 		}
@@ -404,7 +436,7 @@ func TestHintClickPressesItsKey(t *testing.T) {
 		h := listWindow(t, "b2")
 		h.m.Focus(BlockList)
 		h.press("m")
-		clickHint(t, h, "⏎ move")
+		clickHint(t, h, "⏎ move here")
 		if got := h.srv.last(t, protocol.TypeMoveTab); got.Tab != "b2" {
 			t.Errorf("sent %+v", got)
 		}
@@ -475,7 +507,7 @@ func TestQuestionIsAnsweredOnlyOnItsHints(t *testing.T) {
 	if h.m.mode != modeConfirm {
 		t.Fatal("a right click answered")
 	}
-	clickHint(t, h, "n/esc keep it")
+	clickHint(t, h, "n/esc not now")
 	if h.m.mode == modeConfirm {
 		t.Fatal("a click on n/esc didn't answer")
 	}
@@ -500,11 +532,11 @@ func TestBarClickBesideAHintKeepsThePopup(t *testing.T) {
 // the counts stay.
 func TestCountsLoseTheirKeysInAPopup(t *testing.T) {
 	h := historyHarness(t)
-	if row := shellBarRow(h); !strings.Contains(row, "● 2 waiting") || strings.Contains(row, "next") {
+	if row := shellBarRow(h); !strings.Contains(row, "● 2 need you") || strings.Contains(row, "go to") {
 		t.Errorf("the bar is %q", row)
 	}
 	h.press("esc")
-	if row := shellBarRow(h); !strings.Contains(row, "● 2 waiting ^⇧g next") {
+	if row := shellBarRow(h); !strings.Contains(row, "● 2 need you ^⇧g go to next") {
 		t.Errorf("the bar is %q", row)
 	}
 }
@@ -523,7 +555,7 @@ func TestKeyHintsOffKeepsAModesOwn(t *testing.T) {
 		want  string
 	}{
 		{[]string{"ctrl+b", "P"}, "esc close"},
-		{[]string{"ctrl+alt+p"}, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close"},
+		{[]string{"ctrl+alt+p"}, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close"},
 	} {
 		h.press(c.press...)
 		if got := barText(h); got != c.want {
@@ -539,7 +571,7 @@ func TestRenameKeepsItsTextAndItsWayOut(t *testing.T) {
 	h.press("ctrl+b", "r")
 	typeIn(h, strings.Repeat("x", 80)+"end")
 	row := shellBarRow(h)
-	if !strings.HasPrefix(row, "Rename ") || !strings.Contains(row, "xend") || !strings.Contains(row, "esc cancel") {
+	if !strings.HasPrefix(row, "Rename ") || !strings.Contains(row, "xend") || !strings.Contains(row, "esc esc cancel") {
 		t.Errorf("the bar is %q", row)
 	}
 	c := h.m.cursor()
@@ -551,7 +583,7 @@ func TestRenameKeepsItsTextAndItsWayOut(t *testing.T) {
 func TestProjectsHintsHaveNew(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockProjects)
-	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	// Short of room archive goes, then rename, before any of the rest.
@@ -560,9 +592,9 @@ func TestProjectsHintsHaveNew(t *testing.T) {
 		room int
 		want string
 	}{
-		{65, "⏎ into list · n new · r rename · j/k switch · esc back"},
-		{53, "⏎ into list · n new · j/k switch · esc back"},
-		{42, "⏎ into list · n new · esc back"},
+		{65, "⏎ sessions · n new project · r rename · j/k move · esc back"},
+		{53, "⏎ sessions · n new project · j/k move · esc back"},
+		{42, "⏎ sessions · n new project · esc back"},
 	} {
 		if got := hintLine(fitHints(all, c.room)); got != c.want {
 			t.Errorf("in %d columns %q, want %q", c.room, got, c.want)
@@ -573,9 +605,9 @@ func TestProjectsHintsHaveNew(t *testing.T) {
 		t.Errorf("on %s the hints are %q", cursorLabel(h), got)
 	}
 	h.press("G")
-	clickHint(t, h, "n new")
+	clickHint(t, h, "n new project")
 	if e := h.m.shell.projects.edit; e == nil || e.kind != editNew {
-		t.Fatal("a click on n new didn't start a project")
+		t.Fatal("a click on n new project didn't start a project")
 	}
 	if got := barText(h); got != "⏎ create · esc cancel" {
 		t.Errorf("while its name is typed the hints are %q", got)
@@ -595,12 +627,12 @@ func TestSessionHintsHaveClose(t *testing.T) {
 func TestListHintsAreCutToTheBar(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m to project · j/k move · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	h = narrowWindow(t, 120)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m move · h strip · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m to project · h projects · esc back" {
 		t.Errorf("at 120 columns the hints are %q", got)
 	}
 }
@@ -635,17 +667,17 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 		}
 	}
 	states := append(append(modeStates(), placeStates()...),
-		hintState{"the terminal", focused(BlockTerminal), "^b prefix"},
+		hintState{"the terminal", focused(BlockTerminal), "^b more keys"},
 		hintState{"Everything", focused(BlockEverything), "⏎ open"},
 		hintState{"Projects", focused(BlockProjects), "⏎ "},
 		hintState{"a project to archive", focused(BlockProjects, "a"), "y archive"},
 		hintState{"column 2", focused(BlockList), "⏎ open"},
 		hintState{"the Session block", focused(BlockSession), ""},
-		hintState{"search", focused(BlockList, "/"), "⏎ go"},
+		hintState{"search", focused(BlockList, "/"), "⏎ go to it"},
 		hintState{"the palette", focused(BlockTerminal, "ctrl+alt+p"), "⏎ go"},
 		hintState{"help", focused(BlockTerminal, "ctrl+shift+?"), "/ search"},
 		hintState{"help, searching", focused(BlockTerminal, "ctrl+shift+?", "/"), "⏎ find"},
-		hintState{"the move picker", focused(BlockList, "m"), "⏎ move"},
+		hintState{"the move picker", focused(BlockList, "m"), "⏎ move here"},
 	)
 	for _, c := range states {
 		t.Run(c.name, func(t *testing.T) {
@@ -690,7 +722,7 @@ func TestDoubleClickOnAHintIsOneClick(t *testing.T) {
 			h.m.now = func() time.Time { return now }
 			x, y := barHintX(t, h, c.hint)
 			h.clicked(x, y)
-			if got := hintLine(h.m.barHints()); !strings.HasPrefix(got, "^b prefix") {
+			if got := hintLine(h.m.barHints()); !strings.HasPrefix(got, "^b more keys") {
 				t.Fatalf("after the click the hints are %q", got)
 			}
 			now = now.Add(200 * time.Millisecond)
@@ -701,7 +733,7 @@ func TestDoubleClickOnAHintIsOneClick(t *testing.T) {
 			now = now.Add(time.Second)
 			h.clicked(x, y)
 			if h.m.mode != modePrefix {
-				t.Errorf("a later click on ^b prefix left mode %v", h.m.mode)
+				t.Errorf("a later click on ^b more keys left mode %v", h.m.mode)
 			}
 		})
 	}
@@ -728,12 +760,12 @@ func TestScrolledBackLeavesABlocksHints(t *testing.T) {
 		focus BlockID
 		hints string
 	}{
-		{BlockEverything, "⏎ open · "}, {BlockProjects, "⏎ into list · "}, {BlockList, "⏎ open · "},
+		{BlockEverything, "⏎ open · "}, {BlockProjects, "⏎ sessions · "}, {BlockList, "⏎ open · "},
 	} {
 		h := shellWindow(t)
 		withHistory(h, "b2")
 		h.update(wheelUp())
-		if row := shellBarText(h); !strings.HasPrefix(row, back+" · any key returns") {
+		if row := shellBarText(h); !strings.HasPrefix(row, back+" · any key goes back down") {
 			t.Errorf("with the terminal focused the bar is %q", row)
 		}
 		h = shellWindow(t)
@@ -809,14 +841,14 @@ func TestNoticeLeavesTheMainKey(t *testing.T) {
 			t.Fatalf("the notice is %q", h.m.notice)
 		}
 		row := shellBarText(h)
-		if !strings.Contains(row, "…  ⏎ into list · ") || !strings.Contains(row, " · esc back") {
+		if !strings.Contains(row, "…  ⏎ sessions · ") || !strings.Contains(row, " · esc back") {
 			t.Errorf("at %d columns the bar is %q", w, row)
 		}
 	}
 	for _, w := range []int{200, 120} {
 		h.resize(w, 50)
 		h.m.notice = "Copied 3 lines"
-		if row := strings.TrimRight(shellBarText(h), " "); !strings.HasPrefix(row, "Copied 3 lines  ⏎ into list · ") || !strings.Contains(row, " · esc back") {
+		if row := strings.TrimRight(shellBarText(h), " "); !strings.HasPrefix(row, "Copied 3 lines  ⏎ sessions · ") || !strings.Contains(row, " · esc back") {
 			t.Errorf("at %d columns the bar is %q", w, row)
 		}
 	}
@@ -864,14 +896,14 @@ func TestHelpHintsHaveNextOnceSearched(t *testing.T) {
 // Column 2's hints are what the keys do on the row the cursor is on.
 func TestListHintsFollowTheRow(t *testing.T) {
 	h := keysWindow(t, "b")
-	const open = "⏎ open · j/k switch · esc back"
+	const open = "⏎ open · j/k move · esc back"
 	for _, c := range []struct {
 		kind listRowKind
 		want string
 	}{
 		{lrHarness, open}, {lrForum, open}, {lrBoard, open}, {lrNotes, open},
-		{lrSession, "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back"},
-		{lrHeading, "⏎ fold · j/k switch · esc back"},
+		{lrSession, "⏎ open · o record · space peek · x close · r rename · m to project · j/k move · esc back"},
+		{lrHeading, "⏎ fold · j/k move · esc back"},
 	} {
 		rows := colRows(h)
 		i := slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == c.kind })
@@ -881,7 +913,7 @@ func TestListHintsFollowTheRow(t *testing.T) {
 		}
 	}
 	clickHint(t, h, "⏎ fold")
-	if got := hintLine(h.m.barHints()); got != "⏎ unfold · j/k switch · esc back" {
+	if got := hintLine(h.m.barHints()); got != "⏎ unfold · j/k move · esc back" {
 		t.Errorf("on a folded heading the hints are %q", got)
 	}
 }
@@ -891,14 +923,14 @@ func TestListHintsFollowTheRow(t *testing.T) {
 func TestHintClickAfterAWideNotice(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.m.notice = "日本語 🎉 done"
-	x, _ := barHintX(t, h, "^b prefix")
+	x, _ := barHintX(t, h, "^b more keys")
 	if want := 6 + 1 + 2 + 5 + 2; x != want {
 		t.Fatalf("the hints start at %d, want %d", x, want)
 	}
 	if got, ok := h.m.hintAt(x - 1); ok {
 		t.Errorf("the gap before the hints is %+v", got)
 	}
-	for at, label := range map[int]string{x: "prefix", x + len("^b prefix") - 1: "prefix"} {
+	for at, label := range map[int]string{x: "more keys", x + len("^b more keys") - 1: "more keys"} {
 		if got, ok := h.m.hintAt(at); !ok || got.Label != label {
 			t.Errorf("column %d is %+v, want %q", at, got, label)
 		}

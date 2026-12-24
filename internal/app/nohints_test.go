@@ -243,11 +243,11 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		}
 	}
 	const (
-		everything = "⏎ open · j/k move · esc back to terminal"
-		projects   = "⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back"
-		noProjects = "⏎ into list · n new · j/k switch · esc back to terminal"
-		session    = "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back"
-		terminal   = "^b prefix · ^⌥p palette · ^⇧? help"
+		everything = "⏎ open · j/k move · esc back to session"
+		projects   = "⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back"
+		noProjects = "⏎ sessions · n new project · j/k move · esc back to session"
+		session    = "⏎ open · o record · space peek · x close · r rename · m to project · j/k move · esc back"
+		terminal   = "^b more keys · ^⌥p palette · ^⇧? help"
 		back       = "↑ 3 lines back  "
 	)
 	// A session in some of these lists is called "5J1 Esc back to Claude", cut
@@ -260,24 +260,24 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "a project being named", open: focused(BlockProjects, "n"), bar: "⏎ create · esc cancel"},
 		{name: "a project being renamed", open: focused(BlockProjects, "r"), bar: "⏎ rename · esc cancel"},
 		// Its y and n are the question's answers, as in a yes/no box.
-		{name: "a project to archive", open: focused(BlockProjects, "a"), bar: "y archive · n keep", but: []string{"? y / n"}},
+		{name: "a project to archive", open: focused(BlockProjects, "a"), bar: "y archive · n keep it", but: []string{"? y / n"}},
 		{name: "no projects", open: topLevel(BlockProjects), bar: noProjects},
 		{name: "a project's list", open: focused(BlockList), bar: session},
 		{name: "a session being renamed", open: focused(BlockList, "r"), bar: "⏎ save · esc cancel"},
-		{name: "the top level's list", open: topLevel(BlockList), bar: "⏎ open · space peek · x close · r rename · m move · j/k switch · esc back"},
+		{name: "the top level's list", open: topLevel(BlockList), bar: "⏎ open · space peek · x close · r rename · m to project · j/k move · esc back"},
 		{name: "Everything's lists", open: func(t *testing.T) *harness { return with(everythingWindow(t), BlockList) }, bar: session, but: session5J1},
-		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · x close · k back to list · esc terminal"},
-		{name: "search", open: func(t *testing.T) *harness { return searchFrom(t, "t1", BlockList) }, bar: "⏎ go · tab next group · esc clear", but: session5J1},
-		{name: "the palette", open: focused(BlockTerminal, "ctrl+alt+p"), bar: "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close"},
+		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · x close · k back to list · esc back to session"},
+		{name: "search", open: func(t *testing.T) *harness { return searchFrom(t, "t1", BlockList) }, bar: "⏎ go to it · tab next group · ↑/↓ move · esc cancel", but: session5J1},
+		{name: "the palette", open: focused(BlockTerminal, "ctrl+alt+p"), bar: "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close"},
 		{name: "the palette, normal mode", open: focused(BlockTerminal, "ctrl+alt+p", "esc"), bar: "⏎ go · tab next group · j/k move · ⌥t open only · ⌥s closed only · esc close"},
 		{name: "help", open: focused(BlockTerminal, "ctrl+shift+?"), bar: "/ search · j/k scroll · ^d/u half · esc close"},
-		{name: "help, searching", open: focused(BlockTerminal, "ctrl+shift+?", "/"), bar: "⏎ find · esc cancel"},
-		{name: "the move picker", open: picking("5J1"), bar: "⏎ move · ↑/↓ choose · esc cancel", but: session5J1},
-		{name: "the move picker, a short title", open: picking("2F1"), bar: "⏎ move · ↑/↓ choose · esc cancel", but: session5J1},
+		{name: "help, searching", open: focused(BlockTerminal, "ctrl+shift+?", "/"), bar: "⏎ find · esc esc cancel"},
+		{name: "the move picker", open: picking("5J1"), bar: "⏎ move here · ↑/↓ move · esc cancel", but: session5J1},
+		{name: "the move picker, a short title", open: picking("2F1"), bar: "⏎ move here · ↑/↓ move · esc cancel", but: session5J1},
 		{name: "the move picker, naming", open: picking("5J1", "q", "q", "enter"), bar: "⏎ create · esc cancel", but: session5J1},
 		{name: "a popover", open: showPeek, bar: terminal + " · esc close"},
 
-		{name: "the strip, Projects", open: narrow(130, BlockProjects), bar: "⏎ into list · ", but: session5J1},
+		{name: "the strip, Projects", open: narrow(130, BlockProjects), bar: "⏎ sessions · ", but: session5J1},
 		{name: "the strip, column 2", open: narrow(120, BlockList), bar: "⏎ open · o record · space peek · x close · ", but: session5J1},
 		{name: "column 1 out over the rail", open: narrow(100, BlockProjects), bar: strings.Replace(projects, " · . settings", "", 1), but: session5J1},
 		{name: "column 2 out over the rail", open: narrow(100, BlockList), bar: "⏎ open · o record · space peek · x close · ", but: session5J1},
@@ -294,18 +294,18 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			return h
 		}, bar: "⏎ ", but: session5J1},
 
-		{name: "Everything, vim off", open: vimOff(focused(BlockEverything)), bar: "⏎ open · ↑/↓ move · esc back to terminal"},
-		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ into list · n new · r rename · a archive · . settings · ↑/↓ switch · esc back"},
-		{name: "a project's list, vim off", open: vimOff(focused(BlockList)), bar: "⏎ open · o record · space peek · x close · r rename · m move · ↑/↓ switch · esc back"},
-		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc terminal"},
+		{name: "Everything, vim off", open: vimOff(focused(BlockEverything)), bar: "⏎ open · ↑/↓ move · esc back to session"},
+		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ sessions · n new project · r rename · a archive · . settings · ↑/↓ move · esc back"},
+		{name: "a project's list, vim off", open: vimOff(focused(BlockList)), bar: "⏎ open · o record · space peek · x close · r rename · m to project · ↑/↓ move · esc back"},
+		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc back to session"},
 		{name: "pins, vim off", open: vimOff(pinsOpen), bar: "⏎ open · d delete · ↑/↓ move · esc close"},
 		{name: "tab history, vim off", open: vimOff(historyHarness), bar: "⏎ reopen · ↑/↓ move · esc close"},
 		{name: "settings, vim off", open: vimOff(settingsOn("Icons in notifications and history")), bar: "type to find · ↑/↓ move · ←/→ change · ⏎ go into it"},
 
-		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key returns"},
+		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key goes back down"},
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
-		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back"},
-		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back"},
+		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ sessions · n new project · r rename · a archive · . settings · j/k move · esc back"},
+		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · o record · space peek · x close · r rename · m to project · j/k move · esc back"},
 
 		{name: "the side view", open: func(t *testing.T) *harness { return inSide(t, 200, sideWide) },
 			bar: "j/k scroll · x close · z bigger · h left · l right · esc back"},
@@ -331,7 +331,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "keyHints off, pins", open: unhinted(pinsOpen), bar: "⏎ open · d delete · j/k move · esc close"},
 		{name: "keyHints off, a popover", open: unhinted(showPeek), bar: "esc close"},
 
-		{name: "a session's record", bar: "tab links · ⏎ open · d decision · y copy · esc close", but: session5J1, open: func(t *testing.T) *harness {
+		{name: "a session's record", bar: "tab links · ⏎ open · d decisions · y copy it all · j/k scroll · esc close", but: session5J1, open: func(t *testing.T) *harness {
 			h := recordWindow(t, "5K1", sessionTabs())
 			h.press("ctrl+shift+o")
 			return h
@@ -341,21 +341,21 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+b", "D")
 			return h
 		}},
-		{name: "the main harness", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · " + terminal + " · ^| close", open: func(t *testing.T) *harness {
+		{name: "the main harness", bar: "^t new shell · ^⇧n next tab · ^⇧p previous tab · ^b more keys · ^⌥p palette · ^| close", open: func(t *testing.T) *harness {
 			h := mainWindow(t, "")
 			h.press("ctrl+space")
 			return h
 		}},
-		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: func(t *testing.T) *harness {
+		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^b more keys · ^⌥p palette · ^⇧? help · ^\\ close", open: func(t *testing.T) *harness {
 			h := listWindow(t, "a1")
 			bring(h, ownShell("s1", "pa", "zsh", 20), pinOf("p1", "a1", "pin1", "panic: oops", 21))
 			h.m.goToShell("s1")
 			return h
 		}},
-		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("notes")},
-		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("forum")},
-		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("board")},
-		{name: "the notifications", bar: "⏎ go · j/k move · esc close · ^t new shell", open: func(t *testing.T) *harness {
+		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^b more keys · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("notes")},
+		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^b more keys · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("forum")},
+		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^b more keys · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("board")},
+		{name: "the notifications", bar: "⏎ go to it · j/k move · esc close · ^t new shell", open: func(t *testing.T) *harness {
 			h := noteListHarness(t)
 			h.press("ctrl+b", "N")
 			return h
@@ -365,7 +365,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		st := state{name: s.name, open: s.open, bar: s.want}
 		switch s.name {
 		case "question":
-			st.but = []string{"y reload n / esc keep it"} // its answers
+			st.but = []string{"y reload n / esc not now"} // its answers
 		case "offer":
 			st.but = []string{"v View", "e Edit"} // its choices
 		case "no pins":

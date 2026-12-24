@@ -188,7 +188,7 @@ func TestChoosingThePrefix(t *testing.T) {
 	h.press("x")
 	wantSaid(t, "x", foot(t, h), "ctrl or alt")
 	h.press("enter", "ctrl+t")
-	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New shell tab's key")
+	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New shell's key")
 	if v := fileValue(t, path, "prefix"); v != "" {
 		t.Fatalf("it wrote %s", v)
 	}

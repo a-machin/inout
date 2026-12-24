@@ -263,7 +263,7 @@ func TestGoToNeedsYouKeys(t *testing.T) {
 	if a, ok := km.AfterPrefix("g"); !ok || a != GoToNeedsYou {
 		t.Fatalf("prefix g does %q, %v", a, ok)
 	}
-	if GoToNeedsYou.Label() != "Go to what needs me" {
+	if GoToNeedsYou.Label() != "Go to what needs you" {
 		t.Fatalf("label %q", GoToNeedsYou.Label())
 	}
 	if got := km.KeyFor(GoToNeedsYou); got != "ctrl+shift+g" {
@@ -642,7 +642,7 @@ func TestReopenAndTabHistoryKeys(t *testing.T) {
 	if k := km.DirectKey(TabHistory); k != "" {
 		t.Errorf("tab history has the direct key %q", k)
 	}
-	if ReopenTab.Label() != "Reopen closed tab" || TabHistory.Label() != "Tab history" {
+	if ReopenTab.Label() != "Reopen closed tab" || TabHistory.Label() != "Closed tabs" {
 		t.Errorf("labels %q, %q", ReopenTab.Label(), TabHistory.Label())
 	}
 	all := All()

@@ -84,7 +84,7 @@ func TestTabHistoryOpensWithPrefixHAndAsksTheServer(t *testing.T) {
 func TestTabHistoryRowsAreFormatted(t *testing.T) {
 	h := historyHarness(t)
 	rows := historyRows(t, h)
-	if !strings.Contains(rows[0], "Tab history") {
+	if !strings.Contains(rows[0], "Closed tabs") {
 		t.Fatalf("header %q", rows[0])
 	}
 	want := []string{
@@ -171,10 +171,10 @@ func TestTabHistoryIsInThePalette(t *testing.T) {
 	h.m.palette.input.Insert("tab hist")
 	found := false
 	for _, it := range h.m.paletteResults() {
-		found = found || it.action == keys.TabHistory && it.label == "Tab history"
+		found = found || it.action == keys.TabHistory && it.label == "Closed tabs"
 	}
 	if !found {
-		t.Fatal("the palette has no Tab history")
+		t.Fatal("the palette has no Closed tabs")
 	}
 	h.press("enter")
 	if h.m.mode != modeTabHistory {

@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -254,9 +255,9 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 		}
 		switch {
 		case run.ended == 1:
-			ts.tellRestore("1 tab had ended: it's in the tab history")
+			ts.tellRestore("1 tab had ended. \"" + keys.TabHistory.Label() + "\" in the palette has it")
 		case run.ended > 1:
-			ts.tellRestore(fmt.Sprintf("%d tabs had ended: they're in the tab history", run.ended))
+			ts.tellRestore(fmt.Sprintf("%d tabs had ended. %q in the palette has them", run.ended, keys.TabHistory.Label()))
 		}
 	}()
 	left, starts := comebackOrder(records), map[string]bool{}

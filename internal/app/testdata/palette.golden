@@ -9,12 +9,12 @@
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
-│         │ New shell tab                                                                                 ^t │         │
-│         │ New Claude tab                                                                              ^b c │         │
-│         │ New session on an agent                                                                     ^b C │         │
+│         │ New shell                                                                                     ^t │         │
+│         │ New Claude                                                                                  ^b c │         │
+│         │ New session, pick the agent                                                                 ^b C │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │
-│         │ Go to what needs me                                                                          ^⇧g │         │
-│         │ Back to where I was                                                                         ^b G │         │
+│         │ Go to what needs you                                                                         ^⇧g │         │
+│         │ Back to where you were                                                                      ^b G │         │
 │         │ Session decisions                                                                           ^b i │         │
 │         │ Toggle motion                                                                                    │         │
 │         │ Toggle light and dark                                                                            │         │
@@ -27,4 +27,4 @@
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close                                 InOut Term
+⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close                             InOut Term
