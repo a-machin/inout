@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +77,14 @@ type statusTab struct {
 	Background  int    `json:"background,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	Now         string `json:"now,omitempty"`
+
+	// For a Claude session that isn't a main agent (see leftovers): Finished is
+	// that nothing is left to do in it, Left is what is, and Unsure what may be
+	// and InOut can't tell. MemoryMB is what closing it frees.
+	Finished bool     `json:"finished,omitempty"`
+	Left     []string `json:"left,omitempty"`
+	Unsure   []string `json:"unsure,omitempty"`
+	MemoryMB int      `json:"memoryMB,omitempty"`
 }
 
 // projectCreateArgs is what project-create is sent: shape is "single" (one
@@ -424,7 +433,7 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	return s.projectStatus(p, time.Now()), nil
+	return s.withLeftovers(s.projectStatus(p, time.Now())), nil
 }
 
 // projectSetRepoAnswer is what project-set-repo gives: the project and the
@@ -588,6 +597,24 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 		}
 		t.Now = sessionNow(session)
 		st.Tabs = append(st.Tabs, t)
+	}
+	return st
+}
+
+// withLeftovers is st with what is left to do in each of its sessions.
+func (s *Server) withLeftovers(st projectStatus) projectStatus {
+	ctx, cancel := context.WithTimeout(context.Background(), statusWait)
+	defer cancel()
+	var ids []string
+	for _, t := range st.Tabs {
+		ids = append(ids, t.ID)
+	}
+	left := s.leftovers(ctx, ids, false)
+	for i := range st.Tabs {
+		t := &st.Tabs[i]
+		if l, ok := left[t.ID]; ok {
+			t.Finished, t.Left, t.Unsure, t.MemoryMB = l.finished(), l.Holds, l.Unsure, int(l.Memory/1e6)
+		}
 	}
 	return st
 }

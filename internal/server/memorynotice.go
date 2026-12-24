@@ -112,20 +112,13 @@ type freeable struct {
 
 // wouldFree works out what could be closed from list, what's running.
 func (s *Server) wouldFree(list []machine.Process, memory func(int) (uint64, bool)) freeable {
-	parent := map[int]int{}
-	for _, p := range list {
-		parent[p.PID] = p.Parent
-	}
+	parent := parents(list)
 	now := s.clock()
 	idle := map[int]bool{} // by root: its holder
 	var roots []int
 	for _, t := range s.tabs.List() {
-		pid := t.Term.ProgramPID()
-		root := pid
-		if up := parent[pid]; up > 1 && up != os.Getpid() {
-			root = up
-		}
-		if pid == 0 || root == 0 {
+		root := topProcess(t, parent)
+		if root == 0 {
 			continue
 		}
 		roots = append(roots, root)

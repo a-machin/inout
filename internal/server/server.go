@@ -525,6 +525,12 @@ type Server struct {
 	signOut, limit stopsAll
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
+	// looking is held by whoever is finding out what is left to do in
+	// sessions (finished.go). It guards lookedAt, what was found by tab, and
+	// didFiles, how far each tab's conversations have been read.
+	looking  chan struct{}
+	lookedAt map[string]looked
+	didFiles map[string]map[string]*didFile
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
@@ -608,6 +614,9 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		stopping:       make(chan int, 1),
 		clock:          time.Now,
 		windowLeft:     make(chan struct{}, 1),
+		looking:        make(chan struct{}, 1),
+		lookedAt:       map[string]looked{},
+		didFiles:       map[string]map[string]*didFile{},
 		updaterDone:    make(chan struct{}),
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},

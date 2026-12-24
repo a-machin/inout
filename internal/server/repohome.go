@@ -313,9 +313,9 @@ func (s *Server) repoStatus(home work.Project, named string, now time.Time) (any
 		if i < 0 {
 			return nil, errors.New("a repo's main agent can read only its own repo's open projects, by the ids in repoProjects")
 		}
-		return s.projectStatus(list[i], now), nil
+		return s.withLeftovers(s.projectStatus(list[i], now)), nil
 	}
-	st := s.projectStatus(home, now)
+	st := s.withLeftovers(s.projectStatus(home, now))
 	st.Repo = home.Home
 	for _, p := range list {
 		if p.ID != home.ID {
