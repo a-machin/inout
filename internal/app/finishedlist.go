@@ -88,12 +88,12 @@ func (p *overviewPage) finishedLine(m *Model) string {
 	text := ""
 	switch {
 	case sure > 0:
-		text = plural(sure, "session") + map[bool]string{true: " looks finished and holds ", false: " look finished and hold "}[sure == 1] + gigabytes(held)
+		text = plural(sure, "session") + map[bool]string{true: " looks ready to close and holds ", false: " look ready to close and hold "}[sure == 1] + gigabytes(held)
 		if maybe > 0 {
 			text += ", and " + strconv.Itoa(maybe) + " more may be"
 		}
 	case maybe > 0:
-		text = plural(maybe, "session") + " may be finished"
+		text = plural(maybe, "session") + " may be ready to close"
 	default:
 		return ""
 	}
@@ -104,13 +104,13 @@ func (p *overviewPage) finishedHints(m *Model) []Hint {
 	if p.finishedLine(m) == "" {
 		return nil
 	}
-	return []Hint{{Key: "x", Label: "close finished", Press: "x"}}
+	return []Hint{{Key: "x", Label: "ready to close", Press: "x"}}
 }
 
 func (p *overviewPage) openFinished(m *Model) tea.Cmd {
 	if p.finishedLine(m) == "" {
 		if m.takesFinished() {
-			m.notice = "No sessions look finished"
+			m.notice = "No sessions look ready to close"
 		}
 		return nil
 	}
@@ -161,7 +161,7 @@ func (f *finishedFloat) Hints(m *Model) []Hint {
 	if m.set.Vim {
 		move = "j/k"
 	}
-	return []Hint{{Key: "space", Label: "tick", Press: "space"}, {Key: "a", Label: "tick all finished", Press: "a"}, {Key: "x", Label: "close ticked", Press: "x"},
+	return []Hint{{Key: "space", Label: "tick", Press: "space"}, {Key: "a", Label: "tick all ready", Press: "a"}, {Key: "x", Label: "close ticked", Press: "x"},
 		{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "move"}, {Key: "esc", Label: "back", Press: "esc"}}
 }
 
@@ -240,7 +240,7 @@ func (f *finishedFloat) close(m *Model) {
 // finishedButtons are the two under the list, and where each is in its row.
 func (f *finishedFloat) finishedButtons(m *Model) (words [2]string, at [2]Rect) {
 	picked, held := f.picked(m)
-	words[0], words[1] = "Tick all finished", "Close ticked"
+	words[0], words[1] = "Tick all ready", "Close ticked"
 	if len(picked) > 0 {
 		words[1] = fmt.Sprintf("Close %d, freeing %s", len(picked), gigabytes(held))
 	}
@@ -323,7 +323,7 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 		if at := f.list.top + i; at < len(rows) {
 			body = append(body, f.line(m, rows[at], at == f.list.cur, inner))
 		} else if i == 0 {
-			body = append(body, " "+muted.Render("No finished sessions"))
+			body = append(body, " "+muted.Render("No sessions look ready to close"))
 		} else {
 			body = append(body, "")
 		}
@@ -340,7 +340,7 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 	picked, _ := f.picked(m)
 	words, _ := f.finishedButtons(m)
 	body = append(body, " "+m.chip(words[0], false)+" "+m.chip(words[1], len(picked) > 0))
-	return m.frameBox("Finished sessions", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Ready to close", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
 }
 
 // line is one session: its tick, its name and project, how long it has been
@@ -361,7 +361,7 @@ func (f *finishedFloat) line(m *Model, s protocol.FinishedSession, on bool, w in
 	}
 	name := " " + box + " " + cleanWhole(sessionName(m.projects, t))
 	if s.Unsure != "" {
-		name += " (may be finished)"
+		name += " (may be ready)"
 	}
 	end := fmt.Sprintf(" quiet %-4s%7s ", quietFor(m.now().Sub(time.Unix(s.Last, 0))), gigabytes(s.Memory))
 	room := max(w-ansi.StringWidth(end), 0)

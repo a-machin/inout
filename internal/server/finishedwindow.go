@@ -43,7 +43,7 @@ func (s *Server) finishedNow() []protocol.FinishedSession {
 	}
 	var out []protocol.FinishedSession
 	for id, l := range s.leftovers(ctx, ids, false) {
-		if len(l.Holds) == 0 && !slices.Contains(l.Unsure, noTime) && time.Since(l.Last) >= offerAfter {
+		if len(l.Holds) == 0 && !slices.Contains(l.Unsure, noTime) && !l.Last.IsZero() && time.Since(l.Last) >= offerAfter {
 			out = append(out, protocol.FinishedSession{Tab: id, Memory: l.Memory, Last: l.Last.Unix(), Unsure: strings.Join(l.Unsure, ", ")})
 		}
 	}

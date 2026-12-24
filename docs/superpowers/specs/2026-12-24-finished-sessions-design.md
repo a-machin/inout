@@ -79,8 +79,8 @@ The tab, forum and plan come first. Processes, decisions and the conversation ar
 ## Where it shows
 
 - **`project_status`**: `left` for a session something holds, and otherwise `finished` or `unsure`, with `memoryMB`. A repo's main agent gets them for the repo's own project, or for the one it names.
-- **The Overview**: a line in the blank row under the filters. `x` or a click opens the list.
-- **The list**: space ticks, `a` ticks all the finished ones and never one InOut can't tell, `x` closes. Each is looked at again first, and one with something new left, or that has done anything since it was listed, stays open. A tick goes when the session it's on changes. Only sessions quiet for half an hour are listed.
+- **The Overview**: a line in the blank row under the filters, "6 sessions look ready to close and hold 0.9 GB". It doesn't say "finished", as a card says that of any session whose turn has ended. `x` or a click opens the list.
+- **The list**: space ticks, `a` ticks all the ready ones and never one InOut can't tell, `x` closes. Each is looked at again first, and one with something new left, or that has done anything since it was listed, stays open. A tick goes when the session it's on changes. Only sessions quiet for half an hour are listed.
 - **The memory notice** points at the Overview. It doesn't count finished sessions itself, as that means running git just when the computer has no memory to spare.
 
 ## Beside sleeping sessions

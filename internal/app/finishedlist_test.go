@@ -40,11 +40,11 @@ func someFinished() []protocol.FinishedSession {
 
 func TestOverviewSaysHowManyAreFinished(t *testing.T) {
 	none := finishedWindow(t, 160, 50)
-	if s := none.plain(); strings.Contains(s, "look finished") || strings.Contains(s, "may be") {
+	if s := none.plain(); strings.Contains(s, "ready to close") || strings.Contains(s, "may be") {
 		t.Errorf("with none:\n%s", s)
 	}
 	h := finishedWindow(t, 160, 50, someFinished()...)
-	if !strings.Contains(h.plain(), "2 sessions look finished and hold 0.9 GB, and 1 more may be") || !strings.Contains(h.bar(), "close finished") {
+	if !strings.Contains(h.plain(), "2 sessions look ready to close and hold 0.9 GB, and 1 more may be") || !strings.Contains(h.bar(), "ready to close") {
 		t.Errorf("it doesn't say:\n%s", h.plain())
 	}
 	// The cards are where they were.
@@ -61,7 +61,7 @@ func TestOnlyTickedSessionsClose(t *testing.T) {
 	h.srv.take()
 	h.press("x")
 	h.saysFinished("", someFinished()...)
-	if !strings.Contains(h.plain(), "Finished sessions") || !strings.Contains(h.plain(), "[ ]") || strings.Contains(h.plain(), "[✓]") {
+	if !strings.Contains(h.plain(), "╭ Ready to close") || !strings.Contains(h.plain(), "[ ]") || strings.Contains(h.plain(), "[✓]") {
 		t.Fatalf("the list:\n%s", h.plain())
 	}
 	h.srv.take()
@@ -95,7 +95,7 @@ func TestOnlyTickedSessionsClose(t *testing.T) {
 func TestFinishedListByMouse(t *testing.T) {
 	h := finishedWindow(t, 160, 50, someFinished()...)
 	at := func(text string) (int, int) { return cellOf(t, h, text) }
-	h.clicked(at("2 sessions look finished"))
+	h.clicked(at("2 sessions look ready"))
 	h.saysFinished("", someFinished()...)
 	h.clicked(at("[ ]"))
 	if n := strings.Count(h.plain(), "[✓]"); n != 1 {
@@ -112,7 +112,7 @@ func TestFinishedListFits(t *testing.T) {
 	for _, s := range [][2]int{{160, 50}, {80, 24}, {57, 20}} {
 		h := finishedWindow(t, s[0], s[1], someFinished()...)
 		h.press("x")
-		if lines := strings.Split(h.plain(), "\n"); len(lines) != s[1] || !strings.Contains(h.plain(), "Tick all finished") {
+		if lines := strings.Split(h.plain(), "\n"); len(lines) != s[1] || !strings.Contains(h.plain(), "Tick all ready") {
 			t.Errorf("%v: %d rows:\n%s", s, len(lines), h.plain())
 		}
 	}

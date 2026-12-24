@@ -153,12 +153,13 @@ func memoryText(f freeable) (brief, whole string) {
 	gb := func(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 	switch {
 	case f.idle > 0 && f.idleBytes >= f.otherSize:
-		tabs, sessions, them := "tabs", fmt.Sprintf("%d sessions idle for two hours or more take", f.idle), "them"
+		tabs, sessions := "tabs", fmt.Sprintf("%d idle sessions take", f.idle)
 		if f.idle == 1 {
-			tabs, sessions, them = "tab", "A session idle for two hours or more takes", "it"
+			tabs, sessions = "tab", "1 idle session takes"
 		}
 		return fmt.Sprintf("Memory short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
-			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most: the Overview says which are finished, and x there lists them.", sessions, gb(f.idleBytes), them)
+			// Short, as the list of notifications cuts a long one.
+			fmt.Sprintf("Memory is short. %s %s: press x in the Overview.", sessions, gb(f.idleBytes))
 	case f.other != "":
 		return fmt.Sprintf("Memory short. %s: %s", upperFirst(ansi.Truncate(f.other, 20, "…")), gb(f.otherSize)),
 			fmt.Sprintf("Memory is very short. %s takes %s, the most of anything outside InOut.", upperFirst(f.other), gb(f.otherSize))
