@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -56,7 +57,7 @@ func ParseOwn(text string) (Own, error) {
 				continue
 			}
 			if !Valid(words[i]) {
-				return Own{}, notAKey(words[i])
+				return Own{}, notAKey(text, words[i])
 			}
 			// Which character shift makes of it is up to the keyboard.
 			if c, ok := strings.CutPrefix(Canon(words[i]), "shift+"); ok && utf8.RuneCountInString(c) == 1 && typed("shift+"+c) == "shift+"+c {
@@ -73,14 +74,36 @@ func ParseOwn(text string) (Own, error) {
 			continue
 		}
 		if !Valid(w) {
-			return Own{}, notAKey(w)
+			return Own{}, notAKey(text, w)
 		}
 		o.Direct, o.HasDirect = Canon(w), true
 	}
 	return o, nil
 }
 
-func notAKey(k string) error {
+// Nearly reports whether an entry of the keys setting is a shortcut or a slip
+// in one, such as "ctlr+g". Anything else could be a password pasted in the
+// wrong place, so it isn't quoted in a message or kept in the list of changes.
+func Nearly(text string) bool {
+	text = strings.TrimPrefix(text, "bar ") // from the tab bar InOut used to have
+	return !slices.ContainsFunc(strings.Fields(text), func(w string) bool {
+		if w == None || w == "prefix" || Valid(w) {
+			return false
+		}
+		parts := strings.Split(w, "+")
+		last := parts[len(parts)-1]
+		return len(parts) < 2 || !namedKeys[last] && utf8.RuneCountInString(last) != 1 ||
+			slices.ContainsFunc(parts[:len(parts)-1], func(p string) bool {
+				return p == "" || len(p) > 7 || strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsLetter(r) })
+			})
+	})
+}
+
+// notAKey is what's wrong with k, a word of the entry text.
+func notAKey(text, k string) error {
+	if !Nearly(text) {
+		return errors.New("has something that isn't a key InOut knows")
+	}
 	k = strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return -1

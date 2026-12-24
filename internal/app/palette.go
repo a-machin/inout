@@ -27,20 +27,21 @@ const tabNumberScore = 100000
 type palKind int
 
 const (
-	palProject  palKind = iota // a project: go into it
-	palSession                 // a session (a tab): open it
-	palAction                  // an action: run it
-	palTyped                   // a plugin command offered with what was typed
-	palHarness                 // open a project's harness
-	palForum                   // open a project's forum
-	palBoard                   // open a project's board
-	palNotes                   // open a project's notes
-	palChanges                 // open a project's Changes page
-	palSettings                // open a project's settings page
-	palFound                   // a session the server found: go to it, or resume it
-	palTakeOut                 // take a tab out of the split (see splitpick.go)
-	palSetting                 // a setting: its choices, or Settings on it (see palettesettings.go)
-	palChoice                  // one of the choices of a setting
+	palProject   palKind = iota // a project: go into it
+	palSession                  // a session (a tab): open it
+	palAction                   // an action: run it
+	palTyped                    // a plugin command offered with what was typed
+	palHarness                  // open a project's harness
+	palForum                    // open a project's forum
+	palBoard                    // open a project's board
+	palNotes                    // open a project's notes
+	palChanges                  // open a project's Changes page
+	palSettings                 // open a project's settings page
+	palFound                    // a session the server found: go to it, or resume it
+	palTakeOut                  // take a tab out of the split (see splitpick.go)
+	palSetting                  // a setting: its choices, or Settings on it (see palettesettings.go)
+	palChoice                   // one of the choices of a setting
+	palShortcuts                // Settings, on your own shortcuts
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -348,6 +349,9 @@ func (m *Model) paletteResults() []palItem {
 	}
 	others = append(others, m.pluginPaletteItems(q)...)
 	sortByScore(others)
+	if asksForShortcuts(q) {
+		actions = append([]palItem{{kind: palShortcuts, label: "Change your shortcuts, in Settings", score: shortcutsScore}}, actions...)
+	}
 	actions = append(actions, others...)
 	if q == "" {
 		// Where A was comes first, so the palette and enter go back there.
@@ -617,6 +621,9 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	}
 	if it.kind == palSetting || it.kind == palChoice {
 		return styledLine{{text: m.paletteSettingSays(it), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
+	if it.kind == palShortcuts {
+		return styledLine{{text: "See what each key does, and give anything another key", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
 	var none styledLine // that nobody has said what a project is about
 	if it.kind == palFound && id == "" {
@@ -1060,6 +1067,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.openProjectSettings(it.project)
 	case palSetting:
 		return m.openPlaceOn(it.setting, true)
+	case palShortcuts:
+		return m.openPlaceOn(settingRow{key: "keys"}.id(), false)
 	case palChoice:
 		m.paletteChose(choosing.row, it.choice)
 	case palTyped:

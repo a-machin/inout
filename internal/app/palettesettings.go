@@ -20,6 +20,8 @@ const (
 	// settingScore ranks a setting under a row found by its name or its state,
 	// and over one that only has the letters scattered in it.
 	settingScore = 400
+	// shortcutsScore is over any row's, for somebody looking for their shortcuts.
+	shortcutsScore = 5000
 )
 
 // paletteChoosing is a setting whose choices are listed.
@@ -78,6 +80,21 @@ func (m *Model) projectRowsListed(id string) (out []settingRow) {
 		}
 	}
 	return out
+}
+
+// asksForShortcuts reports whether q is a word for the keys themselves, from
+// its first few letters on.
+func asksForShortcuts(q string) bool {
+	q = strings.ToLower(strings.Join(strings.Fields(q), " "))
+	for _, w := range []struct {
+		word string
+		from int
+	}{{"shortcuts", 5}, {"keys", 3}, {"keyboard shortcuts", 4}, {"keybindings", 4}, {"key bindings", 5}, {"hotkeys", 4}, {"hot keys", 4}} {
+		if len(q) >= w.from && strings.HasPrefix(w.word, q) {
+			return true
+		}
+	}
+	return false
 }
 
 // paletteSettings are the settings with every word of q in them.

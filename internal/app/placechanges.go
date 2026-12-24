@@ -39,7 +39,8 @@ const (
 type placeMove struct {
 	settingslog.Change
 	label, from, to string
-	again           bool // it undid an undo, so what that took back counts again
+	item            string // its row, when its editor has several
+	again           bool   // it undid an undo, so what that took back counts again
 }
 
 // makeChange saves c in the settings file, with it added to the list in log.
@@ -82,6 +83,11 @@ func (m *Model) placeMoves() []placeMove {
 			rows[id] = r
 		}
 		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To), again: c.Undoes != "" && !back[c.ID]}
+		if c.Name == "keys" && c.Project == "" {
+			if label, from, to, item := m.keyMove(c.From, c.To); label != "" {
+				move.label, move.from, move.to, move.item = label, from, to, item
+			}
+		}
 		switch {
 		case c.Hidden:
 			move.from, move.to = "", ""
@@ -488,6 +494,10 @@ func (m *Model) placeReset() {
 // placeGoTo goes to the setting c changed.
 func (m *Model) placeGoTo(c placeMove) {
 	p := m.settingsPage
+	if c.item != "" {
+		m.placeGoToItem(c.Name, c.item)
+		return
+	}
 	for _, r := range p.rows {
 		if r.kind != rowChange && r.fileKey() == c.Name && r.project == c.Project {
 			m.placeGroup(groupOf(r))
@@ -574,12 +584,12 @@ func (m *Model) placeLastLine(w int) (string, []placeHit) {
 	say, style := p.news, text
 	switch {
 	case say != "" && ok:
-		undo = " Also undo " + ansi.Truncate(c.label, 24, "…") + " "
+		undo = " Also undo " + ansi.Truncate(c.label, max(w-ansi.StringWidth(say+all+" Also undo ")-7, 24), "…") + " "
 	case say != "":
 	case p.hiddenLast() != "":
 		say = "Last changed: " + p.hiddenLast() + ", which can't be undone"
 		if ok {
-			undo = " Undo " + ansi.Truncate(c.label, 24, "…") + " "
+			undo = " Undo " + ansi.Truncate(c.label, max(w-ansi.StringWidth(say+all+" Undo ")-7, 24), "…") + " "
 		}
 	case ok:
 		say = "Last changed: " + c.label + ", " + c.from + " → " + c.to + ", " + m.changeWhen(c.At, true)

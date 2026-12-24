@@ -183,19 +183,6 @@ func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	}
 }
 
-// A prefix that is already an action's direct key is refused, naming it.
-func TestSettingsPrefixTaken(t *testing.T) {
-	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "First key of a shortcut")
-	h.press("enter", "enter", "ctrl+t")
-	if v := fileValue(t, path, "prefix"); v != "" {
-		t.Fatalf("ctrl+t wrote %s", v)
-	}
-	if !strings.Contains(h.plain(), "ctrl+t is New shell tab's key") {
-		t.Errorf("strip in\n%s", h.plain())
-	}
-}
-
 func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	if r := pageRow(t, h, "Shortcuts along the bottom"); !strings.Contains(r, "shown") {

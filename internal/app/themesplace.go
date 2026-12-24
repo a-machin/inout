@@ -125,7 +125,8 @@ func (m *Model) themesRowThere(key string) bool {
 
 // themesRowAgain goes into the row there is now for the theme in use.
 func (m *Model) themesRowAgain() {
-	key := m.themesRow()
+	key, said := m.themesRow(), m.settingsPage.said // why a change wasn't saved, it may be
+	defer func() { m.settingsPage.said = said }()
 	m.placeGroup("Look")
 	if m.placeSelect(settingRow{key: key}.id()) {
 		m.placeInto()

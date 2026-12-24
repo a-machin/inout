@@ -429,7 +429,7 @@ func (m *Model) themeInUse(id string) bool {
 func (m *Model) useTheme(c settings.ThemeChoice) bool {
 	p, r := m.settingsPage, m.rowNow()
 	from, had := m.placeValue(r), m.files.settings.Taken("theme")
-	if err := m.changeInPlace(placeChange{Name: "theme", To: c}); err != nil {
+	if err := m.changeInPlace(placeChange{Name: "theme", To: c, Whole: m.oneOfPair(c)}); err != nil {
 		p.said = sentence(err.Error())
 		return false
 	}

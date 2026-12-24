@@ -500,8 +500,8 @@ func TestAPairThatCantBeSavedIsntSaidToBe(t *testing.T) {
 	defer os.Chmod(filepath.Dir(w.path), 0o700)
 	w.keys("a")
 	w.settle()
-	if w.m.themes.said != "" || w.m.set.Theme.Pair() || !strings.Contains(w.m.notice, "Couldn't save") {
-		t.Errorf("the list says %q, the strip %q", w.m.themes.said, w.m.notice)
+	if w.m.themes.said != "" || w.m.set.Theme.Pair() || !strings.Contains(w.m.settingsPage.said, "Couldn't save") {
+		t.Errorf("the list says %q, the page %q, the strip %q", w.m.themes.said, w.m.settingsPage.said, w.m.notice)
 	}
 }
 

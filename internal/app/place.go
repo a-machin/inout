@@ -196,7 +196,7 @@ func (settingsPlace) Shown(m *Model) {
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.refused, p.older, p.news = nil, false, ""
 	if m.unsaved() == "" && !p.typing() {
-		p.inside, p.capture = false, false // letters find again
+		p.inside = false // letters find again
 	}
 	p.usual()
 	if !p.typing() {
@@ -206,6 +206,14 @@ func (settingsPlace) Shown(m *Model) {
 		p.group = "Look"
 	}
 	m.settingsRead()
+	if r, ok := p.row(); p.finding() && !p.typing() && !p.inside && m.unsaved() == "" {
+		// The last search is over with, and what it found is where it's in its group.
+		m.placeGroup(cmp.Or(groupOf(r), p.group))
+		if ok && p.at(r.id()) >= 0 {
+			m.placeSelect(r.id())
+		}
+		m.placeScroll()
+	}
 	if p.broken != nil && !p.typing() && !p.finding() && !p.inside { // what puts it right
 		m.placeSelect(settingRow{key: brokenKey}.id())
 		m.placeScroll()
@@ -271,6 +279,11 @@ func (m *Model) placeTook() {
 	p.stays = ""
 	if p.sel != was {
 		p.drop() // its row has gone, and what was being typed in it
+		m.placeGone()
+	}
+	if back := p.giveBack; back != nil && !m.saving() {
+		p.giveBack = nil
+		back(m)
 	}
 }
 
@@ -299,14 +312,14 @@ func (p *settingsPage) finding() bool { return strings.TrimSpace(p.find.Value())
 
 // busy reports whether A is in the middle of something here, which nothing
 // nobody asked for may take the keys from.
-func (p *settingsPage) busy() bool { return p.typing() || p.capture || p.inside || p.finding() }
+func (p *settingsPage) busy() bool { return p.typing() || p.inside || p.finding() }
 
 // field is the one-line text field the keys go to, nil for none.
 func (p *settingsPage) field() *Input {
 	switch {
 	case p.input != nil:
 		return p.input
-	case p.inside || p.box != nil || p.capture || p.moving:
+	case p.inside || p.box != nil || p.moving:
 		return nil
 	}
 	return p.find
@@ -350,6 +363,7 @@ func (p *settingsPage) changedIn(group string) (n int) {
 // relist works out the lines in the middle, and has the selection in them: on
 // the best match with best, else on the row it was on when that's still there.
 func (p *settingsPage) relist(best bool) {
+	before := p.list
 	p.list = nil
 	last := ""
 	add := func(heading string, row int) {
@@ -376,6 +390,23 @@ func (p *settingsPage) relist(best bool) {
 				order = append(order, g)
 			}
 			by[g] = append(by[g], i)
+		}
+		// The selected one stays, in its place, though a change to it means it's
+		// no longer found.
+		if i := slices.IndexFunc(p.rows, func(r settingRow) bool { return p.stays != "" && r.id() == p.stays }); i >= 0 && !slices.Contains(found, i) {
+			g, at := groupOf(p.rows[i]), 0
+			for _, l := range before {
+				if l.row == i {
+					break
+				}
+				if l.row >= 0 && l.row < len(p.rows) && groupOf(p.rows[l.row]) == g {
+					at++
+				}
+			}
+			if by[g] == nil {
+				order = append(order, g)
+			}
+			by[g] = slices.Insert(by[g], min(at, len(by[g])), i)
 		}
 		p.lastSwitch(by["Notifications"])
 		if len(order) > 0 {
@@ -492,6 +523,14 @@ func (m *Model) placeInto() {
 	}
 }
 
+// placeIntoBy goes into the selected setting by k, and tells its editor so.
+func (m *Model) placeIntoBy(k string) {
+	m.placeInto()
+	if e, ok := m.editorNow().(placeEntered); ok {
+		e.Entered(m, k)
+	}
+}
+
 // rowNow is the selected row.
 func (m *Model) rowNow() settingRow {
 	r, _ := m.settingsPage.row()
@@ -500,7 +539,7 @@ func (m *Model) rowNow() settingRow {
 
 // drop lets go of the selected row: out of it, with nothing being typed.
 func (p *settingsPage) drop() {
-	p.inside, p.input, p.box, p.capture = false, nil, nil, false
+	p.inside, p.input, p.box = false, nil, nil
 	p.said, p.leaving = "", false
 }
 
@@ -580,6 +619,7 @@ func (m *Model) placeGroup(group string) {
 	p.drop()
 	p.find, p.group = NewInput("", false), group
 	p.relist(p.group != groupChanged)
+	m.placeGone()
 }
 
 // placeStep goes to the next group that way, round the ends. From what typing

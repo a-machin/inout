@@ -134,7 +134,7 @@ func TestKeysThatAreNoKeys(t *testing.T) {
 	if s.Prefix != "ctrl+b" || !reflect.DeepEqual(s.Keys, map[string]string{"zoom": "ctrl+n", "board": "", "notes": "bar x"}) {
 		t.Errorf("got %q %v", s.Prefix, s.Keys)
 	}
-	wantProblems(t, s, `2 prefix: "ctlr+a", which isn't a key`, `5 keys.help: "f99", which isn't a key`, "7 keys.forum: has to be text")
+	wantProblems(t, s, `2 prefix: "ctlr+a", which isn't a key`, `5 keys.help: has something that isn't a key`, "7 keys.forum: has to be text")
 }
 
 func TestNumbersOutsideTheirRangeSayWhatIsUsed(t *testing.T) {

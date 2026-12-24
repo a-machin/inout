@@ -58,6 +58,13 @@ func (m *Model) themeRows(r settingRow) []settingRow {
 	return []settingRow{both, side(lightKey, "light", now.Light, "light"), side(darkKey, "dark", now.Dark, "dark")}
 }
 
+// oneOfPair reports whether v is a pair of themes made from the pair there is,
+// one side of it changed: the other may have been changed by hand since.
+func (m *Model) oneOfPair(v any) bool {
+	c, ok := v.(settings.ThemeChoice)
+	return ok && c.Pair() && m.set.Theme.Pair()
+}
+
 // themeFor is what theme becomes when r, one of its rows, is given v, nil for
 // its default.
 func (m *Model) themeFor(r settingRow, v any) (any, error) {

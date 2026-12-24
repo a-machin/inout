@@ -172,3 +172,19 @@ func TestDrawingThePaletteDoesntListTheSettings(t *testing.T) {
 	}
 
 }
+
+// Any word for them finds the shortcuts, before anything else.
+func TestThePaletteFindsYourShortcuts(t *testing.T) {
+	for _, typed := range []string{"key", "keys", "keyboard", "shortcut", "shortcuts", "hotkey", "keybinding", "key bindings"} {
+		h, _ := themeHarness(t, `{}`)
+		h.paletteType(typed)
+		h.press("enter")
+		if !h.m.placeShowing() || h.m.settingsPage.group != "Keys" || h.m.settingsPage.sel != (settingRow{key: "keys"}).id() {
+			t.Errorf("%s opened\n%s", typed, h.plain())
+		}
+	}
+	h, _ := themeHarness(t, `{}`)
+	if res := h.paletteType("monkey"); slices.ContainsFunc(res, func(it palItem) bool { return it.kind == palShortcuts }) {
+		t.Error("monkey finds the shortcuts")
+	}
+}

@@ -602,6 +602,9 @@ var oldNames = map[string]Action{
 	"notes.record": RecordFloat,
 }
 
+// ActionOf is the action the settings mean by name, which may be an old one.
+func ActionOf(name string) Action { return cmp.Or(oldNames[name], Action(name)) }
+
 // renamed is the settings' keys with each old name's key under its new one,
 // unless the new one has a key of its own there.
 func renamed(keys map[string]string) map[string]string {

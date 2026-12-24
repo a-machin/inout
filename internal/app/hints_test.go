@@ -193,8 +193,8 @@ func placeStates() []hintState {
 		{"settings, in a choice", settingsOn("Icons in notifications and history", "enter"), "⏎ "},
 		{"settings, in a text", settingsOn("Program for a shell tab", "enter"), "⏎ type it"},
 		{"settings, typing", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ save"},
-		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter"), "⏎ set a new key"},
-		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter", "enter"), "esc "},
+		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter", "esc"), "⏎ press a new key"},
+		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter"), "press the new key"},
 	}
 }
 
@@ -658,7 +658,7 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 			if first := hintLine(hs[:1]); c.want != "" && !strings.HasPrefix(c.want, first) && !strings.HasPrefix(first, c.want) {
 				t.Errorf("the first hint is %q, want %q", first, c.want)
 			}
-			if hs[0].Press == "" && hs[0].Action == "" && hs[0].Key != "type" {
+			if hs[0].Press == "" && hs[0].Action == "" && hs[0].Key != "type" && hs[0].Key != "press" {
 				t.Errorf("the first hint, %q, only moves", hintLine(hs[:1]))
 			}
 			for _, hint := range []Hint{hs[0], hs[len(hs)-1]} {
