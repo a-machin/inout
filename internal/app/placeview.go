@@ -261,6 +261,9 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 	}
 	r := p.rows[line.row]
 	on := r.id() == p.sel
+	if p.finding() || p.group == groupChanged {
+		r.label += r.whose()
+	}
 	left := " "
 	if on {
 		base = base.Background(t.Selected)
@@ -285,6 +288,21 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 		value = base.Foreground(ink)
 	}
 	return fitStyled(out+value.Render(say), w, base)
+}
+
+// whose says what an editor's row is of, where its heading isn't above it: a
+// project's or a model's name alone doesn't.
+func (r settingRow) whose() string {
+	switch {
+	case r.item == "" || r.item == addItem:
+	case r.key == "contextWindows":
+		return " · size"
+	case r.key == "standingProjects":
+		return " · always there"
+	case r.key == "plugins" && r.heading != r.label:
+		return " · " + r.heading
+	}
+	return ""
 }
 
 // placeCells is r's name and its value, say, as they fit in a line w wide. The
@@ -484,11 +502,11 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	if e := m.editorNow(); e != nil {
+		if r.wrong != "" { // first, as a small window can cut what's under it
+			wrapped(r.wrong, red)
+		}
 		if f, ok := e.(placeFills); !ok || !f.Fills() || !l.stacked || !p.inside {
 			wrapped(r.about, muted)
-		}
-		if r.wrong != "" {
-			wrapped(r.wrong, red)
 		}
 		say()
 		gap()
@@ -615,7 +633,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		b, hit := button(ansi.StringWidth(value)+2, label, (*Model).placeType)
 		add(text.Render(value)+"  "+b, hit)
 	}
-	if r.plugin != "" && r.kind == rowText {
+	if r.plugin != "" && r.kind == rowText && (!r.declared.Shown || hides(r, p.now(r))) {
 		wrapped("InOut doesn't keep the old one, so a change to this can't be undone.", muted)
 	}
 	// Under the buttons there when there's room, so that the second click of

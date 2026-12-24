@@ -104,7 +104,7 @@ func pluginsDeclared() settings.PluginSettings {
 			return
 		}
 		for _, s := range m.Settings {
-			out["plugins."+id+"."+s.Key] = settings.PluginSetting{Type: s.Type, Choices: s.Choices, Min: s.Min, Max: s.Max}
+			out["plugins."+id+"."+s.Key] = settings.PluginSetting{Type: s.Type, Choices: s.Choices, Min: s.Min, Max: s.Max, Shown: s.Shown, Runs: s.Runs}
 		}
 	}
 	for _, b := range plugin.Builtins() {

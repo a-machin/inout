@@ -70,7 +70,7 @@ func Run(ctx context.Context, j Job) (any, error) {
 	}
 	input := Redact(head + record + "\n\nLatest turn:\n" + turn)
 
-	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, Model: j.Model, Prompt: prompt, System: instructions,
+	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, From: oneshot.NotesSetting, Model: j.Model, Prompt: prompt, System: instructions,
 		Schema: schema, Input: input, Cwd: j.Cwd, Timeout: Timeout})
 	var failed *oneshot.Failed
 	if errors.As(err, &failed) && failed.Reason != "" {

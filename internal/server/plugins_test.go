@@ -1450,8 +1450,9 @@ func TestPluginsMessage(t *testing.T) {
 			{ID: "fake.reset", Title: "Fake: reset now", When: []string{"tab.claude"}, Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.panel", Title: "Fake: panel", Panel: "fake", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:   []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
-		Panels: []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
+		Keys:      []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
+		Panels:    []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
+		Installed: []protocol.PluginName{{ID: "fake", Name: "Fake"}},
 	}
 	if !reflect.DeepEqual(first[3].Plugins, want) {
 		t.Fatalf("plugins %+v\nwant %+v", first[3].Plugins, want)
@@ -1585,6 +1586,7 @@ default = "haiku"
 			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},
 			{Plugin: "fake", Key: "model", Title: "Model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
 		},
+		Installed: []protocol.PluginName{{ID: "inner", Name: "Inner"}, {ID: "fake", Name: "Fake"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("plugins %+v\nwant %+v", got, want)

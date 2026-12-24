@@ -553,7 +553,7 @@ func TestArchivingIsWithTheProjects(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	wide(h)
 	h.m.placeGroup("Projects")
-	wantSaid(t, "Projects", pageText(t, h), "Archive projects", "Projects that are always there")
+	wantSaid(t, "Projects", pageText(t, h), "Archive projects", "PROJECTS THAT ARE ALWAYS THERE", "+ Add a project")
 }
 
 // In a small window the bar has the only undo, so it's a button.

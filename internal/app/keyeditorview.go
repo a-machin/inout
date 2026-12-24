@@ -114,7 +114,7 @@ func (e *keyEditor) refusal(a keys.Action, kind keys.Kind, k, why string) string
 		}
 		return key + " can't be used. It starts InOut's other shortcuts."
 	case keys.WhyPalette:
-		return key + " after " + prefix + " always opens the search, so there's always a way back."
+		return key + " after " + prefix + " always opens the palette, so there's always a way back."
 	case keys.WhyNoModifier:
 		return "It needs ctrl or alt, as ^b has. Some terminals keep cmd for themselves."
 	case keys.WhyUnknown:
@@ -150,13 +150,13 @@ func (e *keyEditor) leftWords(now keys.Keymap, a keys.Action) string {
 	if len(left) > 0 {
 		return e.name(a) + " still has " + strings.Join(left, " and ")
 	}
-	return e.name(a) + " will have no key" + inTheSearch(a)
+	return e.name(a) + " will have no key" + inThePalette(a)
 }
 
-// inTheSearch says that a can still be run, when the search has it.
-func inTheSearch(a keys.Action) string {
+// inThePalette says that a can still be run, when the palette has it.
+func inThePalette(a keys.Action) string {
 	if slices.Contains(keys.All(), a) {
-		return ". It's still in the search"
+		return ". It's still in the palette"
 	}
 	return ""
 }
@@ -184,7 +184,7 @@ func (e *keyEditor) lossWordsIn(now keys.Keymap, all []keys.Loss, skip keys.Acti
 		say := e.name(l.Action) + " loses " + strings.Join(gone, " and ") + "."
 		if len(left) > 0 {
 			say += " It still has " + strings.Join(left, " and ") + "."
-		} else if in := inTheSearch(l.Action); in != "" {
+		} else if in := inThePalette(l.Action); in != "" {
 			say += " It will have no key" + in + "."
 		}
 		out = append(out, say)

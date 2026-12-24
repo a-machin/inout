@@ -8,6 +8,8 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
+func init() { settings.SetLooksSecret(LooksSecret) }
+
 // LooksSecret is whether value, as JSON, looks like a password, key or token
 // when it's what the setting called name has.
 func LooksSecret(name string, value json.RawMessage) bool {
