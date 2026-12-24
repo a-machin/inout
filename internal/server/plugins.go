@@ -212,7 +212,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
 	s.sideSessionEnded(tab, e)
-	if stateChanged && claudeState(rec) == claude.Error && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
+	s.signInWorks(e, rec)
+	// Signed out, the main agent is too, and A starts them all again at once.
+	if stateChanged && claudeState(rec) == claude.Error && !signedOut(rec) && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
 		go s.sayStopped(rec)
 	}
 	if rec.PanelOf != "" {

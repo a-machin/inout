@@ -125,6 +125,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
+		if d, direct := m.keymap.Direct(k); a == keys.SendToTab && direct && k != m.keymap.Prefix() && d.InSplitOnly() && !m.inSplit() {
+			ok = false // it's the program's without the prefix
+		}
 		if !ok {
 			if k != "esc" { // esc is how you let go of the prefix
 				m.notice = "Prefix then " + k + " does nothing"
@@ -160,7 +163,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.floatKey(f, msg)
 	}
 	if m.dockKeys() {
-		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
+		if a, ok := m.direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
 		} else if ok && m.stripKeyLeaves(a) {
 			return nil
@@ -198,7 +201,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.Focus(BlockTerminal)
 		blk = nil
 	}
-	if a, ok := m.keymap.Direct(k); ok {
+	if a, ok := m.direct(k); ok {
 		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
 			if m.keepForTab(msg) {
 				return nil
@@ -364,6 +367,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		}
 	}
+	if m.splitKey(a) {
+		return nil
+	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
@@ -431,6 +437,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
+	case keys.CarryOn:
+		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made
@@ -567,6 +575,29 @@ func hasClaude(tab protocol.TabInfo) bool {
 	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
 }
 
+// otherAgent reports whether the agent in tab isn't Claude: one InOut started,
+// or one typed in a shell that has said what it's doing.
+func otherAgent(tab protocol.TabInfo) bool {
+	return startedAgent(tab) || tab.OtherAgent != "" && !hasClaude(tab)
+}
+
+// startedAgent reports whether InOut started an agent other than Claude in tab.
+// Only those can carry on a conversation when the tab is opened again.
+func startedAgent(tab protocol.TabInfo) bool { return tab.Kind == "agent" }
+
+// agentCarriesOn is what closing such a tab leaves.
+const agentCarriesOn = "Reopening the tab carries on the conversation if InOut can."
+
+// unread is why what's read from Claude's conversations isn't there for tab,
+// which has another agent.
+func unread(tab protocol.TabInfo) string {
+	name := cleanWhole(cmp.Or(tab.Agent, tab.OtherAgent))
+	if name == "" {
+		name = "this agent"
+	}
+	return "InOut can't read " + name + "'s conversations"
+}
+
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).
 func (m *Model) closeTab(at int) {
@@ -605,6 +636,8 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
+	} else if startedAgent(tab) {
+		body = "Its program stops. " + agentCarriesOn
 	}
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
@@ -635,6 +668,8 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
+	} else if startedAgent(tab) && tab.OldHolder {
+		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
 	m.ask(title, body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})

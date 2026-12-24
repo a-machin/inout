@@ -856,7 +856,7 @@ func TestScopeFloatDrawn(t *testing.T) {
 		t.Errorf("narrow title %q", title)
 	}
 	openHarness(t, h, "h", "ctrl+|")
-	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness  ^space │ Alpha ─") {
+	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness  ^⇧space │ Alpha ─") {
 		t.Errorf("narrow title %q", title)
 	}
 }

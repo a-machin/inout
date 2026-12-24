@@ -117,7 +117,7 @@ func TabRecord() string { return filepath.Join(StateDir(), "tab-record.jsonl") }
 func Search() string { return filepath.Join(StateDir(), "search") }
 
 // MainAgentActs is the log of what main agents did to tabs they didn't open,
-// a JSON object to a line.
+// and what any session did with inout act, a JSON object to a line.
 func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.jsonl") }
 
 // SettingChanges is the list of the last changes to settings, one JSON object
