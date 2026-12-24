@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -49,6 +50,8 @@ func Root(dir string) (root string, answered bool) {
 	case s := <-got:
 		return s.root, s.answered
 	case <-late.C:
+		// Left frozen it would hold everything this program has open.
+		starting.EndFrozen(limit * 3 / 4)
 		return "", false // git never started: its own time limit begins once it has
 	}
 }
@@ -68,10 +71,13 @@ func askGit(dir string, limit time.Duration, output func(*exec.Cmd) ([]byte, err
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	cmd.WaitDelay = pipeWait
 	out, err := output(cmd)
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // that's all git said, with the pipe still held
+	if errors.Is(err, exec.ErrWaitDelay) && strings.HasSuffix(string(out), "\n") {
+		err = nil // that's all git said, with the pipe still held
+	}
+	if err != nil {
 		var exit *exec.ExitError
 		// git ran and said no (exit 128): not a repository. Anything else is no answer.
-		return "", errors.As(err, &exit) && ctx.Err() == nil
+		return "", errors.As(err, &exit) && exit.ExitCode() > 0 && ctx.Err() == nil
 	}
 	common := strings.TrimSpace(string(out))
 	if filepath.Base(common) != ".git" {

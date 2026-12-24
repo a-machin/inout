@@ -189,8 +189,9 @@ type restoreRun struct {
 	shown           bool // the one it's bringing back is on screen
 	reopened, fresh int
 	ended           int // tabs in the bar whose programs had ended, or that couldn't be brought back
-	// aside waits for each start that macOS held up, and counts what came of it.
-	aside []func()
+	// aside waits for each start that macOS held up, counts what came of it, and
+	// reports false once the Tabs is finished with.
+	aside []func() bool
 }
 
 // reopens reports whether restore starts rec's program again should it
@@ -271,7 +272,9 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 		}
 	}
 	for _, wait := range run.aside {
-		wait()
+		if !wait() {
+			return
+		}
 	}
 	if len(records) > 0 {
 		log.Printf("server: %d saved tabs dealt with in %.1f s, %d of them started again", len(records), time.Since(began).Seconds(), run.reopened)
@@ -302,7 +305,7 @@ func (ts *Tabs) startNext(rec store.TabRecord, after string, run *restoreRun) bo
 		count()
 		return ok
 	case <-held:
-		run.aside = append(run.aside, func() { <-done; count() })
+		run.aside = append(run.aside, func() bool { ok := <-done; count(); return ok })
 		return true
 	}
 }
@@ -881,6 +884,13 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	// The holder writes its exit file before it stops answering, so a
 	// program that exited at once (or couldn't be run) has left one. Its
 	// log stays until the next Start, so the reason can be read.
+	if errors.Is(err, starting.ErrStuck) {
+		ts.mu.Lock()
+		if e := ts.tabs[rec.ID]; e != nil && ts.detaching {
+			e.nextServers = true
+		}
+		ts.mu.Unlock()
+	}
 	exit := paths.HolderExit(rec.ID)
 	if _, serr := os.Stat(exit); serr == nil {
 		os.Remove(exit)

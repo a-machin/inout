@@ -52,3 +52,27 @@ func TestRootWhenGitNeverStarts(t *testing.T) {
 		t.Errorf("got %q, %v; want no answer", root, answered)
 	}
 }
+
+// A git that something killed didn't say no, so it's asked again.
+func TestRootWhenGitIsKilled(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nkill -9 $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if root, answered := inTime(t, t.TempDir()); root != "" || answered {
+		t.Errorf("got %q, %v; want no answer", root, answered)
+	}
+}
+
+// Nor did one whose words hadn't all been read when its pipe was given up on.
+func TestRootWhenGitsAnswerIsCutShort(t *testing.T) {
+	was := output
+	t.Cleanup(func() { output = was })
+	for _, out := range []string{"", "/work/sh"} {
+		output = func(*exec.Cmd) ([]byte, error) { return []byte(out), exec.ErrWaitDelay }
+		if root, answered := inTime(t, t.TempDir()); root != "" || answered {
+			t.Errorf("having read %q it's %q, %v; want no answer", out, root, answered)
+		}
+	}
+}

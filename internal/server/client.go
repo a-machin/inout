@@ -218,12 +218,12 @@ func (c *client) serve() {
 	}
 }
 
-// handleInTime is handle, but a tab that macOS holds up the start of doesn't
+// handleInTime is handle, but a new tab that's slow to start doesn't
 // keep the reader, which every key in the window comes through: it carries on
 // without it. The window keeps what's typed for that tab until it's there.
 // Until then it can't have another, or pressing the key again would leave two.
 func (c *client) handleInTime(m protocol.Message) bool {
-	if m.Type != protocol.TypeNew && m.Type != protocol.TypeSpaceTab {
+	if m.Type != protocol.TypeNew && m.Type != protocol.TypeSpaceTab && m.Type != protocol.TypePick {
 		return c.handle(m)
 	}
 	select {
@@ -243,7 +243,7 @@ func (c *client) handleInTime(m protocol.Message) bool {
 		return going
 	case <-late.C:
 		c.starting = done
-		c.send(protocol.Message{Type: protocol.TypeInfo, Text: "macOS is slow to start the new tab. InOut is still trying"})
+		c.send(protocol.Message{Type: protocol.TypeInfo, Text: "The new tab is slow to start. InOut is still trying"})
 		return true
 	}
 }

@@ -59,7 +59,7 @@ var (
 	}
 
 	endedMu sync.Mutex
-	ended   = map[int]bool{} // the frozen copies killed, by pid, until their start has seen it
+	ended   = map[int]time.Time{} // when each frozen copy was killed, by pid, until its start has seen it
 )
 
 func now() hooks {
@@ -108,12 +108,12 @@ func Program(command func() (*exec.Cmd, error), w Watch) (*Running, error) {
 			w.Held()
 		}
 	})
-	for i, limit := range h.limits.Try {
+	for i := 0; i < len(h.limits.Try); {
 		cmd, err := command()
 		if err != nil {
 			return nil, err
 		}
-		r, dead, err := h.try(cmd, limit, held, w.Stop)
+		r, how, err := h.try(cmd, h.limits.Try[i], held, w.Stop)
 		if !errors.Is(err, ErrStuck) {
 			return r, err
 		}
@@ -123,7 +123,10 @@ func Program(command func() (*exec.Cmd, error), w Watch) (*Running, error) {
 			stopping = true
 		default:
 		}
-		if !dead || stopping || i == len(h.limits.Try)-1 {
+		if how != swept { // else it hadn't had its time
+			i++
+		}
+		if how == unsure || stopping || i == len(h.limits.Try) {
 			return nil, err
 		}
 		log.Printf("starting: macOS froze the start of %s, so it's tried again", cmd.Path)
@@ -131,9 +134,17 @@ func Program(command func() (*exec.Cmd, error), w Watch) (*Running, error) {
 	return nil, ErrStuck
 }
 
-// try starts cmd once. dead is whether a try that was ErrStuck can't ever
-// start now.
-func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan struct{}) (r *Running, dead bool, err error) {
+// stuck is how a try that was ErrStuck ended.
+type stuck int
+
+const (
+	unsure stuck = iota // it could still start
+	dead                // its frozen copy was killed
+	swept               // the same, by another start that had waited longer
+)
+
+// try starts cmd once.
+func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan struct{}) (r *Running, how stuck, err error) {
 	began, done := time.Now(), make(chan error, 1)
 	go func() {
 		err := h.begin(cmd)
@@ -150,7 +161,8 @@ func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan 
 	for waiting := true; waiting; {
 		select {
 		case err := <-done:
-			return started(cmd, err)
+			r, err := started(cmd, err, began)
+			return r, swept, err
 		case <-slow.C:
 			held()
 			stopped = stop
@@ -166,7 +178,8 @@ func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan 
 	log.Printf("starting: %s hadn't started after %.1f s, and %d frozen copies of InOut were killed (%v)", cmd.Path, waited.Seconds(), len(pids), pids)
 	select {
 	case err := <-done:
-		return started(cmd, err)
+		r, err := started(cmd, err, began)
+		return r, dead, err
 	case <-time.After(h.limits.End):
 	}
 	go func() { // should it start after all, nobody is waiting for it
@@ -179,22 +192,22 @@ func (h hooks) try(cmd *exec.Cmd, limit time.Duration, held func(), stop <-chan 
 			cmd.Wait()
 		}
 	}()
-	return nil, false, ErrStuck
+	return nil, unsure, ErrStuck
 }
 
-// started is cmd once its start has ended with err. A start whose copy was
-// killed ends as a good one does.
-func started(cmd *exec.Cmd, err error) (*Running, bool, error) {
+// started is cmd once its start, from began, has ended with err. A start whose
+// copy was killed ends as a good one does, so that's ErrStuck here.
+func started(cmd *exec.Cmd, err error, began time.Time) (*Running, error) {
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	pid, exited := cmd.Process.Pid, make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }() // reap it while it's our child
-	if wasEnded(pid) {
+	if wasEnded(pid, began) {
 		<-exited
-		return nil, true, ErrStuck
+		return nil, ErrStuck
 	}
-	return &Running{Pid: pid, Exited: exited}, false, nil
+	return &Running{Pid: pid, Exited: exited}, nil
 }
 
 func closeFiles(cmd *exec.Cmd) {
@@ -210,15 +223,26 @@ func closeFiles(cmd *exec.Cmd) {
 func noteEnded(pid int) {
 	endedMu.Lock()
 	defer endedMu.Unlock()
-	ended[pid] = true
+	ended[pid] = time.Now()
 }
 
-func wasEnded(pid int) bool {
+// wasEnded reports whether pid, of a start that began at began, was a frozen
+// copy that was killed. One killed before that had the same pid, that's all.
+func wasEnded(pid int, began time.Time) bool {
 	endedMu.Lock()
 	defer endedMu.Unlock()
-	was := ended[pid]
+	at, was := ended[pid]
 	delete(ended, pid)
-	return was
+	return was && at.After(began)
+}
+
+// EndFrozen kills this program's own copies that froze at least age ago as
+// they were being made into another program. What was starting them can't go
+// on, so it's for one that has given up on a start.
+func EndFrozen(age time.Duration) {
+	if pids := now().end(age); len(pids) > 0 {
+		log.Printf("starting: %d frozen copies of InOut were killed (%v)", len(pids), pids)
+	}
 }
 
 // Detached is a command for Program: argv in a session of its own, with

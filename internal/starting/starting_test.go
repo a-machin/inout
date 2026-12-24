@@ -13,7 +13,7 @@ import (
 )
 
 // short is limits for a start that is stuck on purpose.
-var short = Limits{Held: 20 * time.Millisecond, Try: []time.Duration{50 * time.Millisecond, 30 * time.Second}, End: 100 * time.Millisecond}
+var short = Limits{Held: 20 * time.Millisecond, Try: []time.Duration{50 * time.Millisecond, 30 * time.Second}, End: 20 * time.Second}
 
 // appends is a command that writes a line to file each time it runs.
 func appends(file string) func() (*exec.Cmd, error) {
@@ -102,7 +102,7 @@ func TestAStartThatMayYetHappenIsNotTriedAgain(t *testing.T) {
 		err := cmd.Start()
 		late <- cmd.Process.Pid
 		return err
-	}, func() []int { return nil }, short))
+	}, func() []int { return nil }, Limits{Held: short.Held, Try: short.Try, End: 50 * time.Millisecond}))
 	_, err := Program(func() (*exec.Cmd, error) { return exec.Command("/bin/sleep", "60"), nil }, Watch{})
 	if !errors.Is(err, ErrStuck) || tries.Load() != 1 {
 		t.Fatalf("got %v after %d tries, want ErrStuck after 1", err, tries.Load())
@@ -128,4 +128,46 @@ func TestAHeldUpStartIsGivenUpWhenItsCallerStops(t *testing.T) {
 	if !errors.Is(err, ErrStuck) || tries.Load() != 1 {
 		t.Errorf("got %v after %d tries", err, tries.Load())
 	}
+}
+
+// Another start's sweep can kill this one's copy before this one has had its
+// time. That isn't one of its tries.
+func TestAStartSweptByAnotherKeepsItsTries(t *testing.T) {
+	var tries atomic.Int64
+	long := Limits{Held: time.Hour, Try: []time.Duration{time.Hour}, End: 20 * time.Second}
+	t.Cleanup(StandIn(func(cmd *exec.Cmd) error {
+		if tries.Add(1) > 2 {
+			return cmd.Start()
+		}
+		cmd.Path, cmd.Args = "/bin/sh", []string{"sh", "-c", "sleep 60"}
+		err := cmd.Start()
+		noteEnded(cmd.Process.Pid)
+		cmd.Process.Kill()
+		return err
+	}, nil, long))
+	file := filepath.Join(t.TempDir(), "ran")
+	r, err := Program(appends(file), Watch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-r.Exited
+	if n := runs(t, file); n != 1 || tries.Load() != 3 {
+		t.Errorf("ran %d times after %d tries, want once after 3", n, tries.Load())
+	}
+}
+
+// The pid of a copy killed earlier can come round again: that program is well.
+func TestAPidKilledBeforeIsNotTakenForThisStart(t *testing.T) {
+	t.Cleanup(StandIn(func(cmd *exec.Cmd) error {
+		err := cmd.Start()
+		endedMu.Lock()
+		ended[cmd.Process.Pid] = time.Now().Add(-time.Minute)
+		endedMu.Unlock()
+		return err
+	}, nil, Limits{}))
+	r, err := Program(appends(filepath.Join(t.TempDir(), "ran")), Watch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-r.Exited
 }

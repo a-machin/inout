@@ -27,6 +27,7 @@ import (
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/timetext"
@@ -145,6 +146,7 @@ type Tab struct {
 type entry struct {
 	tab            Tab
 	listed         time.Time             // when this server listed it
+	nextServers    bool                  // macOS held up starting its program again until this server had to go: the next one does it
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
 	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
@@ -795,17 +797,17 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	ts.giveEmojiLocked(&rec)
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()
-	starting := rec
+	launching := rec
 	if first != nil {
-		starting.Argv = first
+		launching.Argv = first
 	}
 	var tm *term.Term
 	var err error
 	if first != nil {
-		tm, err = ts.launch(starting, "")
+		tm, err = ts.launch(launching, "")
 	} else {
 		tm, rec, err = ts.launchAgain(rec, "")
-		if rec.Kind != starting.Kind { // a shell instead, which a server taking over has to know
+		if rec.Kind != launching.Kind { // a shell instead, which a server taking over has to know
 			ts.mu.Lock()
 			if p, ok := ts.pending[rec.ID]; ok {
 				rec.Emoji = p.Emoji
@@ -819,6 +821,11 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	}
 	ts.mu.Lock()
 	switch {
+	case errors.Is(err, starting.ErrStuck) && ts.detaching:
+		// macOS held it up until this server had to go: it's still in
+		// pending, so the next one starts it.
+		ts.mu.Unlock()
+		return nil, errLeftRunning
 	case err != nil:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
@@ -857,8 +864,8 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 
 var errStopping = errors.New("the server is stopping")
 
-// errLeftRunning is the errStopping of a tab whose program did start, and
-// which the next server lists.
+// errLeftRunning is the errStopping of a tab the next server lists: its
+// program did start, or that server starts it.
 var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
@@ -1982,6 +1989,11 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	e := ts.tabs[id]
 	var closed closedTab
 	failed, again := false, false // its resume did, and it was the second try
+	if e != nil && e.nextServers {
+		e.endRestartLocked(errStopping)
+		ts.mu.Unlock()
+		return // still listed, so it's saved
+	}
 	if e != nil {
 		again = ts.retried[id] && !e.hungUp && e.quickEnd()
 		failed = again || ts.failedResume(e)

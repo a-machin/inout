@@ -24,6 +24,7 @@ import (
 // stuckStart is a start of a holder that is held up until it's let go.
 type stuckStart struct {
 	held chan struct{} // closed once it is
+	late chan struct{} // closed once it has started after all
 	free func()
 }
 
@@ -33,12 +34,13 @@ type stuckStart struct {
 func holdUp(t *testing.T, text string, l starting.Limits) *stuckStart {
 	t.Helper()
 	release := make(chan struct{})
-	s := &stuckStart{held: make(chan struct{}), free: sync.OnceFunc(func() { close(release) })}
+	s := &stuckStart{held: make(chan struct{}), late: make(chan struct{}), free: sync.OnceFunc(func() { close(release) })}
 	var seen atomic.Bool
 	restore := starting.StandIn(func(cmd *exec.Cmd) error {
 		if line := strings.Join(cmd.Args, " "); strings.Contains(line, " hold --id ") && strings.Contains(line, text) && !seen.Swap(true) {
 			close(s.held)
 			<-release
+			defer close(s.late)
 		}
 		return cmd.Start()
 	}, func() []int { return nil }, l)
@@ -49,8 +51,8 @@ func holdUp(t *testing.T, text string, l starting.Limits) *stuckStart {
 // patient is limits for a start that's let go in the end.
 var patient = starting.Limits{Held: 50 * time.Millisecond, Try: []time.Duration{busy}, End: time.Second}
 
-// brief is limits for one that isn't.
-var brief = starting.Limits{Held: 50 * time.Millisecond, Try: []time.Duration{200 * time.Millisecond, busy}, End: 50 * time.Millisecond}
+// brief is limits for one that isn't. The others have to start in its time.
+var brief = starting.Limits{Held: 50 * time.Millisecond, Try: []time.Duration{4 * time.Second, busy}, End: 50 * time.Millisecond}
 
 func threeShells(dir string) []store.TabRecord {
 	var recs []store.TabRecord
@@ -115,7 +117,7 @@ func TestATabThatNeverStartsSaysSo(t *testing.T) {
 		t.Errorf("toasts %q, want %q", got, want)
 	}
 	stuck.free()
-	time.Sleep(200 * time.Millisecond) // for it to start
+	<-stuck.late
 	wantHoldersGone(t, "starting late", "two")
 }
 
@@ -134,7 +136,7 @@ func TestATabThatFrozeIsStartedAgain(t *testing.T) {
 		err := cmd.Start()
 		pid <- cmd.Process.Pid
 		return err
-	}, func() []int { close(kill); return []int{<-pid} }, brief))
+	}, func() []int { close(kill); return []int{<-pid} }, starting.Limits{Held: brief.Held, Try: []time.Duration{200 * time.Millisecond, busy}, End: busy}))
 	id := mustNew(t, ts, "command", dir, "tab", "sleep", "60")
 	if n := len(holderProcs(id)); n != 1 || tries.Load() != 2 {
 		t.Errorf("%d holders after %d tries, want 1 after 2", n, tries.Load())
@@ -146,8 +148,6 @@ func TestRestartWhileATabIsStuckKeepsIt(t *testing.T) {
 	dir := setup(t)
 	t.Cleanup(func() { killHolders(dir) })
 	ts := newTabs(t)
-	forEver := patient
-	forEver.Try = []time.Duration{time.Hour}
 	stuck := holdUp(t, "--id two ", forEver)
 	back, detached := make(chan struct{}), make(chan struct{})
 	go func() { Start(ts, threeShells(dir)); close(back) }()
@@ -259,4 +259,89 @@ func TestTypingForAStuckNewTabWaitsForIt(t *testing.T) {
 		t.Errorf("what Ash typed is in %v, want only the new tab", in)
 	}
 	j.tidy()
+}
+
+// within fails the test if f takes as long as a hang.
+func within(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(busy):
+		t.Fatal(what + " never ended")
+	}
+}
+
+// forEver is limits for a start that only its server stopping ends.
+var forEver = starting.Limits{Held: 50 * time.Millisecond, Try: []time.Duration{time.Hour}, End: 50 * time.Millisecond}
+
+// A restart while a tab is stuck leaves its float running, though the tab
+// isn't listed.
+func TestRestartWhileATabIsStuckLeavesItsFloat(t *testing.T) {
+	dir := setup(t)
+	t.Cleanup(func() { killHolders(dir) })
+	first := newTabs(t)
+	owner := mustNew(t, first, "shell", dir, "owner")
+	float, err := ownedShell(first, owner, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.DetachAll()
+	records := saved(t)
+	for _, p := range holderProcs(owner) { // lost, as after a crash
+		syscall.Kill(p.PID, syscall.SIGKILL)
+	}
+	wantHoldersGone(t, "killing it", owner)
+	ts := newTabs(t)
+	stuck := holdUp(t, "--id "+owner+" ", forEver)
+	back := make(chan struct{})
+	go func() { Start(ts, records); close(back) }()
+	<-stuck.held
+	eventually(t, busy, "its float", func() bool { return ts.Get(float.Record.ID) != nil })
+	within(t, "the restart", ts.DetachAll)
+	within(t, "the restore", func() { <-back })
+	time.Sleep(200 * time.Millisecond) // for a hang-up to end it
+	if !holderRunning(float.Record.ID) {
+		t.Error("its float was ended")
+	}
+	if got := savedIDs(saved(t)); len(got) != 2 {
+		t.Errorf("saved %v, want both", got)
+	}
+}
+
+// A restart while a reload is stuck starting a tab's program again, or while a
+// new tab is stuck, leaves the tab to the next server.
+func TestRestartDuringAStuckReloadOrNewTabKeepsTheTab(t *testing.T) {
+	for _, what := range []string{"reload", "new tab"} {
+		t.Run(what, func(t *testing.T) {
+			dir := setup(t)
+			t.Cleanup(func() { killHolders(dir) })
+			ts := newTabs(t)
+			ended := make(chan struct{})
+			var stuck *stuckStart
+			if what == "reload" {
+				id := mustNew(t, ts, "command", dir, "tab", "sleep", "60")
+				stuck = holdUp(t, "--id "+id+" ", forEver)
+				ts.mu.Lock()
+				e := ts.tabs[id]
+				tm := e.tab.Term
+				ts.mu.Unlock()
+				go func() { defer close(ended); ts.restart(e, tm, tm.ProgramPID(), restartRecord) }()
+			} else {
+				stuck = holdUp(t, " hold --id ", forEver)
+				go func() { defer close(ended); ts.New("command", dir, "tab", []string{"sleep", "60"}) }()
+			}
+			select {
+			case <-stuck.held:
+			case <-time.After(busy):
+				t.Fatal("its start never came")
+			}
+			within(t, "the restart", ts.DetachAll)
+			within(t, "the "+what, func() { <-ended })
+			if recs := saved(t); len(recs) != 1 || recs[0].Name != "tab" || len(closedIDs(ts)) != 0 {
+				t.Errorf("saved %v, with %v in the tab history", savedIDs(recs), closedIDs(ts))
+			}
+		})
+	}
 }

@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Of a program's children, only one that is a copy which never became a
@@ -43,7 +45,15 @@ func TestOnlyAFrozenCopyIsKilled(t *testing.T) {
 		t.Fatalf("perl said %q", line)
 	}
 	copied, program := pids[0], pids[1]
-	time.Sleep(300 * time.Millisecond) // for the second to become sleep
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if k, err := unix.SysctlKinfoProc("kern.proc.pid", program); err == nil && unix.ByteSliceToString(k.Proc.P_comm[:]) == "sleep" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("perl's second child never became sleep")
+		}
+	}
+	time.Sleep(150 * time.Millisecond) // to be old enough
 
 	end := func(parent int, age time.Duration) (got, noted []int) {
 		return endFrozen(parent, age, func(pid int) { noted = append(noted, pid) }), noted
