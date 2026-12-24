@@ -243,7 +243,7 @@ func askToArchive(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 	}
 	named := cmp.Or(a.Project, r.ProjectID)
 	if named == "" {
-		return q, errors.New("project-close needs a project")
+		return q, errors.New("project_close needs a project")
 	}
 	p, err := s.projectNamed(named, false)
 	if err != nil {

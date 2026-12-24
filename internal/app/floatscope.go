@@ -445,7 +445,7 @@ func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 // notInAFloat is what the keys about a session's tab say in a float.
-const notInAFloat = "That key is for a session, not a tab of a float"
+const notInAFloat = "That key works on a session, not in a float"
 
 // reloads is the tab showing when a reload starts its program again: a view
 // of InOut's own, or a plugin's permanent tab.

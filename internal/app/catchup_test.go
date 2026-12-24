@@ -47,7 +47,7 @@ func TestCatchUpSections(t *testing.T) {
 	h := catchupWindow(t)
 	out := h.plain()
 	at := -1
-	for _, want := range []string{"Global › Catch me up", "Start with release. 2 waiting.", "WAITING FOR YOU · 2",
+	for _, want := range []string{"Global › Catch me up", "Start with release. 2 need you.", "NEEDS YOU · 2",
 		"release · Plugins", "Include the new plugin?", "text box · Release", "Push to main?",
 		"FINISHED SINCE YOU LOOKED · 1", "Restored the last active tab", "IN PROGRESS · 1", "At 09:", "Running keyboard tests"} {
 		i := strings.Index(out, want)
@@ -125,7 +125,7 @@ func TestCatchUpTimelineAndChanges(t *testing.T) {
 func TestCatchUpWithNothing(t *testing.T) {
 	h := col1Window(t, overviewProjects, []protocol.TabInfo{{ID: "o", Name: "zsh", Kind: "shell", ProjectID: "p"}}, "o")
 	h.press("ctrl+b", "y")
-	if !strings.Contains(h.plain(), "Nothing blocking your agents.") {
+	if !strings.Contains(h.plain(), "Nothing needs you.") {
 		t.Fatalf("empty state:\n%s", h.plain())
 	}
 	h.press("ctrl+b", "y")

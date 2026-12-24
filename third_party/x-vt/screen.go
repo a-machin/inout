@@ -30,6 +30,12 @@ type Screen struct {
 	// of the work. Every write marks the columns it may change, and anything
 	// unusual marks the whole line.
 	used []int
+	// cut is, for each row, what a narrower screen has cut off its end, nil
+	// for nothing, and nil itself when there's none (InOut patch, see
+	// narrower.go).
+	cut []cutRow
+	// rotateCuts is scratch space, as rotateUsed is.
+	rotateCuts []cutRow
 }
 
 // NewScreen creates a new screen.
@@ -49,6 +55,7 @@ func NewScreen(w, h int) *Screen {
 func (s *Screen) Reset() {
 	s.buf.Clear()
 	clear(s.used)
+	s.cut = nil
 	s.cur = Cursor{}
 	s.saved = Cursor{}
 	s.scroll = s.buf.Bounds()
@@ -77,7 +84,19 @@ func (s *Screen) CellAt(x int, y int) *uv.Cell {
 
 // SetCell sets the cell at the given x, y position.
 func (s *Screen) SetCell(x, y int, c *uv.Cell) {
+	if c != nil {
+		// InOut patch, see PATCHES.md: a wide character that ends on the first
+		// half of another blanks the whole of that one.
+		for i := 1; i < c.Width; i++ {
+			if under := s.buf.CellAt(x+i, y); under != nil && under.Width > 1 {
+				blank := *under
+				blank.Empty()
+				s.buf.SetCell(x+i, y, &blank)
+			}
+		}
+	}
 	s.buf.SetCell(x, y, c)
+	s.forget(y, y+1)
 	if c != nil {
 		s.markUsed(y, x+max(c.Width, 1))
 	}
@@ -88,6 +107,9 @@ func (s *Screen) SetCell(x, y int, c *uv.Cell) {
 func (s *Screen) markUsed(y, end int) {
 	if y >= 0 && y < len(s.used) {
 		s.used[y] = max(s.used[y], end)
+		if s.cut != nil {
+			s.cut[y] = cutRow{}
+		}
 	}
 }
 
@@ -113,6 +135,7 @@ func (s *Screen) Resize(width int, height int) {
 	}
 	s.used = make([]int, s.buf.Height())
 	s.markAllUsed()
+	s.cut = nil
 	s.scroll = s.buf.Bounds()
 }
 
@@ -134,8 +157,8 @@ func (s *Screen) ClearWithScrollback() {
 		// Save all lines that have content before clearing
 		for y := 0; y < s.buf.Height(); y++ {
 			line := s.buf.Line(y)
-			if line != nil && !s.isLineEmpty(line) {
-				s.scrollback.Push(line)
+			if line != nil && (!s.isLineEmpty(line) || s.cutText(y)) {
+				s.pushHistory(y)
 			}
 		}
 	}
@@ -164,6 +187,9 @@ func (s *Screen) Fill(c *uv.Cell) {
 
 // FillArea fills the given area with the given cell.
 func (s *Screen) FillArea(c *uv.Cell, area uv.Rectangle) {
+	if !area.Empty() {
+		s.forget(area.Min.Y, area.Max.Y)
+	}
 	if !s.reference && area.Min.X <= 0 && area.Max.X >= s.buf.Width() && (c == nil || c.Width <= 1) {
 		s.fillLines(c, area)
 	} else {
@@ -299,6 +325,9 @@ func (s *Screen) SaveCursor() {
 func (s *Screen) RestoreCursor() {
 	old := s.cur.Position
 	s.cur = s.saved
+	// InOut patch, see PATCHES.md: it may be from a taller or wider screen.
+	s.cur.X = ordered.Clamp(s.cur.X, 0, max(s.buf.Width()-1, 0))
+	s.cur.Y = ordered.Clamp(s.cur.Y, 0, max(s.buf.Height()-1, 0))
 
 	if s.cb.CursorPosition != nil && (old.X != s.cur.X || old.Y != s.cur.Y) {
 		s.cb.CursorPosition(old, s.cur.Position)
@@ -427,6 +456,12 @@ func (s *Screen) insertLines(y, n int) {
 	}
 	if s.reference || !s.fullWidth() {
 		s.buf.InsertLineArea(y, n, s.blankCell(), scroll)
+		if fullWidth := s.fullWidth(); fullWidth && s.cut != nil {
+			s.rotateCut(y, scroll.Max.Y, scroll.Max.Y-y-min(n, scroll.Max.Y-y))
+			s.forget(y, min(y+n, scroll.Max.Y))
+		} else {
+			s.forget(y, scroll.Max.Y)
+		}
 		s.markAllUsed()
 		return
 	}
@@ -456,12 +491,18 @@ func (s *Screen) deleteLines(y, n int) {
 	// during scroll up operations.
 	if fullWidth && s.scrollback != nil && y == scroll.Min.Y {
 		for i := range n {
-			s.scrollback.pushRow(s.buf.Lines[y+i], s.used[y+i])
+			s.pushHistory(y + i)
 		}
 	}
 
 	if s.reference || !fullWidth {
 		s.buf.DeleteLineArea(y, n, s.blankCell(), scroll)
+		if fullWidth && s.cut != nil {
+			s.rotateCut(y, scroll.Max.Y, n)
+			s.forget(scroll.Max.Y-n, scroll.Max.Y)
+		} else {
+			s.forget(y, scroll.Max.Y)
+		}
 		s.markAllUsed()
 		return
 	}
@@ -491,11 +532,25 @@ func (s *Screen) rotateLines(top, bottom, n int) {
 	s.rotateUsed = append(s.rotateUsed[:0], used[:n]...)
 	copy(used, used[n:])
 	copy(used[len(used)-n:], s.rotateUsed)
+	s.rotateCut(top, bottom, n)
+}
+
+// rotateCut is rotateLines for what was cut from the lines.
+func (s *Screen) rotateCut(top, bottom, n int) {
+	if s.cut == nil || n <= 0 || n >= bottom-top {
+		return
+	}
+	cut := s.cut[top:bottom]
+	s.rotateCuts = append(s.rotateCuts[:0], cut[:n]...)
+	copy(cut, cut[n:])
+	copy(cut[len(cut)-n:], s.rotateCuts)
+	clear(s.rotateCuts)
 }
 
 // blankLine fills line y with blank cells.
 func (s *Screen) blankLine(y int) {
 	line := s.buf.Lines[y]
+	s.forget(y, y+1)
 	if c := s.blankCell(); c != nil {
 		// Cells that take the background color aren't empty.
 		fillLine(line, *c)

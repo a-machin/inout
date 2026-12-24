@@ -414,7 +414,7 @@ var setupFlags = []flagDoc{
 }
 
 var setupUsage = usage{
-	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server (without Claude Code, it says which other agents it found), PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time. inout install-claude is another name for it.",
+	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server (without Claude Code, it says which other agents it found), PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time, and worth it after moving inout. inout install-claude is another name for it.",
 	forms:    []string{"inout setup " + synopsis(setupFlags)},
 	flags:    setupFlags,
 	examples: []string{"inout setup", "inout setup --uninstall"},

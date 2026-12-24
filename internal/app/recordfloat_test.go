@@ -653,7 +653,7 @@ func TestRecordHasNoHints(t *testing.T) {
 	for _, k := range h.m.OpenFloatNow().Hints(h.m) {
 		keys = append(keys, k.Key)
 	}
-	if want := []string{"tab", "⏎", "d", "y", "esc"}; !slices.Equal(keys, want) {
+	if want := []string{"tab", "⏎", "d", "y", "j/k", "esc"}; !slices.Equal(keys, want) {
 		t.Errorf("hints %q, want %q", keys, want)
 	}
 	openLinks(h, clickRecord(h, "AB-1"))
@@ -893,7 +893,7 @@ func TestRecordHintsClick(t *testing.T) {
 	if want := []string{"https://example.test/a"}; !slices.Equal(*opened, want) {
 		t.Errorf("a click on open opened %q, want %q", *opened, want)
 	}
-	clickHint(t, h, "y copy")
+	clickHint(t, h, "y copy it all")
 	if !strings.HasPrefix(h.m.notice, "Copied ") {
 		t.Errorf("a click on copy says %q", h.m.notice)
 	}

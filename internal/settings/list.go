@@ -109,11 +109,11 @@ func (s Setting) Count(n int) string {
 			unit[i] = strings.TrimSuffix(w, "s")
 		}
 	}
-	return strings.TrimSpace(s.Before + " " + thousands(n) + " " + strings.Join(unit, " "))
+	return strings.TrimSpace(s.Before + " " + Thousands(n) + " " + strings.Join(unit, " "))
 }
 
-// thousands is n with a comma where one helps: 10,000.
-func thousands(n int) string {
+// Thousands is n with a comma where one helps: 10,000.
+func Thousands(n int) string {
 	t := strconv.Itoa(n)
 	for i := len(t) - 3; i > 0; i -= 3 {
 		t = t[:i] + "," + t[i:]
@@ -149,7 +149,7 @@ var list = []Setting{
 		Find:  "motion move moving spinner reduce accessibility",
 		field: func(s *Settings) any { return &s.Motion }},
 	{Name: "tabIcons", Group: "Look", Label: "Icons in notifications and history", Kind: Pick, Choices: said("emoji", "emoji", "symbols", "shapes", "off", "no icons"), Applies: Now,
-		About: "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both.",
+		About: "InOut gives each tab a small picture, to tell them apart in notifications and in \"Closed tabs\", the list of tabs you can open again. The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both.",
 		Find:  "tab icons emoji symbols pictures",
 		field: func(s *Settings) any { return &s.TabIcons }},
 	{Name: "lineNumbers", Group: "Look", Label: "Line numbers beside a session", Kind: Pick, Choices: said("copy", "when scrolled back", "always", "always", "off", "never"), Applies: Now,
@@ -233,17 +233,17 @@ var list = []Setting{
 		Find:  "memory ram slow swap ping alert notice warning low",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
 	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent for new sessions", Kind: Text, Unset: "claude", Applies: NewTabs, DefaultIs: "`\"claude\"`",
-		About: "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. New Claude tab always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
+		About: "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
 		Find:  "ai program claude codex default",
-		Own:   "The AI program this project's new sessions run, such as claude or codex, unless their role (its saved instructions) says otherwise. New Claude tab always starts Claude, and so does the project's main agent, the session that starts and follows the others.",
+		Own:   "The AI program this project's new sessions run, such as claude or codex, unless their role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does the project's main agent, the session that starts and follows the others.",
 		field: func(s *Settings) any { return &s.Agent }, check: isArgument},
 	{Name: "model", Project: true, Group: "Sessions", Label: "Model for new sessions", Kind: Text, Unset: "the agent's own choice", Applies: NewTabs,
 		About: "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project or role that names its own agent doesn't use this.",
 		Find:  "ai version opus sonnet haiku default",
-		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. New Claude tab doesn't use it.",
+		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. \"New Claude\" doesn't use it.",
 		field: func(s *Settings) any { return &s.Model }, check: isArgument},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Bring tabs back after a restart", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
-		About: "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in the tab history, to open again one by one.",
+		About: "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in \"Closed tabs\", to open again one by one.",
 		Find:  "reopen tabs on start restore resume crash reboot",
 		field: func(s *Settings) any { return &s.ReopenTabs }},
 	{Name: "scrollback", Group: "Sessions", Label: "How far back you can scroll", Kind: Number, Min: MinScrollback, Max: MaxScrollback, Step: 1000,
@@ -267,7 +267,7 @@ var list = []Setting{
 		Find:  "harness fresh after reset clear context idle",
 		field: func(s *Settings) any { return &s.Harness.FreshAfterMinutes }},
 	{Name: "contextWindows", Group: "Sessions", Label: "Model sizes for the % full", Kind: Table, Unit: "models set", Unset: "InOut works them out", Applies: Now,
-		About: "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, give its size: \"contextWindows\": {\"claude-opus-5-5\": 1000000}. Only the percentage changes.",
+		About: "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, pick its size or type one, such as 200k or 1M. Only the percentage changes.",
 		Find:  "context windows tokens limit percentage full size",
 		field: func(s *Settings) any { return &s.ContextWindows }, read: readContextWindows},
 
@@ -310,11 +310,11 @@ var list = []Setting{
 		Find:  "kill killall processes end programs sessions safety guard",
 		field: func(s *Settings) any { return &s.StopPkill }},
 	{Name: "standingProjects", Group: "InOut", Label: "Projects that are always there", Kind: Table, Unit: "projects", Unset: "no projects listed", Applies: NextStart,
-		About: "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. For example, \"standingProjects\": [{\"name\": \"Admin\"}].",
+		About: "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. Each session it starts uses some of your plan, even on days you don't open it.",
 		Find:  "standing projects permanent always",
 		field: func(s *Settings) any { return &s.StandingProjects }, read: readStanding},
 	{Name: "plugins", Group: "InOut", Label: "Extra plugin settings", Kind: Table, Unit: "plugins set", Unset: "nothing extra set", Applies: Now,
-		About: "A plugin is an add-on to InOut, and its settings are usually on the settings page. A few plugins have more, which go here as their instructions say, and what those change depends on the plugin. Otherwise leave this alone.",
+		About: "A plugin is an add-on to InOut, and lists its own settings here. A few take more than they list, which you can set by the names in their instructions, and what those change depends on the plugin.",
 		Find:  "plugins' settings add-ons extensions",
 		field: func(s *Settings) any { return &s.Plugins }, read: readPlugins},
 }
