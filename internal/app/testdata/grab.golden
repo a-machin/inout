@@ -1,4 +1,4 @@
-╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
+╭ Top level › stage 1 plan ───────────────────────────────────────────────────────────────────────────── pick a letter ╮
 gh The fix is on fix/login-timeout, commit 4f1c09e.                                                                    │
 │                                                                                                                      │
 df It changes src/login/form.ts:88 and src/login/form.test.ts.                                                         │

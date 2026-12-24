@@ -9,7 +9,7 @@ Ash's yes had a condition, which this is built round: "if the letters are in the
 ## What you see
 
 ```
- ╭ Recipe app › Login page ─────────── keys go to the program ╮
+ ╭ Recipe app › Login page ──────────────────── pick a letter ╮
  │                                                            │
 sd  The fix is on [fix/login-timeout], commit [4f1c09e].       │
  a  It changes [src/login/form.ts:88].                         │
@@ -35,7 +35,7 @@ sd  The fix is on [fix/login-timeout], commit [4f1c09e].       │
 | the prefix | The same, and starts a shortcut |
 | anything else | Nothing. It never reaches the program |
 
-A click puts the letters away too, and so does the session closing or changing size. What you type next is then held for a moment, as it was meant for a letter and not the program. A side view an agent opens waits until you're done. A letter that isn't in use says so and leaves them up.
+A click puts the letters away too. If they go by themselves, as the session closed or changed size, what you type next is held for a moment, as it was meant for a letter and not the program. A side view or a plugin's float that opens by itself waits until you're done. A letter that isn't in use says so and leaves them up.
 
 ## What it recognises
 
@@ -73,7 +73,7 @@ A row that fills the terminal runs on into the next, as copy mode has it. Claude
 
 - Opening things: the links list does.
 - Scrollback above what's on screen, columns 1 and 2, and links hidden behind other text.
-- Commands over several lines (ending in `\`).
+- Commands over several lines (ending in `\`), and ones Claude has wrapped over two rows, its `Bash(...)` lines included. Joining them wrongly would copy a wrong command. To look at on a real Claude, as they are common.
 - Paths with spaces in them, and folders without a full path.
 
 ## Tests

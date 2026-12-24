@@ -54,7 +54,11 @@ func (m *Model) startGrab() {
 	}
 	w, h := m.termArea()
 	view := grab.Screen{Cols: w - m.sentShrink}
-	rows := slices.Clone(m.tabRows(min(h, m.termShownRows())))
+	shown := min(h, m.termShownRows())
+	if m.openTabFloat() == nil {
+		shown -= m.dockCardRows() // the strip's card is over these
+	}
+	rows := slices.Clone(m.tabRows(max(shown, 0)))
 	for _, row := range rows {
 		text := strings.TrimRight(ansi.Strip(row), " ")
 		view.Rows = append(view.Rows, grab.Row{Text: text, Wrapped: ansi.StringWidth(text) >= view.Cols})
@@ -218,6 +222,9 @@ func (m *Model) typeGrabbed(text string) {
 		m.dockLeave()
 	}
 	m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+	if m.openTabFloat() != nil {
+		m.drafts(tea.PasteMsg{Content: text}) // the float stays while it's unsent
+	}
 	m.nowTyping("")
 }
 
@@ -238,12 +245,21 @@ func (m *Model) syncGrab() {
 	}
 	g := m.grab
 	w, h := m.termArea()
-	switch {
-	case g == nil || m.mode != modeGrab || g.tab != m.termID():
+	if g == nil || m.mode != modeGrab || g.tab != m.termID() || g.w != w || g.h != h {
 		m.leaveGrab()
-	case g.w != w || g.h != h:
-		m.leaveGrab()
-		m.stopTyping("The letters went: the session changed size") // the next would be the program's
+	}
+}
+
+// grabGone follows msg, which came while the letters were up. When they went
+// by themselves, the next letter would go to whatever has the keys now, so
+// Ash's typing stops.
+func (m *Model) grabGone(msg tea.Msg) {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg:
+		return // Ash's own doing
+	}
+	if m.grab == nil && m.stoppedAt.IsZero() {
+		m.stopTyping("The letters went: the session changed")
 	}
 }
 

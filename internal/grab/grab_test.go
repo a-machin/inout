@@ -46,6 +46,10 @@ func TestWhatCounts(t *testing.T) {
 		{"package.json.bak-2", nil},
 		{"/help shows the keys", nil},
 		{"console.log(err)", nil},
+		{"src/app/[id]/page.tsx and src/app/(shop)/page.tsx", nil},
+		{"$HOME/bin/resize.sh", nil},
+		{"+++ b/src/login/form.ts", []string{"file src/login/form.ts"}},
+		{"Edit the Makefile and .env", []string{"file Makefile", "file .env"}},
 
 		// Branches.
 		{"On branch main", []string{"branch main"}},
@@ -56,12 +60,13 @@ func TestWhatCounts(t *testing.T) {
 		{"The fix is on fix/login-timeout.", []string{"branch fix/login-timeout"}},
 		{"[photos 4f1c09e] Resize photos", []string{"branch photos", "commit 4f1c09e"}},
 		{"[photos (root-commit) 4f1c09e] Start", []string{"branch photos", "commit 4f1c09e"}},
-		{"client/server, on/off, and branch 2 of 3", nil},
+		{"client/server, on/off, and branch 2 of 3, a feat/fix", nil},
 
 		// Commits.
 		{"commit 4f1c09e2b7a84d1c9e0f3a5b6c7d8e9f01234567", []string{"commit 4f1c09e2b7a84d1c9e0f3a5b6c7d8e9f01234567"}},
 		{"commit 1234567 is all digits", []string{"commit 1234567"}},
 		{"   ab12cd3..ef45ab6  main", []string{"commit ab12cd3", "commit ef45ab6"}},
+		{"index 07494ad..e049ffa 100644", nil},
 		{"1234567 rows, defaced, #4f1c09e, 0f3a9c1e-4b2d-4e8a-9c3b-1a2b3c4d5e6f", nil},
 	} {
 		if got := found(screen(120, c.row)); !slices.Equal(got, c.want) {
@@ -84,6 +89,8 @@ func TestCommandsAfterAPrompt(t *testing.T) {
 		row, want string
 		agent     bool // it counts in an agent's session too
 	}{
+		{"$ git commit -m 'a    b'", "git commit -m 'a    b'", true},
+		{"~/recipes $ ls -l", "ls -l", true},
 		{"$ npm test -- src/login/form.test.ts", "npm test -- src/login/form.test.ts", true},
 		{"% git status", "git status", true},
 		{"sam@laptop recipes % make photos", "make photos", true},
@@ -128,6 +135,9 @@ func TestCommandsInAnAgentsSession(t *testing.T) {
 		{"a sentence", []string{"", "  go to the settings", ""}, nil},
 		{"a sentence's end", []string{"  You can check it with", "  git status", ""}, nil},
 		{"one over several lines", []string{"", "  docker run \\", "    --rm recipes", ""}, nil},
+		{"ones ending in a folder", []string{"", "  git add .", "  go build ./...", ""}, []string{"command git add .", "command go build ./..."}},
+		{"one with a variable", []string{"", "  FOO=1 npm test", ""}, []string{"command FOO=1 npm test"}},
+		{"words that are programs", []string{"", "  open questions remain", "", "  make tests pass first", "", "  code review next", ""}, nil},
 		{"what Ash typed", []string{"❯ make the photos smaller"}, nil},
 	} {
 		if got := agent(c.rows...); !slices.Equal(got, c.want) {
@@ -162,6 +172,10 @@ func TestWhereThingsAre(t *testing.T) {
 		"  It's at https://example.com/recipes/ph",
 		"  and there's more.")
 	word.Agent = true
+	ended := screen(40,
+		"  It's at https://example.com/recipes/p.",
+		"  src/a.go has it.")
+	ended.Agent = true
 	for _, c := range []struct {
 		what string
 		s    Screen
@@ -169,6 +183,7 @@ func TestWhereThingsAre(t *testing.T) {
 	}{
 		{"two on a row", screen(60, "On fix/login-timeout, commit 4f1c09e."), []string{"fix/login-timeout 0:3-20", "4f1c09e 0:29-36"}},
 		{"after wide characters", screen(60, "日本 src/a.go"), []string{"src/a.go 0:5-13"}},
+		{"a sentence that ends at the edge", ended, []string{"https://example.com/recipes/p 0:10-39", "src/a.go 1:2-10"}},
 		{"over two rows", screen(20, "See https://example.", "com/recipes/12 now"), []string{"https://example.com/recipes/12 0:4-20 1:0-14"}},
 		{"over three rows", screen(10, "https://ex", "ample.com/", "photos"), []string{"https://example.com/photos 0:0-10 1:0-10 2:0-6"}},
 		{"a link the agent wrapped", agent, []string{"https://example.com/recipes/photos-2026/12 0:10-40 1:2-14"}},

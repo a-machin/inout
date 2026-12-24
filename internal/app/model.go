@@ -502,6 +502,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.changedBy(msg)()
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
+	grabbed := m.grab != nil
 	cmd := m.update(msg)
 	m.syncGrab() // before anything asks what has the keys
 	if work := m.startWork(); work != nil {
@@ -522,6 +523,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.boxTyped("")
 	case serverMsg, reconnectedMsg:
 		m.keysGone(was)
+	}
+	if grabbed {
+		m.grabGone(msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()

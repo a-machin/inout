@@ -21,6 +21,7 @@ var (
 	// shell.
 	promptRe = []*regexp.Regexp{
 		regexp.MustCompile(`^\s*[$%]\s+` + started),
+		regexp.MustCompile(`^[~/]\S*\s+[$%#]\s+` + started),
 		regexp.MustCompile(`^(?:\([\w.-]+\)\s+)?\[?[\w.-]+@[\w.-]+[ :].*?[$%#]\s+` + started),
 	}
 	// shellRe are the ones that don't: ❯ is where Ash types to Claude.
@@ -29,8 +30,9 @@ var (
 		regexp.MustCompile(`^(?:.*\s)?❯\s+` + started),
 	}
 	toolRe = regexp.MustCompile(`^\s*[⏺●•]\s+Bash\((.+)\)$`)
-	// farRight is what some prompts have at the end of the row, such as the time.
-	farRight = regexp.MustCompile(`\s{4,}\S.*$`)
+	// farRight is what some prompts have at the end of the row: a tick, the time
+	// or how long the last command took.
+	farRight = regexp.MustCompile(`\s{4,}(?:[✔✓✗✘].*|\d{1,2}:\d{2}\S*|\d+(?:\.\d+)?m?s)$`)
 )
 
 // commands is the command in each of lines, empty for none.
@@ -98,17 +100,35 @@ var programs = strings.Fields(`apt apt-get artisan awk aws brew bun bundle cargo
 var sentence = strings.Fields(`the an is are was to of and or for its it that this with you your then so if when sure which
 	should will can into from`)
 
+// alsoWords are the programs that are words too, so they need something after
+// them that a sentence wouldn't have.
+var alsoWords = strings.Fields(`cat claude code export find go kill make node open source tail touch`)
+
+var (
+	evidence = regexp.MustCompile(`^-|[/.=~*$|]|^''$`)
+	goDoes   = strings.Fields(`build env fmt generate get install list mod run test tool version vet work`)
+	setsVar  = regexp.MustCompile(`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)+`)
+)
+
 var quoted = regexp.MustCompile(`'[^']*'|"[^"]*"`)
 
 // reads reports whether a line of an agent's reads as a command: a program's
 // name and something after it, or a script, and not a sentence.
 func reads(text string) bool {
-	text = strings.TrimSpace(text)
-	if text == "" || strings.ContainsAny(text[len(text)-1:], `.,:;?!\`) {
+	text = setsVar.ReplaceAllString(strings.TrimSpace(text), "")
+	if text == "" {
+		return false
+	}
+	folder := strings.HasSuffix(text, " .") || strings.HasSuffix(text, "/...") || strings.HasSuffix(text, "$?")
+	if strings.ContainsAny(text[len(text)-1:], `.,:;?!\`) && !folder {
 		return false
 	}
 	words := strings.Fields(quoted.ReplaceAllString(text, "''"))
 	if !strings.HasPrefix(text, "./") && (len(words) < 2 || !slices.Contains(programs, words[0])) {
+		return false
+	}
+	if slices.Contains(alsoWords, words[0]) && !slices.ContainsFunc(words[1:], evidence.MatchString) &&
+		!(words[0] == "go" && slices.Contains(goDoes, words[1])) && !(words[0] == "make" && len(words) == 2) {
 		return false
 	}
 	return !slices.ContainsFunc(words[1:], func(w string) bool { return slices.Contains(sentence, strings.ToLower(w)) })

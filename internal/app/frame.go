@@ -60,6 +60,8 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		right = termFocusNote
 		if m.mode == modeArrange {
 			right = "arranging"
+		} else if m.mode == modeGrab {
+			right = "pick a letter"
 		}
 		if hidden == "" {
 			return title, mark, right

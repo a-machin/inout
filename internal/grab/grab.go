@@ -116,7 +116,7 @@ var (
 // that one.
 func (s Screen) runsOn(i int) (from int, on bool) {
 	row, next := s.Rows[i], s.Rows[i+1].Text
-	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd.MatchString(row.Text) {
+	if s.Agent && ansi.StringWidth(row.Text) >= s.Cols-agentMargin && linkToEnd.MatchString(row.Text) && !linkEnds(row.Text) {
 		rest := strings.TrimLeft(next, " ")
 		word := linkGoesOn.FindString(rest)
 		if strings.ContainsAny(strings.TrimRight(word, ".,:;"), "/?=&%#_.-0123456789") &&
@@ -130,6 +130,13 @@ func (s Screen) runsOn(i int) (from int, on bool) {
 	// A rule or the side of a box fills the width by itself.
 	last, _ := utf8.DecodeLastRuneInString(row.Text)
 	return 0, last < 0x2500 || last > 0x259f
+}
+
+// linkEnds reports whether the link at the end of text stops there: a sentence
+// or a bracket does.
+func linkEnds(text string) bool {
+	link := linkToEnd.FindString(text)
+	return strings.ContainsAny(link[len(link)-1:], ".,:;!?") || strings.Count(link, ")") > strings.Count(link, "(")
 }
 
 // parts is the cells bytes start to end of l take.
@@ -220,7 +227,7 @@ var (
 	// rootedRe is a full path, which needs no ending.
 	rootedRe = regexp.MustCompile(`(?:~|/[\w.@+-]+)(?:/[\w.@+-]+)+/?(?::\d+(?::\d+)?)?`)
 	// nameRe is a file's name with no folder, known by its ending.
-	nameRe = regexp.MustCompile(`[\w@+-][\w.@+-]*\.(?:bash|cjs|conf|cpp|css|csv|diff|env|gif|go|gradle|graphql|h|hcl|hpp|html|ini|java|jpg|js|json|jsonl|jsx|kt|lock|log|lua|md|mjs|mod|patch|pdf|php|plist|png|proto|py|rb|rs|scss|sh|sql|sum|svelte|svg|swift|tf|tfvars|toml|ts|tsx|txt|vue|xml|yaml|yml|zsh)\b(?::\d+(?::\d+)?)?`)
+	nameRe = regexp.MustCompile(`[\w@+-][\w.@+-]*\.(?:bash|cjs|conf|cpp|css|csv|diff|env|gif|go|gradle|graphql|h|hcl|hpp|html|ini|java|jpg|js|json|jsonl|jsx|kt|lock|log|lua|md|mjs|mod|patch|pdf|php|plist|png|proto|py|rb|rs|scss|sh|sql|sum|svelte|svg|swift|tf|tfvars|toml|ts|tsx|txt|vue|xml|yaml|yml|zsh)\b(?::\d+(?::\d+)?)?|(?:Makefile|Dockerfile|\.env|\.gitignore)\b`)
 	// library is a name that ends as a file's does: Node.js.
 	library = regexp.MustCompile(`^[A-Z][a-z]+\.js$`)
 	goesOn  = regexp.MustCompile(`^\.\w`)
@@ -228,23 +235,36 @@ var (
 
 func (f *finder) files() {
 	for _, l := range linkscan.Spans(string(f.rest)) {
-		if l.Link.Kind == linkscan.File && f.startsAt(l.Start, "") {
-			f.take(File, l.Start, l.End)
+		start, joins := l.Start, "$}"
+		if f.text[start] == '/' {
+			joins += "])" // the end of a longer path: app/[id]/page.tsx
 		}
+		if l.Link.Kind != linkscan.File || !f.startsAt(start, joins) {
+			continue
+		}
+		if diffSide.MatchString(f.text) && start+2 < l.End && sideName.MatchString(f.text[start:l.End]) {
+			start += 2 // git's own a/ or b/
+		}
+		f.take(File, start, l.End)
 	}
 	for _, m := range rootedRe.FindAllIndex(f.rest, -1) {
 		end := m[0] + len(strings.TrimRight(f.text[m[0]:m[1]], "."))
-		if f.startsAt(m[0], "/.:~@+-") {
+		if f.startsAt(m[0], "/.:~@+-$}])") {
 			f.take(File, m[0], end)
 		}
 	}
 	for _, m := range nameRe.FindAllIndex(f.rest, -1) {
 		name := f.text[m[0]:m[1]]
-		if f.startsAt(m[0], "/.:~") && f.endsAt(m[1], "/@+-(") && !library.MatchString(name) {
+		if f.startsAt(m[0], "/.:~$}") && f.endsAt(m[1], "/@+-(") && !library.MatchString(name) {
 			f.take(File, m[0], m[1])
 		}
 	}
 }
+
+var (
+	diffSide = regexp.MustCompile(`^(?:diff --git a/|--- a/|\+\+\+ b/)`)
+	sideName = regexp.MustCompile(`^[ab]/`)
+)
 
 const branchName = `([\w][\w./+#@-]*)`
 
@@ -263,7 +283,9 @@ var (
 		regexp.MustCompile(`((?:origin|upstream)/[\w][\w./+#@-]*)`),
 		regexp.MustCompile(`((?:feature|feat|fix|bugfix|hotfix|chore|refactor|release|perf|wip|spike|revert|dependabot|renovate|claude|codex)/[\w][\w./+#@-]*)`),
 	}
-	hexRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	// wordPair is two kinds of work with a slash between them, not a branch.
+	wordPair = regexp.MustCompile(`^(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)/(?:feature|feat|fix|chore|refactor|release|perf|claude|codex)$`)
+	hexRe    = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
 // branchJoins are what a branch's name can have in it, so it isn't one on its
@@ -276,7 +298,7 @@ func (f *finder) branches(known []string) {
 			for _, m := range re.FindAllSubmatchIndex(f.rest, -1) {
 				start := m[2]
 				name := strings.TrimRight(f.text[start:m[3]], "./")
-				if !sure && (!likelyName(name) || !f.startsAt(start, branchJoins)) {
+				if !sure && (!likelyName(name) || wordPair.MatchString(name) || !f.startsAt(start, branchJoins)) {
 					continue
 				}
 				f.take(Branch, start, start+len(name))
@@ -308,9 +330,15 @@ func likelyName(name string) bool {
 	return strings.ContainsAny(name, "-/_0123456789") && strings.ContainsFunc(name, unicode.IsLetter)
 }
 
-var commitRe = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
+var (
+	commitRe = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
+	blobs    = regexp.MustCompile(`^index [0-9a-f]+\.\.`) // of files, in a diff
+)
 
 func (f *finder) commits() {
+	if blobs.MatchString(f.text) {
+		return
+	}
 	for _, m := range commitRe.FindAllIndex(f.rest, -1) {
 		text, before := f.text[m[0]:m[1]], f.text[:m[0]]
 		said := strings.HasSuffix(strings.ToLower(before), "commit ")

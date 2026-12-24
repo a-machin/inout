@@ -234,6 +234,24 @@ func TestTheSessionEndsUnderTheLetters(t *testing.T) {
 	h.wantNothingTyped()
 }
 
+// Nor does a letter after the window changes size, or over a plugin's float.
+func TestAResizeUnderTheLetters(t *testing.T) {
+	h := grabHarness(t, grabScreen...)
+	h.resize(110, 28)
+	if h.m.grab != nil {
+		t.Fatal("the letters are still up")
+	}
+	h.press("d")
+	h.wantNothingTyped()
+}
+
+func TestAPluginsFloatWaitsForTheLetters(t *testing.T) {
+	h := grabHarness(t, grabScreen...)
+	if !h.m.pluginFloatWaits(protocol.Message{Type: protocol.TypePanel, Name: "recipes"}) {
+		t.Fatal("it would open under the next letter")
+	}
+}
+
 func withoutTab(tabs []protocol.TabInfo, id string) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, t := range tabs {
