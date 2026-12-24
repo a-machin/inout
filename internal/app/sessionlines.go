@@ -33,6 +33,7 @@ type sessionFacts struct {
 	Home     string  // A's home folder, drawn as ~
 	Now      time.Time
 	Projects []protocol.ProjectInfo // what a harness is called goes by its project
+	Same     []samePlace            // the sessions with unmerged changes in the same place
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -427,7 +428,8 @@ func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine)
 }
 
 // blockLines is what the Session block says about a session, at most h
-// lines of at most w cells: what it is, what it's doing, what it's for,
+// lines of at most w cells: what it is, what it's doing, who else has changed
+// the same place, what it's for,
 // what it's doing now or asking, how far through its plan, the agent's
 // notes, and its context and open decisions. When they don't all fit, the
 // notes give way first (the last row says how many are left out), then the
@@ -525,6 +527,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
+	head = append(head, sameLines(th, f.Same)...)
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}

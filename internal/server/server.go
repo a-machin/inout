@@ -429,6 +429,7 @@ type Server struct {
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
 	host          *plugin.Host
+	same          *samePlaces // which sessions have changed the same place
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -680,6 +681,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		Say:      s.say,
 		Gone:     s.pluginGone,
 	})
+	s.same = newSamePlaces(s)
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onSaid(s.saidMoved)
@@ -1348,6 +1350,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	labels := map[string]roleLabel{}
 	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
+	same := s.same.all(list)
 	for i, tab := range list {
 		r := tab.Record
 		// A shell is running when a command has the pty; any other kind's
@@ -1363,6 +1366,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
+			info.SamePlace = same[r.ID]
 		}
 		if r.Role != "" {
 			if _, ok := labels[r.Role]; !ok {

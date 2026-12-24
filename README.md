@@ -631,11 +631,14 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 
 Other marks: `↻` before a name is a tab on an older build of InOut, `✎` is a session with a note of its own, `◧` is a tab in a split, and `◫` in a session's title is a side view that isn't showing.
 
+`≈2` at the right means this session and the one numbered 2 both have unmerged changes in the same place: the same function in a Go file, or lines within 3 of each other in any file. It's only `≈` when the other is in another project. The first of the two to edit there is told by InOut as it does, once for each file, and its edit goes ahead. Only Claude sessions open in InOut, each in its own worktree of the same repo, are compared. The mark goes once one is merged into the repo's main branch, or closed.
+
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` in Settings and state).
 
 The Session block says more about the open session, or about a harness while its row is highlighted:
 
 - its state in words, with the tool it's running (`◌ working 2m · Edit text.go`)
+- which session has unmerged changes in the same place, with the file and function (`≈ Same function as 2 Photo upload`)
 - what it's for, and what it's doing now or the question it's asking
 - how far through its plan it is, with the steps themselves (cut to the ones round the current step when the column is short)
 - the notes Claude has left, and how full its context is

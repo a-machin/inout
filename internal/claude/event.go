@@ -6,6 +6,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/sameplace"
 )
 
 // Event is one Claude Code hook event, cut down to what InOut uses. Running
@@ -26,6 +28,12 @@ type Event struct {
 	// Command is the shell command a PreToolUse is about to run. It's for
 	// inout hook alone and is never sent on.
 	Command string `json:"-"`
+	// Input is what an Edit or Write is about to do to a file. Like Command
+	// it's never sent on: inout hook works Edit out from it.
+	Input *EditInput `json:"-"`
+	// Edit is where in the file that is, for the server to look for another
+	// session's changes there.
+	Edit *Edit `json:",omitempty"`
 	// Error is the kind of error a StopFailure ended its turn on, and
 	// LastMessage what Claude said last, which then says what went wrong.
 	Error       string
@@ -37,6 +45,22 @@ type Event struct {
 	// fire PostToolUse with the parent's session id), empty in the main
 	// conversation.
 	AgentID string
+}
+
+// EditInput is an Edit's or Write's own input. Content is the whole new file,
+// for a Write; an Edit puts New in place of Old, everywhere with All.
+type EditInput struct {
+	File     string
+	Old, New string
+	All      bool
+	Content  *string
+}
+
+// Edit is a file about to be edited, and the lines of it as it is now that
+// will change, none for a new file.
+type Edit struct {
+	File  string           `json:"file"`
+	Spans []sameplace.Span `json:"spans,omitempty"`
 }
 
 // SummaryLength is the most characters ToolSummary keeps, "…" included.
@@ -87,6 +111,19 @@ type toolInput struct {
 	Command     text `json:"command"`
 	Description text `json:"description"`
 	FilePath    text `json:"file_path"`
+	OldString   text `json:"old_string"`
+	NewString   text `json:"new_string"`
+	ReplaceAll  flag `json:"replace_all"`
+	Content     text `json:"content"`
+}
+
+// flag is a payload field read as true or false: true, or the word as text.
+// Anything else is false.
+type flag bool
+
+func (f *flag) UnmarshalJSON(data []byte) error {
+	*f = string(data) == "true" || string(data) == `"true"`
+	return nil
 }
 
 // ParseEvent reads one hook event's JSON from r.
@@ -116,6 +153,15 @@ func ParseEvent(r io.Reader) (Event, error) {
 	}
 	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
 		e.Command = string(input.Command)
+	}
+	if file := string(input.FilePath); e.Name == "PreToolUse" && file != "" {
+		switch e.ToolName {
+		case "Edit":
+			e.Input = &EditInput{File: file, Old: string(input.OldString), New: string(input.NewString), All: bool(input.ReplaceAll)}
+		case "Write":
+			content := string(input.Content)
+			e.Input = &EditInput{File: file, Content: &content}
+		}
 	}
 	switch e.ToolName {
 	case "Bash":
