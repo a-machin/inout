@@ -191,11 +191,7 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		case y < l.list.H:
 			row += list(y)
 		case y == l.list.H:
-			more := ""
-			if n := len(p.list) - top - l.list.H; n > 0 {
-				more = " " + strconv.Itoa(n) + " more "
-			}
-			row += line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more)-1, 0))) + line.Foreground(t.Muted).Render(more) + line.Render(t.Edge.Top)
+			row += m.placeUnderList(l)
 		default:
 			row += right(y - l.list.H - 1)
 		}
@@ -203,9 +199,25 @@ func (settingsPlace) View(m *Model, w, h int) string {
 	}
 	if !l.stacked {
 		last, _ := m.placeLastLine(l.w)
-		rows = append(rows, line.Render(strings.Repeat(t.Edge.Top, l.w)), last)
+		rows = append(rows, line.Render(strings.Repeat(t.Edge.Top, l.list.X))+m.placeUnderList(l)+line.Render(strings.Repeat(t.Edge.Top, max(l.w-l.list.X-l.list.W, 0))), last)
 	}
 	return strings.Join(rows, "\n")
+}
+
+// placeMore says how many lines are under those of the list that show, "" for
+// none.
+func (m *Model) placeMore(l placeLayout) string {
+	if n := len(m.settingsPage.list) - m.placeTop(l.list.H) - l.list.H; n > 0 && l.list.H > 0 {
+		return " " + strconv.Itoa(n) + " more "
+	}
+	return ""
+}
+
+// placeUnderList is the rule under the list, with placeMore in it.
+func (m *Model) placeUnderList(l placeLayout) string {
+	t, more := m.theme, m.placeMore(l)
+	line := lipgloss.NewStyle().Foreground(t.Border)
+	return line.Render(strings.Repeat(t.Edge.Top, max(l.list.W-ansi.StringWidth(more)-1, 0))) + line.Foreground(t.Muted).Render(more) + line.Render(t.Edge.Top)
 }
 
 // placeFindLine is what's typed to find a setting, or what to do there.
@@ -456,7 +468,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			back = "‹ " + g
 		}
 		add(plain.Foreground(t.Focus).Render(back), placeHit{1, ansi.StringWidth(back), func(m *Model) tea.Cmd {
-			if m.mayLeave() {
+			if m.mayLeave("esc") {
 				m.settingsPage.drop()
 			}
 			return nil

@@ -6,6 +6,7 @@ package app
 // letters are keys. None of them opens settings.json.
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -67,7 +68,7 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, cmd
 		}
 		if name == "esc" {
-			if m.mayLeave() {
+			if m.mayLeave("esc") {
 				p.inside, p.leaving, p.said = false, false, ""
 				m.placeGone() // without what wasn't saved
 			}
@@ -388,7 +389,7 @@ func soundChosen(r settingRow, v any) {
 // placeSide is left or right on r, count times: the next choice that way,
 // stopping at the ends, or a step, kept in bounds.
 func (m *Model) placeSide(r settingRow, right bool, count int) {
-	if r.id() == m.settingsPage.sel && !m.shutBox() {
+	if r.id() == m.settingsPage.sel && !m.shutBox(fmt.Sprint("another choice ", right)) {
 		return
 	}
 	v := m.settingsPage.now(r)
@@ -419,7 +420,7 @@ func (m *Model) placeInputKey(r settingRow, k, text string) {
 	case Accepted:
 		m.settingsTyped(r)
 	case Cancelled:
-		if m.mayLeave() {
+		if m.mayLeave("esc") {
 			p.input, p.leaving, p.said = nil, false, ""
 			p.inside = !r.typed() // a colour's goes back to its choices
 		}
@@ -436,7 +437,7 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 		m.projectTyped(r, strings.TrimSpace(p.box.Value()))
 		return nil
 	case "esc":
-		if m.mayLeave() {
+		if m.mayLeave("esc") {
 			p.box, p.inside, p.leaving, p.said = nil, false, false, ""
 		}
 		return nil
@@ -487,6 +488,12 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		e.Wheel(m, delta)
 		return
 	}
+	m.placeScrollBy(l, delta)
+}
+
+// placeScrollBy scrolls the list by delta lines, and selects one that shows.
+func (m *Model) placeScrollBy(l placeLayout, delta int) {
+	p := m.settingsPage
 	if p.typing() || l.list.H == 0 {
 		return
 	}
@@ -567,9 +574,11 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			}
 		}
 		return placeHit{}, false
+	case y == l.list.Y+l.list.H && x >= l.list.X && x < l.list.X+l.list.W && !(l.stacked && p.inside) && m.placeMore(l) != "":
+		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd { m.placeScrollBy(l, l.list.H); return nil }}, true
 	case y == 0:
 		return placeHit{0, l.w, func(m *Model) tea.Cmd {
-			if p := m.settingsPage; m.mayLeave() {
+			if p := m.settingsPage; m.mayLeave("find") {
 				p.drop()
 			}
 			return nil

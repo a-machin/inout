@@ -168,7 +168,7 @@ func (e *setupsEditor) accept(m *Model) {
 			return
 		}
 		e.file, e.plan = setups.Tilde(file, c.Home), &plan
-		intro := setups.From(plan) + " This is what it would change. Nothing has yet."
+		intro := setups.From(plan) + " This is what it would change. Nothing has yet. What's already the same here isn't listed."
 		if plan.Nothing() {
 			e.done = true
 			intro = setups.From(plan) + " " + setups.NothingToChange

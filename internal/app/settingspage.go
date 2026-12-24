@@ -163,7 +163,7 @@ func (m *Model) settingsRows() []settingRow {
 	if _, goes, stays := m.mainChanged(rows); len(goes)+len(stays) > 0 && p.broken == nil {
 		about := "There's nothing to put back."
 		if len(goes) > 0 {
-			about = plural(len(goes), "setting") + " will be as InOut comes with: " + strings.Join(goes, ", ") + ". A project's own stay. It's one change, so one undo brings them all back."
+			about = plural(len(goes), "setting") + " will go back to how InOut came: " + strings.Join(goes, ", ") + ". What you've set for a project stays. It's one change, so one undo brings them all back."
 		}
 		if len(stays) > 0 {
 			about += " Not " + strings.Join(stays, ", ") + ": undo couldn't bring back a value that isn't kept, as it could be a password."
@@ -435,6 +435,7 @@ type settingsPage struct {
 	barKeys     string                // the bottom bar in the pictures, with the keys as they're set
 	mixed       bool                  // a colour's box was the last thing used, not its choices
 	leaving     bool                  // leaving has been asked for once, with something unsaved
+	leavingFor  string                // and what for: a group, a row, or a word for a way out
 	mix         colourDials           // the dials while a colour is typed
 	mixLike     string                // the state the colour on them could be taken for
 
@@ -656,7 +657,7 @@ func (m *Model) settingGive(r settingRow, v any) (err error) {
 func (m *Model) settingsBack() {
 	r, ok := m.settingsPage.row()
 	switch {
-	case !ok || r.item != "" || !m.shutBox():
+	case !ok || r.item != "" || !m.shutBox("put back"):
 	case r.project != "" && r.back:
 		m.askSetting(r.project, r.key, "", true)
 	case r.project == "" && (r.changed || r.wrong != ""):
@@ -729,6 +730,9 @@ func (m *Model) mainChanged(rows []settingRow) (names, goes, stays []string) {
 		label := r.label
 		if set, ok := settings.Named(key); ok && r.item != "" {
 			label = set.Label // r is one of its entries
+		}
+		if key == "theme" && r.key != key {
+			label = "Theme (light and dark)"
 		}
 		switch {
 		case key == "plugins":

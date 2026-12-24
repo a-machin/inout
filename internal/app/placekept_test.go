@@ -334,3 +334,61 @@ func TestAClickOnCancelWarnsFirst(t *testing.T) {
 		t.Error("the second didn't leave")
 	}
 }
+
+// Only the same again leaves without what's typed: another way out asks too,
+// after the place has been closed and opened as well.
+func TestADifferentWayOutAsksAgain(t *testing.T) {
+	h := projectPage(t, own("about", "Panes."))
+	goToRow(t, h, "What it's for")
+	h.press("enter")
+	typeText(h, "More")
+	p := h.m.settingsPage
+	typed := p.typed()
+	kept := func(what string) {
+		t.Helper()
+		if !p.typing() || p.typed() != typed || !strings.Contains(p.said, " for "+h.m.projectName("p")+" isn't saved") {
+			t.Fatalf("%s: typed %q, and it says %q", what, p.typed(), p.said)
+		}
+	}
+	h.m.placeGroup("Notifications")
+	kept("a group")
+	h.m.placeSelect("p/name/")
+	kept("then a row")
+	h.m.openNotifySettings()
+	kept("then a right click on the bell")
+	h.m.CloseFloat()
+	if !strings.Contains(h.m.notice, "is kept") {
+		t.Errorf("closing said %q", h.m.notice)
+	}
+	h.update(themeSettledMsg{-1})
+	h.m.openColourOf("p")
+	kept("then its colour, once closed")
+	h.m.placeGroup("Look")
+	kept("then another group")
+	if h.m.placeGroup("Look"); p.typing() || p.group != "Look" {
+		t.Error("the same again didn't leave")
+	}
+}
+
+// The line under a list says how much more there is, and a click on it shows it.
+func TestAClickOnMoreShowsTheRest(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {160, 30}} {
+		h, _ := settingsPageHarness(t, `{}`)
+		h.resize(size[0], size[1])
+		h.m.placeGroup("Keys")
+		h.update(themeSettledMsg{-1})
+		if !strings.Contains(pageText(t, h), " more ") {
+			t.Fatalf("%v doesn't say there's more:\n%s", size, pageText(t, h))
+		}
+		p := h.m.settingsPage
+		was, sel := p.top, p.sel
+		l := h.m.placeLayout()
+		hit, ok := h.m.placeHitAt(l, l.list.X+2, l.list.Y+l.list.H)
+		if !ok {
+			t.Fatalf("%v: nothing to click", size)
+		}
+		if hit.do(h.m); p.top <= was || p.sel == sel {
+			t.Errorf("%v: it's still %d down, on %s", size, p.top, p.sel)
+		}
+	}
+}

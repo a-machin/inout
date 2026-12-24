@@ -147,6 +147,12 @@ func (m *Model) openPlaceOn(id string, into bool) tea.Cmd {
 	if i < 0 || p.sel == id && p.inside {
 		return cmd
 	}
+	if p.sel != id {
+		if !m.mayLeave(id) {
+			return cmd
+		}
+		p.drop()
+	}
 	if !m.placeGroup(cmp.Or(groupOf(p.rows[i]), p.group)) || p.at(id) < 0 || !m.placeSelect(id) {
 		return cmd
 	}
@@ -180,11 +186,14 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 	}
 	cmd := m.OpenScope(GlobalFloat, settingsTab)
 	if p := m.settingsPage; m.placeShowing() {
-		if p.here != id && !m.mayLeave() {
+		if p.here != id && !m.mayLeave("project "+id) {
 			return cmd // it's another project's that something is typed for
 		}
 		if p.here == id && p.beingSaved() {
 			return cmd // it's kept until it's known to be saved
+		}
+		if p.here != id {
+			p.drop()
 		}
 		p.here = id
 		m.placeTook()
@@ -584,12 +593,16 @@ func (m *Model) holdsText() bool {
 	return p.typing() && (m.unsaved() != "" || p.beingSaved())
 }
 
-// mayLeave reports whether the selected row can be left. The first time that
-// would lose something it says so instead, and the second time it's let go.
-func (m *Model) mayLeave() bool {
+// mayLeave reports whether the selected row can be left for what to names. The
+// first time that would lose something it says so instead, and asked for the
+// same again it's let go. Anything else asked for is a first time too.
+func (m *Model) mayLeave(to string) bool {
 	p := m.settingsPage
-	if lost := m.unsaved(); lost != "" && !p.leaving {
-		p.leaving, p.said = true, upperFirst(lost)+" isn't saved. The same again leaves without it."
+	if lost := m.unsaved(); lost != "" && (!p.leaving || p.leavingFor != to) {
+		if r, ok := p.row(); ok && r.project != "" {
+			lost += " for " + m.projectName(r.project)
+		}
+		p.leaving, p.leavingFor, p.said = true, to, upperFirst(lost)+" isn't saved. The same again leaves without it."
 		return false
 	}
 	return true
@@ -597,13 +610,13 @@ func (m *Model) mayLeave() bool {
 
 // shutBox closes the open text box, when there is one, as something else is
 // changing the setting it's for. It reports false for one with something in it
-// that would be lost, which it says the first time.
-func (m *Model) shutBox() bool {
+// that would be lost, which it says the first time it's for to.
+func (m *Model) shutBox(to string) bool {
 	p := m.settingsPage
 	if !p.typing() {
 		return true
 	}
-	if !m.mayLeave() {
+	if !m.mayLeave(to) {
 		return false
 	}
 	p.input, p.box, p.leaving, p.said = nil, nil, false, ""
@@ -616,7 +629,7 @@ func (m *Model) placeSelect(id string) bool {
 	if id == p.sel {
 		return true
 	}
-	if !m.mayLeave() {
+	if !m.mayLeave(id) {
 		return false
 	}
 	p.drop()
@@ -651,7 +664,7 @@ func (m *Model) placeMove(n int) {
 // that isn't saved keeps the place where it is.
 func (m *Model) placeGroup(group string) bool {
 	p := m.settingsPage
-	if !m.mayLeave() {
+	if !m.mayLeave(group) {
 		return false
 	}
 	p.drop()

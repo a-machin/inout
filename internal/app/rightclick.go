@@ -89,12 +89,16 @@ func (m *Model) openNotifySettings() tea.Cmd {
 // openColourOf opens project id's own settings with its colour selected.
 func (m *Model) openColourOf(id string) tea.Cmd {
 	var cmd tea.Cmd
-	asked := m.settingsPage != nil && m.settingsPage.leaving
-	if p := m.settingsPage; !m.placeShowing() || p.here != id {
-		cmd = m.openProjectSettings(id)
+	if !m.placeShowing() {
+		if cmd = m.OpenScope(GlobalFloat, settingsTab); !m.placeShowing() {
+			return cmd
+		}
 	}
-	if p := m.settingsPage; !m.placeShowing() || p.here != id || p.leaving && !asked {
-		return cmd // something typed is kept, and it has just said so
+	if p := m.settingsPage; p.here != id {
+		cmd = tea.Batch(cmd, m.openProjectSettings(id))
+		if p = m.settingsPage; !m.placeShowing() || p.here != id || m.unsaved() != "" {
+			return cmd // something typed is kept, and it has just said so
+		}
 	}
 	return tea.Batch(cmd, m.openPlaceOn(settingRow{project: id, key: "colour"}.id(), false))
 }
@@ -105,7 +109,7 @@ func rightWay(r settingRow) string {
 	case groupProject:
 		return "Right-click a project's name to get here."
 	case "Notifications":
-		return "Right-click a notification to get here."
+		return "Right-click the bell or a notification to get here."
 	case "Keys":
 		return "Right-click a key in the bottom bar to get here."
 	}

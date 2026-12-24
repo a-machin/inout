@@ -165,7 +165,7 @@ func (m *Model) rawWords(r settingRow, raw json.RawMessage) string {
 		var c settings.ThemeChoice
 		if json.Unmarshal(raw, &c) == nil {
 			if c.Pair() {
-				return theme.CleanName(themeNamed(m.files.themes, c.Light)) + " by light, " + theme.CleanName(themeNamed(m.files.themes, c.Dark)) + " by dark"
+				return theme.CleanName(themeNamed(m.files.themes, c.Light)) + " when it's light, " + theme.CleanName(themeNamed(m.files.themes, c.Dark)) + " when it's dark"
 			}
 			return m.settingWords(r, c)
 		}
@@ -520,9 +520,10 @@ func (m *Model) placeGoTo(c placeMove) {
 	}
 	for _, r := range p.rows {
 		if r.kind != rowChange && r.fileKey() == c.Name && r.project == c.Project {
-			m.placeGroup(groupOf(r))
-			m.placeSelect(r.id())
-			m.placeScroll()
+			if m.placeGroup(groupOf(r)) {
+				m.placeSelect(r.id())
+				m.placeScroll()
+			}
 			return
 		}
 	}

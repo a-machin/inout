@@ -174,7 +174,7 @@ func TestSettingsSayTheRightClickOnlyWithRoom(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"vim": false}`)
 	for _, c := range []struct {
 		row, says string
-	}{{"Quiet hours", "Right-click a notification to get here."}, {"First key of a shortcut", "Right-click a key in the bottom bar to get here."}, {"Program for a shell tab", ""}} {
+	}{{"Quiet hours", "Right-click the bell or a notification to get here."}, {"First key of a shortcut", "Right-click a key in the bottom bar to get here."}, {"Program for a shell tab", ""}} {
 		h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 		goToRow(t, h, c.row)
 		if got := strings.Contains(pageText(t, h), "Right-click"); got != (c.says != "") {

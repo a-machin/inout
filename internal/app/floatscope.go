@@ -140,9 +140,14 @@ func (f *scopeFloat) Name() string {
 func (f *scopeFloat) Tab() string { return f.tab }
 func (f *scopeFloat) Dims() bool  { return true }
 
-// Closed has nothing to do: the show that follows tells the server its tab
-// isn't shown, and the tab's program keeps running.
-func (f *scopeFloat) Closed(m *Model) {}
+// Closed only says that something typed in Settings is kept: the show that
+// follows tells the server its tab isn't shown, and the tab's program keeps
+// running.
+func (f *scopeFloat) Closed(m *Model) {
+	if f.scope == GlobalFloat && f.on == settingsTab && m.settingsPage != nil && m.unsaved() != "" {
+		m.notice = "What you typed in Settings is kept, and isn't saved yet."
+	}
+}
 
 // tabs is its permanent tabs: InOut's own, then the plugins'.
 func (f *scopeFloat) tabs(m *Model) []FloatTab {
