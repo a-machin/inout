@@ -40,7 +40,7 @@ Only the value's own characters are replaced, so the lines stay the same lines a
 
 Hook commands aren't always blanked because the history exists so that nothing is lost, and hooks are most of the file. The cost is that a secret typed into a hook command in a shape the detector doesn't know still gets in.
 
-InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. That waits for the settings-place work to be in main.
+InOut's own settings use `PluginSettings.Shows` for what is under `plugins`. Any other text in that file is blanked when it looks like it has a secret in it, except what is under `keys`. A plugin that is taken out has all its values blanked from then on, as nothing says what they can be.
 
 ## Approaches
 

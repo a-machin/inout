@@ -18,6 +18,9 @@ import (
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // This file keeps the secrets in settings files out of the repo. walk blanks
@@ -50,6 +53,7 @@ type text struct {
 	before   string   // the text before it in its list
 	value    string   // what it says, or as written when it isn't text
 	quoted   bool     // it is text
+	raw      []byte   // as written
 	from, to int      // where it is in the file, quotes included
 }
 
@@ -63,7 +67,55 @@ func ruleFor(rel string) rule {
 	if dir, name := path.Split(rel); path.Base(dir) == ".claude" && (name == "settings.json" || name == "settings.local.json") {
 		return claudeHides
 	}
+	if rel == inoutSettings {
+		return inoutHides(declared())
+	}
 	return nil
+}
+
+// inoutSettings is InOut's own settings.
+const inoutSettings = ".config/inout/settings.json"
+
+// inoutHides is for InOut's settings, where plugins keep theirs. Of those, only
+// what the plugin declares as a switch, a number or a choice is shown: InOut's
+// settings page goes by the same rule.
+func inoutHides(plugins settings.PluginSettings) rule {
+	return func(t text) bool {
+		switch {
+		case strings.EqualFold(t.at[0], "plugins"): // InOut reads it in any case
+			name := strings.Join(append([]string{"plugins"}, t.at[1:]...), ".")
+			return !plugins.Shows(name, t.raw)
+		case strings.EqualFold(t.at[0], "keys"): // what a key does, by the command's id
+			return false
+		}
+		return t.tellsSecret()
+	}
+}
+
+// declared is what the plugins here say their settings can be. One that can't
+// be read declares nothing, so all it has is hidden.
+func declared() settings.PluginSettings {
+	out := settings.PluginSettings{}
+	add := func(id string, m *plugin.Manifest, err error) {
+		if err != nil || m == nil {
+			return
+		}
+		for _, s := range m.Settings {
+			out["plugins."+id+"."+s.Key] = settings.PluginSetting{Type: s.Type, Choices: s.Choices, Min: s.Min, Max: s.Max}
+		}
+	}
+	for _, b := range plugin.Builtins() {
+		m, err := plugin.BuiltinManifest(b)
+		add(b.ID, m, err)
+	}
+	installed, _ := plugin.LoadRegistry(paths.PluginsFile())
+	for id := range installed.Plugins {
+		if !plugin.IsBuiltin(id) {
+			m, err := plugin.ReadManifest(paths.PluginDir(id))
+			add(id, m, err)
+		}
+	}
+	return out
 }
 
 // claudeHides is for Claude Code's settings. What is there to hold a secret
@@ -173,13 +225,13 @@ func scan(data []byte, visit func(text), key func(string)) {
 			}
 		case '"':
 			s := str()
-			visit(text{at, before, s, true, from, i})
+			visit(text{at, before, s, true, data[from:i], from, i})
 			return s
 		}
 		for i < len(data) && strings.IndexByte(" \t\r\n,]}", data[i]) < 0 {
 			i++
 		}
-		visit(text{at, before, string(data[from:i]), false, from, i})
+		visit(text{at, before, string(data[from:i]), false, data[from:i], from, i})
 		return ""
 	}
 	value(nil, "")
@@ -266,7 +318,7 @@ func blankOut(hides rule, key, data []byte) (b blanked, ok bool) {
 		if !hidden(t) {
 			return nil
 		}
-		name, raw := where(t), bytes.Clone(data[t.from:t.to])
+		name, raw := where(t), bytes.Clone(t.raw)
 		if named[name] > 1 || slices.Contains(t.at, "[]") {
 			tag := hmac.New(sha256.New, key)
 			tag.Write(raw)
