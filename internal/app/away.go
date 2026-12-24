@@ -71,8 +71,10 @@ func (m *Model) askAway() { m.send(protocol.Message{Type: protocol.TypeAway}) }
 
 // awayAgain asks again for a page the last connection never answered.
 func (m *Model) awayAgain() {
-	if p, ok := m.shell.float.(*awayPage); ok && p.what == nil {
-		m.askAway()
+	for _, f := range append(slices.Clone(m.shell.under), m.shell.float) {
+		if p, ok := f.(*awayPage); ok && p.what == nil {
+			m.askAway()
+		}
 	}
 }
 
@@ -82,6 +84,11 @@ func (m *Model) awayAgain() {
 // something else. Any other says so on its Catch me up button.
 func (m *Model) awayCame(a *protocol.Away) {
 	page, up := m.shell.float.(*awayPage)
+	for _, f := range m.shell.under {
+		if p, ok := f.(*awayPage); ok && !up {
+			page, up = p, true // it's under another float
+		}
+	}
 	switch {
 	case a != nil && a.Read:
 		if up {
@@ -108,8 +115,8 @@ func (p *awayPage) rows() []awayRow {
 	var out []awayRow
 	var quiet []protocol.AwayProject
 	for _, pr := range p.what.Projects {
-		if len(pr.Facts) == 0 && len(pr.Questions) == 0 {
-			if pr.ID != "" { // the top level isn't a project
+		if len(pr.Facts) == 0 && len(pr.Questions) == 0 && (pr.ID != "" || len(pr.Left) == 0) {
+			if pr.ID != "" { // the top level isn't a project, and shows only with something in it
 				quiet = append(quiet, pr)
 			}
 			continue

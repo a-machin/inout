@@ -322,7 +322,14 @@ func TestASessionThatFinishedButFlaggedIsAQuestion(t *testing.T) {
 	if len(p.Questions) != 1 || !strings.Contains(p.Questions[0].Text, "Which way?") || kinds(p.Facts) != "finished" {
 		t.Fatalf("%+v", p)
 	}
-	p = project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}, Decisions: []Decision{question("d1", "Login page", day(10))}}), "p")
+	// Its own flag may be about something else, so both show.
+	d1 := []Decision{question("d1", "Login page", day(10))}
+	p = project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}, Decisions: d1}), "p")
+	if len(p.Questions) != 2 {
+		t.Fatalf("%+v", p.Questions)
+	}
+	s.Asks = "" // only a plugin's call, which is about the decision
+	p = project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{s}, Decisions: d1}), "p")
 	if len(p.Questions) != 1 || p.Questions[0].Text != "Question d1" {
 		t.Fatalf("%+v", p.Questions)
 	}

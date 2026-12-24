@@ -203,7 +203,8 @@ func (in Input) finished(p Project, ap *protocol.AwayProject) bool {
 }
 
 // sessions puts what each session did with its project. asked is the tabs with
-// a question in the list already, which is what a plugin's word on one is about.
+// a question in the list already, which is what a plugin's call on one with no
+// line of its own is about.
 func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]bool) {
 	for _, s := range in.Sessions {
 		p := at[s.Project]
@@ -219,7 +220,7 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 				written += "\nWritten " + when(s.SummaryAt)
 			}
 		}
-		if s.Open && (s.State == "needs_you" || s.Waiting && !asked[s.ID]) {
+		if s.Open && (s.State == "needs_you" || s.Waiting && (s.Asks != "" || !asked[s.ID])) {
 			p.Questions = append(p.Questions, protocol.AwayItem{Kind: "asks", Text: s.Name + ": " + cmp.Or(s.Asks, "waiting on you"),
 				At: s.Since, Tab: s.ID, Source: "The session is waiting on you now. It last changed " + when(s.Since)})
 		}
@@ -374,7 +375,7 @@ func (in Input) decisions(at map[string]*protocol.AwayProject, shelved map[strin
 			item.Tab = s.ID
 		}
 		switch {
-		case d.AnsweredAt > 0 && in.during(d.AnsweredAt):
+		case !open && in.during(d.AnsweredAt):
 			item.Kind, item.At = Answered, d.AnsweredAt
 			item.Source += "\nAnswered " + when(d.AnsweredAt)
 			if d.Answer != "" {

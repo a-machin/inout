@@ -2,7 +2,7 @@
 
 A page for coming back after a long break: what happened in each project, what's left, and which questions still need an answer. It's a form of Catch me up, which stays as it is for an ordinary day.
 
-Written from batch-6 at 108d07b5. Written, not compiled: no test here has been run yet.
+Written from batch-6 at 108d07b5. 
 
 ## Ash's three conditions
 
@@ -79,6 +79,9 @@ It's folded only when one of these is on record. Anything else stays in the list
 - Merges to a branch other than the main one, such as a batch branch.
 - Closed tabs beyond the 200 InOut lists. The page says when it has reached that.
 - A few sentences of story written by a model. If this reads too thin, that's a separate piece with its cost posted first.
+- A branch renamed, and its folder moved, after a question was asked reads as deleted.
+- A shell where another agent was typed and has since ended shows the last thing that agent said it was doing.
+- A repo that has gone is said only when it's a project's, not when only a session was in it.
 
 ## Tests, for our turn to compile
 
