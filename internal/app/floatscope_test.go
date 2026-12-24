@@ -262,7 +262,7 @@ func TestSwapDropsHeldKeys(t *testing.T) {
 		on         string
 	}{
 		"the other float": {away: func(h *harness) { h.press(`ctrl+\`) }, on: "am"},
-		"another tab":     {away: func(h *harness) { h.press("ctrl+shift+p") }},
+		"another tab":     {away: func(h *harness) { h.m.OpenScope(GlobalFloat, "one") }},
 	} {
 		h := listWindow(t, "a1")
 		ask := askedHarness(t, h, "ctrl+|")

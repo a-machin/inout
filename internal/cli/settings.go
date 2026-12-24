@@ -9,15 +9,20 @@ import (
 
 // settingsFlags are the flags of inout settings.
 var settingsFlags = []flagDoc{
-	{"--project", "<project>", "Whose settings, by id or name, or this for the project this tab is in"},
-	{"--clear", "", "Take the setting out, so your main settings count again"},
+	{"--project", "<project>", "Whose settings, by id or name, or this for the project this tab is in. Without it, InOut's own"},
+	{"--clear", "", "Take the setting out, so its default counts, or for a project your main settings"},
+	{"--changes", "", "List the last changes, by you and by agents, with their ids"},
+	{"--undo", "<id>", "Put back what that change changed"},
 }
 
 var settingsUsage = usage{
-	what:  "Lists a project's settings, with what each is for and where its value came from, or changes one and says how to undo it. Main agents can change any project's, and the other sessions in a project can read them. It prints JSON.",
-	forms: []string{"inout settings --project <project> [<name> [<value>]] [--clear]"},
+	what:  "Lists InOut's settings or a project's, says more of the one you name, or changes it and gives the change's id, which undoes it. A few settings, such as the programs InOut starts, ask in InOut's window first. Main agents can change any project's, and other sessions their own project's. It prints JSON.",
+	forms: []string{"inout settings [--project <project>] [<name> [<value>]] [--clear]", "inout settings --changes", "inout settings --undo <id>"},
 	flags: settingsFlags,
 	examples: []string{
+		"inout settings",
+		"inout settings theme nord",
+		`inout settings notifications.quiet 22:00-07:00`,
 		"inout settings --project this",
 		`inout settings --project this about "Rings when the eggs are done."`,
 		`inout settings --project "Kitchen timer" notify off`,
@@ -31,6 +36,8 @@ type settingsArgs struct {
 	Name    string  `json:"name,omitempty"`
 	Value   *string `json:"value,omitempty"`
 	Clear   bool    `json:"clear,omitempty"`
+	Undo    string  `json:"undo,omitempty"`
+	Changes bool    `json:"changes,omitempty"`
 }
 
 // readSettingsArgs is args as the settings op takes them, or why they make no
@@ -41,6 +48,13 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		switch {
 		case args[i] == "--clear":
 			a.Clear = true
+		case args[i] == "--changes":
+			a.Changes = true
+		case args[i] == "--undo":
+			if i++; i == len(args) || args[i] == "" {
+				return a, "--undo needs a change's id, which --changes lists"
+			}
+			a.Undo = args[i]
 		case args[i] == "--project":
 			if i++; i == len(args) {
 				return a, "--project needs a project"
@@ -64,12 +78,14 @@ func readSettingsArgs(args []string) (a settingsArgs, why string) {
 		return a, "say which setting to clear"
 	case a.Clear && a.Value != nil:
 		return a, "give a value or --clear, not both"
+	case (a.Undo != "" || a.Changes) && (a.Name != "" || a.Project != "" || a.Clear || a.Undo != "" && a.Changes):
+		return a, "--undo and --changes go by themselves"
 	}
 	return a, ""
 }
 
-// Settings is `inout settings`, which an agent runs to read a project's
-// settings or change one, as its own tab. It never starts a server; outside an
+// Settings is `inout settings`, which an agent runs to read InOut's
+// settings or a project's, or change one, as its own tab. It never starts a server; outside an
 // InOut tab, or when nothing was changed, it says why on stderr and returns 1.
 func Settings(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	fail := failer("settings", stderr)
@@ -85,7 +101,11 @@ func Settings(args []string, stdout, stderr io.Writer, env func(string) string) 
 		return fail("not running in an InOut tab")
 	}
 	var answer json.RawMessage
-	if err := ask("settings", tab, a, &answer); err != nil {
+	wait := commandWait
+	if a.Value != nil || a.Clear || a.Undo != "" {
+		wait = answerWait // it may ask in InOut's window first
+	}
+	if err := askWithin(wait, "settings", tab, a, &answer); err != nil {
 		return fail(err.Error())
 	}
 	fmt.Fprintln(stdout, string(answer))

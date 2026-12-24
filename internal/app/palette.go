@@ -1021,7 +1021,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palChanges:
 		return m.goToChanges(it.project)
 	case palSettings:
-		m.openProjectSettings(it.project)
+		return m.openProjectSettings(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

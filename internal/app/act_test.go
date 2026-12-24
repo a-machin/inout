@@ -267,8 +267,8 @@ func TestWhatOpensOverTheTabSaysEscGoesBack(t *testing.T) {
 		if got := h.done(protocol.Act{Name: name}); got.Undo != protocol.ActUndoEsc {
 			t.Errorf("%s: %+v", name, got)
 		}
-		up := h.m.placeNow()
-		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || got.Undo != "" || h.m.placeNow() != up {
+		up := h.m.actPlaceNow()
+		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || got.Undo != "" || h.m.actPlaceNow() != up {
 			t.Errorf("%s again: %+v", name, got)
 		}
 	}
@@ -293,16 +293,16 @@ func TestHeadingWords(t *testing.T) {
 // Whose settings are up counts: a project's aren't the main ones.
 func TestAnAgentOpensAProjectsSettings(t *testing.T) {
 	h := stepWindow(t, "a1")
-	if got := h.acts(protocol.Act{Name: "project-settings"}); !strings.Contains(got.Why, "top level") || h.m.mode == modeSettings {
+	if got := h.acts(protocol.Act{Name: "project-settings"}); !strings.Contains(got.Why, "top level") || h.m.placeShowing() {
 		t.Errorf("the top level's: %+v", got)
 	}
-	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Undo != protocol.ActUndoEsc || h.m.settingsPage.project != "pa" {
+	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Undo != protocol.ActUndoEsc || h.m.settingsPage.group != groupProject || h.m.settingsPage.here != "pa" {
 		t.Fatalf("%+v", got)
 	}
 	if got := h.done(protocol.Act{Name: "project-settings", Project: "pa"}); got.Said != actThere {
 		t.Errorf("again: %+v", got)
 	}
-	if got := h.acts(protocol.Act{Name: "settings"}); !got.Busy {
+	if got := h.done(protocol.Act{Name: "settings"}); got.Said == actThere || h.m.settingsPage.group == groupProject {
 		t.Errorf("the main ones, with pa's up: %+v", got)
 	}
 }

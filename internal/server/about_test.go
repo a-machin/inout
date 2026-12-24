@@ -90,7 +90,7 @@ func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
 			t.Fatal(err)
 		}
 		inProject(ts, ids["worker"], q.ID, "builder", "main", "")
-		if err := srv.changeProjectSettings(q.ID, "about", &about); err != nil {
+		if err := srv.changeProjectSettings(q.ID, "about", &about, by{}); err != nil {
 			t.Fatal(err)
 		}
 		if asked("worker", "UserPromptSubmit") {
@@ -114,7 +114,7 @@ func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
 		t.Errorf("told before anybody said: %q", got)
 	}
 	about := "Rings when\nthe eggs are done."
-	if err := srv.changeProjectSettings(p.ID, "about", &about); err != nil {
+	if err := srv.changeProjectSettings(p.ID, "about", &about, by{}); err != nil {
 		t.Fatal(err)
 	}
 	const want = `This session is in the InOut project "Kitchen timer". What the project is about: "Rings when the eggs are done."`

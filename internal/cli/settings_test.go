@@ -17,13 +17,16 @@ func TestSettingsArguments(t *testing.T) {
 		{[]string{"about", "Rings", "when", "done", "--project", "Kitchen timer"}, `{"project":"Kitchen timer","name":"about","value":"Rings when done"}`},
 		{[]string{"model", "", "--project", "p"}, `{"project":"p","name":"model","value":""}`},
 		{[]string{"agent", "--clear", "--project", "p"}, `{"project":"p","name":"agent","clear":true}`},
+		{[]string{"theme", "nord"}, `{"name":"theme","value":"nord"}`},
+		{[]string{"--changes"}, `{"changes":true}`},
+		{[]string{"--undo", "ab12"}, `{"undo":"ab12"}`},
 	} {
 		a, why := readSettingsArgs(tc.args)
 		if got, _ := json.Marshal(a); why != "" || string(got) != tc.sent {
 			t.Errorf("%q: %s, %q; want %s", tc.args, got, why, tc.sent)
 		}
 	}
-	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}} {
+	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}, {"--undo"}, {"--undo", "a", "--changes"}, {"--undo", "a", "theme"}, {"--changes", "--project", "p"}} {
 		if a, why := readSettingsArgs(args); why == "" {
 			t.Errorf("%q was taken: %+v", args, a)
 		}

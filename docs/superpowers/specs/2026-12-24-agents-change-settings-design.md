@@ -1,30 +1,44 @@
 # Agents change settings when you ask
 
-One tool, `settings`, and the command `inout settings` for agents that aren't Claude. This piece covers a project's own settings. InOut's own come next, through the same tool.
+One tool, `settings`, and the command `inout settings` for agents that aren't Claude. It covers InOut's own settings and each project's.
 
-Example: you tell a project's main agent "make this one green and stop its notifications". It sets `colour` and `notify`, and each answer says how to put the old value back.
+Example: you tell the session in front of you "make my theme Nord and stop this project's notifications". It sets `theme`, then `notify` with `project` as `this`. Each answer has the change's id, and "undo that" sends the id back.
 
 ## How it works
 
-- `project` says whose settings: an id, a name, or `this` for the session's own project. With none it's an error for now, as that will mean InOut's own.
-- With nothing else it lists everything a project can have, what each is for, its value and where that came from. The tool itself names only a few, so it costs little in every session, and a new setting needs no change to it.
-- `name` with `value` sets one, and with `clear` takes it out. The values are checked by the same code as the settings page.
-- The project's name and repo are in the list too, as on the page.
-- The answer has `undo`: `set colour to "#88c0d0"`, or `clear colour` when the project had none of its own. Changing the agent takes its model out, so that undo says both.
+- `project` says whose settings: an id, a name, or `this` for the session's own project. With none they're InOut's own.
+- With nothing else it lists them. InOut's own come as name, label and value only, as there are 41. One asked for by name also has what it's for, what it can be and when it applies. A project's list always says what each is for.
+- `name` with `value` sets one, and with `clear` takes it out. Values come as text: `off`, `24`, or JSON for a list or table, which is given whole. The value is checked by reading a file with only that in it, so by the code that reads yours.
+- A theme has to be there and readable.
+- `changes` lists the last 20 changes the session may undo, with who made each. `undo` takes one's id.
+- Every change goes through `settingslog.Make`, always with the session's name and tab, so an agent's change is never joined to one of yours. The windows and the server then read the file again, as after a change on the page.
+- A project's name and repo are in its list too, as on the page.
 
 ## Who may
 
-| | Read | Change |
-| --- | --- | --- |
-| The harness and any main agent | any project's | any project's |
-| Any other session, and a Claude in a float | its own project's | none |
+| | InOut's own | Its own project's | Another project's |
+| --- | --- | --- | --- |
+| The harness and any main agent | read, change | read, change | read, change |
+| Any other session, and a Claude in a float | read, change | read, change | none |
 
-A main agent can change another project's, as it can archive or rename one's tabs. Each change is a line in `main-agent-acts.jsonl`. None of them asks you first: a project can't have a setting that names a program to run (`shell`, `view`, `edit`), and each can be undone.
+Any session, because you ask whichever one is in front of you. What a main agent does to a project's settings is also a line in `main-agent-acts.jsonl`.
+
+## What asks you first
+
+`settings.AsksFirst` has the list: everything marked as starting a program (`shell`, `view`, `edit`), and `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. The question has the old and the new value, in InOut's window (see `2026-12-24-inout-asks-first-design.md`). Undoing one asks too. If the setting changes while the question is up, nothing is done.
+
+Nothing in a project's settings asks: a project can't have one that names a program, its `agent` is one of the agents you've set up, and each change can be undone.
+
+The question guards against a mistake or a misled agent. An agent with a shell runs as you and can edit the file.
+
+## What isn't shown
+
+A value that looks like a password or key is left out of answers and of the question, and the list of changes doesn't keep it, so that change can't be undone.
 
 ## Asked once
 
 A main agent whose project says nothing about itself is asked once to write it, with a prompt you've given it anyway. See `2026-12-23-project-about-design.md`.
 
-## Next
+## Not here
 
-InOut's own settings and themes, through the shared list of changes, so you or an agent can undo either's. The risky ones ask you in InOut's window first.
+Making or editing a theme file, and telling you when a setting that asks first was changed straight in the file.

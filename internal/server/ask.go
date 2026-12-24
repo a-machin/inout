@@ -48,11 +48,16 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
+	c.answerLater(m, func() (any, error) { return c.srv.ask(m, proc.Peer(c.conn), c.ended) })
+}
+
+// answerLater answers call m with what do gives, which can wait for the user.
+func (c *client) answerLater(m protocol.Message, do func() (any, error)) {
 	c.mu.Lock()
 	c.watching = true // it only waits from here
 	c.mu.Unlock()
 	go func() {
-		answer, err := c.srv.ask(m, proc.Peer(c.conn), c.ended)
+		answer, err := do()
 		reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 		if err != nil {
 			reply.Error = err.Error()

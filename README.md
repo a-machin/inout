@@ -200,7 +200,7 @@ In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key,
 
 ### Prefix
 
-The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab.
+The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab. These, and the keys named in the rest of this README, are the ones InOut comes with. If you've moved one with the `keys` setting, use yours: help and the prefix menu show the keys you have.
 
 #### Global
 
@@ -563,7 +563,7 @@ An Ask closes itself 4 hours after its last answer, unless its Claude is working
 
 The prefix then `A` drops the Asks list from the top centre: open Asks first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Claude's record" (on by default; Asks still get their answer when it's off), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks last (hours)" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
+The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are in Settings, under Plugins, and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default) and "Hours before an Ask closes" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
 
 ## Projects
 
@@ -692,7 +692,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
 | `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold control-plane`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
-| `inout settings --project <project> [<name> [<value>]]` | Lists a project's settings, or changes one and says how to undo it, as an agent does when you ask it to: `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out, so yours count again |
+| `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
@@ -705,7 +705,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
-| `settings` | anyone in the project, and any main agent, to read; harness, main agents to change | Lists a project's settings and where each value came from, sets one or puts it back, and says how to undo it (see [A project's own settings](#a-projects-own-settings)) |
+| `settings` | any session for InOut's own and its own project's; harness, main agents for any project's | Lists settings, sets one or takes it out, lists the last changes and undoes one. A few ask you first (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
@@ -772,61 +772,61 @@ A plugin with the `tabs.decorate` permission adds a count by declaring `[[decora
 
 ## Settings and state
 
-Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them on the settings page or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
+Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them in Settings or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
 
 A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting, a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off in case you had switched it off. A file still being saved is left until it's whole.
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
-| Setting | Default | Applies |
-| --- | --- | --- |
-| `theme` | `"dark"` | now |
-| `layout` | `"full"` | now |
-| `frames` | `"focused"` | now |
-| `topBar` | `true` | now |
-| `keyHints` | `true` | now |
-| `motion` | `"auto"` | now |
-| `tabIcons` | `"emoji"` | now |
-| `lineNumbers` | `"copy"` | now |
-| `clock` | `"24h"` | now |
-| `column1Width` | `32` | now |
-| `column2Width` | `37` | now |
-| `vim` | `true` | now |
-| `prefix` | `"ctrl+b"` | now |
-| `keyPopup.corner` | `"bottom-left"` | now |
-| `keyPopup.delayMs` | `300` | now |
-| `keys` | `{}` | now |
-| `wheelLines` | `3` | now |
-| `notify` | `true` | now |
-| `notifications.needsYou` | `true` | now |
-| `notifications.finished` | `true` | now |
-| `notifications.stopped` | `true` | now |
-| `notifications.sound` | `"off"` | now |
-| `notifications.quiet` | `"off"` | now |
-| `agent` | `"claude"` | new tabs |
-| `model` | `""` | new tabs |
-| `reopenTabs` | `true` | next start |
-| `scrollback` | `10000` | new tabs |
-| `sleepAfterHours` | `0` | now |
-| `archiveAfterHours` | `24` | now |
-| `harness.freshAfterMinutes` | `30` | now |
-| `contextWindows` | `{}` | now |
-| `shell` | `$SHELL`, else `/bin/zsh` | new tabs |
-| `view` | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
-| `edit` | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
-| `improvements.enabled` | `true` | now |
-| `improvements.day` | `"monday"` | now |
-| `improvements.time` | `"09:00"` | now |
-| `improvements.excerpts` | `false` | now |
-| `autoUpdate` | `true` | now |
-| `standingProjects` | `[]` | next start |
-| `plugins` | `{}` | now |
+| Setting | On the settings page | Default | Applies |
+| --- | --- | --- | --- |
+| `theme` | Theme | `"dark"` | now |
+| `layout` | Projects column | `"full"` | now |
+| `frames` | Draw a box round | `"focused"` | now |
+| `topBar` | Buttons along the top | `true` | now |
+| `keyHints` | Shortcuts along the bottom | `true` | now |
+| `motion` | Animation | `"auto"` | now |
+| `tabIcons` | Icons in notifications and history | `"emoji"` | now |
+| `lineNumbers` | Line numbers beside a session | `"copy"` | now |
+| `clock` | Time format | `"24h"` | now |
+| `column1Width` | Width of the projects column | `32` | now |
+| `column2Width` | Width of the sessions column | `37` | now |
+| `vim` | Vim keys | `true` | now |
+| `prefix` | First key of a shortcut | `"ctrl+b"` | now |
+| `keyPopup.corner` | Where the shortcut list appears | `"bottom-left"` | now |
+| `keyPopup.delayMs` | Wait before the shortcut list | `300` | now |
+| `keys` | Your own shortcuts | `{}` | now |
+| `wheelLines` | Mouse wheel speed | `3` | now |
+| `notify` | Desktop notifications | `true` | now |
+| `notifications.needsYou` | Notify when a session needs you | `true` | now |
+| `notifications.finished` | Notify when a session finishes | `true` | now |
+| `notifications.stopped` | Notify when a session fails | `true` | now |
+| `notifications.sound` | Notification sound | `"off"` | now |
+| `notifications.quiet` | Quiet hours | `"off"` | now |
+| `agent` | Agent for new sessions | `"claude"` | new tabs |
+| `model` | Model for new sessions | `""` | new tabs |
+| `reopenTabs` | Bring tabs back after a restart | `true` | next start |
+| `scrollback` | How far back you can scroll | `10000` | new tabs |
+| `sleepAfterHours` | Put sessions to sleep | `0` | now |
+| `archiveAfterHours` | Archive projects | `24` | now |
+| `harness.freshAfterMinutes` | Start a new harness conversation | `30` | now |
+| `contextWindows` | Model sizes for the % full | `{}` | now |
+| `shell` | Program for a shell tab | `$SHELL`, else `/bin/zsh` | new tabs |
+| `view` | Open files to read with | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
+| `edit` | Open files to edit with | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
+| `improvements.enabled` | Weekly improvements | `true` | now |
+| `improvements.day` | Day for weekly improvements | `"monday"` | now |
+| `improvements.time` | Time for weekly improvements | `"09:00"` | now |
+| `improvements.excerpts` | Weekly improvements use your words | `false` | now |
+| `autoUpdate` | Install updates automatically | `true` | now |
+| `standingProjects` | Projects that are always there | `[]` | next start |
+| `plugins` | Extra plugin settings | `{}` | now |
 
-A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
+The page's words for a value can differ from the file's: `"frames": "focused"` is "the panel in use" there. A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
 
-**Themes.** Choose "Themes" in the palette, or press `enter` on Theme on the settings page. A list opens at the right, yours first, and the window changes to each theme as you move. `enter` keeps it in every window, and `esc` (or a click outside) puts back the one you had. A click shows a theme, and clicked again keeps it. On the selected theme:
+**Themes.** Choose "Themes" in the palette, or press `enter` on Theme in Settings. A list opens at the right, yours first, and the window changes to each theme as you move. `enter` keeps it in every window, and `esc` (or a click outside) puts back the one you had. A click shows a theme, and clicked again keeps it. On the selected theme:
 
 | Key | Does |
 |---|---|
@@ -862,7 +862,7 @@ Your own theme, made there or by hand, is a file in `~/.config/inout/themes`, an
 
 `overrides` sets any other colour, used exactly as you give it: `surface`, `raised`, `border`, `muted`, `selected`, `bar`, `button`, `keyCap`, `hover`, `hoverRow`, `open`, `waits`, `came`, `gone`, `plan`, `running`, `look`, `copyBadge`, `highlight`, `pluginAccent` and `symbols` (a list of 8), or `text`, `accent`, `needsYou`, `working`, `done` and `error` as they are, without being made readable. An override in the file you extend goes when you change the key colour it was made from.
 
-A mistake keeps the theme you had (after a restart, the shipped one of that name, or `dark`), and the bottom bar and the settings page say the file, the line and what's wrong. The shipped themes based on other people's colours have their licences in `internal/theme/shipped/LICENCES.txt`, which is built into InOut.
+A mistake keeps the theme you had (after a restart, the shipped one of that name, or `dark`), and the bottom bar and Settings say the file, the line and what's wrong. The shipped themes based on other people's colours have their licences in `internal/theme/shipped/LICENCES.txt`, which is built into InOut.
 
 `frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
@@ -876,7 +876,45 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 
-The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. If it can't be saved, the page says why and the old value comes back. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
+The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it, and so does `esc` from its list. Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
+
+Start typing to find a setting, by its name, by what it does, by one of its choices or by its name in `settings.json`. It finds one with a letter wrong or missing too. `esc` clears what you typed.
+
+| In the list | |
+|---|---|
+| Letters | Type in the finding line |
+| `up` / `down`, `ctrl+k` / `ctrl+j` | Move |
+| `left` / `right` | Change the selected one: the next choice, or a step up or down. A theme is chosen from its list, with `enter` |
+| `enter` | Go into it, where letters are keys |
+| `tab` / `shift+tab` | The next group or the one before. From what you've found, the group it's in |
+| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` goes back to the default, `e` opens the file, and `i` or `/` types again |
+
+| Inside a setting | |
+|---|---|
+| Arrows (`hjkl` with vim keys) | Move between its choices, or change a number |
+| `enter` | Use that choice, or type a new value |
+| `u` | Use the default |
+| `space` | For one with choices to pick from, move Settings to a strip at the bottom to see the window. `left` and `right` go on changing it, `up` and `down` go to another setting, and `space` or `esc` brings Settings back |
+| `e` | Open the file it's in |
+| `esc` | Back to the list |
+
+By mouse, a click on a value in the list turns over one that has two choices, and goes into any other. A click on a name only selects it. A setting that isn't what InOut comes with has a `*`, each group says how many of those it has, and Changed at the top lists them all. One with a mistake in the file has a `!`, and says what's wrong and on which line.
+
+`ctrl+z` undoes the last change, then the one before it, whichever group it was in and whether it was one of your own settings or a project's. Pressing an arrow a few times on one setting, less than five seconds apart, counts as one change. A wide window has the last change along the bottom with an Undo button, and a small one says it in the bottom bar. Changed also lists what was changed, by whom and when, and `⏎` on one undoes that one alone. If a setting has been changed again since, by another window, an agent or by hand, undo leaves it as it is, says so, and offers the one before. "Put everything back as InOut comes" is in Changed too. It asks first, leaves projects' own settings and your plugins' extra ones alone, and one undo brings it all back. While a text box is up `ctrl+z` doesn't undo a setting. A value that looks like a password or key isn't kept in the list, so that change can't be undone. The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`.
+
+If you close the window while another InOut is saving settings, it waits up to 10 seconds to save yours, says so, and tells you if it couldn't.
+
+Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. Putting one back takes it out of the file. If a change can't be saved, it says why beside the setting and the old value comes back. A number out of range is refused, and so is a change that would put a mistake in the file. A `settings.json` that doesn't parse is never written: Settings shows what InOut is using and says why. For the prefix, `enter` twice then the new key sets it, and it needs ctrl or alt. `keys`, `contextWindows`, `standingProjects` and `plugins` say how many they hold, and `e` opens the file in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. Closing Settings keeps what you were typing, and going to another setting asks before it drops it. Once `esc` has closed Settings, another within half a second is dropped, so that one too many doesn't stop a session.
+
+"Switch with light and dark mode", beside Theme, makes `theme` a pair. Your theme goes on the side it's like, with the last one you used on the other, and each side then has its own row. Off, it's the theme that's showing.
+
+### Asking an agent to change a setting
+
+Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
+
+These ask you first, in a box in InOut's window with the old value and the new one, because they decide which programs run, let an agent do more, send more of your words to a model, or could leave you without your shortcuts: `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.excerpts`, `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+
+A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone.
 
 ### Moving a setup to another computer
 
@@ -898,25 +936,25 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos
 
 ### A project's own settings
 
-The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's the settings page with the project's rows in it, and the same keys work. The right of each row says where its value comes from: `this project`, `main settings` or `default`. In a narrow window only the project's own are marked, with `own`. Under the rows is a sentence on the selected one, and what putting it back would give. `u` puts it back. `enter` on a box you haven't changed saves nothing.
+The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Use main settings", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
 
 | Setting | What it is | When it's left out |
 | --- | --- | --- |
 | Name | What the project is called. A repo's own project is named after the repo's folder and can't be renamed | It always has one |
-| `about` | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
-| `colour` | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
-| Repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
-| `agent` | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
-| `model` | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
-| `notify` | Whether its sessions send desktop notifications | The one in your `settings.json` |
-| `sleepAfterHours` | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
-| `archiveAfterHours` | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| What it's for (`about`) | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
+| Colour (`colour`) | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
+| Git repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
+| Agent for new sessions (`agent`) | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
+| Model for new sessions (`model`) | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
+| Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
+| Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
+| Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
 
-What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` on the page opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
+What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` inside one of them opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 
 `about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. When a project has none, InOut asks its main agent to write one, once, along with the next prompt it gets. Setting it to `""` keeps it empty, and then nothing asks. A main agent that was already running when you updated InOut hasn't the `settings` tool, and reloading its tab doesn't give it one. It's asked once it has been started again: closed and reopened, or woken after sleeping.
 
-Any main agent can change them for you, in any project, with the `settings` tool or `inout settings`: "make this project's colour green", "stop notifications from the kitchen timer project". The answer says how to put the old value back. Every session in the project can read them. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
+Any session in the project can change them for you with the `settings` tool or `inout settings`, and any main agent can in every project: "make this project's colour green", "stop notifications from the kitchen timer project". The answer has the change's id, which puts the old value back. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
 
 ## Commands
 

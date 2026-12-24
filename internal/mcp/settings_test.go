@@ -15,6 +15,8 @@ func TestSettingsToolSendsWhatIsGiven(t *testing.T) {
 		{map[string]any{"name": "colour", "value": "#88c0d0"}, `{"name":"colour","value":"#88c0d0"}`},
 		{map[string]any{"name": "model", "value": ""}, `{"name":"model","value":""}`},
 		{map[string]any{"project": "one", "name": "agent", "clear": true}, `{"project":"one","name":"agent","clear":true}`},
+		{map[string]any{"undo": "ab12"}, `{"undo":"ab12"}`},
+		{map[string]any{"changes": true}, `{"changes":true}`},
 	} {
 		before := len(f.got())
 		if _, isErr := callTool(t, cs, "settings", tc.args); isErr {

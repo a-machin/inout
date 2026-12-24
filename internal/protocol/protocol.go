@@ -191,7 +191,8 @@ const (
 	// can have, and Text what to (as typed: "off", "24"). With Clear it goes
 	// back to what it is without the project: the main setting, or for the
 	// repo the one its tabs are in. The answer, to that window only, has the
-	// same type and ID; an error says why it was refused.
+	// same type and ID; an error says why it was refused. With Undoes it
+	// takes back that change to the project instead (package settingslog).
 	TypeProjectSet = "project-set"
 	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
@@ -577,6 +578,8 @@ type Message struct {
 
 	// project-set: it goes back to what it is without the project.
 	Clear bool `json:"clear,omitempty"`
+	// project-set: the id of the change to take back.
+	Undoes string `json:"undoes,omitempty"`
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`

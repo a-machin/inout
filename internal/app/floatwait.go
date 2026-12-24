@@ -30,8 +30,6 @@ func (m *Model) typing() bool {
 		return m.copy != nil && m.copy.search != nil
 	case modeThemes:
 		return m.themesField() != nil
-	case modeSettings:
-		return m.settingsPage.typing()
 	}
 	switch m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:
@@ -40,6 +38,8 @@ func (m *Model) typing() bool {
 	switch {
 	case m.searching() != nil:
 		return true
+	case m.placeShowing():
+		return m.settingsPage.busy()
 	case m.shell.float != nil:
 		return false
 	case m.shell.focus == BlockProjects:

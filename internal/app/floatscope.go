@@ -51,6 +51,9 @@ type FloatTab struct {
 	// nil for a tab with no count. A plugin's is what it has in the top bar.
 	Count  func(m *Model) int
 	plugin string
+	// Last is after every other permanent tab, the plugins' too, so that it
+	// took no other tab's number when it came.
+	Last bool
 }
 
 // FloatPage is a tab the window draws itself.
@@ -68,6 +71,13 @@ type FloatPage interface {
 // other doesn't.
 type FloatPaster interface {
 	Paste(m *Model, text string) tea.Cmd
+}
+
+// FloatGrabber is a page that at times takes every key, the prefix and the
+// window's direct keys included, such as while a new key is being chosen. A
+// key it gives back is then the window's, if it's one of those.
+type FloatGrabber interface {
+	Grabs(m *Model) bool
 }
 
 // permanentTabs is each float's permanent tabs, in order. Adding one is an
@@ -89,6 +99,7 @@ func init() {
 					m.send(protocol.Message{Type: protocol.TypeHarness, ID: id})
 				}},
 			{Name: notesTab, Mark: "🔔", Title: "Notifications", Key: keys.Notifications, Page: notesPage{}, Count: (*Model).notesUnread},
+			{Name: settingsTab, Mark: "⚙", Title: "Settings", Key: keys.Settings, Page: settingsPlace{}, Last: true},
 		},
 	}
 }
@@ -135,7 +146,16 @@ func (f *scopeFloat) Closed(m *Model) {}
 
 // tabs is its permanent tabs: InOut's own, then the plugins'.
 func (f *scopeFloat) tabs(m *Model) []FloatTab {
-	return append(slices.Clip(m.repoFloatTabs(f, permanentTabs[f.scope])), m.pluginFloatTabs(f.scope)...)
+	tabs := append(slices.Clip(m.repoFloatTabs(f, permanentTabs[f.scope])), m.pluginFloatTabs(f.scope)...)
+	slices.SortStableFunc(tabs, func(a, b FloatTab) int { return last(a) - last(b) })
+	return tabs
+}
+
+func last(t FloatTab) int {
+	if t.Last {
+		return 1
+	}
+	return 0
 }
 
 // named is its permanent tab called name.
@@ -204,7 +224,9 @@ func (f *scopeFloat) pick(m *Model, name string) {
 	if m.lastFloatTab == nil {
 		m.lastFloatTab = map[string]string{}
 	}
-	m.lastFloatTab[f.lastTabKey()] = name
+	if f.scope != GlobalFloat || name != settingsTab {
+		m.lastFloatTab[f.lastTabKey()] = name // the float's own key never opens it on the settings
+	}
 	if id := f.found(m); !f.startsFresh() || m.comesBack(id) {
 		f.tab = id // asked for once it's back, if it has to be (followScopes)
 	}
@@ -390,6 +412,11 @@ func (m *Model) scopeFits() bool {
 func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	name := k.String()
 	f.esc = false
+	if p, ok := f.page(m).(FloatGrabber); ok && p.Grabs(m) {
+		if took, cmd := f.page(m).Key(m, k); took || !m.windowKey(name) {
+			return true, cmd
+		}
+	}
 	if m.windowKey(name) {
 		switch a, _ := m.keymap.Direct(name); a {
 		case keys.FocusDown, keys.FocusUp, keys.FocusRight:
@@ -482,6 +509,16 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 	case keys.NewTab:
 		f.newShell(m)
 		return true
+	case keys.Settings:
+		if f.scope == GlobalFloat && f.on == settingsTab {
+			m.openSettings() // which closes it, or goes on from the project's
+			return true
+		}
+	case keys.ProjectSettings:
+		if f.scope == GlobalFloat && f.on == settingsTab {
+			m.openProjectSettings(m.projectHere())
+			return true
+		}
 	case keys.CloseTab:
 		if t, ok := f.shellTab(m, f.on); ok {
 			f.closeShell(m, t)

@@ -159,7 +159,11 @@ func TestNoKeyTouchesAFile(t *testing.T) {
 		"reload":               {nord, func(w *realWindow) { w.does(keys.ReloadSettings) }, ""},
 		"open settings":        {nord, func(w *realWindow) { w.does(keys.Settings) }, ""},
 		"settings from themes": {nord, func(w *realWindow) { w.does(keys.Settings); w.does(keys.Themes); w.keys("down", "esc") }, ""},
-		"a row's next choice":  {nord, func(w *realWindow) { w.does(keys.Settings); goToRow(w.t, w.harness, "Layout"); w.keys("right") }, ""},
+		"a row's next choice": {nord, func(w *realWindow) {
+			w.does(keys.Settings)
+			goToRow(w.t, w.harness, "Projects column")
+			w.keys("right")
+		}, ""},
 		"look through themes":  {nord, list("deep", "down", "up", "up", "esc"), ""},
 		"enter":                {nord, list("deep", "enter"), `"deep"`},
 		"a":                    {nord, list("sunny", "a"), `{"light":"sunny","dark":"nord"}`},
@@ -348,6 +352,27 @@ func TestLeavingFinishesWhatsWaiting(t *testing.T) {
 		if s, _ := settings.Load(w.path); s.Theme.Name != "light" || s.Layout != "compact" {
 			t.Errorf("started %v: the file has %s and %s", started, s.Theme.Name, s.Layout)
 		}
+	}
+}
+
+// Another InOut that won't let go of the settings holds leaving up for one
+// wait, not one for each save, and what was lost is said.
+func TestLeavingGivesUpOnALock(t *testing.T) {
+	w := realHarness(t, `{}`)
+	tries := 0
+	for range 3 {
+		w.m.later(fileWork{do: func() error { tries++; return settings.ErrLocked }})
+	}
+	var said strings.Builder
+	w.m.finishWork(&said)
+	if tries != 1 || !strings.Contains(said.String(), "wasn't saved: another InOut") {
+		t.Errorf("%d tries, and it said %q", tries, said.String())
+	}
+	said.Reset()
+	w.m.later(fileWork{do: func() error { return nil }})
+	w.m.finishWork(&said)
+	if said.Len() > 0 {
+		t.Errorf("a save that went well said %q", said.String())
 	}
 }
 
@@ -580,15 +605,15 @@ func TestPutRightOnThePage(t *testing.T) {
 		key, want := "layout", `"compact"`
 		if typed {
 			key, want = "scrollback", "4321"
-			row := w.m.settingsRows()[slices.IndexFunc(w.m.settingsRows(), func(r settingRow) bool { return r.key == key })]
+			row := w.m.settingsPage.rows[slices.IndexFunc(w.m.settingsPage.rows, func(r settingRow) bool { return r.key == key })]
 			goToRow(t, w.harness, row.label)
-			w.keys("enter", "ctrl+u")
+			w.keys("enter", "enter", "ctrl+u")
 			for _, c := range "4321" {
 				w.keys(string(c))
 			}
 			w.keys("enter")
 		} else {
-			goToRow(t, w.harness, "Layout")
+			goToRow(t, w.harness, "Projects column")
 			w.keys("right")
 		}
 		w.settle()
@@ -608,13 +633,13 @@ func TestALateSaveLeavesTheBoxBeingTypedIn(t *testing.T) {
 		w.does(keys.Settings)
 		w.settle()
 		writeSettings(t, w.path, good)
-		goToRow(t, w.harness, "Shell")
-		w.keys("enter", "x", "enter")
+		goToRow(t, w.harness, "Program for a shell tab")
+		w.keys("enter", "enter", "x", "enter")
 		saved := w.held()
 		if !more {
 			w.keys("esc", "esc") // vim's, then the box's
-			goToRow(t, w.harness, "Scrollback")
-			w.keys("enter")
+			goToRow(t, w.harness, "How far back you can scroll")
+			w.keys("enter", "enter")
 		}
 		w.keys("7")
 		w.send(saved)
@@ -643,7 +668,7 @@ func TestLeavingTellsOfTheSide(t *testing.T) {
 // reloadSettings reads the files again now, for a test that has changed them.
 func (m *Model) reloadSettings(tellServer bool) error {
 	m.filesTaken = false
-	m.takeFiles(readFiles(m.settingsFile, m.themeDir()))
+	m.takeFiles(readFiles(m.settingsFile, m.themeDir(), m.settingsLog))
 	err := m.files.settings.Err()
 	if err == nil && tellServer {
 		m.settingSaved(nil)
@@ -690,9 +715,10 @@ func TestThePageStepsOnBeforeItsWritten(t *testing.T) {
 	w := realHarness(t, `{"theme": "nord", "tabWidth": 24}`)
 	w.does(keys.Settings)
 	w.settle()
-	rows := w.m.settingsRows()
+	rows := w.m.settingsPage.rows
 	at := slices.IndexFunc(rows, func(r settingRow) bool { return r.kind == rowNumber && r.max-r.min >= 3*r.step })
 	row := rows[at]
+	row.value = nil // read from the settings each time
 	goToRow(t, w.harness, row.label)
 	was := rowValue(w.m.settingsPage.set, row).(int)
 	w.keys("right", "right", "right")

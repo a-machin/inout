@@ -17,12 +17,27 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
+// escAfter is how soon after esc has closed Settings another is one too many.
+const escAfter = 500 * time.Millisecond
+
+// escTooMany reports whether k is an esc pressed once too often on the way out
+// of Settings. It takes up to three to close it, and the next would stop a
+// session that's working. Any other key goes on at once.
+func (m *Model) escTooMany(k string) bool {
+	shut := m.settingsShut
+	if k != "esc" {
+		m.settingsShut = time.Time{}
+		return false
+	}
+	return !shut.IsZero() && m.now().Sub(shut) < escAfter
+}
+
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if m.link == linkReconnecting && m.keepForAgents(msg) {
 		return nil // the list is asked for again once the server is back
 	}
-	if k == "esc" && m.escDrag() {
+	if m.escTooMany(k) || k == "esc" && m.escDrag() {
 		return nil
 	}
 	if m.link != linkUp {
@@ -80,11 +95,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePluginList:
 		m.pluginListKey(k, msg.Text)
 		return nil
-	case modeSettings:
-		if m.settingsPage.box != nil {
-			return m.settingsBoxKey(msg)
-		}
-		return m.settingsKey(k, msg.Text)
 	case modeThemes:
 		return m.themesKey(k, msg.Text)
 	case modePins:
@@ -524,9 +534,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.TabHistory:
 		m.openTabHistory()
 	case keys.Settings:
-		m.openSettings()
+		return m.openSettings()
 	case keys.ProjectSettings:
-		m.openProjectSettings(m.pageProject())
+		return m.openProjectSettings(m.pageProject())
 	case keys.Themes:
 		m.openThemes()
 	case keys.ReopenTab:

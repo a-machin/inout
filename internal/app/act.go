@@ -48,7 +48,14 @@ const actThere = "that's where the window was already"
 func (m *Model) actOpen(a protocol.Act) bool {
 	switch a.Name {
 	case "settings", "project-settings":
-		return m.mode == modeSettings && m.settingsPage.project == a.Project
+		if !m.placeShowing() {
+			return false
+		}
+		p := m.settingsPage
+		if a.Name == "settings" {
+			return p.group != groupProject
+		}
+		return p.group == groupProject && p.here == a.Project && !p.finding()
 	case "help":
 		_, up := m.shell.float.(helpFloat)
 		return up
@@ -220,20 +227,27 @@ type actPlace struct {
 	float            Float
 	mode             mode
 	scope            Scope
+	settings         string
 	news             int
 }
 
-func (m *Model) placeNow() actPlace {
-	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, len(m.newAsks)}
+func (m *Model) actPlaceNow() actPlace {
+	settings := "" // whose are up
+	if m.placeShowing() {
+		if settings = "main"; m.settingsPage.group == groupProject {
+			settings = "project " + m.settingsPage.here
+		}
+	}
+	return actPlace{m.focused, m.here(), m.forumAsked, m.picked, m.shell.float, m.mode, m.shell.scope, settings, len(m.newAsks)}
 }
 
 // actGoes does an action that goes somewhere. What the bottom bar would say of
 // a key that got nowhere is why it didn't.
 func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
-	from, notice := m.placeNow(), m.notice
+	from, notice := m.actPlaceNow(), m.notice
 	m.notice = ""
 	cmd, why := m.actGo(a)
-	if m.placeNow() == from {
+	if m.actPlaceNow() == from {
 		if why == "" {
 			why = m.notice
 		}
@@ -245,7 +259,7 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	if why != "" {
 		return actWhy(why), cmd
 	}
-	if m.placeNow() == from {
+	if m.actPlaceNow() == from {
 		return protocol.Act{Said: actThere}, cmd
 	}
 	answer := protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
@@ -301,14 +315,12 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 	case "catch-up":
 		return m.openPage(lrCatchUp), ""
 	case "settings":
-		m.openSettings()
-		return nil, ""
+		return m.openSettings(), ""
 	case "project-settings":
 		if a.Project == "" {
 			return nil, "the top level has no settings of its own: settings opens the main ones"
 		}
-		m.openProjectSettings(a.Project)
-		return nil, ""
+		return m.openProjectSettings(a.Project), ""
 	case "help":
 		return m.openHelp(), ""
 	case "previous-session", "last-project", "go-to-needs-you", "go-back":

@@ -92,10 +92,12 @@ const maxFile = 1 << 20
 // projectOnly is the settings that aren't in the list of the main ones: what
 // only a project has, and the agent and model, which have no row there yet.
 var projectOnly = []Setting{
-	{Name: "about", Label: "About", Kind: Text, Applies: Now, def: "", check: checkAbout,
-		About: "What the project is for, in a sentence or two. It shows in column 2, and new sessions are told it."},
+	{Name: "about", Label: "What it's for", Unset: "nothing written yet", Kind: Text, Applies: Now, def: "", check: checkAbout,
+		About: "A sentence or two, shown under the project's name. Each new session in the project is given it too, so it knows what the work is.",
+		Find:  "about description summary purpose"},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
-		About: "A mark beside the project in column 1, and its name at the top of column 2. On a repo's own project it colours the heading."},
+		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project InOut makes for each code repo, the repo's heading is coloured instead.",
+		Find:  "mark label tag"},
 }
 
 // ProjectList is every setting a project can have, in the order its page
@@ -106,6 +108,9 @@ func ProjectList() []Setting {
 	for _, s := range List() {
 		if s.Project {
 			s.main = true
+			if s.Own != "" {
+				s.About = s.Own
+			}
 			out = append(out, s)
 		}
 	}
@@ -151,6 +156,12 @@ func checkAbout(v any) error {
 		return fmt.Errorf("can't be longer than %d characters", MaxAbout)
 	}
 	return nil
+}
+
+// ForProject is nil when a project can have the setting called name, or why not.
+func ForProject(name string) error {
+	_, err := projectSettingNamed(name)
+	return err
 }
 
 // projectSettingNamed is the setting a project can have called name, or why

@@ -91,7 +91,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	if code, out = b.run([]string{"r", "y"}, "load", file); code != 0 || !strings.Contains(b.settings(), `"vim": false`) {
 		t.Errorf("%d %s", code, out)
 	}
-	for _, want := range []string{"Edit program: code --wait", "Role critic: Claude can be started as this. \"Says", "Be blunt.", "Loaded."} {
+	for _, want := range []string{"Open files to edit with: code --wait", "Role critic: Claude can be started as this. \"Says", "Be blunt.", "Loaded."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}

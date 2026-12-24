@@ -181,12 +181,20 @@ func modeStates() []hintState {
 			h.server(inputMessage("a", "i1", ""))
 			return h
 		}, "⏎ ok · esc cancel"},
-		{"settings, a choice", settingsOn("Tab icons"), "⏎ next · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, a number", settingsOn("Scrollback"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, text", settingsOn("Shell"), "⏎ edit · e settings.json · j/k move · esc close"},
-		{"settings, the file's own", settingsOn("Your own keys"), "e settings.json · j/k move · esc close"},
-		{"settings, typing", settingsOn("Shell", "enter"), "⏎ save · esc cancel"},
-		{"settings, a new prefix", settingsOn("Prefix", "enter"), "esc cancel"},
+	}
+}
+
+// placeStates are the settings', which are a page of the global float and not a
+// mode.
+func placeStates() []hintState {
+	return []hintState{
+		{"settings, a choice", settingsOn("Icons in notifications and history"), "type to find · ↑/↓ move · ←/→ change · ⏎ go into it · ⇥ next group"},
+		{"settings, a text", settingsOn("Program for a shell tab"), "type to find · ↑/↓ move · ⏎ go into it · ⇥ next group"},
+		{"settings, in a choice", settingsOn("Icons in notifications and history", "enter"), "⏎ "},
+		{"settings, in a text", settingsOn("Program for a shell tab", "enter"), "⏎ type it"},
+		{"settings, typing", settingsOn("Program for a shell tab", "enter", "enter"), "⏎ save"},
+		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter"), "⏎ set a new key"},
+		{"settings, a new prefix, waiting", settingsOn("First key of a shortcut", "enter", "enter"), "esc "},
 	}
 }
 
@@ -366,8 +374,10 @@ func TestHintClickPressesItsKey(t *testing.T) {
 	})
 	t.Run("the settings page", func(t *testing.T) {
 		h, path := settingsPageHarness(t, `{}`)
-		goToRow(t, h, "Tab icons")
-		clickHint(t, h, "⏎ next")
+		goToRow(t, h, "Icons in notifications and history")
+		clickHint(t, h, "⏎ go into it")
+		h.press("right")
+		clickHint(t, h, "⏎ use it")
 		if got := fileValue(t, path, "tabIcons"); got != `"symbols"` {
 			t.Errorf("the file has tabIcons %s", got)
 		}
@@ -624,7 +634,7 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 			return h
 		}
 	}
-	states := append(modeStates(),
+	states := append(append(modeStates(), placeStates()...),
 		hintState{"the terminal", focused(BlockTerminal), "^b prefix"},
 		hintState{"Everything", focused(BlockEverything), "⏎ open"},
 		hintState{"Projects", focused(BlockProjects), "⏎ "},
@@ -648,7 +658,7 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 			if first := hintLine(hs[:1]); c.want != "" && !strings.HasPrefix(c.want, first) && !strings.HasPrefix(first, c.want) {
 				t.Errorf("the first hint is %q, want %q", first, c.want)
 			}
-			if hs[0].Press == "" && hs[0].Action == "" {
+			if hs[0].Press == "" && hs[0].Action == "" && hs[0].Key != "type" {
 				t.Errorf("the first hint, %q, only moves", hintLine(hs[:1]))
 			}
 			for _, hint := range []Hint{hs[0], hs[len(hs)-1]} {
