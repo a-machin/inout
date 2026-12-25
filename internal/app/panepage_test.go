@@ -278,8 +278,8 @@ func TestAPageTheServerRefuses(t *testing.T) {
 	}
 	h.srv.take()
 	h.dropsForum()
-	if again := h.srv.last(t, protocol.TypeForum); again.ID == ask.ID {
-		t.Errorf("asked as %q again", again.ID)
+	if pages := h.m.shell.places.pages; len(pages) != 1 || pages[0].id == ask.ID {
+		t.Errorf("the second try waits for %+v", pages)
 	}
 	h.pageOpens("forum")
 	h.wantBeside("the second try", "p-forum")
@@ -478,5 +478,22 @@ func TestAnUnopenedPageOfAProjectWithAMainAgent(t *testing.T) {
 		if got := h.m.paneTabName(paneTab{kind: "forum", project: "p"}); got != "Forum · Winter reading" {
 			t.Errorf("main %q: called %q", main, got)
 		}
+	}
+}
+
+// Search opens in place of Projects while the button is down on its row.
+func TestAPressOnProjectsThatSearchOpensOver(t *testing.T) {
+	h := pageWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: pageProjects, Project: "p",
+		Tabs: append(pageTabs(), protocol.TabInfo{ID: "h", Name: "harness", Kind: "claude", Role: "harness"})})
+	r, _ := h.m.blockRect(BlockProjects)
+	h.update(click(r.X+6, r.Y+1))
+	h.m.openSearch()
+	if h.m.searching() == nil || h.m.shell.list.held == nil {
+		t.Fatal("no search, or no press waiting")
+	}
+	h.update(release(r.X+6, r.Y+1))
+	if h.m.focused != "a" || h.m.searching() == nil {
+		t.Errorf("on %q, search %v", h.m.focused, h.m.searching())
 	}
 }

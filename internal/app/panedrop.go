@@ -38,11 +38,13 @@ func (m *Model) holdPress(c tea.MouseClickMsg) bool {
 	held := &heldPress{click: c, float: m.shell.float}
 	id, x, y := m.BlockAt(c.X, c.Y)
 	held.block = id
-	if inside := m.insideBlock(id, x, y) && m.focusable(id); inside && id == BlockList {
-		held.paneTab, held.session, held.why = m.shell.list.dragAt(m, x, y)
+	inside := m.insideBlock(id, x, y) && m.focusable(id)
+	block := m.blockAt(id) // search may be in column 1
+	if b, ok := block.(*listBlock); ok && inside {
+		held.paneTab, held.session, held.why = b.dragAt(m, x, y)
 		held.row = m.rowPressed(id, x, y)
-	} else if inside && id == BlockProjects {
-		held.paneTab, held.why = m.shell.projects.dragAt(m, y)
+	} else if b, ok := block.(*projectsBlock); ok && inside {
+		held.paneTab, held.why = b.dragAt(m, y)
 		held.row = m.rowPressed(id, x, y)
 	} else if m.shell.float == nil {
 		held.tab = m.titleAt(c.X, c.Y)
@@ -151,7 +153,7 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 	case onPane && d.why != "":
 		m.notice = d.why
 	case onPane:
-		if m.putInPane(held.paneTab, d.at, d.side) && m.mode == modePrefix {
+		if m.notice = ""; m.putInPane(held.paneTab, d.at, d.side) && m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
 		}
 	case session != nil && m.takesPress() && !m.coveredAt(e.X, e.Y):
@@ -173,7 +175,11 @@ func (m *Model) letGo(held *heldPress, release tea.MouseMsg) tea.Cmd {
 	c := held.click
 	if held.row != "" {
 		r, _ := m.blockRect(held.block)
-		y, ok := m.blockAt(held.block).(rowKeeper).RowAt(m, held.row, c.X-r.X-1)
+		b, ok := m.blockAt(held.block).(rowKeeper)
+		if !ok {
+			return nil // something else is in its place
+		}
+		y, ok := b.RowAt(m, held.row, c.X-r.X-1)
 		if !ok {
 			return nil
 		}
