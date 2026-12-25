@@ -183,8 +183,10 @@ func even(p layout.Panes) layout.Panes {
 	return p
 }
 
-// splitLast puts the session Ash was last in, that isn't a pane here already,
-// beside this one.
+// splitLast puts the tab Ash was last in, that isn't a pane here already, beside
+// this one: a session, a main agent, or the notes, a forum or a board, which
+// recentTabs leaves out. The window's own visits go when it closes, and the
+// saved sessions are next.
 func (m *Model) splitLast() {
 	if !m.isTab(m.focused) || m.nothingOpen() {
 		m.notice = noSplitSession
@@ -194,8 +196,8 @@ func (m *Model) splitLast() {
 	if i := m.splitWith(m.focused); i >= 0 {
 		here = m.splits[i]
 	}
-	for _, id := range m.recentTabs() {
-		if !here.Has(id) {
+	for _, id := range append(slices.Clone(m.visited), m.recentTabs()...) {
+		if !here.Has(id) && m.isTab(id) {
 			m.addBeside(id, layout.SideRight, layout.SideDown, layout.SideLeft, layout.SideUp)
 			return
 		}
@@ -231,11 +233,7 @@ func (m *Model) addBeside(tab string, sides ...layout.Side) {
 		m.notice = noPaneRoom
 		return
 	}
-	moved := m.splitWith(tab) >= 0
-	if m.AddPane(tab, m.focused, side) && moved {
-		t, _ := m.tabInfo(tab)
-		m.notice = sessionName(m.projects, t) + " moved here from another split"
-	}
+	m.putInPane(paneTab{tab: tab}, m.focused, side)
 }
 
 // firstSide is the first of sides of the open session with room for tab, "" for

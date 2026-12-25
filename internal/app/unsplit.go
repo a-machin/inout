@@ -133,7 +133,7 @@ func (m *Model) holdUnsplit(c tea.MouseClickMsg) bool {
 	if tab == "" {
 		return false
 	}
-	m.shell.list.held, m.shell.drag = &heldPress{click: c, tab: tab, unsplit: true}, BlockTerminal
+	m.shell.list.held, m.shell.drag = &heldPress{click: c, paneTab: paneTab{tab: tab}, unsplit: true}, BlockTerminal
 	return true
 }
 

@@ -275,6 +275,7 @@ func (m *Model) splitsArrived(msg protocol.Message) {
 // splitsReconnected is a new server in place of the old one, which may have
 // gone before it took the last change: the new one is then sent that.
 func (m *Model) splitsReconnected() {
+	m.pagesLost()
 	lost := m.splitsSeen && m.splitsTaken < m.splitsAsked
 	m.splitsAsked, m.splitsTaken = 0, 0
 	if lost {

@@ -6,6 +6,7 @@ package app
 // row it's done then, as any other press is.
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,12 +19,14 @@ import (
 // heldPress is a press that waits for its release.
 type heldPress struct {
 	click    tea.MouseClickMsg
-	tab      string // what it would drag
-	row      string // the row it's on (RowKey), "" for a pane's title
-	session  bool   // Projects takes it too
-	float    Float  // what was open then
-	dragging bool   // the pointer has left the row or title
-	unsplit  bool   // it's on the button that takes tab out of its split
+	paneTab          // what it would drag
+	why      string  // why that can't be a pane, "" when it can
+	block    BlockID // what the press was in
+	row      string  // the row it's on (RowKey), "" for a pane's title
+	session  bool    // Projects takes it too
+	float    Float   // what was open then
+	dragging bool    // the pointer has left the row or title
+	unsplit  bool    // it's on the button that takes tab out of its split
 }
 
 // holdPress keeps press c when it's on a tab that can be dragged, and reports
@@ -34,13 +37,17 @@ func (m *Model) holdPress(c tea.MouseClickMsg) bool {
 	}
 	held := &heldPress{click: c, float: m.shell.float}
 	id, x, y := m.BlockAt(c.X, c.Y)
-	if b, ok := m.blockAt(id).(*listBlock); ok && m.insideBlock(id, x, y) && m.focusable(id) {
-		held.tab, held.session = b.dragAt(m, x, y)
-		held.row = b.RowKey(m, x, y)
+	held.block = id
+	if inside := m.insideBlock(id, x, y) && m.focusable(id); inside && id == BlockList {
+		held.paneTab, held.session, held.why = m.shell.list.dragAt(m, x, y)
+		held.row = m.rowPressed(id, x, y)
+	} else if inside && id == BlockProjects {
+		held.paneTab, held.why = m.shell.projects.dragAt(m, y)
+		held.row = m.rowPressed(id, x, y)
 	} else if m.shell.float == nil {
 		held.tab = m.titleAt(c.X, c.Y)
 	}
-	if held.tab == "" {
+	if held.paneTab == (paneTab{}) && held.why == "" {
 		return false
 	}
 	m.shell.list.held, m.shell.drag = held, id
@@ -89,7 +96,7 @@ func (m *Model) stillOn(held *heldPress, x, y int) bool {
 		return m.titleAt(x, y) == held.tab
 	}
 	id, ix, iy := m.BlockAt(x, y)
-	return id == BlockList && m.rowPressed(id, ix, iy) == held.row
+	return id == held.block && m.rowPressed(id, ix, iy) == held.row
 }
 
 // notMoved reports whether window cell x, y is the one pressed, whatever is there
@@ -99,7 +106,7 @@ func (m *Model) notMoved(held *heldPress, x, y int) bool {
 		return true
 	}
 	id, _, _ := m.BlockAt(x, y)
-	return held.row != "" && id == BlockList && y == held.click.Y
+	return held.row != "" && id == held.block && y == held.click.Y
 }
 
 // heldTo is the pointer moving, or the button coming up, after a press that
@@ -144,7 +151,7 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 	case onPane && d.why != "":
 		m.notice = d.why
 	case onPane:
-		if m.AddPane(held.tab, d.at, d.side) && m.mode == modePrefix {
+		if m.putInPane(held.paneTab, d.at, d.side) && m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
 		}
 	case session != nil && m.takesPress() && !m.coveredAt(e.X, e.Y):
@@ -165,10 +172,15 @@ func (m *Model) letGo(held *heldPress, release tea.MouseMsg) tea.Cmd {
 	}
 	c := held.click
 	if held.row != "" {
-		r, _ := m.blockRect(BlockList)
-		y, ok := m.shell.list.RowAt(m, held.row, c.X-r.X-1)
+		r, _ := m.blockRect(held.block)
+		y, ok := m.blockAt(held.block).(rowKeeper).RowAt(m, held.row, c.X-r.X-1)
 		if !ok {
 			return nil
+		}
+		if held.block == BlockList {
+			if p, _, _ := m.shell.list.dragAt(m, c.X-r.X-1, y); p.project != held.project {
+				return nil // the list is another project's now
+			}
 		}
 		c.Y = r.Y + 1 + y
 	}
@@ -206,15 +218,19 @@ type paneDrop struct {
 	why  string
 }
 
-// dropPane is where a tab let go now would go, and whether the pointer is on a
-// pane at all.
+// dropPane is where what's being dragged would go, let go now, and whether the
+// pointer is on a pane at all.
 func (m *Model) dropPane() (paneDrop, bool) {
 	held, x, y := m.shell.list.held, m.shell.dragX, m.shell.dragY
 	if held == nil || !held.dragging || m.link != linkUp || !m.takesPress() ||
-		!m.isTab(held.tab) || m.nothingOpen() || !m.isTab(m.focused) || m.sideCovers() || m.coveredAt(x, y) {
+		m.nothingOpen() || !m.isTab(m.focused) || m.sideCovers() || m.coveredAt(x, y) {
 		return paneDrop{}, false
 	}
 	if id, _, _ := m.BlockAt(x, y); id != BlockTerminal && id != BlockNone {
+		return paneDrop{}, false
+	}
+	tab, ok := m.paneTabNow(held.paneTab)
+	if !ok && held.why == "" {
 		return paneDrop{}, false
 	}
 	d := paneDrop{at: m.paneAt(x, y)}
@@ -223,17 +239,21 @@ func (m *Model) dropPane() (paneDrop, bool) {
 	} else if d.at = m.focused; m.panes() != nil || !within(d.pane, x, y) {
 		return paneDrop{}, false // the strip, or outside the panel
 	}
-	if d.at == held.tab {
+	switch {
+	case held.why != "":
+		d.why = held.why
+		return d, true
+	case d.at == tab:
 		d.why = samePane
 		return d, true
 	}
-	sides := m.sidesFor(held.tab, d.at)
+	sides := m.sidesFor(tab, d.at)
 	if len(sides) == 0 {
 		d.why = noPaneRoom
 		return d, true
 	}
 	d.side = nearestSide(d.pane, x, y, sides)
-	d.rect = m.landing(held.tab, d.at, d.side)
+	d.rect = m.landing(cmp.Or(tab, "new"), d.at, d.side)
 	return d, true
 }
 
@@ -282,15 +302,14 @@ func (m *Model) dropLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 		return layers
 	}
 	if d.why != "" {
-		text := lipgloss.NewStyle().Foreground(m.theme.Text).Render(" " + d.why + " ")
+		text := lipgloss.NewStyle().Foreground(m.theme.Text).Render(ansi.Truncate(" "+d.why, d.pane.W-3, "…") + " ")
 		w := ansi.StringWidth(text)
 		top := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(strings.Repeat(m.theme.Edge.Top, w))
 		x, y := d.pane.X+(d.pane.W-w-2)/2, d.pane.Y+(d.pane.H-3)/2
 		return append(layers, lipgloss.NewLayer(m.frameRound(top, w, 1, m.theme.Muted)).X(x).Y(y),
 			lipgloss.NewLayer(text).X(x+1).Y(y+1))
 	}
-	t, _ := m.tabInfo(m.shell.list.held.tab)
-	return append(layers, m.litDrop(d.rect, m.paneName(t)))
+	return append(layers, m.litDrop(d.rect, m.paneTabName(m.shell.list.held.paneTab)))
 }
 
 // litDrop is r lit as the place a drag would end, with words in the middle.
@@ -313,8 +332,10 @@ func (m *Model) dropWords() string {
 		return ""
 	}
 	if _, out := m.unsplitDrop(); out {
-		t, _ := m.tabInfo(held.tab)
-		return "Take " + m.paneName(t) + " out of the split · esc cancels"
+		return "Take " + m.paneTabName(held.paneTab) + " out of the split · esc cancels"
+	}
+	if held.why != "" {
+		return held.why
 	}
 	d, ok := m.dropPane()
 	switch {
@@ -327,9 +348,8 @@ func (m *Model) dropWords() string {
 	case d.why != "":
 		return d.why
 	}
-	t, _ := m.tabInfo(held.tab)
 	at, _ := m.tabInfo(d.at)
 	where := map[layout.Side]string{layout.SideLeft: "to the left of", layout.SideRight: "to the right of",
 		layout.SideUp: "above", layout.SideDown: "below"}[d.side]
-	return "Put " + m.paneName(t) + " " + where + " " + m.paneName(at) + " · esc cancels"
+	return "Put " + m.paneTabName(held.paneTab) + " " + where + " " + m.paneName(at) + " · esc cancels"
 }

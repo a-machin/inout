@@ -266,6 +266,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
+		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has

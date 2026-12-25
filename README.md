@@ -263,8 +263,8 @@ Two or more tabs side by side: see [Two tabs side by side](#two-tabs-side-by-sid
 
 | Key | Action |
 | --- | --- |
-| `s` | Put another open tab beside this session, or take one out of the split |
-| `-` | Put the session you were in before this one beside it |
+| `s` | Put another tab beside this session, or take one out of the split |
+| `-` | Put the tab you were in before this one beside it |
 | `M` | Put this project's main agent on the left; again to take it out |
 | `%` / `"` | New shell in a pane on the right / below |
 | `+` | New Claude in a pane beside this one |
@@ -350,10 +350,10 @@ Whatever a click would act on lights up under the pointer.
 | Action | Result |
 | --- | --- |
 | Click in a block | Focus it |
-| Click a row | Select and open it, as `enter` does. An open tab's opens as the button comes up |
+| Click a row | Select and open it, as `enter` does. In column 2 a tab's or a page's opens as the button comes up, and so does the Main harness |
 | Wheel | Scroll the block under the pointer, without moving focus, by `wheelLines` |
 | Drag a session onto a project in column 1 | Move it there |
-| Drag a row with an open tab onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
+| Drag a row of column 2, or the Main harness, onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
 | Drag a pane by its title | Move it to another side of a pane, or onto column 2 or Projects to take it out of the split |
 | Click `▯ ▯` at the right of a pane's title | Take it out of the split. Its tab stays open |
 | Click `◫` and the name after it in the session's title | Go to its side view |
@@ -383,7 +383,7 @@ Press `ctrl+b`, let go, then the second key:
 | Key | What it does |
 | --- | --- |
 | `ctrl+b` `M` | Puts this project's main agent on the left of the session you're in, or on another side if there's no room. Again from that session takes it out |
-| `ctrl+b` `-` | Puts the session you were in before this one beside it. You stay where you are |
+| `ctrl+b` `-` | Puts the tab you were in before this one beside it, notes, a forum or a board too. You stay where you are |
 | `ctrl+b` `%` / `ctrl+b` `"` | Opens a new shell on the right / below, and you type in it |
 | `ctrl+b` `+` | Opens a new Claude beside this session, and you type in it |
 | `ctrl+b` `;` | Goes to the pane you were in before this one. Again comes back |
@@ -409,10 +409,10 @@ With no split these keys go to the program too. To send one to the program in a 
 
 With the keyboard, press `ctrl+b` then `s` ("Split with another tab" in the palette):
 
-1. Pick the tab. Every other open tab is listed, main agents, forums, boards and notes too.
+1. Pick the tab. Every other open tab is listed, main agents, forums, boards and notes too. The notes, forum and board of the project column 2 is on are there even when they aren't open yet.
 2. Choose its side with an arrow, or `h` `j` `k` `l` as in vim. `enter` takes the first side with room, and `esc` cancels.
 
-With the mouse, drag the tab's row from column 2 onto the panel. The part it will take lights up, and it goes there when you let go. `esc` cancels. In a split, drag a pane by its title to move it.
+With the mouse, drag the tab's row from column 2 onto the panel. The part it will take lights up, and it goes there when you let go. `esc` cancels. Notes, Forum and Board can be dragged whether or not they're open: one that isn't opens straight into the pane. So can the Main harness from Projects, while it's running. A row that can't be a pane, such as Overview, says why. In a split, drag a pane by its title to move it.
 
 You carry on typing where you were. A tab is in one split at a time, so one that's already in another leaves it.
 
