@@ -497,3 +497,38 @@ func TestAPressOnProjectsThatSearchOpensOver(t *testing.T) {
 		t.Errorf("on %q, search %v", h.m.focused, h.m.searching())
 	}
 }
+
+// A forum in a pane is on show, so its posts aren't new, wherever the keys are.
+func TestAForumInAPaneIsSeen(t *testing.T) {
+	news := func(h *harness, latest string, n int) {
+		projects := slices.Clone(pageProjects)
+		projects[0].ForumNew, projects[0].ForumLatest = n, &protocol.ForumPost{ID: latest}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pageTabs("forum"), Projects: projects, Project: "p"})
+	}
+	seen := func(h *harness, when string) {
+		t.Helper()
+		if msg := h.srv.last(t, protocol.TypeForumSeen); msg.Project != "p" || h.m.focused == "p-forum" {
+			t.Errorf("%s: %+v, on %q", when, msg, h.m.focused)
+		}
+	}
+	h := pageWindow(t)
+	h.dropsForum()
+	ask := h.srv.last(t, protocol.TypeForum)
+	news(h, "p1", 3)
+	h.srv.none(t, protocol.TypeForumSeen) // it isn't on show yet
+	h.server(protocol.Message{Type: protocol.TypeForum, ID: ask.ID, Tab: "p-forum", Project: "p"})
+	seen(h, "put in a pane")
+	news(h, "p1", 0)
+	news(h, "p2", 1)
+	seen(h, "a post arrives")
+
+	h.m.goToTab("b") // away from the split
+	h.update(nil)
+	news(h, "p2", 0)
+	h.srv.take()
+	news(h, "p3", 1)
+	h.srv.none(t, protocol.TypeForumSeen)
+	h.m.goToTab("a")
+	h.update(nil)
+	seen(h, "back in the split")
+}

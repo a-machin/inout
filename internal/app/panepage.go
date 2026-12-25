@@ -77,6 +77,7 @@ func (m *Model) putInPane(p paneTab, at string, side layout.Side) bool {
 	if !m.AddPane(tab, at, side) {
 		return false
 	}
+	m.shell.list.forumTabs(m) // a forum's posts are on show now
 	t, _ := m.tabInfo(tab)
 	if p.kind == "board" && t.ProjectID != p.project {
 		m.send(protocol.Message{Type: protocol.TypeBoard, Project: p.project, Stay: true}) // it's this project's now, as when Ash goes to it

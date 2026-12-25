@@ -14,7 +14,7 @@ import (
 
 // What the bottom bar says when one of them does nothing.
 const (
-	noLastToAdd  = "No previous session to put here"
+	noLastToAdd  = "No previous tab to put here"
 	noMainOpen   = "This project's main agent isn't open"
 	isMainAgent  = "This is the main agent"
 	paneFills    = "This pane fills the panel"

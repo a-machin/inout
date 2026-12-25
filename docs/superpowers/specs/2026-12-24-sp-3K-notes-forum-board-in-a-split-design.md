@@ -55,3 +55,4 @@ Picked the third. The server already opens these without moving the window, for 
 - **A press on Overview, Catch me up, a harness or Global float acts as the button comes up,** as on any other row that can be dragged.
 - **A repo's projects share one board.** It's listed once, as the board of the project in view, and becomes that project's when it's added, as it does when Ash goes to it.
 - **If the server restarts before it answers,** the bar says the page didn't open, and trying again works.
+- **A forum in a pane counts as seen,** as one in the project float does, so its row doesn't say "3 new" beside the posts themselves. That's so wherever the keys are.
