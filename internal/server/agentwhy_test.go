@@ -30,7 +30,9 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 		"agents/plain.json":   `{"name": "Mine", "command": ["no-such-program"], "prompt": ["{prompt}"]}`,
 		"roles/cut.md":        "---\nname: cut\ndescription: Helps.\ninout:\n  plugins: sk-Madeup-12345\n---\nHelp.\n",
 		"roles/field.md":      "---\nname: field\nsk-Madeup-12345678: x\n---\nHelp.\n",
-		"roles/plain.md":      "---\nname: plain\ncolours: x\n---\nHelp.\n",
+		"agents/claude.json":  `{"command": ["claude", Madeup-3]}`,
+		"roles/valid.md":      "---\nname: valid\ndescription: \"Uses password: Madeup-4\"\n---\nHelp.\n",
+		"roles/plain.md":      "---\nname: plain\ncolours: x\n---\nNever write a password: ask the user.\n",
 	} {
 		must(t, os.MkdirAll(filepath.Dir(filepath.Join(config, file)), 0o700))
 		must(t, os.WriteFile(filepath.Join(config, file), []byte(text), 0o600))
@@ -52,6 +54,12 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 		call("role "+id, "start-session", map[string]any{"role": id, "prompt": "Go."})
 		loadRole(id)
 	}
+	for _, id := range []string{"model", "broken", "program", "plain"} {
+		call("a tab on "+id, "new-tab", map[string]any{"kind": "agent", "agent": id})
+	}
+	call("agents", "agents-list", nil)
+	t.Setenv("PATH", t.TempDir())
+	call("a claude tab", "new-tab", map[string]any{"kind": "claude"})
 	call("roles", "roles-list", nil)
 	said["the log"] = logged.String()
 	for what, text := range said {
@@ -59,7 +67,7 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 			t.Errorf("%s says one: %s", what, text)
 		}
 	}
-	for what, want := range map[string]string{"agent plain": "no-such-program", "role plain": "colours", "roles": "colours", "agent model": "not shown, as it looks like"} {
+	for what, want := range map[string]string{"agent plain": "no-such-program", "role plain": "colours", "roles": "colours", "agents": "not installed", "a claude tab": "claude.json", "agent model": "not shown, as it looks like"} {
 		if !strings.Contains(said[what], want) {
 			t.Errorf("%s doesn't say %q: %s", what, want, said[what])
 		}

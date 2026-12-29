@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -754,12 +755,12 @@ func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	c, err := s.chooseForAgent(pick, roles.Role{}, project)
 	if err != nil {
 		return nil, err
 	}
 	if a.Kind == "claude" && !isClaude(c.Agent) {
-		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", setupfile.Said(c.Agent.Name()))
 	}
 	return &c, nil
 }

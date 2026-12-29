@@ -251,14 +251,14 @@ func (ts *Tabs) plainClaude() error {
 	_, _, wrong := agent.Open(paths.Agents()).Get(agent.Default)
 	switch {
 	case wrong != nil: // so InOut's own was tried, and isn't there
-		why = wrong.Error()
+		why = setupfile.FileWhy(paths.ConfigDir(), "agent", agent.Default, wrong)
 	case !notInstalled(err):
 	case errors.As(err, &missing) && missing.Name != "claude": // a person's own claude.json names it
 		why = fmt.Sprintf("%s runs %s, which isn't installed", c.Agent.Name(), missing.Name)
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why)
+	return errors.New(setupfile.Said(why))
 }
 
 // noClaude is that there's no Claude for a harness (the main one or a

@@ -162,9 +162,9 @@ func (s *Server) createdNote(role roles.Role, project string, a projectCreateArg
 	if err != nil {
 		return "The project's agent can't be started: " + err.Error()
 	}
-	runs := c.Agent.Name()
+	runs := setupfile.Said(c.Agent.Name())
 	if c.Model != "" {
-		runs += " on " + c.Model
+		runs += " on " + setupfile.Said(c.Model)
 	}
 	return "Sessions started in this project run " + runs + ", unless their role or start_session says otherwise. Its main agent always runs Claude."
 }
@@ -175,7 +175,7 @@ func mainNote(role roles.Role) string {
 	if role.Agent == "" || role.Agent == agent.Default {
 		return ""
 	}
-	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, role.Agent)
+	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, setupfile.Said(role.Agent))
 }
 
 // roleInfo is one role as roles-list gives it.
@@ -256,7 +256,7 @@ func (s *Server) registerHarnessCalls() {
 			out.Problems = rolesWhy(err)
 		}
 		for _, r := range list {
-			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
+			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: setupfile.Said(r.Description), About: setupfile.Said(r.Describe())})
 		}
 		return out, nil
 	}
@@ -734,7 +734,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		}
 	}
 	if err := s.tabs.plainClaude(); err != nil {
-		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", startWhy(err, agent.Default))
+		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
 	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
