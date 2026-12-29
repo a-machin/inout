@@ -67,7 +67,8 @@ type finding struct {
 	failure
 	now      bool // this run was of the commit the branch started from, so there's nothing to compare
 	base     tally
-	baseAway int // how many commits before that one base's runs were
+	mixed    bool // where base's runs were has some of this branch's own work in it
+	baseAway int  // how many commits before that one base's runs were
 	others   tally
 	sessions int // that others failed in
 	own      tally
@@ -84,7 +85,7 @@ func lookUp(runs []record, this record, failures []failure, b start) []finding {
 }
 
 func (f failure) lookUp(runs []record, this record, b start) finding {
-	found := finding{failure: f, now: this.Clean && this.Commit == b.commit}
+	found := finding{failure: f, mixed: b.mixed, now: this.Clean && this.Commit == b.commit}
 	near := map[int]*tally{}
 	passes, fails := map[string]bool{}, map[string]bool{}
 	if this.Clean {
@@ -134,7 +135,7 @@ func (f failure) lookUp(runs []record, this record, b start) finding {
 // failsToo reports whether it's known to fail without the change: each time, on
 // the very commit.
 func (f finding) failsToo() bool {
-	return !f.now && f.base.ran > 0 && f.base.failed == f.base.ran && f.baseAway == 0
+	return !f.now && !f.mixed && f.base.ran > 0 && f.base.failed == f.base.ran && f.baseAway == 0
 }
 
 // sometimes reports whether it fails now and then.
@@ -181,6 +182,8 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 	}
 	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
+	case t.failed > 0 && f.mixed:
+		return fmt.Sprintf("not known. It failed, %d of %s, but some of this branch's earlier work is in there, so it may be yours.", t.failed, on)
 	case t.failed == t.ran:
 		return fmt.Sprintf("it failed too, %d of %s.", t.failed, on)
 	case t.failed > 0:
@@ -228,6 +231,9 @@ func baseWords(this record, code int, b start) string {
 		pass, fail = pass+len(p.Pass), fail+len(p.Fail)
 	}
 	on := "\nOn " + b.where(0) + ", without your change: "
+	if b.mixed {
+		on = "\nOn " + b.where(0) + ", which has some of this branch's earlier work in it: "
+	}
 	switch {
 	case pass+fail > 0:
 		return fmt.Sprintf("%s%d failed, %d passed.\n", on, fail, pass)
@@ -254,7 +260,7 @@ func (s *summary) add(found []finding, failed bool) {
 		s.Tests++
 		s.One = f.test
 		switch {
-		case f.now:
+		case f.now, f.mixed && f.base.failed > 0: // it isn't known
 		case f.failsToo():
 			s.Too++
 		case f.base.failed > 0:

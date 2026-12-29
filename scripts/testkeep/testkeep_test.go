@@ -450,6 +450,49 @@ func TestWhereABranchStartedAfterAMerge(t *testing.T) {
 	r.commit("still more")
 	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1 again", "batch-1")
 	from("merging back what has its own work", later)
+	if findBase("", readState("")).mixed {
+		t.Error("the merge before has none of its own work in it")
+	}
+
+	r.git("switch", "-q", "batch-1")
+	last := r.commit("later still on the batch")
+	r.git("switch", "-q", "login-page")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1 a third time", "batch-1")
+	from("merging it once more", last)
+	if !findBase("", readState("")).mixed {
+		t.Error("nothing says its own work is in what it merged")
+	}
+}
+
+// Where the start has some of the branch's own work in it, a failure there may
+// be the branch's own, so it isn't said to fail without the change.
+func TestAFailureWhereItsOwnWorkIsMayBeItsOwn(t *testing.T) {
+	b := start{name: "batch-2", commit: "base", away: map[string]int{"base": 0}, mixed: true}
+	mine := record{Session: "me", Commit: "mine", Clean: true}
+	f := []failure{{pkg: "app", test: "TestSave"}}
+	run := func(fail bool) record {
+		p := result{Pass: []string{"TestSave"}}
+		if fail {
+			p = result{Fail: map[string][]string{"TestSave": nil}}
+		}
+		return record{Session: "a", Commit: "base", Clean: true, At: 1, Packages: map[string]result{"app": p}}
+	}
+	found := lookUp([]record{run(true)}, mine, f, b)
+	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "not known. It failed, 1 of 1 run on batch-2") || !strings.Contains(got, "work is in there") {
+		t.Errorf("failed there: %s", got)
+	}
+	var s summary
+	s.add(found, true)
+	if s.Too+s.Before+s.Not != 0 {
+		t.Errorf("the block says it's known: %s", s.line())
+	}
+	found = lookUp([]record{run(false)}, mine, f, b)
+	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "Look at your change first") {
+		t.Errorf("passed there: %s", got)
+	}
+	if got := baseWords(run(true), 1, b); strings.Contains(got, "without your change") || !strings.Contains(got, "1 failed") {
+		t.Errorf("-base there: %s", got)
+	}
 }
 
 // Another branch's work that both have merged isn't this one's own.

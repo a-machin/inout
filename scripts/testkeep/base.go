@@ -47,6 +47,9 @@ type start struct {
 	away map[string]int
 	// itself is a change made on that branch, with none of its own.
 	itself bool
+	// mixed is that some of the branch's own line of work was in what it merged
+	// last, so a failure there may be the branch's own.
+	mixed bool
 }
 
 // findBase is the commit that st's branch started from: where its own line of
@@ -54,6 +57,7 @@ type start struct {
 // not by what a branch contains, a branch that has since been merged there
 // still started where it left. One that has merged main or a batch in starts at
 // what it merged last, unless its own work went there since the merge before.
+// If it went there earlier the start still moves, and is mixed.
 // main has nothing it started from: there it's the commit before the change.
 func findBase(dir string, st gitState) start {
 	line := func(ref string) []string {
@@ -86,9 +90,9 @@ func findBase(dir string, st gitState) start {
 		for i, c := range theirs {
 			at[c] = i
 		}
-		d, i := meets(dir, own, merged, at)
+		d, i, mixed := meets(dir, own, merged, at)
 		if d >= 0 && (nearest < 0 || d < nearest || d == nearest && i < tip) {
-			best = start{name: ref, commit: theirs[i], away: away(theirs, i)}
+			best = start{name: ref, commit: theirs[i], away: away(theirs, i), mixed: mixed}
 			nearest, tip = d, i
 		}
 	}
@@ -100,37 +104,41 @@ func findBase(dir string, st gitState) start {
 
 // meets is where own, a branch's line of commits, last met another's: how far
 // down own, and where on the other line, whose commits are at. -1 is never.
-func meets(dir string, own []string, merged map[string][]string, at map[string]int) (d, i int) {
+// mixed is that what own had before then was partly there already.
+func meets(dir string, own []string, merged map[string][]string, at map[string]int) (d, i int, mixed bool) {
 	for d, c := range own {
 		if i, ok := at[c]; ok {
-			return d, i
+			return d, i, false
 		}
 		for _, m := range merged[c] {
 			i, ok := at[m]
 			if !ok || d+1 >= len(own) {
 				continue
 			}
-			// What this branch had before the merge may have been merged there
-			// first. Then a run there isn't one without the change.
-			shared, _ := git(dir, "merge-base", own[d+1], m)
-			if _, theirs := at[shared]; theirs {
-				return d, i
-			}
-			// Or they share another branch's work, which both merged. It's this
-			// one's own if the first commit after it left is in there.
-			first := own[d+1]
+			// The first commit of its own, if it had one before this merge. When
+			// that isn't in there, none of its work is.
+			first := ""
 			for _, c := range own[d+1:] {
 				if _, theirs := at[c]; theirs {
 					break
 				}
 				first = c
 			}
+			if first == "" {
+				return d, i, false
+			}
 			if _, err := git(dir, "merge-base", "--is-ancestor", first, m); err != nil {
-				return d, i
+				return d, i, false
+			}
+			// It is. If it went there since the merge before, that merge is the
+			// start. Otherwise this one is, with some of its work in it.
+			shared, _ := git(dir, "merge-base", own[d+1], m)
+			if _, theirs := at[shared]; theirs {
+				return d, i, true
 			}
 		}
 	}
-	return -1, 0
+	return -1, 0, false
 }
 
 // before is the commit before the change, on own, the line of commits it's on.
