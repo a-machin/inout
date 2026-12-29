@@ -536,6 +536,7 @@ func TestAWatcherThatDoesNotClaimHasGivenWhatItHas(t *testing.T) {
 // claiming opens a watcher that claims.
 func claiming(t *testing.T, srv *Server, tab string) *testClient {
 	t.Helper()
+	callsFrom(t, srv.tabs.Get(tab).Term.ProgramPID())
 	c := pipeClient(t, srv)
 	c.send(protocol.Message{Type: protocol.TypeCall, ID: "w", Op: "deliveries-watch", Caller: tab, Args: json.RawMessage(`{"session":"s1","claims":true}`)})
 	c.next("watching", isType("watching"))

@@ -29,6 +29,7 @@ func aProgramApart(t *testing.T) int {
 	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	must(t, err)
 	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	eventually(t, 10*time.Second, "the sleep", func() bool { return proc.Name(pid) == "sleep" }) // it's a copy of sh at first
 	return pid
 }
 
