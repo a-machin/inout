@@ -1,6 +1,7 @@
 package setupfile
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -59,9 +60,9 @@ func agentFields(d agent.Definition) map[string]json.RawMessage {
 	return saved.File
 }
 
-// chain is the agent id's file and those it's made from, the nearest first.
+// agentChain is the agent id's file and those it's made from, the nearest first.
 // One InOut ships has no file in dir, and ends it.
-func chain(dir, id string) (ids []string) {
+func agentChain(dir, id string) (ids []string) {
 	for len(ids) < 20 {
 		ids = append(ids, id)
 		data, err := readFile(filepath.Join(dir, "agents", id+".json"))
@@ -77,9 +78,27 @@ func chain(dir, id string) (ids []string) {
 	return ids
 }
 
+// chain is what's in the file id of f in config folder dir, and in those it's
+// made from.
+func chain(dir string, f folder, id string) (files []Item) {
+	for len(files) < 20 {
+		data, err := readFile(filepath.Join(dir, f.name, id+f.ext))
+		if err != nil {
+			break
+		}
+		files = append(files, Item{id, data})
+		next := textField(data, "extends")
+		if next == "" || next == id {
+			break
+		}
+		id = next
+	}
+	return files
+}
+
 // shippedBase is the shipped agent that id is made from, or no agent.
 func shippedBase(dir, id string) agent.Definition {
-	ids := chain(dir, id)
+	ids := agentChain(dir, id)
 	d, _, _ := agent.Shipped().Get(ids[len(ids)-1]) // none when there isn't one
 	return d
 }
@@ -93,7 +112,7 @@ func program(d agent.Definition) (command []string) {
 // notHere says that d's program isn't on this computer, "" when it is.
 func (c Computer) notHere(d agent.Definition) string {
 	if command := program(d); len(command) > 0 && !c.Program(command[0]) {
-		return clean(command[0]) + " isn't on this computer"
+		return Said(clean(command[0])) + " isn't on this computer"
 	}
 	return ""
 }
@@ -102,7 +121,7 @@ func (c Computer) notHere(d agent.Definition) string {
 func (c Computer) cantStart(dir, id string) string {
 	d, _, err := agentsIn(dir).Get(id)
 	if err != nil {
-		return agentWhy(err)
+		return c.agentWhy(dir, id, err)
 	}
 	return c.notHere(d)
 }
@@ -131,7 +150,7 @@ func (c Computer) agentNeeds(staged, id string, _ []byte, items []Item) error {
 			continue
 		}
 		blame := ""
-		for _, from := range chain(staged, a.ID) {
+		for _, from := range agentChain(staged, a.ID) {
 			if slices.ContainsFunc(items, func(i Item) bool { return i.ID == from }) {
 				blame = from
 			}
@@ -151,20 +170,39 @@ func hasCommand(file []byte) bool {
 }
 
 // agentRun is what InOut would start for the agent id: its command, and how
-// it differs from the shipped one it's made from.
+// it differs from the shipped one it's made from. What comes from an agent's
+// file on this computer isn't said when it looks like a password.
 func (c Computer) agentRun(dir, id string, _ []byte) Run {
 	d, _, err := agentsIn(dir).Get(id)
 	if err != nil {
 		return Run{} // it was checked
 	}
+	fields, from := agentFields(d), shippedBase(dir, id)
+	given := map[string]json.RawMessage{} // what the setup's files have
+	for _, of := range agentChain(dir, id) {
+		data, err := readFile(filepath.Join(dir, "agents", of+".json"))
+		if here, _ := readFile(filepath.Join(c.ConfigDir, "agents", of+".json")); err != nil || bytes.Equal(data, here) {
+			continue
+		}
+		for name, v := range fileFields(data) {
+			if given[name] == nil { // the nearest counts
+				given[name] = v
+			}
+		}
+	}
+	hidden := func(name string) bool {
+		return !sameJSON(given[name], fields[name]) && LooksSecret(name, fields[name])
+	}
 	does := "sessions with this agent run " + words(program(d)) + "."
+	if hidden("command") {
+		does = "sessions with this agent run a command that's " + NotSaid + "."
+	}
 	if _, _, err := agent.Shipped().Get(id); err == nil {
 		does += " It takes the place of InOut's own " + id + ", for every session that runs it."
 	}
-	if why := c.notHere(d); why != "" {
+	if why := c.notHere(d); why != "" && !hidden("command") {
 		does += " It can't start yet: " + why + "."
 	}
-	fields, from := agentFields(d), shippedBase(dir, id)
 	base := agentFields(from)
 
 	// A name InOut doesn't know is the file's own words, so it's quoted.
@@ -178,10 +216,17 @@ func (c Computer) agentRun(dir, id string, _ []byte) Run {
 		}
 		switch field.Field {
 		case "state", "models", "conversation":
+			if hidden(field.Field) {
+				continue
+			}
 			odd += " In " + field.Field + ", " + clean(field.Text) + "."
 		default:
 			unknown[field.Field] = true
-			odd += " InOut doesn't know its field " + quoted(field.Field) + ", so that does nothing."
+			name := quoted(field.Field)
+			if given[field.Field] == nil {
+				name = Said(name)
+			}
+			odd += " InOut doesn't know its field " + name + ", so that does nothing."
 		}
 	}
 	for _, name := range sorted(fields) {
@@ -189,9 +234,13 @@ func (c Computer) agentRun(dir, id string, _ []byte) Run {
 		if name == "command" || name == "state" || unknown[name] || json.Unmarshal(fields[name], &args) != nil || len(args) == 0 || sameJSON(fields[name], base[name]) {
 			continue
 		}
+		if hidden(name) {
+			does += " What it adds for " + clean(name) + " is " + NotSaid + "."
+			continue
+		}
 		does += " For " + clean(name) + " it adds " + words(args) + "."
 	}
-	if models := d.ModelChoices(); len(models) > 0 && !sameJSON(fields["models"], base["models"]) {
+	if models := d.ModelChoices(); len(models) > 0 && !hidden("models") && !sameJSON(fields["models"], base["models"]) {
 		var list []string
 		for _, m := range models {
 			list = append(list, quoted(m.ID)+" as "+quoted(m.Name))
@@ -242,16 +291,17 @@ func (c Computer) roleNeeds(dir, id string, data []byte, _ []Item) error {
 		return err
 	}
 	if _, _, err := agentsIn(dir).Get(r.Agent); err != nil {
-		return fmt.Errorf("it's for the agent %s, which can't be used here: %s", r.Agent, agentWhy(err))
+		return fmt.Errorf("it's for the agent %s, which can't be used here: %s", r.Agent, c.agentWhy(dir, r.Agent, err))
 	}
 	return nil
 }
 
-func agentWhy(err error) string {
+// agentWhy is err, about the agent id in config folder dir.
+func (c Computer) agentWhy(dir, id string, err error) string {
 	if errors.Is(err, agent.ErrUnknown) {
 		return "there's no file for it, here or in the setup"
 	}
-	return reason(err)
+	return c.whyNot(err, dir, folder{name: "agents", ext: ".json"}, id)
 }
 
 // agentAndModel settles the agent and model settings of given, which go
@@ -278,7 +328,7 @@ func (c Computer) agentAndModel(given, here []settings.Part, staged string) (use
 	why := c.cantStart(staged, theirs)
 	drop := func(p settings.Part, why string) {
 		if p.Setting.Name != "" {
-			left = append(left, Left{label(p), clean(why)})
+			left = append(left, Left{label(p), Said(clean(why))})
 		}
 		given = slices.DeleteFunc(slices.Clone(given), func(q settings.Part) bool { return q.Setting.Name == p.Setting.Name && q.Wrong == "" })
 	}
