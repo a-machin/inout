@@ -108,19 +108,32 @@ func TestLowStillFlagsAQuestion(t *testing.T) {
 	}
 	h.notify("claude/stop", map[string]any{"tab": "t1", "session": "s1", "cwd": project, "transcriptPath": path})
 	h.wait("the flag", "tab/flag", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Shall I push it?" })
-	again := func() int {
+	stop := func() {
 		h.notify("claude/stop", map[string]any{"tab": "t1", "session": "s1", "cwd": project, "transcriptPath": path})
-		time.Sleep(200 * time.Millisecond)
-		return h.count("tab/flag", nil)
 	}
-	if n := again(); n != 1 {
+	stop()
+	time.Sleep(200 * time.Millisecond)
+	if n := h.count("tab/flag", nil); n != 1 {
 		t.Fatalf("%d flags for one turn", n)
 	}
-	h.prompt("t1", "not yet", "")
-	if n := again(); n != 2 {
-		t.Fatalf("%d flags once it's asked again, want 2", n)
-	}
+	h.prompt("t1", "<b>not yet</b>, tidy it more", "")
+	stop()
+	eventually(t, "a flag once it's asked again", func() bool { return h.count("tab/flag", nil) == 2 })
 	if ran(logs) {
 		t.Fatal("it ran a model")
+	}
+
+	// A record of this turn asked for by hand, and slow: by the time it's
+	// written the user has replied and been asked again.
+	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Slow", "for_you": "Shall I push it?"}))
+	t.Setenv("FAKE_SLEEP", "2")
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+	eventually(t, "the record to start", func() bool { return ran(logs) })
+	h.prompt("t1", "not yet", "")
+	stop()
+	eventually(t, "the third turn's flag", func() bool { return h.count("tab/flag", nil) == 3 })
+	h.rowDetail("the slow record", "Slow")
+	if n := h.count("tab/flag", nil); n != 3 {
+		t.Fatalf("%d flags once the slow record is written, want 3", n)
 	}
 }

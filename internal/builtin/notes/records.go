@@ -57,15 +57,16 @@ type flagged struct {
 }
 
 // notUsers starts a prompt that isn't the user's: a background task or another
-// session reporting back. What they pasted is theirs.
-var notUsers = regexp.MustCompile(`^\s*(<[a-z][a-z-]*[\s>]|Another Claude session sent a message)`)
+// session reporting back. Text an agent typed into the tab can't be told from
+// theirs.
+var notUsers = regexp.MustCompile(`^(<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]|Another Claude session sent a message)`)
 
 // prompted is a prompt sent to a tab's Claude. One of the user's makes the next
 // turn to end a new one, so that a question asked again in it flags again. Only
 // once it has ended: until then a record is still of the turn before.
 func (p *plugin) prompted(tab, prompt string) {
 	own := strings.TrimSpace(prompt)
-	if tab == "" || conversation.FromInOut(own) || notUsers.MatchString(own) && !strings.HasPrefix(own, "<pasted") {
+	if tab == "" || own == "" || conversation.FromInOut(own) || notUsers.MatchString(own) {
 		return
 	}
 	p.recMu.Lock()
@@ -346,8 +347,9 @@ func (p *plugin) label(id, mark string) {
 }
 
 // flag lights the tab up with line, unless it's empty, the tab is lit up
-// already (Claude flagged it itself) or it's the line last flagged for the
-// tab and the user hasn't begun a turn since.
+// already (Claude flagged it itself), it's the line last flagged for the tab and
+// the user hasn't begun a turn since, or a later turn has flagged: this one's
+// record was slow.
 func (p *plugin) flag(id, line string, turn int) {
 	line = cleanLook(line)
 	if line == "" {
@@ -359,7 +361,8 @@ func (p *plugin) flag(id, line string, turn int) {
 	}
 	p.recMu.Lock()
 	now := flagged{line, turn}
-	same := p.flagged[id] == now
+	last := p.flagged[id]
+	same := last == now || turn < last.turn
 	if !same {
 		if p.flagged == nil {
 			p.flagged = map[string]flagged{}

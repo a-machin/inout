@@ -322,6 +322,7 @@ func TestTheSameQuestionAskedAgainFlagsAgain(t *testing.T) {
 
 	// A turn begun by something other than the user.
 	for i, prompt := range []string{
+		"", // Claude's own, as when something in the background is done
 		"<task-notification>\n<task-id>b1</task-id>", "Another Claude session sent a message:\nhello",
 		"<cross-session-message from=\"x\">hello</cross-session-message>",
 	} {
