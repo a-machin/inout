@@ -59,6 +59,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if press && m.holdUnsplit(c) {
+		return nil // while arranging too, for its release
+	}
 	if m.popupMode() {
 		return nil
 	}
@@ -120,13 +123,18 @@ func (m *Model) offerTop() int {
 }
 
 // afterAnswer reports whether the mouse does nothing as a click has just
-// answered a y/n question: the rest of that click, and any press within
+// answered a y/n question, or taken a pane out of its split: the rest of that click, and any press within
 // doubleClick with what follows it, as it may be the second of one. The first
 // took the box away, so they'd be on whatever was under it.
 func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
 	switch msg.(type) {
 	case tea.MouseClickMsg:
 		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < doubleClick
+		last := m.pressedAt
+		m.pressedAt = m.now()
+		if m.mode == modeConfirm && m.confirm.asked != "" && !last.IsZero() && !last.After(m.confirm.opened) && m.now().Sub(last) < doubleClick {
+			m.deadPress = true // the second of a double-click that a command's question opened in the middle of
+		}
 		return m.deadPress
 	case tea.MouseReleaseMsg:
 		dead := m.deadPress
@@ -205,6 +213,10 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 			return m.confirmKey("n"), true
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
+			if m.confirm.asked != "" {
+				m.answerAsk(k) // no wait, as a click on it can't be typing
+				return nil, true
+			}
 			return m.confirmKey(k), true
 		}
 		return nil, true
