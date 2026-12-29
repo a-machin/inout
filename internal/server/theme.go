@@ -292,7 +292,7 @@ func (s *Server) turnSide() (string, error) {
 		return "", errors.New("the theme isn't one for light and one for dark, so there's no other side: the settings tool's theme setting changes it")
 	}
 	if _, err := theme.Load(s.themeDir(), set.For(!s.themed.light)); err != nil {
-		return "", fmt.Errorf("the other one can't be shown: %w", err)
+		return "", errors.New("the other one can't be shown: " + setupfile.FileWhy(s.themeDir(), "theme", set.For(!s.themed.light), err))
 	}
 	s.sideTo(!s.themed.light, nil)
 	side := "dark"

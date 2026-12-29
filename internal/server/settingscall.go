@@ -526,7 +526,7 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 		case settingslog.Returns(settings.Move{Name: name}, had, d):
 			names = append(names, name)
 		default:
-			stay = append(stay, visible(name))
+			stay = append(stay, setupfile.Said(visible(name)))
 		}
 	}
 	for _, v := range settings.List() {
@@ -545,12 +545,12 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		var its map[string]json.RawMessage
 		if json.Unmarshal(plugins[id], &its) != nil {
-			stay = append(stay, visible("plugins."+id))
+			stay = append(stay, setupfile.Said(visible("plugins."+id)))
 			continue
 		}
 		for _, key := range slices.Sorted(maps.Keys(its)) {
 			if strings.Contains(id+key, ".") { // a name with one can't be said
-				stay = append(stay, visible("plugins."+id+"."+key))
+				stay = append(stay, setupfile.Said(visible("plugins."+id+"."+key)))
 				continue
 			}
 			add("plugins." + id + "." + key)
@@ -668,7 +668,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		}
 		asks = asks || settings.AsksFirst(m.Name)
 		set, known := settings.Named(m.Name)
-		label := visible(m.Name)
+		label := setupfile.Said(visible(m.Name)) // a name in the file can be one too
 		if known {
 			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
 		}

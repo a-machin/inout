@@ -22,6 +22,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -75,6 +76,14 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
+	out, err := s.themesDone(caller, a)
+	if err != nil { // it can quote a theme's file
+		return nil, errors.New(setupfile.FileWhy(s.themeDir(), "theme", cmp.Or(a.ID, s.tabs.cfg().Theme.For(s.lightSide())), err))
+	}
+	return out, nil
+}
+
+func (s *Server) themesDone(caller string, a themesAsked) (any, error) {
 	r, err := s.callerRecord("themes", caller)
 	if err != nil {
 		return nil, err
@@ -253,9 +262,9 @@ func (s *Server) themeNeeded(files configfile.Folder, id string) error {
 func (s *Server) themeList(files configfile.Folder) []themeListed {
 	out := []themeListed{}
 	for _, e := range files.List() {
-		t := themeListed{ID: e.ID, Name: theme.CleanName(e.Name), Own: e.Own, InUse: s.themeInUse(e.ID)}
+		t := themeListed{ID: e.ID, Name: setupfile.Said(theme.CleanName(e.Name)), Own: e.Own, InUse: s.themeInUse(e.ID)}
 		if e.Err != nil {
-			t.Wrong = e.Err.Error()
+			t.Wrong = setupfile.FileWhy(s.themeDir(), "theme", e.ID, e.Err)
 		}
 		out = append(out, t)
 	}
@@ -273,9 +282,9 @@ func (s *Server) themeSaid(files configfile.Folder, id, change, said string) (th
 	case err != nil:
 		return out, err
 	}
-	out.Name, out.Own, out.Colours = theme.CleanName(t.Name), t.Own, theme.Keys(t.Theme)
+	out.Name, out.Own, out.Colours = setupfile.Said(theme.CleanName(t.Name)), t.Own, theme.Keys(t.Theme)
 	for _, w := range t.Warnings {
-		out.Notes = append(out.Notes, w.Text)
+		out.Notes = append(out.Notes, setupfile.Said(w.Text))
 	}
 	return out, nil
 }
