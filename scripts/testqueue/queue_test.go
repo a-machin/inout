@@ -496,3 +496,31 @@ func TestScriptPassesOverAWaitingRunThatHasStopped(t *testing.T) {
 	one.kill()
 	next.wait(t, "go test")
 }
+
+// After the Mac sleeps every waiting run looks as if it had stopped, so one
+// that slept too gives those in front a moment to look again.
+func TestScriptKeepsTheOrderAfterASleep(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	one, two := s.start(t), s.start(t)
+	settles(t, []*turn{one, two}, 2)
+	waiting := s.queued(t, 2)
+	long := time.Now().Add(-10 * time.Minute)
+	for _, r := range waiting {
+		syscall.Kill(-r.cmd.Process.Pid, syscall.SIGSTOP)
+		entry := filepath.Join(s.dir, "queue", strconv.Itoa(r.cmd.Process.Pid))
+		if err := os.Chtimes(entry, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one.kill()
+	time.Sleep(3 * time.Second) // so both look as soon as they wake
+	syscall.Kill(-waiting[1].cmd.Process.Pid, syscall.SIGCONT)
+	time.Sleep(500 * time.Millisecond)
+	syscall.Kill(-waiting[0].cmd.Process.Pid, syscall.SIGCONT)
+	waiting[0].wait(t, "go test")
+	if waiting[1].said("go test") {
+		t.Fatal("the second went before the first, or as well")
+	}
+}

@@ -182,8 +182,13 @@ first() {
 		[ "$for" = "$lock" ] && [ "$state" = waiting ] || continue
 		[ "$at" -lt "$asked" ] || { [ "$at" -eq "$asked" ] && [ "$pid" -lt "$$" ]; } || continue
 		kill -0 "$pid" 2>/dev/null || continue
-		# One that has stopped looking doesn't hold up the rest.
-		[ -z "$(find "$f" -mmin +2 2>/dev/null)" ] || continue
+		# One that has stopped looking doesn't hold up the rest. After the Mac
+		# sleeps they all look like that, this run too, so it lets them look first.
+		if [ -n "$(find "$f" -mmin +2 2>/dev/null)" ]; then
+			[ -n "$(find "$INOUT_TEST_ENTRY" -mmin +2 2>/dev/null)" ] || continue
+			touch "$INOUT_TEST_ENTRY"
+			looks=1
+		fi
 		return 1
 	done
 }
