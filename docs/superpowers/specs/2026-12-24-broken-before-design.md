@@ -29,7 +29,12 @@ It never says a failure is fine, never runs a test again by itself, and the run 
 
 **The store** is `inout-tests` in the repo's git folder, so all worktrees share it and it's never committed. One small compressed file a run: when, commit, branch, tab, whether there were uncommitted changes, and the tests by package. The oldest go after 30 days, 1,000 runs or 10 MB, whichever comes first.
 
-**The commit it started from.** The branch's own line of commits (first parents) is followed back to where it meets that of `main` or a `batch-` branch, and the nearest is used. A branch that was merged into a batch still starts from where it left. A clean run of that very commit has nothing to compare, and it says so. On `main` itself it's the last commit, or the one before when nothing is uncommitted.
+**The commit it started from.** The branch's own line of commits (first parents) is followed back to the first that's on the line of `main` or a `batch-` branch, or that merged one from there. So a branch that merges its batch in starts from what it merged, and one that was merged into a batch still starts from where it left. A clean run of that very commit has nothing to compare, and it says so. On `main` itself it's the last commit, or the one before when nothing is uncommitted.
+
+**What a run there can say.** Two things are checked in git before it's taken as an answer:
+
+- Whether some of the branch's own work is in there already, by its line of commits and its reflog. Then a failure is "not known ... it may be yours".
+- Whether the branch has others' work that isn't in there. Then a pass is "not known ... your change or something this branch has merged".
 
 **Without your change** counts only runs with nothing uncommitted. With none on that exact commit, the nearest one before it on the same branch is used, and it says how many commits away. One after it never counts, as the change may have been merged by then. The Session block only says "fails without its change too" when it failed every time on that exact commit; otherwise it "has failed without its change before".
 
@@ -66,6 +71,8 @@ Starting the tool with `go run` took 1.5 to 2 s each time, so `scripts/test` kee
 
 ## Limits
 
+- Work of this branch that reached the batch as other commits (cherry-picked or squashed) isn't seen, so a failure there can be said to be without its change. Nor is work from before a fast-forward once git has dropped it from the reflog, after 30 to 90 days.
+- A branch started from another that has since been merged counts that one's commits as its own, so a failure there is "it may be yours" when it isn't.
 - A branch that a batch was fast-forwarded to, rather than merged, looks as if it started where it is now, so its own change counts as what was there. Merges here make a merge commit.
 - A run with `-race` and one without count the same.
 - The program in the tab needs an InOut that knows the call. An older one ignores it.
@@ -85,7 +92,6 @@ Then by hand, in a made-up repo with one test that always fails and one that fai
 
 ## After a second reader
 
-- A branch that has merged main or a batch in starts from what it merged last. If its own work went in there since the merge before, that earlier merge counts instead.
-- If its own work went in there before that, the start still moves, and a failure on it is said as "not known. It failed ... but some of this branch's earlier work is in there, so it may be yours". The Session block says it isn't known. A branch started from one that has since been merged looks the same in git and gets the same words, though there the failure isn't its own.
+- What was wrong with the start came from trying to pick one that answers everything. It's now the nearest, and says when it can't answer.
 - A pass on a commit before the start is said, but as "not known", with the `-base` command. The Session block says it isn't known.
 - What a `-base` run that was killed left behind is cleared even when git had locked it.

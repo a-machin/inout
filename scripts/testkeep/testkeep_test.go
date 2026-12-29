@@ -421,8 +421,8 @@ func TestWhereABranchStarted(t *testing.T) {
 	is("main, with a change", "main", second)
 }
 
-// A branch that merges its batch in starts from what it merged, unless its own
-// work was in there.
+// A branch that merges its batch in starts from what it merged. If its own work
+// was in there, that's said.
 func TestWhereABranchStartedAfterAMerge(t *testing.T) {
 	r := newRepo(t)
 	from := func(what, want string) {
@@ -449,18 +449,84 @@ func TestWhereABranchStartedAfterAMerge(t *testing.T) {
 	r.git("switch", "-q", "login-page")
 	r.commit("still more")
 	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1 again", "batch-1")
-	from("merging back what has its own work", later)
-	if findBase("", readState("")).mixed {
-		t.Error("the merge before has none of its own work in it")
+	b := findBase("", readState(""))
+	if last := r.git("rev-parse", "batch-1"); b.commit != last || !b.mixed || b.others {
+		t.Errorf("merging back what has its own work: %+v, want %s, mixed and nothing of others", b, last)
 	}
+}
 
-	r.git("switch", "-q", "batch-1")
-	last := r.commit("later still on the batch")
-	r.git("switch", "-q", "login-page")
-	r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1 a third time", "batch-1")
-	from("merging it once more", last)
-	if !findBase("", readState("")).mixed {
-		t.Error("nothing says its own work is in what it merged")
+// What a run on the start can and can't say, by what else the branch has.
+func TestWhatIsInTheStart(t *testing.T) {
+	for name, c := range map[string]struct {
+		do            func(r repo) (want string)
+		mixed, others bool
+	}{
+		"moved onto the batch that merged it, by a fast-forward": {mixed: true, do: func(r repo) string {
+			r.commit("mine")
+			r.git("switch", "-q", "batch-1")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge login-page", "login-page")
+			want := r.git("rev-parse", "HEAD")
+			r.git("switch", "-q", "login-page")
+			r.git("merge", "-q", "--ff-only", "batch-1")
+			r.commit("more of mine")
+			return want
+		}},
+		"another branch merged in": {others: true, do: func(r repo) string {
+			want := r.git("rev-parse", "batch-1")
+			r.git("switch", "-q", "-c", "recipes")
+			r.commit("recipes")
+			r.git("switch", "-q", "login-page")
+			r.commit("mine")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge recipes", "recipes")
+			return want
+		}},
+		"main merged in, then the batch": {others: true, do: func(r repo) string {
+			want := r.git("rev-parse", "batch-1")
+			r.git("switch", "-q", "main")
+			r.commit("on main")
+			r.git("switch", "-q", "login-page")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge main", "main")
+			r.git("switch", "-q", "batch-1")
+			want = r.commit("later on the batch")
+			r.git("switch", "-q", "login-page")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1", "batch-1")
+			return want
+		}},
+		"the next batch, which merged the first": {do: func(r repo) string {
+			r.commit("mine")
+			r.git("switch", "-q", "-c", "batch-2", "main")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge batch-1", "batch-1")
+			want := r.commit("on the next")
+			r.git("switch", "-q", "login-page")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge batch-2", "batch-2")
+			return want
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.git("switch", "-q", "-c", "batch-1")
+			r.commit("on the batch")
+			r.git("switch", "-q", "-c", "login-page")
+			want := c.do(r)
+			if b := findBase("", readState("")); b.commit != want || b.mixed != c.mixed || b.others != c.others {
+				t.Errorf("from %s %s, mixed %v, others %v. Want %s, %v, %v", b.name, b.commit, b.mixed, b.others, want, c.mixed, c.others)
+			}
+		})
+	}
+}
+
+// A pass where the start lacks something the branch has merged doesn't say the
+// change broke it.
+func TestAPassWithoutWhatWasMergedIsNotAnAnswer(t *testing.T) {
+	b := start{name: "batch-2", commit: "base", away: map[string]int{"base": 0}, others: true}
+	there := record{Session: "a", Commit: "base", Clean: true, At: 1, Packages: map[string]result{"app": {Pass: []string{"TestSave"}}}}
+	found := lookUp([]record{there}, record{Session: "me", Commit: "mine", Clean: true}, []failure{{pkg: "app", test: "TestSave"}}, b)
+	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "your change or something this branch has merged") {
+		t.Error(got)
+	}
+	var s summary
+	if s.add(found, true); s.Not != 0 {
+		t.Errorf("the block says %s", s.line())
 	}
 }
 
@@ -524,8 +590,19 @@ func TestALockedWorktreeIsCleared(t *testing.T) {
 	r.commit("mine")
 	at := baseTree(readState("").common)
 	r.git("worktree", "add", "-q", "--detach", "--lock", at, "main")
+	if err := os.Remove(filepath.Join(at, ".git")); err != nil { // killed before it was whole
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other") // whose folder is away just now
+	r.git("worktree", "add", "-q", "--detach", other, "main")
+	if err := os.Rename(other, other+"-away"); err != nil {
+		t.Fatal(err)
+	}
 	if code, out, _ := r.test(true, "./app", "-run", "TestSave"); code != 0 {
 		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(r.git("worktree", "list"), other) {
+		t.Error("another worktree was forgotten")
 	}
 }
 

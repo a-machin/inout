@@ -137,18 +137,23 @@ func (r runner) onBase() int {
 		return 130
 	}
 	remove := func() {
-		// Twice, as git locks one while it's being added, which a run that was
-		// killed then leaves locked.
-		exec.Command("git", "worktree", "remove", "--force", "--force", at).Run()
-		os.RemoveAll(at)
-		exec.Command("git", "worktree", "prune").Run()
+		// Forced twice, as git locks one while it's being added, which a run that
+		// was killed then leaves locked. And again once the folder has gone, for
+		// one left half made. Never git worktree prune: that forgets every
+		// worktree whose folder isn't there just now.
+		drop := func() { exec.Command("git", "worktree", "remove", "--force", "--force", at).Run() }
+		drop()
+		if _, err := os.Stat(at); err == nil {
+			os.RemoveAll(at)
+		}
+		drop()
 	}
 	remove() // one left by a run that was killed
 	if out, err := exec.Command("git", "worktree", "add", "--detach", "--force", at, b.commit).CombinedOutput(); err != nil {
 		return fail("its worktree", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out))))
 	}
 	defer remove()
-	fmt.Fprintf(r.out, "On %s (%.9s), without your change:\n", b.where(0), b.commit)
+	fmt.Fprintf(r.out, "On %s (%.9s)%s:\n", b.where(0), b.commit, b.without())
 	rel := newRelay(r.out, r.errOut, how == verbose)
 	// Go's cache would answer for a run there before, and that isn't taken.
 	args = slices.Insert(args, slices.Index(args, "-json")+1, "-count=1")

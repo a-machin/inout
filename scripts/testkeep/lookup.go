@@ -67,8 +67,8 @@ type finding struct {
 	failure
 	now      bool // this run was of the commit the branch started from, so there's nothing to compare
 	base     tally
-	mixed    bool // where base's runs were has some of this branch's own work in it
-	baseAway int  // how many commits before that one base's runs were
+	from     start // what they're compared with
+	baseAway int   // how many commits before that one base's runs were
 	others   tally
 	sessions int // that others failed in
 	own      tally
@@ -85,7 +85,7 @@ func lookUp(runs []record, this record, failures []failure, b start) []finding {
 }
 
 func (f failure) lookUp(runs []record, this record, b start) finding {
-	found := finding{failure: f, mixed: b.mixed, now: this.Clean && this.Commit == b.commit}
+	found := finding{failure: f, from: b, now: this.Clean && this.Commit == b.commit}
 	near := map[int]*tally{}
 	passes, fails := map[string]bool{}, map[string]bool{}
 	if this.Clean {
@@ -135,7 +135,7 @@ func (f failure) lookUp(runs []record, this record, b start) finding {
 // failsToo reports whether it's known to fail without the change: each time, on
 // the very commit.
 func (f finding) failsToo() bool {
-	return !f.now && !f.mixed && f.base.ran > 0 && f.base.failed == f.base.ran && f.baseAway == 0
+	return !f.now && !f.from.mixed && f.base.ran > 0 && f.base.failed == f.base.ran && f.baseAway == 0
 }
 
 // sometimes reports whether it fails now and then.
@@ -182,7 +182,7 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 	}
 	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
-	case t.failed > 0 && f.mixed:
+	case t.failed > 0 && f.from.mixed:
 		return fmt.Sprintf("not known. It failed, %d of %s, but some of this branch's earlier work is in there, so it may be yours.", t.failed, on)
 	case t.failed == t.ran:
 		return fmt.Sprintf("it failed too, %d of %s.", t.failed, on)
@@ -190,6 +190,8 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 		return fmt.Sprintf("it failed sometimes, %d of %s.", t.failed, on)
 	case f.baseAway > 0:
 		return fmt.Sprintf("not known. It passed, %d of %s, and something since may have broken it.%s", t.ran-t.elsewhere, on, find)
+	case b.others:
+		return fmt.Sprintf("not known. It passed, %d of %s, so what broke it is your change or something this branch has merged.", t.ran-t.elsewhere, on)
 	case t.elsewhere > 0:
 		return fmt.Sprintf("another part of it failed, not this one, in %d of %s. Look at your change first.", t.elsewhere, on)
 	}
@@ -230,13 +232,14 @@ func baseWords(this record, code int, b start) string {
 	for _, p := range this.Packages {
 		pass, fail = pass+len(p.Pass), fail+len(p.Fail)
 	}
-	on := "\nOn " + b.where(0) + ", without your change: "
-	if b.mixed {
-		on = "\nOn " + b.where(0) + ", which has some of this branch's earlier work in it: "
-	}
+	on := "\nOn " + b.where(0) + b.without() + ": "
 	switch {
 	case pass+fail > 0:
-		return fmt.Sprintf("%s%d failed, %d passed.\n", on, fail, pass)
+		s := fmt.Sprintf("%s%d failed, %d passed.\n", on, fail, pass)
+		if pass > 0 && b.others {
+			s += "This branch has merged others' work that isn't in there, so what passed may have been broken by that.\n"
+		}
+		return s
 	case code != 0:
 		return on + "it didn't get as far as a test.\n"
 	}
@@ -260,12 +263,12 @@ func (s *summary) add(found []finding, failed bool) {
 		s.Tests++
 		s.One = f.test
 		switch {
-		case f.now, f.mixed && f.base.failed > 0: // it isn't known
+		case f.now, f.from.mixed && f.base.failed > 0: // it isn't known
 		case f.failsToo():
 			s.Too++
 		case f.base.failed > 0:
 			s.Before++
-		case f.base.ran > 0 && f.baseAway == 0: // on an earlier commit it says little
+		case f.base.ran > 0 && f.baseAway == 0 && !f.from.others: // otherwise it may not be the change
 			s.Not++
 		}
 		if f.sometimes() {
