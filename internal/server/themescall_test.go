@@ -262,6 +262,8 @@ func TestAPasswordInAThemesFileIsNeverSaid(t *testing.T) {
 	for id, text := range map[string]string{
 		"bad":    `{"extends": "nord", "colours": {"accent": "sk-Madeup-12345678"}}`,
 		"broken": `{"extends": "nord", "apiKey": Madeup-2}`,
+		"long":   `{"extends": "nord", "name": "Warm colours for long dark evenings sk-Madeup-12345678"}`,
+		"leans":  `{"extends": "long", "name": "Warm colours for long dark evening too sk-Madeup-12345678"}`,
 		"odd":    `{"extends": "nord", "name": "password: Madeup-3", "API_TOKEN=Madeup-4": 1}`,
 	} {
 		must(t, os.WriteFile(filepath.Join(srv.themeDir(), "themes", id+".json"), []byte(text), 0o600))
@@ -275,20 +277,32 @@ func TestAPasswordInAThemesFileIsNeverSaid(t *testing.T) {
 		}
 	}
 	add(srv.themesCall(ids["agent"], nil))
-	for _, id := range []string{"bad", "broken", "odd"} {
+	for _, id := range []string{"bad", "broken", "long", "odd"} {
 		for _, a := range []themesAsked{{ID: id}, {Action: "make", ID: id}, {Action: "change", ID: id, Colours: map[string]string{"accent": "#ebcb8b"}}, {Action: "rename", ID: id, Name: "Mine"}} {
 			raw, _ := json.Marshal(a)
 			add(srv.themesCall(ids["agent"], raw))
 		}
 	}
-	_, err := srv.turnSide()
-	add(nil, err)
+	add(srv.themesCall(ids["agent"], []byte(`{"action": "delete", "id": "long"}`)))
 	got, asked, fail := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: allSettings, Clear: true})
 	add([]any{got, asked, fail}, nil)
-	if strings.Contains(said, "Madeup") || strings.Contains(said, "'M'") {
+	if low := strings.ToLower(said); strings.Contains(low, "madeup") || strings.Contains(low, "sk-m") || strings.Contains(low, "'m'") {
 		t.Errorf("one is said:\n%s", said)
 	}
 	if !strings.Contains(said, "not shown, as it looks like") {
 		t.Errorf("nothing was held back:\n%s", said)
+	}
+}
+
+func TestTheOtherSideSaysNoPassword(t *testing.T) {
+	dir := setup(t)
+	must(t, os.MkdirAll(filepath.Join(dir, "themes"), 0o700))
+	must(t, os.WriteFile(filepath.Join(dir, "themes", "bad.json"), []byte(`{"extends": "nord", "colours": {"accent": "sk-Madeup-12345678"}}`), 0o600))
+	s := themedServerIn(t, dir, `{"theme": {"light": "bad", "dark": "nord"}}`)
+	s.settingsMu.Lock()
+	s.themed.light = false
+	s.settingsMu.Unlock()
+	if _, err := s.turnSide(); err == nil || strings.Contains(err.Error(), "Madeup") || !strings.Contains(err.Error(), "not shown") {
+		t.Errorf("it says %v", err)
 	}
 }
