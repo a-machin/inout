@@ -52,9 +52,10 @@ func (s *Server) startImprove() {
 			runner.Tick(ctx)
 		}
 	})
-	// One InOut started ends as soon as token use is low, not at the next look.
-	stop := s.spend.Changed(func(l spend.Level) {
-		if l == spend.Low && s.begin() {
+	// Looked at as soon as token use changes: on low one InOut started ends, and
+	// back on high only what fell due until now has gone by.
+	stop := s.spend.Changed(func(spend.Level) {
+		if s.begin() {
 			go func() {
 				defer s.wg.Done()
 				runner.Tick(ctx)

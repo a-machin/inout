@@ -795,6 +795,9 @@ func (m *Model) idleWhy(r settingRow) string {
 	if r.project == "" && r.key == "improvements.enabled" && set.Improvements.Enabled && set.TokenUse == string(spend.Low) {
 		return spend.Off + ", so none starts by itself."
 	}
+	if r.key == "plugins.notes.record" && summariesOff(set) {
+		return spend.Off + ", so none is written by itself."
+	}
 	switch {
 	case r.project != "":
 	case strings.HasPrefix(r.key, "notifications.") && !set.Notify:

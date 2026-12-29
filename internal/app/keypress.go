@@ -60,6 +60,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.pressed = lastPress{}
 	if m.keepForAgents(msg) {
 		return nil
 	}
@@ -755,20 +756,11 @@ func upperFirst(s string) string {
 // already being typed can't answer it, then y says yes, n and Esc say no and
 // anything else does nothing.
 func (m *Model) confirmKey(k string) tea.Cmd {
-	if m.now().Sub(m.confirm.shown) < offerArm {
+	if m.confirm.asked != "" {
+		m.askKey(k)
 		return nil
 	}
-	if m.confirm.asked != "" {
-		switch k {
-		case "y":
-			m.answerAsk("y")
-		case "n", "esc":
-			m.answerAsk("n")
-		case "v":
-			if c := m.confirm; c.other != "" {
-				c.body, c.other = c.other, c.body
-			}
-		}
+	if m.now().Sub(m.confirm.shown) < offerArm {
 		return nil
 	}
 	switch k {

@@ -35,7 +35,7 @@ func TestBlockSaysSummariesAreOff(t *testing.T) {
 	if got := text(older); !strings.Contains(got, "The box work") || !strings.Contains(got, "Not updated: token use is low") {
 		t.Errorf("with an older summary:\n%s", got)
 	}
-	if got := text(none); !strings.Contains(got, spend.Off) || strings.Contains(got, "No summary yet") {
+	if got := text(none); !strings.Contains(got, "Summary off: token use is low") || strings.Contains(got, "No summary yet") {
 		t.Errorf("with none:\n%s", got)
 	}
 	if got := text(own); strings.Contains(got, "token use") {
