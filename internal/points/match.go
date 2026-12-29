@@ -121,6 +121,7 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 			if doubt().MatchString(text) {
 				doubted(at, text)
 			}
+			gap = false
 			continue
 		}
 		if m == nil {
