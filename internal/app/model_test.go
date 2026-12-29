@@ -294,13 +294,13 @@ func (h *harness) view() []string {
 	return strings.Split(h.m.View().Content, "\n")
 }
 
-// arm lets the y/n question showing take keys, as if offerArm had passed.
+// arm lets the y/n question showing take keys, as if its wait had passed.
 func (h *harness) arm() {
 	h.t.Helper()
 	if h.m.confirm == nil {
 		h.t.Fatal("no question showing")
 	}
-	h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+	h.m.confirm.shown = h.m.confirm.shown.Add(-typingPause)
 }
 
 func (h *harness) plain() string { return ansi.Strip(h.m.View().Content) }

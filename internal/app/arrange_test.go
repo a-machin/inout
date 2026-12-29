@@ -330,7 +330,7 @@ func TestArrangeTakesOut(t *testing.T) {
 	if h.m.focused != "b" || len(h.m.panes()) != 2 || h.m.mode != modeArrange || !h.m.isTab("a") {
 		t.Fatalf("on %s, panes %v, mode %d", h.m.focused, h.m.panes(), h.m.mode)
 	}
-	if h.m.notice != "zsh is out of the split, and still open" {
+	if h.m.notice != "zsh is out of the split, and still open in column 2" {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.press("x")
