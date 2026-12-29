@@ -39,6 +39,12 @@ func satIn(at time.Time, dir string) string {
 	return strings.Replace(saysAt(at, "Here."), "{", `{"cwd":"`+dir+`",`, 1)
 }
 
+// limitAt is what Claude Code writes when a usage limit stops it.
+func limitAt(at time.Time) string {
+	line := strings.Replace(saysAt(at, "You've hit your weekly limit"), "{", `{"isApiErrorMessage":true,`, 1)
+	return strings.Replace(line, `"role":`, `"model":"<synthetic>","role":`, 1)
+}
+
 // satOn is satIn with the branch checked out there.
 func satOn(at time.Time, dir, branch string) string {
 	return strings.Replace(satIn(at, dir), "{", `{"gitBranch":"`+branch+`",`, 1)
@@ -228,6 +234,16 @@ func TestWhatIsLeft(t *testing.T) {
 		}, "running in its float", ""},
 		{"somebody else's decision", write("d1.json", `{"session":"other","state":"open"}`), "", ""},
 		{"a plan part done", write("session-s-1B1.json", `{"plan":[{"text":"a","status":"done"},{"text":"b","status":"todo"}]}`), "1 of 2 steps", ""},
+		{"stopped by a usage limit, its state forgotten", func(t *testing.T, s setup) {
+			record(func(r *store.TabRecord) { r.Claude.State = "" })(t, s)
+			appendTo(t, s.transcript, wroteAt(ago(time.Hour), "Build it.", "")+limitAt(ago(time.Hour)))
+		}, "stopped part way", ""},
+		{"stopped by a usage limit after it said something", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, saysAt(ago(time.Hour), "I'll look at the basket.")+limitAt(ago(time.Hour)))
+		}, "stopped part way", ""},
+		{"carried on after a usage limit", func(t *testing.T, s setup) {
+			appendTo(t, s.transcript, limitAt(ago(time.Hour))+wroteAt(ago(time.Hour), "Carry on.", "")+saysAt(ago(time.Hour), "All merged."))
+		}, "", ""},
 		{"a post for it", func(t *testing.T, s setup) { postFor(t, s.srv, "1B1") }, "1 forum post", ""},
 		{"a post for all", func(t *testing.T, s setup) { postFor(t, s.srv, "all") }, "", ""},
 		{"a post for it and all", func(t *testing.T, s setup) { postFor(t, s.srv, "1B1", "all") }, "1 forum post", ""},

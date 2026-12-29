@@ -18,7 +18,7 @@ These say something is left:
 |---|---|
 | it's starting, it's working, it hasn't started | as it says |
 | it's waiting on something it left running | a background command or agent is going |
-| it stopped part way through | an error, or it was interrupted |
+| it stopped part way through | an error, a usage limit, or it was interrupted |
 | it's waiting on the user | a question or permission is up, it's flagged, or a plugin calls for it |
 | something is half typed in it, or in its float | as it says |
 | something is running in its float | as it says |

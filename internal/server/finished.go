@@ -454,7 +454,7 @@ func (s *Server) look1(ctx context.Context, t *Tab, procs []process, procsErr er
 	if d.cleared {
 		l.unsure = append(l.unsure, movedOn)
 	}
-	if d.cutShort && claudeState(r) != claude.Done {
+	if d.failed || d.cutShort && claudeState(r) != claude.Done {
 		l.holds = append(l.holds, "it stopped part way through")
 	}
 	switch {
@@ -536,6 +536,7 @@ type deeds struct {
 	cleared     bool            // it began with a /clear, so there's a conversation before it
 	entries     int
 	stashed     bool // it used git stash
+	failed      bool // it ends with a request that failed, as at a usage limit
 	cutShort    bool // it ends with something the agent hadn't answered
 }
 
@@ -649,6 +650,11 @@ func (d *deeds) take(e *conversation.Entry) {
 	if e.Cwd != "" {
 		d.sat[place{e.Cwd, e.Branch}] = true
 	}
+	// Claude Code writes these itself, whatever the session had said before.
+	if bytes.Contains(e.Raw, []byte(`"isApiErrorMessage":true`)) && e.Role == conversation.RoleAgent {
+		d.failed = true
+		return
+	}
 	for _, p := range e.Parts {
 		switch {
 		case p.Call != nil:
@@ -678,6 +684,7 @@ func (d *deeds) take(e *conversation.Entry) {
 			// One asked before it went on working is easy to lose sight of.
 			d.asked = d.asked || d.endsAsking
 			d.endsAsking = endsAsking.MatchString(strings.TrimSpace(p.Text))
+			d.failed = false
 			d.asks, d.cutShort = asksIn.MatchString(paragraphs[len(paragraphs)-1]), false
 			d.mayAsk = mayAskIn.MatchString(p.Text)
 		case p.Kind == conversation.Message && p.Origin == conversation.Person:
