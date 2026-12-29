@@ -90,6 +90,7 @@ const (
 	SaysNew      = "Starting the new InOut"
 
 	saysRunning = "Your sessions keep running"
+	saysSlow    = "macOS is slow to start it. InOut is still trying"
 )
 
 // Connect connects to the server, starting one if nothing answers. A server
@@ -101,7 +102,7 @@ func Connect(ctx context.Context) (*Conn, error) { return ConnectSaying(ctx, fun
 // what to add to that.
 func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, error) {
 	starting := func() { say(SaysStarting, "") }
-	c, err := startAndDial(ctx, starting)
+	c, err := startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	deadline := time.Now().Add(refusedWait)
 	// Once refused, the server is on its way out, and a later try can as
 	// well find it hanging up, so any failure is waited out.
@@ -115,7 +116,7 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		c, err = startAndDial(ctx, starting)
+		c, err = startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	}
 	if err != nil {
 		return nil, err
@@ -133,7 +134,7 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 		return nil, err
 	}
 	say(SaysNew, saysRunning)
-	c, err = startAndDial(ctx, func() {})
+	c, err = startAndDial(ctx, func() {}, func() { say(SaysNew, saysSlow) })
 	if err != nil {
 		return nil, err
 	}

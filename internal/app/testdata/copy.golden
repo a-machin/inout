@@ -27,4 +27,4 @@
 │   19                                                                                                                 │
 │   20                                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- COPY   y copy · v V ctrl+v select · p pin · / n N search · hjkl w b e f {} move · q leave                    InOut Term
+ COPY   yy copy line · v V ^v select · pp pin line · / n N search · hjkl w b e f {} move · q leave            InOut Term

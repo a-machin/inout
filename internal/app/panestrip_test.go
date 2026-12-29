@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -220,6 +222,9 @@ func TestAClickOnAPanesTitleDoesntOpenItsView(t *testing.T) {
 	r := h.m.paneRect(on)
 	for x := r.X; x < r.X+r.W; x++ {
 		h.m.SelectTab(other)
+		if x >= r.X+r.W-1-ansi.StringWidth(unsplitLong) && h.m.unsplitAt(x, r.Y) != "" {
+			continue // that takes it out of the split
+		}
 		h.clicked(x, r.Y)
 		if h.m.focused != on || h.m.sideCovers() {
 			t.Fatalf("a click at %d: on %s, the view covers %v", x, h.m.focused, h.m.sideCovers())

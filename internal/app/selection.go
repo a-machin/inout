@@ -349,7 +349,7 @@ func (m *Model) writeClipboard(text, pin string) {
 			m.notice = "Copied " + strconv.Itoa(n) + " lines"
 		}
 		if k := m.keymap.KeyFor(keys.Pins); k != "" && pin != "" {
-			m.notice += " · " + shortPrefixKey(k) + " to pin"
+			m.notice += " · " + shortPrefixKey(k) + " then ⏎ pins it"
 		}
 	})
 }

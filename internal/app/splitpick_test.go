@@ -50,7 +50,7 @@ func TestTakingOutThePaneWithTheKeysGivesThemToTheNext(t *testing.T) {
 	if h.m.focused != "b" || len(h.m.panes()) != 2 || h.m.splitWith("a") >= 0 || !h.m.isTab("a") {
 		t.Fatalf("focused %s, panes %v", h.m.focused, h.m.panes())
 	}
-	if h.m.notice != "zsh is out of the split, and still open" {
+	if h.m.notice != "zsh is out of the split, and still open in column 2" {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.m.TakeOutPane("c")
@@ -527,7 +527,7 @@ func TestPrefixSInAFloat(t *testing.T) {
 		t.Fatal("no project float")
 	}
 	h.press("ctrl+b", "s")
-	if h.m.paletteUp() || h.m.mode != modeTab || h.m.notice != "That key is for a session, not a tab of a float" {
+	if h.m.paletteUp() || h.m.mode != modeTab || h.m.notice != "That key works on a session, not in a float" {
 		t.Fatalf("notice %q", h.m.notice)
 	}
 }

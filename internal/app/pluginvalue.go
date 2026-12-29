@@ -16,7 +16,7 @@ import (
 const hiddenText = "set, not shown"
 
 func declaredOf(ps protocol.PluginSetting) settings.PluginSetting {
-	return settings.PluginSetting{Type: ps.Type, Choices: ps.Choices, Min: ps.Min, Max: ps.Max}
+	return settings.PluginSetting{Type: ps.Type, Choices: ps.Choices, Min: ps.Min, Max: ps.Max, Shown: ps.Shown, Runs: ps.Runs}
 }
 
 // declared is what the plugins here say their settings can be.

@@ -113,3 +113,73 @@ handled with its first 4 MB. After one over 64 KB the buffer goes back to 1 KB.
 
 Covered by `strbuffer_test.go` in this directory. Its test of the limit also
 passes on upstream's fixed buffer.
+
+## Text can wrap before the screen's edge
+
+Files: `wrap.go` (new), and in `emulator.go` the `wrap` field, and in
+`utf8.go` `printASCIICells` and `handleGrapheme` asking `wrapWidth` instead of
+the screen for where a row ends, and in `csi_cursor.go` `nextTab`,
+`moveCursor`, `setCursor` and `setCursorPosition` calling `stopAtWrap`.
+
+Why: InOut rebuilds a tab's screen after a restart by writing the program's
+output again. A shell that drew its prompt while its window was narrow goes up
+as many rows as it took there to draw it again. Written at today's width it
+took fewer, so that went up over the last of the output. Resizing the screen
+to each width in turn would put that right, but a resize cuts the ends of
+lines and the lowest rows, which the restart otherwise brings back. So the
+screen keeps its size, and only where text wraps and the cursor stops changes.
+
+Covered by `wrap_test.go` in this directory, and by `widths_test.go` in
+`internal/term`.
+
+## A shorter screen keeps its newest rows
+
+Files: `shorter.go` (new), and `Resize` in `emulator.go` calling `makeRoom`.
+
+Why: upstream cuts the rows past the new height, wherever the cursor is. With
+`seq 300` in 40 rows, a pane made 18 rows ended at 279, with the prompt after
+it, and 280 to 300 were nowhere, not even in the history. Now the top rows go
+into the scrollback until the last used one fits, and the cursor moves up with
+its row, as other terminals do. Making the screen taller again leaves the new
+rows blank rather than bringing any back from the scrollback.
+
+The alternate screen is cut as before: a full-screen program draws all of it
+again. The main screen under it keeps its rows.
+
+Covered by `shorter_test.go` in this directory.
+
+## A narrower screen keeps the ends of its rows
+
+Files: `narrower.go` (new), `Resize` in `emulator.go` calling `resizeKeeping`
+for the main screen, and in `screen.go` the `cut` field and what moves or
+forgets it: `Reset`, `SetCell`, `markUsed`, `Resize`, `ClearWithScrollback`,
+`FillArea`, `insertLines`, `deleteLines`, `rotateLines` and `blankLine`.
+
+Why: upstream cuts each row at the new width for good, so a pane split in two
+and made wide again had lost the end of every long line on it. Now what's cut
+is kept beside its row, moves with it and goes into the scrollback with it, and
+a wider screen shows it again.
+
+A row's is forgotten as soon as anything is written on the row or any of it is
+cleared: a program that draws again in place would otherwise get the end of its
+old text back after its new. The alternate screen keeps none. Long lines aren't
+wrapped again at the new width, as some terminals do.
+
+`RestoreCursor` puts the cursor on the screen when the one saved was on a
+taller or wider one. Below the screen, it had a resize move rows into the
+scrollback, and the first character written was lost.
+
+The scrollback now notes for each line whether it filled its screen
+(`Scrollback.Full`). A line longer than today's screen used to look like one
+that ran on into the next, and copying joined the two.
+
+Covered by `narrower_test.go` in this directory.
+
+## A wide character over half of another leaves no stray half
+
+`Screen.SetCell` blanks a wide character when the second half of a new one lands
+on its first half, keeping its background. The buffer does this only for the
+cell the new one starts at, so the old one's second half was left with no
+character, and the rest of the row was drawn a column too far left.
+
+Covered by `wide_test.go` in this directory.

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setupfile"
 )
@@ -160,7 +161,61 @@ func Keeps(m settings.Move, declared settings.PluginSettings) bool {
 	if m.Name == "plugins" || strings.HasPrefix(m.Name, "plugins.") {
 		return declared.Shows(m.Name, m.From) && declared.Shows(m.Name, m.To)
 	}
-	return !setupfile.LooksSecret(m.Name, m.From) && !setupfile.LooksSecret(m.Name, m.To)
+	return keeps(m.Name, m.From) && keeps(m.Name, m.To)
+}
+
+// keeps is Keeps for one value of a setting that isn't a plugin's. A shortcut,
+// or a slip in one, and a model's size can't be a password, whatever words are
+// in the name it's for. Anything else in those tables may be one. So may a
+// name that is itself like a real key.
+func keeps(name string, raw json.RawMessage) bool {
+	plain := map[string]func(json.RawMessage) bool{"keys": isShortcut, "contextWindows": isSize}[name]
+	if plain == nil {
+		return !setupfile.LooksSecret(name, raw)
+	}
+	all, table := everyEntry(raw, func(of string, v json.RawMessage) bool { return !secretName(of) && plain(v) })
+	return table && all
+}
+
+func isShortcut(v json.RawMessage) bool {
+	var text *string
+	return json.Unmarshal(v, &text) == nil && text != nil && keyname.Nearly(*text)
+}
+
+func isSize(v json.RawMessage) bool {
+	var n *int
+	return json.Unmarshal(v, &n) == nil && n != nil
+}
+
+// secretName reports whether a table's entry is called something like a real
+// key, as one pasted there by mistake would be.
+func secretName(name string) bool {
+	text, err := json.Marshal(name)
+	return err != nil || setupfile.LooksSecret("", text)
+}
+
+// everyEntry reports whether ok is true of every entry of the table raw, both
+// of two with one name included, as the list keeps raw as it's written. table
+// is false when it isn't one. No value at all is an empty one.
+func everyEntry(raw json.RawMessage, ok func(name string, value json.RawMessage) bool) (all, table bool) {
+	if len(raw) == 0 {
+		return true, true
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false, false
+	}
+	all = true
+	for dec.More() {
+		name, err := dec.Token()
+		of, isName := name.(string)
+		var v json.RawMessage
+		if err != nil || !isName || dec.Decode(&v) != nil {
+			return false, false
+		}
+		all = all && ok(of, v)
+	}
+	return all, true
 }
 
 // Returns reports whether an undo of m would bring back all of had, which is
@@ -236,6 +291,17 @@ func noted(log string, c Change) (Change, error) {
 	return c, nil
 }
 
+// table reports whether the setting called name holds several separate things,
+// so two quick changes to it aren't steps of one: two shortcuts, two standing
+// projects, or two of a plugin's settings when all it has is saved at once.
+func table(name string) bool {
+	if id, ok := strings.CutPrefix(name, "plugins."); ok {
+		return !strings.Contains(id, ".")
+	}
+	set, ok := settings.Named(name)
+	return ok && set.Kind == settings.Table
+}
+
 // joined is c as one change with the last in the list, when it's the person's
 // next step from there: the earlier one's ID, from what that was from to what c
 // is to. One that comes back to where it started is a change by itself, so
@@ -260,7 +326,7 @@ func joined(log string, c Change) (Change, bool) {
 		return c, false
 	}
 	for i := range is {
-		if was[i].Name != is[i].Name || !settings.SameValue(was[i].To, is[i].From) {
+		if was[i].Name != is[i].Name || table(is[i].Name) || !settings.SameValue(was[i].To, is[i].From) {
 			return c, false
 		}
 		is[i].From = was[i].From

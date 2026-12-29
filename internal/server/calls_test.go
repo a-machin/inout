@@ -662,7 +662,7 @@ func TestListAndWhoami(t *testing.T) {
 // whole list, and one at the top level every tab.
 func TestListOwnProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "top", "one", "two", "other")
-	for name, project := range map[string]string{"one": "sd-616", "two": "sd-616", "other": "sd-430"} {
+	for name, project := range map[string]string{"one": "ab-616", "two": "ab-616", "other": "ab-430"} {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID = project; return true })
 	}
 	names := func(caller string, args any) (out []string) {
@@ -992,7 +992,7 @@ func TestStartSessionRefuses(t *testing.T) {
 		{map[string]any{"role": "harness"}, "only InOut starts the harness"},
 		{map[string]any{"role": "builder", "key": "main"}, "a project's main agent is made with project_create, not start_session"},
 		{map[string]any{"role": "builder", "key": " Main\n"}, "a project's main agent is made with project_create, not start_session"},
-		{map[string]any{}, "start-session needs a role"},
+		{map[string]any{}, "start_session needs a role"},
 		{map[string]any{"role": "nobody"}, "no role nobody"},
 		{map[string]any{"role": "builder", "cwd": dir, "worktree": "x"}, "give a cwd or a worktree, not both"},
 	} {

@@ -106,9 +106,10 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	settingsLog  string // Options.SettingsLog
-	savesDue     int    // changes to settings made here that aren't in the copy of that yet
-	light        bool   // a light and dark pair of themes shows its light side, as the server says
+	settingsLog  string        // Options.SettingsLog
+	endings      []*endingSave // saves that wait on something being looked for
+	savesDue     int           // changes to settings made here that aren't in the copy of that yet
+	light        bool          // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -208,6 +209,7 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
+	pressedAt  time.Time // when the mouse's button last went down
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
@@ -268,6 +270,7 @@ type Model struct {
 	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
+	zoomSaid    bool                // how to get the columns back has been said
 	dock        dockState           // the plugin strip under the open session's terminal
 	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
 	dockExits   []time.Time         // when the strip's program was last started again
@@ -329,6 +332,7 @@ type Model struct {
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
+	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -395,8 +399,9 @@ type confirmation struct {
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
+	opened            time.Time // when a command's opened, whatever has been typed at it since
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
-	shown             time.Time // when it showed, for the dead time on its keys
+	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
 // Messages the model sends itself.
@@ -490,6 +495,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
 		m.noJump() // before it is handled, which may ask again
+		m.settingsPage.pressed(msg)
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
@@ -523,7 +529,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := tea.Batch(m.typingTick(), m.stopTick())
+	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -662,7 +668,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			// Only an answer takes it away.
+			m.askTyped() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -846,6 +852,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case pauseOverMsg:
+		m.pauseTicking = false // drawing again is all it's for
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:

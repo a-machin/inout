@@ -129,6 +129,9 @@ func TestHasTerminal(t *testing.T) {
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait(); tty.Close() })
 	pid := cmd.Process.Pid
 	becomes(pid, true, "in the foreground")
+	if got := Front(pid); got != pid {
+		t.Fatalf("in front of its terminal is %d, want %d", got, pid)
+	}
 	syscall.Kill(pid, syscall.SIGSTOP)
 	becomes(pid, false, "stopped")
 	syscall.Kill(pid, syscall.SIGCONT)

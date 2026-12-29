@@ -779,7 +779,7 @@ func TestCol1Restore(t *testing.T) {
 	h.m.Focus(BlockProjects)
 	h.press("u")
 	h.srv.none(t, protocol.TypeRestoreProject)
-	if h.m.notice != "u restores a project in Archived" {
+	if h.m.notice != "Only an archived project can be restored" {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.press("G", "enter", "j", "u")
@@ -969,7 +969,7 @@ func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
 		p := h.m.shell.projects
 		for _, r := range cursorRows(h.m.col1Rows()) {
 			p.list.find(cursorRows(h.m.col1Rows()), r.key)
-			if got := hintLine(p.Hints(h.m)); !strings.Contains(got, want+" switch") {
+			if got := hintLine(p.Hints(h.m)); !strings.Contains(got, want+" move") {
 				t.Errorf("vim %v on %q: the bar says %q, want %q", vim, r.key, got, want)
 			}
 		}

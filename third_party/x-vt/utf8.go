@@ -184,6 +184,7 @@ func (e *Emulator) printASCIICells(chars []byte) {
 	}
 
 	awm := e.autoWrap
+	wrap := e.wrapWidth() // InOut patch, see wrap.go
 	cell := uv.Cell{Width: 1, Style: scr.cursorPen(), Link: scr.cursorLink()}
 	for _, c := range chars {
 		x, y := scr.CursorPosition()
@@ -208,7 +209,7 @@ func (e *Emulator) printASCIICells(chars []byte) {
 			scr.SetCell(x, y, &cell)
 		}
 
-		e.atPhantom = awm && x >= width-1
+		e.atPhantom = awm && x >= wrap-1
 		if !e.atPhantom {
 			x++
 		}
@@ -240,7 +241,7 @@ func (e *Emulator) handleGrapheme(content string, width int) {
 	// InOut patch: a wide character that doesn't fit in what is left of the
 	// row wraps whole to the next row, as xterm does, instead of being
 	// replaced by blanks at the row's end. See PATCHES.md.
-	if awm && width > 1 && x > 0 && x+width > e.scr.Width() {
+	if awm && width > 1 && x > 0 && x+width > e.wrapWidth() {
 		e.index()
 		_, y = e.scr.CursorPosition()
 		x = 0
@@ -279,7 +280,7 @@ func (e *Emulator) handleGrapheme(content string, width int) {
 	e.scr.SetCell(x, y, &cell)
 
 	// Handle phantom state at the end of the line
-	e.atPhantom = awm && x >= e.scr.Width()-1
+	e.atPhantom = awm && x >= e.wrapWidth()-1 // InOut patch, see wrap.go
 	if !e.atPhantom {
 		x += cell.Width
 	}

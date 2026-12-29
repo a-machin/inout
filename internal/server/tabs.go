@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/timetext"
@@ -145,6 +146,7 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
+	nextServers    bool                  // macOS held up starting its program again until this server had to go: the next one does it
 	redrawn        time.Time             // when InOut last did something its program may draw itself again for (see redrawing)
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
@@ -202,9 +204,10 @@ type Tabs struct {
 	saveTimer  *time.Timer
 	emojiRand  *mrand.Rand // under mu
 
-	startMu    sync.Mutex            // held while Start brings back one record
-	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
-	notesMu    sync.Mutex            // held while a notes tab is found or opened
+	startMu    sync.RWMutex             // held to read while Start brings back a record, of which one macOS holds up may go beside others
+	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
+	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
+	notesMu    sync.Mutex               // held while a notes tab is found or opened
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -316,6 +319,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		heldAside:   map[string]store.TabRecord{},
 		returning:   map[string]bool{},
 		floatLocks:  map[string]*floatLock{},
+		whenHeld:    map[string]chan struct{}{},
 		events:      newEventQueue(),
 		rootOf:      repos.Root,
 		finished:    make(chan struct{}),
@@ -794,17 +798,17 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	ts.giveEmojiLocked(&rec)
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()
-	starting := rec
+	launching := rec
 	if first != nil {
-		starting.Argv = first
+		launching.Argv = first
 	}
 	var tm *term.Term
 	var err error
 	if first != nil {
-		tm, err = ts.launch(starting, "")
+		tm, err = ts.launch(launching, "")
 	} else {
 		tm, rec, err = ts.launchAgain(rec, "")
-		if rec.Kind != starting.Kind { // a shell instead, which a server taking over has to know
+		if rec.Kind != launching.Kind { // a shell instead, which a server taking over has to know
 			ts.mu.Lock()
 			if p, ok := ts.pending[rec.ID]; ok {
 				rec.Emoji = p.Emoji
@@ -818,6 +822,11 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	}
 	ts.mu.Lock()
 	switch {
+	case errors.Is(err, starting.ErrStuck) && ts.detaching:
+		// macOS held it up until this server had to go: it's still in
+		// pending, so the next one starts it.
+		ts.mu.Unlock()
+		return nil, errLeftRunning
 	case err != nil:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
@@ -856,8 +865,8 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 
 var errStopping = errors.New("the server is stopping")
 
-// errLeftRunning is the errStopping of a tab whose program did start, and
-// which the next server lists.
+// errLeftRunning is the errStopping of a tab the next server lists: its
+// program did start, or that server starts it.
 var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
@@ -1544,7 +1553,7 @@ func (ts *Tabs) CloseAll() {
 }
 
 // beginClosing marks the Tabs closed (no new tabs, no timed saves), then
-// waits for Start to finish the record it is on. It reports false if the
+// waits for Start to finish the record it is on, and any macOS held up. It reports false if the
 // Tabs was already closed.
 func (ts *Tabs) beginClosing() bool {
 	ts.mu.Lock()
@@ -1994,6 +2003,11 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	e := ts.tabs[id]
 	var closed closedTab
 	failed, again := false, false // its resume did, and it was the second try
+	if e != nil && e.nextServers {
+		e.endRestartLocked(errStopping)
+		ts.mu.Unlock()
+		return // still listed, so it's saved
+	}
 	if e != nil {
 		again = ts.retried[id] && !e.hungUp && e.quickEnd()
 		failed = again || ts.failedResume(e)

@@ -221,7 +221,7 @@ func (b *sessionBlock) View(m *Model, w, h int, focused bool) string {
 func (b *sessionBlock) Hints(m *Model) []Hint {
 	b.sync(m)
 	if b.asking {
-		return []Hint{{Key: "y", Label: "close", Action: keys.CloseTab}, {Key: "n", Label: "keep", Action: keys.ListBack}}
+		return []Hint{{Key: "y", Label: "close", Action: keys.CloseTab}, {Key: "n", Label: "keep it", Action: keys.ListBack}}
 	}
 	f, _ := b.facts(m)
 	kind := kindOf(f.Tab, f.Main)
@@ -233,13 +233,13 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
 	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
-		out = append(out, Hint{Key: key, Label: "clear notes", Action: keys.ClearAgentNotes})
+		out = append(out, Hint{Key: key, Label: "clear Claude's notes", Action: keys.ClearAgentNotes})
 	}
 	up := "k"
 	if !m.set.Vim {
 		up = "↑"
 	}
-	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "terminal", Action: keys.ListBack})
+	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "back to session", Action: keys.ListBack})
 }
 
 // Key takes every key while the close question is up: y closes, n and esc
@@ -355,7 +355,7 @@ func closeBody(f sessionFacts) string {
 	case t.State == "paused":
 		says = append(says, "You stopped it part way through.")
 	case t.NeedsAttention() || t.NeedsYou != "":
-		says = append(says, "It's waiting for you"+span+".")
+		says = append(says, "It needs you"+span+".")
 	case t.State == "working":
 		says = append(says, "It's working"+span+".")
 	}
@@ -384,7 +384,7 @@ func closeLines(m *Model, f sessionFacts, w int) []styledLine {
 		lines = append(lines, styledLine{{text: l, style: text}})
 	}
 	return append(lines, styledLine{
-		{text: "y close", style: muted, act: actClose}, {text: hintSep, style: muted}, {text: "n keep", style: muted, act: actKeep},
+		{text: "y close", style: muted, act: actClose}, {text: hintSep, style: muted}, {text: "n keep it", style: muted, act: actKeep},
 	}.fit(w))
 }
 

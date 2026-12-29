@@ -1625,14 +1625,14 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 	}
 	t.Run("another key was given", func(t *testing.T) {
 		out := setup(t, "ctrl+shift+y\n")
-		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel uses ctrl+shift+y\n"
+		want := "    ctrl+shift+g is InOut's Go to what needs you, so Show panel uses ctrl+shift+y\n"
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	})
 	t.Run("it was left without one", func(t *testing.T) {
 		out := setup(t, "\n")
-		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel has no key\n"
+		want := "    ctrl+shift+g is InOut's Go to what needs you, so Show panel has no key\n"
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}

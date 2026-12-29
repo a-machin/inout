@@ -6,14 +6,14 @@ import "github.com/AaronMachin/inout/internal/protocol"
 // While A writes they're only those that aren't typing, and @1B, which is
 // what to type to say who the post affects.
 func (m *Model) Hints() []protocol.TabHint {
-	kind := protocol.TabHint{Key: "tab", Label: "kind (" + kinds[m.kind] + ")", Press: "tab"}
+	kind := protocol.TabHint{Key: "tab", Label: "post as: " + kinds[m.kind], Press: "tab"}
 	if m.writing {
 		back := "back to posts"
 		if m.open != "" {
 			back = "back to the post"
 		}
 		return []protocol.TabHint{{Key: "⏎", Label: "post", Press: "enter"}, kind,
-			{Key: "@1B", Label: "who it affects"}, {Key: "esc", Label: back, Press: "esc"}}
+			{Key: "@1B", Label: "tell a session"}, {Key: "esc", Label: back, Press: "esc"}}
 	}
 	if m.open != "" {
 		var hints []protocol.TabHint
