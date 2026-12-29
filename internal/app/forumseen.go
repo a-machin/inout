@@ -16,12 +16,15 @@ import (
 type forumAsk map[string]string
 
 // shownForums is the projects whose forums are on show: in the project's
-// float, and in the main area, which a float doesn't hide. One still being
-// brought back has nothing to see.
+// float, and in the main area and its panes, which a float doesn't hide. One
+// still being brought back has nothing to see.
 func (m *Model) shownForums() (projects []string) {
 	on := []string{m.Selection().Tab}
 	if f := m.openScope(); f != nil {
 		on = []string{f.tab, on[0]}
+	}
+	for _, p := range m.panes() {
+		on = append(on, p.Tab)
 	}
 	for _, id := range on {
 		if t, ok := m.tabInfo(id); ok && t.Kind == "forum" && !t.Returning && !slices.Contains(projects, t.ProjectID) {
@@ -67,13 +70,16 @@ func (b *listBlock) tellForumSeen(m *Model, project string) {
 func (b *listBlock) reconnected() { b.forumAsked, b.pendingMove = nil, nil }
 
 // forumSelected is the selection moving: when it lands on a forum tab,
-// that forum is seen.
+// that forum is seen, and so are those in the panes beside it.
 func (b *listBlock) forumSelected(m *Model, prev, now Selection) {
 	if now.Tab == prev.Tab {
 		return
 	}
 	if t, _ := m.tabInfo(now.Tab); t.Kind == "forum" && !t.Returning {
 		b.tellForumSeen(m, t.ProjectID)
+	}
+	if m.panes() != nil {
+		b.forumTabs(m)
 	}
 }
 
