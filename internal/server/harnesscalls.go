@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -133,13 +134,31 @@ func (s *Server) setProjectAgent(id, agentID, model string) error {
 	return nil
 }
 
+// rolesWhy is err, from roles.List: a line for each file that isn't a role.
+func rolesWhy(err error) string {
+	many, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return setupfile.Said(err.Error())
+	}
+	var lines []string
+	for _, one := range many.Unwrap() {
+		file, _, _ := strings.Cut(one.Error(), ": ")
+		why := roleWhy(strings.TrimSuffix(file, ".md"), one)
+		if !strings.HasPrefix(why, file) {
+			why = file + ": " + why
+		}
+		lines = append(lines, why)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // createdNote is what project-create says beside the ids: what a's agent and
 // model are for, and mainNote.
 func (s *Server) createdNote(role roles.Role, project string, a projectCreateArgs) string {
 	if a.Agent == "" && a.Model == "" {
 		return mainNote(role)
 	}
-	c, err := s.chooseAgent(agent.Pick{}, roles.Role{}, project)
+	c, err := s.chooseForAgent(agent.Pick{}, roles.Role{}, project)
 	if err != nil {
 		return "The project's agent can't be started: " + err.Error()
 	}
@@ -234,7 +253,7 @@ func (s *Server) registerHarnessCalls() {
 		if err != nil {
 			// A file that isn't a role is named with why, so the harness
 			// doesn't take its name for free.
-			out.Problems = err.Error()
+			out.Problems = rolesWhy(err)
 		}
 		for _, r := range list {
 			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
@@ -710,12 +729,12 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		return projectCreated{}, err
 	}
 	if a.Agent != "" || a.Model != "" {
-		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
+		if _, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
 			return projectCreated{}, err
 		}
 	}
 	if err := s.tabs.plainClaude(); err != nil {
-		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", err)
+		return projectCreated{}, fmt.Errorf("%w, and a project's main agent runs on it, so nothing was made", startWhy(err, agent.Default))
 	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)

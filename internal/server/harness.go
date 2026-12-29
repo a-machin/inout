@@ -50,7 +50,7 @@ func (s *Server) ensureHarnessLocked() string {
 	}
 	role, err := roles.Load(paths.Roles(), roles.Harness)
 	if err != nil {
-		log.Printf("server: couldn't read the harness's role: %v", err)
+		log.Printf("server: couldn't read the harness's role: %s", roleWhy(roles.Harness, err))
 		return ""
 	}
 	name := role.Label

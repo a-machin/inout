@@ -5,6 +5,7 @@ package server
 // internal/agent's.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -107,6 +108,45 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 		return agent.Choice{}, err
 	}
 	return c, nil
+}
+
+// chooseForAgent is chooseAgent for an agent, which is told why it fails
+// without what may be a password in a file here.
+func (s *Server) chooseForAgent(asked agent.Pick, role roles.Role, project string) (agent.Choice, error) {
+	c, err := s.chooseAgent(asked, role, project)
+	if err == nil {
+		return c, nil
+	}
+	id := cmp.Or(asked.Agent, role.Agent)
+	if id == "" {
+		own, home, _ := s.projectPick(project)
+		id = cmp.Or(own.Agent, home.Agent, s.tabs.cfg().Agent, agent.Default)
+	}
+	return c, startWhy(err, id)
+}
+
+// startWhy is err, why agent id can't be started, as an agent is told it.
+func startWhy(err error, id string) error {
+	text := err.Error()
+	var p *settings.Problem
+	switch {
+	case errors.As(err, &p) && filepath.Dir(p.Path) != paths.Agents():
+		text = setupfile.Said(strings.ReplaceAll(text, p.Error(), setupfile.ProblemSaid(*p)))
+	case notInstalled(err): // it only names the program
+		text = setupfile.Said(text)
+	default:
+		text = setupfile.FileWhy(paths.ConfigDir(), "agent", id, err)
+	}
+	if text == err.Error() {
+		return err
+	}
+	return errors.New(text)
+}
+
+// roleWhy is err, why the file of the role called name can't be read, without
+// what may be a password in it.
+func roleWhy(name string, err error) string {
+	return setupfile.FileWhy(paths.ConfigDir(), "role", name, err)
 }
 
 // pickAgent is chooseAgent without looking at whether it can be started.
