@@ -194,6 +194,7 @@ func TestFocusModeGoingOff(t *testing.T) {
 	if h.m.notice == focusEnded {
 		t.Error("leaving it here isn't it ending by itself")
 	}
+	h.m.notice = "" // as the next key does
 	h.focusOn(on(), focusTabsList()...)
 	if h.m.focusOn == nil {
 		t.Fatal("it can't go on again")
@@ -325,11 +326,16 @@ func TestFocusModeUnderAnotherProjectsFoldedHeading(t *testing.T) {
 }
 
 func TestFocusModeCountsWhileScrolledBack(t *testing.T) {
-	h, _ := focusHarness(t)
-	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, nowAsks(focusTabsList(), "l1", "push it?", h.m.now())...)
+	tabs := focusTabsList()
+	tabs[0].ID = "a" // the tab fill and pump are about
+	h := start(t, testSettings(t), 160, testWinH, tabs)
+	h.clock()
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}, nowAsks(tabs, "l1", "push it?", h.m.now())...)
 	h.fill(numbered(50), protocol.Cursor{Y: 8})
 	h.update(wheel(true, 90, 6))
-	h.pump()
+	if h.pump() == 0 {
+		t.Fatal("no history asked for")
+	}
 	if got := shellBarText(h); !strings.Contains(got, "lines back · 1 needs you elsewhere") {
 		t.Errorf("scrolled back the bar says %q", got)
 	}
