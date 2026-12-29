@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -68,7 +69,7 @@ func (s *Server) dueAt(r store.TabRecord, p work.Post) time.Time {
 // due, r is asleep, or token use is low, when it waits for r's next turn
 // however long that is.
 func (s *Server) heldStill(r store.TabRecord, p work.Post) bool {
-	return r.Asleep || s.now().Before(s.dueAt(r, p)) || !s.mayWakeHeld()
+	return r.Asleep || s.now().Before(s.dueAt(r, p)) || !s.spend.MayWake(spend.ForumWake, false)
 }
 
 // wakeForHeld wakes each session in project with a held post that's due. It's
@@ -119,8 +120,8 @@ func (pf *projectForum) lookBy(at time.Time) {
 	}
 }
 
-// lookAtHeldAgain has every forum looked at afresh, for when token use goes
-// back to high: posts that came due on low then wake their sessions.
+// lookAtHeldAgain has every forum looked at afresh, for when token use changes:
+// back on high, posts that came due on low then wake their sessions.
 func (s *Server) lookAtHeldAgain() {
 	s.forumMu.Lock()
 	defer s.forumMu.Unlock()

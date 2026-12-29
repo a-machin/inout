@@ -69,7 +69,7 @@ gives `later` with a post in full. The forum tab doesn't show it yet.
   It looks afresh every ten minutes at most, for a tab that has come back since,
   and tries a session it couldn't wake again after a minute.
 - One marked place asks the token use setting (`MayWake(spend.ForumWake, false)`)
-  before the 45-minute wake. Until `token-use` is merged it acts as `high`.
+  before the 45-minute wake.
 
 ## Tests
 

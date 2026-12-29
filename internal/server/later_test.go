@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -155,8 +156,7 @@ func TestAHeldPostThatCantGoInYetIsTriedAgain(t *testing.T) {
 
 func TestLowTokenUseWaitsForTheNextTurn(t *testing.T) {
 	srv, ts, dir := forumServer(t)
-	low := true
-	srv.mayWakeHeld = func() bool { return !low }
+	srv.spend.Set(spend.Low)
 	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
 	p := laterPost(t, srv, "One")
 	after(srv, 3*laterWait)
@@ -166,8 +166,7 @@ func TestLowTokenUseWaitsForTheNextTurn(t *testing.T) {
 	if got := waitingIDs(srv, id); !slices.Equal(got, []string{p.ID}) {
 		t.Fatalf("its next prompt gives it %v", got)
 	}
-	low = false
-	srv.lookAtHeldAgain()
+	srv.spend.Set(spend.High)
 	srv.wakeForHeld(forumProject)
 	eventually(t, 10*time.Second, "the wake on high", func() bool { return typed(out) == wakeText(p)+"\n" })
 }
@@ -442,7 +441,7 @@ func TestAHeldPostComesWithAnyTurn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, ts, dir := forumServer(t)
-			srv.mayWakeHeld = func() bool { return false }
+			srv.spend.Set(spend.Low)
 			id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
 			first, second := laterPost(t, srv, "One"), laterPost(t, srv, "Two")
 			leftAlone(t, srv, id, out, "before its turn")
