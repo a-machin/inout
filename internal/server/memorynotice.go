@@ -112,20 +112,13 @@ type freeable struct {
 
 // wouldFree works out what could be closed from list, what's running.
 func (s *Server) wouldFree(list []machine.Process, memory func(int) (uint64, bool)) freeable {
-	parent := map[int]int{}
-	for _, p := range list {
-		parent[p.PID] = p.Parent
-	}
+	parent := parents(list)
 	now := s.clock()
 	idle := map[int]bool{} // by root: its holder
 	var roots []int
 	for _, t := range s.tabs.List() {
-		pid := t.Term.ProgramPID()
-		root := pid
-		if up := parent[pid]; up > 1 && up != os.Getpid() {
-			root = up
-		}
-		if pid == 0 || root == 0 {
+		root := topProcess(t, parent)
+		if root == 0 {
 			continue
 		}
 		roots = append(roots, root)
@@ -160,12 +153,13 @@ func memoryText(f freeable) (brief, whole string) {
 	gb := func(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 	switch {
 	case f.idle > 0 && f.idleBytes >= f.otherSize:
-		tabs, sessions, them := "tabs", fmt.Sprintf("%d sessions idle for two hours or more take", f.idle), "them"
+		tabs, sessions := "tabs", fmt.Sprintf("%d idle sessions take", f.idle)
 		if f.idle == 1 {
-			tabs, sessions, them = "tab", "A session idle for two hours or more takes", "it"
+			tabs, sessions = "tab", "1 idle session takes"
 		}
 		return fmt.Sprintf("Memory short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
-			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most.", sessions, gb(f.idleBytes), them)
+			// Short, as the list of notifications cuts a long one.
+			fmt.Sprintf("Memory is short. %s %s: press x in the Overview.", sessions, gb(f.idleBytes))
 	case f.other != "":
 		return fmt.Sprintf("Memory short. %s: %s", upperFirst(ansi.Truncate(f.other, 20, "…")), gb(f.otherSize)),
 			fmt.Sprintf("Memory is very short. %s takes %s, the most of anything outside InOut.", upperFirst(f.other), gb(f.otherSize))
