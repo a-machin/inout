@@ -214,6 +214,7 @@ type Model struct {
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
+	pressed    lastPress // the mouse's last press (changedUnder)
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
 

@@ -18,6 +18,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.afterAnswer(msg) {
 		return nil
 	}
+	if c, ok := msg.(tea.MouseClickMsg); ok && m.changedUnder(c) {
+		m.deadPress = true // and what follows it
+		return nil
+	}
 	if asked := m.confirm; asked != nil {
 		defer func() {
 			if m.confirm != asked {
