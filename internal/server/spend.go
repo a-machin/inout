@@ -42,13 +42,18 @@ func (s *Server) endImprover(id string) error {
 		s.tabs.Close(id)
 		return nil
 	}
-	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
-		if r.Claude == nil {
-			return store.TabRecord{} // an error, so it's tried again, not started again
-		}
-		r = asleepRecord(r)
-		// It was stopped, and may have been in the middle of something.
-		r.Claude.State, r.Claude.Since = claude.Paused, s.clock()
-		return r
-	})
+	return s.tabs.Renew(id, s.pausedImprover)
+}
+
+// pausedImprover is record r of a run's session put to sleep, or none when its
+// Claude has gone meanwhile: Renew then refuses, and ending it is tried again.
+// Given back as it was, r would be started again.
+func (s *Server) pausedImprover(r store.TabRecord) store.TabRecord {
+	if r.Claude == nil {
+		return store.TabRecord{}
+	}
+	r = asleepRecord(r)
+	// It was stopped, and may have been in the middle of something.
+	r.Claude.State, r.Claude.Since = claude.Paused, s.clock()
+	return r
 }

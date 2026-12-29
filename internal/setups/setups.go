@@ -4,7 +4,6 @@
 package setups
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -93,19 +92,6 @@ func Changes(all []setupfile.Change) []Row {
 		rows = append(rows, Row{s.What, s.Was + " → " + s.Now})
 	}
 	return rows
-}
-
-// Unsaid is rows without what looks like a password. It's for undoing, which
-// puts back what was here. What a setup brings is always said, as somebody has
-// to see what it would start before they say yes.
-func Unsaid(rows []Row) []Row {
-	out := slices.Clone(rows)
-	for i, r := range out {
-		if raw, err := json.Marshal(r.Says); err != nil || setupfile.LooksSecret("", raw) {
-			out[i].Says = "not shown, as it looks like it has a password in it"
-		}
-	}
-	return out
 }
 
 // Parts is what loading p would do, in words.
