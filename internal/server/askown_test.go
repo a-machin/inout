@@ -37,6 +37,12 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	ts.mu.Unlock()
 	mine := []string{paths.ConfigDir()}
 	enter := uv.Key{Code: uv.KeyEnter}
+	// What a session types waits its turn: this is once it has been.
+	typed := func(text string, enter bool) error {
+		err := srv.typeInto(own, text, enter)
+		srv.holdInput(own)()
+		return err
+	}
 	check := func(what string, want bool, pid int, claimed string, changes []string) {
 		t.Helper()
 		if got := srv.usersOwn(pid, claimed, changes); got != want {
@@ -52,7 +58,7 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	check("nothing said about what it changes", false, pid(helper), helper, nil)
 
 	// Enter pressed there by the user is theirs, whoever opened it or not.
-	if err := srv.typeInto(own, "echo hello", true); err != nil {
+	if err := typed("echo hello", true); err != nil {
 		t.Fatal(err)
 	}
 	check("a line a session sent to the user's shell", false, pid(own), own, mine)
@@ -62,35 +68,35 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 		return srv.usersOwn(pid(own), own, mine)
 	}
 	eventually(t, busy, "the user's enter at the prompt makes it theirs", pressed)
-	if err := srv.typeInto(own, "echo one\necho two", false); err != nil {
+	if err := typed("echo one\necho two", false); err != nil {
 		t.Fatal(err)
 	}
 	check("two lines sent without enter", false, pid(own), own, mine)
 	eventually(t, busy, "it's theirs again", pressed)
 
 	// "Press enter to go on" is still the session's line.
-	if err := srv.typeInto(own, "\nread answer", true); err != nil {
+	if err := typed("\nread answer", true); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	srv.keyTyped(own, enter)
 	check("a bare enter that a session's line waits for", false, pid(own), own, mine)
-	if err := srv.typeInto(own, "x", true); err != nil {
+	if err := typed("x", true); err != nil {
 		t.Fatal(err)
 	}
 
 	// In a shell a session began there, what the user types is theirs.
-	if err := srv.typeInto(own, "/bin/sh -i", true); err != nil {
+	if err := typed("/bin/sh -i", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "what they type in an inner shell is theirs", pressed)
-	if err := srv.typeInto(own, "\nexit", true); err != nil {
+	if err := typed("\nexit", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the inner shell has gone", func() bool { return shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
 
 	// An enter while the session's line still runs doesn't make that theirs.
-	if err := srv.typeInto(own, "\nsleep 60", true); err != nil {
+	if err := typed("\nsleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the line is running", func() bool { return slices.Contains(proc.Args(proc.Front(pid(own))), "sleep") })

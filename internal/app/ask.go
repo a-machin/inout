@@ -8,7 +8,9 @@ package app
 import (
 	"slices"
 	"strings"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -56,7 +58,56 @@ func (m *Model) syncAsk() {
 		return strings.TrimSpace(strings.Join(lines, "\n"))
 	}
 	m.ask(cleanWhole(q.Name), clean(q.Text), labels["y"], labels["n"], nil)
-	m.confirm.asked, m.confirm.other = q.ID, clean(q.Whole)
+	m.confirm.asked, m.confirm.other, m.confirm.opened = q.ID, clean(q.Whole), m.now()
+}
+
+// pauseToAnswer is what a command's question says until it takes a key.
+const pauseToAnswer = "pause typing to answer"
+
+// askKey is a key while a command's question shows. Nobody pressed anything
+// for it to open, so it's only an answer once Ash has left the keys alone for
+// typingPause: the y of a word he's typing isn't a yes. What's typed until then
+// is dropped, as it may have been meant for either.
+func (m *Model) askKey(k string) {
+	if m.askPausing() {
+		m.askTyped()
+		return
+	}
+	switch k {
+	case "y":
+		m.answerAsk("y")
+	case "n", "esc":
+		m.answerAsk("n")
+	case "v":
+		if c := m.confirm; c.other != "" {
+			c.body, c.other = c.other, c.body
+		}
+	default:
+		m.askTyped() // the start of a word
+	}
+}
+
+// askTyped has the command's question showing wait again, after a key or a paste.
+func (m *Model) askTyped() { m.confirm.shown = m.now() }
+
+// askPausing is whether a command's question shows and doesn't take keys yet.
+func (m *Model) askPausing() bool {
+	return m.mode == modeConfirm && m.confirm.asked != "" && m.now().Sub(m.confirm.shown) < typingPause
+}
+
+// pauseOverMsg is typingPause having passed since a command's question showed,
+// or since a key in it.
+type pauseOverMsg struct{}
+
+// pauseTick wakes the window when that may be over, so the question stops
+// saying so. It's nil with none waiting or with one on its way.
+func (m *Model) pauseTick() tea.Cmd {
+	if m.pauseTicking || !m.askPausing() {
+		return nil
+	}
+	m.pauseTicking = true
+	left := m.confirm.shown.Add(typingPause).Sub(m.now())
+	return tea.Tick(left+time.Millisecond, func(time.Time) tea.Msg { return pauseOverMsg{} })
 }
 
 // answerAsk sends k, y or n, as the answer to the question showing.
