@@ -5,14 +5,15 @@
 #   scripts/test                          everything make test covers (a full run)
 #   scripts/test ./internal/app           those packages; takes any go test flags
 #
-# One full run goes at a time, and one run of internal/server beside it. Two
-# runs of other packages, or narrowed with -run, go beside those; one more
-# waits for up to ten minutes and then goes anyway. A narrowed run ends by
-# saying how many tests it picked in each package. While it waits a run says
-# what's ahead of it, so a long queue doesn't look stuck: don't go round it
-# with go test. While memory is short those small runs go one at a time, and
-# while it is nearly out every run waits, for up to five minutes. Every run
-# also waits while scripts/perf is timing a build, for up to 45 minutes.
+# One full run goes at a time, and one run of internal/server beside it. Runs
+# of other packages, or narrowed with -run, go beside those: four at once, three
+# while memory is short and one while it is nearly out, in the order they asked.
+# If the run at the front has waited five minutes there, it goes as one more. A
+# narrowed run ends by saying how many tests it picked in each package. While it
+# waits a run says what's ahead of it, so a long queue doesn't look stuck: don't
+# go round it with go test. While memory is nearly out every run waits, for up
+# to five minutes. Every run also waits while scripts/perf is timing a build,
+# for up to 45 minutes.
 set -u
 unset INOUT_RESTARTED # set in a tab InOut has reopened, and the tests start tabs of their own
 
