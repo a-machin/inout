@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // change is one hunk of a diff: OldN lines from Old became NewN lines from
@@ -25,13 +26,16 @@ type change struct {
 }
 
 // funcLine is a line that starts a Go function: its receiver's type, if it
-// has one, and its name.
-var funcLine = regexp.MustCompile(`^func\s+(?:\(\s*(?:[\pL\pN_]+\s+)?\*?([\pL\pN_]+)[^)]*\)\s*)?([\pL\pN_]+)`)
+// has one, and its name. This and hunkLine are made when they're first used, as
+// this package is in every inout process and few of them look at a diff.
+var funcLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^func\s+(?:\(\s*(?:[\pL\pN_]+\s+)?\*?([\pL\pN_]+)[^)]*\)\s*)?([\pL\pN_]+)`)
+})
 
 // funcName is the function that line starts, "Model.handleKey" for a method,
 // or "" when it starts none.
 func funcName(line string) string {
-	m := funcLine.FindStringSubmatch(line)
+	m := funcLine().FindStringSubmatch(line)
 	switch {
 	case m == nil:
 		return ""
@@ -44,7 +48,9 @@ func funcName(line string) string {
 // indented reports whether line is inside something: it starts with a space.
 func indented(line string) bool { return line[0] == ' ' || line[0] == '\t' }
 
-var hunkLine = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)`)
+var hunkLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)`)
+})
 
 // parseDiff is each file's changes in what git diff -U0 printed, in order.
 func parseDiff(r io.Reader) (map[string][]change, error) {
@@ -82,7 +88,7 @@ func parseDiff(r io.Reader) (map[string][]change, error) {
 
 // parseHunk is the hunk that head starts, whose lines are next in in.
 func parseHunk(head string, in *bufio.Reader, goFile bool) (change, error) {
-	m := hunkLine.FindStringSubmatch(head)
+	m := hunkLine().FindStringSubmatch(head)
 	if m == nil {
 		return change{}, fmt.Errorf("not a hunk: %q", head)
 	}
