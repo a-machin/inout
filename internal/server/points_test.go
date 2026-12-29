@@ -173,6 +173,16 @@ func TestPointsBareNumbersAreOnlyTheFirstLists(t *testing.T) {
 	}
 }
 
+func TestPointsBareNumbersCountInTheFirstReplyOnly(t *testing.T) {
+	_, hook, lists := pointsTab(t, false)
+	hook(hisPrompt(threeThings))
+	hook(claude.Event{Name: "Stop", Running: 1, Reply: "Looking now."})
+	hook(itsReply("1. Done\n2. Done\n3. Done"))
+	if l := lists()[0]; statesOf(l) != "- - -" {
+		t.Errorf("%+v", l)
+	}
+}
+
 // An agent's list being answered, or one of his he has dismissed, is as able to
 // be mistaken for a new one as a list that's still kept.
 func TestPointsSentDuringAnotherTurnAreNamed(t *testing.T) {

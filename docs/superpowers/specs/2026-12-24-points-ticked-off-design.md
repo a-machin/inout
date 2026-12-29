@@ -47,7 +47,7 @@ A code block's numbers and dashes don't count, nor do quoted lines (`>`).
 The session is told once, with his message, to give each point a line with its number and a word. InOut reads the reply when the turn ends.
 
 - **Done needs the word.** "1. Done - ..." or "1. Answered - ..." counts. "1. The map no longer jumps" doesn't, and shows as no answer. That's the way round we want it: a missed tick costs him a look, a wrong one costs him the point.
-- "Done" with any doubt after it ("but", "except", "not", "after the merge", "for the login page"), on its line, under it, or in a paragraph before the next point, is being done. "Done button: ..." says nothing.
+- "Done" with any doubt after it ("but", "except", "not", "after the merge", "for the login page"), on its line, under it (a list after a blank line too), or in a paragraph before the next point, is being done. "Done button: ..." says nothing.
 - When two lines for one number disagree, the one that says less is taken.
 - Bare numbers count only in the first reply after his message. From then on, and after esc, a failed request, `/clear`, or a message from an agent or a plugin, only "Point B2: done" does, because the session's own numbered list could say "2. Done" about something else.
 - A second list sent before the first is answered is asked for by name from the start ("Point B2: done").
@@ -55,7 +55,7 @@ The session is told once, with his message, to give each point a line with its n
 
 Only the first 12,000 characters of a reply are read, so an answer after that shows as no answer.
 
-**Known way to be wrong:** a session that numbers its own list "1. Done", "2. Done" in the same reply, about other things. It has been told what the numbers mean, but nothing stops it. And the doubts are a list of words, so "Done" followed by a doubt in words it hasn't got is still ticked, though what the session said shows under it.
+**Known way to be wrong:** a session that numbers its own list "1. Done", "2. Done" in the same reply, about other things. It has been told what the numbers mean, but nothing stops it. And the doubts are a list of words, so "Done" followed by a doubt in words it hasn't got is still ticked, though what the session said shows under it. So is one with a paragraph between it and the list that takes it back, or with the doubt in the reply's last paragraph.
 
 ## Token use
 
@@ -110,7 +110,7 @@ scripts/test ./internal/points ./internal/claude
 scripts/test ./internal/server -run '^(TestPoints.*|TestHook.*)$'
 scripts/test ./internal/app -run '^TestPointsBlock$' -update
 scripts/test ./internal/app -run '(?i)(points|session|record|listrow)'
-go test ./internal/points -run '^$' -bench . -benchtime 100x
+scripts/test ./internal/points -run '^$' -bench . -benchtime 100x
 ```
 
 The fifth writes one new golden screen, `points-block.golden`, to be read before going on.

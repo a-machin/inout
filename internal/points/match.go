@@ -113,9 +113,11 @@ func Answers(reply string, n int, tag string, named bool) map[int]Answer {
 				m = rowLine().FindStringSubmatch(bare)
 			}
 		}
-		// What is under a point's line, further in or straight after it, is
-		// about it too, and can take back its "done".
-		if at > 0 && (l.indent > under || m == nil && (!gap || l.bullet)) {
+		// What is under a point's line, further in, straight after it or a
+		// list, is about it too, and can take back its "done". By name, a
+		// list with numbers may be its parts.
+		parts := l.bullet || named && (numLine().MatchString(bare) || rowLine().MatchString(bare))
+		if at > 0 && (l.indent > under || m == nil && (!gap || parts)) {
 			if doubt().MatchString(text) {
 				doubted(at, text)
 			}

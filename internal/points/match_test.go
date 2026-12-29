@@ -60,6 +60,8 @@ var replies = []struct {
 	{"a paragraph between", "1. Done - it stays put.\n\nThe phone version isn't done yet.\n\n2. Done\n\nAll good.\n\n3. Done", false, "doing done done", 0, false},
 	{"what's next", "1. Done\n2. Done\n3. Done\n\nI haven't pushed it. Next I'd:\n1. Push\n2. Tell Sam", false, "done done done", 0, false},
 	{"its parts straight under it", "Point B2: done\n1. Desktop: done\n2. Phone: not done", true, "- doing -", 0, false},
+	{"its parts after a blank line", "Point B2: done\n\n1. Desktop: done\n2. Phone: not done", true, "- doing -", 0, false},
+	{"its parts in a table", "Point B2: done\n\n| 1 | Desktop: done |\n| 2 | Phone: not done |", true, "- doing -", 0, false},
 	{"taken back before another list's", "Point B2: done\n\nThe phone version isn't done yet.\n\nPoint C1: done", true, "- doing -", 0, false},
 	{"a later reply by number", "1. Done\n2. Done\n3. Done", true, "- - -", 0, false},
 	{"a later reply by name", "That's it.\n\nPoint B2: done - four now", true, "- done -", 0, false},

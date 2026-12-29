@@ -229,6 +229,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			if text := strings.TrimSpace(l.text); signOff().MatchString(text) {
 				intro, signed = append(intro, text), true
 				end()
+				heading = ""
 			} else {
 				heading = ""
 				start(text)
@@ -255,6 +256,7 @@ func splitLines(lines []line, item func(line) bool, numbers bool) (List, bool) {
 			case signOff().MatchString(text):
 				intro, signed = append(intro, text), true
 				end()
+				heading = ""
 			default:
 				if l.bullet {
 					text = l.rest
