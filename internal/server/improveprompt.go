@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/prompt"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 const (
@@ -71,7 +72,14 @@ func (c *client) improve(m protocol.Message) {
 			if say(protocol.Improve{State: protocol.ImproveDraft, Draft: draft}, err); err != nil {
 				return
 			}
-			got, err := prompt.Improve(ctx, c.srv.improveJob(ctx, m.Tab, draft))
+			var got prompt.Brief
+			permit, err := c.srv.spend.Asked(ctx, spend.ImprovePrompt)
+			if err == nil {
+				defer permit.Done()
+				j := c.srv.improveJob(ctx, m.Tab, draft)
+				j.Permit = permit
+				got, err = prompt.Improve(j)
+			}
 			if ctx.Err() == nil {
 				say(protocol.Improve{State: protocol.ImproveBrief, Draft: draft, Brief: got.Text, Strange: got.Strange}, err)
 			}

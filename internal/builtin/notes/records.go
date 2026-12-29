@@ -3,9 +3,11 @@ package notes
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // settle is how long after a turn the record's run starts: Stop can come
@@ -45,6 +48,26 @@ func (p *plugin) startRecords(ctx context.Context) {
 	p.ctx = ctx
 	p.sched = record.NewScheduler(settle, p.update)
 	p.sched.MayWrite = p.mayWrite
+	p.spend = spend.New(spend.High)
+}
+
+// setTokenUse takes the token use setting. On low the runs the user didn't ask
+// for go: one waiting never starts, and one going is killed, its reply unread.
+// Back on high each session gets its next after its next turn, so they never
+// all come at once.
+func (p *plugin) setTokenUse(l spend.Level) {
+	p.spend.Set(l)
+	if p.spend.Level() == spend.Low {
+		p.sched.DropUnasked()
+		p.recMu.Lock()
+		ids := slices.Collect(maps.Keys(p.refreshing))
+		p.recMu.Unlock()
+		for _, id := range ids {
+			if !p.sched.Running(id) { // or its own end says so
+				p.doneRefreshing(id) // what was dropped may be all it waited for
+			}
+		}
+	}
 }
 
 // endWait is the longest the built-in waits, as it ends, for a killed run.
@@ -89,18 +112,44 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 	if !stop || (!p.options().Record && p.kindOf(tab) != record.KindAsk) {
 		return
 	}
+	if p.spend.Level() == spend.Low {
+		p.askedAloud(tab, transcript)
+		return
+	}
 	if j, ok := p.job(tab, transcript, cwd); ok {
 		p.sched.Stop(j)
 	}
 }
 
+// askedAloud flags the tab when Claude's reply ends in a question, once the
+// reply is in the transcript. It's what's left on low of a record's flag, as
+// it takes no model: a question further up isn't seen.
+func (p *plugin) askedAloud(tab, transcript string) {
+	time.AfterFunc(settle, func() {
+		if p.ctx.Err() != nil || p.spend.Level() != spend.Low {
+			return
+		}
+		line, err := record.LastQuestion(reader(), transcript)
+		if err != nil {
+			p.log.Printf("looking for a question in tab %s: %v", tab, err)
+			return
+		}
+		p.flag(tab, line)
+	})
+}
+
 // refreshRecord runs an update of the tab's record now, showing so in the
 // strip until it's done. A tab whose Claude's transcript can't be found has
-// nothing to update it from, and the strip says so.
+// nothing to update it from, and the strip says so. Asked for again before
+// it's done, nothing more runs.
 func (p *plugin) refreshRecord(id string) {
 	p.recMu.Lock()
 	s, ok := p.sessions[id]
+	going := p.refreshing[id]
 	p.recMu.Unlock()
+	if going {
+		return
+	}
 	if !ok {
 		t, found := p.tab(id)
 		if !found {
@@ -120,6 +169,7 @@ func (p *plugin) refreshRecord(id string) {
 	if !ok {
 		return
 	}
+	j.Asked = true
 	// The line goes on first, then the run is queued and marked as the
 	// refresh's under one hold of recMu, so a run ending meanwhile can't
 	// clear the line ahead of it (doneRefreshing reads Pending under it).
@@ -181,9 +231,20 @@ func (p *plugin) update(j record.Job) error {
 		}
 		p.recMu.Unlock()
 	}()
-	v, wrote, err := p.sched.Update(p.ctx, j)
+	leave := p.spend.Start
+	if j.Asked {
+		leave = p.spend.Asked
+	}
+	var v any
+	var wrote bool
+	permit, err := leave(p.ctx, j.Use())
+	if err == nil {
+		defer permit.Done()
+		j.Permit = permit
+		v, wrote, err = p.sched.Update(j)
+	}
 	switch {
-	case err == nil, errors.Is(err, record.ErrNoTurn), p.ctx.Err() != nil:
+	case err == nil, errors.Is(err, record.ErrNoTurn), errors.Is(err, spend.ErrLow), p.ctx.Err() != nil:
 	default:
 		p.log.Printf("updating tab %s's record: %v", j.Tab, err)
 	}

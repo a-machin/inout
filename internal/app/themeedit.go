@@ -1,6 +1,6 @@
 package app
 
-// This file is changing a theme's seven key colours in the themes pop-up,
+// This file is changing a theme's seven key colours in the list of themes' room,
 // each called by what it's for. What InOut works out from them shows in the
 // window as they change, and nothing is written until they're saved.
 
@@ -41,21 +41,21 @@ const (
 )
 
 // themeChange is c: the selected theme's colours.
-func (m *Model) themeChange() tea.Cmd {
+func (m *Model) themeChange() {
 	p := m.themes
 	r := p.all[p.sel]
 	switch {
 	case r.err != nil:
 		p.said = r.Name + " can't be changed here until its file is put right."
-		return nil
+		return
 	case m.themeDir() == "":
 		p.said = "This window has no folder to keep a theme of yours in."
-		return nil
+		return
 	}
 	d, err := theme.Edit(m.files.themes, r.ID)
 	if err != nil {
 		p.said = sentence(err.Error())
-		return nil
+		return
 	}
 	title := " Change " + r.Name + " "
 	if d.New {
@@ -63,7 +63,7 @@ func (m *Model) themeChange() tea.Cmd {
 	}
 	p.edit = &themeEdit{dropList: newDropList(m.set.Vim), draft: d, title: title, of: r.ID}
 	p.edit.pick(0)
-	return m.themeWork()
+	m.themeWork()
 }
 
 func (e *themeEdit) key() string { return theme.KeyNames()[e.sel] }
@@ -77,19 +77,18 @@ func (e *themeEdit) pick(i int) {
 }
 
 // themeWork works the theme out from the colours as they are, and shows it.
-func (m *Model) themeWork() tea.Cmd {
+func (m *Model) themeWork() {
 	e := m.themes.edit
 	r, err := e.draft.Preview()
 	if err != nil {
 		m.themes.said = sentence(err.Error())
-		return nil
+		return
 	}
 	e.dropped = e.draft.Dropped()
 	e.now, e.drawn, e.alike, e.strip = r, theme.Keys(r.Theme), theme.Alike(r.Theme), nil
 	for _, k := range theme.KeyNames() {
 		e.strip = append(e.strip, lipgloss.NewStyle().Foreground(lipgloss.Color(e.drawn[k])))
 	}
-	return m.previewTheme(r.Theme)
 }
 
 // themeEditKey is a key while the colours show.
@@ -98,14 +97,15 @@ func (m *Model) themeEditKey(k, text string) tea.Cmd {
 	if e.input != nil {
 		switch e.input.Feed(k, text) {
 		case Accepted:
-			return m.themeTyped(e.input.Value())
+			m.themeTyped(e.input.Value())
 		case Cancelled:
 			e.input = nil
 		}
 		return nil
 	}
 	if k == "esc" && !e.prefixed {
-		return m.themeUnedit()
+		m.themeUnedit()
+		return nil
 	}
 	e.leaving = false
 	if !e.prefixed && !e.nav.Pending() {
@@ -117,113 +117,120 @@ func (m *Model) themeEditKey(k, text string) tea.Cmd {
 			e.dials.next(-1)
 			return nil
 		case "s":
-			return m.themeSave()
+			m.themeSave()
+			return nil
 		case "f":
-			return m.themeFix()
+			m.themeFix()
+			return nil
 		case "r":
 			e.draft.Reset(e.key())
 			e.pick(e.sel)
-			return m.themeWork()
+			m.themeWork()
+			return nil
+		case "space", " ":
+			m.settingsPage.aside = !m.settingsPage.aside
+			return nil
 		case "ctrl+v", "super+v":
 			return m.themeReadClipboard()
 		}
 	}
 	was := e.sel
-	var cmd tea.Cmd
 	e.side = func(right bool, count int) {
 		if !right {
 			count = -count
 		}
 		e.dials.turn(count)
-		cmd = m.themeTurned()
+		m.themeTurned()
 	}
 	n := len(theme.KeyNames())
 	e.shown = func() int { return n }
-	m.dropKey(&e.dropList, k, n, keys.Themes, func(int) { e.input = NewInput(e.draft.Colour(e.key()), m.set.Vim) }, m.closeThemes)
-	if m.themes != p || p.edit != e {
-		return cmd
+	m.dropKey(&e.dropList, k, n, keys.Themes, func(int) {
+		e.input = NewInput(e.draft.Colour(e.key()), m.set.Vim)
+		m.settingsPage.aside = false
+	}, m.themeUnedit)
+	if p.edit != e {
+		return nil
 	}
 	if e.sel != was {
 		e.pick(e.sel)
 	}
-	return cmd
+	return nil
 }
 
 // themeTurned takes the colour the dials are at.
-func (m *Model) themeTurned() tea.Cmd {
+func (m *Model) themeTurned() {
 	e := m.themes.edit
 	e.leaving = false
 	e.draft.Set(e.key(), e.dials.hex())
-	return m.themeWork()
+	m.themeWork()
 }
 
 // themeTyped takes a colour typed or pasted. One that isn't leaves the box as
 // it is.
-func (m *Model) themeTyped(typed string) tea.Cmd {
+func (m *Model) themeTyped(typed string) {
 	e := m.themes.edit
 	hex, err := theme.ReadColour(typed)
 	if err != nil {
 		m.themes.said = sentence(err.Error())
-		return nil
+		return
 	}
 	e.input = nil
 	e.draft.Set(e.key(), hex)
 	e.pick(e.sel)
-	return m.themeWork()
+	m.themeWork()
 }
 
 // themeFix is f: the nearest colour to the selected one that can be read and
 // isn't like another.
-func (m *Model) themeFix() tea.Cmd {
+func (m *Model) themeFix() {
 	e, k := m.themes.edit, m.themes.edit.key()
 	to := e.drawn[k]
 	if len(e.alike[k]) > 0 {
 		near, ok := theme.Nearest(e.now.Theme, k)
 		if !ok {
 			m.themes.said = "Nothing near it works. Turn its hue or lightness further."
-			return nil
+			return
 		}
 		to = near
 	}
 	if to == e.draft.Colour(k) {
 		m.themes.said = "There's nothing wrong with this one."
-		return nil
+		return
 	}
 	e.draft.Set(k, to)
 	e.pick(e.sel)
-	return m.themeWork()
+	m.themeWork()
 }
 
 // themeUnedit is esc: back to the list, asking once when there are changes to
 // lose.
-func (m *Model) themeUnedit() tea.Cmd {
+func (m *Model) themeUnedit() {
 	p, e := m.themes, m.themes.edit
 	if e.input != nil {
 		e.input = nil
-		return nil
+		return
 	}
 	if e.draft.Changed("") && !e.leaving {
-		e.leaving = true
-		return nil
+		e.leaving, m.settingsPage.aside = true, false
+		return
 	}
 	p.edit = nil
-	return m.previewTheme(m.themeShown())
 }
 
 // themeSave is s: a changed shipped theme asks for a name, and the person's
 // own goes to its file.
-func (m *Model) themeSave() tea.Cmd {
+func (m *Model) themeSave() {
 	p, e := m.themes, m.themes.edit
 	if !e.draft.Changed("") {
 		p.said = "Nothing has changed yet."
-		return nil
+		return
 	}
 	if e.draft.New {
-		return m.nameTheme(&themeName{title: "Name your theme", note: "It's a copy, so the one you started from stays as it was.", shows: &e.now.Theme, save: e.draft.Save, use: true}, e.draft.Name)
+		m.nameTheme(&themeName{title: "Name your theme", note: "It's a copy, so the one you started from stays as it was.", shows: &e.now.Theme, save: e.draft.Save, use: true}, e.draft.Name)
+		return
 	}
 	draft := *e.draft
 	m.themeWrite(func() (string, error) { return draft.Save("") }, func(string) string { return "Saved." })
-	return nil
 }
 
 // themeWrite has save write a theme, which the window then uses, and shows the
@@ -242,7 +249,7 @@ func (m *Model) themeWrite(save func() (id string, err error), said func(name st
 		}
 		notSet = makeSetting(file, log, "theme", c, nil)
 		return nil
-	}, func() tea.Cmd {
+	}, func() {
 		p.edit, p.name = nil, nil
 		m.settingSaved(notSet)
 		m.themesRead(id)
@@ -254,24 +261,29 @@ func (m *Model) themeWrite(save func() (id string, err error), said func(name st
 		default:
 			p.said += " It's for when your computer is " + map[bool]string{true: "light", false: "dark"}[c.Light == id] + "."
 		}
-		return m.previewTheme(m.themeShown())
 	})
 }
 
 func (m *Model) themeEditHints() []Hint {
 	e := m.themes.edit
 	if e.input != nil {
-		return fieldHints("set it")
+		return m.fieldTyping(e.input, "set it")
+	}
+	esc := "back"
+	if e.draft.Changed("") {
+		esc = "cancel"
+	}
+	if m.settingsPage.aside && !e.leaving {
+		return []Hint{{Key: m.sideKeys(), Label: strings.ToLower(dialNames[e.dials.on])}, {Key: "⇥", Label: strings.ToLower(dialNames[(e.dials.on+1)%dials]), Press: "tab"},
+			{Key: m.dropMoves(), Label: "another colour"}, {Key: "space", Label: "bring settings back", Press: "space"}, {Key: "esc", Label: esc, Press: "esc"}}
 	}
 	if e.leaving {
 		return []Hint{{Key: "s", Label: "save", Press: "s"}, {Key: "esc", Label: "drop the changes", Press: "esc"}}
 	}
 	out := []Hint{{Key: "⏎", Label: "type a colour", Press: "enter"}, {Key: m.sideKeys(), Label: strings.ToLower(dialNames[e.dials.on])},
 		{Key: "⇥", Label: strings.ToLower(dialNames[(e.dials.on+1)%dials]), Press: "tab"}}
-	esc := "back"
 	if e.draft.Changed("") {
 		out = append([]Hint{{Key: "s", Label: "save", Press: "s"}}, out...)
-		esc = "cancel"
 	}
 	k := e.key()
 	if len(e.alike[k]) > 0 || e.drawn[k] != e.draft.Colour(k) {
@@ -280,14 +292,14 @@ func (m *Model) themeEditHints() []Hint {
 	if e.draft.Changed(k) {
 		out = append(out, Hint{Key: "r", Label: "put back", Press: "r"})
 	}
-	return append(out, Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: esc, Press: "esc"})
+	return append(out, Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "space", Label: "see the window", Press: "space"}, Hint{Key: "esc", Label: esc, Press: "esc"})
 }
 
 // themeEditRows draws the key colours and the dials for the selected one.
 func (m *Model) themeEditRows(inner int) (title string, rows []string, notes string) {
 	e, t := m.themes.edit, m.theme
 	for i, k := range theme.KeyNames() {
-		bg := lipgloss.NewStyle().Background(t.Raised)
+		bg := lipgloss.NewStyle()
 		if i == e.sel {
 			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
@@ -349,7 +361,7 @@ func (m *Model) themeEditNote() string {
 
 // themeEditClick is a click in the box while the colours show: a colour is
 // selected, its value typed over, and a dial put where it was clicked.
-func (m *Model) themeEditClick(col, row int) tea.Cmd {
+func (m *Model) themeEditClick(col, row int) {
 	e := m.themes.edit
 	n := len(theme.KeyNames())
 	switch dial := row - n - 1; {
@@ -364,11 +376,10 @@ func (m *Model) themeEditClick(col, row int) tea.Cmd {
 		e.input = nil
 		if i := e.dials.cellAt(col); i >= 0 {
 			e.dials.put(dial, i)
-			return m.themeTurned()
+			m.themeTurned()
 		}
 		e.dials.on = dial
 	}
-	return nil
 }
 
 // themeEditSpot is how much of a row of the box lights under the pointer:
