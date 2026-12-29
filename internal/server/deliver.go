@@ -506,7 +506,7 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	if e.AgentID != "" {
 		return ans
 	}
-	if !s.wakeFactsOf(caller).GoesOn.IsZero() {
+	if f := s.wakeFactsOf(caller); !f.GoesOn.IsZero() && !(e.Name == "Stop" && time.Since(f.KeptAt) < sameStop) {
 		s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Time{} })
 	}
 	switch e.Name {

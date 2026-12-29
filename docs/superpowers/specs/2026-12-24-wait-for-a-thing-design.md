@@ -46,11 +46,11 @@ If it's true already, the command says so and nothing is set. `--for` is from a 
 The message reads "InOut: a wait you set at 14:24, for 1B1 to finish, has ended. 1B1 has finished." These are the ones that can't happen any more:
 
 - the branch was deleted and its last commit isn't in main
-- the session closed, or stopped part way (it says why)
+- the session closed, or stopped part way (it says why), or its Claude was closed and left a shell
 - the check's `--unless` word came up
 - Ash ended it
 
-**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or any hook of the turn that a typed one started comes; another agent says it has started), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If it's still in the box then, as its Enter didn't take, only Enter is pressed. InOut can't read another agent's box, so one that has said nothing since gets Enter once more and the end counts as given. If InOut dies in the second between, the session could hear twice, never not at all.
+**How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or any hook of the turn that a typed one started comes; another agent says it has started), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If it's still in the box then, as its Enter didn't take, only Enter is pressed. InOut can't read another agent's box, so one that has said nothing since gets Enter once more and the end counts as given. What was typed is kept in `waits.json`, so InOut still knows its own text in a box after a restart. No more than about 600 characters are typed at once, as Claude Code shows a longer paste as "[Pasted text]": the rest goes with that prompt's own hook, in the same turn. If InOut dies in the second between, the session could hear twice, never not at all.
 
 **A session that was started again** says nothing until its next prompt, so it's woken if its box is empty. So is one that stopped on an error, once its limit has lifted. One Ash paused with `esc` isn't: it's told with his next prompt there.
 
@@ -65,7 +65,7 @@ One thing differs from a forum post. A post waits while Ash is looking at the se
 ## What InOut looks at
 
 - **A branch:** every 10 seconds, whether the few files git keeps the two branches in have changed. git itself runs only when they have, or every 5 minutes.
-- **A session:** every 2 seconds, in memory. One whose turn is over but which is itself waiting, or has work in the background, hasn't finished.
+- **A session:** every 2 seconds, in memory. One whose turn is over but which is itself waiting, or has work in the background, hasn't finished. Nor has one that's being reloaded, one that a hook of InOut's or a plugin's sent on as it stopped, or one whose turn ended less than 5 seconds ago.
 - **A check:** once a minute. Only `gh pr view`, `pr checks`, `run view`, `issue view` and `release view`, run without a shell, as InOut runs it outside the session's permissions. `--says` is matched as a whole word. What it printed is never put in the message, as others can write it.
 
 Nothing is read while the window handles a key.
@@ -94,12 +94,14 @@ offline-mode to reach main                      frees 1
 - A command, not a tool. A tool's description would be sent to every session, about 150 tokens, and this is typed where a session would have typed `sleep`. It also works for agents other than Claude.
 - A session needing Ash doesn't end the waits on it. It shows on the page instead, at the top.
 - Ending a wait by hand tells the session, or it would sit there for good.
-- After `/clear` the wait is dropped, as the conversation that set it has gone. When the waiting tab closes it's dropped too. Both are written in Notifications.
+- After `/clear`, `/exit` or `/resume` the wait is dropped, as the conversation that set it has gone. When the waiting tab closes it's dropped too. All are written in Notifications.
 - What waits on a branch is shown under the open session that has that branch checked out, if there is one.
 - The page has no key of its own after the prefix, as few are left.
 
 ## Limits
 
+- Another agent than Claude that InOut hasn't heard from since InOut restarted isn't typed into, as InOut can't tell whether it's asking something, so its wait's end stays in the list until it says something. Whoever waits for such an agent hears that the time ran out.
+- A Stop hook of the user's own, or a plugin's that takes over 5 seconds, that sends a session on: whoever waits for it can be told it has finished.
 - A Claude that InOut hasn't heard from since it started, as its start hook was lost, isn't typed into by anything of InOut's. A wait's end stays in the list and goes with its next hook.
 - A session that's told something as it stops (its own wait's end, or what a plugin sent) counts as still going until its next hook, for 10 minutes at most. One that says nothing for longer than that would read as finished.
 - Claude Code cuts what InOut tells a session as it starts when it's long. The new sentence is near the top, so the same number of characters goes from the end, which is the part on decisions. That part is given again in full by the hook at the start.

@@ -211,6 +211,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
+	if e.Name == "SessionEnd" && e.AgentID == "" && claude.EndedByUser(e.Reason) && !s.tabs.restarting(tab) {
+		s.setWakeFact(tab, func(f *wakeFacts) { f.Left = time.Now() })
+	}
 	s.sideSessionEnded(tab, e)
 	s.worksAgain(e, rec)
 	// Signed out, the main agent is too, and A starts them all again at once.

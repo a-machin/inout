@@ -132,6 +132,10 @@ var endedByUser = map[string]bool{
 	"resume":            true, // /resume: A switched to another session
 }
 
+// EndedByUser reports whether a SessionEnd's reason is the user ending the
+// conversation, not its being stopped from outside.
+func EndedByUser(reason string) bool { return endedByUser[reason] }
+
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	var effect Effect

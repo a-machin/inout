@@ -81,6 +81,14 @@ func (e *entry) endRestartLocked(err error) {
 	e.restart = nil
 }
 
+// restarting reports whether tab id's program is being started again.
+func (ts *Tabs) restarting(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && (e.restart != nil || e.tab.Record.Replacing != "")
+}
+
 // ReloadSplit is how a reload of every tab went: how many swapped, how
 // many had their program started again, and why any couldn't be reloaded.
 type ReloadSplit struct {

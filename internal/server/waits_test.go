@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -483,6 +485,16 @@ func TestAWaitsIDIsNeverUsedAgain(t *testing.T) {
 	if again := srv.waits.of(a)[0].ID; again == first {
 		t.Fatalf("%s is used again", again)
 	}
+	last := srv.waits.of(a)[0].ID
+	if _, err := setsWait(t, srv, a, waitArgs{Do: "end"}); err != nil {
+		t.Fatal(err)
+	}
+	srv.waits.list, srv.waits.next = nil, 0 // as after a restart
+	srv.waits.load()
+	mustWait(t, srv, a, at)
+	if again := srv.waits.of(a)[0].ID; again == first || again == last {
+		t.Fatalf("%s is used again after a restart", again)
+	}
 }
 
 func TestAWaitLooksForAWholeWord(t *testing.T) {
@@ -649,10 +661,11 @@ func TestAWaitAnotherAgentDidNotTake(t *testing.T) {
 	eventually(t, busy, "it to turn on pasting", func() bool { return tab.Term.Modes().BracketedPaste })
 	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 	since := time.Now().Add(-time.Minute)
+	report := false // it uses the terminal signal, which InOut reads all the time
 	says := func(state claude.State, since time.Time) {
 		ts.update(a, func(r *store.TabRecord) bool {
 			r.Kind, r.ProjectID, r.Key = agentKind, forumProject, "1A1"
-			r.Said = &store.Said{State: state, Since: since, At: time.Now(), Report: true}
+			r.Said = &store.Said{State: state, Since: since, At: time.Now(), Report: report}
 			return true
 		})
 	}
@@ -675,4 +688,139 @@ func TestAWaitAnotherAgentDidNotTake(t *testing.T) {
 	if n := strings.Count(typed(out), "a wait you set"); n != 1 {
 		t.Fatalf("typed %d times", n)
 	}
+}
+
+// One that uses inout report says nothing until it starts, so it gets that Enter
+// too. It isn't said to have finished just after.
+func TestAWaitASilentAgentDidNotTake(t *testing.T) {
+	was := typedGives
+	t.Cleanup(func() { typedGives = was })
+	typedGives = 500 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	out := filepath.Join(dir, "typed")
+	tab, err := ts.New("command", dir, "1A1", []string{"/bin/sh", "-c", "printf '\\033[?2004hready'; exec cat > " + out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := tab.Record.ID
+	eventually(t, busy, "it to turn on pasting", func() bool { return tab.Term.Modes().BracketedPaste })
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	ts.update(a, func(r *store.TabRecord) bool {
+		r.Kind, r.ProjectID, r.Key = agentKind, forumProject, "1A1"
+		r.Said = &store.Said{State: claude.Done, Since: time.Now(), At: time.Now(), Report: true}
+		return true
+	})
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	setState(ts, b, claude.Done)
+	eventually(t, 10*time.Second, "it to be typed", func() bool {
+		srv.lookAtWaits(time.Now())
+		return strings.Contains(typed(out), "a wait you set")
+	})
+	typedGives = time.Minute // which is also how long it's taken to go on
+	eventually(t, 10*time.Second, "Enter alone", func() bool {
+		srv.lookAtWaits(time.Now())
+		return len(srv.waits.of(a)) == 0
+	})
+	if n := strings.Count(typed(out), "a wait you set"); n != 1 {
+		t.Fatalf("typed %d times", n)
+	}
+	if over, _ := srv.sessionOver(ts.Get(a)); over {
+		t.Fatal("it's said to have finished as it starts")
+	}
+}
+
+// A session whose program is being started again hasn't ended. One whose Claude
+// was closed has, and that isn't said to be its having finished.
+func TestAWaitOnOneThatIsReloaded(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	srv.waits.started = time.Now().Add(-time.Hour)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	ts.update(b, func(r *store.TabRecord) bool { r.Kind, r.Claude, r.Replacing = "shell", nil, store.ReplacingAny; return true })
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "" {
+		t.Fatalf("1A1 is told as 1B1 reloads: %+v", w)
+	}
+	ts.update(b, func(r *store.TabRecord) bool { r.Replacing = ""; return true })
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || !strings.Contains(w[0].Answer, "was closed before it said it had finished") {
+		t.Fatalf("1A1 is told %+v", w)
+	}
+}
+
+// A turn that a plugin's hook keeps going isn't over, whichever of the hooks for
+// that stop comes first, nor is one that ended only just now.
+func TestAWaitOnOneAPluginKeepsGoing(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	ended := func(at time.Time) {
+		ts.update(b, func(r *store.TabRecord) bool {
+			c := *r.Claude
+			c.State, c.TurnEnded = claude.Done, at
+			r.Claude = &c
+			return true
+		})
+	}
+	told := func() bool {
+		srv.lookAtWaits(time.Now())
+		w := srv.waits.of(a)
+		return len(w) != 1 || w[0].Answer != ""
+	}
+	ended(time.Now())
+	if told() {
+		t.Fatal("told the moment the turn ended")
+	}
+	ended(time.Now().Add(-time.Minute))
+	if _, err := srv.calls["goes-on"](b, nil); err != nil {
+		t.Fatal(err)
+	}
+	srv.handOver(b, claude.Event{Name: "Stop"}) // for the same stop
+	if told() {
+		t.Fatal("told as the plugin's hook sent it on")
+	}
+	srv.setWakeFact(b, func(f *wakeFacts) { f.KeptAt = time.Now().Add(-time.Minute) })
+	srv.handOver(b, claude.Event{Name: "Stop"})
+	if !told() {
+		t.Fatal("not told once it had finished")
+	}
+}
+
+// A conversation the user ends takes its waits with it, so the next one in that
+// tab isn't told of a wait it never set.
+func TestAWaitGoesWithItsConversation(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Done)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	srv.setWakeFact(a, func(f *wakeFacts) { f.Left = time.Now().Add(time.Second) })
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 0 {
+		t.Fatalf("left %+v", w)
+	}
+}
+
+// What was typed is known after a restart, and no more is typed at once than
+// Claude shows as it is: the rest goes by the prompt's own hook.
+func TestAWaitsTypedTextIsKeptAndShort(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Done)
+	for i := range 4 {
+		srv.waits.list = append(srv.waits.list, &wait{ID: fmt.Sprint("w", i), Tab: a, Kind: waitTime, What: strings.Repeat("x", 180), Answer: "It's then."})
+	}
+	text, ids := srv.takeEnded(a, true)
+	if len(ids) != 2 || len(text) > maxTyped {
+		t.Fatalf("typed %d characters for %v", len(text), ids)
+	}
+	_, rest := srv.takeEnded(a, false)
+	if !slices.Equal(rest, []string{"w2", "w3"}) {
+		t.Fatalf("a hook is given %v", rest)
+	}
+	eventually(t, 5*time.Second, "it to be saved", func() bool {
+		var next waitList
+		next.load()
+		return len(next.list) == 4 && next.list[0].Typed+" "+next.list[1].Typed == text && next.list[2].Typed == ""
+	})
 }

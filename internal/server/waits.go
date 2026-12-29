@@ -45,6 +45,13 @@ const (
 	minWait     = time.Minute
 	lastLook    = time.Minute // how long the look at the limit may take
 	maxWait     = 7 * 24 * time.Hour
+	// maxTyped is about how much is typed at once: Claude Code shows a longer
+	// paste as "[Pasted text]", and then nobody can tell whose it is. What's
+	// left goes with that prompt's own hook, so it's still one turn.
+	maxTyped = 600
+	// settles is how long a turn has to have been over to count as finished: a
+	// plugin's hook may still send the session on.
+	settles = 5 * time.Second
 )
 
 // Vars so tests can shorten them.
@@ -60,6 +67,10 @@ var (
 	hookGives, typedGives = 10 * time.Second, time.Minute
 	// ranAfter is how long after Enter a shell at its prompt has run something.
 	ranAfter = 4 * time.Second
+	// enterAfter is how long after a wait's end is typed its Enter may go.
+	enterAfter = 2 * time.Second
+	// sameStop is how far apart two hooks for one stop may come.
+	sameStop = 2 * time.Second
 )
 
 // The kinds of wait.
@@ -94,6 +105,7 @@ type wait struct {
 	On    string `json:"on,omitempty"`
 	Name  string `json:"name,omitempty"`
 	Began bool   `json:"began,omitempty"`
+	Agent bool   `json:"agent,omitempty"` // an agent was there, not only a shell
 
 	// For a check.
 	Argv   []string `json:"argv,omitempty"`
@@ -103,6 +115,11 @@ type wait struct {
 
 	// Answer is what came of it, "" while it's open.
 	Answer string `json:"answer,omitempty"`
+	// Typed is its end as it was last typed, "" when it wasn't or a hook was
+	// given it since, and TypedAt when that was. They're kept, so that after a
+	// restart InOut still knows its own text in a box.
+	Typed   string    `json:"typed,omitempty"`
+	TypedAt time.Time `json:"typedAt,omitzero"`
 
 	files   string    // what the branches' files last looked like
 	filesAt time.Time // when they were looked at
@@ -110,8 +127,6 @@ type wait struct {
 	running bool      // it is running
 	lastAt  time.Time // when it was asked a last time, its limit being up
 	giving  time.Time // until when its end is on its way to the session
-	typed   bool      // it was typed, so the prompt's hook says it got there
-	typedAt time.Time // when it was last typed, or given to a hook
 	failed  bool      // the last look didn't work
 }
 
@@ -248,6 +263,11 @@ type waitArgs struct {
 }
 
 func (s *Server) registerWaits() {
+	// goes-on is a plugin's hook having kept the session going as it stopped.
+	s.calls["goes-on"] = func(caller string, _ json.RawMessage) (any, error) {
+		s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn, f.KeptAt = time.Now().Add(goesOnFor), time.Now() })
+		return "ok", nil
+	}
 	s.calls["waits-given"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			IDs []string `json:"ids"`
@@ -383,6 +403,10 @@ func (s *Server) setWait(r store.TabRecord, a waitArgs) (string, error) {
 	write := list.save()
 	list.mu.Unlock()
 	write()
+	if w.On != "" && s.waitsOn(w.On, r.ID, nil) { // the other one's was set meanwhile
+		s.dropWaits(func(x *wait) bool { return x.ID == w.ID })
+		return "", errWaitsBack
+	}
 	s.resendTabs()
 	return fmt.Sprintf("Waiting for %s, until %s at the latest (%s). Finish what else you have, then end your turn: InOut wakes you with the answer. Don't sleep or look yourself.",
 		w.What, s.clockText(w.Until), w.ID), nil
@@ -541,6 +565,8 @@ func (w *wait) refFiles() string {
 	return b.String()
 }
 
+var errWaitsBack = errors.New("that session is waiting for this one, so both would wait until their time ran out: settle it between you first")
+
 func (s *Server) setOnSession(w *wait, r store.TabRecord, a waitArgs) (already string, err error) {
 	if strings.TrimSpace(a.What) == "" {
 		return "", errors.New("say which session, by its number, name or id: inout wait session 3 --for 2h")
@@ -556,10 +582,11 @@ func (s *Server) setOnSession(w *wait, r store.TabRecord, a waitArgs) (already s
 	case id == r.ID:
 		return "", errors.New("that's this session, which can't wait for itself")
 	case s.waitsOn(id, r.ID, nil):
-		return "", errors.New("that session is waiting for this one, so both would wait until their time ran out: settle it between you first")
+		return "", errWaitsBack
 	}
 	w.On, w.Name = id, claude.OneLine(cmp.Or(t.Record.Name, "that session"))
 	w.What = w.Name + " to finish"
+	w.Agent = doing(t.Record) != nil
 	over, answer := s.sessionOver(t)
 	if t.Record.Kind == "shell" && doing(t.Record) == nil {
 		w.Began = t.Busy
@@ -595,7 +622,7 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 	c := doing(t.Record)
 	switch {
 	case t.Record.Kind == agentKind: // one that's idle has nothing to say, but is done
-		over := settled(t.Record.Said) && !t.Record.Said.Replayed && !s.waits.any(t.Record.ID)
+		over := settled(t.Record.Said) && !t.Record.Said.Replayed && !s.waits.any(t.Record.ID) && !s.goesOn(t.Record.ID)
 		if over && (c == nil || c.State != claude.Error && c.State != claude.Paused) {
 			return true, name + " has finished."
 		} else if !over {
@@ -611,11 +638,15 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 		return true, name + " stopped part way through: " + claude.OneLine(stoppedWhy(t.Record)) + "."
 	case c.State == claude.Paused:
 		return true, name + " was stopped by the user part way through."
-	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID) && !time.Now().Before(s.wakeFactsOf(t.Record.ID).GoesOn):
+	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID) && !s.goesOn(t.Record.ID) && time.Since(c.TurnEnded) >= settles:
 		return true, name + " has finished."
 	}
 	return false, ""
 }
+
+// goesOn reports whether tab's agent, which says it's done, was given something
+// since that it's taken to be going on with.
+func (s *Server) goesOn(tab string) bool { return time.Now().Before(s.wakeFactsOf(tab).GoesOn) }
 
 // lookAtSession is whether the session w waits for is over.
 func (s *Server) lookAtSession(w wait) (string, bool) {
@@ -626,8 +657,14 @@ func (s *Server) lookAtSession(w wait) (string, bool) {
 		}
 		return "It can't happen any more: " + w.Name + " has closed.", true
 	}
+	if s.tabs.restarting(w.On) {
+		return "", false // its program is being started again, and it goes on after
+	}
 	if t.Record.Kind == "shell" && s.waits.young() {
 		return "", false // what runs in it isn't known yet
+	}
+	if r := t.Record; w.Agent && r.Kind == "shell" && doing(r) == nil && !r.Asleep && !r.Waking && !s.wakeFactsOf(w.On).Sleeping {
+		return "It can't happen any more: what ran in " + w.Name + " was closed before it said it had finished.", true
 	}
 	over, answer := s.sessionOver(t)
 	since := time.Unix(w.Since, 0)
@@ -797,8 +834,12 @@ func (s *Server) waiterGone(w wait) string {
 		}
 		return "has closed"
 	}
-	if s.wakeFactsOf(w.Tab).Cleared.at.After(time.Unix(w.Since, 0)) {
+	facts := s.wakeFactsOf(w.Tab)
+	if facts.Cleared.at.After(time.Unix(w.Since, 0)) {
 		return "was cleared"
+	}
+	if facts.Left.After(time.Unix(w.Since, 0)) {
+		return "was closed, or left for another"
 	}
 	return ""
 }
@@ -935,12 +976,23 @@ func (s *Server) takeEnded(tab string, typed bool) (text string, ids []string) {
 		takes = typedGives
 	}
 	var texts []string
+	size := 0
 	for _, x := range w.list {
 		if x.Tab != tab || x.Answer == "" || now.Before(x.giving) || w.stopped {
 			continue
 		}
-		x.giving, x.typed, x.typedAt = now.Add(takes), typed, now
-		texts, ids = append(texts, s.endText(x)), append(ids, x.ID)
+		said := s.endText(x)
+		if size += len(said); typed && size > maxTyped && len(texts) > 0 {
+			break
+		}
+		x.giving, x.Typed, x.TypedAt = now.Add(takes), "", now
+		if typed {
+			x.Typed = said
+		}
+		texts, ids = append(texts, said), append(ids, x.ID)
+	}
+	if len(ids) > 0 {
+		go w.save()()
 	}
 	return strings.Join(texts, " "), ids
 }
@@ -948,7 +1000,7 @@ func (s *Server) takeEnded(tab string, typed bool) (text string, ids []string) {
 // typedGiven forgets the ended waits that were typed into tab before at, when
 // it started a turn or ended one.
 func (s *Server) typedGiven(tab string, at time.Time) {
-	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && w.typed && w.typedAt.Before(at) })
+	s.dropWaits(func(w *wait) bool { return w.Tab == tab && w.Answer != "" && w.Typed != "" && w.TypedAt.Before(at) })
 }
 
 // endText is what the session is told of w, which has ended.
@@ -961,12 +1013,19 @@ func (s *Server) endText(w *wait) string {
 // can't be read: there it's that the agent is at its prompt and said nothing.
 func (s *Server) leftInBox(t *Tab, ended []wait) bool {
 	var texts []string
+	var last time.Time
 	for i := range ended {
-		if w := &ended[i]; w.typed && t.Keyed.Before(w.typedAt) {
-			texts = append(texts, s.endText(w))
+		if w := &ended[i]; w.Typed != "" && t.Keyed.Before(w.TypedAt) {
+			texts = append(texts, w.Typed)
+			last = w.TypedAt
 		}
 	}
 	if otherAgent(t) {
+		// It needn't have spoken since it was sent something, when that was this.
+		if at := *t; at.Entered.Sub(last) < enterAfter {
+			at.Entered = time.Time{}
+			t = &at
+		}
 		return len(texts) > 0 && enterHeld(t) == nil
 	}
 	box, open := boxOf(t)
@@ -1010,7 +1069,7 @@ func (s *Server) enterAgain(id string, ended []wait) {
 		}
 		s.waits.mu.Lock()
 		for _, x := range s.waits.list {
-			if x.Tab == id && x.typed {
+			if x.Tab == id && x.Typed != "" {
 				x.giving = time.Now().Add(typedGives)
 			}
 		}
@@ -1020,6 +1079,7 @@ func (s *Server) enterAgain(id string, ended []wait) {
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
 		if otherAgent(t) { // it may never say it started, and it has them now
+			s.setWakeFact(id, func(f *wakeFacts) { f.GoesOn = time.Now().Add(typedGives) })
 			s.typedGiven(id, time.Now())
 		}
 	})
@@ -1035,14 +1095,14 @@ func (s *Server) giveWaits(id string) {
 	if t == nil || s.waitsHeld(id) || len(ended) == 0 || !s.spend.MayWake(spend.WaitEnded, true) {
 		return
 	}
-	if slices.ContainsFunc(ended, func(w wait) bool { return w.typed }) {
+	if slices.ContainsFunc(ended, func(w wait) bool { return w.Typed != "" }) {
 		// It was typed and no turn came of it.
 		s.setWakeFact(id, func(f *wakeFacts) { f.Starting = false })
 		if s.leftInBox(t, ended) {
 			s.enterAgain(id, ended)
 			return
 		}
-		if time.Now().Before(s.wakeFactsOf(id).GoesOn) {
+		if s.goesOn(id) {
 			return // it's busy with what a hook gave it, and reads this after
 		}
 	}
