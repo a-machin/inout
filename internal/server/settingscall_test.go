@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
 // ownServer is a harnessServer with a settings file of its own that has text.
@@ -628,5 +632,102 @@ func TestAPluginsSwitchTakesOnAndOff(t *testing.T) {
 		if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)}); fail == "" || len(asked) != 0 || strings.Contains(fail, "made-up-word") {
 			t.Errorf("%s as %s asked %+v, %q", name, v, asked, fail)
 		}
+	}
+}
+
+// A password in one of InOut's own settings is never in an answer, an error,
+// a question, the list of changes or the log.
+func TestAPasswordInASettingIsNeverSaid(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	srv, _, ids := ownServer(t, `{"edit": ["env", "NOTES_TOKEN=Madeup-1", "vi"], "view": ["less", "--password", "Madeup-2"], "shell": "PGPASS=Madeup-3 zsh",
+		"standingProjects": [{"name": "Garden", "prompt": "The password: Madeup-4"}]}`, "agent")
+	said := ""
+	call := func(a settingsAsked) (ownSettingsAnswer, string) {
+		t.Helper()
+		got, asked, fail := ownCall(t, srv, ids["agent"], askYes, a)
+		out, _ := json.Marshal(got)
+		shown, _ := json.Marshal(asked)
+		said += fmt.Sprintf("%+v: %s, %s, %s\n", a.Name, out, shown, fail)
+		return got, fail
+	}
+	call(settingsAsked{})
+	for name, v := range map[string]string{"edit": `["vi"]`, "view": `["less"]`, "shell": "zsh", "standingProjects": `[]`} {
+		call(settingsAsked{Name: name})
+		call(settingsAsked{Name: name, Value: value(`{"not": "right"`)})
+		got, _ := call(settingsAsked{Name: name, Value: value(v)})
+		call(settingsAsked{Undo: got.Change})
+		call(settingsAsked{Name: name, Clear: true})
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	must(t, err)
+	out, _ := json.Marshal(list)
+	changes, _ := os.ReadFile(paths.SettingChanges())
+	for what, text := range map[string]string{"what's said": said, "the list": string(out), "the list's file": string(changes), "the log": logged.String()} {
+		if strings.Contains(text, "Madeup") {
+			t.Errorf("%s has one:\n%s", what, text)
+		}
+	}
+	if !strings.Contains(said, looksSecret) {
+		t.Errorf("nothing was held back:\n%s", said)
+	}
+}
+
+// Nor in what's wrong with one, the name of an entry, or what a project has in
+// place of the main one.
+func TestAPasswordInAMistakeIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"prefix": "sk-Madeup-12345678", "API_TOKEN=Madeup-1": true, "model": "sk-Madeup-22345678", "contextWindows": {"sk-Madeup-32345678": 1000000}, "notifications": {"sound": "sk-Madeup-42345678"},
+		"plugins": {"tally": {"token: Madeup-5": 1}}}`, "agent")
+	withTally(t, srv)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	must(t, os.MkdirAll(srv.themeDir()+"/themes", 0o700))
+	must(t, os.WriteFile(srv.themeDir()+"/themes/mine.json", []byte(`{"extends": "nord", "colours": {"accent": "sk-Madeup-62345678"}}`), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{}, {Name: "prefix"}, {Name: "contextWindows"}, {Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "contextWindows", Value: value(`{}`)}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	for _, raw := range []string{`{"project": "` + p.ID + `", "name": "model", "value": "opus"}`, `{"project": "` + p.ID + `"}`} {
+		got, err := srv.settingsCall(ids["harness"], []byte(raw), nil)
+		out, _ := json.Marshal(got)
+		said += string(out) + fmt.Sprint(err) + "\n"
+	}
+	if strings.Contains(said, "Madeup") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "what's wrong is "+setupfile.NotSaid) {
+		t.Errorf("nothing is said to be wrong:\n%s", said)
+	}
+}
+
+// Nor the first letter of a file that can't be read, a name with nothing in
+// it, or what a change noted by an older InOut had.
+func TestAPasswordInAnOddPlaceIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"edit": ["vi"], "keys": {"ghp_Madeup1234567890.x": "ctrl+x"},
+		"plugins": {"ghp_Madeup2234567890": {}, "ghp_Madeup3234567890": {}, "tally": {"ghp_Madeup4234567890": null}}}`, "agent")
+	withTally(t, srv)
+	for _, dir := range []string{srv.themeDir() + "/themes", paths.Agents()} {
+		must(t, os.MkdirAll(dir, 0o700))
+		must(t, os.WriteFile(dir+"/mine.json", []byte(`{"extends": "nord", "apiKey": Madeup-5}`), 0o600))
+	}
+	old := settingslog.Change{ID: "s1", At: time.Now(), Move: settings.Move{Name: "edit", From: json.RawMessage(`["env", "GPG_PASSPHRASE=Madeup-6", "vi"]`), To: json.RawMessage(`["vi"]`)}}
+	line, err := json.Marshal(old)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Dir(paths.SettingChanges()), 0o700))
+	must(t, os.WriteFile(paths.SettingChanges(), append(line, '\n'), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "agent", Value: value("mine")}, {Name: "prefix", Value: value("ctrl+x")}, {Undo: "s1"}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	if strings.Contains(said, "Madeup") || strings.Contains(said, "'M'") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "name 2, not shown") || !strings.Contains(said, "can't be undone, as what was there") {
+		t.Errorf("a name went, or the old change isn't known:\n%s", said)
 	}
 }
