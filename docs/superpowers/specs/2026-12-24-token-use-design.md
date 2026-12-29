@@ -10,7 +10,7 @@ Nothing here has been compiled yet. Written from batch-6 at 108d07b5.
 
 What the row says:
 
-> What InOut uses of your plan by itself, such as a summary after each turn. Low stops that and shows where it's off, and you may not be told when a session has asked you something. What your own sessions use doesn't change, and that's usually far more.
+> What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. You can still ask for a summary. What your own sessions use doesn't change, and that's usually far more.
 
 Under it, once there's a full day to go on: "InOut's own calls: about 4M tokens a day, over 3 days. Low turns these off." With no full day there's no number.
 

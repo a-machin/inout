@@ -64,6 +64,34 @@ func TestLowEndsARecordBeingWritten(t *testing.T) {
 	}
 }
 
+// Low leaves a record the user asked for going, so asking again meanwhile runs
+// nothing more.
+func TestLowDoesntPayTwiceForARecordAskedFor(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, dossier(t, map[string]any{"title": "Fix the deploy"}))
+	t.Setenv("FAKE_SLEEP", "2")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "deploy", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+	h.stop("t1", project, "")
+	eventually(t, "the turn's run", func() bool { return ran(logs) })
+	eventually(t, "the turn's record", func() bool { return recordTitle(project, noteOf(h, 0)) == "Fix the deploy" })
+
+	again := func() {
+		h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+	}
+	os.Remove(filepath.Join(logs, "argv"))
+	again()
+	eventually(t, "the run asked for", func() bool { return ran(logs) })
+	os.Remove(filepath.Join(logs, "argv"))
+	h.tokenUse("low")
+	time.Sleep(100 * time.Millisecond)
+	again()
+	time.Sleep(3 * time.Second)
+	if ran(logs) {
+		t.Fatal("asking again while it was going ran another")
+	}
+}
+
 // A question at the end of a reply still flags the tab, with no model.
 func TestLowStillFlagsAQuestion(t *testing.T) {
 	project := t.TempDir()
