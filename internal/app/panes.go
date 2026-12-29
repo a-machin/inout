@@ -5,6 +5,7 @@ package app
 // on screen beside it: live, and never sent a key.
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 
@@ -326,17 +327,14 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // included, however long the reason after it is. A longer key stays whole.
 const paneTitleLeast = 9
 
-// paneFrame is the border of a pane without the keys, with its session's title
-// on it and how far back it's scrolled, all dimmed. When the session needs A
-// its symbol and title are purple, and when it stopped on an error they're red
-// and say why. Without room for that the title loses its repo, then its
-// project, and only then the end of the session's name.
-func (m *Model) paneFrame(p layout.Pane) string {
-	w := p.W - 2
-	back := m.paneBack(p.Tab)
-	room := w - 2 - ansi.StringWidth(back)
+// paneTitle is the title of a pane without the keys, room cells wide at most,
+// and its colour. When the session needs A its symbol and title are purple, and
+// when it stopped on an error they're red and say why. Without room for that
+// the title loses its repo, then its project, and only then the end of the
+// session's name.
+func (m *Model) paneTitle(tab string, room int) (string, color.Color) {
 	title, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
-	if t, ok := m.tabInfo(p.Tab); ok {
+	if t, ok := m.tabInfo(tab); ok {
 		title = m.titleOf(t)
 		symbol, _ := stateRight(t, m.now())
 		if symbol == "◌" && t.Look != "" {
@@ -356,11 +354,25 @@ func (m *Model) paneFrame(p layout.Pane) string {
 			}
 		}
 	}
-	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
 	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
-	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
+	return ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why, colour
+}
+
+// paneFrame is the border of a pane without the keys, with its session's title
+// on it, how far back it's scrolled and the button that takes it out of the
+// split, all dimmed but for what paneTitle colours.
+func (m *Model) paneFrame(p layout.Pane) string {
+	w := p.W - 2
+	button := m.unsplitDrawn(p.Tab, w)
+	back := m.paneBack(p.Tab)
+	if button == unsplitOn {
+		back = "" // its words have that room
+	}
+	title, colour := m.paneTitle(p.Tab, w-2-ansi.StringWidth(back+button))
+	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
+	text := " " + title + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
-		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
-		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back)
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back+button))) +
+		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back) + m.unsplitStyled(button)
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }
