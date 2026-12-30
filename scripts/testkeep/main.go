@@ -112,7 +112,7 @@ func (r runner) run() int {
 		return code
 	}
 	now := time.Now()
-	this := record{At: now.Unix(), Commit: st.commit, Clean: st.clean, Branch: st.branch, Session: session(st), Packages: rel.results}
+	this := record{At: now.Unix(), Commit: st.commit, Clean: st.clean, Branch: st.branch, Session: session(st), Flags: testFlags(r.command), Packages: rel.results}
 	failures := this.failures()
 	var found []finding
 	if len(failures) > 0 {
@@ -182,7 +182,7 @@ func (r runner) onBase() int {
 	if code > 128 || r.toldToStop() {
 		return code
 	}
-	this := record{At: time.Now().Unix(), Commit: b.commit, Clean: true, Branch: b.name, Session: session(st), Packages: rel.results}
+	this := record{At: time.Now().Unix(), Commit: b.commit, Clean: true, Branch: b.name, Session: session(st), Flags: testFlags(r.command), Packages: rel.results}
 	r.keep(st, this)
 	r.note(baseWords(this, code, b))
 	return code

@@ -33,7 +33,7 @@ func ran(session, commit string, clean bool, fails ...string) record {
 			res.Pass = append(res.Pass, t)
 		}
 	}
-	return record{At: testNow.Add(-time.Hour).Unix(), Commit: commit, Clean: clean, Session: session, Packages: map[string]result{app: res}}
+	return record{At: testNow.Add(-time.Hour).Unix(), Commit: commit, Clean: clean, Session: session, Flags: []string{}, Packages: map[string]result{app: res}}
 }
 
 func batch() start {
@@ -95,8 +95,64 @@ func TestWhatASessionReads(t *testing.T) {
 	}
 }
 
+// A run with -race can fail where one without can't, so neither says anything
+// of the other. What to run to find out has the same flags.
+func TestARunWithOtherFlagsIsNotAnAnswer(t *testing.T) {
+	with := func(r record, flags ...string) record {
+		r.Flags = flags
+		return r
+	}
+	mine := with(ran("me", "mine", true, "TestSave"), "-race")
+	old := ran("b", "base", true)
+	old.Flags = nil // kept before flags were
+	got := told(mine, ran("a", "base", true), old, ran("a", "mine", true), ran("me", "other", true))
+	for _, want := range []string{
+		"Without your change: not known, as nobody has run it with -race on batch-2 where this branch started. To find out: scripts/test -base ./app -run '^TestSave$' -race\n",
+		"Other sessions: none has run it with -race lately.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"passed", "This session"} {
+		if strings.Contains(got, not) {
+			t.Errorf("%q in\n%s", not, got)
+		}
+	}
+	got = told(mine, with(ran("a", "base", true, "TestSave"), "-race"), with(ran("me", "other", true), "-race"), ran("b", "base", true))
+	for _, want := range []string{"it failed too, 1 of 1 run with -race on batch-2", "failed in 1 of their last 1 run with -race, in 1 session.", "failed in 0 of 1 run with -race."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	// And a failure with -race says nothing of a run without.
+	if got = told(ran("me", "mine", false, "TestSave"), with(ran("a", "base", true, "TestSave"), "-race")); !strings.Contains(got, "nobody has run it on batch-2") || strings.Contains(got, "-race") {
+		t.Error(got)
+	}
+}
+
+func TestTheFlagsThatCount(t *testing.T) {
+	for _, c := range []struct{ goflags, args, want string }{
+		{"", "-timeout 90m ./app -run ^TestX$", ""},
+		{"-buildvcs=false -trimpath", "-v -count=1 -failfast -race=false ./app", ""},
+		{"", "-race ./...", "-race"},
+		{"", "--race=true example.com/recipes/app", "-race"},
+		{"", "-tags inouttest -race ./app -skip X", "-race -tags=inouttest"},
+		{"-trimpath -race", "-race -tags=inouttest ./app", "-race -tags=inouttest"},
+		{"", "-count 20 -short ./app", "-count=20 -short"},
+		{"", "-race ./app -args -slow x", "-race -args -slow x"},
+		{"", "-tags=a|b ./app", "'-tags=a|b'"},
+	} {
+		t.Setenv("GOFLAGS", c.goflags)
+		got := testFlags(append([]string{"env", "-u", "X", "go", "test"}, strings.Fields(c.args)...))
+		if got == nil || shown(got) != c.want {
+			t.Errorf("%s with %q: %q, want %q", c.args, c.goflags, shown(got), c.want)
+		}
+	}
+}
+
 func TestOnlySoManyAreLookedUp(t *testing.T) {
-	this := record{Session: "me", Packages: map[string]result{app: {}}}
+	this := record{Session: "me", Flags: []string{}, Packages: map[string]result{app: {}}}
 	res := result{}
 	for i := range toldOf + 5 {
 		res.fail(fmt.Sprintf("Test%02d", i), nil)
@@ -111,7 +167,7 @@ func TestOnlySoManyAreLookedUp(t *testing.T) {
 // Another part of a test having failed isn't this failure.
 func TestAnotherPartOfATestIsAnotherFailure(t *testing.T) {
 	with := func(session, commit string, clean bool, parts ...string) record {
-		return record{At: testNow.Unix(), Session: session, Commit: commit, Clean: clean, Packages: map[string]result{app: {Fail: map[string][]string{"TestSave": parts}}}}
+		return record{At: testNow.Unix(), Session: session, Commit: commit, Clean: clean, Flags: []string{}, Packages: map[string]result{app: {Fail: map[string][]string{"TestSave": parts}}}}
 	}
 	got := told(with("me", "mine", false, "b"), with("a", "base", true, "a"))
 	if !strings.Contains(got, "another part of it failed, not this one, in 1 of 1 run") || !strings.Contains(got, "failed in 0 of their last 1 run") {
@@ -266,7 +322,7 @@ func TestTheOldestRunsGo(t *testing.T) {
 func TestAFullStoreIsSmallAndQuick(t *testing.T) {
 	dir := t.TempDir()
 	run := func(i, packages int) record {
-		r := record{At: testNow.Unix(), Commit: fmt.Sprintf("%040x", i), Branch: "login-page", Session: fmt.Sprint(i % 40), Packages: map[string]result{}}
+		r := record{At: testNow.Unix(), Commit: fmt.Sprintf("%040x", i), Branch: "login-page", Session: fmt.Sprint(i % 40), Flags: []string{}, Packages: map[string]result{}}
 		for p := range packages {
 			res := result{}
 			for n := range 100 {
@@ -521,8 +577,8 @@ func TestWhatIsInTheStart(t *testing.T) {
 // change broke it.
 func TestAPassWithoutWhatWasMergedIsNotAnAnswer(t *testing.T) {
 	b := start{name: "batch-2", commit: "base", away: map[string]int{"base": 0}, others: true}
-	there := record{Session: "a", Commit: "base", Clean: true, At: 1, Packages: map[string]result{"app": {Pass: []string{"TestSave"}}}}
-	found := lookUp([]record{there}, record{Session: "me", Commit: "mine", Clean: true}, []failure{{pkg: "app", test: "TestSave"}}, b)
+	there := record{Session: "a", Commit: "base", Clean: true, At: 1, Flags: []string{}, Packages: map[string]result{"app": {Pass: []string{"TestSave"}}}}
+	found := lookUp([]record{there}, record{Session: "me", Commit: "mine", Clean: true, Flags: []string{}}, []failure{{pkg: "app", test: "TestSave"}}, b)
 	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "your change or something this branch has merged") {
 		t.Error(got)
 	}
@@ -536,14 +592,14 @@ func TestAPassWithoutWhatWasMergedIsNotAnAnswer(t *testing.T) {
 // be the branch's own, so it isn't said to fail without the change.
 func TestAFailureWhereItsOwnWorkIsMayBeItsOwn(t *testing.T) {
 	b := start{name: "batch-2", commit: "base", away: map[string]int{"base": 0}, mixed: true}
-	mine := record{Session: "me", Commit: "mine", Clean: true}
+	mine := record{Session: "me", Commit: "mine", Clean: true, Flags: []string{}}
 	f := []failure{{pkg: "app", test: "TestSave"}}
 	run := func(fail bool) record {
 		p := result{Pass: []string{"TestSave"}}
 		if fail {
 			p = result{Fail: map[string][]string{"TestSave": nil}}
 		}
-		return record{Session: "a", Commit: "base", Clean: true, At: 1, Packages: map[string]result{"app": p}}
+		return record{Session: "a", Commit: "base", Clean: true, At: 1, Flags: []string{}, Packages: map[string]result{"app": p}}
 	}
 	found := lookUp([]record{run(true)}, mine, f, b)
 	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "not known. It failed, 1 of 1 run on batch-2") || !strings.Contains(got, "is in there, so it may be yours") {
@@ -663,6 +719,31 @@ func TestARunSaysWhatFailedBefore(t *testing.T) {
 	r.write("app/app.go", "package app\n\nconst Saved = \n")
 	if code, out, notes = r.test(false, "./app"); code == 0 || !strings.Contains(out, "syntax error") || notes != "" {
 		t.Errorf("one that doesn't build: exit %d, %q, %q", code, out, notes)
+	}
+}
+
+// A test that fails only with a flag, here a build tag, isn't said to pass
+// without the change because it does without the flag. -base with the flag finds
+// that it fails there too.
+func TestARunWithAFlagIsComparedWithOne(t *testing.T) {
+	r := newRepo(t)
+	r.write("app/slow_test.go", "//go:build slow\n\npackage app\n\nfunc init() { slow = true }\n")
+	r.write("app/app_test.go", "package app\n\nimport \"testing\"\n\nvar slow bool\n\nfunc TestSave(t *testing.T) {\n\tif slow {\n\t\tt.Error(\"too slow\")\n\t}\n}\n")
+	r.commit("a slow way")
+	r.git("switch", "-q", "-c", "login-page")
+	r.commit("mine")
+	if code, out, _ := r.test(true, "./app"); code != 0 {
+		t.Fatalf("on the base without it, exit %d:\n%s", code, out)
+	}
+	const find = "scripts/test -base ./app -run '^TestSave$' -tags=slow\n"
+	if _, _, notes := r.test(false, "-tags", "slow", "./app"); !strings.Contains(notes, "nobody has run it with -tags=slow on main") || !strings.Contains(notes, find) {
+		t.Errorf("before:\n%s", notes)
+	}
+	if code, _, notes := r.test(true, "./app", "-run", "^TestSave$", "-tags=slow"); code != 1 || !strings.Contains(notes, "with -tags=slow: 1 failed, 0 passed.") {
+		t.Errorf("on the base, exit %d: %s", code, notes)
+	}
+	if _, _, notes := r.test(false, "-tags", "slow", "./app"); !strings.Contains(notes, "it failed too, 1 of 1 run with -tags=slow on main") {
+		t.Errorf("after:\n%s", notes)
 	}
 }
 

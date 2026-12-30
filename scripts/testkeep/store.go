@@ -25,11 +25,14 @@ const (
 
 // record is one run of go test.
 type record struct {
-	At       int64             `json:"at"` // unix seconds, when it ended
-	Commit   string            `json:"commit"`
-	Clean    bool              `json:"clean,omitempty"` // nothing was uncommitted
-	Branch   string            `json:"branch,omitempty"`
-	Session  string            `json:"session,omitempty"` // the InOut tab, or the worktree
+	At      int64  `json:"at"` // unix seconds, when it ended
+	Commit  string `json:"commit"`
+	Clean   bool   `json:"clean,omitempty"` // nothing was uncommitted
+	Branch  string `json:"branch,omitempty"`
+	Session string `json:"session,omitempty"` // the InOut tab, or the worktree
+	// Flags are those that can change whether a test passes (testFlags), nil in a
+	// run kept before they were.
+	Flags    []string          `json:"flags"`
 	Packages map[string]result `json:"packages"`
 }
 

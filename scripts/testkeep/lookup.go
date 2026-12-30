@@ -72,11 +72,15 @@ type finding struct {
 	others   tally
 	sessions int // that others failed in
 	own      tally
-	both     bool // it has passed and failed on one commit
+	both     bool     // it has passed and failed on one commit
+	flags    []string // that this run and all of those had
 }
 
-// lookUp is what runs, newest first, know of the failures of this run.
+// lookUp is what runs, newest first, know of the failures of this run. Only
+// those with its flags count: a race isn't seen without -race, so a pass without
+// it says nothing.
 func lookUp(runs []record, this record, failures []failure, b start) []finding {
+	runs = slices.DeleteFunc(slices.Clone(runs), func(r record) bool { return r.Flags == nil || !slices.Equal(r.Flags, this.Flags) })
 	var out []finding
 	for _, f := range failures {
 		out = append(out, f.lookUp(runs, this, b))
@@ -85,7 +89,7 @@ func lookUp(runs []record, this record, failures []failure, b start) []finding {
 }
 
 func (f failure) lookUp(runs []record, this record, b start) finding {
-	found := finding{failure: f, from: b, now: this.Clean && this.Commit == b.commit}
+	found := finding{failure: f, from: b, flags: this.Flags, now: this.Clean && this.Commit == b.commit}
 	near := map[int]*tally{}
 	passes, fails := map[string]bool{}, map[string]bool{}
 	if this.Clean {
@@ -159,7 +163,7 @@ func words(found []finding, b start, module string, canRun bool, now time.Time) 
 		}
 		fmt.Fprintf(&s, "  %s (%s)\n    Without your change: %s\n    Other sessions: %s\n", f.test, at, f.without(b, at, canRun, now), f.elsewhere())
 		if f.own.ran > 0 {
-			fmt.Fprintf(&s, "    This session before now: failed in %d of %s.\n", f.own.failed, count(f.own.ran, "run"))
+			fmt.Fprintf(&s, "    This session before now: failed in %d of %s.\n", f.own.failed, count(f.own.ran, "run")+with(f.flags))
 		}
 	}
 	return s.String()
@@ -173,14 +177,17 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 	find := ""
 	if canRun {
 		find = " To find out: scripts/test -base " + at + " -run '^" + regexp.QuoteMeta(f.test) + "$'"
+		if len(f.flags) > 0 {
+			find += " " + shown(f.flags)
+		}
 	}
 	if t.ran == 0 {
 		if b.commit == "" {
 			return "not known, as the commit this branch started from wasn't found."
 		}
-		return "not known, as nobody has run it on " + b.where(0) + "." + find
+		return "not known, as nobody has run it" + with(f.flags) + " on " + b.where(0) + "." + find
 	}
-	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
+	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run")+with(f.flags), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
 	case t.failed > 0 && f.from.mixed:
 		return fmt.Sprintf("not known. It failed, %d of %s, but some of this branch's earlier work, or of one it was cut from, is in there, so it may be yours.", t.failed, on)
@@ -202,16 +209,24 @@ func (f finding) elsewhere() string {
 	t, s := f.others, ""
 	switch {
 	case t.ran == 0:
-		s = "none has run it lately."
+		s = "none has run it" + with(f.flags) + " lately."
 	case t.failed == 0:
-		s = fmt.Sprintf("failed in 0 of their last %s.", count(t.ran, "run"))
+		s = fmt.Sprintf("failed in 0 of their last %s.", count(t.ran, "run")+with(f.flags))
 	default:
-		s = fmt.Sprintf("failed in %d of their last %s, in %s.", t.failed, count(t.ran, "run"), count(f.sessions, "session"))
+		s = fmt.Sprintf("failed in %d of their last %s, in %s.", t.failed, count(t.ran, "run")+with(f.flags), count(f.sessions, "session"))
 	}
 	if f.both {
 		s += " It has both passed and failed on the same commit."
 	}
 	return s
+}
+
+// with is " with -race", "" for no flags.
+func with(flags []string) string {
+	if len(flags) == 0 {
+		return ""
+	}
+	return " with " + shown(flags)
 }
 
 func ago(d time.Duration) string {
@@ -232,7 +247,7 @@ func baseWords(this record, code int, b start) string {
 	for _, p := range this.Packages {
 		pass, fail = pass+len(p.Pass), fail+len(p.Fail)
 	}
-	on := "\nOn " + b.where(0) + b.without() + ": "
+	on := "\nOn " + b.where(0) + b.without() + with(this.Flags) + ": "
 	switch {
 	case pass+fail > 0:
 		s := fmt.Sprintf("%s%d failed, %d passed.\n", on, fail, pass)
