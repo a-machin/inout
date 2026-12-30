@@ -855,6 +855,10 @@ func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 				if sweep(); p.m.mode != modeConfirm {
 					t.Error("a click answered it")
 				}
+				p.now = p.now.Add(700 * time.Millisecond)
+				if sweep(); p.m.mode != modeConfirm {
+					t.Error("the next click, soon after that one, answered it")
+				}
 				p.now = p.now.Add(2 * time.Second)
 				if sweep(); p.m.mode == modeConfirm {
 					t.Error("no click answers it after a pause")

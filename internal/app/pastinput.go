@@ -68,7 +68,11 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 	case tea.MouseClickMsg:
 		// A command's question that waited for rewinding to end has just opened
 		// under the pointer, and takes a click at once at any other time.
-		return m.mode == modeConfirm && m.confirm.asked != "" && m.now().Sub(m.leftPast.out) < typingPause
+		if m.mode != modeConfirm || m.confirm.asked == "" || m.now().Sub(m.leftPast.out) >= typingPause {
+			return false
+		}
+		m.leftPast.out = m.now() // or a double click's second could answer it
+		return true
 	case tea.MouseWheelMsg:
 		if m.now().Sub(m.leftPast.wheel) >= wheelOn || !m.overSessions(msg.X, msg.Y) {
 			return false
