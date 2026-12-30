@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -150,7 +151,7 @@ const (
 	TypeActive = "active"
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
-	// moves the window to it, or says in a toast that there is none.
+	// moves the window to it, or answers with an error that there is none.
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.
@@ -407,6 +408,17 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// What inout restart and inout update ask first. A yes to one lets the program
+// that asked restart the server, so InOut keeps knowing what older ones ask.
+const (
+	AskRestart = "Restart InOut?"
+	AskUpdate  = "Update InOut?"
+	AskPutBack = "Put the previous InOut back?"
+)
+
+// RestartQuestions is those.
+var RestartQuestions = []string{AskRestart, AskUpdate, AskPutBack}
+
 // Theme is InOut's colours as a program is told them: #rrggbb by the names a
 // plugin knows them by (accent, needs_you), and whether they're dark words on
 // a light background.
@@ -508,6 +520,12 @@ type Message struct {
 	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// ShowsOnly, in welcome, is why the window can only show things, for one
+	// opened in a shell in one of InOut's own tabs, "" when it can do them all.
+	ShowsOnly string `json:"showsOnly,omitempty"`
+	// NoWindow, in the error that answers hello, says the program won't be given
+	// a window however often it asks.
+	NoWindow bool `json:"noWindow,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
@@ -1413,6 +1431,7 @@ type Wait struct {
 	Until  int64  `json:"until"`
 	Ended  bool   `json:"ended,omitempty"`
 	Held   bool   `json:"held,omitempty"`
+	Time   bool   `json:"time,omitempty"` // it's for a time, which What and Until both are
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
@@ -1753,6 +1772,24 @@ type CarryOffer struct {
 	At      int64  `json:"at,omitempty"`
 	What    string `json:"what,omitempty"`
 	Start   int    `json:"start,omitempty"`
+}
+
+// What CarryWord gives.
+const (
+	CarryOff   = "off"
+	CarryUsage = "usage" // when usage comes back
+)
+
+// CarryWord is what text asks of a CarryAt where it's a word and not a time,
+// "" where it isn't one.
+func CarryWord(text string) string {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "off", "none", "no", "never", "0":
+		return CarryOff
+	case "usage", "reset", "when my usage comes back":
+		return CarryUsage
+	}
+	return ""
 }
 
 // What a CarryOffer's What can be.

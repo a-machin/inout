@@ -59,6 +59,7 @@ type samePlaces struct {
 	low     func() bool   // whether token use is low, when no session is told
 
 	mu    sync.Mutex
+	asked time.Time         // when again last had the marked ones read
 	in    map[string]string // the working tree each tab last edited a file in
 	repos map[string]*sameRepo
 	told  map[[3]string]bool // two tabs, by id, and a file
@@ -183,6 +184,29 @@ func (p *samePlaces) touched(tab string, rest time.Duration) {
 	if r.due.IsZero() || at.Before(r.due) {
 		r.due = at
 		p.arm(o.repo, r)
+	}
+}
+
+// again has the sessions with a mark read again, every stageAgain, as a branch
+// merged from elsewhere fires no hook. With no marks it does nothing.
+func (p *samePlaces) again(now time.Time) {
+	p.mu.Lock()
+	if now.Sub(p.asked) < stageAgain {
+		p.mu.Unlock()
+		return
+	}
+	p.asked = now
+	var marked []string
+	for _, r := range p.repos {
+		for tab, marks := range r.marks {
+			if len(marks) > 0 {
+				marked = append(marked, tab)
+			}
+		}
+	}
+	p.mu.Unlock()
+	for _, tab := range marked {
+		p.touched(tab, p.other)
 	}
 }
 

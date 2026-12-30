@@ -205,6 +205,7 @@ var usages = map[string]usage{
 	"deliveries":       deliveriesUsage,
 	"deliveries watch": deliveriesWatchUsage,
 	"deliveries ack":   deliveriesAckUsage,
+	"deliveries claim": deliveriesClaimUsage,
 	"offer":            offerUsage,
 	"goto":             gotoUsage,
 	"act":              actUsage,

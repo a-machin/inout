@@ -1,6 +1,6 @@
 package server
 
-// This file is "Carry on at...": the stopped sessions of a project, or every
+// This file is "Carry on stopped sessions later": the stopped sessions of a project, or every
 // one, start again at a time the user picked. They're started as "Carry on
 // stopped sessions" and Finish up and stop's page do it. A budget isn't lifted.
 
@@ -327,7 +327,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 	went.going -= len(went.asks)
 	said := "None carried on"
 	switch {
-	case len(went.tabs) > 0 || went.going > 0:
+	case len(went.tabs) > 0 || went.going > 0 || went.soon > 0:
 		said = s.saidStarted(went)
 	case went.back == 0 && len(went.asks)+len(limited) == 0:
 		said = "No session was stopped, so none was started"
@@ -350,24 +350,6 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 		said += ". Late: it was set for " + timetext.Soon(when, now) + ", when InOut was closed or the Mac asleep"
 	}
 	return name + said
-}
-
-// carryTime is the next time that text names after now: 18:00, 6pm, 6:30pm.
-func carryTime(text string, now time.Time) (time.Time, bool) {
-	text = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(text)), "at ")
-	text = strings.ReplaceAll(text, " ", "")
-	for _, form := range []string{"15:04", "15.04", "3pm", "3:04pm", "3.04pm"} {
-		t, err := time.Parse(form, text)
-		if err != nil {
-			continue
-		}
-		at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
-		if !at.After(now) {
-			at = time.Date(now.Year(), now.Month(), now.Day()+1, t.Hour(), t.Minute(), 0, 0, now.Location())
-		}
-		return at, true
-	}
-	return time.Time{}, false
 }
 
 // usageBack is when the user's usage comes back for project, and what resets
@@ -473,8 +455,8 @@ func (s *Server) setCarry(project, text string) string {
 	}
 	c, now := &s.carry, s.now()
 	var at time.Time
-	switch word := strings.ToLower(strings.TrimSpace(text)); word {
-	case "off", "none", "no", "never", "0":
+	switch protocol.CarryWord(text) {
+	case protocol.CarryOff:
 		c.mu.Lock()
 		own, was := c.at[project]
 		c.clear(project)
@@ -495,14 +477,14 @@ func (s *Server) setCarry(project, text string) string {
 		}
 		s.sendCarry()
 		return said
-	case "usage", "reset", "when my usage comes back":
+	case protocol.CarryUsage:
 		o := s.usageBack(project)
 		if o.At == 0 {
 			return "InOut can't see when your usage comes back, so give it a time: 18:00 or 6pm"
 		}
 		at = time.Unix(o.At, 0)
 	default:
-		t, ok := carryTime(text, now)
+		t, ok := timetext.Next(text, now)
 		if !ok {
 			return "That isn't a time: type 18:00 or 6pm, or off"
 		}
@@ -525,7 +507,11 @@ func (s *Server) setCarry(project, text string) string {
 	}
 	s.sendCarry()
 	s.lookCarry()
-	said := "Carrying on at " + timetext.Soon(at, now) + " · "
+	said := "Carrying on at " + timetext.Soon(at, now)
+	if holds := s.budgetHolds(project, at.Unix()); project != "" && holds != 0 {
+		return said + ", but its budget has it stopped until " + timetext.Soon(time.Unix(holds, 0), now) + ", so none starts unless you raise it"
+	}
+	said += " · "
 	n, limited := s.carryCount(project, at)
 	if n > 0 {
 		said += plural(n, "session")
@@ -537,9 +523,6 @@ func (s *Server) setCarry(project, text string) string {
 	}
 	if project == "" {
 		said += heldSays(s.carryHeld(s.carryScope("", nil), at.Unix()))
-	}
-	if holds := s.budgetHolds(project, at.Unix()); project != "" && holds != 0 {
-		return said + ". But its budget has it stopped until " + timetext.Soon(time.Unix(holds, 0), now) + ", so none starts unless you raise it"
 	}
 	return said + ". A Mac that's asleep won't wake for it: they start once it's awake"
 }

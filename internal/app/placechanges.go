@@ -466,6 +466,10 @@ func (m *Model) undone(c placeMove, err error) {
 			was, ok := p.moveOf(settingRow{key: changeKey + id})
 			return ok && was.shares(c)
 		})
+		// The list of themes goes to the one that's back, not to one being tried.
+		if t := m.themes; m.themesUp() && !t.unsaved() && c.shares(placeMove{Change: settingslog.Change{Move: settings.Move{Name: "theme"}}}) {
+			m.themesRead(m.themeOf(t.key))
+		}
 	case !passing(c, err):
 		p.refused = append(p.refused, c.ID)
 	}

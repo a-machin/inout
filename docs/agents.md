@@ -23,15 +23,15 @@ That's a tab that starts Aider. InOut can't give it a first prompt, resume it or
 | --- | --- |
 | A session | In the window, the prefix then `C` and pick one, `start_session` or `new_tab` with `agent` and `model`, or `inout tab new --agent codex --model <name> --prompt "<text>"` |
 | A role | `agent: codex` in the role file, with `model` for that agent's model |
-| A project | `agent` and `model` in the project's settings, or given to `project_create`. Its main agent still runs Claude |
+| A project | The same two in the project's settings, or given to `project_create`. Its main agent still runs Claude |
 | A repo | The same, in the settings of the repo's home project |
-| Everything else | `"agent": "codex"` and `"model"` in `settings.json` |
+| Everything else | "Agent for new sessions" and "Model for new sessions" in Settings |
 
 You don't need Claude to use another agent. Without it, `inout setup` says which agents it found: those whose program is on `PATH`. It changes nothing of theirs. An agent whose file has `tools` is given InOut's tools each time it starts.
 
 The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
 
-These always run Claude: the harness, main agents, standing sessions, the weekly look for improvements, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
+These always run Claude: the harness, main agents, standing sessions, the weekly suggestions, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
 
 What InOut does differently in another agent's tab, for now:
 
@@ -167,7 +167,7 @@ This comes from Codex's documentation and the source of 0.178.0. It hasn't been 
 | `resume` | carrying on a session by its id | `{session}` |
 | `role` | giving it a role, if it has roles of its own | `{role}`, `{roleName}` |
 | `rolePlugins` | turning off the plugins a role doesn't use | `{pluginsOff}` |
-| `tools` | giving the session InOut's tools. `[]` means it has them already, and arguments with no placeholder are ones that allow them | `{toolsCommand}`, `{toolsArgs}` |
+| `tools` | giving the session InOut's tools. `[]` means it has them already, and arguments with no placeholder are ones that allow them. Use both placeholders or neither | `{toolsCommand}`, `{toolsArgs}` |
 | `instructions` | adding to its instructions | `{instructions}` |
 | `folder` | one more folder to work in, repeated for each | `{folder}` |
 | `model` | starting on a model | `{model}` |

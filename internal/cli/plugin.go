@@ -73,7 +73,7 @@ var (
 		examples: []string{"inout plugin on tally"},
 	}
 	pluginUsage = usage{
-		what: "Installs, lists, removes and checks plugins. Run inout plugin <subcommand> --help for its flags.",
+		what: "Installs, lists, removes and checks plugins, and turns them on or off. Run inout plugin <subcommand> --help for its flags.",
 		forms: []string{
 			"inout plugin install [<folder> | <git url>@<tag>] [--yes]",
 			"inout plugin list",
@@ -99,7 +99,7 @@ var permissionLines = map[string]string{
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
 	"claude.deliver":   "leave text for a tab's Claude, given to it through its hooks",
 	"claude.hooks":     "run its own Claude Code hooks, which can stop a tool or send Claude back to work",
-	"ui.notify":        "show toasts and flag tabs",
+	"ui.notify":        "show toasts, flag tabs and say a line in the bottom bar",
 	"ui.popup":         "show a popup that takes an answer",
 }
 
@@ -413,7 +413,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 		// Stopping it here still clears up a clone.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		yes, err := agreed(ctx, c.env("INOUT_TAB_ID"), question{Title: fmt.Sprintf("Install the plugin %s %s?", m.Name, m.Version),
-			Body: "From " + p.describe() + "\n" + strings.TrimSpace(body), Yes: "install it"}, inTerminal)
+			Body: "From " + p.describe() + "\n" + strings.TrimSpace(bulleted(body)), Yes: "install it"}, inTerminal)
 		stop()
 		if err != nil {
 			c.stopped = errors.Is(err, errStopped)
@@ -500,6 +500,24 @@ func owns(name string) string {
 		return name + "'"
 	}
 	return name + "'s"
+}
+
+// bulleted is what describePlan printed, for a question's box: a box wraps a
+// long line, so each thing in a list starts with a dash instead of a column.
+func bulleted(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		one, listed := strings.CutPrefix(l, "  ")
+		if !listed {
+			continue
+		}
+		name, rest, _ := strings.Cut(one, " ")
+		if does, ok := permissionLines[name]; ok && strings.TrimSpace(rest) == does { // not a command's title
+			one = name + ": " + does
+		}
+		lines[i] = "- " + one
+	}
+	return strings.Join(lines, "\n")
 }
 
 // describePlan prints what m asks for, and says whether to ask A: always for
@@ -1020,7 +1038,7 @@ func (c *pluginCmd) remove(id string, data bool) int {
 		}
 		sort.Strings(named)
 		if len(named) > 0 {
-			c.say("Your keys setting still names %s; take it out if you don't want it.", strings.Join(named, ", "))
+			c.say("Your shortcuts still name %s. Settings, under Keys, can take it out.", strings.Join(named, ", "))
 		}
 	}
 	c.changed = true

@@ -27,6 +27,9 @@ type From struct {
 	// project's forum ("no project" for a tab at the top level). Empty for a
 	// post from inside the project.
 	Home string `json:"home,omitempty"`
+	// HomeID is that project's id, to answer them by: two can share a name.
+	// Empty for a tab at the top level, and on a post from before it was kept.
+	HomeID string `json:"homeId,omitempty"`
 }
 
 // Name is who wrote a post as the forum, the hook and a wake prompt say
@@ -58,9 +61,11 @@ type Post struct {
 	Kind    string   `json:"kind"` // decision contract status question challenge note
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
+	// Tabs are the sessions Affects names that have no key, by their tab's id.
+	Tabs    []string `json:"tabs,omitempty"`
 	ReplyTo string   `json:"replyTo,omitempty"`
 	// Later is the names in Affects with nothing to do about it now (see
-	// CanWait).
+	// CanWait), one with no key by its tab's id.
 	Later []string `json:"later,omitempty"`
 	// Summary is the post in a sentence for the user, which is how the forum
 	// lists it; "" for one from an older session (see Headline).
@@ -114,7 +119,7 @@ func OpenForum(projectDir string) (*Forum, error) {
 // kind is refused and nothing is written.
 func (f *Forum) Post(p Post, now time.Time) (Post, error) {
 	if !postKinds[p.Kind] {
-		return Post{}, fmt.Errorf("unknown post kind %q", p.Kind)
+		return Post{}, fmt.Errorf("unknown post kind %q: it's decision, contract, status, question, challenge or note", p.Kind)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -151,7 +156,8 @@ func (f *Forum) Post(p Post, now time.Time) (Post, error) {
 }
 
 // Read returns the posts after the post with id since ("" is from the
-// start), keeping only those whose Affects contains affecting ("" keeps all).
+// start), keeping only those whose Affects or Tabs contains affecting ("" keeps
+// all).
 func (f *Forum) Read(since string, affecting string) ([]Post, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,7 +175,7 @@ func (f *Forum) Read(since string, affecting string) ([]Post, error) {
 	}
 	var out []Post
 	for _, p := range posts {
-		if affecting == "" || contains(p.Affects, affecting) {
+		if affecting == "" || contains(p.Affects, affecting) || contains(p.Tabs, affecting) {
 			p.Affects = slices.Clone(p.Affects) // the kept posts stay as read
 			out = append(out, p)
 		}
@@ -297,6 +303,12 @@ func Names(affects []string, key string, newestOnWorkstream bool) bool {
 		}
 	}
 	return false
+}
+
+// Names reports whether p names the session in tab, which has key or none, as
+// the func Names does.
+func (p Post) Names(tab, key string, newestOnWorkstream bool) bool {
+	return key != "" && Names(p.Affects, key, newestOnWorkstream) || contains(p.Tabs, tab)
 }
 
 // isWorkstream is true for a name ending in a letter, such as "1B"; a name

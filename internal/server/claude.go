@@ -60,6 +60,9 @@ type hookAnswer struct {
 	// Finish says Finish up and stop is in there, to finish or to carry on: the
 	// hook says once it has printed it, with the finish-given op.
 	Finish bool `json:"finish,omitempty"`
+	// Rules says the plugins' instructions are in there: the hook says once it
+	// has printed them, with the rules-given op.
+	Rules bool `json:"rules,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back
@@ -358,7 +361,7 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 	s, effect := claude.Apply(s, e, now)
 	s.PID = pid
 	if e.Name == "SessionStart" && (e.Source == "clear" || !adopting && e.Source == "resume") || e.Name == "SessionEnd" && (e.Reason == "clear" || e.Reason == "resume") {
-		r.SwitchedPID = pid
+		r.SwitchedPID, r.SwitchedHere = pid, pid
 	}
 	if effect.Ended {
 		endClaude(r, s.ID, effect.EndedByUser)
@@ -484,7 +487,8 @@ func (ts *Tabs) checkClaudes() {
 
 // checkClaudesOnce treats each Claude no longer alive, or no longer started
 // in its tab, as a SessionEnd it didn't send: not ended by A, so resumable.
-// It reports false, having marked the check stopped, when no tab has a Claude.
+// It then looks for those it has heard nothing from (findClaudes). It reports
+// false, having marked the check stopped, when no tab has a Claude.
 func (ts *Tabs) checkClaudesOnce() bool {
 	type check struct {
 		id  string
@@ -493,12 +497,14 @@ func (ts *Tabs) checkClaudesOnce() bool {
 	}
 	ts.mu.Lock()
 	var checks []check
+	claudes := false
 	for id, e := range ts.tabs {
+		claudes = claudes || e.tab.Record.Kind == "claude" && !e.tab.Record.Asleep || notHeard(e.tab.Record)
 		if c := e.tab.Record.Claude; c != nil && c.PID != 0 {
 			checks = append(checks, check{id, ts.ownerLocked(e), c.PID})
 		}
 	}
-	if len(checks) == 0 {
+	if len(checks) == 0 && !claudes {
 		ts.checkingClaudes = false
 		ts.mu.Unlock()
 		return false
@@ -525,6 +531,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 		}
 	}
 	ts.checkTurns()
+	ts.findClaudes()
 	return true
 }
 
@@ -760,7 +767,7 @@ const notesPlugin = "notes"
 // Claude's last turn ended: what that turn asked is settled.
 func (s *Server) flagSettled(id string) bool {
 	r, ok := s.tabs.listedRecord(id)
-	return ok && r.Claude != nil && r.Claude.TurnOver() && r.Claude.LookCleared.After(later(r.Claude.Since, r.Claude.TurnEnded))
+	return ok && r.Claude != nil && r.Claude.TurnOver() && r.Claude.LookCleared.After(later(later(r.Claude.Since, r.Claude.TurnEnded), r.Claude.Rested))
 }
 
 // windowsOn is the windows A is on tab id in: focused on it, or on a float or
@@ -770,7 +777,7 @@ func (s *Server) windowsOn(id string) []*client {
 	for _, c := range s.clientsNow() {
 		c.mu.Lock()
 		focused, base := c.focused, c.base
-		live := c.greeted && !c.closed && focused != ""
+		live := c.greeted && !c.closed && focused != "" && c.mayDo == mayAll
 		c.mu.Unlock()
 		if live && s.onTab(focused, base) == id {
 			on = append(on, c)
@@ -793,7 +800,7 @@ func (s *Server) paneSeen(id string) bool {
 	if s.clock().Sub(last) >= paneSeenFor {
 		return false
 	}
-	return slices.ContainsFunc(s.windows(), func(c *client) bool {
+	return slices.ContainsFunc(s.usersWindows(), func(c *client) bool {
 		c.mu.Lock()
 		over := c.focused != c.base
 		c.mu.Unlock()
@@ -803,7 +810,7 @@ func (s *Server) paneSeen(id string) bool {
 
 // notOnTab is why nothing can open over tab id: no window is on it.
 func (s *Server) notOnTab(id string) error {
-	if slices.ContainsFunc(s.windows(), func(c *client) bool { return c.hasPane(id) }) {
+	if slices.ContainsFunc(s.usersWindows(), func(c *client) bool { return c.hasPane(id) }) {
 		return errors.New("that tab is on screen, but the keys are in another pane")
 	}
 	return errors.New("no window is showing that tab")
@@ -811,7 +818,7 @@ func (s *Server) notOnTab(id string) error {
 
 // windowsIn is the windows whose focus is on id itself, such as a shell.
 func (s *Server) windowsIn(id string) []*client {
-	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.focusedNow() != id })
+	return slices.DeleteFunc(s.usersWindows(), func(c *client) bool { return c.focusedNow() != id })
 }
 
 // isShell reports whether id is a scratch shell: a float's own, or a tab's

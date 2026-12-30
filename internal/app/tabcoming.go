@@ -26,8 +26,8 @@ const (
 	newTabEnded   = "The new tab didn't stay open: its program ended at once"
 	reopenedLate  = "The closed tab didn't open again"
 	reopenedEnded = "The closed tab didn't stay open: its program ended at once"
-	askLate       = "The Ask didn't open"
-	askEnded      = "The Ask didn't stay open: its program ended at once"
+	askLate       = "The quick question didn't open"
+	askEnded      = "The quick question didn't stay open: its program ended at once"
 )
 
 // tabAsk is a new tab asked for with message id. The rest is what its record
@@ -424,7 +424,7 @@ func (m *Model) backFrom(id string) string {
 			return from.tab
 		case from.empty:
 			return ""
-		case m.isTab(from.tab):
+		case m.mayLandOn(from.tab):
 			return from.tab
 		}
 		id = from.tab // it was new itself, and has gone as well

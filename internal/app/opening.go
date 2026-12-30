@@ -204,6 +204,7 @@ func (o *Opening) says(msg openingSaysMsg) {
 // join gives the window its server, and what the terminal has said so far.
 func (o *Opening) join(srv Server) tea.Cmd {
 	o.joined, o.m.srv = true, srv
+	o.m.takeShowsOnly(srv)
 	if s, ok := srv.(interface{ NeedsYou() string }); ok {
 		o.m.openOn = s.NeedsYou()
 	}

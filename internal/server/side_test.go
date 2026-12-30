@@ -288,6 +288,7 @@ func TestSideSurvivesARestart(t *testing.T) {
 	waitRun(t, r)
 
 	runServer(t, dir)
+	asTheUser()
 	c = dial(t)
 	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
 	// At once, as a window does: the tab may still be on its way back.

@@ -202,7 +202,8 @@ func (s *Server) restoreMissed() {
 // at either end. The weekly runs' project is one without being in them, by its
 // name or by the id the runs keep.
 func (s *Server) isStanding(p work.Project) bool {
-	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weekly.ProjectName) {
+	name := strings.TrimSpace(p.Name)
+	if p.Standing || strings.EqualFold(name, weekly.ProjectName) || strings.EqualFold(name, weekly.OldProjectName) {
 		return true
 	}
 	for _, sp := range s.tabs.cfg().StandingProjects {
@@ -359,7 +360,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 	for tab := range s.calledFor() {
 		busy[projectOf[tab]] = true
 	}
-	for _, c := range s.windows() {
+	for _, c := range s.usersWindows() {
 		busy[c.projectNow()] = true // A is in it, if with nothing open
 		busy[c.viewingNow()] = true // from its repo's main agent
 	}

@@ -158,6 +158,7 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 			f.Label = lineSeg{text: cleanLine(d.Text), style: lipgloss.NewStyle().Foreground(m.decorationColour(d.Style))}
 		}
 	}
+	f.WaitedFor = m.waitedFor(t)
 	return f
 }
 
@@ -358,10 +359,11 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 func closeBody(f sessionFacts) string {
 	t := f.Tab
 	if !hasClaude(t) && t.OtherAgent == "" {
+		says := append(closeWaits(t, f.WaitedFor), "Its program stops.")
 		if startedAgent(t) {
-			return "Its program stops. " + agentCarriesOn
+			says = append(says, agentCarriesOn)
 		}
-		return "Its program stops."
+		return strings.Join(says, " ")
 	}
 	var says []string
 	span := ""
@@ -378,6 +380,7 @@ func closeBody(f sessionFacts) string {
 	case t.State == "working":
 		says = append(says, "It's working"+span+".")
 	}
+	says = append(says, closeWaits(t, f.WaitedFor)...)
 	if n := openDecisions(f.Badge); n > 0 {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
@@ -422,7 +425,8 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 		return nil
 	}
 	f := m.factsOf(t)
-	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0
+	_, waits := openWait(t)
+	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0
 	if t.State == "done" && !waiting || !t.Running {
 		return b.closeNow(m, tab)
 	}
@@ -465,6 +469,12 @@ func (b *sessionBlock) closeNow(m *Model, tab string) tea.Cmd {
 // one before it; "" when there's neither.
 func nextRow(m *Model, tab string) string {
 	rows := barorder.Rows(m.allTabs, m.projects, m.projectOf(tab))
+	if m.grouped() && m.projectOf(tab) == m.viewed() {
+		rows = rows[:0]
+		for _, s := range m.seated() {
+			rows = append(rows, barorder.Row{Tab: s.tab}) // as they're drawn
+		}
+	}
 	i := slices.IndexFunc(rows, func(r barorder.Row) bool { return r.Tab == tab })
 	switch {
 	case i < 0:

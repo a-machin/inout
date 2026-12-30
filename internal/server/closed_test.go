@@ -363,17 +363,17 @@ func TestReopenWithNothingClosed(t *testing.T) {
 }
 
 // Over the protocol: the window that asks gets the reopened tab focused, an
-// empty list says so in a toast, and every window hears the list change.
+// empty list says so, and every window hears the list change.
 func TestReopenOverTheProtocol(t *testing.T) {
 	dir := setup(t)
 	runServer(t, dir)
 	c := dial(t)
 	c.hello()
 
-	c.send(protocol.Message{Type: protocol.TypeReopen})
-	toast := c.next("the toast", isType(protocol.TypeToast))
-	if toast.Text != "No closed tabs" || toast.Tab != "" {
-		t.Fatalf("toast %+v", toast)
+	c.send(protocol.Message{Type: protocol.TypeReopen, ID: "reopen-1"})
+	none := c.next("the answer", isType(protocol.TypeError))
+	if none.Text != "No closed tabs" || none.ID != "reopen-1" { // so the window stops waiting for a tab
+		t.Fatalf("answer %+v", none)
 	}
 
 	keep := c.newTab("command", "sleep", "60")

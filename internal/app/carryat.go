@@ -1,6 +1,6 @@
 package app
 
-// This file is "Carry on at...": the bottom bar asks when the stopped sessions
+// This file is "Carry on stopped sessions later": the bottom bar asks when the stopped sessions
 // of the project A is in, or every one from the top level, carry on. The server
 // keeps the time and starts them (its carryat.go).
 
@@ -24,7 +24,7 @@ type carryAsk struct {
 func (m *Model) askCarry() {
 	p := m.viewed()
 	m.mode, m.budgeting, m.carrying = modeRename, "", &carryAsk{project: p}
-	m.input = NewInput("", m.set.Vim)
+	m.input, m.refused = NewInput("", m.set.Vim), refusal{}
 	m.send(protocol.Message{Type: protocol.TypeCarryAt, Project: p})
 }
 
@@ -35,25 +35,28 @@ func (m *Model) carryArrived(c *protocol.Carry) {
 	}
 	m.carrySet = c.Set
 	if c.Offer != nil && m.carrying != nil && m.carrying.project == c.Offer.Project {
-		m.carrying.offer = *c.Offer
+		m.carrying.offer, m.refused = *c.Offer, refusal{}
 	}
 }
 
-// setCarry sends what A typed. With nothing typed it's what the bar offers,
-// which is nothing while a time is set.
-func (m *Model) setCarry(typed string) {
+// setCarry sends what A typed, or gives why it can't be. With nothing typed
+// it's what the bar offers, which is nothing while a time is set.
+func (m *Model) setCarry(typed string) (refused string) {
 	typed = strings.TrimSpace(typed)
 	if typed == "" {
 		if m.carryFor(m.carrying.project) != 0 {
-			return
+			return ""
 		}
-		if m.carrying.offer.At == 0 {
-			m.notice = "InOut can't see when your usage resets, so type a time"
-			return
-		}
-		typed = "usage"
+		typed = protocol.CarryUsage
+	}
+	if protocol.CarryWord(typed) == protocol.CarryUsage && m.carrying.offer.At == 0 {
+		return "reset time unknown, so type 18:00"
+	}
+	if _, ok := timetext.Next(typed, m.now()); !ok && protocol.CarryWord(typed) == "" {
+		return "not a time: type 18:00 or 6pm, or off"
 	}
 	m.send(protocol.Message{Type: protocol.TypeCarryAt, Project: m.carrying.project, Text: typed})
+	return ""
 }
 
 // carryNarrow is the bar's width under which "⏎ set" gives way to what the
@@ -81,16 +84,17 @@ func (m *Model) carryHelp(before int) string {
 		if helps = []string{" 18:00 or 6pm"}; o.At != 0 && what != "" {
 			at := timetext.Soon(time.Unix(o.At, 0), now)
 			helps = []string{" ⏎ " + what + ", " + at + " · or type 18:00 or 6pm"}
-			if len(costs) > 0 {
-				helps = append(helps, " ⏎ "+at)
-			}
+			helps = append(helps, " ⏎ "+at)
 		}
-	}
-	if len(costs) == 0 {
-		return helps[0]
 	}
 	hints, _ := m.modeHints()
 	room := m.shellLayout().Bar.W - before - 2 - hintsWidth(m.escTwice(hints))
+	if len(costs) == 0 {
+		if ansi.StringWidth(helps[0]) <= room {
+			return helps[0]
+		}
+		return helps[len(helps)-1]
+	}
 	if all := helps[0] + costs[0]; ansi.StringWidth(all) <= room {
 		return all
 	}

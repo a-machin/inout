@@ -108,7 +108,7 @@ func TestWhoWaitsPage(t *testing.T) {
 	h := col1Window(t, overviewProjects, waitingTabs(), "n")
 	h.m.do(keys.WhoWaits)
 	out := h.plain()
-	for _, want := range []string{"Global › Who is waiting for whom", "Photo upload holds up 2 sessions.", "Keep the old photo sizes?", "frees 2", "└ ◷ Merging", "offline-mode to reach main", "Release notes"} {
+	for _, want := range []string{"Global › What sessions are waiting for", "Photo upload holds up 2 sessions.", "Keep the old photo sizes?", "frees 2", "└ ◷ Merging", "offline-mode to reach main", "Release notes"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q on\n%s", want, out)
 		}
@@ -138,7 +138,7 @@ func TestWhoWaitsWithNobodyWaiting(t *testing.T) {
 	h := col1Window(t, overviewProjects, catchupTabs(), "o")
 	h.m.do(keys.WhoWaits)
 	h.press("down", "enter", "x")
-	if out := h.plain(); !strings.Contains(out, "Nobody is waiting for anything.") {
+	if out := h.plain(); !strings.Contains(out, "No session is waiting for anything.") {
 		t.Errorf("it says\n%s", out)
 	}
 }
@@ -166,5 +166,32 @@ func TestTheWaitLineGivesWay(t *testing.T) {
 	}
 	if got := block(12); !strings.Contains(got, "Push it?") || !strings.Contains(got, "Waiting for") {
 		t.Errorf("12 rows, asking:\n%s", got)
+	}
+}
+
+// What a wait is for stands above those waiting for it, so their rows don't
+// say it again, and a time isn't given twice.
+func TestAWaitIsSaidOnce(t *testing.T) {
+	tabs := waitingTabs()
+	tabs[0].Waits[0].What, tabs[0].Waits[0].Time = "15:00", true
+	if got := waitLines(tabs[0], col1Now); len(got) != 1 || got[0] != "Waiting for 15:00 · 8m" {
+		t.Errorf("the block says %q", got)
+	}
+	h := col1Window(t, overviewProjects, tabs, "n")
+	h.m.do(keys.WhoWaits)
+	if n := strings.Count(h.plain(), "15:00"); n != 1 {
+		t.Errorf("the page says it %d times:\n%s", n, h.plain())
+	}
+}
+
+// With nobody to go to, the page counts the sessions waiting, each once.
+func TestWhoWaitsCountsSessions(t *testing.T) {
+	tabs := waitingTabs()[:2]
+	tabs[0].Waits = append(tabs[0].Waits, protocol.Wait{ID: "w5", What: "15:00", Time: true})
+	tabs[1].Waits = []protocol.Wait{{ID: "w2", What: "15:00", Time: true}}
+	h := col1Window(t, overviewProjects, tabs, "n")
+	h.m.do(keys.WhoWaits)
+	if out := h.plain(); !strings.Contains(out, "2 sessions waiting.") {
+		t.Errorf("the headline:\n%s", out)
 	}
 }

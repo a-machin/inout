@@ -19,7 +19,7 @@ var askTick = 30 * time.Second
 const askList = "notes.asks"
 
 // askGroup is the group an Ask's tab is labelled with.
-const askGroup = "Asks"
+const askGroup = "Quick questions"
 
 // askTicked is the notification handle is given when it's time to close
 // the Asks whose time is up. Its name has a space, so no method of InOut's
@@ -160,7 +160,7 @@ func (p *plugin) askQuestion(id string) {
 	var out struct {
 		Input string `json:"input"`
 	}
-	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Ask a question", "text": "", "command": "notes.ask"}, &out); err != nil {
+	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Ask a quick question", "text": "", "command": "notes.ask"}, &out); err != nil {
 		p.log.Printf("asking for a question on tab %s: %v", id, err)
 		return
 	}
@@ -261,7 +261,7 @@ func (p *plugin) openAskTab(from tab, question string, params map[string]any) (t
 }
 
 // couldntOpen is the strip's line when an Ask's tab couldn't be opened.
-const couldntOpen = "Couldn't open the Ask"
+const couldntOpen = "Couldn't open the quick question"
 
 // goTo takes the window to tab id.
 func (p *plugin) goTo(id string) { p.goToFor(id, "") }
@@ -392,9 +392,9 @@ func (p *plugin) toggleKeep(id string) {
 		return
 	}
 	if kept {
-		p.say(id, "Kept this Ask")
+		p.say(id, "Keeping this quick question open")
 	} else {
-		p.say(id, "This Ask closes in "+asks.FormatLeft(time.Duration(p.options().AskHours)*time.Hour))
+		p.say(id, "This quick question closes in "+asks.FormatLeft(time.Duration(p.options().AskHours)*time.Hour))
 	}
 	p.refresh()
 }

@@ -128,6 +128,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
 	}
 	srv.announceUpdate()
+	srv.renameWeeklyAtStart()
 	// After the upgrade and the built-in roles, and once every saved record
 	// is in pending, so a harness being brought back isn't opened twice.
 	// Away from the start: reading the role can mean asking claude.
@@ -400,6 +401,7 @@ type Server struct {
 	toolsStopped atomic.Bool   // see stopTools
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	acts         actsAsked
+	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -480,6 +482,8 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	rulesMu      sync.Mutex
+	rules        map[string]rulesTold                  // by tab id (see rulesFor)
 	watchers     watchers                              // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	watchersBack time.Time                             // until then hooks leave visible deliveries to the watchers (see handOver)
 	mayStream    func(conn net.Conn, tab string) error // stands in for streamsTo's check in tests
@@ -687,6 +691,7 @@ type tabInput struct {
 // clients in welcome and to plugins in initialize.
 // A withNotify option replaces macNotify.
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
+	tabs.programs.noteServer()
 	s := &Server{
 		tabs:           tabs,
 		build:          build,
@@ -700,6 +705,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
+		rules:          map[string]rulesTold{},
 		calls:          map[string]callHandler{},
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
@@ -973,6 +979,9 @@ func (s *Server) pickedIn(ask string) (*client, string) {
 // used marks window c as the one that last sent input, and notes the time
 // for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
+	if c.may() != mayAll {
+		return // it only shows things
+	}
 	s.mu.Lock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
@@ -983,6 +992,9 @@ func (s *Server) used(c *client) {
 // away: a window also asks for things by itself, such as the main harness it
 // opens on.
 func (s *Server) usedByHand(c *client) {
+	if c.may() != mayAll {
+		return
+	}
 	s.used(c)
 	if s.away.used(s.now().Unix()) {
 		s.cameBack()
@@ -999,7 +1011,8 @@ func (s *Server) greeted(c *client) {
 }
 
 // lastUsed is the open window that last sent input (or, if none has, last
-// said hello), or nil when no window is open.
+// said hello), or nil when no window is open. One that only shows things isn't
+// somewhere to put what the user has to answer.
 func (s *Server) lastUsed() *client {
 	s.mu.Lock()
 	byUse := slices.Clone(s.byUse)
@@ -1007,7 +1020,7 @@ func (s *Server) lastUsed() *client {
 	for i := len(byUse) - 1; i >= 0; i-- {
 		c := byUse[i]
 		c.mu.Lock()
-		live := c.greeted && !c.closed
+		live := c.greeted && !c.closed && c.mayDo == mayAll
 		c.mu.Unlock()
 		if live {
 			return c
@@ -1302,7 +1315,7 @@ func (s *Server) handle(e Event) {
 	s.sendTabsTo(clients)
 	switch e.Kind {
 	case EventRemoved:
-		next := neighbour(before, ids, e.Tab)
+		next, lands := s.nextInFocus(neighbour(before, ids, e.Tab), trees)
 		for _, c := range clients {
 			// The next tab in the window's project, while it has one. From
 			// one outside it, such as a float whose tab has gone too, it's
@@ -1313,16 +1326,17 @@ func (s *Server) handle(e Event) {
 			}
 			switch {
 			case slices.Contains(treesBefore[p], e.Tab):
-				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
+				if n := neighbour(treesBefore[p], lands(trees[p]), e.Tab); n != "" {
 					to = n
 				}
-			case len(trees[p]) > 0:
-				to = trees[p][0]
-				if i := slices.IndexFunc(trees[p], c.shows); i >= 0 {
-					to = trees[p][i]
+			case len(lands(trees[p])) > 0:
+				in := lands(trees[p])
+				to = in[0]
+				if i := slices.IndexFunc(in, c.shows); i >= 0 {
+					to = in[i]
 				}
 			}
-			if back, ok := c.backFrom(e.Tab, ids, len(trees[p]) == 0); ok {
+			if back, ok := c.backFrom(e.Tab, lands(ids), len(trees[p]) == 0); ok {
 				to = back
 			}
 			c.vanished(e.Tab, to, ids)
@@ -1741,14 +1755,14 @@ func (s *Server) roleLabel(name string) roleLabel {
 	return l
 }
 
-// fit sizes tab id as its last user shows it, or failing that, as any
-// client shows it.
+// fit sizes tab id as its last user shows it, or failing that, as any window
+// of the user's shows it.
 func (s *Server) fit(id string) {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		return
 	}
-	clients := s.clientsNow()
+	clients := s.usersWindows()
 	for _, c := range clients {
 		if c.name == tab.LastUser {
 			if cols, rows, ok := c.shownSize(id); ok {

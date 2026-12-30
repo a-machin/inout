@@ -21,15 +21,31 @@ const (
 	// offerAfter is how long a session has said nothing to be offered in a
 	// window: one that has only just finished may be about to get more.
 	offerAfter = 30 * time.Minute
+	// backWait is how long an answer waits for tabs still coming back. After a
+	// reboot each Claude is started again, a second or so apart.
+	backWait = time.Minute
 )
 
 // finished answers a window's finished message m.
 func (c *client) finished(m protocol.Message) {
+	c.srv.tabsBack()
 	text := ""
 	if len(m.Finished) > 0 {
 		text = c.closeFinished(m.Finished)
 	}
 	c.send(protocol.Message{Type: protocol.TypeFinished, ID: m.ID, Finished: c.srv.finishedNow(), Text: text})
+}
+
+// tabsBack waits for the tabs still coming back after a start, for backWait at
+// most. One that isn't back can't be told from one that has gone.
+func (s *Server) tabsBack() {
+	for end := time.Now().Add(backWait); s.tabs.someReturning() && time.Now().Before(end); {
+		select {
+		case <-s.done:
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // finishedNow is the sessions a window can offer to close: those with nothing
@@ -105,9 +121,19 @@ func (c *client) closeFinished(picked []protocol.FinishedSession) string {
 		})
 	}
 	going.Wait()
+	return closedWords(closed, freed, kept, why)
+}
+
+// closedWords says how closing went: how many closed and the bytes they held,
+// and how many were left, the first for why.
+func closedWords(closed int, freed uint64, kept int, why string) string {
 	text := "Nothing was closed"
 	if closed > 0 {
-		text = fmt.Sprintf("Closed %s, which held %.1f GB", counted(closed, "session"), float64(freed)/1e9)
+		held := fmt.Sprintf("%.1f GB", float64(freed)/1e9)
+		if freed < 100e6 { // as the window has it
+			held = fmt.Sprintf("%d MB", freed/1e6)
+		}
+		text = fmt.Sprintf("Closed %s, which held %s", counted(closed, "session"), held)
 	}
 	switch {
 	case kept == 1:

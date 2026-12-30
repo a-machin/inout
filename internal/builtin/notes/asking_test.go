@@ -67,7 +67,7 @@ func (h *fakeHost) ask(tab, question string) {
 	h.notify("command/run", map[string]any{"command": "notes.ask", "tab": tab, "window": "w1"})
 	eventually(h.t, "the text field", func() bool { return h.count("input/show", nil) > n })
 	in := h.lastCall("input/show")
-	if in["title"] != "Ask a question" || in["text"] != "" || in["tab"] != tab || in["command"] != "notes.ask" {
+	if in["title"] != "Ask a quick question" || in["text"] != "" || in["tab"] != tab || in["command"] != "notes.ask" {
 		h.t.Fatalf("the text field %v", in)
 	}
 	h.notify("input/answered", map[string]any{"input": h.lastInput(), "text": question, "cancelled": false, "tab": tab, "ask": "w1/q"})
@@ -123,7 +123,7 @@ func TestAskOpensClaudeTab(t *testing.T) {
 	want := map[string]any{"kind": "claude", "cwd": project, "name": "Where is the spec for the sign", "prompt": question,
 		"claude": map[string]any{"appendSystemPrompt": prompt,
 			"addDirs": []any{filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".claude", "decisions")}},
-		"group": "Asks", "after": "t1", "first": true}
+		"group": "Quick questions", "after": "t1", "first": true}
 	got, _ := json.Marshal(open)
 	wantJSON, _ := json.Marshal(want)
 	if string(got) != string(wantJSON) {
@@ -310,13 +310,17 @@ func TestKeepToggles(t *testing.T) {
 	}
 
 	keep("a1")
-	h.wait("kept", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == "Kept this Ask" })
+	h.wait("kept", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "a1" && p["text"] == "Keeping this quick question open"
+	})
 	if a, _ := stored(t, data, "a1"); !a.Kept || a.AnsweredAt != 5 {
 		t.Fatalf("stored %+v", a)
 	}
 	// Letting go restarts the clock.
 	keep("a1")
-	h.wait("let go", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == "This Ask closes in 2h" })
+	h.wait("let go", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "a1" && p["text"] == "This quick question closes in 2h"
+	})
 	if a, _ := stored(t, data, "a1"); a.Kept || a.AnsweredAt != testNow.Unix() {
 		t.Fatalf("stored %+v", a)
 	}
@@ -407,7 +411,7 @@ func TestReopenEarlierAsk(t *testing.T) {
 		[]asks.Tab{{ID: "t1", Number: 1, Name: "here", Cwd: project}}, filepath.Join(home, ".claude", "projects"), "")
 	want := map[string]any{"kind": "claude", "cwd": cwd, "name": "Which branch had the fix for t", "resume": "3f2a9c1e-7b4d",
 		"claude": map[string]any{"appendSystemPrompt": prompt, "addDirs": []any{filepath.Join(home, ".claude", "projects")}},
-		"group":  "Asks", "after": "t1", "first": true}
+		"group":  "Quick questions", "after": "t1", "first": true}
 	got, _ := json.Marshal(open)
 	wantJSON, _ := json.Marshal(want)
 	if string(got) != string(wantJSON) {
@@ -455,9 +459,9 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	}
 
 	followUp("a1", "And the tests?")
-	says("a1", "Claude hasn't finished answering this Ask yet")
+	says("a1", "Claude hasn't finished answering this question yet")
 	followUp("t1", "hello")
-	says("t1", "This Ask has closed")
+	says("t1", "This quick question has closed")
 	if h.count("tab/send", nil) != 0 || h.count("tab/open", nil) != 0 {
 		t.Fatal("typed into a tab that isn't a finished Ask, or opened another")
 	}
@@ -465,14 +469,14 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	h.setTabs(func(tabs []fakeTab) { tabs[0].State = "done" })
 	followUp("a1", "And the tests?")
 	send := h.wait("the follow-up asked about", "tab/send", nil)
-	if send["tab"] != "a1" || send["text"] != "And the tests?" || send["enter"] != true || send["as"] != "Asks" {
+	if send["tab"] != "a1" || send["text"] != "And the tests?" || send["enter"] != true || send["as"] != "A quick question" {
 		t.Fatalf("tab/send %v", send)
 	}
 	h.mu.Lock()
 	h.sendFails = true
 	h.mu.Unlock()
 	followUp("a1", "again")
-	says("a1", "Couldn't type into the Ask")
+	says("a1", "Couldn't type into the quick question's tab")
 }
 
 func TestAsksSurviveRestart(t *testing.T) {
@@ -532,7 +536,9 @@ func TestAskThatCantOpenSaysSo(t *testing.T) {
 	h.openFails = true
 	h.mu.Unlock()
 	h.ask("t1", "Where is it?")
-	h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Couldn't open the Ask" })
+	h.wait("the strip", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["text"] == "Couldn't open the quick question"
+	})
 	h.wait("the window to hear of it", "tab/goto", func(p map[string]any) bool { return p["tab"] == "" && p["ask"] == "w1/q" })
 	if h.count("tab/goto", nil) != 1 {
 		t.Fatal("went to an Ask that didn't open")

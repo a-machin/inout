@@ -105,6 +105,7 @@ func (m *Model) walk(delta int) tea.Cmd {
 	if len(stops) == 0 {
 		return nil
 	}
+	b.bays.used = m.now() // the rows stay put while A goes through them
 	b.stopRename()
 	rows := b.rows(m)
 	b.sync(m, rows)
@@ -134,8 +135,8 @@ func (m *Model) walk(delta int) tea.Cmd {
 // open tab has no row (at -1) and the one the cursor was on has gone.
 func (b *listBlock) beside(rows, stops []listRow, at, delta int) int {
 	if at < 0 {
-		at = 0 // how many stops there are over its place
-		if b.gone {
+		at = 0                                                        // how many stops there are over its place
+		if b.gone || b.cursor < len(rows) && rows[b.cursor].isBay() { // it's folded under that stage
 			for i, r := range rows {
 				if r.stop() && (i < b.cursor || i == b.cursor && b.above) {
 					at++
@@ -188,7 +189,7 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 		if at == 0 {
 			cmd := m.SelectEverything()
 			if sh := m.shellLayout(); !sh.Columns() && sh.Over == 0 {
-				m.notice = "Everything" // the rail has no mark for it
+				m.notice = "All projects" // the rail has no mark for it
 			}
 			return cmd
 		}

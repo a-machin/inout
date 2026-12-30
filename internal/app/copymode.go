@@ -168,7 +168,8 @@ func (m *Model) copyHints() []Hint {
 	}
 	// With nothing selected twice is the line.
 	copies, pins := Hint{Key: "yy", Label: "copy line", Press: "yy"}, Hint{Key: "pp", Label: "pin line", Press: "pp"}
-	if _, selected := m.copy.region(); selected {
+	_, selected := m.copy.region()
+	if selected {
 		copies, pins = Hint{Key: "y", Label: "copy", Press: "y"}, Hint{Key: "p", Label: "pin", Press: "p"}
 	}
 	hints := []Hint{
@@ -177,13 +178,19 @@ func (m *Model) copyHints() []Hint {
 		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
 	}
 	if !m.set.Vim {
+		if selected {
+			copies = Hint{Key: "⏎", Label: "copy", Press: "enter"}
+		}
 		hints = []Hint{
-			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
-			{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+			copies, {Key: "shift+arrows", Label: "select"},
+			pins, {Key: "/ n N", Label: "search", Press: "/"},
 			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
 		}
 	}
-	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" || h.Press == "pp" })
+	if !selected {
+		return hints // a plugin's key needs something to be sent
+	}
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
 	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 

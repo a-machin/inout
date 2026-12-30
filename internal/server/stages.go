@@ -83,8 +83,12 @@ func (s *Server) runStages() {
 		case <-s.done:
 			return
 		case <-tick.C:
-			if s.lookAtStages(time.Now(), len(s.clientsNow()) > 0) {
+			now, window := time.Now(), len(s.clientsNow()) > 0
+			if s.lookAtStages(now, window) {
 				s.resendTabs()
+			}
+			if window {
+				s.same.again(now)
 			}
 		}
 	}

@@ -26,15 +26,16 @@ import (
 
 // sessionFacts is what the block and the record say a session by.
 type sessionFacts struct {
-	Tab      protocol.TabInfo
-	Badge    string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
-	Label    lineSeg // a plugin's word for it (tab.label: "review"), empty for none
-	Num      int     // its number in column 2, 0 for none
-	Main     bool    // it's its project's main agent, or the top harness
-	Home     string  // A's home folder, drawn as ~
-	Now      time.Time
-	Projects []protocol.ProjectInfo // what a harness is called goes by its project
-	Same     []samePlace            // the sessions with unmerged changes in the same place
+	Tab       protocol.TabInfo
+	Badge     string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
+	Label     lineSeg // a plugin's word for it (tab.label: "review"), empty for none
+	Num       int     // its number in column 2, 0 for none
+	Main      bool    // it's its project's main agent, or the top harness
+	Home      string  // A's home folder, drawn as ~
+	Now       time.Time
+	Projects  []protocol.ProjectInfo // what a harness is called goes by its project
+	Same      []samePlace            // the sessions with unmerged changes in the same place
+	WaitedFor int                    // how many sessions wait for this one
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
 	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
@@ -77,7 +78,7 @@ const (
 	actKeep
 	actPoints   // opens the user's points
 	actRecord   // the session's record, which has all of the closing answers
-	actWaits    // opens who is waiting for whom
+	actWaits    // opens what sessions are waiting for
 	actTokenUse // opens Settings on the token use setting
 )
 

@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -213,14 +214,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 // or set to wake it before that may go on, with nothing in its transcript to
 // say so. Its state, none, is then no sign that it is idle either: one with
 // no state in its first conversation was resumed and not used since.
-func firstConversation(r store.TabRecord) bool {
-	for i, a := range r.Argv[:max(len(r.Argv)-1, 0)] {
-		if (a == "--resume" || a == "--session-id") && r.Argv[i+1] == r.Claude.ID {
-			return true
-		}
-	}
-	return false
-}
+func firstConversation(r store.TabRecord) bool { return startedOn(r.Argv, r.Claude.ID) }
 
 // asleepRecord is r with the waiting program in place of its Claude. Its
 // Claude keeps its state (done, or none), in no process.
@@ -304,8 +298,12 @@ func (s *Server) screen(id string) []string {
 	if t == nil {
 		return nil
 	}
-	lines, _, _ := t.Term.Screen()
-	solid := t.Term.SolidLines()
+	return plainScreen(t.Term)
+}
+
+func plainScreen(tm *term.Term) []string {
+	lines, _, _ := tm.Screen()
+	solid := tm.SolidLines()
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		out[i] = strings.TrimSpace(ansi.Strip(l))

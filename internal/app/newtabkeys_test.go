@@ -187,6 +187,9 @@ func TestANewTabThatNeverComes(t *testing.T) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeReopen).ID, Text: "no"})
 		}},
 		"nothing to reopen": {"ctrl+shift+t", func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeReopen).ID, Text: "No closed tabs"})
+		}},
+		"nothing to reopen, on an older server": {"ctrl+shift+t", func(h *harness) {
 			h.server(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: "No closed tabs"})
 		}},
 		"no answer": {"ctrl+shift+t", func(h *harness) {

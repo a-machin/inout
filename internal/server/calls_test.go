@@ -253,7 +253,7 @@ func TestNewTabRefuses(t *testing.T) {
 	}{
 		{"", map[string]any{"kind": "shell"}, "a new tab has to come from an InOut tab"},
 		{"nope", map[string]any{"kind": "shell"}, "no tab has the id nope"},
-		{ids["a"], map[string]any{"kind": "boat"}, `unknown kind of tab "boat"`},
+		{ids["a"], map[string]any{"kind": "boat"}, `unknown kind of tab "boat": it's claude, shell, command or agent`},
 		{ids["a"], map[string]any{"kind": "command"}, "a command tab needs a program to run"},
 	} {
 		if _, fail := opCall(t, srv, "new-tab", tc.caller, tc.args); fail != tc.want {
@@ -1203,7 +1203,7 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 	if _, fail := opCall(t, srv, "forum-post", f.Record.ID, map[string]any{"kind": "question", "text": "Which way?", "replyTo": "p1"}); fail != "" {
 		t.Fatalf("forum-post from a float failed: %s", fail)
 	}
-	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "gossip", "text": "x"}); fail != `unknown post kind "gossip"` {
+	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "gossip", "text": "x"}); fail != `unknown post kind "gossip": it's decision, contract, status, question, challenge or note` {
 		t.Fatalf("an unknown kind failed with %q", fail)
 	}
 	var posts []work.Post

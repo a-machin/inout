@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve/repo"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -71,7 +73,7 @@ func TestImproveRunStartsASession(t *testing.T) {
 		t.Fatal("no tab")
 	}
 	rec := tab.Record
-	if rec.Role != "improver" || rec.Key != r.Session.Key || rec.Title != "Weekly improvements "+id ||
+	if rec.Role != "improver" || rec.Key != r.Session.Key || rec.Title != "Weekly suggestions "+id ||
 		rec.Cwd != paths.Improvements() || rec.ProjectID != p.ID || rec.Parent != "" || rec.OpenedBy != nil {
 		t.Fatalf("%+v", rec)
 	}
@@ -105,6 +107,103 @@ func TestImproveProjectComesBack(t *testing.T) {
 	}
 	if got, _ := srv.work.Get(p.ID); got.Archived || len(srv.work.List()) != 1 {
 		t.Fatalf("%+v", srv.work.List())
+	}
+}
+
+// The project InOut made before the weekly suggestions had that name is still
+// theirs, and there's never a second one: it's given the name of now, unless
+// the user renamed it, or their standingProjects has it by the old one, which
+// the next start would then make again.
+func TestTheWeeklyProjectOfBefore(t *testing.T) {
+	const old = "Weekly improvements"
+	for name, c := range map[string]struct {
+		made     string // what it's called, "" for none yet
+		known    bool   // the runs keep its id
+		archived bool
+		standing bool
+		marked   bool   // it was in standingProjects, which can't be read now
+		listed   bool   // standingProjects has the new name
+		start    string // what a start leaves it called, "" for want
+		taken    bool   // the user has another project by the new name
+		want     string
+	}{
+		"none yet":                       {want: weekly.ProjectName},
+		"the old name":                   {made: old, known: true, want: weekly.ProjectName},
+		"the old name, its id lost":      {made: old, start: old, want: weekly.ProjectName},
+		"renamed by the user":            {made: "My week", known: true, want: "My week"},
+		"the old name, archived":         {made: old, known: true, archived: true, want: weekly.ProjectName},
+		"archived, its id lost":          {made: old, archived: true, start: old, want: weekly.ProjectName},
+		"it was in standingProjects":     {made: old, known: true, marked: true, want: old},
+		"the new name is in them":        {made: old, known: true, listed: true, want: weekly.ProjectName},
+		"in standingProjects":            {made: old, known: true, standing: true, want: old},
+		"the new name is another's":      {made: old, known: true, taken: true, want: old},
+		"the new name, from a run since": {made: weekly.ProjectName, known: true, want: weekly.ProjectName},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, _, _ := improveServer(t)
+			n, id := 1, ""
+			if c.made != "" {
+				p, err := srv.work.Create(c.made, "", time.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+				id = p.ID
+				if c.known {
+					keepWeeklyProject(t, id)
+				}
+				if c.archived {
+					if err := srv.work.Archive(id); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if c.taken {
+				n++
+				if _, err := srv.work.Create(weekly.ProjectName, "", time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.standing || c.listed {
+				name := old
+				if c.listed {
+					name = weekly.ProjectName
+				}
+				set := *ts.set.Load()
+				set.StandingProjects = []settings.StandingProject{{Name: name}}
+				ts.setSettings(set)
+			}
+			if c.marked {
+				if err := srv.work.SetStanding([]string{old}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			srv.renameWeeklyAtStart()
+			if p, _ := srv.work.Get(id); id != "" && (p.Name != cmp.Or(c.start, c.want) || p.Archived != c.archived) {
+				t.Fatalf("after a start it's %+v, want it called %q", p, c.want)
+			}
+			srv.ensureStanding(ts.set.Load().StandingProjects)
+			s, err := srv.openImprover(weekly.Opening{Key: "W52", Title: "x", Cwd: t.TempDir(), Prompt: "hello"})
+			if err != nil || id != "" && s.Project != id {
+				t.Fatalf("the run is in %+v, want %q: %v", s, id, err)
+			}
+			if p, _ := srv.work.Get(s.Project); p.Name != c.want || p.Archived || len(srv.work.List()) != n {
+				t.Fatalf("%+v, want one called %q", srv.work.List(), c.want)
+			}
+		})
+	}
+}
+
+// keepWeeklyProject has the runs remember project id as theirs.
+func keepWeeklyProject(t *testing.T, id string) {
+	t.Helper()
+	if err := os.MkdirAll(paths.Improvements(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(paths.Improvements(), "last-run.json"), []byte(`{"project":"`+id+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := weekly.Project(); got != id {
+		t.Fatalf("the runs' project is %q, want %q", got, id)
 	}
 }
 

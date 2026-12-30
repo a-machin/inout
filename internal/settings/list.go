@@ -69,6 +69,7 @@ type Setting struct {
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
+	Costs          bool   // it has InOut spend the user's plan by itself, so it's only changed where About shows whole
 	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
 	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
@@ -109,7 +110,8 @@ func (s Setting) Count(n int) string {
 			unit[i] = strings.TrimSuffix(w, "s")
 		}
 	}
-	return strings.TrimSpace(s.Before + " " + Thousands(n) + " " + strings.Join(unit, " "))
+	said := strings.TrimSpace(s.Before + " " + Thousands(n) + " " + strings.Join(unit, " "))
+	return strings.Replace(said, " %", "%", 1)
 }
 
 // Thousands is n with a comma where one helps: 10,000.
@@ -233,12 +235,12 @@ var list = []Setting{
 		Find:  "memory ram slow swap ping alert notice warning low",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
 	{Name: "tokenUse", Group: "Sessions", Label: "InOut's token use", Kind: Pick, Choices: said("low", "low", "high", "high"), Applies: Now,
-		About: "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
+		About: "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",
 		field: func(s *Settings) any { return &s.TokenUse }},
-	{Name: "askClosingQuestions", Group: "Sessions", Label: "Ask closing questions by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "InOut asks a session that has done real work and gone quiet what it didn't test, what to know next and what got in its way. On one Mac that was reckoned at 0.3% to 0.5% of what its sessions use, asked once each, and about 1% at most. The one real run cost about 60,000 tokens, after an exit and resume. What it really cost shows beside the answers when InOut can work it out. Never by itself while token use is low. From the palette you can ask whatever this is set to.",
-		Find:  "closing questions tokens usage cost spend quiet finished untested hand over handover",
+	{Name: "askClosingQuestions", Group: "Sessions", Label: "Ask closing questions automatically", Kind: Switch, Choices: onOff("on", "off"), Applies: Now, Costs: true,
+		About: "When a Claude session has done real work and gone quiet, InOut asks it what it didn't test, what the next session should know and what got in its way, and shows the answers beside it. This uses your Claude plan. An estimate from one Mac is up to about 1% on top of what all your sessions use. The one time it was measured, a session took about 60,000 tokens, more than that allows for. Never automatic while InOut's token use is low.",
+		Find:  "closing questions by itself tokens usage cost spend quiet finished untested hand over handover",
 		field: func(s *Settings) any { return &s.AskClosingQuestions }},
 	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent for new sessions", Kind: Text, Unset: "claude", Applies: NewTabs, DefaultIs: "`\"claude\"`",
 		About: "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does a project's harness, the Claude that looks after it.",
@@ -266,7 +268,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
 	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive projects", Kind: Number, Max: MaxArchiveAfter, Step: 24,
 		Before: "after", Unit: "hours idle", Zero: "never", Applies: Now,
-		About: "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. The project a repo gets when you add a main agent to it never moves.",
+		About: "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. A repo's own project, and those that are always there, never move.",
 		Find:  "archive after finished tidy hide clean old",
 		field: func(s *Settings) any { return &s.ArchiveAfterHours }},
 	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Start the harness afresh", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,

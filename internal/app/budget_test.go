@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -20,7 +22,7 @@ func budgetWindow(t *testing.T) *harness {
 func TestSettingABudget(t *testing.T) {
 	h := budgetWindow(t)
 	h.m.do(keys.UsageBudget)
-	if out := h.plain(); !strings.Contains(out, "Stop at what % of the week?") {
+	if out := h.plain(); !strings.Contains(out, "Stop at what % of weekly usage?") {
 		t.Fatalf("it doesn't ask:\n%s", out)
 	}
 	typeText(h, "85%")
@@ -31,12 +33,29 @@ func TestSettingABudget(t *testing.T) {
 	if h.m.mode != modeTab || h.m.budgeting != "" {
 		t.Error("it's still asking")
 	}
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	for _, typed := range []string{"soup", "101", "-1", ""} {
 		h.srv.take()
 		h.m.do(keys.UsageBudget)
 		typeText(h, typed)
 		h.press("enter")
 		h.srv.none(t, protocol.TypeProjectSet)
+		if typed == "" {
+			continue
+		}
+		// It stays open: what's typed next is for it, not the session.
+		if out := h.plain(); h.m.mode != modeRename || !strings.Contains(out, "type 0 to 100") {
+			t.Fatalf("after %q:\n%s", typed, out)
+		}
+		h.press("ctrl+u")
+		typeText(h, "70")
+		if strings.Contains(h.plain(), "type 0 to 100") {
+			t.Error("it still says so once more is typed")
+		}
+		h.press("enter")
+		if m := h.srv.last(t, protocol.TypeProjectSet); m.Text != "70" || h.m.mode != modeTab {
+			t.Errorf("then it sent %+v", m)
+		}
 	}
 }
 

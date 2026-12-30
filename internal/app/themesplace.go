@@ -549,6 +549,11 @@ func (e *themesEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if m.windowKey(name) && !(typing && name != m.keymap.Prefix()) {
 		return false, follow
 	}
+	if name == "ctrl+z" && !typing && !m.themes.deleting && !m.themes.waiting {
+		m.themes.said = "" // it may say what's being undone
+		m.editorUndo(e.Unsaved())
+		return true, follow
+	}
 	m.themes.tried = true
 	cmd, back := m.themesKey(name, k.Text)
 	return !back, tea.Batch(follow, cmd)

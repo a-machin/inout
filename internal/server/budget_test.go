@@ -474,3 +474,25 @@ func TestABudgetsHoldEndsWithItsWeek(t *testing.T) {
 		t.Error("the session it stopped is no longer on the page")
 	}
 }
+
+// A notification is cut at its end, so what has happened comes first.
+func TestABudgetsNotificationSaysItFirst(t *testing.T) {
+	srv, _, _, _, _ := budgetServer(t, "85", "finish")
+	resets := time.Now().Add(48 * time.Hour)
+	said := func(want string) {
+		t.Helper()
+		if !slices.ContainsFunc(srv.history.list(), func(n protocol.Notification) bool { return n.Text == want }) {
+			t.Errorf("no %q in %+v", want, srv.history.list())
+		}
+	}
+	week(t, srv, 83, resets)
+	said("Recipe app is stopping: the week is at 83%, and its budget is 85%")
+
+	at, _, project, _, _ := budgetServer(t, "85", "now")
+	week(t, at, 86, resets)
+	if !slices.ContainsFunc(at.history.list(), func(n protocol.Notification) bool {
+		return n.Text == "Recipe app has stopped: the week is at 86%, and its budget is 85%"
+	}) {
+		t.Errorf("%s at its budget: %+v", project, at.history.list())
+	}
+}

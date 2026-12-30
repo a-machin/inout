@@ -195,7 +195,7 @@ func TestMoreThingsThanLetters(t *testing.T) {
 	if n := len(h.m.grab.rows); n < 27 {
 		t.Fatalf("only %d rows show", n)
 	}
-	if !strings.Contains(h.plain(), "Grab · 25 of 27, the lowest") {
+	if !strings.Contains(h.plain(), "Copy by letter · 25 of 27, the lowest") {
 		t.Errorf("the bar doesn't say so:\n%s", h.plain())
 	}
 	h.press("m") // the last letter, two rows from the top

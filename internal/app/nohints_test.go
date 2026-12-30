@@ -333,7 +333,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "keyHints off, pins", open: unhinted(pinsOpen), bar: "⏎ open · d delete · j/k move · esc close"},
 		{name: "keyHints off, a popover", open: unhinted(showPeek), bar: "esc close"},
 
-		{name: "a session's record", bar: "tab links · ⏎ open · d decisions · y copy it all · j/k scroll · esc close", but: session5J1, open: func(t *testing.T) *harness {
+		{name: "a session's record", bar: "tab links · d decisions · y copy it all · j/k scroll · esc close", but: session5J1, open: func(t *testing.T) *harness {
 			h := recordWindow(t, "5K1", sessionTabs())
 			h.press("ctrl+shift+o")
 			return h

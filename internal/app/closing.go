@@ -5,6 +5,7 @@ package app
 
 import (
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -103,7 +104,19 @@ func closingCostLine(f sessionFacts, w int, muted lipgloss.Style) []styledLine {
 	if c == nil || c.Cost == nil || c.Cost.About == 0 {
 		return nil
 	}
-	return []styledLine{styledLine{{text: "asked at " + clockTime(c.Cost.At, f.Now) + " · about " + roughly(c.Cost.About) + " tokens", style: muted, act: actRecord}}.fit(w)}
+	at, about := clockTime(c.Cost.At, f.Now), "about "+roughly(c.Cost.About)+" tokens"
+	return []styledLine{styledLine{{text: firstWhole(w, "asked at "+at+" · "+about, "asked "+at+" · "+about, at+" · "+about, about), style: muted, act: actRecord}}.fit(w)}
+}
+
+// firstWhole is the first of ways to say a thing, the longest first, that's
+// whole in w cells, else the last.
+func firstWhole(w int, ways ...string) string {
+	for _, s := range ways {
+		if ansi.StringWidth(s) <= w {
+			return s
+		}
+	}
+	return ways[len(ways)-1]
 }
 
 // closingCostText is what the record says answering used, "" for not known.
@@ -139,7 +152,7 @@ func closingLines(f sessionFacts, w int, muted, text lipgloss.Style) []styledLin
 		}
 	}
 	if len(out) == 0 && c.Worked && f.Low && f.AsksClosing {
-		out = append(out, styledLine{{text: "Closing questions off: token use is low", style: muted, act: actTokenUse}}.fit(w))
+		out = append(out, styledLine{{text: firstWhole(w, "Closing questions off: token use is low", "Questions off: token use is low", "Off: token use is low"), style: muted, act: actTokenUse}}.fit(w))
 	}
 	return out
 }

@@ -66,7 +66,15 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
-	c.answerLater(m, func() (any, error) { return c.srv.ask(m, peerPID(c.conn), c.ended) })
+	c.answerLater(m, func() (any, error) {
+		pid := peerPID(c.conn)
+		answer, err := c.srv.ask(m, pid, c.ended)
+		var a questionArgs
+		if err == nil && json.Unmarshal(m.Args, &a) == nil {
+			c.srv.noteRestart(pid, m.Caller, a, answer)
+		}
+		return answer, err
+	})
 }
 
 // answerLater answers call m with what do gives, which can wait for the user.
@@ -297,7 +305,19 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
 		return true
 	}
-	id := cmp.Or(s.tabOf(pid), claimed)
+	if s.notOutside(pid) != nil {
+		return false
+	}
+	in := s.tabOf(pid)
+	if in == "" {
+		if heldTab(pid) != "" {
+			return false // in a tab that's opening, closing or coming back, so nothing says whose
+		}
+		if s.leftBy(pid) {
+			return false // of a closed tab, where a session may have typed since it was opened
+		}
+	}
+	id := cmp.Or(in, claimed)
 	if id == "" {
 		return true
 	}
@@ -312,14 +332,15 @@ func (s *Server) usersShell(id string, pid int) bool {
 		return false // it has closed, or isn't back yet after a restart
 	}
 	r := tab.Record
-	return (r.Kind == "shell" || r.Kind == "command") && !r.SpaceTab() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
+	return (r.Kind == "shell" || r.Kind == "command") && !r.PluginsOwn() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
 }
 
 // runners are what a script is often run with, so they say nothing of what it is.
 var runners = []string{"sh", "bash", "node", "bun", "deno", "npx", "bunx", "python", "python3", "uv", "uvx", "ruby", "env"}
 
 // underAnAgent is whether an agent InOut knows of runs process pid in tab, for
-// one that hasn't said what it's doing.
+// one that hasn't said what it's doing. One whose parent has ended may be an
+// agent's as well, as nothing says what started it.
 func underAnAgent(pid int, tab *Tab) bool {
 	if tab.Term == nil {
 		return false
@@ -332,7 +353,8 @@ func underAnAgent(pid int, tab *Tab) bool {
 			programs = append(programs, d.Program())
 		}
 	}
-	for top := tab.Term.ProgramPID(); pid > 1; pid = proc.Parent(pid) {
+	top, there := tab.Term.ProgramPID(), proc.Session(pid)
+	for ; pid > 1; pid = proc.Parent(pid) {
 		args := proc.Args(pid)
 		if len(args) > 1 && slices.Contains(runners, filepath.Base(args[0])) {
 			args = args[1:] // "node /usr/bin/codex"
@@ -341,10 +363,12 @@ func underAnAgent(pid int, tab *Tab) bool {
 			return true
 		}
 		if pid == top {
-			break
+			return false
 		}
 	}
-	return false
+	// Not from the tab's program by its parents: in its terminal all the same,
+	// or in another, as in tmux, which the user has said is in this tab.
+	return there > 0 && there == proc.Session(top)
 }
 
 // inOutsOwn is whether dir is a folder this InOut keeps its files or its

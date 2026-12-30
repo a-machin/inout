@@ -21,14 +21,10 @@ import (
 
 // openSideAbout is open_side_view's description: what an agent reads to
 // decide what to put beside its session.
-const openSideAbout = "Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. " +
-	"Give one of text or path (a file). " +
-	"It's a snapshot: call again to refresh it. It doesn't take the user's keys. " +
-	"To have them open or edit a file, such as a plan to approve, use offer_file instead. " +
-	"It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. " +
-	"Markdown headings, lists, tables and code blocks are drawn. " +
-	"Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. " +
-	"One view per session, so put two things in one text under headings. At most 256 KB."
+const openSideAbout = "Shows the user a read-only view beside this session, such as a flowchart, a plan or an overview, in place of the one there. " +
+	"Give text or path. It's a snapshot, about 45 columns wide. " +
+	"Markdown is drawn, but not Mermaid, HTML, images or colours: draw diagrams with box characters in a code block. " +
+	"For a file to open or edit, use offer_file."
 
 const closeSideAbout = "Closes this session's side view."
 
@@ -40,12 +36,13 @@ const textProbe = 8 << 10
 
 type (
 	openSideArgs struct {
-		Title string `json:"title" jsonschema:"a short title, shown above the view"`
-		Text  string `json:"text,omitempty" jsonschema:"the text to show"`
-		Path  string `json:"path,omitempty" jsonschema:"a file to show, read now"`
-		// Argv is only here so an old caller is told what to do instead.
-		Argv   any    `json:"argv,omitempty" jsonschema:"removed: run the command with Bash and pass its output as text"`
-		Format string `json:"format,omitempty" jsonschema:"markdown or text: markdown for text and .md files, text for anything else"`
+		Title string `json:"title"`
+		Text  string `json:"text,omitempty"`
+		Path  string `json:"path,omitempty"`
+		// Argv is only here so an old caller is told what to do instead: the
+		// tool list leaves it out (see shortSchema).
+		Argv   any    `json:"argv,omitempty"`
+		Format string `json:"format,omitempty" jsonschema:"markdown (default for text and .md) or text"`
 	}
 	sideOpenArgs struct {
 		Title  string `json:"title"`
