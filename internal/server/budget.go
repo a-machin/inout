@@ -77,12 +77,15 @@ func (s *Server) checkBudgets() {
 	changed := b.seen != (unseen == "") // the windows say whether there's one
 	b.seen = unseen == ""
 	for _, p := range s.work.List() {
-		if p.Archived || s.ownUnsure(p.ID, budgetName) {
+		if p.Archived {
+			continue
+		}
+		set := s.projectSettings(p.ID)
+		n, _, unsure := ownNumber(set, budgetName)
+		if unsure {
 			continue // a mistake in its file doesn't lift the budget it had
 		}
-		own := s.projectSettings(p.ID)
-		n, _ := own.OwnNumber(budgetName)
-		how, _ := own.OwnText(budgetHow)
+		how, _ := set.OwnText(budgetHow)
 		finish := how != "now"
 
 		b.mu.Lock()

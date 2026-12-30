@@ -74,10 +74,11 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	afterOf := func(t *Tab) time.Duration {
 		id := t.Record.ProjectID
 		if _, known := own[id]; !known {
-			own[id] = time.Duration(s.ownOr(id, "sleepAfterHours", main)) * time.Hour
-			if s.ownUnsure(id, "sleepAfterHours") {
-				own[id] = 0 // it may say never
+			hours, unsure := s.ownOr(id, "sleepAfterHours", main)
+			if unsure {
+				hours = 0 // it may say never
 			}
+			own[id] = time.Duration(hours) * time.Hour
 		}
 		return own[id]
 	}

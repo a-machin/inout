@@ -372,11 +372,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if out := latest[p.ID]; out.After(last) {
 			last = out
 		}
-		if s.ownUnsure(p.ID, "archiveAfterHours") {
-			continue
-		}
-		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)) * time.Hour
-		if after <= 0 || now.Sub(last) < after {
+		hours, unsure := s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)
+		after := time.Duration(hours) * time.Hour
+		if unsure || after <= 0 || now.Sub(last) < after {
 			continue
 		}
 		if s.beforeArchive != nil {
