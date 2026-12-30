@@ -93,7 +93,7 @@ func (s *Server) registerClaudeCalls() {
 		}
 		ans := s.handOver(caller, a.Event)
 		if a.Event.InChat != nil {
-			go s.askedInChat(caller, a.Event, ans.Block != "")
+			go s.askedInChat(caller, a.Event)
 		}
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
@@ -281,7 +281,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
-		case effect.Became == claude.Done && after.Claude.Checking != "":
+		case effect.Became == claude.Done && after.Claude.Pending != "":
 			// Whether it has finished or needs A isn't known yet (see askedInChat).
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
@@ -720,6 +720,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
+	asked := s.clearInChat(id) // kept with the session itself, in a float too
 	if !s.isShell(id) {
 		id = s.lookTab(id) // where look put it
 	}
@@ -730,7 +731,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		c := r.Claude
 		// A flag that A has seen is out, but the Session block goes on saying
 		// it until LookCleared.
-		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Asked == "" {
+		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
 			return false
 		}
 		own, told := c.Flags()
@@ -743,13 +744,12 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		switch {
 		case told != "":
 			said = flagLeft
-		case c.Look != "", c.Asked != "":
+		case c.Look != "":
 			said = flagCleared
 		}
 		next := *c
 		next.Prompts = slices.Clone(next.Prompts)
 		next.SetFlags("", told)
-		next.ClearInChat()
 		next.LookFlagged = false
 		if told == "" {
 			next.LookCleared = time.Now()
@@ -757,11 +757,16 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		r.Claude = &next
 		return true
 	})
+	if asked && refused {
+		return flagLeft, nil
+	}
+	if asked && said == noFlag {
+		return flagCleared, nil
+	}
 	if refused {
 		return "", errFlagNotOwn
 	}
 	if said != noFlag {
-		s.waitOver(id, chatAsk)
 		s.waitOver(id, agentFlag) // so the next flag is told, however soon
 	}
 	return said, nil

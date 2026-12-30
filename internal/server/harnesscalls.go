@@ -1315,7 +1315,7 @@ func sessionBusy(r store.TabRecord) string {
 	switch {
 	case state == claude.Working:
 		return " is working"
-	case state == claude.NeedsYou:
+	case state == claude.NeedsYou, r.Claude != nil && r.Claude.InChat() != "":
 		return waitingOnUser
 	case state == claude.Error, state == claude.Paused:
 		return " has stopped part way through"

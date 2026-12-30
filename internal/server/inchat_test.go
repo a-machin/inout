@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -133,8 +134,8 @@ func TestAQuestionInChatNeedsTheUserUntilAPromptComes(t *testing.T) {
 	// The hook coming again for the same reply isn't another question.
 	c.says("The till is built.\n\n**Which port should it use?**")
 	c.becomes("needs_you", "Which port should it use?")
+	c.told()
 
-	c.n.take()
 	c.prompt("8080")
 	c.becomes("working", "")
 	c.says("Done, on 8080.")
@@ -152,11 +153,18 @@ func TestAQuestionInChatOutlastsATurnClaudeStartsItself(t *testing.T) {
 	c := chatServer(t)
 	c.says("Which port?")
 	c.becomes("needs_you", "Which port?")
+	c.told("needs you: Which port?")
 	for _, prompt := range []string{"", "<task-notification>\n<task-id>b1</task-id>"} {
 		c.prompt(prompt)
-		c.becomes("working", "")
+		c.hook(claude.Event{Name: "PreToolUse", ToolName: "Read"})
+		c.becomes("needs_you", "Which port?")
 		c.says("The tests in the background passed.")
 		c.becomes("needs_you", "Which port?")
+		c.told()
+	}
+	saved, _ := os.ReadFile(paths.Notifications())
+	if n := strings.Count(string(saved), "Which port?"); n != 1 {
+		t.Errorf("%d in the list of notifications, want the one", n)
 	}
 }
 
@@ -271,18 +279,15 @@ func TestAPluginSaysAQuestionIsItsOwn(t *testing.T) {
 }
 
 // InOut answering a stop with something else to do isn't the user's answer.
-func TestAQuestionIsAskedOnceWhatInOutGaveIsDone(t *testing.T) {
+func TestAQuestionStandsWhileClaudeDoesWhatInOutGaveIt(t *testing.T) {
 	setup(t)
 	c := chatServer(t)
 	if err := c.srv.deliveries.add(c.id, delivery{Plugin: "pane", ID: "x", Text: "read this", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	c.says("Which port?")
-	time.Sleep(50 * time.Millisecond)
-	if r := c.row(); r.NeedsYou != "" {
-		t.Fatalf("flagged while it goes on: %q", r.NeedsYou)
-	}
 	c.hook(claude.Event{Name: "PreToolUse", ToolName: "Read"})
+	c.becomes("needs_you", "Which port?")
 	c.says("Read it.")
 	c.becomes("needs_you", "Which port?")
 	c.told("needs you: Which port?")
@@ -310,4 +315,137 @@ func TestAQuestionInChatOutlastsARestart(t *testing.T) {
 	if !waitsOnA(r.Claude) {
 		t.Error("it doesn't wait on the user")
 	}
+}
+
+// sentBackBy is what the plugins' own hook says once it has sent e back.
+func (c *chatSession) sentBackBy(e claude.Event) {
+	c.t.Helper()
+	raw, _ := json.Marshal(map[string]any{"key": e.InChat.Key, "kept": true})
+	if _, err := c.srv.calls["stop-took"](c.id, raw); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestOneSentBackThatDoesNothingHasFinished(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "pane", []string{"claude.hooks"}, []string{"startup"}, map[string]any{}, stopHook)
+	c := chatServer(t)
+	c.sentBackBy(c.says("Which port?"))
+	c.becomes("done", "")
+	c.told("has finished")
+}
+
+func TestOneSentBackAndInterruptedHasNotFinished(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "pane", []string{"claude.hooks"}, []string{"startup"}, map[string]any{}, stopHook)
+	c := chatServer(t)
+	e := c.says("Which port?")
+	c.sentBackBy(e)
+	c.hook(claude.Event{Name: "Interrupt", Source: "user"})
+	time.Sleep(2 * sentBackFor)
+	c.becomes("paused", "")
+	c.told()
+}
+
+// A turn Claude starts itself while a plugin is asked doesn't lose the question.
+func TestAQuestionOutlastsATurnStartedWhileItIsChecked(t *testing.T) {
+	setup(t)
+	installFake(t, "pane", []string{"claude.events"}, []string{"startup"}, map[string]any{"answers": map[string]any{"claude/question": nil}})
+	c := chatServer(t)
+	waitPlugin(t, c.srv, "pane", plugin.StateRunning)
+	c.says("Which port?")
+	c.prompt("<task-notification>\n<task-id>b1</task-id>")
+	c.hook(claude.Event{Name: "PreToolUse", ToolName: "Read"})
+	c.becomes("needs_you", "Which port?")
+	c.told("needs you: Which port?")
+	c.says("That passed.")
+	c.told()
+}
+
+func TestAQuestionSettledWhileItIsCheckedIsNotFlagged(t *testing.T) {
+	setup(t)
+	installFake(t, "pane", []string{"claude.events"}, []string{"startup"}, map[string]any{"answers": map[string]any{"claude/question": nil}})
+	c := chatServer(t)
+	waitPlugin(t, c.srv, "pane", plugin.StateRunning)
+	c.says("Which port?")
+	c.becomes("working", "")
+	c.srv.inChatSettled(c.id, "s1")
+	c.becomes("done", "")
+	c.told("has finished")
+	time.Sleep(2 * questionWait)
+	c.becomes("done", "")
+}
+
+// A session can say its own question is settled beside a flag it can't clear.
+func TestASessionClearsItsQuestionBesideAMainAgentsFlag(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.says("Which port?")
+	c.becomes("needs_you", "Which port?")
+	c.srv.tabs.changeClaude(c.id, func(s *claude.Session) bool { s.SetFlags("", "read this"); return true })
+	if said, err := c.srv.clearFlag(c.id, c.id); err != nil || said != flagLeft {
+		t.Fatalf("%q %v", said, err)
+	}
+	if got := c.srv.tabs.Get(c.id).Record.Claude; got.InChat() != "" || got.Look == "" {
+		t.Errorf("asks %q, flag %q", got.InChat(), got.Look)
+	}
+}
+
+func TestAQuestionInChatIsNotIdle(t *testing.T) {
+	r := store.TabRecord{Kind: "claude", Claude: &claude.Session{State: claude.Done, Asked: "Which port?"}}
+	if !harnessBusy(r) {
+		t.Error("the harness would be started again over it")
+	}
+	if got := sessionBusy(r); got != waitingOnUser {
+		t.Errorf("closing its project says %q", got)
+	}
+}
+
+// One not looked into yet when InOut stopped is asked rather than lost.
+func TestAQuestionBeingCheckedOutlastsARestart(t *testing.T) {
+	setup(t)
+	at := time.Now().Round(0)
+	if err := store.Save(paths.Tabs(), []store.TabRecord{{ID: "a", Claude: &claude.Session{State: claude.Done, Pending: "Which port?", PendingAt: at, PendingKey: "k"}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadRecords()
+	if err != nil || len(got) != 1 || got[0].Claude.InChat() != "Which port?" || !got[0].Claude.AskedAt.Equal(at) || got[0].Claude.Pending != "" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A plugin's call left out while a question had just been told is told once
+// that is answered.
+func TestAPluginsCallLeftOutForAQuestionInChatIsTold(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.says("Which port?")
+	c.told("needs you: Which port?")
+	c.srv.plugMu.Lock()
+	c.srv.setAttention(c.id, "decisions", "blocked on a decision", "")
+	c.srv.plugMu.Unlock()
+	c.srv.waitsNews(c.id, "decisions", "blocked on a decision")
+	c.told()
+	c.prompt("8080")
+	c.told("blocked on a decision")
+}
+
+// A Claude in a plugin's space clears its own question, not its tab's.
+func TestAQuestionInAFloatIsClearedThere(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.says("Which port?")
+	c.becomes("needs_you", "Which port?")
+	f := shellOf(t, c.srv.tabs, c.id)
+	c.srv.tabs.update(f, func(r *store.TabRecord) bool {
+		r.Space, r.Claude = "pane/pane.main", &claude.Session{ID: "s2", State: claude.Done, Asked: "Which host?"}
+		return true
+	})
+	if said, err := c.srv.clearFlag(f, f); err != nil || said != flagCleared {
+		t.Fatalf("%q %v", said, err)
+	}
+	if got := c.srv.tabs.Get(f).Record.Claude.InChat(); got != "" {
+		t.Errorf("the float still asks %q", got)
+	}
+	c.becomes("needs_you", "Which port?")
 }

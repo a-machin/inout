@@ -384,6 +384,10 @@ func loadRecords() ([]store.TabRecord, error) {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
+			// InOut stopped before it knew whether a plugin had this one.
+			if c := records[i].Claude; c != nil && c.Pending != "" {
+				c.Ask(c.PendingAt)
+			}
 		}
 		return records, nil
 	}

@@ -87,44 +87,59 @@ type Session struct {
 	// state that InOut has seen to be at rest: started again and not used since,
 	// it says nothing until its next prompt (see findClaudes).
 	Rested time.Time `json:"rested,omitzero"`
-	// Asked is what its last reply asks the user in chat, and AskedAt when, until
-	// a prompt answers it or it's settled. The state stays Done, as Claude is at
-	// its prompt and what's typed there is a message, not a choice in a dialog.
-	// AskedKey is the reply last looked at for one. Checking is the key of
-	// a reply that asks something while a plugin may still have it.
-	Asked    string    `json:"asked,omitempty"`
-	AskedAt  time.Time `json:"askedAt,omitzero"`
-	AskedKey string    `json:"askedKey,omitempty"`
-	Checking string    `json:"-"`
-	// Held is what it asked in a reply that InOut answered with something else,
-	// for when it has dealt with that and still nobody has answered.
-	Held string `json:"-"`
+	// Asked is what a reply asked the user in chat, and AskedAt when, until a
+	// prompt answers it or it's settled. The state stays as it was, Done as a rule,
+	// as Claude is at its prompt and what's typed there is a message, not a choice in
+	// a dialog. AskedTold is that the user has been told. AskedKey is the reply
+	// last looked at for a question.
+	Asked     string    `json:"asked,omitempty"`
+	AskedAt   time.Time `json:"askedAt,omitzero"`
+	AskedTold bool      `json:"askedTold,omitempty"`
+	AskedKey  string    `json:"askedKey,omitempty"`
+	// Pending is what its last reply asks while a plugin may still have it or send
+	// Claude back, and PendingAt when that Stop came, which tells it from another.
+	Pending    string    `json:"pending,omitempty"`
+	PendingAt  time.Time `json:"pendingAt,omitzero"`
+	PendingKey string    `json:"pendingKey,omitempty"`
+	// SentBack is when a plugin's hook sent it back to work as it stopped, until it
+	// does something.
+	SentBack time.Time `json:"-"`
 }
 
 // Shows is the state s is in as the user sees it, and what it asks him: one
-// that asked something in chat needs him, and one that may have is working
-// until that's known.
+// that asked something in chat needs him, whatever Claude has gone on to by
+// itself, and one that may have is working until that's known.
 func (s Session) Shows() (state State, asks string) {
-	switch asked := s.InChat(); {
-	case asked != "":
+	if asked := s.InChat(); asked != "" {
 		return NeedsYou, asked
-	case s.State == Done && s.Checking != "":
+	}
+	if s.State == Done && (s.Pending != "" || !s.SentBack.IsZero()) {
 		return Working, ""
 	}
 	return s.State, s.NeedsYou
 }
 
-// InChat is what s waits for the user to answer in chat, or "": nothing while
-// a turn runs, or once one has stopped part way.
+// InChat is what s waits for the user to answer in chat, or "". A dialog of its
+// own comes before that, and so does a turn that failed.
 func (s Session) InChat() string {
-	if s.TurnOver() || s.State == "" {
-		return s.Asked
+	if s.State == NeedsYou || s.State == Error {
+		return ""
 	}
-	return ""
+	return s.Asked
 }
 
 // ClearInChat takes down what s asked in chat, as it's answered or settled.
-func (s *Session) ClearInChat() { s.Asked, s.AskedAt, s.Checking, s.Held = "", time.Time{}, "", "" }
+func (s *Session) ClearInChat() {
+	s.Asked, s.AskedAt, s.AskedTold = "", time.Time{}, false
+	s.Pending, s.PendingAt, s.PendingKey = "", time.Time{}, ""
+}
+
+// Ask has s ask the user what is pending.
+func (s *Session) Ask(now time.Time) {
+	asked, key := s.Pending, s.PendingKey
+	s.ClearInChat()
+	s.Asked, s.AskedAt, s.AskedKey = asked, now, key
+}
 
 // ownPrompt reports whether Claude started a turn itself, as something it left
 // running ended: nobody has answered anything.
@@ -286,7 +301,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
-		s.LookFlagged = false
+		s.LookFlagged, s.SentBack = false, time.Time{}
 		if !ownPrompt(e.Prompt) {
 			s.ClearInChat()
 			s.AskedKey = ""
@@ -308,7 +323,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.Tool = toolLine(e)
 		if e.AgentID == "" {
 			s.Background, s.TurnEnded = 0, time.Time{}
-			s.Checking = "" // a hook has sent it on, so what it said isn't its last word
+			s.SentBack = time.Time{}
 		}
 		// A tool starting means a finished or stopped Claude has carried on (a
 		// Stop hook can keep it going, and a message sent before esc starts a
@@ -342,20 +357,17 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.TurnEnded = time.Time{}
 			effect.Became = Done
 		}
-		s.NeedsYou, s.Checking = "", ""
+		s.NeedsYou, s.SentBack = "", time.Time{}
 		// The same reply again is the hook coming twice, or one already settled.
-		if e.InChat != nil && e.InChat.Key != s.AskedKey {
-			s.Checking = e.InChat.Key
-		} else if s.Held != "" {
-			s.Asked, s.AskedAt = s.Held, now
+		if q := e.InChat; q != nil && q.Key != s.AskedKey && q.Key != s.PendingKey {
+			s.Pending, s.PendingAt, s.PendingKey = q.Question, now.Round(0), q.Key
 		}
-		s.Held = ""
 	case "StopFailure", "Interrupt":
 		// Sent instead of Stop: the turn failed, or was interrupted.
 		if e.AgentID != "" {
 			break
 		}
-		s.Tool, s.Background, s.TurnEnded = "", 0, time.Time{}
+		s.Tool, s.Background, s.TurnEnded, s.SentBack = "", 0, time.Time{}, time.Time{}
 		if e.Name == "Interrupt" && (e.Source == "user" || e.Source == "") {
 			s = moveTo(s, Paused, now)
 			break

@@ -552,7 +552,7 @@ A tab record, in the events and methods above, is `id`, `number` (the number the
 
 `projectId`, `projectName`, `repo`, `role` and `key` are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
-`asked` is an addition at API level 1 too: what the session [asked the person in its reply](../README.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still `done`, as it's at its prompt.
+`asked` is an addition at API level 1 too: what the session [asked the person in its reply](../README.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still what Claude itself is doing: `done` as a rule, as it's at its prompt, or `working` in a turn it started by itself.
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. In a split, only the pane with the keys counts. It changes without a `tab/changed`: `window/focus` says when a window moves.
 

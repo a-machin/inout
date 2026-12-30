@@ -310,6 +310,9 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	}
 	if news == newsGoesOn {
 		s.told.goesOn(about)
+		if rec.Claude == nil || rec.Claude.InChat() == "" {
+			s.waitOver(about, chatAsk)
+		}
 		s.waitOver(about, agentFlag)
 		return
 	}

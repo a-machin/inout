@@ -29,8 +29,8 @@ var (
 	// Claude back.
 	stopHooksWait = time.Second
 	// sentBackFor is how long a session a hook has sent back may do nothing
-	// before what it said counts as its last word after all.
-	sentBackFor = 10 * time.Second
+	// before it counts as finished after all.
+	sentBackFor = goesOnFor
 	// questionWait is how long a plugin has to say a question is its own.
 	questionWait = 2 * time.Second
 )
@@ -122,38 +122,74 @@ func cleanInChat(e *claude.Event) {
 }
 
 // askedInChat settles whether tab's session, whose turn has just ended with
-// Stop e, needs the user for what its reply asks. Not when a hook has sent it
-// back, nor when a plugin has the question. It waits for both, so never on the
-// hook's own time. own says InOut's own hook gave it something else to do, so
-// what it asked is kept for when it has done that.
-func (s *Server) askedInChat(tab string, e claude.Event, own bool) {
+// Stop e, needs the user for what its reply asks. Not when a plugin's hook has
+// sent it back, nor when a plugin has the question. It waits for both, so never
+// on the hook's own time. Anything else that has Claude go on, such as text
+// InOut gives it as it stops, isn't an answer.
+func (s *Server) askedInChat(tab string, e claude.Event) {
 	r, ok := s.tabs.listedRecord(tab)
-	if e.InChat == nil || !ok || r.Claude == nil || r.Claude.Checking != e.InChat.Key {
+	if e.InChat == nil || !ok || r.Claude == nil || r.Claude.PendingKey != e.InChat.Key {
 		return
 	}
-	d := s.stopHooksFor()
-	kept := d > 0 && s.stopSaid.take(tab, e.InChat.Key, d)
-	if own && !kept && r.PanelOf == "" && !s.pluginHas(r, e) {
-		s.tabs.changeClaude(tab, func(c *claude.Session) bool {
-			if is := c.ID == r.Claude.ID && c.LastPrompt == r.Claude.LastPrompt && c.PromptAt.Equal(r.Claude.PromptAt); !is {
-				return false // answered meanwhile
-			}
-			c.Held = e.InChat.Question
-			return true
-		})
-	}
-	if kept || own {
-		// It says it has finished only if it does nothing more.
-		select {
-		case <-time.After(sentBackFor):
-		case <-s.done:
-			return
-		}
-		s.tabs.judged(tab, e.InChat, false, true)
+	at := r.Claude.PendingAt
+	if d := s.stopHooksFor(); d > 0 && s.stopSaid.take(tab, e.InChat.Key, d) {
+		s.sentBack(tab, at)
 		return
 	}
 	asks := r.PanelOf == "" && !s.pluginHas(r, e)
-	s.tabs.judged(tab, e.InChat, asks, false)
+	after, ok := s.tabs.changeClaude(tab, func(c *claude.Session) bool {
+		if !c.PendingAt.Equal(at) {
+			return false // answered, settled or asked something else meanwhile
+		}
+		if asks {
+			c.Ask(time.Now())
+		} else {
+			key := c.PendingKey
+			c.Pending, c.PendingAt, c.PendingKey = "", time.Time{}, ""
+			c.AskedKey = key
+		}
+		return true
+	})
+	if !ok {
+		return
+	}
+	if asks {
+		s.bringBackKept(after.ProjectID)
+		s.askedNews(tab, after)
+	} else if after.Claude.State == claude.Done {
+		s.tabs.tell(tab, newsDone, after)
+	}
+}
+
+// sentBack drops what tab's session asked at the Stop that came at, as a hook
+// has sent it back. Until it does something it isn't said to have finished.
+func (s *Server) sentBack(tab string, at time.Time) {
+	stopped := false
+	_, ok := s.tabs.changeClaude(tab, func(c *claude.Session) bool {
+		if !c.PendingAt.Equal(at) {
+			return false
+		}
+		c.Pending, c.PendingAt, c.PendingKey = "", time.Time{}, ""
+		if stopped = c.State == claude.Done; stopped {
+			c.SentBack = at
+		}
+		return true
+	})
+	if !ok || !stopped {
+		return
+	}
+	select {
+	case <-time.After(sentBackFor):
+	case <-s.done:
+		return
+	}
+	if after, ok := s.tabs.changeClaude(tab, func(c *claude.Session) bool {
+		is := c.SentBack.Equal(at)
+		c.SentBack = time.Time{}
+		return is
+	}); ok && after.Claude.State == claude.Done {
+		s.tabs.tell(tab, newsDone, after)
+	}
 }
 
 // pluginHas asks the plugins that answer claude/question whether what r's
@@ -220,31 +256,6 @@ func (ts *Tabs) changeClaude(id string, change func(*claude.Session) bool) (afte
 	return after, ok
 }
 
-// judged records what came of looking at asked, in tab, and tells that the
-// session has finished when it asks nothing. again leaves the same reply to be
-// looked at if it comes once more, and asks what was held.
-func (ts *Tabs) judged(tab string, asked *claude.InChat, asks, again bool) {
-	after, ok := ts.changeClaude(tab, func(c *claude.Session) bool {
-		if c.Checking != asked.Key {
-			return false
-		}
-		if again && c.Held != "" {
-			asks = true
-		}
-		c.Checking, c.Held = "", ""
-		if !again {
-			c.AskedKey = asked.Key
-		}
-		if asks {
-			c.Asked, c.AskedAt = asked.Question, time.Now()
-		}
-		return true
-	})
-	if ok && (asks || after.Claude.State == claude.Done) {
-		ts.tell(tab, newsDone, after) // which says what it asks, if it does
-	}
-}
-
 // shownState is what c does and asks as a window is told it.
 func shownState(c *claude.Session) (state, asks string) {
 	st, asks := c.Shows()
@@ -252,8 +263,15 @@ func shownState(c *claude.Session) (state, asks string) {
 }
 
 // askedNews tells the user that the session in tab id asked him something in
-// chat, as claudeNews does of what else it did.
+// chat, as claudeNews does of what else it did, once for each question.
 func (s *Server) askedNews(id string, r store.TabRecord) {
+	if _, ok := s.tabs.changeClaude(id, func(c *claude.Session) bool {
+		is := !c.AskedTold && c.Asked == r.Claude.Asked
+		c.AskedTold = true
+		return is
+	}); !ok {
+		return
+	}
 	tab, about := s.lookTab(id), id
 	if r.Space != "" {
 		about = tab
@@ -281,14 +299,36 @@ func (s *Server) inChatSettled(tab, session string) {
 		if r := t.Record; r.ID != tab && s.toldTab(r.ID) != tab || r.Claude == nil || session != "" && r.Claude.ID != session {
 			continue
 		}
-		if _, ok := s.tabs.changeClaude(t.Record.ID, func(c *claude.Session) bool {
-			had := c.Asked != "" || c.Held != ""
-			c.Asked, c.Held = "", ""
-			return had
-		}); ok {
-			s.waitOver(t.Record.ID, chatAsk)
-		}
+		s.clearInChat(t.Record.ID)
 	}
+}
+
+// clearInChat takes down what the session in tab id asked in chat, and reports
+// whether there was anything.
+func (s *Server) clearInChat(id string) bool {
+	pending := false
+	after, ok := s.tabs.changeClaude(id, func(c *claude.Session) bool {
+		if c.Asked == "" && c.Pending == "" {
+			return false
+		}
+		if pending = c.Pending != ""; pending {
+			c.AskedKey = c.PendingKey
+		}
+		c.ClearInChat()
+		return true
+	})
+	if !ok {
+		return false
+	}
+	if about := s.lookTab(id); after.Space != "" {
+		s.waitOver(about, chatAsk) // as askedNews has it
+	} else {
+		s.waitOver(id, chatAsk)
+	}
+	if pending && after.Claude.State == claude.Done {
+		s.tabs.tell(id, newsDone, after) // it was held until this was known
+	}
+	return true
 }
 
 func (s *Server) registerInChat() {
