@@ -213,9 +213,9 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
-	pressedAt  time.Time // when the mouse's button last went down
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
 	pressed    lastPress // the mouse's last press (changedUnder)
+	entered    lastEnter // the last enter (answersUnread)
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
 

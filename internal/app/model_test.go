@@ -250,10 +250,12 @@ func (h *harness) answerMoves() {
 	}
 }
 
+// press presses keys one after the other, with time to read in between.
 func (h *harness) press(names ...string) tea.Cmd {
 	h.t.Helper()
 	var cmd tea.Cmd
 	for _, n := range names {
+		h.m.entered = lastEnter{}
 		cmd = h.update(key(n))
 	}
 	return cmd

@@ -282,7 +282,7 @@ func TestADoubleClickAsAnAskOpensDoesntAnswerIt(t *testing.T) {
 	h.clicked(x, y)
 	h.server(askMsg("q2", true))
 	*now = now.Add(200 * time.Millisecond)
-	h.clicked(x, y)
+	h.clickedAgain(x, y)
 	h.srv.none(t, protocol.TypeAsk)
 	*now = now.Add(doubleClick)
 	h.clicked(x, y)

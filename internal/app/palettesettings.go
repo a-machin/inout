@@ -8,7 +8,6 @@ package app
 import (
 	"slices"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,17 +31,6 @@ type paletteChoosing struct {
 	row   settingRow
 	typed string // what found it
 	sel   int
-	at    time.Time // when it was listed, or enter came too soon after; zero once another key has come
-}
-
-// tooSoon reports whether an enter now is the end of the one that listed the
-// choices, pressed twice or held down, which mustn't pick one.
-func (c *paletteChoosing) tooSoon(now time.Time) bool {
-	if c == nil || c.at.IsZero() || now.Sub(c.at) >= doubleClick {
-		return false
-	}
-	c.at = now
-	return true
 }
 
 // paletteRowsKept is the settings as the palette lists them, made when they're
@@ -177,7 +165,7 @@ func (m *Model) paletteChoose(it palItem) bool {
 		return false
 	}
 	p := m.palette
-	p.choosing = &paletteChoosing{row: r, typed: p.input.Value(), sel: p.sel, at: m.now()}
+	p.choosing = &paletteChoosing{row: r, typed: p.input.Value(), sel: p.sel}
 	p.input = NewInput("", m.set.Vim)
 	p.sel, p.top = max(choiceAt(r, m.settingsPage.now(r)), 0), 0
 	m.scrollPalette()
