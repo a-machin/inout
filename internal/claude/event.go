@@ -55,7 +55,9 @@ type Event struct {
 	// tell whether it's one the user stopped.
 	Failed string `json:",omitempty"`
 	// Closing and Answered are what Effect says of it. The server sets them.
-	Closing  bool `json:"-"`
+	Closing bool `json:"-"`
+	// Tour is too.
+	Tour     bool `json:"-"`
 	Answered bool `json:"-"`
 	// Own is that a prompt is one InOut typed by itself, which answers nothing.
 	// The server sets it.

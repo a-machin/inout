@@ -4,6 +4,8 @@
 package tour
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // Most is the most stops a tour has.
@@ -40,8 +44,9 @@ type Stop struct {
 	File  string `json:"file"` // from the top of the checkout
 	Line  int    `json:"line"`
 	Code  string `json:"code"` // the line itself
-	// Round is the lines round it when it was written, for a line whose words are
-	// in the file more than once, else nil. Checked fills it in.
+	// Round stands for the two lines before it and the two after it when it was
+	// written, to tell it from another with the same words. Checked fills it in.
+	// It's sums, as those lines aren't checked for secrets.
 	Round []string `json:"round,omitempty"`
 }
 
@@ -95,7 +100,7 @@ func Checked(root string, stops []Stop) ([]Stop, error) {
 		}
 		file, err := inside(root, s.File)
 		if err != nil {
-			return nil, fmt.Errorf("stop %d: %w", n, err)
+			return nil, fmt.Errorf("stop %d: %w, %s", n, err, root)
 		}
 		s.File = file
 		lines, err := read(root, file)
@@ -111,9 +116,7 @@ func Checked(root string, stops []Stop) ([]Stop, error) {
 		case !slices.Contains(at, s.Line):
 			return nil, fmt.Errorf("stop %d: %s has that line %d times, and not at %d. Give the number of the one you mean", n, file, len(at), s.Line)
 		}
-		if s.Round = nil; len(at) > 1 {
-			s.Round = round(lines, s.Line)
-		}
+		s.Round, _ = round(lines, s.Line)
 		out[i] = s
 	}
 	return out, nil
@@ -161,12 +164,12 @@ func inside(root, file string) (string, error) {
 		}
 		rel, err := filepath.Rel(root, file)
 		if err != nil {
-			return "", fmt.Errorf("%s is outside this checkout", in)
+			return "", fmt.Errorf("%s is outside the checkout this tour is of", in)
 		}
 		file = rel
 	}
 	if file = filepath.Clean(file); !filepath.IsLocal(file) {
-		return "", fmt.Errorf("%s is outside this checkout", in)
+		return "", fmt.Errorf("%s is outside the checkout this tour is of", in)
 	}
 	return file, nil
 }
@@ -201,17 +204,20 @@ func read(root, file string) ([]string, error) {
 // when it can't be told from another with the same words.
 func now(lines []string, s Stop) int {
 	at := find(lines, s.Code)
-	if len(at) == 1 && s.Round == nil {
-		return at[0]
-	}
-	if slices.Contains(at, s.Line) && (s.Round == nil || slices.Equal(round(lines, s.Line), s.Round)) {
-		return s.Line
-	}
-	if s.Round != nil {
-		at = slices.DeleteFunc(at, func(n int) bool { return !slices.Equal(round(lines, n), s.Round) })
-		if len(at) == 1 {
+	if len(at) == 1 {
+		// By itself it needs only one side as it was, as an edit may touch it.
+		is, tells := round(lines, at[0])
+		if at[0] == s.Line || len(s.Round) == 2 && (tells[0] && is[0] == s.Round[0] || tells[1] && is[1] == s.Round[1]) {
 			return at[0]
 		}
+		return 0
+	}
+	at = slices.DeleteFunc(at, func(n int) bool { is, _ := round(lines, n); return !slices.Equal(is, s.Round) })
+	switch {
+	case slices.Contains(at, s.Line):
+		return s.Line
+	case len(at) == 1:
+		return at[0]
 	}
 	return 0
 }
@@ -228,17 +234,22 @@ func find(lines []string, code string) []int {
 	return at
 }
 
-// round is the two lines before line n and the two after it.
-func round(lines []string, n int) []string {
-	var out []string
-	for _, i := range []int{n - 3, n - 2, n, n + 1} {
-		l := ""
-		if i >= 0 && i < len(lines) {
-			l = spaced(lines[i])
+// round is a sum of the two lines before line n and one of the two after it,
+// and whether each pair says enough to know a place by.
+func round(lines []string, n int) (sums []string, tells [2]bool) {
+	for side, first := range []int{n - 3, n} {
+		var pair [2]string
+		for i := range pair {
+			if at := first + i; at >= 0 && at < len(lines) {
+				pair[i] = spaced(lines[at])
+			}
 		}
-		out = append(out, l)
+		text := strings.Join(pair[:], "\n")
+		sum := sha256.Sum256([]byte(text))
+		sums = append(sums, hex.EncodeToString(sum[:8]))
+		tells[side] = telling(text) >= 3 || side == 0 && n == 1 || side == 1 && n == len(lines) // the file's own ends do
 	}
-	return out
+	return sums, tells
 }
 
 func spaced(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -258,7 +269,7 @@ func telling(s string) int {
 func shown(l string) string {
 	l = ansi.Strip(strings.ReplaceAll(strings.TrimRight(l, "\r"), "\t", "    "))
 	l = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if claude.Unsafe(r) { // one that turns text round, too
 			return -1
 		}
 		return r

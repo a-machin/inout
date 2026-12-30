@@ -508,6 +508,9 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	if e.AgentID != "" || e.Name == "UserPromptSubmit" && (claude.IsClosingAsk(e.Prompt) || claude.IsTourAsk(e.Prompt)) {
 		return ans
 	}
+	if e.Name == "PostToolUse" && s.writesTour(caller) {
+		return ans
+	}
 	if f := s.wakeFactsOf(caller); !f.GoesOn.IsZero() && !(e.Name == "Stop" && time.Since(f.KeptAt) < sameStop) {
 		s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Time{} })
 	}

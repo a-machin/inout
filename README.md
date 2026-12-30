@@ -392,7 +392,7 @@ The tour opens over the session with the code of each stop in it. `n` and `p` go
 
 Each stop points at a real line. InOut looks it up in the file as the session gives it, and refuses the tour if it isn't there. It looks again each time you open the tour, so a line that has moved shows where it is now, and one that has changed or gone says so. It checks where a stop points and not what it says.
 
-**What it costs.** One turn: about 20,000 tokens in a typical long session, by price as new input. After an hour's quiet Claude's cache of the conversation has gone, and it's more like twice the conversation's length. The question works it out for the session you're asking. Opening a tour again costs nothing.
+**What it costs.** One turn: about 28,000 tokens for a conversation of 200,000, by price as new input. After an hour's quiet Claude's cache of the conversation has gone, and it's about 420,000. The question works it out for the session you're asking. Opening a tour again costs nothing.
 
 ## Closing questions
 

@@ -92,7 +92,11 @@ func TestTourScrollsInASmallWindow(t *testing.T) {
 	if strings.Contains(h.plain(), "Check: Does") {
 		t.Fatal("it all fits, so this tries nothing")
 	}
+	tourHas(t, h, "cut short", "↓ more")
 	h.press("pgdown", "pgdown")
+	if strings.Contains(h.plain(), "↓ more") {
+		t.Error("says there's more at the end")
+	}
 	tourHas(t, h, "scrolled", "Check: Does", "overlay.go:88")
 }
 
@@ -175,4 +179,59 @@ func TestBlockSaysThereIsATour(t *testing.T) {
 	if strings.Contains(text(), "See:") {
 		t.Errorf("while it works:\n%s", text())
 	}
+}
+
+// A reply goes nowhere when the session has closed or is asking something.
+func TestTourReplyHeld(t *testing.T) {
+	for want, change := range map[string]func([]protocol.TabInfo) []protocol.TabInfo{
+		"That session has closed": func(tabs []protocol.TabInfo) []protocol.TabInfo { return tabs[:4] },
+		"answer that first":       func(tabs []protocol.TabInfo) []protocol.TabInfo { tabs[4].State = "needs_you"; return tabs },
+	} {
+		h := openTour(t)
+		h.server(sessionMsg(change(tourTabs(&protocol.Tour{At: h.m.shell.float.(*tourFloat).of, Stops: 3}))))
+		h.srv.take()
+		h.press("r")
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypePaste {
+				t.Errorf("%s: typed %q", want, m.Text)
+			}
+		}
+		if !strings.Contains(h.m.notice, want) {
+			t.Errorf("says %q, not %q", h.m.notice, want)
+		}
+	}
+}
+
+// One sent something else as it writes may still write it.
+func TestTourStillComesAfterAnotherMessage(t *testing.T) {
+	h := sessionWindow(t, "f", tourTabs(nil))
+	h.press("ctrl+b", "*")
+	h.m.now = func() time.Time { return sessionNow.Add(offerArm) }
+	h.press("y")
+	is := func(state string, of *protocol.Tour) {
+		tabs := tourTabs(of)
+		tabs[4].State = state
+		h.server(sessionMsg(tabs))
+	}
+	is("working", &protocol.Tour{Writing: true})
+	is("working", nil)
+	if strings.Contains(h.m.notice, "stopped without") {
+		t.Fatalf("gave up on it: %q", h.m.notice)
+	}
+	is("done", &protocol.Tour{At: ago(0), Stops: 1})
+	if !strings.Contains(h.m.notice, "its tour is ready") {
+		t.Errorf("says %q", h.m.notice)
+	}
+}
+
+func TestTourSaysAnotherIsBeingWritten(t *testing.T) {
+	tabs := tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 3, Writing: true})
+	h := sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	tourHas(t, h, "with another on its way", "another is being written")
+	tabs = tourTabs(nil)
+	tabs[4].Since = 0
+	h = sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	tourHas(t, h, "not known when it stopped", "18,000 tokens", "210,000")
 }

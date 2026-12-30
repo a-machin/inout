@@ -9,11 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/tour"
@@ -57,8 +60,44 @@ func tourOf(r store.TabRecord) *protocol.Tour {
 	return &out
 }
 
+// writesTour reports whether tab's session is in the turn that writes a tour,
+// which nothing that waits for it interrupts: it's told to change nothing.
+func (s *Server) writesTour(tab string) bool {
+	t := s.tabs.Get(tab)
+	if t == nil || t.Record.Claude == nil {
+		return false
+	}
+	c := t.Record.Claude
+	return !c.TourFrom.IsZero() && (c.State == claude.Working || c.State == claude.NeedsYou)
+}
+
+// tourRoot is the folder the files of r's tour are in: its own checkout, or
+// another working tree of that repo when the command ran there. One that
+// started outside git has the checkout the command ran in, or else its own
+// folder. It's never the home folder, unless that's the session's checkout.
+func tourRoot(r store.TabRecord, cwd string) (string, error) {
+	own, ownRepo := sameplace.Find(r.Cwd)
+	root, repo := sameplace.Find(cwd)
+	switch {
+	case own != "" && repo == ownRepo:
+		return root, nil
+	case own != "":
+		return own, nil
+	case root == "":
+		root = sameplace.Real(r.Cwd)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(r.Cwd) {
+		return "", errors.New("the folder it ran in isn't known")
+	}
+	if rel, err := filepath.Rel(root, sameplace.Real(home)); err != nil || filepath.IsLocal(rel) {
+		return "", errors.New("a tour is of one checkout, and this is the home folder or one over it: run it in the checkout you changed")
+	}
+	return root, nil
+}
+
 // setTour keeps stops as the tour of tab caller's change. cwd is where the
-// command ran, whose checkout the files are in.
+// command ran.
 func (s *Server) setTour(caller string, stops []tour.Stop, cwd string) (string, error) {
 	r, err := s.callerRecord("tour-set", caller)
 	if err != nil {
@@ -67,12 +106,9 @@ func (s *Server) setTour(caller string, stops []tour.Stop, cwd string) (string, 
 	if r.Kind != "claude" || !r.InBar() || currentSession(r) == "" {
 		return "", errors.New("only a Claude session with its own row in InOut has a tour")
 	}
-	root, _ := checkout(cwd)
-	if root == "" {
-		root = cwd
-	}
-	if root == "" {
-		return "", errors.New("the folder it ran in isn't known")
+	root, err := tourRoot(r, cwd)
+	if err != nil {
+		return "", err
 	}
 	if stops, err = tour.Checked(root, stops); err != nil {
 		return "", fmt.Errorf("%w. Nothing was kept: give the whole tour again", err)

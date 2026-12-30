@@ -165,7 +165,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.InFloat() {
+		if from.InFloat() || s.writesTour(caller) {
 			return forumPending{}, nil
 		}
 		tab := caller

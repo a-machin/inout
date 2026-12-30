@@ -103,8 +103,8 @@ func TestLookFollowsTheCode(t *testing.T) {
 	for i := range 500 {
 		long.WriteString("line " + strconv.Itoa(i) + "\n")
 	}
-	long.WriteString("sum += p\n\x1b[31mred\n")
-	if v := look(long.String()); v.Line != 501 || len(v.Lines) > 2*Around+1 || v.Lines[v.Line-v.From] != "sum += p" || strings.Contains(strings.Join(v.Lines, ""), "\x1b") {
+	long.WriteString("sum := 0\nfor _, p := range prices {\nsum += p\n\x1b[31mred \u202eback\u2066\n")
+	if v := look(long.String()); v.Line != 503 || len(v.Lines) > 2*Around+1 || v.Lines[v.Line-v.From] != "sum += p" || strings.Contains(strings.Join(v.Lines, ""), "\x1b") || strings.ContainsAny(strings.Join(v.Lines, ""), "\u202e\u2066") {
 		t.Errorf("a long file: from %d, %d lines", v.From, len(v.Lines))
 	}
 }
@@ -138,5 +138,36 @@ func TestSameWordsTwice(t *testing.T) {
 	write("new\none\nsum += p\ntwo\nthree\nfour\nsum += p\nfive\n")
 	if v := Look(dir, last)[0]; v.State != Moved || v.Line != 7 {
 		t.Errorf("moved whole: %+v", v)
+	}
+}
+
+// A line that was there once and has been rewritten isn't "moved" to a new one
+// with the same words, and what's kept to tell them apart has no code in it.
+func TestSameWordsInANewPlace(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) {
+		if err := os.WriteFile(filepath.Join(dir, "till.go"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one\ntwo\nsum += p\nthree\nfour\n")
+	stops, err := Checked(dir, []Stop{stop(3, "sum += p")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept := strings.Join(stops[0].Round, " "); strings.Contains(kept, "two") || strings.Contains(kept, "three") {
+		t.Errorf("keeps the lines round it: %q", kept)
+	}
+	write("one\ntwo\nsum -= p\nthree\nfour\nfive\nsix\nsum += p\nseven\n")
+	if v := Look(dir, stops)[0]; v.State != Unsure {
+		t.Errorf("shows a new line as the old one: %+v", v)
+	}
+	write("one\nnew\nsum += p\nnew\none\ntwo\nsum += p\nthree\nfour\n")
+	if v := Look(dir, stops)[0]; v.State != Moved || v.Line != 7 {
+		t.Errorf("shows a new one put where it was: %+v", v)
+	}
+	write("new\none\ntwo\nsum += p\nedited\nfour\n")
+	if v := Look(dir, stops)[0]; v.State != Moved || v.Line != 4 {
+		t.Errorf("lost it for an edit beside it: %+v", v)
 	}
 }

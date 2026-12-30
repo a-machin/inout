@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // tillIn puts a file in dir, and tourStops is a stop at its line 3.
@@ -39,6 +40,16 @@ func TestTourIsKeptWhenItsTrue(t *testing.T) {
 	secret[0]["why"] = "The password is hunter2horse"
 	if _, fail := opCall(t, srv, "tour-set", id, map[string]any{"cwd": dir, "stops": secret}); !strings.Contains(fail, "stop 1's why") {
 		t.Errorf("a secret in its words: %q", fail)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "sign.go"), []byte("password := \"hunter2horse\"\n"), 0o600))
+	secret = tourStops("password := \"hunter2horse\"")
+	secret[0]["file"] = "sign.go"
+	if _, fail := opCall(t, srv, "tour-set", id, map[string]any{"cwd": dir, "stops": secret}); !strings.Contains(fail, "pick another line") {
+		t.Errorf("a secret in its line: %q", fail)
+	}
+	secret[0]["file"] = filepath.Join(t.TempDir(), "till.go")
+	if _, fail := opCall(t, srv, "tour-set", id, map[string]any{"cwd": dir, "stops": secret}); !strings.Contains(fail, "outside the checkout") {
+		t.Errorf("another checkout's file: %q", fail)
 	}
 	r := ts.Get(id).Record
 	if got := tourOf(r); got == nil || got.Stops != 1 || got.Writing || r.Tour.Stops[0].Line != 3 {
@@ -98,5 +109,63 @@ func TestWindowReadsATour(t *testing.T) {
 	got := w.next("the tour", isType(protocol.TypeTour))
 	if got.ID != "t1" || len(got.Tour) != 1 || got.Tour[0].State != "moved" || got.Tour[0].Line != 5 || got.Tour[0].Was != 3 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// What waits for a session isn't given to it while it writes a tour, as it's
+// told to change nothing in that turn.
+func TestNothingInterruptsATour(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	if srv.tabs.isHis(id, claude.TourAsk("inout")) {
+		t.Error("the ask counts as the user's words")
+	}
+	must(t, srv.deliveries.add(id, delivery{Plugin: "pane", ID: "x", Text: "read this", At: time.Now()}))
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Heads up", Affects: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
+	posts := func() int {
+		var got forumPending
+		opAnswer(t, srv, "forum-pending", id, nil, &got)
+		return len(got.Posts)
+	}
+	given := func(e claude.Event) bool { return strings.Contains(srv.handOver(id, e).Context, "read this") }
+	changeClaude(ts, id, func(c *claude.Session) { c.TourFrom = time.Now() })
+	if given(claude.Event{Name: "UserPromptSubmit", Prompt: claude.TourAsk("inout")}) || given(claude.Event{Name: "PostToolUse"}) || posts() != 0 {
+		t.Error("given something else to do while it writes")
+	}
+	changeClaude(ts, id, func(c *claude.Session) { c.TourFrom = time.Time{} })
+	if posts() != 1 || !given(claude.Event{Name: "PostToolUse"}) {
+		t.Error("never given what waited")
+	}
+}
+
+// The command says where it ran, and a session that went to the home folder
+// doesn't get to show what's in it.
+func TestTourIsOfTheSessionsCheckout(t *testing.T) {
+	base := realPath(t, t.TempDir())
+	t.Setenv("HOME", base)
+	at := func(parts ...string) string { return filepath.Join(append([]string{base}, parts...)...) }
+	for _, d := range []string{at("till", ".git", "worktrees", "tax"), at("till", "sub"), at("tax"), at("other", ".git"), at("plain")} {
+		must(t, os.MkdirAll(d, 0o700))
+	}
+	must(t, os.WriteFile(at("tax", ".git"), []byte("gitdir: "+at("till", ".git", "worktrees", "tax")+"\n"), 0o600))
+	must(t, os.WriteFile(at("till", ".git", "worktrees", "tax", "commondir"), []byte("../..\n"), 0o600))
+	for _, c := range []struct{ session, ran, want string }{
+		{at("till"), at("till", "sub"), at("till")},
+		{at("till"), at("tax"), at("tax")}, // a worktree of its own repo
+		{at("till"), base, at("till")},
+		{at("till"), at("other"), at("till")},
+		{at("till"), "", at("till")},
+		{at("plain"), at("other"), at("other")},
+		{at("plain"), base, at("plain")},
+		{base, at("other"), at("other")},
+		{base, base, ""},
+		{"/", "/", ""},
+	} {
+		got, err := tourRoot(store.TabRecord{Cwd: c.session}, c.ran)
+		if got != c.want || (err == nil) != (c.want != "") {
+			t.Errorf("a session in %s, run in %q: %q, %v", c.session, c.ran, got, err)
+		}
 	}
 }

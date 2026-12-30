@@ -82,6 +82,9 @@ type Session struct {
 	// as it finished before it was asked.
 	WorkFrom time.Time `json:"workFrom,omitzero"`
 	Changed  bool      `json:"changed,omitempty"`
+	// TourFrom is set while it writes a tour, to when the work before that ended.
+	// The time from then until it stops isn't work, so WorkFrom moves on by it.
+	TourFrom time.Time `json:"tourFrom,omitzero"`
 	Closing  time.Time `json:"closing,omitzero"`
 	// Rested is when the last turn of its conversation was, for a Claude with no
 	// state that InOut has seen to be at rest: started again and not used since,
@@ -190,6 +193,7 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
+	Tour        bool      // it was part of the turn that writes a tour
 	Closing     bool      // it was a quiet part of the turn that answers the closing questions
 	Answered    bool      // it ended that turn, quiet or not
 	Asked       time.Time // when that turn began
@@ -289,6 +293,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
+	touring := !s.TourFrom.IsZero()
 	s, effect, quiet := applyClosing(&s, e, now)
 	if quiet {
 		return s, effect
@@ -306,10 +311,16 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		effect.FirstPrompt = s.LastPrompt == ""
 		ours := IsTourAsk(e.Prompt) // it's no work, and not the user's words
 		switch {
-		case ours && !s.WorkFrom.IsZero() && !s.Since.IsZero():
-			s.WorkFrom = s.WorkFrom.Add(now.Sub(s.Since)) // the quiet before it isn't work either
-		case !ours && s.WorkFrom.IsZero():
-			s.WorkFrom = now
+		case ours && s.TourFrom.IsZero():
+			if s.TourFrom = s.Since; s.Since.IsZero() { // InOut or its Claude was started again
+				if s.TourFrom = now; !s.WorkFrom.IsZero() {
+					s.WorkFrom = now
+				}
+			}
+		case !ours:
+			if s = afterTour(s, now); s.WorkFrom.IsZero() {
+				s.WorkFrom = now
+			}
 		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
@@ -398,7 +409,27 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.ClearInChat()
 		}
 	}
+	if s.State == Done || s.State == Paused || s.State == Error {
+		s = afterTour(s, now)
+	}
+	switch e.Name {
+	case "UserPromptSubmit":
+		effect.Tour = IsTourAsk(e.Prompt)
+	case "SessionStart", "SessionEnd":
+	default:
+		effect.Tour = touring
+	}
 	return s, effect
+}
+
+// afterTour is s with the time its tour took left out of its work. By the
+// clock on the wall, as Go's own stops while the Mac sleeps.
+func afterTour(s Session, now time.Time) Session {
+	if !s.TourFrom.IsZero() && !s.WorkFrom.IsZero() {
+		s.WorkFrom = s.WorkFrom.Round(0).Add(now.Round(0).Sub(s.TourFrom.Round(0)))
+	}
+	s.TourFrom = time.Time{}
+	return s
 }
 
 // resets finds when a usage limit ends in what Claude says about it: "You've

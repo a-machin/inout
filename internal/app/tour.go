@@ -116,7 +116,7 @@ func (m *Model) tourTabs() {
 		case t.Tour != nil && t.Tour.Writing:
 			w.seen = true
 			m.tourWaits[id] = w
-		case w.seen:
+		case w.seen && t.State != "working" && t.State != "needs_you": // else it was sent something as it wrote, and it may still come
 			delete(m.tourWaits, id)
 			m.notice = cleanWhole(sessionName(m.projects, t)) + " stopped without writing its tour"
 		}
@@ -176,7 +176,8 @@ type tourFloat struct {
 	stops  []tour.View
 	at     int
 	code   bool // the code has the whole pop-up
-	scroll int  // and is scrolled this far from its line
+	scroll int  // and is scrolled this far from its line, or the words from the top
+	below  bool // there are words under what shows
 }
 
 func (f *tourFloat) load(m *Model) {
@@ -294,12 +295,12 @@ func (f *tourFloat) View(m *Model, w, h int) string {
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	name, right := "Tour", ""
 	if t, ok := m.tabInfo(f.tab); ok {
+		if t.Tour != nil && t.Tour.Writing { // first, as a long name is cut
+			name += " · another is being written"
+		}
 		name += " · " + cleanWhole(sessionName(m.projects, t))
 		if t.Tour != nil && t.Tour.At > 0 {
 			name += " · " + clockTime(t.Tour.At, m.now())
-		}
-		if t.Tour != nil && t.Tour.Writing {
-			name += " · another is being written"
 		}
 	}
 	var body []string
@@ -309,8 +310,11 @@ func (f *tourFloat) View(m *Model, w, h int) string {
 	case len(f.stops) == 0:
 		body = []string{muted.Render("Its tour has gone. w asks for another.")}
 	default:
-		right = strconv.Itoa(f.at+1) + " of " + strconv.Itoa(len(f.stops))
 		body = f.stop(m, inner, room)
+		right = strconv.Itoa(f.at+1) + " of " + strconv.Itoa(len(f.stops))
+		if f.below {
+			right = "↓ more · " + right
+		}
 	}
 	for i := range body {
 		body[i] = " " + body[i]
@@ -333,6 +337,7 @@ func (f *tourFloat) stop(m *Model, w, h int) []string {
 	if v.State == tour.Moved {
 		where += " · moved from " + strconv.Itoa(v.Was)
 	}
+	f.below = false
 	if f.code {
 		out := []string{muted.Render(cut(where, w)), ""}
 		return append(out, f.lines(m, v, w, h-len(out))...)
@@ -354,7 +359,7 @@ func (f *tourFloat) stop(m *Model, w, h int) []string {
 	case tour.Gone:
 		add(&mid, cmp.Or(cleanWhole(v.File), "The file")+" has gone, or can't be read, since the tour was written.", 2, warn)
 	case tour.Unsure:
-		add(&mid, "The code round this line has changed, and the file has the same words elsewhere, so InOut can't tell which it is now. It was:", 3, warn)
+		add(&mid, "The code round this line has changed, so InOut can't tell if the same words in the file now are this line or another. It was:", 3, warn)
 		add(&mid, v.Code, 3, muted)
 	case tour.Changed:
 		add(&mid, "This line has changed since the tour was written. It was:", 2, warn)
@@ -364,6 +369,7 @@ func (f *tourFloat) stop(m *Model, w, h int) []string {
 	}
 	out := append(append(head, mid...), tail...)
 	f.scroll = max(min(f.scroll, len(out)-h), 0) // when the words leave too little
+	f.below = f.scroll+h < len(out)
 	return out[f.scroll:min(f.scroll+h, len(out))]
 }
 
