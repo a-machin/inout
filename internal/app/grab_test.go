@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -285,6 +286,37 @@ func TestAClickPutsTheLettersAway(t *testing.T) {
 	}
 	h.wantNothingTyped()
 	h.wantCopied()
+}
+
+// The second press of a double click isn't for what was under the letters: on
+// another session's row it would go there, as a later click does.
+func TestADoubleClickOnlyPutsTheLettersAway(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, lookTabs)
+	h.press("ctrl+b", "2")
+	h.showRows("b", grabScreen...)
+	pass := slowClock(h)
+	h.press("ctrl+b", "h")
+	if h.m.mode != modeGrab {
+		t.Fatal("no letters")
+	}
+	h.srv.take()
+	x, y := wordCell(t, h, "zsh")
+	h.clicked(x, y)
+	pass(doubleClick - time.Millisecond)
+	h.clickedAgain(x, y)
+	if h.m.mode != modeTab || h.m.grab != nil {
+		t.Fatal("still up after a double click")
+	}
+	if got := h.m.termID(); got != "b" {
+		t.Fatalf("a double click went to tab %q", got)
+	}
+	h.wantNothingTyped()
+	h.wantCopied()
+	pass(time.Second)
+	h.clickedAgain(x, y)
+	if got := h.m.termID(); got != "a" {
+		t.Fatalf("a click later is on tab %q, want a", got)
+	}
 }
 
 func TestAPasteGoesNowhereMeanwhile(t *testing.T) {
