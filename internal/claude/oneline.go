@@ -1,9 +1,9 @@
 package claude
 
 import (
-	"path/filepath"
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -115,19 +115,9 @@ func FlagLine(text string) string {
 	return line
 }
 
-// CommandShown is a command short enough for a line, with only the last part
-// of each full path.
-func CommandShown(command string) string {
-	return ansi.Truncate(OneLine(ShortPaths(strings.Fields(command))), 40, "…")
-}
-
-// ShortPaths is words as one line, with only the last part of each full path.
-func ShortPaths(words []string) string {
-	words = slices.Clone(words)
-	for i, w := range words {
-		if filepath.IsAbs(w) {
-			words[i] = filepath.Base(w)
-		}
-	}
-	return strings.Join(words, " ")
+// CommandKey is what tells whether two commands are the same without saying
+// what they are, as either may hold a secret.
+func CommandKey(command string) string {
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(command), " ")))
+	return hex.EncodeToString(sum[:8])
 }

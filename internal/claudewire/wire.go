@@ -288,7 +288,7 @@ func UpdateSettings(path, command string, uninstall, stops bool) ([]string, erro
 			// One already there is moved whatever claude knows.
 			has, err := hasHook(hooks, hookKind, e)
 			if err != nil {
-				return nil, err
+				continue // the user has something else there, and InOut does without
 			}
 			if stops || has {
 				hookKind.events = append(hookKind.events, e)

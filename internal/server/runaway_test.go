@@ -85,18 +85,19 @@ func TestTheAgentNearestAFolder(t *testing.T) {
 	}
 }
 
-func TestACommandIsNamedAsItWasGiven(t *testing.T) {
+// The words a Claude ran are the ones its hook has, so the two can be matched.
+func TestACommandIsMatchedAsItWasGiven(t *testing.T) {
 	wrap := "source /made/up/.claude/shell-snapshots/snapshot-zsh-abc.sh 2>/dev/null || true && { \\builtin unalias -- 'which'; } && eval "
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"/bin/sh", "/made/up/loop.sh", "560"}, "sh loop.sh 560"},
-		{[]string{"/bin/zsh", "-c", wrap + "'sh /made/up/loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh loop.sh 560"},
+		{[]string{"/bin/zsh", "-c", wrap + "'sh /made/up/loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh /made/up/loop.sh 560"},
 		{[]string{"/bin/zsh", "-c", wrap + `'echo '"'"'a b'"'"' && ./loop' \< /dev/null && pwd -P >| /tmp/claude-1-cwd`}, "echo 'a b' && ./loop"},
+		{[]string{"/bin/sh", "/made/up/loop.sh"}, ""},
 		{nil, ""},
 	} {
-		if got := commandWords(c.args); got != c.want {
+		if got, _ := claudesCommand(c.args); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
 	}
@@ -518,7 +519,7 @@ func TestAClaudeThatCantBeFoundIsNotTheCommand(t *testing.T) {
 // kept to tell its Claude goes.
 func (w *programsTest) stopped() {
 	r := w.srv.tabs.Get(w.id).Record
-	w.srv.keepStopped(r, warning{n: 565, name: "sh loop.sh", agent: r.Claude.PID})
+	w.srv.keepStopped(r, warning{n: 565, name: "sh loop.sh", key: claude.CommandKey("sh /made/up/loop.sh"), agent: r.Claude.PID})
 }
 
 const stoppedWords = `The user stopped "sh loop.sh" in InOut, as it was starting programs without end (565 were running). Don't run it again as it is.`
@@ -532,7 +533,7 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 			w.srv.spend.Set(spend.Low)
 		}
 		fire := func(e claude.Event) hookAnswer { return lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", e) }
-		failed := claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "sh loop.sh"}
+		failed := claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("sh /made/up/loop.sh")}
 		if a := fire(failed); a.Context != "" || a.Stopped {
 			t.Fatalf("told of nothing: %+v", a)
 		}
@@ -541,7 +542,7 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 		if a := fire(claude.Event{Name: "PostToolUse", ToolName: "Read"}); a.Stopped {
 			t.Error("told with another tool's result")
 		}
-		if a := fire(claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "make", AgentID: "b1"}); a.Stopped {
+		if a := fire(claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("make"), AgentID: "b1"}); a.Stopped {
 			t.Error("a subagent whose own command failed was told")
 		}
 		if a := fire(failed); a.Context != stoppedWords || !a.Stopped {
@@ -561,7 +562,7 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 func TestASubagentIsToldItsCommandWasStopped(t *testing.T) {
 	w := watchPrograms(t)
 	w.stopped()
-	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "sh loop.sh", AgentID: "a1"}); a.Context != stoppedWords {
+	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("sh /made/up/loop.sh"), AgentID: "a1"}); a.Context != stoppedWords {
 		t.Errorf("told %+v", a)
 	}
 }
@@ -671,7 +672,10 @@ func TestACrowdWhereNoAgentWorksIsWarnedOf(t *testing.T) {
 	}
 }
 
-func TestAProgramsNameLeavesItsArgumentsOut(t *testing.T) {
+func TestAProgramsNameHoldsNoSecret(t *testing.T) {
+	evals := func(command string) []string {
+		return []string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval '" + strings.ReplaceAll(command, "'", `'"'"'`) + "' && pwd -P"}
+	}
 	for _, c := range []struct {
 		args []string
 		want string
@@ -680,12 +684,28 @@ func TestAProgramsNameLeavesItsArgumentsOut(t *testing.T) {
 		{[]string{"/usr/bin/curl", "https://made.up/?key=1"}, "curl"},
 		{[]string{"python3", "-c", "made up"}, "python3"},
 		{[]string{"/opt/Python.app/Contents/MacOS/Python", "/made/up/loop.py"}, "Python loop.py"},
-		{[]string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval 'KEY=made-up OTHER=x ./loop.sh &'"}, "./loop.sh"},
-		{[]string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval 'KEY=\"made up\" ./loop.sh &'"}, ""},
+		{[]string{"mysql", "-pmade-up"}, "mysql"},
+		{evals("sh /made/up/loop.sh 560"), "sh loop.sh"},
+		{evals("KEY=made-up OTHER=x/y ./loop.sh &"), "loop.sh"},
+		{evals(`KEY="made up" ./loop.sh &`), ""},
+		{evals("env KEY=made-up ./loop.sh"), "env"},
+		{evals("export KEY=made-up; ./loop.sh"), "loop.sh"},
+		{evals("export KEY='made up; more'; ./loop.sh"), ""},
+		{evals("cd /made/up && sh loop.sh"), "sh loop.sh"},
+		{evals("(KEY=made-up ./a; ./b) &"), ""},
+		{evals("KEY+=made-up ./a"), ""},
+		{evals("a[0]=made-up ./a"), ""},
+		{evals("/made/setup.sh\nKEY=made/up ./x"), "setup.sh"},
+		{evals("bash <<<made-up"), "bash"},
+		{evals("curl -H 'Authorization: made-up' https://made.up"), "curl"},
+		{evals("sh -c 'KEY=made-up ./x'"), "sh"},
+		{evals("cat <<EOF\nmade-up\nEOF"), "cat"},
+		{evals("python loop.py --token made-up"), "python loop.py"},
+		{evals("https://made.up/?key=made-up"), ""},
 		{nil, ""},
 	} {
 		if got := programName(c.args); got != c.want {
-			t.Errorf("%q, want %q", got, c.want)
+			t.Errorf("%q: %q, want %q", c.args, got, c.want)
 		}
 	}
 	if !ofAnApp([]string{"/Applications/Made Up.app/Contents/MacOS/Made Up"}) || ofAnApp([]string{"/bin/sh", "x.app/Contents/y"}) ||

@@ -149,7 +149,7 @@ func TestAFailedToolIsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := Apply(Session{State: Working}, Event{Name: "PreToolUse", ToolName: "Bash", ToolSummary: "git commit"}, time.Now())
-	if s, _ = Apply(s, e, time.Now()); s.Tool != "" || s.Changed || s.State != Working || e.Failed != "git commit" {
+	if s, _ = Apply(s, e, time.Now()); s.Tool != "" || s.Changed || s.State != Working || e.Failed != CommandKey("git  commit\n") || strings.Contains(e.Failed, "commit") {
 		t.Errorf("tool %q, changed %v, %s", s.Tool, s.Changed, s.State)
 	}
 }

@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/machine"
@@ -94,6 +96,7 @@ type warning struct {
 	// called and agent the process that ran it. None, when it can't be told.
 	is    command
 	name  string
+	key   string // its claude.CommandKey, "" when a Claude didn't run it
 	agent int
 }
 
@@ -231,12 +234,16 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 				// The same command as long as there is anything much of it, so
 				// the question isn't about another by the time it's answered.
 				if left, _ := commandPrograms(has, now.agent, was.is); len(left) >= aCommand {
-					now.is, now.name = was.is, was.name
+					now.is, now.name, now.key = was.is, was.name, was.key
 				}
 			}
 			if now.is == (command{}) {
 				if _, now.is = commandPrograms(has, now.agent, command{}); now.is.pid != 0 {
-					now.name = commandName(now.is.pid)
+					args := proc.Args(now.is.pid)
+					now.name = programName(args)
+					if text, ok := claudesCommand(args); ok {
+						now.key = claude.CommandKey(text)
+					}
 				}
 			}
 		}
@@ -262,36 +269,57 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 	return out
 }
 
-// commandName is what process pid was started as, short enough for a line.
-func commandName(pid int) string {
-	return claude.CommandShown(commandWords(proc.Args(pid)))
-}
-
-// programName is what args start, without what it's given, which could be
-// anything: a script's name too, when they start a shell or the like for one.
+// programName is what args start, for a line that others may see and that may
+// be kept: the program, and the script's name when that's a shell or the like.
+// Everything else could hold a secret, so it's left out, and "" is given when
+// where the name is can't be told.
 func programName(args []string) string {
-	words := strings.Fields(commandWords(args))
-	for len(words) > 0 && setsVariable.MatchString(words[0]) {
-		if _, value, _ := strings.Cut(words[0], "="); strings.ContainsAny(value, "\"'$`\\(") {
-			return "" // where the value ends can't be told, and it may be a secret
+	text, evaled := claudesCommand(args)
+	words := args
+	if evaled {
+		// The first part that does more than set up for the next. With a quote
+		// or the like in there the parts can't be told apart.
+		parts := []string{text}
+		if !strings.ContainsAny(text, "\"'`\\$(){}") {
+			parts = strings.FieldsFunc(text, func(r rune) bool { return r == ';' || r == '&' || r == '|' || r == '\n' })
 		}
-		words = words[1:]
+		words = nil
+		for _, part := range parts {
+			words = strings.Fields(part)
+			for len(words) > 0 && setsVariable.MatchString(words[0]) {
+				if _, value, _ := strings.Cut(words[0], "="); strings.ContainsAny(value, "\"'`\\$(){}") {
+					return "" // where the value ends can't be told
+				}
+				words = words[1:]
+			}
+			if len(words) > 0 && !setsUp[words[0]] {
+				break
+			}
+			words = nil
+		}
 	}
 	if len(words) == 0 {
 		return ""
 	}
-	name := words[0]
-	if len(words) > 1 && !strings.HasPrefix(words[1], "-") {
-		runs := strings.TrimRight(strings.ToLower(name), "0123456789.")
-		if slices.Contains([]string{"sh", "bash", "zsh", "fish", "dash", "ksh", "python", "node", "ruby", "perl"}, runs) {
-			name += " " + filepath.Base(words[1])
+	name := filepath.Base(words[0])
+	if !plainName.MatchString(name) || strings.Contains(words[0], "://") {
+		return ""
+	}
+	if runs := strings.TrimRight(strings.ToLower(name), "0123456789."); runsScripts[runs] && len(words) > 1 {
+		if script := filepath.Base(words[1]); plainName.MatchString(script) && !strings.HasPrefix(words[1], "-") {
+			name += " " + script
 		}
 	}
-	return claude.CommandShown(name)
+	return ansi.Truncate(name, 40, "…")
 }
 
-// setsVariable is a word before a command that sets a variable for it.
-var setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+var (
+	setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	plainName    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	setsUp       = map[string]bool{"cd": true, "export": true, "set": true, "unset": true, "source": true, ".": true}
+	runsScripts  = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true,
+		"python": true, "node": true, "ruby": true, "perl": true}
+)
 
 // ofAnApp reports whether args start an app's own program, as a browser may
 // have hundreds. A Mac's Python is in an app too, and runs anything.
@@ -299,26 +327,28 @@ func ofAnApp(args []string) bool {
 	return len(args) > 0 && strings.Contains(args[0], ".app/Contents/") && !strings.Contains(args[0], "/Python.app/Contents/")
 }
 
-// commandWords is args as the user would know the command. Claude Code runs
-// each in a shell that sets itself up first and then evals it, quoted: only
-// what it evals says anything.
-func commandWords(args []string) string {
-	if len(args) == 3 && args[1] == "-c" && strings.Contains(args[2], "/shell-snapshots/") {
-		if _, rest, ok := strings.Cut(args[2], " && eval '"); ok {
-			const quote = `'"'"'`
-			var b strings.Builder
-			for {
-				part, after, _ := strings.Cut(rest, "'")
-				b.WriteString(part)
-				if !strings.HasPrefix("'"+after, quote) {
-					return claude.ShortPaths(strings.Split(b.String(), " "))
-				}
-				b.WriteByte('\'')
-				rest = after[len(quote)-1:]
-			}
-		}
+// claudesCommand is the command that Claude Code was running with args, and
+// false when they aren't its. It runs each in a shell that sets itself up first
+// and then evals it, quoted.
+func claudesCommand(args []string) (string, bool) {
+	if len(args) != 3 || args[1] != "-c" || !strings.Contains(args[2], "/shell-snapshots/") {
+		return "", false
 	}
-	return claude.ShortPaths(args)
+	_, rest, ok := strings.Cut(args[2], " && eval '")
+	if !ok {
+		return "", false
+	}
+	const quote = `'"'"'`
+	var b strings.Builder
+	for {
+		part, after, _ := strings.Cut(rest, "'")
+		b.WriteString(part)
+		if !strings.HasPrefix("'"+after, quote) {
+			return b.String(), true
+		}
+		b.WriteByte('\'')
+		rest = after[len(quote)-1:]
+	}
 }
 
 // programsByTab is what runs in each tab, by its id, and the crowds in none.
@@ -805,7 +835,7 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 // stopped, at at, in its conversation session.
 type stoppedNote struct {
 	session, text string
-	name          string // what the command is called, "" when that can't be told
+	key           string // the command's claude.CommandKey, "" when that can't be told
 	at            time.Time
 	tries         int // how often a hook has been given it
 }
@@ -825,7 +855,7 @@ func (s *Server) keepStopped(r store.TabRecord, up warning) {
 	if r.Claude == nil || r.Claude.PID != up.agent {
 		return
 	}
-	what := "a command of yours"
+	what := "a command of this session's"
 	if up.name != "" {
 		what = `"` + up.name + `"`
 	}
@@ -833,7 +863,7 @@ func (s *Server) keepStopped(r store.TabRecord, up warning) {
 	w := s.programs
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.tell[r.ID] = stoppedNote{session: r.Claude.ID, text: text, name: up.name, at: time.Now()}
+	w.tell[r.ID] = stoppedNote{session: r.Claude.ID, text: text, key: up.key, at: time.Now()}
 }
 
 // stoppedFor is what hook e of tab's Claude is to say of a command that was
@@ -856,9 +886,10 @@ func (s *Server) stoppedFor(tab string, e claude.Event) string {
 		return ""
 	}
 	switch {
-	case e.Name == "PostToolUseFailure" && x.name != "" && e.Failed == x.name:
+	case e.Name == "PostToolUseFailure" && x.key != "" && e.Failed == x.key:
 	case e.AgentID != "":
 		return ""
+	case e.Name == "PostToolUseFailure" && e.ToolName == "Bash": // Claude Code may have reworded it, as it does a pipe
 	case e.Name == "UserPromptSubmit" && !claude.IsClosingAsk(e.Prompt):
 	case (e.Name == "PostToolUse" || e.Name == "PostToolUseFailure") && time.Since(x.at) >= ownResult:
 	default:

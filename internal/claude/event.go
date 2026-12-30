@@ -51,8 +51,8 @@ type Event struct {
 	// Changed is that the tool a PostToolUse is about changed a file or made a
 	// commit.
 	Changed bool `json:",omitempty"`
-	// Failed is the command of a Bash that failed, as CommandShown has it, to
-	// tell whether it's one the user stopped. It's kept nowhere.
+	// Failed is the command of a Bash that failed, as CommandKey has it, to
+	// tell whether it's one the user stopped.
 	Failed string `json:",omitempty"`
 	// Closing and Answered are what Effect says of it. The server sets them.
 	Closing  bool `json:"-"`
@@ -200,7 +200,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 		}
 	}
 	if e.Name == "PostToolUseFailure" && e.ToolName == "Bash" {
-		e.Failed = CommandShown(string(input.Command))
+		e.Failed = CommandKey(string(input.Command))
 	}
 	switch e.ToolName {
 	case "Bash":
