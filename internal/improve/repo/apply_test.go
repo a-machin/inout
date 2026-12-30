@@ -55,7 +55,7 @@ func TestApplyTwoOfThreeChanges(t *testing.T) {
 	if want := numbered(40, map[int]string{3: "three\nand more\n", 37: "last\n"}); r.read(claudeMD) != want {
 		t.Errorf("the file is\n%s", r.read(claudeMD))
 	}
-	if got, want := r.subjects(), []string{"Weekly improvements 2026-W52: accepted 2 of 3", "Initial snapshot"}; !slices.Equal(got, want) {
+	if got, want := r.subjects(), []string{"Weekly suggestions 2026-W52: accepted 2 of 3", "Initial snapshot"}; !slices.Equal(got, want) {
 		t.Errorf("commits %q", got)
 	}
 	if r.git("show", "main:"+claudeMD) != r.read(claudeMD) {
@@ -89,7 +89,7 @@ func TestApplyWhenTheFileHasChangedSince(t *testing.T) {
 	if len(a.Skipped) != 1 || a.Skipped[0].Pick != (Pick{claudeMD, 2}) || a.Skipped[0].Reason == "" || a.State != improve.Ready {
 		t.Errorf("%+v", a)
 	}
-	if got, want := r.subjects(), []string{"Weekly improvements 2026-W52: accepted 2 of 3", "Hand edit: " + claudeMD, "Initial snapshot"}; !slices.Equal(got, want) {
+	if got, want := r.subjects(), []string{"Weekly suggestions 2026-W52: accepted 2 of 3", "Hand edit: " + claudeMD, "Initial snapshot"}; !slices.Equal(got, want) {
 		t.Errorf("commits %q", got)
 	}
 	if v := r.diff().Files[0].Hunks[1].Verdict; v != "" {
@@ -134,7 +134,7 @@ func TestApplyAFile(t *testing.T) {
 	if _, err := os.Stat(r.path(".config/inout/roles/old.md")); !os.IsNotExist(err) {
 		t.Errorf("the deleted role: %v", err)
 	}
-	if a.State != improve.Applied || len(a.Rejected) != 1 || r.subjects()[0] != "Weekly improvements 2026-W52: accepted 2 of 3" {
+	if a.State != improve.Applied || len(a.Rejected) != 1 || r.subjects()[0] != "Weekly suggestions 2026-W52: accepted 2 of 3" {
 		t.Errorf("%+v %q", a, r.subjects())
 	}
 	if got := r.git("status", "--porcelain"); got != "" {
@@ -244,7 +244,7 @@ func TestBlockedChangesAreNeverApplied(t *testing.T) {
 			t.Errorf("%s was written", p)
 		}
 	}
-	if len(a.Skipped) != 2 || a.State != improve.Applied || r.subjects()[0] != "Weekly improvements 2026-W52: accepted 1 of 1" {
+	if len(a.Skipped) != 2 || a.State != improve.Applied || r.subjects()[0] != "Weekly suggestions 2026-W52: accepted 1 of 1" {
 		t.Errorf("%+v %q", a, r.subjects())
 	}
 }

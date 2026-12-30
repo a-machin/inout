@@ -696,6 +696,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 	was := make([]json.RawMessage, len(moves))
 	var parts, wholes, shorts []string
 	var one settings.Setting
+	costs := ""                                // what those that spend the user's plan say of it
 	asks, text, secret := always, false, false // the last two are why it can't be undone
 	var prompts []string                       // whose, that aren't shown, would go
 	for i, m := range moves {
@@ -716,6 +717,9 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
 		}
 		one = set
+		if known && set.Costs && settings.SameValue(m.To, json.RawMessage("true")) {
+			costs += "\n\n" + set.Label + ": " + set.About
+		}
 		part, whole := label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, false), label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, true)
 		if !settingslog.Keeps(settings.Move{Name: m.Name, From: was[i], To: m.To}, d) {
 			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
@@ -745,6 +749,9 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		if one.About != "" {
 			q.Body, q.Whole = q.Body+"\n\n"+one.About, q.Whole+"\n\n"+one.About
 		}
+	}
+	if len(parts) > 1 {
+		q.Body, q.Whole = q.Body+costs, q.Whole+costs
 	}
 	kept := ""
 	if len(prompts) > 0 {

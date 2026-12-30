@@ -1,6 +1,6 @@
 # How far along each session is
 
-Each session with a git worktree of its own says how far its work has got, as a short word on its row and a line in its Session block. Nothing moves: grouping the rows by stage is a second piece, built once this one has proven right.
+Each session with a git worktree of its own says how far its work has got, as a short word on its row and a line in its Session block. Nothing moves for it, unless you turn on grouping by stage, which came second and is at the end of this page.
 
 Ash's yes had two conditions.
 
@@ -72,3 +72,41 @@ Measured on 30 December in this repo, at a load of 10 to 15: a look took 101 to 
 - A session started in the main checkout that moves to a worktree itself has no stage, as InOut knows the folder it started in.
 - `passed` doesn't say the right tests were run, only that those that ran passed.
 - Files git ignores aren't part of the tree, so a change to one doesn't take a pass back.
+
+## Grouped by stage
+
+"Group sessions by stage" in the palette lists a project's sessions under headings: PLANNING, BUILDING, TESTING, PASSED, IN A BATCH, IN MAIN and OTHER SESSIONS, in that order. It's off as InOut comes, and the list by parent is what shows without it. The stage is the one above, as the server sends it. Nothing works it out again.
+
+Token use: none unasked, on low and high alike. It's drawing only.
+
+**When rows move.** Where each session goes is worked out after a message has been handled (`settleBays` in `internal/app/bays.go`), never while drawing, and not:
+
+- in handling a key, a click, the wheel or the pointer, so nothing moves between a press and what it does
+- while the list or the Session block has the keys, or will have them back when a float closes
+- while a mouse button is down on a row or in a column, or the prefix has been pressed and its key hasn't
+- for 3 seconds after a key, a click, the wheel or the pointer moving there, or next and previous going through it
+
+A project just gone to is laid out afresh. When InOut's server has restarted, it takes a few seconds to work the stages out again, and rows wait for that, for up to 30 seconds.
+
+There's no timer of its own. Rows move with the first message the window gets once they can, and the tick InOut already has, once a second while a session is working or waiting, goes on while a row waits to move. So it's within a second.
+
+**What it says meanwhile.** A session whose stage has changed stays under its old heading, which may now say too much: it was edited after its tests passed, say. Its row then says its real stage, and that word stays when there's no room, where the name is cut instead. `TestNeverUnderALaterBayUnsaid` runs made-up mornings of stages, keys, clicks and pauses: 0 rows under a later heading than their stage without saying so, and 0 that change place while the list is in use.
+
+Our picks:
+
+- PASSED, not "ready to merge", as a pass may be of a few tests. The headings are the Session block's own words.
+- OTHER SESSIONS is last, for shells, a repo's main folder, reviewers and whatever else has no stage.
+- A heading with no sessions doesn't show. SESSIONS stays over them, with its count and `+new`, and folds them all.
+- Numbers are the ones the list by parent gives, so the number keys and agents mean the same session either way, and a change of stage never changes one. They change when a session starts or stops working, as they do without the headings, and the number drawn is the one its key goes to.
+- Under a heading sessions are in that same order. None is indented, as its parent may be under another heading.
+- A new session is last until rows can move, so it pushes nothing. A closed one goes at once, and the rows under it move up.
+- Next and previous go in the order drawn, and closing a session goes to the one drawn after it.
+- Moving a session up or down does nothing while they're grouped, and the bottom bar says why.
+- One switch for every project, remembered with the folds. The top level and Everything aren't grouped.
+
+Known limits:
+
+- What's above SESSIONS can still push the list down or up by a line while you use it, as without the headings: what the main agent is doing now goes from one line to two. In a list that's full, a new session at the bottom can take out the blank lines above it.
+- While the list keeps the keys nothing moves, for as long as that is, and rows that have changed say so. The window draws itself once a second meanwhile, as it does while anything works.
+- The wait after a restart is for the project that was showing. In one gone to in the first few seconds, or a window opened then, everything starts under OTHER SESSIONS and moves once the stages come.
+- Another window that's already open doesn't pick up the switch until it next opens.

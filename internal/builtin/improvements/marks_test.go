@@ -309,12 +309,12 @@ func TestNewRunWaitsForTheMarks(t *testing.T) {
 	writeRun(t, x.dir, next, "")
 	x.im.diffs["2026-W53"] = sampleDiff("2026-W53")
 	x.send(tickMsg{})
-	x.shows(t, "Weekly improvements 2026-W52")
+	x.shows(t, "Weekly suggestions 2026-W52")
 	x.shows(t, "A newer run, 2026-W53, is ready. It shows once your marks here are applied or taken off.")
 	x.shows(t, "y/n")
 	x.press("n", "k", "a")
 	x.send(tickMsg{})
-	x.shows(t, "Weekly improvements 2026-W53")
+	x.shows(t, "Weekly suggestions 2026-W53")
 	x.shows(t, "This is now 2026-W53, the newest run.")
 }
 
@@ -326,7 +326,7 @@ func TestMarkDuringAReadHoldsTheRun(t *testing.T) {
 	_, out := x.Update(tea.FocusMsg{})
 	x.press("a")
 	x.run(out)
-	x.shows(t, "Weekly improvements 2026-W52")
+	x.shows(t, "Weekly suggestions 2026-W52")
 	if len(x.marks) != 1 {
 		t.Errorf("marks %v", x.marks)
 	}
@@ -426,14 +426,14 @@ func TestNewRunWaitsForWhatCouldntBeApplied(t *testing.T) {
 	x.im.answer = Applied{Skipped: []Skip{{claudeMD, 1, "the file has changed since"}}}
 	x.press("enter", "y")
 	x.send(tickMsg{})
-	x.shows(t, "Weekly improvements 2026-W52")
+	x.shows(t, "Weekly suggestions 2026-W52")
 	x.shows(t, "couldn't apply: the file has changed since")
 	x.shows(t, "A newer run, 2026-W53, is ready. It shows once what couldn't be applied here is rejected.")
 	x.im.answer = Applied{Rejected: []Ref{{claudeMD, 1}}}
 	x.press("r", "enter")
 	x.shows(t, "Reject 1 change? 4 more won't be shown again, as 2026-W53 takes over. y/n")
 	x.press("y")
-	x.shows(t, "Weekly improvements 2026-W53")
+	x.shows(t, "Weekly suggestions 2026-W53")
 }
 
 // Accepting everything left leaves out a file whose content can't be shown.

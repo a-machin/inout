@@ -20,8 +20,8 @@
     },
     "askClosingQuestions": {
       "default": false,
-      "description": "InOut asks a session that has done real work and gone quiet what it didn't test, what to know next and what got in its way. On one Mac that was reckoned at 0.3% to 0.5% of what its sessions use, asked once each, and about 1% at most. The one real run cost about 60,000 tokens, after an exit and resume. What it really cost shows beside the answers when InOut can work it out. Never by itself while token use is low. From the palette you can ask whatever this is set to.",
-      "title": "Ask closing questions by itself",
+      "description": "When a Claude session has done real work and gone quiet, InOut asks it what it didn't test, what the next session should know and what got in its way, and shows the answers beside it. This uses your Claude plan. An estimate from one Mac is up to about 1% on top of what all your sessions use. The one time it was measured, a session took about 60,000 tokens, more than that allows for. Never automatic while InOut's token use is low.",
+      "title": "Ask closing questions automatically",
       "type": "boolean"
     },
     "autoUpdate": {

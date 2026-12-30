@@ -68,11 +68,11 @@ func finishOffer(h *harness) string {
 
 func TestFinishUpInThePalette(t *testing.T) {
 	h := col1Window(t, overviewProjects, finishTabs(), "o")
-	if got := finishOffer(h); got != "Finish up and stop · 3" {
+	if got := finishOffer(h); got != "Have all sessions finish up and stop · 3" {
 		t.Errorf("with three at work: %q", got)
 	}
 	h.server(protocol.Message{Type: protocol.TypeFinishUp, Finish: finishing()})
-	if got := finishOffer(h); got != "Finish up and stop · 3 of 6 stopped" {
+	if got := finishOffer(h); got != "Have all sessions finish up and stop · 3 of 6 stopped" {
 		t.Errorf("once they're asked: %q", got)
 	}
 	idle := col1Window(t, overviewProjects, finishTabs()[:3], "o")

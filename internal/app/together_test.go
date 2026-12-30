@@ -331,8 +331,8 @@ func TestBarCountsEveryKindOfWaiting(t *testing.T) {
 // A count in a float's list stays whole: a long name is cut, not its number.
 func TestFloatCountIsNeverCut(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
-	r := floatRow{Key: notesTab, N: 2, Mark: "🔔", Title: "Notifications", Count: 110, Hint: "^b N"}
-	if got := ansi.Strip(h.m.drawFloatRow(r, false, floatColW)); !strings.Contains(got, "… 110 ") || !strings.Contains(got, "^b N") {
+	r := floatRow{Key: notesTab, N: 2, Mark: "🔔", Title: "Notifications", Count: 1100, Hint: "^b N"}
+	if got := ansi.Strip(h.m.drawFloatRow(r, false, floatColW)); !strings.Contains(got, "… 1100 ") || !strings.Contains(got, "^b N") {
 		t.Errorf("row %q", got)
 	}
 	r.Count = 4

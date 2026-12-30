@@ -27,6 +27,7 @@ type Change struct {
 	What     string // "Theme", "role critic"
 	Was, Now string // for a file, Was is "" when it's new
 	Applies  settings.Applies
+	Costs    string // what turning it on uses of the user's plan, "" for nothing
 }
 
 // Run is something a setup would have InOut start, or tell what it starts.
@@ -224,6 +225,9 @@ func addRuns(runs []Run, p settings.Part, change Change, declared settings.Plugi
 // changed is setting p going from was to now, both in words.
 func changed(p settings.Part, was, now string) Change {
 	change := Change{What: label(p), Was: was, Now: now, Applies: p.Setting.Applies}
+	if on, _ := p.Value().(bool); on && p.Setting.Costs {
+		change.Costs = p.Setting.About
+	}
 	if change.Was == change.Now && (change.Now == hiddenValue || change.Now == NotSaid) {
 		change.Now = anotherValue
 	} else if change.Was == change.Now { // a standing project's prompt, say

@@ -39,7 +39,7 @@ func (m *Model) fieldWords() string {
 		return "Carry on at "
 	}
 	if m.budgeting != "" {
-		return "Stop at what % of the week? "
+		return "Stop at what % of weekly usage? "
 	}
 	return "Rename "
 }
@@ -61,7 +61,7 @@ func (m *Model) setBudget(project, typed string) {
 		m.notice = name + " has no budget now"
 		return
 	}
-	m.notice = name + " stops at " + strconv.Itoa(n) + "% of the week"
+	m.notice = name + " stops at " + strconv.Itoa(n) + "% of weekly usage"
 }
 
 // budgetOf is what the budget of project has done, "" for nothing.

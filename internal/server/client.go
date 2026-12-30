@@ -360,7 +360,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return true // it's no window, so it's sent nothing else
 		}
 		welcome := protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()}
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(c.srv.outOfFocus), Light: c.srv.lightSide()}
 		if may == mayShow {
 			welcome.TakesSplits, welcome.ShowsOnly = false, onlyShows
 			m.TakesAsks, m.TakesActs = false, false // they go to a window that can answer

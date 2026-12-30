@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -202,5 +204,63 @@ func TestThePaletteFindsYourShortcuts(t *testing.T) {
 	h, _ := themeHarness(t, `{}`)
 	if res := h.paletteType("monkey"); slices.ContainsFunc(res, func(it palItem) bool { return it.kind == palShortcuts }) {
 		t.Error("monkey finds the shortcuts")
+	}
+}
+
+// One that spends the user's plan is only turned on where what it costs is said
+// whole, so the palette opens Settings on it.
+func TestASettingThatCostsOpensSettings(t *testing.T) {
+	h, path := themeHarness(t, `{"askClosingQuestions":false}`)
+	res := h.paletteType("closing questions by itself")
+	at := slices.IndexFunc(res, func(it palItem) bool { return it.kind == palSetting })
+	if at < 0 {
+		t.Fatalf("not found in %v", res)
+	}
+	h.m.palette.sel = at
+	if !strings.Contains(h.plain(), settingCosts) {
+		t.Errorf("the palette doesn't say it costs anything:\n%s", h.plain())
+	}
+	h.press("enter")
+	if h.m.palette != nil || !h.m.placeShowing() || h.m.settingsPage.sel != res[at].setting || !h.m.settingsPage.inside {
+		t.Fatalf("it opened\n%s", h.plain())
+	}
+	if got := fileValue(t, path, "askClosingQuestions"); got != "false" {
+		t.Errorf("the file has %s", got)
+	}
+	if said := strings.Join(strings.Fields(h.plain()), " "); !strings.Contains(said, "60,000") {
+		t.Errorf("Settings doesn't say what it costs:\n%s", h.plain())
+	}
+}
+
+// Nor is it turned on in a window too small to say all of it.
+func TestASettingThatCostsIsReadFirst(t *testing.T) {
+	for _, c := range []struct {
+		w, h int
+		on   string
+	}{{60, 16, "false"}, {80, 24, "true"}} {
+		h, path := themeHarness(t, `{"askClosingQuestions":false}`)
+		h.update(tea.WindowSizeMsg{Width: c.w, Height: c.h})
+		h.m.openPlaceOn(settingRow{key: "askClosingQuestions"}.id(), true)
+		h.m.settingsPage.on = 0
+		h.press("enter")
+		if got := fileValue(t, path, "askClosingQuestions"); got != c.on {
+			t.Errorf("%dx%d: the file has %s, want %s, and the bar says %q:\n%s", c.w, c.h, got, c.on, h.m.notice, h.plain())
+		}
+	}
+}
+
+// A click on its value in the list goes into it, and turns it over only once it shows.
+func TestAClickOnASettingThatCostsShowsItFirst(t *testing.T) {
+	h, path := themeHarness(t, `{"askClosingQuestions":false}`)
+	h.m.openPlaceOn(settingRow{key: "tokenUse"}.id(), false)
+	id := settingRow{key: "askClosingQuestions"}.id()
+	h.m.placeValueClick(id)
+	if got := fileValue(t, path, "askClosingQuestions"); got != "false" || h.m.settingsPage.sel != id || !h.m.settingsPage.inside {
+		t.Fatalf("the first click left %s in the file, on %q", got, h.m.settingsPage.sel)
+	}
+	h.m.placeValueClick(id)
+	h.update(nil)
+	if got := fileValue(t, path, "askClosingQuestions"); got != "true" {
+		t.Errorf("the second left %s", got)
 	}
 }

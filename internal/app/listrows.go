@@ -46,13 +46,15 @@ const (
 type listRow struct {
 	Kind                          listRowKind
 	Tab                           string // session / harness / forum / board / notes tab id; "" for text and headings
-	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished"
+	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished", or a stage's (bayGroup)
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
 	Stage                         string // how far along a session is, left of Right where there is room
+	Moving                        bool   // Stage isn't the heading's it's under, so it always shows (bays.go)
+	Waiting, Leaving              int    // on a stage's heading: how many under it want A, and are waiting to move
 	Dim, Purple, Bold, Selectable bool
 	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
@@ -160,11 +162,23 @@ func foldKey(m *Model, group string) string { return listing(m) + "/" + group }
 // next heading), the heading itself marked ▸.
 func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 	var out []listRow
-	hide := false
+	hide, under := false, false // under is that the heading over a stage's is folded
 	for _, r := range rows {
 		if r.Kind == lrHeading {
+			if r.isBay() && under {
+				continue
+			}
 			if hide = b.folded[foldKey(m, r.Group)]; hide {
 				r.Symbol = "▸"
+				if r.Leaving > 0 {
+					r.Right = strconv.Itoa(r.Leaving) + " moving"
+				}
+				if r.Waiting > 0 {
+					r.Right = strings.TrimSpace(r.Right + " ●" + strconv.Itoa(r.Waiting))
+				}
+			}
+			if !r.isBay() {
+				under = hide
 			}
 		} else if hide {
 			continue
@@ -245,7 +259,11 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if len(list) == 0 {
 		return append(rows, wrapRows(lrNote, "No sessions yet. The harness starts the first ones, or "+m.keyOr(keys.NewTab)+" opens a shell.", w, 0, true)...)
 	}
-	return append(rows, listSessionRows(m, list, now)...)
+	sessions := listSessionRows(m, list, now)
+	if m.grouped() {
+		sessions = m.bayRows(sessions, list)
+	}
+	return append(rows, sessions...)
 }
 
 // What the harnesses are called wherever both can show.
