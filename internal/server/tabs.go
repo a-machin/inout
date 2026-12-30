@@ -167,6 +167,7 @@ type entry struct {
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
+	restLook       restLook              // what findClaudes last saw of it
 	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
 	repoCwd        string                // the folder Record.Repo and the colour were worked out for
 	repoFor        string                // the folder Record.Repo is for, git's answer or not
@@ -435,7 +436,7 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 		rec.Argv = slices.Clone(argv)
 		rec = asClaude(rec)
 	default:
-		return rec, fmt.Errorf("unknown kind of tab %q", kind)
+		return rec, fmt.Errorf("unknown kind of tab %q: it's claude, shell, command or agent", kind)
 	}
 	return rec, nil
 }
@@ -1051,14 +1052,14 @@ func (ts *Tabs) started(e *entry) {
 	ts.events.push(Event{EventAdded, e.tab.Record.ID})
 	ts.mu.Lock()
 	c := e.tab.Record.Claude // a hook may already be writing it
-	running := c != nil && c.PID != 0
+	running := c != nil && c.PID != 0 || e.tab.Record.Kind == "claude"
 	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
 	ts.mu.Unlock()
 	if tm != nil {
 		tm.AnswerSignal(!claudes)
 	}
 	if running {
-		ts.checkClaudes() // reattached after a restart with its Claude running
+		ts.checkClaudes() // reattached after a restart with its Claude running, or one whose hooks may be lost
 	}
 }
 

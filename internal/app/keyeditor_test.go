@@ -810,6 +810,9 @@ func TestTheKeyEditorFitsItsRoom(t *testing.T) {
 	if view := ansi.Strip(e.View(h.m, 48, 13)); !strings.Contains(view, "Press the new key") || !strings.Contains(view, "Cancel") {
 		t.Errorf("waiting in 48 by 13:\n%s", view)
 	}
+	if view := ansi.Strip(e.View(h.m, 48, 24)); strings.Contains(view, "…") || !strings.Contains(view, "Cancel") {
+		t.Errorf("waiting in 48 by 24 cuts what it says:\n%s", view)
+	}
 }
 
 func TestEveryKeyChoiceCanBeClicked(t *testing.T) {

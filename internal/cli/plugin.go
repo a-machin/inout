@@ -413,7 +413,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 		// Stopping it here still clears up a clone.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		yes, err := agreed(ctx, c.env("INOUT_TAB_ID"), question{Title: fmt.Sprintf("Install the plugin %s %s?", m.Name, m.Version),
-			Body: "From " + p.describe() + "\n" + strings.TrimSpace(body), Yes: "install it"}, inTerminal)
+			Body: "From " + p.describe() + "\n" + strings.TrimSpace(bulleted(body)), Yes: "install it"}, inTerminal)
 		stop()
 		if err != nil {
 			c.stopped = errors.Is(err, errStopped)
@@ -500,6 +500,24 @@ func owns(name string) string {
 		return name + "'"
 	}
 	return name + "'s"
+}
+
+// bulleted is what describePlan printed, for a question's box: a box wraps a
+// long line, so each thing in a list starts with a dash instead of a column.
+func bulleted(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		one, listed := strings.CutPrefix(l, "  ")
+		if !listed {
+			continue
+		}
+		name, rest, _ := strings.Cut(one, " ")
+		if does, ok := permissionLines[name]; ok && strings.TrimSpace(rest) == does { // not a command's title
+			one = name + ": " + does
+		}
+		lines[i] = "- " + one
+	}
+	return strings.Join(lines, "\n")
 }
 
 // describePlan prints what m asks for, and says whether to ask A: always for
