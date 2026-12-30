@@ -165,13 +165,16 @@ type (
 	forumPostArgs struct {
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text"`
-		Affects []string `json:"affects,omitempty" jsonschema:"who it's for: 1B for a workstream, 1B1 for one session, main for the main agent, a session's tab id or title, or all. Leave out with project"`
-		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do about it now, so they aren't woken"`
+		Affects []string `json:"affects,omitempty" jsonschema:"1B (a workstream), 1B1 (one session), main, a session's tab id or title, or all. Not with project"`
+		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do now, so they aren't woken"`
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the post it answers"`
 		Project string   `json:"project,omitempty" jsonschema:"another project, by id or name"`
 
-		Summary   string `json:"summary,omitempty" jsonschema:"always give this: one plain sentence for the user on what happened and what it changes for them, with no ids, branches or jargon"`
-		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"only when the user has to do or decide something"`
+		Summary   string `json:"summary,omitempty" jsonschema:"always give this: one plain sentence for the user on what happened and what it changes for them, no ids or jargon"`
+		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"the user has to do or decide something"`
+
+		Corrects string `json:"corrects,omitempty" jsonschema:"your post this puts right: its readers are told"`
+		Wrong    string `json:"wrong,omitempty" jsonschema:"its words that were wrong, if not all"`
 	}
 	forumReadArgs struct {
 		ID        string `json:"id,omitempty" jsonschema:"one post, whole, with its conversation"`
@@ -390,7 +393,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 			}
 			return "start-session", a
 		})
-	add(m, s, "forum_post", "Posts to this project's forum as it happens, and gives the post's id. With project, posts to another project's main agent, in its forum.",
+	add(m, s, "forum_post", "Posts to this project's forum as it happens, and gives the post's id. With project, to that project's main agent.",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "Forum posts, oldest first. A long answer sums up older posts in a line (id gives one whole) and leaves out the oldest (before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
