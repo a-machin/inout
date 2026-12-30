@@ -58,8 +58,9 @@ func infoDue(tick int, quiet bool) bool { return !quiet || tick%quietTicks == 0 
 // closeAllWait is how long CloseAll waits for the programs to exit.
 const closeAllWait = 3 * time.Second
 
-// quickExit is how soon after a resumed Claude tab starts an exit is worth
-// a log line: it usually means the session was never used, so can't resume.
+// quickExit is how soon after a resumed agent's tab starts an exit counts as a
+// resume that failed: it usually means the session was never used. It decides
+// whether the tab is tried again, and whether the tab history keeps it.
 // macOS can hold it for 3 of those before any of it runs.
 const quickExit = 8 * time.Second
 

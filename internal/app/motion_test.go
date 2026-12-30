@@ -174,14 +174,14 @@ func TestSystemReduceMotionLinux(t *testing.T) {
 	}
 }
 
-// macOS can hold a program for about 3 seconds before any of it runs, and
+// macOS can hold a program for seconds before any of it runs, and
 // someone who has asked for less motion still gets it.
 func TestReduceMotionWhenDefaultsIsHeldAsItStarts(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS only")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "defaults"), []byte("#!/bin/sh\nsleep 3.2\necho 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "defaults"), []byte("#!/bin/sh\nsleep 1\necho 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")

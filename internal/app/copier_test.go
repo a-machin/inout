@@ -236,3 +236,21 @@ func TestPastingAThemeWaitsForTheCopy(t *testing.T) {
 		t.Fatalf("read %+v", msg)
 	}
 }
+
+// A clipboard tool that never ends doesn't keep the shell from coming back
+// once the window has closed.
+func TestAStuckCopyDoesNotHoldUpLeaving(t *testing.T) {
+	was := finishWait
+	finishWait = 50 * time.Millisecond
+	t.Cleanup(func() { finishWait = was })
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	c := &copier{want: &copyAsk{text: "x", put: func(string) error { <-stuck; return nil }}}
+	left := make(chan struct{})
+	go func() { c.finish(); close(left) }()
+	select {
+	case <-left:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it's still waiting")
+	}
+}

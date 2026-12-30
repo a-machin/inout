@@ -180,7 +180,7 @@ func TestAClaudeEndedByHandIsNotTriedAgain(t *testing.T) {
 	}
 	e.resumedAt = time.Now()
 	e.claudeEnd = &claudeEnd{byUser: true}
-	if ts.failedResume(e) {
+	if ts.failedResume(e) || e.quickEnd() {
 		t.Error("ended by hand, it counts")
 	}
 	e.claudeEnd = nil

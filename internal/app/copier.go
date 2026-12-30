@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -51,11 +52,22 @@ func (c *copier) run() tea.Msg {
 	return copiedMsg{ask, ask.put(ask.text)}
 }
 
+// finishWait is the longest a closed window waits for its copies: the shell it
+// was opened from has no prompt until then. Swapped by a test.
+var finishWait = 4 * time.Second
+
 // finish waits for the copy being made and makes the one waiting, as the
 // window closes.
 func (c *copier) finish() {
-	if msg, ok := c.run().(copiedMsg); ok && msg.err != nil {
-		log.Printf("app: copying as the window closed: %v", msg.err)
+	made := make(chan tea.Msg, 1)
+	go func() { made <- c.run() }()
+	select {
+	case msg := <-made:
+		if msg, ok := msg.(copiedMsg); ok && msg.err != nil {
+			log.Printf("app: copying as the window closed: %v", msg.err)
+		}
+	case <-time.After(finishWait):
+		log.Printf("app: copying as the window closed: it hadn't finished after %v", finishWait)
 	}
 }
 
