@@ -426,10 +426,10 @@ func (s *Server) clockText(at int64) string {
 	return timetext.DayTime(t)
 }
 
-// gitWait is how long git, and ghWait how long gh, may take.
+// waitsGit is how long git, and ghWait how long gh, may take.
 const (
-	gitWait = 10 * time.Second
-	ghWait  = 20 * time.Second
+	waitsGit = 10 * time.Second
+	ghWait   = 20 * time.Second
 )
 
 // errNo is git answering no, not failing.
@@ -438,7 +438,7 @@ var errNo = errors.New("no")
 // inGit runs git on the repo whose git folder is dir. A plain no (it exits
 // with 1) is errNo.
 func inGit(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitWait)
+	ctx, cancel := context.WithTimeout(context.Background(), waitsGit)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + dir}, args...)...).Output()
 	var exit *exec.ExitError
@@ -470,7 +470,7 @@ func (w *wait) setMain(a waitArgs) (already string, err error) {
 	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(into, "-") {
 		return "", errors.New("say which branch or commit: inout wait main offline-mode --for 60m")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitWait)
+	ctx, cancel := context.WithTimeout(context.Background(), waitsGit)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", "-C", a.Cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {

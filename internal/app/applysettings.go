@@ -40,6 +40,9 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.tabHist != nil {
 		m.tabHist.nav = keys.NewNav(s.Vim)
 	}
+	if m.opened.list != nil {
+		m.opened.list.nav = keys.NewNav(s.Vim)
+	}
 	if m.plist != nil {
 		m.plist.nav = keys.NewNav(s.Vim)
 	}

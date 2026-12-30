@@ -310,6 +310,7 @@ func (e *keyEditor) undo(m *Model) {
 	if !m.saving() {
 		e.done = nil
 	}
+	e.at = 0 // Undo's line goes, and another enter mustn't be for the one that's last then
 	m.placeUndo(id)
 }
 

@@ -51,6 +51,7 @@ func (w *realWindow) send(msg tea.Msg) {
 
 func (w *realWindow) keys(names ...string) {
 	for _, k := range names {
+		w.m.entered = lastEnter{} // with time to read in between, as harness.press
 		w.send(key(k))
 	}
 }

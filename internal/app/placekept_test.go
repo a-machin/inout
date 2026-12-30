@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -331,10 +330,10 @@ func TestAClickOnCancelWarnsFirst(t *testing.T) {
 	if p := h.m.settingsPage; !p.typing() || !strings.Contains(p.said, "isn't saved") {
 		t.Fatalf("one click dropped it, saying %q", p.said)
 	}
-	if clickHint(t, h, "cancel"); !h.m.settingsPage.typing() {
+	x, y := barHintX(t, h, "cancel")
+	if h.clickedAgain(x, y); !h.m.settingsPage.typing() {
 		t.Error("the second of a double click left")
 	}
-	h.m.settingsPage.askedAt = time.Time{}
 	clickHint(t, h, "cancel")
 	if h.m.settingsPage.typing() {
 		t.Error("the next didn't leave")
@@ -357,7 +356,6 @@ func TestAClickBehindSettingsAsksOnce(t *testing.T) {
 	if click(); !p.typing() || !strings.Contains(p.said, "isn't saved") {
 		t.Fatalf("the first didn't ask: %q", p.said)
 	}
-	p.askedAt = time.Time{} // not a double click
 	if click(); p.typing() || p.group != groupProject {
 		t.Errorf("the second is on %s, with %q typed", p.group, p.typed())
 	}
@@ -610,12 +608,12 @@ func TestADoubleClickIsNoAnswerInSettings(t *testing.T) {
 	h.press("enter")
 	typeText(h, "2")
 	p := h.m.settingsPage
-	clickOn(t, h, "Notifications", 1)
-	clickOn(t, h, "Notifications", 1)
+	x, y := wordCell(t, h, "Notifications")
+	h.clicked(x, y)
+	h.clickedAgain(x, y)
 	if h.m.unsaved() == "" || !strings.Contains(p.said, "isn't saved") {
 		t.Fatalf("a double click dropped it, saying %q", p.said)
 	}
-	p.askedAt = p.askedAt.Add(-doubleClick)
 	if clickOn(t, h, "Notifications", 1); h.m.unsaved() != "" || p.group != "Notifications" {
 		t.Errorf("clicked again it's in %s, with %q unsaved", p.group, h.m.unsaved())
 	}
@@ -630,7 +628,6 @@ func TestLeavingASettingByTheFindingLineLetsGo(t *testing.T) {
 	typeText(h, "2")
 	in := h.m.openScope().Inner(h.m)
 	h.clicked(in.X+4, in.Y)
-	h.m.settingsPage.askedAt = time.Time{}
 	h.clicked(in.X+4, in.Y)
 	if e := h.m.editor("", "standingProjects"); h.m.settingsPage.inside || e.Unsaved() != "" {
 		t.Errorf("it still has %q", e.Unsaved())

@@ -231,7 +231,7 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 	if t.ProjectID == "" {
 		return t.Role == "harness"
 	}
-	return slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.ID == t.ProjectID })
+	return slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return t.ID != "" && p.Main == t.ID && p.ID == t.ProjectID })
 }
 
 // nameAndProject is "name · project" in w cells: the project gives way
