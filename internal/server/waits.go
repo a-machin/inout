@@ -638,7 +638,7 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 		return true, name + " stopped part way through: " + claude.OneLine(stoppedWhy(t.Record)) + "."
 	case c.State == claude.Paused:
 		return true, name + " was stopped by the user part way through."
-	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID) && !s.goesOn(t.Record.ID) && time.Since(c.TurnEnded) >= settles:
+	case c.State == claude.Done && c.Background == 0 && !s.waits.any(t.Record.ID) && !s.goesOn(t.Record.ID) && time.Since(c.Since) >= settles:
 		return true, name + " has finished."
 	}
 	return false, ""

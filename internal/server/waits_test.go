@@ -759,7 +759,7 @@ func TestAWaitOnOneAPluginKeepsGoing(t *testing.T) {
 	ended := func(at time.Time) {
 		ts.update(b, func(r *store.TabRecord) bool {
 			c := *r.Claude
-			c.State, c.TurnEnded = claude.Done, at
+			c.State, c.Since = claude.Done, at
 			r.Claude = &c
 			return true
 		})
