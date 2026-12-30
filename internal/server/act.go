@@ -296,8 +296,8 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
 		}
 	case acts.ClosingQuestions:
-		if err := s.askClosing(ask.Tab, byAgent); err != nil {
-			return got, fmt.Errorf("%s wasn't asked: it %w", name, err)
+		if _, err := s.asCall("closing-questions", from.ID, tabNamed{ID: ask.Tab}); err != nil {
+			return got, err
 		}
 		got = protocol.Act{Said: "asked " + name + " its closing questions"}
 	case acts.CloseTab:

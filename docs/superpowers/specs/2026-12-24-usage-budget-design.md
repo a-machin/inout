@@ -41,7 +41,7 @@ It's built on Finish up and stop (`finish-up-and-stop`), which does the graceful
 
 ## Who is asked first
 
-Setting a budget, or lowering one, saves usage, so an agent does it when told to. Raising one, taking it away, or letting sessions carry on spends more of his plan, so InOut asks him first.
+Raising a budget, taking it away, or letting sessions carry on spends more of his plan, so InOut asks him first when an agent does it. A budget can also stop sessions that are working, so it asks before a first one, one the week has already reached (or may have, with no figure yet), and any change to how it stops. An agent lowers one that stops nothing now without asking.
 
 ## Token use
 
@@ -59,7 +59,7 @@ Budgets in money or tokens, one per session, one across projects, forecasts, the
 
 - A made-up figure under, close to, at and over the budget. Both ways of stopping. The same figure sent twice asks once. A new week. Carrying on, by the page and by raising it. Another project's sessions are left alone.
 - `inout usage` with no `rate_limits`, half of them, or nonsense: it prints nothing and exits 0.
-- An agent raising it asks first, and lowering it doesn't.
+- An agent asks first to raise it, to set the first one, to change how it stops, and to lower it to where sessions would stop now. Any other lowering it doesn't.
 - Golden screens of the Session block and the palette's question.
 - By hand in a throwaway InOut with a made-up figure piped into `inout usage`.
 

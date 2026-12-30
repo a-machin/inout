@@ -99,13 +99,10 @@ func (s *Server) askQuiet(now time.Time) (asked []string) {
 	return asked
 }
 
-// askClosing asks tab's session its closing questions. An error is why not, to
-// follow "it".
-func (s *Server) askClosing(tab string, by closingBy) error {
-	t := s.tabs.Get(tab)
+// closingRefused is why t's session can't be asked its closing questions now, to
+// follow "it", nil when it can.
+func (s *Server) closingRefused(t *Tab, by closingBy) error {
 	switch {
-	case t == nil:
-		return errors.New("has closed")
 	case t.Record.Kind != "claude" || t.Record.Claude == nil:
 		return errors.New("isn't a Claude session")
 	case t.Record.Asleep || t.Record.Waking:
@@ -114,12 +111,27 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		return errors.New("is still working, or hasn't started")
 	case s.answering(t.Record):
 		return errors.New("is answering them now")
-	case s.isClosing(tab):
+	case s.isClosing(t.Record.ID):
 		return errors.New("is closing")
-	case by == byAgent && (s.finish.about(tab) || s.stopsNow(s.carryProject(t.Record))):
+	case by == byAgent && t.Record.Claude.State == claude.Paused:
+		return errors.New("was stopped part way by the user. They can still ask, from the palette")
+	case by == byAgent && (s.finish.about(t.Record.ID) || s.stopsNow(s.carryProject(t.Record))):
 		return errors.New("has been asked to finish up and stop")
 	case by == byAgent && sinceDone(t.Record, s.now()) >= closingLate:
 		return errors.New("has been quiet for too long, so asking would read its whole conversation again. The user can still ask, from the palette")
+	}
+	return nil
+}
+
+// askClosing asks tab's session its closing questions. An error is why not, to
+// follow "it".
+func (s *Server) askClosing(tab string, by closingBy) error {
+	t := s.tabs.Get(tab)
+	if t == nil {
+		return errors.New("has closed")
+	}
+	if err := s.closingRefused(t, by); err != nil {
+		return err
 	}
 	start := s.spend.Start
 	if by == byUser {
@@ -141,7 +153,7 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 			return closingRests(r)
 		}
 		if by == byAgent {
-			return permit.Context().Err() == nil && closingRests(r) && sinceDone(r, s.now()) < closingLate
+			return permit.Context().Err() == nil && closingRests(r) && r.Claude.State != claude.Paused && sinceDone(r, s.now()) < closingLate
 		}
 		now := s.tabs.Get(tab)
 		return now != nil && permit.Context().Err() == nil && s.closingDue(now, s.now())

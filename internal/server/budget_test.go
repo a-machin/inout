@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -170,6 +171,7 @@ func TestAnAgentChangingABudget(t *testing.T) {
 			t.Errorf("the budget is %d, want %d", n, want)
 		}
 	}
+	week(t, srv, 40, time.Now().Add(48*time.Hour))
 	if asked, err := set(`{"project":"this","name":"weekBudget","value":"80"}`, askNo); err != nil || len(asked) != 0 {
 		t.Errorf("lowering it asked %+v, %v", asked, err)
 	}
@@ -184,6 +186,53 @@ func TestAnAgentChangingABudget(t *testing.T) {
 		t.Error(err)
 	}
 	is(95)
+}
+
+// An agent can't stop a project's sessions with a budget unless the user says
+// yes: with a first one, however it's set, one the week has reached, or a change
+// to how it stops.
+func TestAnAgentCantStopAProjectWithABudgetUnasked(t *testing.T) {
+	for name, c := range map[string]struct {
+		now  string // the budget and how it stops, before
+		how  string
+		week float64 // 0 for not seen
+		args string
+		says string
+	}{
+		"a first one":            {"", "", 40, `"name":"weekBudget","value":"1"`, "stop at once"},
+		"a first one, far off":   {"", "", 40, `"name":"weekBudget","value":"90"`, "Its sessions stop once 90%"},
+		"a first one, if empty":  {"", "now", 40, `"name":"weekBudget","value":"1","ifEmpty":true`, "as esc does"},
+		"lowered to where it is": {"85", "now", 40, `"name":"weekBudget","value":"40"`, "stop at once"},
+		"lowered, usage unseen":  {"85", "now", 0, `"name":"weekBudget","value":"60"`, "can't see your usage"},
+		"now it finishes sooner": {"85", "now", 84, `"name":"weekBudgetStop","value":"finish"`, "stop at once"},
+		"how it stops":           {"85", "finish", 40, `"name":"weekBudgetStop","value":"now"`, "as esc does"},
+		"how, cleared":           {"85", "now", 84, `"name":"weekBudgetStop","clear":true`, "finishes its step"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _, project, one, _ := budgetServer(t, cmp.Or(c.now, "0"), cmp.Or(c.how, "finish"))
+			if c.now == "" {
+				if _, err := srv.setForProjectAs(project, budgetName, "", true, by{"Sam", ""}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.week != 0 {
+				week(t, srv, c.week, time.Now().Add(48*time.Hour))
+			}
+			was, wasFinish := srv.budgetSet(project)
+			var asked []questionArgs
+			_, err := srv.settingsCall(one, json.RawMessage(`{"project":"this",`+c.args+`}`), func(q questionArgs) (string, error) {
+				asked = append(asked, q)
+				return askNo, nil
+			})
+			if err == nil || len(asked) != 1 || !strings.Contains(asked[0].Body, c.says) {
+				t.Errorf("a no gave %v, asked %+v", err, asked)
+			}
+			srv.checkBudgets()
+			if n, finish := srv.budgetSet(project); n != was || finish != wasFinish || srv.stopsNow(project) {
+				t.Errorf("after a no it's %d, finish %v, stopped %v", n, finish, srv.stopsNow(project))
+			}
+		})
+	}
 }
 
 // Another project's sessions are none of a budget's business.

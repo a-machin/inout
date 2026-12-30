@@ -223,22 +223,51 @@ func (s *Server) pressEsc(id string) {
 }
 
 // askBudget puts an agent's change to p's budget to the user when it spends more
-// of their usage: raising it, or taking it away. to is the new one, 0 for none.
-// The error is why it isn't to go ahead.
-func (s *Server) askBudget(ask asker, p work.Project, to int) error {
-	was, _ := s.projectSettings(p.ID).OwnNumber(budgetName)
-	if was == 0 || to != 0 && to <= was {
+// of their usage, which raising it or taking it away does, or can stop their
+// sessions: a first one, one the week has reached, and any change to how it
+// stops. to is the new budget, 0 for none, and finish that sessions finish up
+// first. The error is why it isn't to go ahead.
+func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error {
+	was, wasFinish := s.budgetSet(p.ID)
+	u, unseen := s.usageNow()
+	reached := to != 0 && unseen == "" && u.Week >= budgetAt(to, finish)
+	stopped := s.budgetToLetGo(p.ID)
+	var q questionArgs
+	switch {
+	case was == to && (finish == wasFinish || to == 0):
 		return nil
-	}
-	q := questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", p.Name, to), Yes: "raise it",
-		Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until %d%%.", was, to)}
-	if to == 0 {
+	case was == 0:
+		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of the week?", p.Name, to), Yes: "set it",
+			Body: fmt.Sprintf("Its sessions stop once %d%% of your weekly Claude usage is gone.", to)}
+	case to == 0:
 		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until your usage runs out.", was)}
+	case to > was:
+		q = questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", p.Name, to), Yes: "raise it",
+			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until %d%%.", was, to)}
+	case to == was:
+		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", p.Name), Yes: "change it",
+			Body: fmt.Sprintf("They stop at %d%% of the week.", to)}
+	case stopped || unseen == "" && !reached:
+		return nil // lower, and it stops nothing now
+	default:
+		q = questionArgs{Title: fmt.Sprintf("Lower the budget of %s to %d%%?", p.Name, to), Yes: "lower it",
+			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would stop at %d%%.", was, to)}
 	}
-	how, _ := s.projectSettings(p.ID).OwnText(budgetHow)
-	if u, unseen := s.usageNow(); s.budgetToLetGo(p.ID) && (to == 0 || unseen == "" && u.Week < budgetAt(to, how != "now")) {
+	if to != 0 {
+		if finish {
+			q.Body += " Each finishes its step, commits and leaves a file."
+		} else {
+			q.Body += " Each is paused where it is, as esc does."
+		}
+	}
+	switch {
+	case stopped && (to == 0 || to > was && unseen == "" && !reached):
 		q.Body += " Those it has stopped carry on."
+	case reached && !stopped:
+		q.Body += " That much has gone already, so those working now stop at once."
+	case to != 0 && unseen != "" && !stopped:
+		q.Body += " InOut can't see your usage yet, so that may be at once."
 	}
 	switch answer, err := ask(q); {
 	case err != nil:
@@ -251,10 +280,45 @@ func (s *Server) askBudget(ask asker, p work.Project, to int) error {
 		return errors.New("the user said no, so nothing was changed")
 	}
 	// The answer can take minutes, and was to what the question said.
-	if now, _ := s.projectSettings(p.ID).OwnNumber(budgetName); now != was {
+	if now, nowFinish := s.budgetSet(p.ID); now != was || nowFinish != wasFinish {
 		return errors.New("the budget changed while the user was being asked, so nothing was done: read it again")
 	}
 	return nil
+}
+
+// budgetSet is project's budget, 0 for none, and whether its sessions finish up
+// first.
+func (s *Server) budgetSet(project string) (n int, finish bool) {
+	set := s.projectSettings(project)
+	n, _ = set.OwnNumber(budgetName)
+	how, _ := set.OwnText(budgetHow)
+	return n, how != "now"
+}
+
+// askBudgetChange is askBudget for a change to p's setting called name, to text
+// or for an undo raw. Any other setting, and a value that setting it refuses,
+// isn't asked about.
+func (s *Server) askBudgetChange(ask asker, p work.Project, name string, text *string, raw json.RawMessage) error {
+	to, finish := s.budgetSet(p.ID)
+	switch {
+	case strings.EqualFold(name, budgetName):
+		n, ok := budgetTo(text, raw)
+		if !ok || n < 0 || n > 100 {
+			return nil
+		}
+		to = n
+	case strings.EqualFold(name, budgetHow):
+		how := ""
+		if text != nil {
+			how = strings.TrimSpace(*text)
+		} else if len(raw) > 0 && json.Unmarshal(raw, &how) != nil {
+			return nil
+		}
+		finish = how != "now"
+	default:
+		return nil
+	}
+	return s.askBudget(ask, p, to, finish)
 }
 
 func (s *Server) budgetStopped(project string) bool {

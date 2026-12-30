@@ -370,7 +370,7 @@ With "Ask closing questions by itself" on in Settings (`askClosingQuestions`, of
 
 Real work is ten minutes or more, with a file changed or a commit made. Main agents, sessions that stopped on an error and ones asked to finish up and stop aren't asked. The session still counts as finished while it answers, so nothing pops up. InOut asks a session twice at most, the second time only after more real work.
 
-"Ask its closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to.
+"Ask its closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to. For a session it didn't open InOut asks you first, unless it's a main agent, and it can't ask one you stopped with `esc`.
 
 Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
 
@@ -401,7 +401,7 @@ Two sessions in one folder both show what isn't committed there, and so do chang
 
 ## A usage budget
 
-"Set a usage budget" in the palette asks at what share of your week's usage the project you're in should stop. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it raises a budget or takes one away.
+"Set a usage budget" in the palette asks at what share of your week's usage the project you're in should stop. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
 
 The figure is for your whole account, so other projects use it up too. The Session block says "The week is at 85%. Stopped by your budget."
 
@@ -793,7 +793,7 @@ The Session block says more about the open session, or about a harness while its
 
 It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record.
 
-Send a message with 3 to 20 separate things in it (numbered, or a line each starting with `-`) and the block keeps them as a list: "You said 5 things · 1 no answer · 4 done", then the ones not settled. The session is asked to answer each by its number, and InOut reads the answers from its reply. A point is only done when the reply says "done" or "answered" by its number, so one answered in other words shows as no answer. `p` on the block, or a click on the line, opens them in full with what the session said of each: `m` shows your whole message, `x` dismisses a point and `X` all of that message's. `?1` on the session's row means it finished with one of them unanswered, and goes with your next message. Points not settled stay until they are or you dismiss them. Messages with no list, or with more than 20 things, and what agents type aren't tracked. While token use is low the session isn't asked, so a point it doesn't happen to answer by number shows as "not matched".
+Send a message with 3 to 20 separate things in it (numbered, or a line each starting with `-`) and the block keeps them as a list: "You said 5 things · 1 no answer · 4 done", then the ones not settled. The session is asked to answer each by its number, and InOut reads the answers from its reply. A point is only done when the reply says "done" or "answered" by its number, so one answered in other words shows as no answer. `p` on the block, or a click on the line, opens them in full with what the session said of each: `m` shows your whole message, `x` dismisses a point and `X` all of that message's. `?1` on the session's row means it finished with one of them unanswered, and goes with your next message. Points not settled stay until they are or you dismiss them. Messages with no list, or with more than 20 things, and what agents type aren't tracked. While token use is low the session isn't asked, so a point it doesn't happen to answer by number shows as "not matched". Asking takes about 90 tokens when your message has its own numbers. Without them the session is given some, which takes about 125 for 3 points and 340 for 20.
 
 After going to what needs you, the bottom bar offers the way back to where you started (the prefix then `G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you marks its project's row purple too, and its repo's heading while the repo is folded.
 

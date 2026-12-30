@@ -33,7 +33,7 @@ var (
 //
 //   - read-tab: see canRead. mainOf is the id of a project's main agent
 //     tab, "" when it has none (nil when there are no projects).
-//   - send-tab, close-tab: only a tab this session opened, which is the
+//   - send-tab, close-tab, closing-questions: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
 //     a /clear was opened by another session.
 //   - update-tab: that, or the caller itself. A float is its own caller:
@@ -50,11 +50,11 @@ func mayTouch(op string, caller, target store.TabRecord, mainOf func(project str
 	switch op {
 	case "read-tab":
 		return canRead(caller, target, mainOf)
-	case "send-tab", "close-tab":
+	case "send-tab", "close-tab", "closing-questions":
 		if self {
 			return errItself
 		}
-		if op == "send-tab" && target.SpaceTab() {
+		if op != "close-tab" && target.SpaceTab() {
 			return errUsersPage
 		}
 	case "update-tab", "flag-tab":

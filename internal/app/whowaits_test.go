@@ -127,6 +127,7 @@ func TestWhoWaitsPage(t *testing.T) {
 	if h.m.shell.float != nil {
 		t.Error("esc left it up")
 	}
+	h.srv.take() // the session behind it shows again
 	h.m.do(keys.EndWait)
 	if sent := h.srv.take(); len(sent) != 1 || sent[0].Type != protocol.TypeEndWaits || sent[0].Tab != "n" {
 		t.Errorf("the palette's action sent %+v", sent)

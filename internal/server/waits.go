@@ -164,7 +164,7 @@ func (w *waitList) load() {
 	if err == nil {
 		var saved savedWaits
 		err = json.Unmarshal(data, &saved)
-		w.list, w.next = saved.Waits, saved.Last
+		w.list, w.next = slices.DeleteFunc(saved.Waits, func(x *wait) bool { return x == nil }), saved.Last
 	}
 	if err != nil && !os.IsNotExist(err) {
 		log.Printf("server: can't read %s, so what sessions waited for is lost: %v", waitsFile(), err)

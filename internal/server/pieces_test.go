@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -128,4 +130,54 @@ func TestCarryOnLooksAgainBeforeItTypes(t *testing.T) {
 		t.Errorf("picked %d, and said %v", len(tabs), errs)
 	}
 	leftAlone(t, srv, id, out, "asked to stop meanwhile")
+}
+
+// An agent asks its own session, or any as a main agent. For another's the user
+// is asked, and one the user stopped with esc isn't for an agent to start.
+func TestClosingQuestionsNeedAYesInAnothersTab(t *testing.T) {
+	srv, ts, id, _ := quietOne(t)
+	stranger, _ := sessionTab(t, ts, t.TempDir(), "9Z1", claude.Done)
+	args := actArgs{"action": "closing-questions", "on": id}
+	_, asked, fail := yesCall(t, srv, "act", stranger, askNo, args)
+	if len(asked) != 1 || !strings.Contains(asked[0].Title, "its closing questions?") || !strings.Contains(fail, "said no") {
+		t.Fatalf("a no gave %q, asked %+v", fail, asked)
+	}
+	if srv.answering(ts.Get(id).Record) {
+		t.Fatal("it was asked without a yes")
+	}
+	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Paused })
+	if _, asked, fail := yesCall(t, srv, "act", stranger, askYes, args); len(asked) != 0 || !strings.Contains(fail, "stopped part way by the user") {
+		t.Errorf("one stopped with esc gave %q, asked %+v", fail, asked)
+	}
+	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Done })
+	if _, asked, fail := yesCall(t, srv, "act", stranger, askYes, args); len(asked) != 1 || fail != "" || !srv.answering(ts.Get(id).Record) {
+		t.Errorf("a yes gave %q, asked %+v", fail, asked)
+	}
+}
+
+// A null in the waits kept, as from an edit by hand, isn't one.
+func TestANullWaitIsLeftOut(t *testing.T) {
+	setup(t)
+	must(t, os.MkdirAll(filepath.Dir(waitsFile()), 0o700))
+	must(t, os.WriteFile(waitsFile(), []byte(`{"last":3,"waits":[null,{"id":"w3","tab":"a"}]}`), 0o600))
+	var w waitList
+	w.load()
+	if len(w.list) != 1 || w.list[0].ID != "w3" || w.next != 3 {
+		t.Errorf("%+v, last %d", w.list, w.next)
+	}
+}
+
+// As the server stops, a tab held back for its closing answers stays when the
+// user has given it something else to do.
+func TestAHeldTabWithNewWorkOutlivesTheServer(t *testing.T) {
+	srv, ts, id, hook := answeringOne(t)
+	if !srv.closeSoon(id, whyWindow, nil, false, nil) {
+		t.Fatal("closed under it")
+	}
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: "now the till"})
+	srv.closeMains()
+	if ts.Get(id) == nil {
+		t.Error("it closed under the user's new work")
+	}
 }
