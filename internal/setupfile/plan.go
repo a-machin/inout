@@ -93,6 +93,14 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
+		inFile, kept := p, false
+		if f.promptLeft(p) {
+			if p, kept = keepPrompt(p, here); kept {
+				plan.Kept = append(plan.Kept, Change{What: promptOf(p), Now: "the file doesn't have it, as it may have a password in it"})
+			} else {
+				plan.Left = append(plan.Left, Left{promptOf(p), "the file doesn't have it, as it may have a password in it, and there is none here to keep. Write one in Settings here"})
+			}
+		}
 		now := p.Default()
 		if at >= 0 && here[at].Wrong == "" {
 			now = here[at].Value()
@@ -106,7 +114,10 @@ func (c Computer) Plan(f File) (Plan, error) {
 			change = themeChange(p, now, p.Value(), nameIn(c.ConfigDir), nameIn(staged))
 		}
 		plan.Settings = append(plan.Settings, change)
-		plan.Runs = addRuns(plan.Runs, p, change, declared, false)
+		plan.Runs = addRuns(plan.Runs, inFile, change, declared, false)
+		if kept { // the prompt itself isn't said, as it may have a password in it
+			plan.Runs[len(plan.Runs)-1].Does += ". It's first told what it is now"
+		}
 	}
 	for _, name := range unknown {
 		plan.Left = append(plan.Left, Left{Said(clean(name)), "this InOut has no setting called that"})
