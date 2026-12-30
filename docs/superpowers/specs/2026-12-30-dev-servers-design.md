@@ -14,6 +14,20 @@ Token use: one line as a session starts (and again after it's cleared, compacted
 | `inout dev start web` when web is up, the whole command | half of them under 150 ms, none over 500 ms | 50 runs in the same throwaway InOut |
 | Text added to a session | 60 tokens on high, 0 on low or with no list | characters divided by 4, for a list of three |
 
+**Measured** on 30 December in a throwaway InOut with 30 or so stand-in sessions, on a Mac busy with other work: 0.06% more of a processor with 3 up (0.71% and 0.78%, against 0.69% and 0.68% with none, 270 seconds each, turn about). `inout dev start` with it up: half under 45 ms, the slowest 92 ms, of 50. The line is 33 tokens for one server and 60 at most, by characters divided by 4.
+
+**Tried** there with two stand-in sessions in two worktrees of a made-up recipe site:
+
+| What was done | What happened |
+|---|---|
+| Both asked for the site at once | One started. Both had its address, folder and commit, and the one in the other worktree was told its code isn't in it |
+| The other session restarted it from its own worktree | Ash's question named who was using it. A no left it running, a yes moved it |
+| InOut restarted | The same process carried on, and the next ask got it |
+| The site was ended from outside | It says the status it ended with and the last it wrote |
+| Something else had the port | Nothing was started, and it said which program, process and folder |
+| The command was changed in the file | The next start showed the new command, and a no ran nothing |
+| It was taken off the list while running | It still shows, and says it's off the list |
+
 ## The commands
 
 | Command | What it does |
