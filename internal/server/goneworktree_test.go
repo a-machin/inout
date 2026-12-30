@@ -266,6 +266,23 @@ func TestLeavingItAsleep(t *testing.T) {
 	}
 }
 
+// Being taken to it asks too: inout goto, "go to next" and a click on a
+// notification all move the window from the server.
+func TestBeingTakenToOneAsleepAsks(t *testing.T) {
+	srv, ts, id, repo, _ := sleeperIn(t, drawBox+"; WOKEN")
+	other := mustNew(t, ts, "shell", repo, "")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.pick(other, 80, 24, other)
+	if got, fail := opCall(t, srv, "goto", other, map[string]string{"id": id}); got != "ok" {
+		t.Fatalf("goto answered %q, %q", got, fail)
+	}
+	c.next("the window going there", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == id })
+	goTo(t, c, id)
+	c.show(id, 90, 30, id)
+	c.none("a question for a resize", 2*glance, func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone })
+}
+
 // Without its branch, or with that checked out somewhere else, the worktree
 // can't be made again, and the question says why.
 func TestAWorktreeThatCantBeMadeAgain(t *testing.T) {
@@ -668,6 +685,25 @@ func TestAWorktreeGitCantFill(t *testing.T) {
 			must(t, os.RemoveAll(tree))
 			gitIn(t, repo, "update-ref", "-d", "refs/heads/kiln-fix")
 		}},
+		"its branch moved on and was renamed": {"has moved on", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.RemoveAll(tree))
+			gitIn(t, repo, "checkout", "-q", "--ignore-other-worktrees", "kiln-fix")
+			gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "Later")
+			gitIn(t, repo, "checkout", "-q", "oven")
+			gitIn(t, repo, "branch", "-m", "kiln-fix", "kiln-mend")
+		}},
+		"its branch being rebased elsewhere": {"is being rebased", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.RemoveAll(tree))
+			gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "Another")
+			gitIn(t, repo, "checkout", "-q", "--ignore-other-worktrees", "kiln-fix")
+			if err := exec.Command("git", "-C", repo, "rebase", "--exec", "false", "oven").Run(); err == nil {
+				t.Fatal("the rebase didn't stop")
+			}
+		}},
+		"no log of where it was": {"can't tell whether", func(t *testing.T, _, tree, record string) {
+			must(t, os.RemoveAll(tree))
+			must(t, os.WriteFile(filepath.Join(record, "logs", "HEAD"), nil, 0o600))
+		}},
 		"no index": {"isn't whole", func(t *testing.T, _, tree, record string) {
 			must(t, os.RemoveAll(tree))
 			must(t, os.Remove(filepath.Join(record, "index")))
@@ -737,5 +773,102 @@ func TestWhichWorktreeItWas(t *testing.T) {
 	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
 	if made, err := newTabs(t).remakeTree(rec, nil); err != nil || made.StartNote == "" || branchOf(tree) != "kiln-fix" {
 		t.Errorf("with a hook that fails: %v, told %q", err, made.StartNote)
+	}
+}
+
+// A git that won't stop when it's told to isn't waited on. Until it has, the
+// user is told so and can still open the main folder.
+func TestAGitThatWontStop(t *testing.T) {
+	repo, tree := kilnTree(t)
+	gitIn(t, repo, "worktree", "remove", tree)
+	real, err := exec.LookPath("git")
+	must(t, err)
+	bin, end := t.TempDir(), filepath.Join(t.TempDir(), "end")
+	must(t, os.WriteFile(filepath.Join(bin, "git"), []byte(`#!/bin/sh
+case "$*" in *"worktree add"*)
+	trap '' TERM
+	n=0
+	while [ ! -e "`+end+`" ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done
+	exit 1
+esac
+exec "`+real+`" "$@"
+`), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	wait, grace := worktreeWait, gitGrace
+	worktreeWait, gitGrace = 100*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { worktreeWait, gitGrace = wait, grace })
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+	ts := newTabs(t)
+	begun := time.Now()
+	if _, err := ts.remakeTree(rec, nil); err == nil || time.Since(begun) > 10*time.Second {
+		t.Errorf("after %v: %v", time.Since(begun), err)
+	}
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "main" || !strings.Contains(q.Text, "hasn't stopped") {
+		t.Errorf("while it runs, asked %q", q.Text)
+	}
+	must(t, os.WriteFile(end, nil, 0o600))
+	eventually(t, busy, "git to have ended", func() bool { return !beingMade(tree) })
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "worktree main" {
+		t.Errorf("once it has, asked %q", q.Text)
+	}
+}
+
+// An InOut that ended part way through leaves the folder it was filling, which
+// the next question names. It isn't taken away: InOut can't be sure of it.
+func TestAFolderLeftPartFilled(t *testing.T) {
+	repo, tree := kilnTree(t)
+	must(t, os.RemoveAll(tree))
+	left := tree + "-being-made-0123"
+	must(t, os.Mkdir(left, 0o700))
+	t.Cleanup(func() { os.RemoveAll(left) })
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo}
+	ts := newTabs(t)
+	if q := ts.whereGone(rec, repo).question(); !strings.Contains(q.Text, filepath.Base(left)) {
+		t.Errorf("asked %q", q.Text)
+	}
+	if _, err := ts.remakeTree(rec, nil); err != nil || !isFolder(left) {
+		t.Errorf("made: %v, and the one left is there: %v", err, isFolder(left))
+	}
+}
+
+// What InOut was started with doesn't point git at another index, a file git was
+// only told of isn't brought back empty, and one half made is known in any
+// language.
+func TestAFillGoesByTheRecordOnly(t *testing.T) {
+	repo, tree := kilnTree(t)
+	must(t, os.WriteFile(filepath.Join(tree, "sketch"), []byte("a plan\n"), 0o600))
+	must(t, os.WriteFile(filepath.Join(tree, "vent"), []byte("open\n"), 0o600))
+	must(t, os.WriteFile(filepath.Join(tree, "log"), nil, 0o600)) // empty there, and not since
+	must(t, os.WriteFile(filepath.Join(tree, "keep"), nil, 0o600))
+	gitIn(t, tree, "add", "vent", "log", "keep")
+	gitIn(t, tree, "commit", "-q", "-m", "The vent")
+	gitIn(t, tree, "rm", "-q", "--cached", "vent", "log")
+	must(t, os.WriteFile(filepath.Join(tree, "log"), []byte("fired\n"), 0o600))
+	gitIn(t, tree, "add", "-N", "sketch", "vent", "log")
+	gitIn(t, repo, "config", "diff.orderFile", "no/such/file")
+	must(t, os.RemoveAll(tree))
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "other"))
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo}
+	_, err := newTabs(t).remakeTree(rec, nil)
+	os.Unsetenv("GIT_INDEX_FILE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(tree, "glaze")); string(b) != "blue\n" {
+		t.Errorf("the glaze is %q", b)
+	}
+	for _, name := range []string{"sketch", "vent", "log"} {
+		if _, err := os.Lstat(filepath.Join(tree, name)); err == nil {
+			t.Errorf("the %s came back empty", name)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(tree, "keep")); err != nil {
+		t.Errorf("an empty file git has didn't come back: %v", err)
+	}
+	record := gitOut(t, tree, "rev-parse", "--absolute-git-dir")
+	must(t, os.WriteFile(filepath.Join(record, "locked"), []byte("wird initialisiert"), 0o600))
+	must(t, os.Remove(filepath.Join(record, "index")))
+	if treeThere(tree) {
+		t.Error("half made, it counts as there")
 	}
 }

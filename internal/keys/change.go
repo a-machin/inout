@@ -668,6 +668,10 @@ func (km Keymap) holder(kind Kind, k string) Action {
 	return ""
 }
 
+// Holder is the action that has k, under any name of the same press, "" for
+// none.
+func (km Keymap) Holder(kind Kind, k string) Action { return km.holder(kind, CanonKey(k)) }
+
 // bindings is who has each press.
 func (km Keymap) bindings() map[[2]string]bool {
 	out := map[[2]string]bool{}

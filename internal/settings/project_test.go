@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -354,4 +355,23 @@ func TestAProjectSeesTheMainSettingsAsInOutDoes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// "How to stop at that usage: finish first" has to fit the list of settings,
+// which cut a longer word off in a window of 80 columns.
+func TestTheStopChoicesAreShort(t *testing.T) {
+	for _, s := range ProjectList() {
+		if s.Name != "weekBudgetStop" {
+			continue
+		}
+		var got []string
+		for _, c := range s.Choices() {
+			got = append(got, c.Label)
+		}
+		if want := []string{"finish first", "at once"}; !slices.Equal(got, want) {
+			t.Errorf("the choices are %q, want %q", got, want)
+		}
+		return
+	}
+	t.Error("no weekBudgetStop")
 }

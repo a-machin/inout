@@ -200,7 +200,7 @@ func TestATokenSavedDuringAnAcceptIsKept(t *testing.T) {
 		both.Add(1)
 		go func() {
 			defer both.Done()
-			saved = settings.Swap(f.path(rel), []settings.Move{{Name: "plugins.madeup.token", To: json.RawMessage(`"` + token2 + `"`), From: json.RawMessage(`"` + token + `"`)}})
+			saved = settings.Swap(f.path(rel), []settings.Move{{Name: "plugins.madeup.token", To: json.RawMessage(`"` + token2 + `"`), From: json.RawMessage(`"` + token + `"`)}}, func() error { return nil })
 		}()
 		f.put(testKey, rel, entry{"100644", blobID(b.data)}, want)
 		both.Wait()

@@ -163,8 +163,8 @@ func shortPosts(posts []work.Post, asked, project string) []any {
 	return out
 }
 
-// forumView answers the forum's tab: the posts after since, and the id of the
-// first that is new to A.
+// forumView answers the forum's tab: the posts after since, the id of the first
+// that is new to A, and the one they went to in the window.
 func (s *Server) forumView(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Since string `json:"since"`
@@ -186,7 +186,7 @@ func (s *Server) forumView(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return work.ForumView{Posts: posts, NewFrom: s.forumNewFrom(target), Told: s.toldOf(pf)}, nil
+	return work.ForumView{Posts: posts, NewFrom: s.forumNewFrom(target), GoTo: s.takeForumAt(target.ID), Told: s.toldOf(pf)}, nil
 }
 
 // summaryOf is a post's summary as it is kept: one line, no longer than

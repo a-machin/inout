@@ -31,6 +31,7 @@ type fakeServer struct {
 
 	newFrom string
 	told    map[string]work.Told
+	goTo    string // given once
 	said    string // after the id of a post
 
 	opened   [][3]string // plugin, space, arg of each OpenSpace
@@ -71,7 +72,9 @@ func (f *fakeServer) Read(since string) (work.ForumView, error) {
 	if i := slices.IndexFunc(f.posts, func(p work.Post) bool { return p.ID == since }); i >= 0 {
 		out = f.posts[i+1:]
 	}
-	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom, Told: f.told}, nil
+	goTo := f.goTo
+	f.goTo = ""
+	return work.ForumView{Posts: slices.Clone(out), NewFrom: f.newFrom, GoTo: goTo, Told: f.told}, nil
 }
 
 func (f *fakeServer) Post(kind, text string, affects []string, replyTo string) (string, error) {
@@ -289,5 +292,81 @@ func TestPostingDoesNotStartAnotherPoll(t *testing.T) {
 	_, after := m.Update(cmd())
 	if after != nil {
 		t.Fatalf("the read after a post scheduled another tick: %T", after())
+	}
+}
+
+// A post the user went to in the window, from the away page or search, is
+// opened, so what's typed next answers it and not whatever was open before.
+func TestThePostTheUserWentTo(t *testing.T) {
+	forum := func() *fakeServer {
+		return &fakeServer{posts: []work.Post{
+			{ID: "p1", At: at(9, 0), From: work.From{Key: "1A1"}, Kind: "question", Text: "Which blue?"},
+			{ID: "p2", At: at(10, 0), From: work.From{Key: "1B1"}, Kind: "note", Text: "The kiln is on."},
+			{ID: "p3", At: at(11, 0), From: work.From{Key: "1C1"}, Kind: "note", Text: "Done."},
+		}}
+	}
+	answers := func(m *Model, srv *fakeServer, want string) {
+		t.Helper()
+		press(m, "Navy", "enter")
+		if len(srv.posted) != 1 || srv.posted[0].ReplyTo != want {
+			t.Errorf("it answers %+v, want %q", srv.posted, want)
+		}
+	}
+	srv := forum()
+	srv.goTo = "p1" // as the forum's page starts
+	m := view(t, srv, 100, 30)
+	answers(m, srv, "p1")
+
+	srv = forum()
+	m = view(t, srv, 100, 30)
+	m.show("p3")
+	srv.goTo = "p1" // while it's running, with nothing new
+	run(m, m.fetch(false))
+	answers(m, srv, "p1")
+
+	// Something half written stays an answer to what it was begun on.
+	srv = forum()
+	m = view(t, srv, 100, 30)
+	m.show("p3")
+	press(m, "Thanks")
+	run(m, m.fetch(false))
+	srv.goTo = "p1"
+	run(m, m.fetch(false))
+	if m.open != "p1" || m.writing || !strings.Contains(m.draft(), "Thanks") {
+		t.Errorf("on %q, writing %v, draft %q", m.open, m.writing, m.draft())
+	}
+	press(m, "enter", "enter")
+	if len(srv.posted) != 1 || srv.posted[0].ReplyTo != "p3" {
+		t.Errorf("it answers %+v", srv.posted)
+	}
+
+	// Typing that began before the page heard where the user went is for there.
+	srv = forum()
+	m = view(t, srv, 100, 30)
+	m.show("p3")
+	run(m, m.fetch(false))
+	press(m, "Na")
+	srv.goTo = "p1"
+	run(m, m.fetch(false))
+	press(m, "vy", "enter")
+	if len(srv.posted) != 1 || srv.posted[0].ReplyTo != "p1" || srv.posted[0].Text != "Navy" {
+		t.Errorf("typed at once, it answers %+v", srv.posted)
+	}
+
+	// A reply that didn't go, put back since the last read, was begun before.
+	for _, since := range []string{"", "Hm"} {
+		srv = forum()
+		m = view(t, srv, 100, 30)
+		m.show("p3")
+		press(m, "Thanks")
+		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // the answer comes below
+		run(m, m.fetch(false))
+		press(m, since)
+		m.Update(postedMsg{draft: draft{kind: "note", text: "Thanks", replyTo: "p3"}, err: errors.New("timeout")})
+		srv.goTo = "p1"
+		run(m, m.fetch(false))
+		if m.replyTo != "p3" || m.writing {
+			t.Errorf("with %q typed since, a reply that didn't go is now to %q, writing %v", since, m.replyTo, m.writing)
+		}
 	}
 }

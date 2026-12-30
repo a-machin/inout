@@ -305,6 +305,8 @@ func TestRestartRunsTheCallersCheckout(t *testing.T) {
 }
 
 func TestAPortSomethingElseHas(t *testing.T) {
+	defer func(was time.Duration) { lsofWait = was }(lsofWait)
+	lsofWait = busy // it takes seconds beside other tests
 	w := devWorldWith(t)
 	w.add()
 	ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port))

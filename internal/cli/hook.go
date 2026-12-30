@@ -135,9 +135,10 @@ type hookAnswer struct {
 	Taken   bool     `json:"taken"`
 	Context string   `json:"context,omitempty"`
 	Block   string   `json:"block,omitempty"`
-	Waits   []string `json:"waits,omitempty"`  // the waits whose ends are in there
-	Finish  bool     `json:"finish,omitempty"` // Finish up and stop is in there
-	Rules   bool     `json:"rules,omitempty"`  // the plugins' instructions are in there
+	Waits   []string `json:"waits,omitempty"`   // the waits whose ends are in there
+	Finish  bool     `json:"finish,omitempty"`  // Finish up and stop is in there
+	Rules   bool     `json:"rules,omitempty"`   // the plugins' instructions are in there
+	Stopped bool     `json:"stopped,omitempty"` // that the user stopped its command is in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -209,6 +210,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
 		defer stop()
 		call(ackCtx, "finish-given", tab, nil, nil)
+	}
+	if answer.Stopped {
+		// Until this it's told again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "stopped-given", tab, nil, nil)
 	}
 	if answer.Rules {
 		// Until this they're offered again.
@@ -397,8 +404,8 @@ func forumText(tab string) (string, forumGiven) {
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note
-// followed by any queued text, text for a PreToolUse, PostToolUse or
-// UserPromptSubmit, or a block on a Stop. It prints nothing when there is
+// followed by any queued text, text for a PreToolUse, PostToolUse,
+// PostToolUseFailure or UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 	var out any
@@ -409,7 +416,7 @@ func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 			text += "\n\n" + a.Context
 		}
 		out = specificOutput(event, text)
-	case (event == "PreToolUse" || event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
+	case (event == "PreToolUse" || event == "PostToolUse" || event == "PostToolUseFailure" || event == "UserPromptSubmit") && a.Context != "":
 		out = specificOutput(event, a.Context)
 	case event == "Stop" && a.Block != "":
 		out = struct {

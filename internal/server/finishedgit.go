@@ -341,6 +341,7 @@ func gitSaysIn(ctx context.Context, most time.Duration, root string, args ...str
 	ctx, cancel := context.WithTimeout(ctx, most)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Env = gitEnv()
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	return string(out), err

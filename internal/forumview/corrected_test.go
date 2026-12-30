@@ -125,3 +125,19 @@ func TestACorrectedQuestionStillNeedsYou(t *testing.T) {
 		}
 	}
 }
+
+// Going to a correction from elsewhere in the window opens it, and closing it
+// leaves the cursor on the row of the post it corrects.
+func TestGoingToACorrection(t *testing.T) {
+	srv := mapForum("")
+	m := view(t, srv, 100, 30)
+	srv.goTo = "p4"
+	run(m, m.fetch(false))
+	if m.open != "p4" {
+		t.Fatalf("open: %q", m.open)
+	}
+	press(m, "esc")
+	if i := m.cursorRow(); m.open != "" || m.laid().rows[i].id != "p1" {
+		t.Errorf("open %q, on the row of %q", m.open, m.laid().rows[i].id)
+	}
+}

@@ -214,7 +214,7 @@ func (m *Model) paletteChose(r settingRow, i int) {
 	}
 	from := m.placeValue(r)
 	v := r.choices[i].value
-	if v == p.now(r) && !r.misfit {
+	if v == p.now(r) && !r.misfit && !r.keeps() {
 		m.notice = r.label + ": it's " + from + " already"
 		return
 	}

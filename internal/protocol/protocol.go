@@ -305,6 +305,10 @@ const (
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
 	TypeForum = "forum"
+	// TypeForumAt says the user is going to the post with id Text in project
+	// Project's forum, so its tab opens it. The window sends it before it goes
+	// to the tab.
+	TypeForumAt = "forum-at"
 	// TypeForumSeen says a window opened project Project's forum, so the
 	// posts up to now count as seen.
 	TypeForumSeen = "forum-seen"
@@ -458,6 +462,9 @@ const (
 	// TypeSideClose, from a window, closes tab Tab's side view if it is
 	// still the one titled Title.
 	TypeSideClose = "side-close"
+	// TypeDevServer, from a window, does Op, "dev-start", "dev-stop" or "dev-restart", to
+	// dev server Name, a ServerInfo.Key, of project Project.
+	TypeDevServer = "dev-server"
 )
 
 // What inout restart and inout update ask first. A yes to one lets the program
@@ -779,6 +786,9 @@ type Message struct {
 	Topbar []Decoration `json:"topbar,omitempty"`
 	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
 	FocusMode *Focus `json:"focusMode,omitempty"`
+	// Stray is far too many programs that are in no tab, with a tabs message,
+	// nil for none.
+	Stray *Runaway `json:"stray,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
@@ -1309,8 +1319,11 @@ type SessionLink struct {
 // and Why says how). Where is the branch or folder it runs from and Commit what
 // that was at as By started it. Tab is the one it runs in, while it runs.
 type ServerInfo struct {
-	Tab    string `json:"tab,omitempty"`
-	Name   string `json:"name"`
+	Tab  string `json:"tab,omitempty"`
+	Name string `json:"name"`
+	// Key is what TypeDevServer calls it: its name, or a worktree's own one's
+	// name@checkout.
+	Key    string `json:"key,omitempty"`
 	State  string `json:"state"`
 	Port   int    `json:"port,omitempty"`
 	Where  string `json:"where,omitempty"`
