@@ -49,7 +49,7 @@ func (c *testClient) showFilled(on string, hidden ...string) {
 	c.t.Helper()
 	m := protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: on, Cols: 60, Rows: 20}}, Focused: on, Input: true}
 	for _, id := range hidden {
-		m.Behind = append(m.Behind, protocol.ShownTab{Tab: id, Cols: 40, Rows: 10, Pane: true})
+		m.HiddenPanes = append(m.HiddenPanes, protocol.ShownTab{Tab: id, Cols: 40, Rows: 10, Pane: true})
 	}
 	c.send(m)
 	c.took()

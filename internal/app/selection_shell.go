@@ -83,13 +83,13 @@ func (m *Model) SelectEverything() tea.Cmd {
 	if !m.awaiting {
 		m.leftTab = "" // a tab an empty project left out shows again
 		if nothing {
-			m.sentShown, m.sentBehind = nil, nil // the server has it left out too, whatever the last show said
+			m.sentShown, m.sentHidden = nil, nil // the server has it left out too, whatever the last show said
 		}
 		if m.focused != "" && !m.isTab(m.focused) {
 			m.setFocus(m.neighbour(nil, m.project)) // unless it has closed since
 		}
 		if m.picked {
-			m.sentShown, m.sentBehind = nil, nil // the server leaves the tab for the project picked, and has to be told again
+			m.sentShown, m.sentHidden = nil, nil // the server leaves the tab for the project picked, and has to be told again
 		}
 	}
 	m.syncShow()

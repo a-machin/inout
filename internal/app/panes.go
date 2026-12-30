@@ -159,7 +159,7 @@ func (m *Model) nextPane(gone string) string {
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab != gone {
 		return ""
 	}
-	for _, s := range slices.Concat(m.sentShown[1:], m.sentBehind) {
+	for _, s := range slices.Concat(m.sentShown[1:], m.sentHidden) {
 		if s.Pane && m.isTab(s.Tab) {
 			return s.Tab
 		}
@@ -167,9 +167,9 @@ func (m *Model) nextPane(gone string) string {
 	return ""
 }
 
-// behind is the panes of the open tab's split that aren't on screen, in the
+// panesHidden is the panes of the open tab's split that aren't on screen, in the
 // order they'd take the keys if it closed, each at the size it would then have.
-func (m *Model) behind() []protocol.ShownTab {
+func (m *Model) panesHidden() []protocol.ShownTab {
 	i := m.splitWith(m.focused)
 	if _, shown := m.shownSplit(); i < 0 || shown || m.nothingOpen() {
 		return nil

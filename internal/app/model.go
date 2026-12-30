@@ -296,7 +296,7 @@ type Model struct {
 	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
-	sentBehind  []protocol.ShownTab // and the panes it said are hidden
+	sentHidden  []protocol.ShownTab // and the panes it said are hidden
 	sentFocused string
 	sentStrip   string // the strip's tab, when the last show said A is in it
 	sentFrom    string // searchFrom as the last show had it
@@ -1053,7 +1053,7 @@ func (m *Model) syncShow() {
 		return
 	}
 	shown, focused := m.shown()
-	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip && slices.Equal(m.behind(), m.sentBehind) {
+	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip && slices.Equal(m.panesHidden(), m.sentHidden) {
 		return
 	}
 	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && m.sentNothingOver() {
@@ -1064,7 +1064,7 @@ func (m *Model) syncShow() {
 			m.leftTab = m.focused
 			// The server has stopped showing the tab, so going back to it
 			// is news, though nothing was sent meanwhile.
-			m.sentShown, m.sentBehind, m.sentFocused, m.sentStrip = nil, nil, "", ""
+			m.sentShown, m.sentHidden, m.sentFocused, m.sentStrip = nil, nil, "", ""
 		}
 		return
 	}
@@ -1084,7 +1084,7 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
-	m.sentBehind = m.behind()
+	m.sentHidden = m.panesHidden()
 	m.sentStrip = m.stripIn()
 	m.leftTab, m.toldTab = "", ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
@@ -1103,7 +1103,7 @@ func (m *Model) sendShow() {
 		m.moves++
 		asked = m.moves
 	}
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Behind: m.sentBehind, Asked: asked})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, HiddenPanes: m.sentHidden, Asked: asked})
 	m.inputShow = false
 }
 

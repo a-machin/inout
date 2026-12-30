@@ -326,8 +326,8 @@ func TestThePaneThatFillsThePanelClosingGoesToAnotherOfItsSplit(t *testing.T) {
 	h.m.fillPanel()
 	h.view()
 	show := h.srv.last(t, protocol.TypeShow)
-	if len(show.Shown) != 1 || len(show.Behind) != 2 || show.Behind[0].Tab != "b" || show.Behind[1].Tab != "c" {
-		t.Fatalf("shown %v, behind it %v", show.Shown, show.Behind)
+	if len(show.Shown) != 1 || len(show.HiddenPanes) != 2 || show.HiddenPanes[0].Tab != "b" || show.HiddenPanes[1].Tab != "c" {
+		t.Fatalf("shown %v, behind it %v", show.Shown, show.HiddenPanes)
 	}
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: list[1:]})
@@ -336,18 +336,18 @@ func TestThePaneThatFillsThePanelClosingGoesToAnotherOfItsSplit(t *testing.T) {
 	}
 	// The server has b at the size it's shown at now, so it's sized once.
 	now := h.srv.last(t, protocol.TypeShow).Shown
-	if was := show.Behind[0]; now[0].Cols != was.Cols || now[0].Rows != was.Rows {
+	if was := show.HiddenPanes[0]; now[0].Cols != was.Cols || now[0].Rows != was.Rows {
 		t.Fatalf("b was to be %v and is %v", was, now[0])
 	}
 	// With one pane left, and with none hidden, there's nothing more to say.
 	h.m.fillPanel()
 	show = h.srv.last(t, protocol.TypeShow)
-	if len(show.Behind) != 1 || show.Behind[0].Cols != show.Shown[0].Cols || show.Behind[0].Rows != show.Shown[0].Rows {
-		t.Fatalf("shown %v, behind it %v", show.Shown, show.Behind)
+	if len(show.HiddenPanes) != 1 || show.HiddenPanes[0].Cols != show.Shown[0].Cols || show.HiddenPanes[0].Rows != show.Shown[0].Rows {
+		t.Fatalf("shown %v, behind it %v", show.Shown, show.HiddenPanes)
 	}
 	h.m.fillPanel()
-	if show = h.srv.last(t, protocol.TypeShow); len(show.Behind) != 0 {
-		t.Fatalf("behind %v with every pane on screen", show.Behind)
+	if show = h.srv.last(t, protocol.TypeShow); len(show.HiddenPanes) != 0 {
+		t.Fatalf("behind %v with every pane on screen", show.HiddenPanes)
 	}
 }
 
