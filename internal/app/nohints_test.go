@@ -255,6 +255,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 	// A session in some of these lists is called "5J1 Esc back to Claude", cut
 	// short where there's no room, and another says it's doing that.
 	session5J1 := []string{"5J1 Esc", "● Esc", "esc back to C"}
+	// "Rename tab ^b r" in the palette, with "Close tab" on the row under it.
+	renameThenClose := []string{"^b r Close tab"}
 	states := []state{
 		{name: "the terminal", open: focused(BlockTerminal), bar: terminal},
 		{name: "Everything", open: focused(BlockEverything), bar: everything},
@@ -270,8 +272,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "Everything's lists", open: func(t *testing.T) *harness { return with(everythingWindow(t), BlockList) }, bar: session, but: session5J1},
 		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · x close · k back to list · esc back to session"},
 		{name: "search", open: func(t *testing.T) *harness { return searchFrom(t, "t1", BlockList) }, bar: "⏎ go to it · tab next group · ↑/↓ move · esc cancel", but: session5J1},
-		{name: "the palette", open: focused(BlockTerminal, "ctrl+alt+p"), bar: "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close"},
-		{name: "the palette, normal mode", open: focused(BlockTerminal, "ctrl+alt+p", "esc"), bar: "⏎ go · tab next group · j/k move · ⌥t open only · ⌥s closed only · esc close"},
+		{name: "the palette", open: focused(BlockTerminal, "ctrl+alt+p"), bar: "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close", but: renameThenClose},
+		{name: "the palette, normal mode", open: focused(BlockTerminal, "ctrl+alt+p", "esc"), bar: "⏎ go · tab next group · j/k move · ⌥t open only · ⌥s closed only · esc close", but: renameThenClose},
 		{name: "help", open: focused(BlockTerminal, "ctrl+shift+?"), bar: "/ search · j/k scroll · ^d/u half · esc close"},
 		{name: "help, searching", open: focused(BlockTerminal, "ctrl+shift+?", "/"), bar: "⏎ find · esc esc cancel"},
 		{name: "the move picker", open: picking("5J1"), bar: "⏎ move here · ↑/↓ move · esc cancel", but: session5J1},
