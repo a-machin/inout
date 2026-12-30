@@ -31,7 +31,7 @@ And only when you aren't there already:
 ## When it goes
 
 - You dismiss it. Nothing is answered: the session goes on showing as needing you, and the same question brings no second card.
-- You answer: a prompt of your own to a session that flagged, or the decision being answered in any pane.
+- You answer: a prompt of your own to a session that flagged, an answer in its question box, enter in a tab whose agent isn't Claude (which tells InOut of no prompt), or the decision being answered in any pane.
 - It's settled some other way: the session clears its flag, the decision stops blocking it, or the session ends.
 
 Going to the session hides it while you're there. Leave with nothing answered and it's back, as the session is still stuck.
@@ -42,7 +42,7 @@ It's kept with the tab, so it's there after InOut restarts. A decision's card co
 
 It never takes a key by itself. `ctrl+shift+g` goes to what the card is about, as it does for a corner message, and to a blocking decision when that's what it is.
 
-The prefix then `j` gives the card the keys, as `Z` does for a pane's edge: `g` or enter goes to the session, `x` dismisses, `n` and `p` step through several, and esc gives the keys back. `g` is the same letter as in InOut's own question boxes. By mouse: a click on the card goes, `×` dismisses and `+2 more ›` steps.
+The prefix then `j` gives the card the keys, as `Z` does for a pane's edge: `g` or enter goes to the session, `x` dismisses, `n` and `p` step through several, and esc or dismissing the last one gives the keys back. `g` is the same letter as in InOut's own question boxes. By mouse: a click on the card goes, `×` dismisses and `+2 more ›` steps.
 
 ## Where it's drawn
 
@@ -55,13 +55,13 @@ It's a second one of the overlays the corner message is, so it's over every view
 
 ## How it's kept
 
-The tab's `claude.Session` holds what it flagged (`Stuck`), when, and whether that was dismissed, and `TabRecord.StuckDone` the ids of the decisions whose card was dismissed. `Look` can't carry it: going to a tab clears that. The server works out each tab's card (`TabInfo.Stuck`), so every window shows and drops the same one, and wakes itself once when a card that waits for the 5 minutes is due. The window adds no timer and reads no file.
+The tab's `claude.Session` holds its own flag (`StuckOwn`) and a main agent's (`StuckTold`), so clearing one leaves the other, and the words of those dismissed since you last answered (`StuckDone`), and `TabRecord.StuckDone` the ids of the decisions whose card was dismissed. `Look` can't carry it: going to a tab clears that. The server works out each tab's card (`TabInfo.Stuck`), so every window shows and drops the same one, and wakes itself once when a card that waits for the 5 minutes is due. The window adds no timer and reads no file.
 
 The plugin says which decisions block a tab in a new optional field of `tab/attention`, `about` (each an id and a title). A plugin from before that has the card say "Is blocked on a decision", with no title.
 
 ## Settings
 
-One, "When a session is stuck on you": `notification` (as before), `card` (the default) or `box`. The screen with the two sliders is the second part and has a design of its own. Until it's in, `box` isn't offered.
+One, "When a session is stuck on you": `notification` (as before), `card` (the default) or `box`. An agent's change to it asks you first, as only you decide how you hear. The screen with the two sliders is the second part and has a design of its own. Until it's in, `box` isn't offered.
 
 ## Our calls
 
@@ -69,5 +69,7 @@ One, "When a session is stuck on you": `notification` (as before), `card` (the d
 - 5 minutes for "you're talking to it".
 - No words added to what agents are told. The flag tool already says "only when you're stuck on them", and a decision already says whether it blocks.
 - Dismissing says nothing to the session.
+- The same question means the same words. Reworded, it's a new card.
+- A flag and a blocking decision on one session show on one card, and dismissing takes both. Answering the decision leaves the flag's card until the session clears it, as InOut can't tell whether they were about the same thing.
 
 Token use: none.

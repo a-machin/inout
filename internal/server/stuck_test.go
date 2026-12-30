@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -122,12 +124,12 @@ func TestACardWaitsWhileTheUserIsTalking(t *testing.T) {
 // A new conversation isn't stuck on what the last one was.
 func TestAnotherConversationHasNoCard(t *testing.T) {
 	s := claude.Session{ID: "one"}
-	s.FlagStuck("Which colour?", time.Now())
-	if s, _ := claude.Apply(s, claude.Event{Name: "SessionStart", SessionID: "one", Source: "resume"}, time.Now()); s.Stuck == "" {
+	s.FlagStuck("Which colour?", "", time.Now())
+	if s, _ := claude.Apply(s, claude.Event{Name: "SessionStart", SessionID: "one", Source: "resume"}, time.Now()); len(s.StuckFlags()) == 0 {
 		t.Error("the same conversation resumed forgot it")
 	}
-	if s, _ := claude.Apply(s, claude.Event{Name: "SessionStart", SessionID: "two", Source: "clear"}, time.Now()); s.Stuck != "" {
-		t.Errorf("another is stuck on %q", s.Stuck)
+	if s, _ := claude.Apply(s, claude.Event{Name: "SessionStart", SessionID: "two", Source: "clear"}, time.Now()); len(s.StuckFlags()) != 0 {
+		t.Errorf("another is stuck on %+v", s.StuckFlags())
 	}
 }
 
@@ -188,6 +190,10 @@ func TestAnOlderDecisionsPluginHasACard(t *testing.T) {
 	if s := stuckOn(srv, id); s != nil {
 		t.Fatalf("dismissed, and the card is %+v", s)
 	}
+	srv.setAttention(id, "decisions", "blocked on 2 decisions", "")
+	if stuckOn(srv, id) == nil {
+		t.Fatal("a second decision brought no card")
+	}
 }
 
 // A card, and one that was dismissed, are as they were after a restart.
@@ -212,5 +218,89 @@ func TestCardsAreKept(t *testing.T) {
 	srv.dismissStuck(id, was.ID)
 	if s := kept(); s != nil {
 		t.Fatalf("dismissed, and kept as %+v", s)
+	}
+}
+
+// A session's own flag and a main agent's are kept apart: clearing its own
+// leaves the other's card, or leaves it dismissed.
+func TestClearingItsOwnFlagLeavesTheMainAgents(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	both := func() {
+		t.Helper()
+		for _, told := range []bool{false, true} {
+			line := map[bool]string{false: "Which colour?", true: "Sign in to the shop"}[told]
+			if _, err := srv.lookStuck(id, line, told); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	both()
+	if s := stuckOn(srv, id); s == nil || s.Flag != "Sign in to the shop · Which colour?" {
+		t.Fatalf("the card is %+v", s)
+	}
+	ts.takeLook(id) // the user has been there
+	lookCall(t, srv, id, "")
+	if s := stuckOn(srv, id); s == nil || s.Flag != "Sign in to the shop" {
+		t.Fatalf("after clearing its own, the card is %+v", s)
+	}
+	both()
+	srv.dismissStuck(id, stuckOn(srv, id).ID)
+	lookCall(t, srv, id, "")
+	if s := stuckOn(srv, id); s != nil {
+		t.Fatalf("a dismissed one came back as %+v", s)
+	}
+	both()
+	if s := stuckOn(srv, id); s != nil {
+		t.Fatalf("cleared and raised again in the same words, it came back as %+v", s)
+	}
+	srv.userPrompted(id, time.Now().Add(-time.Hour))
+	both()
+	if stuckOn(srv, id) == nil {
+		t.Fatal("asked again after an answer, there's no card")
+	}
+}
+
+// A flag raised while the user is on the tab is what the card says from then on.
+func TestTheCardSaysTheLatestQuestion(t *testing.T) {
+	srv, _, id, other, c := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	c.show(id, 80, 24, id)
+	eventually(t, 5*time.Second, "the flag to be shown", func() bool {
+		got, _ := lookCall(t, srv, id, "Which shape?")
+		return got == "shown"
+	})
+	c.show(other, 80, 24, other)
+	if s := stuckOn(srv, id); s == nil || s.Flag != "Which shape?" {
+		t.Fatalf("the card is %+v", s)
+	}
+}
+
+// Picking an answer in a question box sends no prompt, and is an answer.
+func TestAnsweringAQuestionBoxSettlesTheCard(t *testing.T) {
+	srv, hook, _ := pointsTab(t, false)
+	id := srv.tabs.List()[0].Record.ID
+	lookCall(t, srv, id, "Which colour?")
+	hook(claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	if stuckOn(srv, id) == nil {
+		t.Fatal("another tool took the card away")
+	}
+	hook(claude.Event{Name: "PostToolUse", ToolName: "AskUserQuestion"})
+	if s := stuckOn(srv, id); s != nil {
+		t.Fatalf("answered, and the card is %+v", s)
+	}
+}
+
+// An agent that isn't Claude tells InOut of no prompt: enter is the answer.
+func TestEnterAnswersAnotherAgent(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	lookCall(t, srv, id, "Which colour?")
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+	if stuckOn(srv, id) == nil {
+		t.Fatal("enter in a tab with no such agent took the card away")
+	}
+	ts.update(id, func(r *store.TabRecord) bool { r.Kind = agentKind; return true })
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+	if s := stuckOn(srv, id); s != nil {
+		t.Fatalf("answered, and the card is %+v", s)
 	}
 }

@@ -36,12 +36,25 @@ const (
 func (m *Model) stuckCards() []*protocol.TabInfo {
 	var out []*protocol.TabInfo
 	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
-		if t.Stuck != nil && m.tellsWith(t) == settings.StuckCard && m.tabInFocus(t) && !m.lookingAt(*t) {
+		if t.Stuck != nil && m.tellsWith(t) == settings.StuckCard && m.tabInFocus(t) && !m.at(t) {
 			out = append(out, t)
 		}
 	}
 	slices.SortFunc(out, byStuck)
 	return out
+}
+
+// at reports whether the user is looking at t with nothing over it but its own
+// float. Under a page or one of the shared floats it isn't seen, and those
+// have it only when it's the session in them.
+func (m *Model) at(t *protocol.TabInfo) bool {
+	if m.inFloat(t.ID) {
+		return true
+	}
+	if f := m.openScope(); f != nil {
+		return cmp.Or(f.tab, f.found(m)) == standsFor(t)
+	}
+	return !isPage(m.bottomFloat()) && m.lookingAt(*t)
 }
 
 // byStuck puts a before b when it has been stuck longer.
@@ -121,18 +134,26 @@ func (m *Model) stepCard(by int) {
 }
 
 // dismissCard takes the card showing down in every window. Nothing is answered.
+// After the last one the keys go back, as what's typed next is for the session.
 func (m *Model) dismissCard() {
-	t, _ := m.shownCard()
+	t, others := m.shownCard()
 	if t == nil {
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeStuckDismiss, Tab: t.ID, Name: t.Stuck.ID})
+	if others == 0 && m.mode == modeCard {
+		m.leaveCard()
+	}
 }
 
 // useCard gives the card the keys.
 func (m *Model) useCard() {
 	if t, _ := m.shownCard(); t == nil {
 		m.notice = noCard
+		return
+	}
+	if m.overlayRect(cardOverlay{}).W == 0 {
+		m.notice = "The window is too small for the card"
 		return
 	}
 	m.mode = modeCard
@@ -197,6 +218,15 @@ func stuckReason(s *protocol.Stuck) string {
 		return "Is " + cleanWhole(s.Waits)
 	}
 	return "Can't go on without you: " + cleanWhole(s.Flag)
+}
+
+// stuckAlso is what s is stuck on besides, "" for nothing: dismissing the card
+// dismisses that too, so it has to say it.
+func stuckAlso(s *protocol.Stuck) string {
+	if s.Flag == "" || s.Decision == "" && s.Waits == "" {
+		return ""
+	}
+	return "Also: " + cleanWhole(s.Flag)
 }
 
 // cardOverlay is the card as an overlay.
@@ -289,6 +319,9 @@ func (m *Model) cardLines(t *protocol.TabInfo, others, w int) []string {
 	reason := strings.Split(ansi.Wrap(stuckReason(t.Stuck), w, ""), "\n")
 	if len(reason) > cardReason {
 		reason = append(reason[:cardReason-1], ansi.Truncate(strings.Join(reason[cardReason-1:], " "), w, "…"))
+	}
+	if also := stuckAlso(t.Stuck); also != "" {
+		reason = append(reason, ansi.Truncate(also, w, "…"))
 	}
 	for _, line := range reason {
 		out = append(out, fill(seg(strings.TrimSpace(line), th.Text, false), ""))
@@ -383,6 +416,18 @@ func (o cardOverlay) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	return nil
 }
 
+// cardClick is a click while the card has the keys. One off the card gives
+// them back, and does no more.
+func (m *Model) cardClick(x, y int) tea.Cmd {
+	o := cardOverlay{}
+	r := m.overlayRect(o)
+	if !within(r, x, y) {
+		m.leaveCard()
+		return nil
+	}
+	return o.Mouse(m, BlockMouse{X: x - r.X, Y: y - r.Y, Button: tea.MouseLeft})
+}
+
 func (o cardOverlay) HoverAt(m *Model, x, y int) hoverSpot {
 	r := m.overlayRect(o)
 	_, others := m.shownCard()
@@ -402,6 +447,8 @@ func (m *Model) besideCard(r Rect) Rect {
 	}
 	if r.Y = card.Y + card.H; r.Y+r.H > m.shellLayout().Bar.Y {
 		r.Y = card.Y - r.H
+	} else if row, ok := m.typingRow(); ok && row >= r.Y && row < r.Y+r.H && row+1+r.H <= m.shellLayout().Bar.Y {
+		r.Y = row + 1 // off the line being typed on
 	}
 	return r
 }

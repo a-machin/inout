@@ -51,7 +51,7 @@ func cleanBlocked(plugin string, about []blockedOn) []blockedOn {
 // could name them calls only for that, so its call is one with no title.
 func (c pluginCall) on() []blockedOn {
 	if len(c.about) == 0 && c.plugin == "decisions" {
-		return []blockedOn{{ID: c.plugin + "/since " + strconv.FormatInt(c.at.Unix(), 10)}}
+		return []blockedOn{{ID: c.plugin + "/since " + strconv.FormatInt(c.at.Unix(), 10) + " " + c.text}}
 	}
 	return c.about
 }
@@ -60,20 +60,42 @@ func (c pluginCall) on() []blockedOn {
 // the user isn't there to see has a card too.
 func (s *Server) lookStuck(id, line string, told bool) (string, error) {
 	said, err := s.look(id, line, told)
-	if err != nil || said != "flagged" {
+	if err != nil {
 		return said, err
 	}
 	if !s.isShell(id) {
 		id = s.lookTab(id)
 	}
 	s.tabs.changeClaude(id, func(c *claude.Session) bool {
-		if c.Look == "" {
-			return false // they've been there already
+		own, other := line, ""
+		if told {
+			own, other = "", line
 		}
-		c.FlagStuck(c.Look, s.clock())
+		// They've read one raised while they were there, which needs no card
+		// unless it's what the last one now says.
+		if said != "flagged" && (told || c.StuckOwn.Line == "") && (!told || c.StuckTold.Line == "") {
+			return false
+		}
+		c.FlagStuck(own, other, s.clock())
 		return true
 	})
 	return said, nil
+}
+
+// boxAnswered is the user answering tab id's Claude in a question box, if that's
+// what e is: no prompt follows it.
+func (s *Server) boxAnswered(id string, e claude.Event) {
+	if e.Name == "PostToolUse" && e.ToolName == "AskUserQuestion" && e.AgentID == "" {
+		s.userPrompted(id, s.clock())
+	}
+}
+
+// enterAnswers is the user pressing enter in tab id. An agent that isn't
+// Claude tells InOut of no prompt, so that is its answer.
+func (s *Server) enterAnswers(id string) {
+	if t := s.tabs.Get(id); t != nil && t.Record.Kind == agentKind {
+		s.userPrompted(id, s.clock())
+	}
 }
 
 // userPrompted is the user, and no agent, prompting tab id's session: that
@@ -98,10 +120,14 @@ func stuckNow(r store.TabRecord, blocked []pluginCall) *protocol.Stuck {
 			out.At = at
 		}
 	}
-	if c := r.Claude; c != nil && c.Stuck != "" && !c.StuckDone {
-		out.Flag = c.Stuck
-		ids = append(ids, "flag "+strconv.FormatInt(c.StuckAt.UnixNano(), 36))
-		since(c.StuckAt)
+	if r.Claude != nil {
+		var lines []string
+		for _, f := range r.Claude.StuckFlags() {
+			lines = append(lines, f.Line)
+			ids = append(ids, "flag "+strconv.FormatInt(f.At.UnixNano(), 36))
+			since(f.At)
+		}
+		out.Flag = strings.Join(lines, " · ")
 	}
 	for _, call := range blocked {
 		for _, b := range call.on() {
@@ -186,7 +212,7 @@ func (s *Server) dismissStuck(id, card string) {
 		if on.Flag != "" {
 			next := *r.Claude
 			next.Prompts = slices.Clone(next.Prompts)
-			next.StuckDone = true
+			next.DismissStuck()
 			r.Claude = &next
 		}
 		done := slices.Clone(r.StuckDone)

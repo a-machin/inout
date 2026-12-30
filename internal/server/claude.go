@@ -98,6 +98,7 @@ func (s *Server) registerClaudeCalls() {
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
+		s.boxAnswered(caller, a.Event)
 		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
@@ -737,7 +738,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		c := r.Claude
 		// A flag that A has seen is out, but the Session block goes on saying
 		// it until LookCleared.
-		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Stuck == "" {
+		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.StuckOwn.Line == "" && (!any || c.StuckTold.Line == "") {
 			return false
 		}
 		own, told := c.Flags()
@@ -759,9 +760,10 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		next.LookFlagged = false
 		if told == "" {
 			next.LookCleared = time.Now()
-			next.Unstick()
-		} else if next.Stuck != "" {
-			next.FlagStuck(told, next.StuckAt)
+		}
+		next.StuckOwn = claude.StuckOn{}
+		if any {
+			next.StuckTold = claude.StuckOn{}
 		}
 		r.Claude = &next
 		return true

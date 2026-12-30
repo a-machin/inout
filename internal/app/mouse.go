@@ -202,6 +202,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modePluginInput:
 		return nil, true // the field waits for its own keys, as the rename does
+	case modeCard:
+		return m.cardClick(x, y), true
 	case modeGrab:
 		m.leaveGrab() // a click anywhere puts the letters away, and does no more
 		return nil, true

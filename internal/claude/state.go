@@ -9,6 +9,7 @@ package claude
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -76,13 +77,14 @@ type Session struct {
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
-	// Stuck is the flag it can't go on past and StuckAt when it was raised,
-	// until the user answers or a session settles it. Unlike Look it stays when they
-	// go to the tab. StuckDone is that they dismissed the card about it.
-	// UserPromptAt is when they last prompted it, and no agent did.
-	Stuck        string    `json:"stuck,omitempty"`
-	StuckAt      time.Time `json:"stuckAt,omitzero"`
-	StuckDone    bool      `json:"stuckDone,omitempty"`
+	// StuckOwn and StuckTold are the flags it can't go on past, its own and a
+	// main agent's, until the user answers or they're cleared. Unlike Look they
+	// stay when the user goes to the tab. StuckDone is the words of those whose
+	// card the user dismissed since they last answered. UserPromptAt is when they
+	// last prompted it, and no agent did.
+	StuckOwn     StuckOn   `json:"stuckOwn,omitzero"`
+	StuckTold    StuckOn   `json:"stuckTold,omitzero"`
+	StuckDone    []string  `json:"stuckDone,omitempty"`
 	UserPromptAt time.Time `json:"userPromptAt,omitzero"`
 	// WorkFrom is the first prompt since the session was last asked its closing
 	// questions, and Changed that it has changed a file or committed since.
@@ -181,16 +183,45 @@ func (s *Session) SetFlags(own, told string) {
 	s.Look += own
 }
 
-// FlagStuck has s stuck on line, from now. The same line again is the same
-// question, dismissed if it was.
-func (s *Session) FlagStuck(line string, now time.Time) {
-	if s.Stuck != line {
-		s.Stuck, s.StuckAt, s.StuckDone = line, now, false
+// StuckOn is a flag a session can't go on past, and when it was raised.
+type StuckOn struct {
+	Line string    `json:"line"`
+	At   time.Time `json:"at"`
+}
+
+// stuckDoneKept is how many dismissed flags are kept for a session.
+const stuckDoneKept = 10
+
+// FlagStuck has s stuck on its flags, own and a main agent's, "" leaving that
+// one as it was. The same words again are the same question.
+func (s *Session) FlagStuck(own, told string, now time.Time) {
+	if own != "" && own != s.StuckOwn.Line {
+		s.StuckOwn = StuckOn{own, now}
+	}
+	if told != "" && told != s.StuckTold.Line {
+		s.StuckTold = StuckOn{told, now}
 	}
 }
 
-// Unstick has s stuck on nothing.
-func (s *Session) Unstick() { s.Stuck, s.StuckAt, s.StuckDone = "", time.Time{}, false }
+// StuckFlags is the flags s is stuck on that the user hasn't dismissed, a main
+// agent's first.
+func (s Session) StuckFlags() []StuckOn {
+	return slices.DeleteFunc([]StuckOn{s.StuckTold, s.StuckOwn}, func(f StuckOn) bool {
+		return f.Line == "" || slices.Contains(s.StuckDone, f.Line)
+	})
+}
+
+// DismissStuck has the user dismiss the flags s is stuck on.
+func (s *Session) DismissStuck() {
+	done := slices.Clone(s.StuckDone) // the old one may be read meanwhile
+	for _, f := range s.StuckFlags() {
+		done = append(done, f.Line)
+	}
+	s.StuckDone = done[max(len(done)-stuckDoneKept, 0):]
+}
+
+// Unstick has s stuck on nothing, with nothing dismissed.
+func (s *Session) Unstick() { s.StuckOwn, s.StuckTold, s.StuckDone = StuckOn{}, StuckOn{}, nil }
 
 // TurnOver reports whether s has finished its turn: it is done, or only
 // what it left in the background is still going, or it was started again and

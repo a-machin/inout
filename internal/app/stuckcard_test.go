@@ -286,3 +286,84 @@ func TestGoingFromTheCardInFocusMode(t *testing.T) {
 		t.Errorf("g went to %q, focus %+v", h.m.Selection().Tab, h.m.focusOn)
 	}
 }
+
+// The session under the overview or the main harness's float isn't being
+// looked at, so its card shows.
+func TestASessionUnderSomethingElseHasItsCard(t *testing.T) {
+	for _, keys := range [][]string{{"ctrl+b", "w"}, {"ctrl+b", "|"}} {
+		h := cardHarness(t, 120, 40, stuckTabs())
+		h.m.goTo("a")
+		if strings.Contains(cardText(h), "Kiln timer") {
+			t.Fatal("it shows for the session being looked at")
+		}
+		h.press(keys...)
+		if h.m.shell.float == nil {
+			t.Fatalf("%v opened nothing", keys)
+		}
+		if !strings.Contains(cardText(h)+cardAfterNext(h), "Kiln timer") {
+			t.Errorf("after %v there's no card for it:\n%s", keys, cardText(h))
+		}
+	}
+}
+
+// cardAfterNext is what the card after the one showing says.
+func cardAfterNext(h *harness) string {
+	h.m.stepCard(1)
+	return cardText(h)
+}
+
+// Dismissing the last card gives the keys back.
+func TestTypingGoesOnAfterTheLastDismissal(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs()[1:])
+	h.press("ctrl+b", "j", "x")
+	h.srv.last(t, protocol.TypeStuckDismiss)
+	h.press("z")
+	if m := h.srv.last(t, protocol.TypeKey); m.Tab != "d" {
+		t.Fatalf("the next key went to %+v", m)
+	}
+}
+
+// A decision doesn't hide what the session flagged as well, as dismissing takes both.
+func TestTheCardSaysBothThings(t *testing.T) {
+	tabs := stuckTabs()
+	tabs[0].Stuck.Flag = "Sign in to the shop"
+	said := cardText(cardHarness(t, 80, 24, tabs))
+	if !strings.Contains(said, "Which colour") || !strings.Contains(said, "Also: Sign in to the shop") {
+		t.Errorf("it says\n%s", said)
+	}
+}
+
+// The mouse works on the card while it has the keys, and off it gives them back.
+func TestTheMouseWhileTheCardHasTheKeys(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	h.press("ctrl+b", "j")
+	r := cardRect(h)
+	h.clicked(r.X+r.W-3, r.Y+1)
+	if m := h.srv.last(t, protocol.TypeStuckDismiss); m.Tab != "a" {
+		t.Fatalf("× sent %+v", m)
+	}
+	h.clicked(r.X+r.W+5, r.Y+r.H+5)
+	if h.m.mode != modeTab {
+		t.Fatalf("a click off it left mode %v", h.m.mode)
+	}
+}
+
+// A corner message moved from beside the card isn't put over the typed line.
+func TestAMovedCornerMessageIsOffTheTypedLine(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	h.m.startToast(&toast{tab: "c", kind: toastDone, until: h.m.now().Add(toastFor)})
+	for row := range 20 {
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "d", Focused: "d", Rows: 40, Full: true, Lines: map[int]string{0: "% "},
+			Cursor: &protocol.Cursor{X: 2, Y: row}})
+		c, at := h.m.cursorAt(), toastAt(h)
+		if c == nil || at.W == 0 {
+			t.Fatalf("at row %d the cursor is %+v and the message %+v", row, c, at)
+		}
+		if card := cardRect(h); card.Y > 2 {
+			continue // the card has moved, and the message is where it always is
+		}
+		if c.Y >= at.Y && c.Y < at.Y+at.H {
+			t.Errorf("typing at row %d, the message is at %+v", c.Y, at)
+		}
+	}
+}
