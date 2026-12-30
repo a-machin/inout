@@ -504,12 +504,20 @@ func TestFinishUpLostAtAStop(t *testing.T) {
 	t.Cleanup(func() { hookGives = was })
 	hookGives = 50 * time.Millisecond
 	srv, ts, dir := forumServer(t)
+	two, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
 	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 	srv.finishUp()
+	lostHook(t, srv, ts, two, "1C1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	if got := finishHook(t, srv, ts, two, "1C1", claude.Event{Name: "Stop"}); got.Block != finishText {
+		t.Errorf("one whose last tool call's hook was lost stopped with %+v", got)
+	}
 	if got := lostHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"}); got.Block != finishText {
 		t.Fatalf("its stop was answered %+v", got)
 	}
 	wantFinish(t, srv, one, "it to have stopped untold", func(r protocol.FinishRow) bool { return r.Told == 0 && r.Over() })
+	if got := finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "Now do the login page"}); strings.Contains(got.Context, finishText) {
+		t.Error("what the user asks of it next is answered with finish up and stop")
+	}
 }
 
 // A session's report wakes nobody that was asked to stop, nor a main agent that
@@ -551,4 +559,58 @@ func TestPostsWakeNoStoppedSession(t *testing.T) {
 	srv.finish.mu.Unlock()
 	srv.wakeAfterStop(pf)
 	eventually(t, busy, "the report to come once they carry on", func() bool { return strings.Contains(typed(oneOut), wakeText(report)) })
+}
+
+// Whoever the user has started since goes on being woken, and one he started
+// after an earlier stop is held by the next.
+func TestStopHoldsUntilTheUserStartsIt(t *testing.T) {
+	srv, ts, project, _, _ := budgetServer(t, "85", "finish")
+	dir := t.TempDir()
+	idle := func(key string) string {
+		id, _ := sessionTab(t, ts, dir, key, claude.Done)
+		inThe(ts, id, project)
+		return id
+	}
+	ended := func(id string, at time.Time) {
+		ts.update(id, func(r *store.TabRecord) bool {
+			c := *r.Claude
+			c.State, c.Since = claude.Done, at
+			r.Claude = &c
+			return true
+		})
+	}
+	holds := func(id string) bool {
+		r, _ := ts.listedRecord(id)
+		return srv.stopHolds(r, work.Post{From: work.From{Tab: "elsewhere", Key: "1D1"}})
+	}
+	main, other := idle("main"), idle("1C1")
+	ended(main, time.Now().Add(-time.Hour))
+	ended(other, time.Now().Add(-time.Hour))
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	if !holds(main) || !holds(other) {
+		t.Fatal("one that was idle when the budget was reached isn't held")
+	}
+	// The user prompts both, the main agent while its note still stands.
+	finishHook(t, srv, ts, main, "main", claude.Event{Name: "UserPromptSubmit", Prompt: "Look at the login page"})
+	ended(main, time.Now().Add(2*time.Second))
+	ended(other, time.Now().Add(2*time.Second))
+	if holds(main) || holds(other) {
+		t.Error("one the user has started since is held")
+	}
+
+	// Asked again later, by hand, they're idle once more.
+	then := time.Now().Add(time.Minute)
+	srv.setClock(func() time.Time { return then })
+	srv.finish.mu.Lock()
+	srv.finish.row(main).His = true
+	srv.finish.row(main).Quiet = false
+	srv.finish.mu.Unlock()
+	busyOne, _ := sessionTab(t, ts, dir, "1E1", claude.Working)
+	inThe(ts, busyOne, project)
+	if srv.finishUp() == 0 {
+		t.Fatal("nobody was asked")
+	}
+	if !holds(main) || !holds(other) {
+		t.Error("one he started after an earlier stop isn't held by the next")
+	}
 }

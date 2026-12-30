@@ -249,7 +249,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
 			ask(r, true)
 		}
 	}
@@ -307,6 +307,25 @@ func (s *Server) finishGiven(tab string) {
 	delete(f.giving, tab)
 }
 
+// finishTakeBack has what g was still be told, and reports whether there's
+// anyone to tell. f.mu must be held.
+func (s *Server) finishTakeBack(tab string, g *finishGiving) bool {
+	f := &s.finish
+	r := f.row(tab)
+	switch {
+	case g.row == nil && r == nil:
+		if f.on == nil {
+			f.on = map[string]string{}
+		}
+		f.on[tab] = g.of
+	case g.row != nil && r == g.row:
+		r.Told = time.Time{}
+	default:
+		return false
+	}
+	return true
+}
+
 // finishLost takes back g, which tab's hook never said it printed, so the next
 // one is handed it again.
 func (s *Server) finishLost(tab string, g *finishGiving) {
@@ -318,24 +337,18 @@ func (s *Server) finishLost(tab string, g *finishGiving) {
 		return
 	}
 	delete(f.giving, tab)
-	r, look := f.row(tab), false
-	switch {
-	case g.row == nil && r == nil:
-		if f.on == nil {
-			f.on = map[string]string{}
-		}
-		f.on[tab] = g.of
-	case g.row != nil && r == g.row:
-		r.Told = time.Time{}
+	look := false
+	if s.finishTakeBack(tab, g) && g.row != nil {
+		r := g.row
 		if g.atStop {
 			r.Held = false // nothing kept it going, so it has stopped
 			if rec, ok := s.tabs.listedRecord(tab); ok {
 				_, look = r.goes(finishDoes(rec, false), now)
 			}
 		}
-	default:
-		f.mu.Unlock()
-		return
+		if (g.atStop || !r.Stopped.IsZero()) && !r.Quiet {
+			r.CutOff = true // so what the user asks next isn't answered with it
+		}
 	}
 	f.mu.Unlock()
 	if look {
@@ -354,6 +367,12 @@ func (s *Server) finishTell(tab, session, event string) string {
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Claude waits for a turn's hooks before the one for its stop, so what one
+	// of them hasn't said it printed is lost, and this is the last chance.
+	if g := f.giving[tab]; g != nil && event == "Stop" {
+		delete(f.giving, tab)
+		s.finishTakeBack(tab, g)
+	}
 	if of, ok := f.on[tab]; ok {
 		delete(f.on, tab)
 		s.finishSave()
@@ -557,25 +576,24 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 	if r.ProjectID == "" || r.Kind == agentKind || p.From.Tab == "" && p.From.Key == "A" {
 		return false
 	}
-	budget, now := s.budgetStopped(r.ProjectID), s.now()
+	stoppedAt, budget := s.budgetStoppedAt(r.ProjectID)
+	now := s.now()
 	ended := finishedAt(r, s.wakeFactsOf(r.ID))
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	row := f.row(r.ID)
-	asked := row != nil && !row.waiting()
-	switch {
-	case asked && row.His:
-		return false
-	case budget:
-		return true
-	case f.free[r.ProjectID]:
-		return false
-	case asked:
-		return row.holds(r.ProjectID, now)
+	if row := f.row(r.ID); row != nil && !row.Quiet && !row.His {
+		return budget || !f.free[r.ProjectID] && row.holds(r.ProjectID, now)
 	}
 	// One that wasn't working when its project was asked, as a main agent often
-	// isn't, and hasn't been started since.
+	// isn't, waits until a turn has ended there since: the user started it, as
+	// no post does.
+	if budget && !ended.After(stoppedAt) {
+		return true
+	}
+	if f.free[r.ProjectID] {
+		return false
+	}
 	return slices.ContainsFunc(f.rows, func(o *finishRow) bool {
 		return o.Project == r.ProjectID && o.holds(r.ProjectID, now) && !ended.After(o.Asked)
 	})

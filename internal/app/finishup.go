@@ -102,7 +102,7 @@ func (m *Model) openFinish(asked bool) tea.Cmd {
 func (m *Model) askFinishUndo() {
 	starts, budgets := 0, 0
 	for _, r := range m.finishRows() {
-		if r.Told > 0 && r.Over() && r.Does != protocol.FinishClosed {
+		if r.Told > 0 && (r.Over() || r.Does == protocol.FinishBackground) && r.Does != protocol.FinishClosed {
 			starts++
 		}
 	}

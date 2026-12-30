@@ -87,7 +87,7 @@ A session waiting for another (`inout wait`, on its own branch) isn't woken whil
 
 ## Forum posts
 
-A post doesn't wake a session that was asked to stop, or one in a project its budget has stopped. An idle main agent in the same project counts too, until Ash prompts it himself. Otherwise each report would start a turn there, and maybe the next piece of work. The post waits, and comes with the session's next prompt or within seconds of the project no longer being stopped. Ash's own post does wake it.
+A post doesn't wake a session that was asked to stop, or one in a project its budget has stopped. A session in the same project that was idle then counts too, as a main agent often is, until Ash prompts it himself. Otherwise each report would start a turn there, and maybe the next piece of work. The post waits, and comes with the session's next prompt or within seconds of the project no longer being stopped. Ash's own post does wake it.
 
 This is by session (`stopHolds`), where `stopsNow` holds every project while one session is still stopped by hand. Posts are how sessions work together, so one he never starts again mustn't keep them from all the others.
 
@@ -107,7 +107,7 @@ For this, the Stop hook now passes Claude's last reply (up to 12,000 characters)
 
 ## A hook that gives up
 
-`inout hook` stops waiting for InOut after a second, so on a busy Mac it can miss what it was handed. It says so once it has printed Finish up and stop's words. If it hasn't within 10 seconds, the session goes back to not being told, the page says so, and its next hook is handed them again. The same goes for being told to carry on. If it was missed as the session stopped, the session has just stopped.
+`inout hook` stops waiting for InOut after a second, so on a busy Mac it can miss what it was handed. It says so once it has printed Finish up and stop's words. If it hasn't within 10 seconds, the session goes back to not being told, the page says so, and its next hook is handed them again. The same goes for being told to carry on. If it's missed after a tool call and the session then stops, it's told at the stop. If it's missed at the stop itself, the session has just stopped, and isn't told when Ash prompts it next. InOut restarting within those 10 seconds loses this, so the page can then say told of one that wasn't.
 
 ## Carrying on
 

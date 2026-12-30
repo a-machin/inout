@@ -90,4 +90,33 @@ func TestAnotherAccountsWeek(t *testing.T) {
 	want(12, "the second account's next")
 	give("login", 92, first)
 	want(92, "back on the first account")
+
+	// Every session is new, so none gave the first account's before.
+	then := time.Now().Add(accountQuiet + time.Minute)
+	give("notes", 20, second)
+	give("notes", 21, second)
+	want(92, "another at work while the first account is")
+	srv.setClock(func() time.Time { return then })
+	give("notes", 21, second)
+	want(92, "one whose figure stays the same")
+	give("notes", 22, second)
+	want(22, "one going up when the first account's hasn't for an hour")
+}
+
+// The account that isn't counted starting a new week doesn't make it count.
+func TestAnotherAccountsNewWeek(t *testing.T) {
+	srv, _, _ := forumServer(t)
+	give := func(tab string, week float64, resets time.Time) {
+		raw, _ := json.Marshal(weekUsage{Week: week, Resets: resets.Unix()})
+		srv.call(protocol.Message{Type: protocol.TypeCall, Op: "usage", Caller: tab, Args: raw})
+	}
+	now := time.Now()
+	give("login", 90, now.Add(72*time.Hour))
+	give("photo", 95, now.Add(2*time.Hour))
+	then := now.Add(3 * time.Hour)
+	srv.setClock(func() time.Time { return then })
+	give("photo", 1, then.Add(6*24*time.Hour))
+	if u, _ := srv.usageNow(); u.Week != 90 {
+		t.Errorf("it's %v, want 90", u.Week)
+	}
 }
