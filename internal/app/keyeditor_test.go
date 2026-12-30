@@ -698,8 +698,7 @@ func TestWaysOutOfWaiting(t *testing.T) {
 		"cancel":      func(h *harness) { clickOn(t, h, "Cancel", 1) },
 		"the frame": func(h *harness) {
 			r := h.m.openScope().Inner(h.m) // its top edge is the line above
-			h.update(tea.MouseClickMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
-			h.update(tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 1, Button: tea.MouseLeft})
+			h.clicked(r.X+5, r.Y-1)
 		},
 		"a heading":  func(h *harness) { clickOn(t, h, "ANY TIME", 1) },
 		"the room":   func(h *harness) { clickOn(t, h, "waiting for a key", 1) },
