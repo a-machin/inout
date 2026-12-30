@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -57,7 +56,6 @@ type devArgs struct {
 	Name  string            `json:"name,omitempty"`
 	Cwd   string            `json:"cwd,omitempty"`
 	Entry *devservers.Entry `json:"entry,omitempty"`
-	Call  string            `json:"call"` // this run's own
 }
 
 type devReply struct {
@@ -87,7 +85,6 @@ func Dev(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	if a.Cwd, err = os.Getwd(); err != nil {
 		return fail(err.Error())
 	}
-	a.Call = rand.Text()
 	ask := func(op string, limit time.Duration) (devReply, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()

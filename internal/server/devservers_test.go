@@ -347,7 +347,7 @@ func TestSessionsAreToldOfTheServers(t *testing.T) {
 	for _, n := range []int{5, 6, 20} {
 		w.srv.dev.change(func(d *devSaved) {
 			for _, e := range many[:n] {
-				agreeTo(d, w.project, e)
+				agreeTo(d, w.project, devSeen{entry: e, dir: w.repo})
 			}
 		})
 		if err := devservers.Write(devListFile(w.project), many[:n]); err != nil {
@@ -448,37 +448,6 @@ func TestTheUserIsShownAChangedCommandToo(t *testing.T) {
 	w.must("dev-start", w.a, devArgs{Name: "web"})
 	if _, q, err := w.do("dev-stop", shell, askNo, devArgs{Name: "web"}); err != nil || q != nil {
 		t.Errorf("their own stop: asked %+v, %v", q, err)
-	}
-}
-
-// A yes is to the command the question had, and no other.
-func TestAYesIsToWhatWasShown(t *testing.T) {
-	w := devWorldWith(t)
-	w.add()
-	change := func(more string) {
-		e := w.entry()
-		e.Command = append(e.Command, more)
-		if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	change("--one")
-	raw, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo, Call: "first"})
-	m := protocol.Message{Op: "dev-start", Caller: w.a, Args: raw}
-	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, raw); err != nil {
-		t.Fatal(err)
-	}
-	change("--two")
-	// Another call of the same session has the user asked about that one.
-	other, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo, Call: "second"})
-	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, other); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.srv.runFor(m, m.Op, raw); err != errChangedMeanwhile {
-		t.Errorf("a yes to --one with --two on the list: %v", err)
-	}
-	if w.started() != 0 {
-		t.Error("it ran")
 	}
 }
 

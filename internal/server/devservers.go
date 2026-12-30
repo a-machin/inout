@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,10 +75,27 @@ type devRun struct {
 
 // devSaved is dev-servers.json. Both go by project and then server.
 type devSaved struct {
-	// Agreed is each server exactly as it was when the user said yes to it.
-	Agreed map[string]map[string]devservers.Entry `json:"agreed"`
-	Runs   map[string]map[string]*devRun          `json:"runs"`
+	Agreed map[string]map[string]devAgreed `json:"agreed"`
+	Runs   map[string]map[string]*devRun   `json:"runs"`
 }
+
+// devAgreed is a server exactly as it was when the user said yes to it, and the
+// real folders they said yes to it in.
+type devAgreed struct {
+	Entry   devservers.Entry `json:"entry"`
+	Folders []string         `json:"folders,omitempty"`
+}
+
+// devSeen is what a question about a server showed, which a yes is to: what
+// runs and where, and for a stop or a restart which tab closes and who uses it.
+type devSeen struct {
+	entry    devservers.Entry
+	dir, tab string
+	using    []string
+}
+
+// devKey is what a tab that runs project's server name has as its Server.
+func devKey(project, name string) string { return project + "/" + name }
 
 // devList is the server's dev servers. Its mu may be held when Tabs' is taken,
 // never the other way round.
@@ -87,7 +105,6 @@ type devList struct {
 	lists    map[string][]devservers.Entry // each project's, as last read
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
-	shown    sync.Map                      // devAsk.asking -> the entry the user was asked about
 	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
 	saves    int // under mu
@@ -113,14 +130,21 @@ func (d *devList) load() {
 		d.saved = devSaved{}
 	}
 	if d.saved.Agreed == nil {
-		d.saved.Agreed = map[string]map[string]devservers.Entry{}
+		d.saved.Agreed = map[string]map[string]devAgreed{}
+	}
+	for _, agreed := range d.saved.Agreed {
+		for name, a := range agreed {
+			if a.Entry.Name != name || a.Entry.Check() != nil { // not InOut's writing
+				delete(agreed, name)
+			}
+		}
 	}
 	if d.saved.Runs == nil {
 		d.saved.Runs = map[string]map[string]*devRun{}
 	}
 	for _, runs := range d.saved.Runs {
 		for name, r := range runs {
-			if r == nil {
+			if r == nil || r.Entry.Name != name {
 				delete(runs, name)
 			}
 		}
@@ -179,11 +203,20 @@ func (d *devList) run(project, name string) (devRun, bool) {
 	return c, true
 }
 
+// agreed is whether the user has said yes to e as it is, in some folder.
 func (d *devList) agreed(project string, e devservers.Entry) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	was, ok := d.saved.Agreed[project][e.Name]
-	return ok && was.Same(e)
+	return ok && was.Entry.Same(e)
+}
+
+// agreedIn is whether they have for the real folder dir.
+func (d *devList) agreedIn(project string, e devservers.Entry, dir string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	was, ok := d.saved.Agreed[project][e.Name]
+	return ok && dir != "" && was.Entry.Same(e) && slices.Contains(was.Folders, dir)
 }
 
 // loadDev reads what's kept and each project's list, as the server starts.
@@ -248,12 +281,13 @@ func (s *Server) withRunning(project string, list []devservers.Entry) []devserve
 func (s *Server) adoptDev(project string, list []devservers.Entry) {
 	for _, t := range s.tabs.Listed() {
 		r := t.Record
-		if r.Server == "" || r.ProjectID != project || s.dev.knows(r.ID) {
+		name, ours := strings.CutPrefix(r.Server, devKey(project, ""))
+		if !ours || s.dev.knows(r.ID) {
 			continue
 		}
-		e, ok := devservers.Find(list, r.Server)
+		e, ok := devservers.Find(list, name)
 		if !ok {
-			e = devservers.Entry{Name: r.Server, Command: []string{"(not known)"}}
+			e = devservers.Entry{Name: name, Command: []string{"(not known)"}}
 		}
 		root := checkoutOf(r.Cwd)
 		run := devRun{Tab: r.ID, Entry: e, Root: root, Dir: r.Cwd, Branch: branchOf(root), By: "a session before InOut restarted", At: r.Created}
@@ -468,9 +502,6 @@ type devArgs struct {
 	Name  string            `json:"name,omitempty"`
 	Cwd   string            `json:"cwd,omitempty"`
 	Entry *devservers.Entry `json:"entry,omitempty"` // for dev-add
-	// Call is this run of inout dev's own, so two at once from one session
-	// don't share what the user was shown.
-	Call string `json:"call,omitempty"`
 }
 
 // devReply is what they answer.
@@ -489,9 +520,6 @@ type devAsk struct {
 	user        bool             // the user typed it themselves, in a shell of theirs
 	entry       devservers.Entry // Name's on the list, but for dev-add
 }
-
-// asking is which question a's is.
-func (a devAsk) asking() string { return a.op + " " + a.from + " " + a.Call }
 
 func (s *Server) registerDev() {
 	for op, do := range map[string]func(devAsk) (devReply, error){
@@ -574,33 +602,48 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 
 const devAddHint = `"inout dev add web --port 5173 -- npm run dev" puts one on its list, once the user has said yes`
 
-// devNeeds is a refusal that the user's yes takes away, nil when they have said it.
-func (s *Server) devNeeds(a devAsk, why string) error {
-	if a.user {
-		return nil
-	}
-	return s.devYes(a, why)
-}
-
-// devYes is devNeeds for what the user has to have seen, whoever typed the call:
-// the yes counts only for the server as the question had it.
-func (s *Server) devYes(a devAsk, why string) error {
-	if !s.hasYes(a.op, a.from) {
+// devYes is a refusal that the user's yes takes away, nil when they have said
+// it to just what seen has.
+func (s *Server) devYes(a devAsk, seen devSeen, why string) error {
+	about, yes := s.saidYesTo(a.op, a.from)
+	if !yes {
 		return needsYes{error: errors.New(why)}
 	}
-	if shown, ok := s.dev.shown.Load(a.asking()); !ok || !shown.(devservers.Entry).Same(a.entry) {
+	if shown, ok := about.(devSeen); !ok || !reflect.DeepEqual(shown, seen) {
 		return errChangedMeanwhile
 	}
 	return nil
 }
 
-// devAgreed is whether the user has said yes to a's server as it is now, and
-// else the refusal their yes takes away.
-func (s *Server) devAgreed(a devAsk) error {
-	if s.dev.agreed(a.project, a.entry) {
+// devSees is what a's call would do as things are now, and the checkout it
+// would run from.
+func (s *Server) devSees(a devAsk) (seen devSeen, root string, err error) {
+	seen.entry = a.entry
+	if r, ok := s.dev.run(a.project, a.Name); ok && (a.op == "dev-stop" || a.op == "dev-restart") && s.devLive(r) {
+		seen.tab, seen.using = r.Tab, s.devOthers(r, a.caller)
+	}
+	if a.op == "dev-stop" {
+		return seen, "", nil
+	}
+	root, seen.dir, err = s.devPlace(a)
+	if a.op == "dev-add" && errors.Is(err, errNoDevFolder) {
+		err = nil // the user is asked about its folder once it's started
+	}
+	return seen, root, err
+}
+
+// devMayRun is nil when the user has said yes to seen's command in its folder,
+// whoever typed the call, and keeps that. Else it's the refusal their yes takes
+// away.
+func (s *Server) devMayRun(a devAsk, seen devSeen) error {
+	if s.dev.agreedIn(a.project, seen.entry, seen.dir) {
 		return nil
 	}
-	return s.devYes(a, "the user hasn't agreed to it as it is on the list now")
+	if err := s.devYes(a, seen, "the user hasn't agreed to it, as it is on the list now and in that folder"); err != nil {
+		return err
+	}
+	s.dev.change(func(d *devSaved) { agreeTo(d, a.project, seen) })
+	return nil
 }
 
 // devOthers is the names of the sessions using r besides a's.
@@ -699,8 +742,12 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	others := s.devOthers(r, a.caller)
 	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root {
 		fmt.Fprintf(&b, "\nThat isn't your checkout, which is %s (%s), so your changes aren't in it. \"inout dev restart %s\" runs it from yours.", short(root), branchOf(root), a.Name)
-		if len(others) > 0 {
+		_, dir, err := s.devPlace(a)
+		switch {
+		case len(others) > 0:
 			b.WriteString(" The user would be asked first, as others are using it.")
+		case err == nil && !s.dev.agreedIn(a.project, a.entry, dir):
+			b.WriteString(" The user would be asked first, as it hasn't run there.")
 		}
 	}
 	if len(others) > 0 {
@@ -789,10 +836,14 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 		got.Text += "\nIt was running already, so nothing was started."
 		return got, err
 	}
-	if err := s.devAgreed(a); err != nil {
+	seen, root, err := s.devSees(a)
+	if err != nil {
 		return devReply{}, err
 	}
-	return s.launchDev(a, nil)
+	if err := s.devMayRun(a, seen); err != nil {
+		return devReply{}, err
+	}
+	return s.launchDev(a, seen, root, nil)
 }
 
 // restartDev stops a's server and starts it from a's checkout.
@@ -800,24 +851,32 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 	defer s.dev.turn(a.project, a.Name)()
 	r, had := s.dev.run(a.project, a.Name)
 	live := had && s.devLive(r)
-	if err := s.devAgreed(a); err != nil {
-		return devReply{}, err
-	}
-	if live && len(s.devOthers(r, a.caller)) > 0 {
-		if err := s.devNeeds(a, "other sessions are using it"); err != nil {
-			return devReply{}, err
-		}
-	}
-	if _, _, err := s.devPlace(a); err != nil {
+	seen, root, err := s.devSees(a)
+	if err != nil {
 		return devReply{}, err // before anything is stopped
 	}
+	if err := s.devMayClose(a, seen); err != nil {
+		return devReply{}, err
+	}
+	if err := s.devMayRun(a, seen); err != nil {
+		return devReply{}, err
+	}
 	if !live {
-		return s.launchDev(a, nil)
+		return s.launchDev(a, seen, root, nil)
 	}
 	if err := s.endDev(a, r); err != nil {
 		return devReply{}, err
 	}
-	return s.launchDev(a, r.Users) // they still use it, wherever it runs from
+	return s.launchDev(a, seen, root, r.Users) // they still use it, wherever it runs from
+}
+
+// devMayClose is nil when seen's server is nobody else's to lose, or the user
+// types the call or has said yes to it.
+func (s *Server) devMayClose(a devAsk, seen devSeen) error {
+	if len(seen.using) == 0 || a.user {
+		return nil
+	}
+	return s.devYes(a, seen, "other sessions are using it")
 }
 
 func (s *Server) stopDev(a devAsk) (devReply, error) {
@@ -826,10 +885,12 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 	if !had || !s.devLive(r) {
 		return devReply{State: devOff, Text: a.Name + " isn't running."}, nil
 	}
-	if len(s.devOthers(r, a.caller)) > 0 {
-		if err := s.devNeeds(a, "other sessions are using it"); err != nil {
-			return devReply{}, err
-		}
+	seen, _, err := s.devSees(a)
+	if err != nil {
+		return devReply{}, err
+	}
+	if err := s.devMayClose(a, seen); err != nil {
+		return devReply{}, err
 	}
 	if err := s.endDev(a, r); err != nil {
 		return devReply{}, err
@@ -837,8 +898,12 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 	return devReply{State: devOff, Text: a.Name + " has stopped."}, nil
 }
 
-// endDev closes r's tab and waits for its program to end.
+// endDev closes r's tab and waits for its program to end. The tab must say
+// itself that it runs a's server, as what's kept of runs is a file.
 func (s *Server) endDev(a devAsk, r devRun) error {
+	if tab, ok := s.tabs.listedRecord(r.Tab); !ok || tab.Server != devKey(a.project, a.Name) {
+		return fmt.Errorf("the tab noted for %s isn't its own, so nothing was closed", a.Name)
+	}
 	s.tabs.CloseFor(r.Tab, "inout "+strings.Replace(a.op, "-", " ", 1)+", by "+a.by)
 	return s.waitDevGone(a.Name, r.Tab)
 }
@@ -869,8 +934,26 @@ func (s *Server) useDev(a devAsk) {
 	})
 }
 
-// devPlace is the checkout a's server runs from, and its folder: the caller's
-// checkout, else the project's repo.
+// errNoDevFolder is a server with no folder it can run in.
+var errNoDevFolder = errors.New("no folder to run in")
+
+func errServerFolder(dir string) error {
+	return fmt.Errorf("its folder %s has gone or is another one now, so nothing was started", devservers.Quote([]string{dir}))
+}
+
+// isRealFolder is whether dir is a folder, and the one its path says: no part
+// of it is a link.
+func isRealFolder(dir string) bool {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real != dir {
+		return false
+	}
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
+}
+
+// devPlace is the checkout a's server runs from, and its real folder: the
+// caller's checkout, else the project's repo.
 func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 	root, known := s.devRoot(a)
 	if !known && !filepath.IsAbs(a.entry.Folder) {
@@ -878,25 +961,22 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 	}
 	root = cmp.Or(root, s.devRepo(a.project))
 	dir = a.entry.Dir(root)
-	if filepath.IsAbs(a.entry.Folder) {
-		root = checkoutOf(dir)
-	}
 	if dir == "" {
-		return "", "", fmt.Errorf("%s has no folder to run in: run this from a checkout, or give it a full path with --folder", a.Name)
+		return "", "", fmt.Errorf("%s has %w: run this from a checkout, or give it a full path with --folder", a.Name, errNoDevFolder)
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return "", "", fmt.Errorf("%s runs in %s, and there's no such folder", a.Name, dir)
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || !isRealFolder(real) {
+		return "", "", fmt.Errorf("%s has %w: there's no folder %s", a.Name, errNoDevFolder, devservers.Quote([]string{dir}))
 	}
-	return root, dir, nil
+	if filepath.IsAbs(a.entry.Folder) {
+		root = checkoutOf(real)
+	}
+	return root, real, nil
 }
 
-// launchDev starts a's server, which users use as well as a's session. Its turn
-// must be held, and none running.
-func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
-	root, dir, err := s.devPlace(a)
-	if err != nil {
-		return devReply{}, err
-	}
+// launchDev starts a's server in seen's folder, which devMayRun has let through,
+// for users as well as a's session. Its turn must be held, and none running.
+func (s *Server) launchDev(a devAsk, seen devSeen, root string, users []string) (devReply, error) {
 	if port := a.entry.Port; port != 0 && s.devTaken(port) {
 		if of := s.devOnPort(port); of != "" {
 			return devReply{}, fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
@@ -904,14 +984,12 @@ func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
 		return devReply{}, fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
 			port, portHolder(port), a.Name)
 	}
-	// What the user agreed to is kept only now, as this is what they said yes to.
-	s.dev.change(func(d *devSaved) { agreeTo(d, a.project, a.entry) })
-	run := devRun{Entry: a.entry, Root: root, Dir: dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(users)}
+	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(users)}
 	if !a.user && !slices.Contains(run.Users, a.caller) {
 		run.Users = append(run.Users, a.caller)
 	}
-	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: a.Name, Cwd: dir,
-		Name: a.Name, Argv: devArgv(s.tabs.cfg().Shell, a.entry.Command)})
+	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: devKey(a.project, a.Name), Cwd: seen.dir,
+		Name: a.Name, Argv: devArgv(s.tabs.cfg().Shell, seen.entry.Command)})
 	if err != nil {
 		return devReply{}, fmt.Errorf("%s couldn't be started: %w", a.Name, err)
 	}
@@ -973,12 +1051,18 @@ func (s *Server) devTaken(port int) bool {
 }
 
 // devArgv is command run by the user's shell as a login one with its rc file
-// read, so it finds what they'd find. The shell becomes the command.
+// read, so it finds what they'd find. The shell becomes the command. The words
+// go to it as arguments and never as text it reads, as each shell has its own
+// quoting.
 func devArgv(shell string, command []string) []string {
-	if !slices.Contains([]string{"sh", "bash", "zsh", "fish", "dash", "ksh"}, filepath.Base(shell)) {
-		shell = "/bin/sh"
+	name := filepath.Base(shell)
+	if name == "fish" {
+		return append([]string{shell, "-l", "-i", "-c", "exec $argv"}, command...)
 	}
-	return []string{shell, "-l", "-i", "-c", "exec " + devservers.Quote(command)}
+	if !slices.Contains([]string{"sh", "bash", "zsh", "dash", "ksh"}, name) {
+		shell, name = "/bin/sh", "sh"
+	}
+	return append([]string{shell, "-l", "-i", "-c", `exec "$@"`, name}, command...)
 }
 
 // portHolder says which program has port, " (node, process 123, in ~/recipe)",
@@ -1008,11 +1092,20 @@ func portHolder(port int) string {
 	return text + ")"
 }
 
-func agreeTo(d *devSaved, project string, e devservers.Entry) {
+// agreeTo keeps the user's yes to seen. One to a changed entry starts its
+// folders again.
+func agreeTo(d *devSaved, project string, seen devSeen) {
 	if d.Agreed[project] == nil {
-		d.Agreed[project] = map[string]devservers.Entry{}
+		d.Agreed[project] = map[string]devAgreed{}
 	}
-	d.Agreed[project][e.Name] = e
+	was := d.Agreed[project][seen.entry.Name]
+	if !was.Entry.Same(seen.entry) {
+		was = devAgreed{Entry: seen.entry}
+	}
+	if seen.dir != "" && !slices.Contains(was.Folders, seen.dir) {
+		was.Folders = append(slices.Clone(was.Folders), seen.dir)
+	}
+	d.Agreed[project][seen.entry.Name] = was
 }
 
 // addDev puts a's server on the project's list, in place of any with its name.
@@ -1025,8 +1118,14 @@ func (s *Server) addDev(a devAsk) (devReply, error) {
 	if on && was.Same(a.entry) && s.dev.agreed(a.project, a.entry) {
 		return devReply{Text: a.Name + " is on the list already, just so."}, nil
 	}
-	if err := s.devNeeds(a, "only the user can agree to a program InOut starts"); err != nil {
+	seen, _, err := s.devSees(a)
+	if err != nil {
 		return devReply{}, err
+	}
+	if !a.user {
+		if err := s.devYes(a, seen, "only the user can agree to a program InOut starts"); err != nil {
+			return devReply{}, err
+		}
 	}
 	defer s.dev.turn(a.project, "")() // one change to the list at a time
 	if list, err = s.devServers(a.project); err != nil {
@@ -1040,7 +1139,7 @@ func (s *Server) addDev(a devAsk) (devReply, error) {
 	if err := devservers.Write(devListFile(a.project), list); err != nil {
 		return devReply{}, err
 	}
-	s.dev.change(func(d *devSaved) { agreeTo(d, a.project, a.entry) })
+	s.dev.change(func(d *devSaved) { agreeTo(d, a.project, seen) })
 	if _, err := s.devServers(a.project); err != nil {
 		return devReply{}, err
 	}
@@ -1081,27 +1180,23 @@ func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (que
 		if err != nil {
 			return q, err
 		}
-		s.dev.shown.Store(a.asking(), a.entry)
+		seen, _, err := s.devSees(a)
+		if err != nil {
+			return q, err
+		}
+		q.about = seen
 		in := s.projectWords(a.project)
-		run, had := s.dev.run(a.project, a.Name)
-		var using []string
-		if had && s.devLive(run) {
-			using = s.devOthers(run, a.caller)
-		}
 		var body []string
-		if len(using) > 0 && op != "dev-add" {
-			body = append(body, "Using it now: "+strings.Join(using, ", ")+".")
+		if len(seen.using) > 0 {
+			body = append(body, "Using it now: "+strings.Join(seen.using, ", ")+".")
 		}
-		if op == "dev-restart" && len(using) > 0 {
-			_, dir, err := s.devPlace(a)
-			if err != nil {
-				return q, err
-			}
-			home, _ := os.UserHomeDir()
-			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", tildePath(run.Dir, home), tildePath(dir, home)))
+		runs := op != "dev-stop" && !s.dev.agreedIn(a.project, a.entry, seen.dir)
+		if op == "dev-restart" && len(seen.using) > 0 && !runs {
+			run, _ := s.dev.run(a.project, a.Name)
+			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))
 		}
-		if op == "dev-add" || op != "dev-stop" && !s.dev.agreed(a.project, a.entry) {
-			body = append(body, devWords(a.entry))
+		if op == "dev-add" || runs {
+			body = append(body, devWords(seen))
 		}
 		q.Body = strings.Join(body, "\n\n")
 		switch op {
@@ -1110,27 +1205,30 @@ func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (que
 		case "dev-restart":
 			q.Title, q.Yes = fmt.Sprintf("Restart %s's dev server %s?", in, a.Name), "restart it"
 		case "dev-start":
-			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? It isn't as you agreed to it", in, a.Name), "start it"
+			why := "It isn't as you agreed to it"
+			if s.dev.agreed(a.project, a.entry) {
+				why = "It hasn't run in this folder"
+			}
+			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? %s", in, a.Name, why), "start it"
 		default:
 			q.Title, q.Yes = fmt.Sprintf("Let InOut run a dev server, %s, for %s?", a.Name, in), "let it"
-			q.Body += "\n\nAny session in the project can then start it. InOut never starts it by itself."
+			q.Body += "\n\nAny session in the project can then start it there. InOut asks you about any other folder, and never starts it by itself."
 		}
 		return q, nil
 	}
 }
 
-// devWords is what e runs, for the user to say yes to.
-func devWords(e devservers.Entry) string {
-	where := "the checkout of whoever starts it"
-	switch {
-	case filepath.IsAbs(e.Folder):
-		where = e.Folder
-	case e.Folder != "":
-		where = e.Folder + " in " + where
+// devWords is what seen runs, for the user to say yes to.
+func devWords(seen devSeen) string {
+	e := seen.entry
+	text := "It runs: " + devservers.Quote(e.Command) + "\nIn: "
+	if seen.dir != "" {
+		text += devservers.Quote([]string{seen.dir})
+	} else {
+		text += "no folder yet, so you're asked again when it's started"
 	}
-	text := "It runs: " + devservers.Quote(e.Command) + "\nIn: " + where
 	if at := e.Address(); at != "" {
-		text += "\nAt: " + at
+		text += "\nAt: " + devservers.Quote([]string{at})
 		if e.URL != "" {
 			text += fmt.Sprintf(", port %d", e.Port)
 		}

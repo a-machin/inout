@@ -1009,6 +1009,9 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 }
 
 func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {
+	if rec.Server != "" && !isRealFolder(rec.Cwd) {
+		return nil, errServerFolder(rec.Cwd)
+	}
 	env := rec.Env
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)

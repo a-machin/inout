@@ -459,7 +459,11 @@ Each project can have a list of the programs it needs running, such as its site.
 
 One server runs one checkout's code, and everything says which. A session in another worktree is told the server isn't running its code, and can move it there with `restart`. When another session is using it, InOut asks you before it's stopped or restarted, and says who is.
 
-InOut only starts a command you've said yes to, exactly as it was then. If the list is changed some other way, the next start shows you the new command first, also when you start it yourself. It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs.
+InOut only starts a command you've said yes to, exactly as it was then and in that folder. The question shows both in full. A changed command is asked about again, and so is another folder, such as another worktree, the first time the server runs there, also when you start it yourself. Letters that could pass for others are shown as codes, and ones that can't be seen are refused.
+
+A yes isn't to what the files in the folder say: `npm run dev` runs whatever that folder's `package.json` has by then, and a session that can edit the folder can change it. InOut keeps your yes in `dev-servers.json`, which nothing protects from a program that runs as you: one that edits the file is believed when InOut next restarts.
+
+It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs.
 
 The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
 

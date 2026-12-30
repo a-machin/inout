@@ -104,3 +104,14 @@ SERVERS 2
 ## Our calls
 
 They're in the plan, `C09-plan.md` in the project's folder, for Ash to change.
+
+## What a yes covers (added after the merge reader's findings)
+
+- **Command and real folder together.** Links are followed first, so the question shows where it really runs. Each worktree is asked about once: it holds different code, and being asked once for each is cheap next to running code nobody agreed to. The other way, one yes for all of a repo's worktrees, was set aside because a project with no repo has no way to tell a worktree from a folder a session made.
+- **The yes carries what was shown.** The server keeps the entry, the folder, the tab that closes and who uses it with the answer, compares them as it acts, and drops them after. Nothing the caller sends picks between them.
+- **Words go to the shell as arguments** (`exec "$@"`, or `$argv` in fish), never as text it reads.
+- **A tab says itself which server it runs.** Stop and restart close only a tab with that mark, whatever `dev-servers.json` says.
+- **A folder that has gone, or has become a link, starts nothing**, also when the tab is reloaded.
+- **Kept with a taken port.** The yes is kept once given, whether or not the server then starts.
+
+Left as it is: `dev-servers.json` isn't protected. A program that runs as the user can edit it, and InOut believes it when it next restarts. A key to sign it with would be readable by the same programs, so the README says this instead. The files in an agreed folder can change too.

@@ -465,7 +465,7 @@ type Opening struct {
 	// ClaudeArgs go on a Claude tab's command line after its session and
 	// before its prompt (a plugin's appendSystemPrompt, addDirs and model).
 	ClaudeArgs []string
-	// Server is the project's dev server a command tab runs (Open only).
+	// Server is the dev server a command tab runs, its devKey (Open only).
 	Server string
 	// First puts the tab first among its project's tabs (OpenFor only).
 	First bool
@@ -505,6 +505,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	rec, first, err := ts.openingRecord(o, cwd)
 	if err != nil {
 		return nil, err
+	}
+	if o.Server != "" && rec.Cwd != cwd {
+		return nil, errServerFolder(cwd) // and not in the home folder, as others are
 	}
 	rec.Key, rec.Title = o.Key, o.Title
 	rec.Group, rec.Server = o.Group, o.Server

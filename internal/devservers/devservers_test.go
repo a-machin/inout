@@ -2,7 +2,6 @@ package devservers
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,10 +98,43 @@ func TestWhereItRunsAndAnswers(t *testing.T) {
 	}
 }
 
-func TestQuoteGivesTheShellTheSameWords(t *testing.T) {
-	words := []string{"a b", "it's", "$HOME", "", "x;y", "--port=1", "*"}
-	out, err := exec.Command("/bin/sh", "-c", `for w in `+Quote(words)+`; do printf '%s|' "$w"; done`).Output()
-	if err != nil || string(out) != strings.Join(words, "|")+"|" {
-		t.Errorf("the shell has %q, %v", out, err)
+// Nothing that doesn't show can be in what the user says yes to.
+func TestWhatDoesntShowIsRefused(t *testing.T) {
+	for _, c := range []string{"\u3164", "\u2800", "\ufe0f", "\U000e0101", "\u115f", "\uffa0", "\u034f", "\u200b", "\u00a0", "\u202e"} {
+		for i, e := range []Entry{web(), web(), web()} {
+			switch i {
+			case 0:
+				e.Command = []string{"npm", "run" + c}
+			case 1:
+				e.Folder = "site" + c
+			case 2:
+				e.URL = "http://recipe.example/" + c
+			}
+			if e.Check() == nil {
+				t.Errorf("%+v is let through", e)
+			}
+		}
+	}
+	e := web()
+	e.Command = []string{"-a", "npm"} // exec's, not a program
+	if e.Check() == nil {
+		t.Error("a command that starts with a dash is let through")
+	}
+}
+
+// No two lists of words are shown the same.
+func TestQuoteShowsEachWordAsItIs(t *testing.T) {
+	for want, words := range map[string][]string{
+		"npm run dev":  {"npm", "run", "dev"},
+		"'a b' c":      {"a b", "c"},
+		`'it'\''s' ''`: {"it's", ""},
+		`"caf\u00e9"`:  {"café"},
+		`"cafe\u0301"`: {"cafe\u0301"},
+		`'caf\u00e9'`:  {`caf\u00e9`},
+		`"a\x20\x20b"`: {"a  b"},
+	} {
+		if got := Quote(words); got != want {
+			t.Errorf("%q is shown as %s, not %s", words, got, want)
+		}
 	}
 }

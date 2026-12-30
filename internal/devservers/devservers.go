@@ -51,6 +51,9 @@ func (e Entry) Check() error {
 	if len(e.Command) == 0 || strings.TrimSpace(e.Command[0]) == "" {
 		return fmt.Errorf("%s needs a command to run", e.Name)
 	}
+	if strings.HasPrefix(e.Command[0], "-") {
+		return fmt.Errorf("%s's command starts with a dash, so the shell would take it as its own option", e.Name)
+	}
 	if n := len([]rune(Quote(e.Command))); n > maxCommand {
 		return fmt.Errorf("%s's command is %d characters and can be %d: put it in a script", e.Name, n, maxCommand)
 	}
@@ -77,9 +80,14 @@ func (e Entry) Check() error {
 	return nil
 }
 
+// brailleBlank counts as printable and has no dots.
+const brailleBlank = '\u2800'
+
+// shows is whether every character of s can be seen.
 func shows(s string) bool {
 	for _, r := range s {
-		if !unicode.IsPrint(r) || r == unicode.ReplacementChar {
+		if !unicode.IsPrint(r) || r == unicode.ReplacementChar || r == brailleBlank ||
+			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
 			return false
 		}
 	}
@@ -114,18 +122,26 @@ func (e Entry) Dir(root string) string {
 
 var plain = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
-// Quote is words as a shell takes them.
+// Quote is words to read, so that no two lists of them look the same: one that
+// isn't plain is in quotes, with letters outside ASCII, which can look like
+// others, and spaces in a row written as their codes. It's never run.
 func Quote(words []string) string {
 	out := make([]string, len(words))
 	for i, w := range words {
-		if plain.MatchString(w) {
+		switch {
+		case plain.MatchString(w):
 			out[i] = w
-		} else {
+		case strconv.QuoteToASCII(w) != `"`+escaped.Replace(w)+`"` || strings.Contains(w, "  "):
+			out[i] = strings.ReplaceAll(strconv.QuoteToASCII(w), "  ", `\x20\x20`)
+		default:
 			out[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
 		}
 	}
 	return strings.Join(out, " ")
 }
+
+// escaped is what QuoteToASCII does to a word of ASCII that all shows.
+var escaped = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 type file struct {
 	Servers []Entry `json:"servers"`

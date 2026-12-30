@@ -84,7 +84,7 @@ func (c *client) callAsking(m protocol.Message) {
 var errChangedMeanwhile = errors.New("what it would do changed while the user was being asked, so nothing was done: try again")
 
 func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
-	out, err := s.runFor(m, "", nil)
+	out, err := s.runFor(m, "", nil, nil)
 	var no needsYes
 	if !errors.As(err, &no) {
 		return out, err
@@ -115,7 +115,7 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 	if q.now, again.now = "", ""; !reflect.DeepEqual(again, q) {
 		return nil, errChangedMeanwhile
 	}
-	return s.runFor(m, op, args)
+	return s.runFor(m, op, args, q.about)
 }
 
 // saidYes is why answer, the ask call's, isn't a yes.
@@ -133,14 +133,22 @@ func saidYes(answer string, err error) error {
 	return nil
 }
 
+// givenYes is the user's yes to a call: with these args, and to what the
+// question was about (questionArgs.about).
+type givenYes struct {
+	args  json.RawMessage
+	about any
+}
+
 // runFor makes call m, with the user's yes to op with args when op isn't "". A
-// session's calls go one at a time, so none goes through on another's yes.
-func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage) (any, error) {
+// session's calls go one at a time, so none goes through on another's yes. about
+// is the question's.
+func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage, about any) (any, error) {
 	one, _ := s.yesTurns.LoadOrStore(m.Caller, new(sync.Mutex))
 	one.(*sync.Mutex).Lock()
 	defer one.(*sync.Mutex).Unlock()
 	if op != "" {
-		s.yesTo.Store(op+" "+m.Caller, args)
+		s.yesTo.Store(op+" "+m.Caller, givenYes{args, about})
 		defer s.yesTo.Delete(op + " " + m.Caller)
 	}
 	return s.run(m)
@@ -150,6 +158,15 @@ func (s *Server) runFor(m protocol.Message, op string, args json.RawMessage) (an
 func (s *Server) hasYes(op, caller string) bool {
 	_, yes := s.yesTo.Load(op + " " + caller)
 	return yes
+}
+
+// saidYesTo is what the user's yes to the op tab caller is making now was about.
+func (s *Server) saidYesTo(op, caller string) (about any, yes bool) {
+	given, yes := s.yesTo.Load(op + " " + caller)
+	if !yes {
+		return nil, false
+	}
+	return given.(givenYes).about, true
 }
 
 // tabWords is tab r in a question: its name, and where it is. Its number is put

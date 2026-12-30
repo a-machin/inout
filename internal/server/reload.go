@@ -486,7 +486,9 @@ var restartLaunched func(id string)
 // starts, not here: restart calls this with ts.mu held, and reading a role
 // can mean asking claude for its plugins.
 func restartRecord(rec store.TabRecord) store.TabRecord {
-	rec.Cwd = usableDir(rec.Cwd)
+	if rec.Server == "" { // the user agreed to a dev server in its folder only
+		rec.Cwd = usableDir(rec.Cwd)
+	}
 	rec.Modes = store.Modes{}
 	session := ""
 	switch {
