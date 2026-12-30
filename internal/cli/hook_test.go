@@ -570,3 +570,20 @@ func TestHookSaysHowToAnswerAnotherProject(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// A session InOut had to open in another folder is told so as it's resumed, and
+// not again after a /clear.
+func TestHookSaysTheFolderChanged(t *testing.T) {
+	for source, want := range map[string]bool{"resume": true, "clear": false, "resume another": false} {
+		source, other, _ := strings.Cut(source, " ")
+		session := "abc" + other
+		fake(t, 4242, nil)
+		var out bytes.Buffer
+		const note = "This session's worktree /src/kiln-fix has gone."
+		Hook(strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"`+session+`","source":"`+source+`"}`), &out,
+			envOf(map[string]string{"INOUT_TAB_ID": "3", "INOUT_START_NOTE": note, "INOUT_START_NOTE_FOR": "abc"}))
+		if got := strings.Contains(out.String(), `\n\n`+note+`"`); got != want {
+			t.Errorf("after %s it's told %v: %s", source, got, out.String())
+		}
+	}
+}

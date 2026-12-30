@@ -36,7 +36,12 @@ const (
 
 // asleepArgv is the program a sleeping session's tab runs: it only waits,
 // whatever is typed.
-var asleepArgv = []string{"/bin/sh", "-c", `trap '' INT QUIT TSTP; stty -echo; printf 'Asleep since it sat idle. It starts again when you open it.\r\n'; exec tail -f /dev/null`}
+var asleepArgv = waitingProgram("Asleep since it sat idle. It starts again when you open it.")
+
+// waitingProgram says text, which has no quotes in it, and waits.
+func waitingProgram(text string) []string {
+	return []string{"/bin/sh", "-c", `trap '' INT QUIT TSTP; stty -echo; printf '` + text + `\r\n'; exec tail -f /dev/null`}
+}
 
 // waitingArgs is what that shell becomes.
 var waitingArgs = []string{"tail", "-f", "/dev/null"}
@@ -222,7 +227,9 @@ func asleepRecord(r store.TabRecord) store.TabRecord {
 	c := *r.Claude
 	c.PID = 0
 	r.Claude, r.ClaudeSession = &c, c.ID
-	r = inUsableDir(r)
+	if _, gone := goneTree(r); !gone {
+		r = inUsableDir(r)
+	}
 	r.Argv, r.Modes, r.Asleep = asleepArgv, store.Modes{}, true
 	return r
 }
@@ -231,7 +238,10 @@ func asleepRecord(r store.TabRecord) store.TabRecord {
 // still is, so a post can be typed into it once its Claude is up.
 func awakeRecord(r store.TabRecord) store.TabRecord {
 	r = inUsableDir(r)
-	r.Argv, r.Modes, r.Asleep, r.Waking = awakeArgv(r), store.Modes{}, false, true
+	r.Modes, r.Asleep = store.Modes{}, false
+	if r.Kind != agentKind { // whose command agentAgain gives, and which has no prompt box to wait for
+		r.Argv, r.Waking = awakeArgv(r), true
+	}
 	return r
 }
 
@@ -247,7 +257,7 @@ func (s *Server) up(id string) bool {
 
 // wakeAsleep starts the Claude of tab id again if it is asleep, away from
 // the caller's goroutine. Nothing is typed into it until watchWaking
-// says it is up.
+// says it is up. One whose worktree has gone is left asleep (keptAsleep).
 func (s *Server) wakeAsleep(id string) {
 	if t := s.tabs.Get(id); t == nil || !t.Record.Asleep || s.tabs.wasLeftHalf(id) {
 		return // or finishReplacing is finding out what runs in it
@@ -263,6 +273,10 @@ func (s *Server) wakeAsleep(id string) {
 		for range 90 { // a reload of the tab may be under way
 			t := s.tabs.Get(id)
 			if t == nil || !t.Record.Asleep {
+				return
+			}
+			if _, gone := goneTree(t.Record); gone {
+				s.keptAsleep(id)
 				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
@@ -283,13 +297,20 @@ func (s *Server) wakeAsleep(id string) {
 }
 
 // wakeIfShown wakes tab id if it is asleep and a window still shows it in a
-// moment.
-func (s *Server) wakeIfShown(id string) {
+// moment. With its worktree gone the user is asked where it opens instead.
+func (s *Server) wakeIfShown(id string) { s.wakeIfIn(id, nil) }
+
+// wakeIfIn is wakeIfShown for a tab window c has gone to, the one to ask in.
+func (s *Server) wakeIfIn(id string, c *client) {
 	if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
 		return
 	}
 	time.AfterFunc(glance, func() {
-		if s.shownInWindow(id) {
+		switch {
+		case !s.shownInWindow(id):
+		case s.asksWhere(id):
+			s.askWhere(id, c)
+		default:
 			s.wakeAsleep(id)
 		}
 	})
@@ -491,6 +512,9 @@ func (in *tabInput) untilStarted(s *Server, typed time.Time) bool {
 		}
 		if !t.Record.Asleep {
 			return true
+		}
+		if s.asksWhere(in.id) {
+			return false // only the user starts it, by saying where
 		}
 		s.wakeAsleep(in.id)
 		if time.Since(typed) > startWait {

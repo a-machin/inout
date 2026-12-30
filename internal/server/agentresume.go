@@ -35,6 +35,7 @@ func resumeCommand(rec store.TabRecord, role roles.Role) ([]string, error) {
 		if rec.Renamed {
 			l.Name = rec.Name
 		}
+		l.Prompt = rec.StartNote
 		cmd, err := c.Command(l)
 		return cmd.Argv, err
 	}
@@ -128,13 +129,14 @@ func (ts *Tabs) agentAgain(rec store.TabRecord) store.TabRecord {
 	if agentConversation(rec) == "" {
 		return ts.leftShell(rec)
 	}
+	rec.StartNote = ts.startNote(rec) // its first message, as it has no hook to give it
 	role, _ := loadRole(rec.Role)
 	argv, err := resumeCommand(rec, role)
 	if err != nil {
 		log.Printf("server: tab %s can't be resumed, so it's a shell: %s", rec.ID, setupfile.Said(err.Error()))
 		return ts.leftShell(rec)
 	}
-	rec.Argv = argv
+	rec.Argv, rec.StartNote = argv, "" // it went with that
 	return rec
 }
 

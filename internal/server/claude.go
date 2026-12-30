@@ -238,6 +238,9 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			e.Own = en.ownLocked(e.Prompt)
 		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		if e.Name == "SessionStart" && e.Source == "resume" && en.tab.Record.StartNote != "" {
+			en.tab.Record.StartNote, changed = "", true // the hook gives it (see launchOnce)
+		}
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {
 			// /exit in a project's main agent closes its tab: kept, so that
 			// reopening it is the project's harness again, not a shell.

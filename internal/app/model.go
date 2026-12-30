@@ -309,10 +309,13 @@ type Model struct {
 
 	activeSent time.Time // when an active message was last sent
 
-	asks      []protocol.Message // InOut's own questions waiting to show, oldest first
-	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
-	offer     *offerPopup        // the offer pop-up, while it shows
-	offerDone map[string]bool    // offers picked here or in another window
+	asks []protocol.Message // InOut's own questions waiting to show, oldest first
+	// whereAsked asks where a sleeping session whose worktree has gone opens,
+	// waiting to show (see askedWhere).
+	whereAsked *protocol.Message
+	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer      *offerPopup        // the offer pop-up, while it shows
+	offerDone  map[string]bool    // offers picked here or in another window
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
@@ -453,6 +456,8 @@ type confirmation struct {
 	title, body       string
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
+	mainLabel         string // what m does, "" for no such answer (see askWhere)
+	main              func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
 	whole             bool      // v has
 	opened            time.Time // when a command's opened, whatever has been typed at it since

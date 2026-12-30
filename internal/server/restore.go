@@ -722,12 +722,20 @@ func forgetPrompts(r *store.TabRecord) {
 // runs this build's forum program, a board tab its board program and a notes
 // tab its notes editor, every other tab is a shell (which says what last ran
 // in it, and doesn't run it), and a folder that no
-// longer exists becomes its repo's main one, or $HOME, and is told. What was known of the old program's Claude (its process,
+// longer exists becomes its repo's main one, or $HOME, and is told. A session
+// whose folder was a worktree that has gone comes back asleep there instead (see
+// goneTree). What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays, and so does that it had
 // stopped part way (stillStopped). A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
+	if ts.stranded(rec) {
+		if !rec.Asleep {
+			ts.tellRestore(tildePath(rec.Cwd, os.Getenv("HOME")) + " has gone, so " + tabTitle(rec) + " stays asleep until you say where it opens")
+		}
+		return strandedRecord(rec, resumes(rec)), false
+	}
 	if dir, gone := insteadOf(rec); gone {
 		who, what := tabTitle(rec)+" came back in ", tildePath(rec.Cwd, os.Getenv("HOME"))+" has gone"
 		if rec.Kind == "shell" && !rec.Renamed { // its title is its folder
@@ -1040,11 +1048,18 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
+	if note := ts.startNote(rec); note != "" && rec.Kind == "claude" && !rec.Asleep {
+		env = append(slices.Clone(env), "INOUT_START_NOTE="+note, "INOUT_START_NOTE_FOR="+rec.ClaudeSession)
+	}
 	env = append(slices.Clip(env), shellEnv(rec)...)
 	if rec.Server != "" {
 		env = append(env, holder.RealCwdEnv+"=1") // looked at again as it starts
 	}
-	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
+	cwd := rec.Cwd
+	if rec.Asleep {
+		cwd = usableDir(cwd) // the program that waits can do so anywhere
+	}
+	pid, err := spawnHolder(rec.ID, launchArgv(rec), cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
@@ -1138,7 +1153,7 @@ func pruneHolderFiles(keep map[string]bool) {
 func inUsableDir(rec store.TabRecord) store.TabRecord {
 	dir, gone := insteadOf(rec)
 	switch {
-	case gone && dir == rec.Repo:
+	case gone && (dir == rec.Repo || rec.Worktree != nil && dir == rec.Worktree.Dir):
 		rec.Cwd = dir
 	case gone || dir == "":
 		rec.Cwd, rec.Repo = usableDir(dir), ""

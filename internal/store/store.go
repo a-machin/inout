@@ -29,6 +29,13 @@ type Modes struct {
 	ThemeNews bool `json:"themeNews,omitempty"`
 }
 
+// Worktree is a git worktree that isn't its repo's main folder: its top folder
+// and the branch checked out in it, "" for a commit with no branch.
+type Worktree struct {
+	Dir    string `json:"dir"`
+	Branch string `json:"branch,omitempty"`
+}
+
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
 // "claude", "agent" (any agent but Claude) or "command", or for InOut's own tabs "forum", "board" or
@@ -186,6 +193,13 @@ type TabRecord struct {
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
+	// Worktree is the git worktree Cwd is in, nil in a repo's main folder or no
+	// repo. It's kept once that has gone, when git may no longer say. It is
+	// replaced, never changed.
+	Worktree *Worktree `json:"worktree,omitempty"`
+	// StartNote is what the tab's agent is told as it next starts in its
+	// conversation: that InOut had to change the folder it was in.
+	StartNote string `json:"startNote,omitempty"`
 	// MovesItself is a forum, board or notes tab whose program moves to a new build
 	// of InOut by itself. One started before they could doesn't have it.
 	MovesItself bool `json:"movesItself,omitempty"`

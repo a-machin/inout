@@ -106,16 +106,70 @@ func (m *Model) askReopenOf(msg protocol.Message) {
 }
 
 // folderGone asks whether the tab of the last askReopen opens in another
-// folder, as its own has gone. What was typed for it is dropped.
+// folder, as its own has gone, or for a worktree where it opens. What was typed
+// for it is dropped. One with no ID is about a sleeping tab (see askedWhere).
 func (m *Model) folderGone(msg protocol.Message) {
-	if msg.ID == "" || msg.ID != m.reopenAsked {
+	if msg.ID == "" {
+		m.askedWhere(msg)
+		return
+	}
+	if msg.ID != m.reopenAsked {
 		return // A has asked for something else since
 	}
 	m.reopenAsked = ""
-	m.ask("Open "+cleanLine(msg.Name)+" in another folder?", cleanLine(msg.Text), "open it there", "leave it closed", func() tea.Cmd {
-		m.askReopenOf(protocol.Message{Tab: msg.Tab, Session: msg.Session, Path: msg.Path})
-		return nil
+	m.askWhere(msg, "leave it closed", func(choice string) {
+		m.askReopenOf(protocol.Message{Tab: msg.Tab, Session: msg.Session, Path: msg.Path, Choice: choice})
 	})
+}
+
+// askWhere asks where msg's tab opens, as its folder has gone, and gives open
+// the answer unless it's to leave the tab as it is.
+func (m *Model) askWhere(msg protocol.Message, leave string, open func(choice string)) {
+	with := func(choice string) func() tea.Cmd {
+		return func() tea.Cmd { open(choice); return nil }
+	}
+	name, text := cleanLine(msg.Name), cleanLines(msg.Text)
+	switch c := msg.Choices; len(c) {
+	case 0:
+		m.ask("Open "+name+" in another folder?", text, "open it there", leave, with(protocol.OpenInMain))
+	case 1:
+		m.ask("Where should "+name+" open?", text, cleanLine(c[0].Label), leave, with(c[0].Key))
+	default:
+		m.ask("Where should "+name+" open?", text, cleanLine(c[0].Label), leave, with(c[0].Key))
+		m.confirm.mainLabel, m.confirm.main = cleanLine(c[1].Label), with(c[1].Key)
+	}
+}
+
+// whereID starts the id of the question askWhere puts about a sleeping tab.
+const whereID = "where-"
+
+// askedWhere is the server asking where a sleeping session whose worktree has
+// gone opens, or saying that's been answered in another window.
+func (m *Model) askedWhere(msg protocol.Message) {
+	showing := m.mode == modeConfirm && m.confirm.asked == whereID+msg.Tab
+	switch waits := m.whereAsked != nil && m.whereAsked.Tab == msg.Tab; {
+	case msg.Open && !showing:
+		m.whereAsked = &msg
+	case !msg.Open && showing:
+		m.mode, m.confirm = modeTab, nil
+	case !msg.Open && waits:
+		m.whereAsked = nil
+	}
+}
+
+// syncWhere shows that question, which is waiting, if its tab is still in the window. It takes no
+// key until Ash has stopped typing, as a command's does: he may have gone there
+// to type.
+func (m *Model) syncWhere() {
+	msg := m.whereAsked
+	m.whereAsked = nil
+	if !slices.ContainsFunc(m.sentShown, func(s protocol.ShownTab) bool { return s.Tab == msg.Tab }) {
+		return // it's asked again on going back
+	}
+	m.askWhere(*msg, "leave it asleep", func(choice string) {
+		m.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: msg.Tab, Choice: choice})
+	})
+	m.confirm.asked, m.confirm.opened = whereID+msg.Tab, m.now()
 }
 
 // pickAsk has the notes plugin go to the Ask of row of its list, or open an
