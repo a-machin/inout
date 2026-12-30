@@ -281,7 +281,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.
 	before := s.ID
-	if e.Name != "PostToolUse" {
+	if e.Name != "PostToolUse" && e.Name != "PostToolUseFailure" {
 		if e.SessionID != "" {
 			s.ID = e.SessionID
 		}
@@ -340,7 +340,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if (s.State == Done || s.State == Error || s.State == Paused) && e.AgentID == "" {
 			s = moveTo(s, Working, now)
 		}
-	case "PostToolUse":
+	case "PostToolUse", "PostToolUseFailure":
 		// A tool only runs once the question was answered.
 		if s.State == NeedsYou {
 			s = moveTo(s, Working, now)

@@ -141,3 +141,15 @@ func TestWhenALimitLifts(t *testing.T) {
 		t.Errorf("another error has %v", s.Lifts)
 	}
 }
+
+// A tool that failed isn't running any more, and what it did isn't a change.
+func TestAFailedToolIsOver(t *testing.T) {
+	e, err := ParseEvent(strings.NewReader(`{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"git commit"},"error":"Exit code 1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := Apply(Session{State: Working}, Event{Name: "PreToolUse", ToolName: "Bash", ToolSummary: "git commit"}, time.Now())
+	if s, _ = Apply(s, e, time.Now()); s.Tool != "" || s.Changed || s.State != Working || e.Failed != CommandKey("git  commit\n") || strings.Contains(e.Failed, "commit") {
+		t.Errorf("tool %q, changed %v, %s", s.Tool, s.Changed, s.State)
+	}
+}

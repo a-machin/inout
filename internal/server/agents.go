@@ -186,6 +186,15 @@ func (s *Server) pickListed(id, project string) (agent.Choice, error) {
 	return s.pickAgent(agent.Pick{Agent: id}, roles.Role{}, project)
 }
 
+// newClaude is the Claude that "New Claude" starts in project: on the model a
+// session there gets, when that one runs Claude too.
+func (s *Server) newClaude(project string) agent.Choice {
+	if c, err := s.pickAgent(agent.Pick{}, roles.Role{}, project); err == nil && c.Agent.ID() == agent.Default {
+		return c
+	}
+	return s.tabs.claudeChoice(roles.Role{})
+}
+
 // startListed is pickListed for a session about to start: it fails when the
 // agent can't.
 func (s *Server) startListed(id, project string) (agent.Choice, error) {

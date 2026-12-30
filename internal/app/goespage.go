@@ -91,7 +91,7 @@ func (m *Model) goTab(g protocol.Go) (protocol.TabInfo, bool) {
 // of or, with none, the project's newest, then the newest of all.
 func (m *Model) compareGoes() tea.Cmd {
 	if len(m.goSets) == 0 {
-		m.notice = "There are no goes at a job yet"
+		m.notice = "No job has been tried several ways yet"
 		return nil
 	}
 	at, best := "", -1
@@ -586,11 +586,11 @@ func (p *goesPage) View(m *Model, w, h int) string {
 	inner, room := max(w-2, 1), max(h-2, 1)
 	muted, text := lipgloss.NewStyle().Foreground(m.theme.Muted), lipgloss.NewStyle().Foreground(m.theme.Text)
 	frame := func(body []string) string {
-		return m.frameBox("Session › Goes at a job", pageCloseAt(w), w, h, m.spin(strings.Join(body, "\n")), true)
+		return m.frameBox("Session › Ways a job was tried", pageCloseAt(w), w, h, m.spin(strings.Join(body, "\n")), true)
 	}
 	x := m.goSet(p.set)
 	if x == nil {
-		return frame([]string{" " + muted.Render("These goes have been forgotten, as every session was closed over a week ago.")})
+		return frame([]string{" " + muted.Render("InOut no longer has these, as every session was closed over a week ago.")})
 	}
 	p.sel = max(min(p.sel, len(x.Goes)-1), 0)
 	name := " " + cleanWhole(x.Name)

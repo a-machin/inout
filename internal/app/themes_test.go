@@ -903,3 +903,21 @@ func TestAClickTakesTheThemesQuestionAway(t *testing.T) {
 		t.Error("the changes went with no question showing")
 	}
 }
+
+// The list for light mode ticks the light theme, and the one for dark the dark.
+func TestOnlyTheThemeOfThatModeIsTicked(t *testing.T) {
+	h, _ := themeHarness(t, `{"theme":{"light":"nord","dark":"dracula"}}`)
+	wide(h)
+	h.press("ctrl+b", ",")
+	for key, want := range map[string]string{lightKey: "✓ Nord", darkKey: "✓ Dracula"} {
+		goToRow(t, h, map[string]string{lightKey: "Theme in light mode", darkKey: "Theme in dark mode"}[key])
+		h.press("enter")
+		if h.m.themes == nil || h.m.themes.key != key {
+			t.Fatalf("%s's list didn't open", key)
+		}
+		if box := strings.Replace(h.themeBox(), "✓ done", "", 1); strings.Count(box, "✓") != 1 || !strings.Contains(box, want) {
+			t.Errorf("%s ticks:\n%s", key, box)
+		}
+		h.press("esc")
+	}
+}

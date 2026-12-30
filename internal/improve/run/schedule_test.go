@@ -366,3 +366,37 @@ func TestTheUserStartsTheRunLowSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWhatTheSettingSaysOfTheRuns(t *testing.T) {
+	ran := Last{ID: "2026-W51", At: at(t, "UTC", "2026-12-14 09:00"), Tried: at(t, "UTC", "2026-12-14 09:00")}
+	with := func(change func(*Last)) Last { l := ran; change(&l); return l }
+	for _, c := range []struct {
+		what, now string
+		last      Last
+		off, low  bool
+		want      string
+	}{
+		{"before the next", "2026-12-20 12:00", ran, false, false, "It last ran on 14 Dec. The next is on Monday 21 Dec at 09:00."},
+		{"never run", "2026-12-20 12:00", Last{At: at(t, "UTC", "2026-12-15 10:00")}, false, false, "It hasn't run yet. The next is on Monday 21 Dec at 09:00."},
+		{"its first run going", "2026-12-20 12:00", Last{At: at(t, "UTC", "2026-12-15 10:00"), Current: Seen{ID: "2026-W51", State: improve.Analysing}}, false, false, "One is running now."},
+		{"off", "2026-12-20 12:00", ran, true, false, "It last ran on 14 Dec."},
+		{"off, never run", "2026-12-20 12:00", Last{}, true, false, "It hasn't run yet."},
+		{"low", "2026-12-20 12:00", ran, false, true, "It last ran on 14 Dec. Off: token use is low."},
+		{"due", "2026-12-21 09:30", ran, false, false, "It last ran on 14 Dec. The next is due now."},
+		{"going", "2026-12-21 09:30", with(func(l *Last) { l.Tried, l.Current.State = at(t, "UTC", "2026-12-21 09:00"), improve.Analysing }), false, false,
+			"It last ran on 14 Dec. One is running now."},
+		{"unanswered", "2026-12-21 09:30", with(func(l *Last) { l.Current.State = improve.Ready }), false, false,
+			"It last ran on 14 Dec. The next is waiting for you to answer the last one's changes."},
+		{"failed", "2026-12-21 10:00", with(func(l *Last) { l.Tried, l.Current.State = at(t, "UTC", "2026-12-21 09:00"), improve.Failed }), false, false,
+			"It last ran on 14 Dec. It tries again on Tuesday 22 Dec at 09:00."},
+	} {
+		set := settings.Settings{Improvements: weekly, TokenUse: "high"}
+		set.Improvements.Enabled = !c.off
+		if c.low {
+			set.TokenUse = "low"
+		}
+		if got := c.last.Says(at(t, "UTC", c.now), set); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.what, got, c.want)
+		}
+	}
+}

@@ -126,6 +126,12 @@ func (m *Model) GoToFixed(project, which string) tea.Cmd {
 	return m.goToFixed(project, which)
 }
 
+// goToPost goes to project's forum with post open.
+func (m *Model) goToPost(project, post string) tea.Cmd {
+	m.send(protocol.Message{Type: protocol.TypeForumAt, Project: project, Text: post})
+	return m.GoToFixed(project, "forum")
+}
+
 func (m *Model) goToFixed(project, which string) tea.Cmd {
 	m.closeFloats()
 	starts := m.startsHarness(project, which)

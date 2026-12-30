@@ -29,14 +29,14 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 	}
 	var out []OwnProblem
 	refuse := func(name, key, why string) {
-		out = append(out, OwnProblem{name, fmt.Sprintf("%s can't have %s: %s", name, key, why)})
+		out = append(out, OwnProblem{name, fmt.Sprintf("%s can't have %s: %s", settings.Shown(name), key, why)})
 	}
 	plugins := map[string]string{} // the keys plugins' commands are given
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		given := ownKey(own[name])
 		if !slices.Contains(known, name) {
 			if !strings.Contains(name, ".") {
-				text := name + " isn't an action"
+				text := settings.Shown(name) + " isn't an action"
 				if near := settings.Nearest(name, known); near != "" {
 					text += ": did you mean " + near + "?"
 				}
@@ -51,7 +51,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 				case held && km.added[k] != holder: // an added one the settings may give to a command
 					refuse(name, k, string(holder)+" has it")
 				case plugins[k] != "":
-					refuse(name, k, plugins[k]+" has it too")
+					refuse(name, k, settings.Shown(plugins[k])+" has it too")
 				default:
 					plugins[k] = name
 				}
@@ -61,7 +61,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 				case why != "":
 					refuse(name, key, why)
 				case plugins[key] != "":
-					refuse(name, key, plugins[key]+" has it too")
+					refuse(name, key, settings.Shown(plugins[key])+" has it too")
 				default:
 					plugins[key] = name
 				}

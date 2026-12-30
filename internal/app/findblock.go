@@ -555,7 +555,7 @@ func (b *findBlock) open(m *Model, h findHit) bool {
 }
 
 // enter goes to the highlighted hit and closes search: into column 2 for a
-// project, the terminal for a session, and the project's forum for a post.
+// project, the terminal for a session, and a post in its project's forum.
 func (b *findBlock) enter(m *Model) tea.Cmd {
 	h, ok := b.hit()
 	if !ok {
@@ -568,7 +568,7 @@ func (b *findBlock) enter(m *Model) tea.Cmd {
 		return cmd
 	}
 	if h.Group == findForum {
-		cmd = tea.Batch(cmd, m.GoToFixed(h.Project, "forum"))
+		cmd = tea.Batch(cmd, m.goToPost(h.Project, h.Post))
 	}
 	m.Focus(BlockTerminal)
 	return cmd

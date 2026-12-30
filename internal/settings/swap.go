@@ -84,12 +84,15 @@ func Raw(value any) (json.RawMessage, error) { return marshal(value) }
 
 // Put gives each setting in moves its To in the settings file at path, all in
 // one write, and is the moves with each From as the file had it, less those
-// already at their To. With none left the file isn't written.
-func Put(path string, moves []Move) ([]Move, error) { return putMoves(path, moves, nil) }
+// already at their To. With none left the file isn't written. before is called
+// with them just before it is, and an error of its stops that.
+func Put(path string, moves []Move, before func(made []Move) error) ([]Move, error) {
+	return putMoves(path, moves, nil, before)
+}
 
 // putMoves is Put, once may, if there is one, has no error for the moves to be
 // made in the file's entries.
-func putMoves(path string, moves []Move, may func(entries []entry, made []Move) error) ([]Move, error) {
+func putMoves(path string, moves []Move, may func(entries []entry, made []Move) error, before func(made []Move) error) ([]Move, error) {
 	var made []Move
 	err := change(path, func(entries []entry) ([]entry, error) {
 		for _, m := range moves {
@@ -102,7 +105,11 @@ func putMoves(path string, moves []Move, may func(entries []entry, made []Move) 
 				return nil, err
 			}
 		}
-		return moved(entries, made)
+		after, err := moved(entries, made)
+		if err != nil {
+			return nil, err
+		}
+		return after, before(slices.Clone(made))
 	})
 	if err != nil && !errors.Is(err, errNoMoves) {
 		return nil, err
@@ -125,7 +132,7 @@ func (n *NoWayBack) Error() string {
 // PutBackable is Put of moves that Swap has to be able to take back. When it
 // couldn't for one of them, none is made and the error is a *NoWayBack. returns
 // is asked of each whether it could, with every value the file has for it.
-func PutBackable(path string, moves []Move, returns func(m Move, had []json.RawMessage) bool) ([]Move, error) {
+func PutBackable(path string, moves []Move, returns func(m Move, had []json.RawMessage) bool, before func(made []Move) error) ([]Move, error) {
 	return putMoves(path, moves, func(entries []entry, made []Move) error {
 		back := make([]Move, len(made))
 		for i, m := range made {
@@ -147,19 +154,23 @@ func PutBackable(path string, moves []Move, returns func(m Move, had []json.RawM
 			}
 		}
 		return nil
-	})
+	}, before)
 }
 
 // Swap makes moves in the settings file at path, all in one write or none.
-// When a setting isn't at its From the error is a *MovedOn.
-func Swap(path string, moves []Move) error {
+// When a setting isn't at its From the error is a *MovedOn. before is as in Put.
+func Swap(path string, moves []Move, before func() error) error {
 	return change(path, func(entries []entry) ([]entry, error) {
 		for _, m := range moves {
 			if now := rawIn(entries, m.Name); !SameValue(now, m.From) {
 				return nil, &MovedOn{m.Name, now}
 			}
 		}
-		return moved(entries, moves)
+		after, err := moved(entries, moves)
+		if err != nil {
+			return nil, err
+		}
+		return after, before()
 	})
 }
 

@@ -113,7 +113,7 @@ func (r *reader) place(under string, e entry, from int) placed {
 func (r *reader) entries(v placed) ([]entry, bool) {
 	entries, err := parseObject(v.value)
 	if err != nil {
-		r.problem(v.line, v.name, fmt.Errorf("%s has to be an object, { ... }", shown(v.name)))
+		r.problem(v.line, v.name, fmt.Errorf("%s has to be an object, { ... }", Shown(v.name)))
 		return nil, false
 	}
 	return entries, true
@@ -192,7 +192,7 @@ func (r *reader) themeSides(v placed) {
 			continue
 		}
 		at := r.place("theme.", e, v.from)
-		text := shown(at.name) + " isn't a setting"
+		text := Shown(at.name) + " isn't a setting"
 		if near := Nearest(e.key, []string{"light", "dark"}); near != "" {
 			text += ": did you mean theme." + near + "?"
 		}
@@ -273,7 +273,11 @@ func objectNamed(name string) string {
 func (r *reader) unknown(v placed) {
 	if in := goesInside(v.name); in != "" {
 		r.slip = r.slip || strings.EqualFold(v.name, "improvements.enabled")
-		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", shown(v.name), shown(in)))
+		if Shown(v.name) != shown(v.name) { // in has the name too
+			top, _, _ := strings.Cut(v.name, ".")
+			in = `"` + top + `"`
+		}
+		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", Shown(v.name), shown(in)))
 		return
 	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
@@ -291,7 +295,7 @@ func (r *reader) unknown(v placed) {
 			names = append(names, s.Name)
 		}
 	}
-	text := shown(v.name) + " isn't a setting"
+	text := Shown(v.name) + " isn't a setting"
 	near := Nearest(v.name, names)
 	if near != "" {
 		text += ": did you mean " + near + "?"
@@ -356,11 +360,11 @@ func (r *reader) each(v placed, s Setting, use func(name string, raw json.RawMes
 	for _, e := range entries {
 		at := r.place(s.Name+".", e, v.from)
 		if err := use(e.key, e.value); err != nil {
-			r.problem(at.line, at.name, fmt.Errorf("%s %w", shown(at.name), err))
+			r.problem(at.line, at.name, fmt.Errorf("%s %w", Shown(at.name), err))
 			empty.SetMapIndex(reflect.ValueOf(e.key), reflect.Value{}) // one before it, too
 			kept(e.key)
 		} else if seen[e.key] {
-			r.problem(at.line, at.name, fmt.Errorf("%s is there twice, and this one counts", shown(at.name)))
+			r.problem(at.line, at.name, fmt.Errorf("%s is there twice, and this one counts", Shown(at.name)))
 		}
 		seen[e.key] = true
 	}
