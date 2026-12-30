@@ -449,7 +449,15 @@ func (s *Server) registerLaneCalls() {
 		if err != nil {
 			return nil, err
 		}
-		card, err := b.MoveTo(to, id, from, a.Column, s.itsCard(caller, r), s.clock())
+		mover := "" // the user's own moves on the board put nobody on it
+		if !isBoardTab(caller, r) {
+			who, err := boardActor(caller, r, dest)
+			if err != nil {
+				return nil, err
+			}
+			mover = who.Key
+		}
+		card, err := b.MoveTo(to, id, from, a.Column, mover, s.itsCard(caller, r), s.clock())
 		if err != nil {
 			return nil, err
 		}
