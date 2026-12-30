@@ -374,6 +374,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
+	if ts.leaveToNext(id) != nil {
+		return nil, false // the exit drops it, which keeps it listed for that
+	}
 	rec = withRole(rec)
 	switch rec.Kind {
 	case agentKind:

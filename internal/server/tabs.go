@@ -146,7 +146,7 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	nextServers    bool                  // macOS held up starting its program again until this server had to go: the next one does it
+	nextServers    bool                  // its program is still to be started again as this server goes: the next one does it
 	redrawn        time.Time             // when InOut last did something its program may draw itself again for (see redrawing)
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
@@ -2125,6 +2125,11 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
+		return nil, false
+	case errors.Is(err, errLeftToNext):
+		ts.mu.Lock()
+		e.endRestartLocked(errStopping)
+		ts.mu.Unlock()
 		return nil, false
 	case onlyGone(err): // its program exited while the connection was down
 		if next, ok := ts.restartAfterExit(id); ok {

@@ -200,7 +200,7 @@ type restoreRun struct {
 // with a float whose program still runs, which would otherwise be closed
 // with it, and for the forum, board and notes tabs, which are InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Replacing != "" || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -578,6 +578,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	if ts.closing(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
+	if err := ts.leaveToNext(rec.ID); err != nil {
+		return nil, rec, false, false, err
+	}
 	if !reopen {
 		return nil, rec, false, false, errLost
 	}
@@ -618,6 +621,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	if ts.closing(rec.ID) || ts.stoppedBefore(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
+	if err := ts.leaveToNext(rec.ID); err != nil {
+		return nil, rec, false, false, err
+	}
 	tm, rec, err = ts.launchAgain(rec, "reopen")
 	return tm, rec, err == nil, fresh, err
 }
@@ -627,6 +633,36 @@ func (ts *Tabs) closing(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	return ts.pending[id].Closing
+}
+
+// errLeftToNext is a listed tab whose program has gone being left for the next
+// server to start again, as this one is letting go of its tabs.
+var errLeftToNext = errors.New("the server is stopping, so the next one starts it")
+
+// leaveToNext leaves listed tab id, whose program has gone, to the next server
+// when this one is letting go of its tabs, and says so with errLeftToNext, or
+// errGone for one that was closed. It's nil when the program is to be started
+// here. Doing that while stopping would only hold the next server up: the
+// tabs' Claudes start one by one.
+func (ts *Tabs) leaveToNext(id string) error {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	switch {
+	case e == nil || !ts.detaching:
+		return nil
+	case e.hungUp && e.restart == nil:
+		return errGone
+	}
+	ts.leaveToNextLocked(e)
+	return errLeftToNext
+}
+
+func (ts *Tabs) leaveToNextLocked(e *entry) {
+	e.nextServers = true
+	if r := &e.tab.Record; e.restart == nil && r.Replacing == "" { // else the reload has said
+		r.Replacing = store.ReplacingAny // so it's started whatever reopenTabs says
+	}
 }
 
 // stoppedBefore is whether the server began to stop before Start had brought
@@ -852,8 +888,9 @@ func asClaude(rec store.TabRecord) store.TabRecord {
 }
 
 // waitClaudeTurn takes the next turn to start a Claude, claudeGap after the
-// last one taken, and blocks until it comes. It sleeps with claudeMu released,
-// as a hook takes that too.
+// last one taken, and blocks until it comes, or until the server lets go of its
+// tabs: the caller looks again whether it may start anything. It sleeps with
+// claudeMu released, as a hook takes that too.
 func (ts *Tabs) waitClaudeTurn() {
 	ts.claudeMu.Lock()
 	turn := time.Now()
@@ -862,7 +899,16 @@ func (ts *Tabs) waitClaudeTurn() {
 	}
 	ts.lastClaude, ts.lastClaudeTab, ts.lastUp = turn, "", false
 	ts.claudeMu.Unlock()
-	time.Sleep(time.Until(turn))
+	select {
+	case <-ts.finished:
+		ts.mu.Lock()
+		detaching := ts.detaching
+		ts.mu.Unlock()
+		if !detaching { // InOut is being quit
+			time.Sleep(time.Until(turn))
+		}
+	case <-time.After(time.Until(turn)):
+	}
 }
 
 // launch starts rec's program in a new holder, with rec.Env added to its
@@ -888,7 +934,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if errors.Is(err, starting.ErrStuck) {
 		ts.mu.Lock()
 		if e := ts.tabs[rec.ID]; e != nil && ts.detaching {
-			e.nextServers = true
+			ts.leaveToNextLocked(e)
 		}
 		ts.mu.Unlock()
 	}
