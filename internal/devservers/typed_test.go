@@ -91,6 +91,7 @@ func TestTyped(t *testing.T) {
 		{site, "make lint", ""},
 		{site, "DB_HOST=staging npm run dev", ""},
 		{site, "HOST=staging.example npm run dev", ""},
+		{site, "HOST=203.0.113.9 npm run dev", ""},
 		{site, "HOST=0.0.0.0 npm run dev", "web"},
 		{site, ". ./.env.staging && npm run dev", ""},
 		{site, "set -a; source .env; set +a; npm run dev", ""},

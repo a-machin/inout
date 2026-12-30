@@ -119,7 +119,7 @@ func alike(its, typed []string) bool {
 	within := func(a, b []string) bool {
 		return !slices.ContainsFunc(a, func(set string) bool {
 			name, value, _ := strings.Cut(set, "=")
-			place := slices.Contains(setsPlace, name) && (!strings.HasPrefix(name, "HOST") || address.MatchString(value))
+			place := slices.Contains(setsPlace, name) && (!strings.HasPrefix(name, "HOST") || ownHost.MatchString(value))
 			return set == shellcmd.Unknown || !place && !slices.Contains(b, set)
 		})
 	}
@@ -133,8 +133,10 @@ var (
 	hostOptions = []string{"--host", "--hostname", "--bind", "--addr", "--address", "-H", "-b"}
 	bareOptions = []string{"--", "--host", "--open", "--no-open", "--strictPort"}
 
-	port     = regexp.MustCompile(`^(\d{2,5}|\$\{?\w*(?i:port)\w*\}?)$`)
-	address  = regexp.MustCompile(`^(localhost|\d+(\.\d+){3}|\[?::1?\]?)?(:\d{2,5})?$`)
+	port    = regexp.MustCompile(`^(\d{2,5}|\$\{?\w*(?i:port)\w*\}?)$`)
+	address = regexp.MustCompile(`^(localhost|\d+(\.\d+){3}|\[?::1?\]?)?(:\d{2,5})?$`)
+	// ownHost is this computer in HOST, which can also name what is connected to.
+	ownHost  = regexp.MustCompile(`^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[?::1?\]?)?$`)
 	barePort = regexp.MustCompile(`^((?:localhost|[\d.]+)?:)?(\d{4,5})$`)
 )
 
