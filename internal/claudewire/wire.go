@@ -210,6 +210,27 @@ func hasHook(hooks *JSONObject, kind hookKind, e string) (bool, error) {
 	return false, nil
 }
 
+// TellsAtStart reports whether the Claude settings at path run inout hook as a
+// session starts, false when they can't be read.
+func TellsAtStart(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	v, err := ParseJSON(data)
+	root, ok := v.(*JSONObject)
+	if err != nil || !ok {
+		return false
+	}
+	h, _ := root.Get("hooks")
+	hooks, ok := h.(*JSONObject)
+	if !ok {
+		return false
+	}
+	has, err := hasHook(hooks, hookKinds[0], "SessionStart")
+	return err == nil && has
+}
+
 // UpdateSettings makes each of HookEvents, and with stops each of
 // StopHookEvents, run command (see addHook) and
 // each of PluginHookEvents run command's plugin-hook form, or with uninstall

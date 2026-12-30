@@ -254,7 +254,7 @@ func (s *Server) registerBoardCalls() {
 			return nil, err
 		}
 		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
-			return nil, fmt.Errorf("unknown column %q", col)
+			return nil, board.UnknownColumn(col)
 		}
 		if a.Deleted {
 			if a.Repo || a.Archived {

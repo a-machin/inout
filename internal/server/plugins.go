@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -392,10 +393,14 @@ func (s *Server) registerPluginCalls() {
 		}
 		return out, nil
 	}
-	s.calls["plugin-instructions"] = func(string, json.RawMessage) (any, error) {
-		return struct {
+	s.calls["plugin-instructions"] = func(caller string, _ json.RawMessage) (any, error) {
+		var a struct {
 			Text string `json:"text"`
-		}{s.pluginInstructions()}, nil
+		}
+		if !s.toldAtStart(caller) {
+			a.Text = s.pluginInstructions()
+		}
+		return a, nil
 	}
 	// plugin-tool blocks for up to plugin.MCPToolWait, on the call's own
 	// connection, which serves nothing else.
@@ -432,6 +437,19 @@ func (s *Server) registerPluginCalls() {
 		}
 		return res, nil
 	}
+}
+
+// toldAtStart reports whether the Claude in tab id is given the plugins'
+// instructions by its SessionStart hook (see handOver), whole and again after a
+// compaction, so that the MCP server needn't send them too. Only a tab InOut
+// started Claude in counts: a hook from one started by hand may not be taken.
+func (s *Server) toldAtStart(id string) bool {
+	tab := s.tabs.Get(id)
+	if tab == nil || tab.Record.Kind != "claude" {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	return err == nil && claudewire.TellsAtStart(claudewire.SettingsPath(os.Getenv, home))
 }
 
 // pluginInstructions is each plugin's instructions text in catalogue order,

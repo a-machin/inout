@@ -114,7 +114,7 @@ func OpenForum(projectDir string) (*Forum, error) {
 // kind is refused and nothing is written.
 func (f *Forum) Post(p Post, now time.Time) (Post, error) {
 	if !postKinds[p.Kind] {
-		return Post{}, fmt.Errorf("unknown post kind %q", p.Kind)
+		return Post{}, fmt.Errorf("unknown post kind %q: it's decision, contract, status, question, challenge or note", p.Kind)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
