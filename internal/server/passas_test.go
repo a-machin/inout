@@ -362,7 +362,7 @@ func TestAnswersToTheWrongSession(t *testing.T) {
 	p.sharedBy("crossed")
 	p.tab("one", "claude")
 	p.tab("two", "claude")
-	eventually(t, 2*busy, "a round", func() bool { return len(p.lines("rounds")) >= 2 })
+	eventually(t, 2*busy, "a round", func() bool { return len(p.lines("rounds")) >= 2 && len(p.lines("crossed")) > 0 })
 	p.touch("stop")
 	p.check()
 	if len(p.lines("crossed")) == 0 {

@@ -13,9 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/AaronMachin/inout/internal/fdpass"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -216,13 +219,14 @@ func shared(how string) error {
 			continue
 		}
 		note("given", "%d", proc.Peer(got[0]))
-		had = append(had, got)
+		had = append(slices.DeleteFunc(had, func(c []net.Conn) bool { return hasGone(c[0]) }), got)
 		if how == "kept" {
 			go keeps(got[0], got[1].(*net.UnixConn))
 			continue
 		}
-		if len(had)%2 == 0 {
-			a, b := had[len(had)-2], had[len(had)-1]
+		if len(had) == 2 {
+			a, b := had[0], had[1]
+			had = nil
 			if how == "crossed" {
 				a[0], b[0] = crosses(a[0], b[0])
 				fdpass.Send(mine, a[0], a[1])
@@ -239,6 +243,21 @@ func shared(how string) error {
 			fdpass.Send(mine, b[0], a[1])
 		}
 	}
+}
+
+// hasGone is whether the program on the other end of nc has closed it, without reading
+// what it said: one that gave up waiting is no partner for the next.
+func hasGone(nc net.Conn) bool {
+	raw, err := nc.(*net.UnixConn).SyscallConn()
+	if err != nil {
+		return true
+	}
+	var is []unix.PollFd
+	raw.Control(func(fd uintptr) {
+		is = []unix.PollFd{{Fd: int32(fd)}}
+		unix.Poll(is, 0)
+	})
+	return len(is) == 0 || is[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0
 }
 
 // crosses stands between two small programs and the tools, and is what the tools are
