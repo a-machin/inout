@@ -349,8 +349,8 @@ func TestTwoLinesSwapped(t *testing.T) {
 	if p.count() == 0 && len(p.lines("why")) == 0 {
 		t.Error("no call ran, and none was refused")
 	}
-	// Found out, it's ended, until each session has a program of its own.
-	if !strings.Contains(said.String(), "mixed two sessions up") {
+	// Each session it's found out for is cut off, until it has a program of its own.
+	if !strings.Contains(said.String(), "with another's key") {
 		t.Errorf("the log doesn't say so:\n%s", said)
 	}
 }
@@ -550,7 +550,7 @@ func TestRequestsSwappedLater(t *testing.T) {
 	p.sharedBy("later")
 	p.tab("one", "claude")
 	p.tab("two", "claude")
-	eventually(t, 2*busy, "it to be found out", func() bool { return strings.Contains(said.String(), "mixed two sessions up") })
+	eventually(t, 2*busy, "it to be found out", func() bool { return strings.Contains(said.String(), "with another's key") })
 	p.touch("stop")
 	p.check()
 	t.Logf("%d requests went to the other's tools", len(p.lines("crossed")))
