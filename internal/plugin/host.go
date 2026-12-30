@@ -88,6 +88,7 @@ type Host struct {
 	plugins map[string]*hosted
 	said    map[string]bool // ByInOut drops already put in the strip
 	closed  bool
+	closing chan struct{}  // closed with it, for the plugins still starting
 	wg      sync.WaitGroup // starts, stops and exit watchers
 
 	logMu sync.Mutex // one host line at a time in a plugin's log
@@ -191,7 +192,7 @@ func NewHost(o Options) *Host {
 	if o.Gone == nil {
 		o.Gone = func(string) {}
 	}
-	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}, programs: map[int]Program{}}
+	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}, programs: map[int]Program{}, closing: make(chan struct{})}
 }
 
 func readInstalled(id string) (*Manifest, error) { return Read(paths.PluginDir(id)) }
@@ -436,6 +437,7 @@ func (h *Host) launch(hs *hosted) bool {
 			defer h.programsMu.Unlock()
 			delete(h.programs, pid)
 		},
+		Stop: h.closing,
 	}
 	done := make(chan struct{})
 	hs.started = done
@@ -903,6 +905,7 @@ func (h *Host) Stop() {
 		return
 	}
 	h.closed = true
+	close(h.closing)
 	var procs []*Process
 	var failed []outgoing
 	for _, hs := range h.plugins {

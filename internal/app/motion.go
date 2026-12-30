@@ -21,6 +21,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/perflog"
+	"github.com/AaronMachin/inout/internal/starting"
 )
 
 const (
@@ -33,8 +34,9 @@ const (
 	easeInFor = 120 * time.Millisecond
 	easeFrom  = 0.6
 	// reduceMotionWait is the longest the macOS Reduce motion setting is
-	// waited for before it counts as off.
-	reduceMotionWait = 500 * time.Millisecond
+	// waited for before it counts as off, for as long as the window is open.
+	// Nothing moves until it's read.
+	reduceMotionWait = 500*time.Millisecond + starting.Stall
 )
 
 type (
@@ -83,7 +85,7 @@ func systemReduceMotion() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), reduceMotionWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "defaults", "read", "com.apple.universalaccess", "reduceMotion")
-	cmd.WaitDelay = reduceMotionWait
+	cmd.WaitDelay = time.Second
 	defer perflog.Ran("defaults")()
 	out, err := cmd.Output()
 	if err != nil {
@@ -104,7 +106,7 @@ func linuxReduceMotion() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), reduceMotionWait)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.WaitDelay = reduceMotionWait
+		cmd.WaitDelay = time.Second
 		defer perflog.Ran("asking the desktop")()
 		out, err := cmd.Output()
 		return string(out), err

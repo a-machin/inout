@@ -469,3 +469,14 @@ func TestFloodWithoutReadingIsStopped(t *testing.T) {
 		t.Errorf("reason %q", p.Reason())
 	}
 }
+
+// macOS can hold a program for about 3 seconds before any of it runs, and a
+// busy one then has its own start to make. That isn't a crash.
+func TestAPluginHeldAsItStartsHasNotCrashed(t *testing.T) {
+	l, _ := fakeLaunch(t, map[string]any{"initDelayMs": 5500})
+	p, _, err := Start(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Stop()
+}

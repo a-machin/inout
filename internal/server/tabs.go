@@ -60,7 +60,8 @@ const closeAllWait = 3 * time.Second
 
 // quickExit is how soon after a resumed Claude tab starts an exit is worth
 // a log line: it usually means the session was never used, so can't resume.
-const quickExit = 5 * time.Second
+// macOS can hold it for 3 of those before any of it runs.
+const quickExit = 8 * time.Second
 
 // Event kinds.
 const (

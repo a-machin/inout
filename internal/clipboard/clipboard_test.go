@@ -127,3 +127,26 @@ func TestPasteWay(t *testing.T) {
 		}
 	}
 }
+
+// macOS can hold a program for about 3 seconds before any of it runs. What was
+// copied still gets there, and what's there is still read.
+func TestAToolHeldAsItStarts(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "got")
+	for name, does := range map[string]string{"pbcopy": "cat > " + out, "wl-copy": "cat > " + out, "pbpaste": "printf there", "wl-paste": "printf there"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nsleep 3.2\n"+does+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
+	if err := Copy("hello"); err != nil {
+		t.Errorf("Copy: %v", err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "hello" {
+		t.Errorf("the tool got %q", b)
+	}
+	if got, err := Paste(); got != "there" || err != nil {
+		t.Errorf("Paste gave %q, %v", got, err)
+	}
+}

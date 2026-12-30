@@ -1566,8 +1566,9 @@ func TestDoctorFails(t *testing.T) {
 	t.Run("a plugin that is slow to initialise", func(t *testing.T) {
 		pluginEnv(t)
 		t.Setenv("FAKEPLUGIN", `{"initDelayMs": 6000}`)
+		was := plugin.InitWait
 		plugin.InitWait = 300 * time.Millisecond
-		t.Cleanup(func() { plugin.InitWait = 5 * time.Second })
+		t.Cleanup(func() { plugin.InitWait = was })
 		installFake(t, fakeFiles(t, "tally"))
 		start := time.Now()
 		code, out, _ := runPlugin(t, "", "doctor", "tally")

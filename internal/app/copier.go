@@ -11,7 +11,7 @@ import (
 )
 
 // copier puts text on the clipboard off the window's own thread, as the
-// computer's clipboard tool can take up to two seconds. One copy is made at a
+// computer's clipboard tool can take seconds. One copy is made at a
 // time, always the last asked for, so of two in quick succession the later is
 // what's left there.
 type copier struct {
