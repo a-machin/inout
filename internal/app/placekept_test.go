@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -197,10 +198,16 @@ func TestEveryBoxSaysHowManyEscs(t *testing.T) {
 
 func TestThePaletteFindsShortAndSetupWords(t *testing.T) {
 	for typed, want := range map[string]string{"ai": "Agent for new sessions · Agents", "vi": "Vim keys · Keys",
-		"export": "Save this setup to a file · Setup", "import": "Load a setup from a file · Setup", "backup": "Save this setup to a file · Setup"} {
+		"another computer": "Save this setup to a file · Setup"} {
 		h, _ := themeHarness(t, `{}`)
 		if got := settingsFound(h.paletteType(typed)); !slices.Contains(got, want) {
 			t.Errorf("%q finds %v, not %q", typed, got, want)
+		}
+	}
+	for typed, want := range map[string]keys.Action{"export": keys.SaveSetup, "import": keys.LoadSetup, "backup": keys.SaveSetup} { // the action, so not the setting too
+		h, _ := themeHarness(t, `{}`)
+		if got := h.paletteType(typed); !slices.ContainsFunc(got, func(it palItem) bool { return it.action == want }) {
+			t.Errorf("%q doesn't find %s", typed, want)
 		}
 	}
 	h, _ := themeHarness(t, `{}`)

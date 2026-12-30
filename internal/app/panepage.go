@@ -208,6 +208,8 @@ func (b *listBlock) draggedRow(m *Model, r listRow) (p paneTab, why string) {
 		return p, "There's no main agent to put in a pane"
 	case lrText:
 		return p, r.Left + " opens over the window, so it can't be a pane"
+	case lrServer:
+		return p, "Drag the server's tab, which is with the sessions"
 	case lrHarness, lrRepoAgent:
 		p.project = b.harnessProject(m, r)
 		if !m.isTab(r.Tab) {

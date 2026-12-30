@@ -13,9 +13,10 @@ import (
 
 // stop reports whether next and previous stop at row r: one that opens
 // something in the terminal. Headings, the global float's row and a harness
-// with no tab are stepped over, as is a float's shell.
+// with no tab are stepped over, as are a float's shell and a dev server's row,
+// whose tab is with the sessions.
 func (r listRow) stop() bool {
-	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && r.Kind != lrRepoOffer &&
+	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && r.Kind != lrRepoOffer && r.Kind != lrServer &&
 		(r.Kind != lrHarness && r.Kind != lrRepoAgent || r.Tab != "")
 }
 

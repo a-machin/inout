@@ -9,29 +9,30 @@ package spend
 type Use string
 
 const (
-	Records       Use = "records"
-	AskCards      Use = "ask-cards"
-	ImprovePrompt Use = "improve-prompt"
-	Weekly        Use = "weekly-improvements"
-	FirstMessage  Use = "first-message"
-	AboutAsk      Use = "about-ask"
-	ForumWake     Use = "forum-wake"
-	Stopped       Use = "stopped-part-way"
-	SamePlace     Use = "same-place"
-	PointsNote    Use = "points-note"
-	FinishUp      Use = "finish-up"
-	CarryOnAt     Use = "carry-on-at"
-	Closing       Use = "closing-questions"
-	WaitEnded     Use = "wait-ended"
-	DevServers    Use = "dev-servers"
-	DevServerCopy Use = "dev-server-copy"
-	Goes          Use = "goes"
-	WorktreeGone  Use = "worktree-gone"
-	ManyPrograms  Use = "too-many-programs"
-	LooseEnds     Use = "loose-ends"
+	Records        Use = "records"
+	AskCards       Use = "ask-cards"
+	ImprovePrompt  Use = "improve-prompt"
+	Weekly         Use = "weekly-improvements"
+	FirstMessage   Use = "first-message"
+	AboutAsk       Use = "about-ask"
+	ForumWake      Use = "forum-wake"
+	Stopped        Use = "stopped-part-way"
+	SamePlace      Use = "same-place"
+	PointsNote     Use = "points-note"
+	FinishUp       Use = "finish-up"
+	CarryOnAt      Use = "carry-on-at"
+	Closing        Use = "closing-questions"
+	WaitEnded      Use = "wait-ended"
+	DevServers     Use = "dev-servers"
+	DevServerCopy  Use = "dev-server-copy"
+	Goes           Use = "goes"
+	WorktreeGone   Use = "worktree-gone"
+	ManyPrograms   Use = "too-many-programs"
+	StoppedCommand Use = "stopped-command"
+	LooseEnds      Use = "loose-ends"
+	Tour           Use = "tour"
 
 	FinishLooseEnds Use = "finish-loose-ends"
-	Tour            Use = "tour"
 )
 
 // OnLow is what low does to a Use.
@@ -91,6 +92,8 @@ var list = []Entry{
 		"Only the user's answer starts it. Without it the session could edit or commit on the wrong branch."},
 	{ManyPrograms, "A main agent is told, once, that a session under it has a command starting programs without end, which starts a turn in it", Stops,
 		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
+	{StoppedCommand, "A Claude whose command the user stopped, as it was starting programs without end, is told so in about 40 tokens, with the command's own result or whatever it's next sent", Kept,
+		"Only the user's yes to stopping it sends this, and it starts no turn. Without it the Claude may run the command again."},
 	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
 		"No session is told. The tool is still there for one that's asked to use it."},
 	{Tour, "A session is asked for a tour of the change it made, in one turn", Stops,

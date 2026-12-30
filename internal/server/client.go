@@ -187,6 +187,7 @@ type view struct {
 	focus      bool // the next screen says the client's focus moved to it
 	asked      int  // with focus, the Asked it says so with: as it was when the focus moved
 	claim      bool // before the next screen, use the tab: it was moved to without a show
+	fresh      bool // no show has had it yet: the window was moved to it, or it's from this one
 }
 
 type queuedScreen struct {
@@ -551,17 +552,21 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
+		project := ""
+		if t := c.srv.tabs.Get(on); t != nil {
+			project = t.Record.ProjectID
+		}
 		if m.Agent != "" {
-			project := ""
-			if t := c.srv.tabs.Get(on); t != nil {
-				project = t.Record.ProjectID
-			}
 			choice, err := c.srv.startListed(m.Agent, project)
 			if err != nil {
 				c.fail(m.ID, err.Error())
 				return true
 			}
 			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
+			return true
+		}
+		if m.Kind == "claude" {
+			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, c.srv.newClaude(project), cwd, m.Name))
 			return true
 		}
 		tab, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv)
@@ -623,6 +628,15 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
+	case protocol.TypeDevServer:
+		c.srv.used(c)
+		if !c.srv.begin() {
+			return true
+		}
+		go func() {
+			defer c.srv.wg.Done()
+			c.sayHow("", func() (string, error) { return c.devServer(m) })
+		}()
 	case protocol.TypeAsk:
 		c.srv.used(c)
 		c.askAnswer(m)
@@ -749,6 +763,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// Waits for an editor that's closing, and starts one: never on the
 		// reader.
 		go c.goToNotes(m)
+	case protocol.TypeForumAt:
+		// Opening a forum tab holds the lock: never on the reader.
+		go c.srv.forumAt(m.Project, m.Text)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -896,13 +913,14 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	changed := map[string]*view{}
-	came := map[string]bool{} // those it wasn't showing
+	came := map[string]bool{} // those no show has had since the window came to them
 	for id, st := range want {
 		v := c.views[id]
 		if v == nil {
 			v = c.startView(id)
-			came[id] = true
-		} else if v.cols == st.Cols && v.rows == st.Rows {
+		}
+		came[id], v.fresh = v.fresh, false
+		if v.cols == st.Cols && v.rows == st.Rows {
 			continue
 		}
 		v.cols, v.rows, v.full = st.Cols, st.Rows, true
@@ -1119,7 +1137,7 @@ func (c *client) showLate(m *protocol.Message) {
 
 // startView starts showing tab id. c.mu must be held.
 func (c *client) startView(id string) *view {
-	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{})}
+	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{}), fresh: true}
 	c.views[id] = v
 	go c.runView(v)
 	return v
@@ -1230,6 +1248,9 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 			c.fail(m.ID, err.Error())
 			return
 		}
+		o.Choice = &choice
+	} else if m.Kind == "claude" {
+		choice := c.srv.newClaude(p.ID)
 		o.Choice = &choice
 	}
 	tab, err := c.srv.tabs.Open("", o)
