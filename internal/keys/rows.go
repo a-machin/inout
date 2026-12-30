@@ -132,6 +132,8 @@ var actionWords = map[Action]words{
 	CarryOnAt:     {"Asks for a time, or offers when your Claude usage resets, and starts this project's stopped sessions again then. From the top level it's every project's.", "later schedule timer resume start usage limit"},
 	UsageBudget:   {"Asks for a percentage, and stops this project's sessions once that much of your weekly Claude usage is gone. It counts your whole account's usage, not only this project's.", "limit cap percent weekly tokens cost stop"},
 	FinishUp:      {"Asks every working Claude session, in every project, to finish the step it is on, commit it and stop, and shows which have. It checks with you first.", "wind down end day usage limit pause commit"},
+	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
+	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
 	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in the list of projects.", "step project down"},

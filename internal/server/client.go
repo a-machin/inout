@@ -381,6 +381,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendAsksTo(c)
 		c.srv.sendAwayTo(c)
 		c.srv.sendFinishTo(c)
+		c.srv.sendGoesTo(c)
 		c.srv.sendCarryTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
@@ -774,6 +775,17 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.srv.finishAgain()
 	case protocol.TypeFinishUndo:
 		go c.finishUndo()
+	case protocol.TypeGoes:
+		if m.Goes == nil || m.Goes.Do != protocol.GoesLook { // a page looks by itself
+			c.srv.used(c)
+		}
+		if !c.srv.begin() {
+			return true
+		}
+		go func() { // git and the worktrees take a while: never on the reader
+			defer c.srv.wg.Done()
+			c.goes(m)
+		}()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

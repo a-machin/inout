@@ -57,6 +57,7 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"reload-all":        askToReloadAll,
 	"carry-on":          askToCarryOn,
 	"closing-questions": askToAskClosing,
+	"goes":              askToStartGoes,
 }
 
 // yesFirstBy is yesFirst for calls where it matters which process makes them,
@@ -200,6 +201,9 @@ func (s *Server) numbered(q questionArgs) questionArgs {
 	q.Body = strings.Join(parts, "")
 	if q.now != "" {
 		q.Body += "\n\n" + q.now
+	}
+	if q.after != "" {
+		q.Whole = q.Body + "\n\n" + q.after
 	}
 	return q
 }

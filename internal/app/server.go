@@ -153,6 +153,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	}
 	switch msg.Type {
 	case protocol.TypeTabs:
+		defer m.goesFollow()
 		m.topbar = msg.Topbar
 		if !m.notesAsked {
 			// With the list closed, so the 🔔 row counts what came before this window.
@@ -311,6 +312,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.askArrived(msg)
 	case protocol.TypeFinishUp:
 		m.finish = msg.Finish
+	case protocol.TypeGoes:
+		m.goesCame(msg.ID, msg.Goes)
 	case protocol.TypeCarryAt:
 		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
@@ -349,6 +352,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return
 		}
 		if m.rewindRefused(msg.ID) {
+			return
+		}
+		if f := m.goesDraft; f != nil && msg.ID != "" && msg.ID == f.asked { // an older server
+			f.asked, f.why = "", upperFirst(msg.Text)
 			return
 		}
 		m.historyFailed(msg.ID)

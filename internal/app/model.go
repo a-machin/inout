@@ -352,6 +352,9 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
+	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
+	goesDraft *goesForm        // the form for a new one, kept while it is closed
+
 	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
 	touched       bool           // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped      // A's last key when it was typing (typing.go)
@@ -852,6 +855,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.focusLeft = nil // the server may not have heard
 		m.awayAgain()
+		m.goesAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.repoAsk = repoAsk{}

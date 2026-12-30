@@ -101,6 +101,11 @@ const (
 	TypeFinishUp   = "finish-up"
 	TypeFinishLook = "finish-look"
 	TypeFinishUndo = "finish-undo"
+	// TypeGoes is about several sessions on one job, in Goes. From a window it
+	// asks for what Goes.Do says, with the Tab or Project a new set is for.
+	// From the server it's every set, when that changes, or with an ID the
+	// answer to what the window asked.
+	TypeGoes = "goes"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -561,6 +566,8 @@ type Message struct {
 
 	// finish-up, from the server.
 	Finish *Finish `json:"finish,omitempty"`
+	// Goes goes with a goes message.
+	Goes *Goes `json:"goes,omitempty"`
 	// carry-at, from the server.
 	Carry *Carry `json:"carry,omitempty"`
 
@@ -1877,3 +1884,63 @@ const finishOld = 12 * time.Hour
 // Old reports whether the session was asked on another day, so it's asked
 // again when it's working.
 func (r FinishRow) Old(now time.Time) bool { return now.Sub(time.Unix(r.Asked, 0)) > finishOld }
+
+// What Goes.Do asks.
+const (
+	GoesCheck = "check" // what starting Name, Job and Ways would do, answered with Title, Body and Yes
+	GoesStart = "start" // starts them, once the user has said yes to that. The answer has the Set
+	GoesLook  = "look"  // git and the last replies are read again for Set
+	GoesPick  = "pick"  // go N of Set is the one to keep, 0 for none
+	GoesClose = "close" // Tabs, sessions of Set that weren't picked, are closed
+)
+
+// Goes is what a window asks about goes at a job, or is told. Why is why the
+// server didn't do it.
+type Goes struct {
+	Do    string   `json:"do,omitempty"`
+	Name  string   `json:"name,omitempty"`
+	Job   string   `json:"job,omitempty"`
+	Ways  []string `json:"ways,omitempty"`
+	Set   string   `json:"set,omitempty"`
+	N     int      `json:"n,omitempty"`
+	Tabs  []string `json:"tabs,omitempty"`
+	Title string   `json:"title,omitempty"`
+	Body  string   `json:"body,omitempty"`
+	Yes   string   `json:"yes,omitempty"`
+	Plan  string   `json:"plan,omitempty"` // what a check showed, which a start gives back
+	Why   string   `json:"why,omitempty"`
+	Sets  []GoSet  `json:"sets,omitempty"`
+}
+
+// GoSet is two to four sessions on one job, each going about it differently.
+// Picked is the go the user is keeping, counted from 1, 0 for none yet.
+type GoSet struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Job     string `json:"job"`
+	Project string `json:"project,omitempty"`
+	Made    int64  `json:"made"` // unix seconds
+	Picked  int    `json:"picked,omitempty"`
+	Goes    []Go   `json:"goes"`
+}
+
+// Go is one of them. The rest is only there once it's been Looked at: Known is
+// that git answered, about what has changed since it started, New is files
+// git doesn't have yet, and Gone that its folder has been taken away. Picture is
+// the code block its last reply had, and Reply the rest of that.
+type Go struct {
+	Tab     string   `json:"tab,omitempty"`
+	Way     string   `json:"way"`
+	Branch  string   `json:"branch"`
+	Dir     string   `json:"dir"`
+	Looked  bool     `json:"looked,omitempty"`
+	Gone    bool     `json:"gone,omitempty"`
+	Known   bool     `json:"known,omitempty"`
+	Commits int      `json:"commits,omitempty"`
+	Files   int      `json:"files,omitempty"`
+	New     int      `json:"new,omitempty"`
+	Add     int      `json:"add,omitempty"`
+	Del     int      `json:"del,omitempty"`
+	Picture []string `json:"picture,omitempty"`
+	Reply   string   `json:"reply,omitempty"`
+}

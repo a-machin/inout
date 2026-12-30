@@ -20,6 +20,7 @@ import (
 const (
 	whyWindow   = "closed from the window"
 	whyArchived = "its project was archived"
+	whyGo       = "you picked another go at the job"
 	whyFinished = "its project was finished, so it was closed"
 	whyQuit     = "InOut was quit"
 	whyInOut    = "closed by InOut"

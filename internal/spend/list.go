@@ -24,6 +24,7 @@ const (
 	Closing       Use = "closing-questions"
 	WaitEnded     Use = "wait-ended"
 	DevServers    Use = "dev-servers"
+	Goes          Use = "goes"
 )
 
 // OnLow is what low does to a Use.
@@ -75,6 +76,8 @@ var list = []Entry{
 		"The session asked for it, and would otherwise use more by looking again and again."},
 	{DevServers, "A session starting in a project with dev servers is told their names and how to get the one that's running, in at most 60 tokens", Stops,
 		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
+	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
+		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 }
 
 // List is everything that spends tokens.

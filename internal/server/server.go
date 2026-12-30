@@ -587,6 +587,7 @@ type Server struct {
 	signOut, limit stopsAll
 	// finish is the sessions asked to finish up and stop (see finishup.go).
 	finish finishing
+	goes   goesList
 	// finishLeft is the files being written of where those got to.
 	finishLeft sync.WaitGroup
 	// usage is how much of the week is gone (see usage.go).
@@ -796,11 +797,13 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
 	s.loadFinish()
+	s.loadGoes()
 	s.loadUsage()
 	s.loadCarry()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerTests()
+	s.registerGoes()
 	s.registerWaits()
 	s.waits.load()
 	s.registerDev()

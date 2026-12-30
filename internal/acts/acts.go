@@ -136,6 +136,8 @@ var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
 	"carry-on-at":  "it asks for a time, and starts sessions then, so it's the user's to set",
 	"usage-budget": "it asks for a figure: set weekBudget in the project's settings instead",
+	"start-goes":   "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
+	"compare-goes": "it's the user's own page, where only they pick; inout goes list has the same",
 	"finish-up":    "it interrupts every working session, so it's the user's to start",
 	"save-setup":   needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",

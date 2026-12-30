@@ -41,6 +41,8 @@ type questionArgs struct {
 	// about is what a yes to it is to, for a call that checks that again as it
 	// runs (see saidYesTo).
 	about any
+	// after is what Whole has below Body and now, for one with both.
+	after string
 	// stays is that it has no time limit.
 	stays bool
 	// Own has a command the user typed themselves answered askOwn, with no
