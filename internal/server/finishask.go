@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -34,8 +35,12 @@ func (s *Server) finishAsked() string {
 func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
 	now := s.now()
 	s.finish.mu.Lock()
-	s.finish.sweep(now) // as finishAsk does, or it would ask some this leaves out
+	// Without the rows finishAsk would sweep away, or it would ask some this
+	// leaves out. They're put back, as a no changes nothing.
+	rows := slices.Clone(s.finish.rows)
+	s.finish.sweep(now)
 	tabs := s.toFinish(now, true)
+	s.finish.rows = rows
 	s.finish.mu.Unlock()
 	missed := strings.Replace(saidMissed(s.unaskable()), "InOut couldn't", "InOut can't", 1)
 	if len(tabs) == 0 {
@@ -53,7 +58,7 @@ func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionA
 		working += "\n" + missed + "."
 	}
 	return questionArgs{Title: "Ask every working session to finish up and stop?", Yes: "ask them",
-		Body: fmt.Sprintf("Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on. Being told is about %d tokens each, %d more for a main agent, and finishing takes what's left of the step and a commit.", finishTokens, finishMainTokens),
+		Body: fmt.Sprintf("Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on. Being told is about %d tokens each, %d more for a main agent, and finishing takes what's left of the step and a commit. An idle main agent is only told if something wakes it in the next %d minutes.", finishTokens, finishMainTokens, int(finishTime.Minutes())),
 		now:  working}, nil
 }
 
@@ -67,25 +72,33 @@ const (
 
 func workingNow(n int) string {
 	if n == 1 {
-		return "1 is working now: "
+		return "1 is working and hasn't been asked: "
 	}
-	return fmt.Sprintf("%d are working now: ", n)
+	return fmt.Sprintf("%d are working and haven't been asked: ", n)
 }
 
 func askToUndoFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
 	var names []string
+	var recs []store.TabRecord
 	starts := 0
 	s.finish.mu.Lock()
 	for _, r := range s.finish.rows {
 		if r.waiting() || r.Does == protocol.FinishClosed {
 			continue
 		}
-		names = append(names, r.Name)
-		if !r.Quiet && !r.Told.IsZero() && (r.info().Over() || r.Does == protocol.FinishBackground) {
+		rec, ok := s.tabs.listedRecord(r.Tab)
+		if !ok {
+			continue
+		}
+		recs = append(recs, rec)
+		if !r.Told.IsZero() && (r.Session == "" || currentSession(rec) == r.Session) && r.starts(rec) {
 			starts++
 		}
 	}
 	s.finish.mu.Unlock()
+	for _, rec := range recs {
+		names = append(names, s.whichTab(rec))
+	}
 	if len(names) == 0 {
 		return q, errors.New("no session has been asked to finish up")
 	}

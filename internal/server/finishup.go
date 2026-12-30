@@ -717,6 +717,12 @@ type finishStarted struct {
 	errs                     []error
 }
 
+// starts reports whether letting r carry on types into its session, which rec
+// is, and not only tells it at its next hook. It must have been told to stop.
+func (r *finishRow) starts(rec store.TabRecord) bool {
+	return !r.Quiet && !r.Held && (finishRests(rec) || rec.Kind == agentKind && settled(rec.Said))
+}
+
 // finishStart lets the rows that pick is true of carry on, and leaves budgets
 // alone. pick is called with f.mu held.
 func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
@@ -753,7 +759,7 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 			went.back++
 			continue
 		}
-		if !r.Quiet && !r.Held && (finishRests(rec) || rec.Kind == agentKind && settled(rec.Said)) {
+		if r.starts(rec) {
 			stopped = append(stopped, t)
 			continue
 		}

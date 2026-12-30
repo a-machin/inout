@@ -421,7 +421,7 @@ Two goes at one job aren't marked as having [changed the same place](#claude-in-
 
 "Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
-Or tell any session "finish up and stop". It asks InOut, which asks you in its window, with how many are working and what it costs, and nobody is told until you press `y`. The session you told is one of them. "Let them carry on" works the same way.
+Or tell any session "finish up and stop". It asks InOut, which asks you in its window, with how many it would tell and what that costs, and nobody is told until you press `y`. The session you told is one of them. "Let them carry on" works the same way.
 
 Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed to a Claude, and nothing is ever closed.
 
