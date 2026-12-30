@@ -491,10 +491,13 @@ var joinedCases = []joinedCase{
 		return []standing{{project: "pc"}}
 	}},
 	{name: "a first shell with no harness yet", empty: true, run: func(j *joined, d time.Duration) []standing {
-		if id := j.ts.harnessID(); id != "" {
-			j.ts.Close(id)
-		}
-		eventually(j.t, 5*time.Second, "the harness to go", func() bool { return j.ts.harnessID() == "" && !j.listed.Load() })
+		eventually(j.t, busy, "the harness to go", func() bool {
+			id := j.ts.harnessID()
+			if id != "" {
+				j.ts.Close(id) // again, as it does nothing to one still starting from the last run
+			}
+			return id == "" && !j.listed.Load()
+		})
 		j.settle(40 * time.Millisecond)
 		j.shells()
 		time.Sleep(d)

@@ -68,9 +68,21 @@ func TestDevAddSendsTheServer(t *testing.T) {
 	}
 }
 
+func TestDevAddForEachWorktree(t *testing.T) {
+	calls := devAnswering(t, nil, devReply{Text: "web is on the list"})
+	var out, errOut bytes.Buffer
+	if code := Dev([]string{"add", "web", "--per-worktree", "--port", "5173", "--", "npm", "run", "dev", "--", "--port", "{port}"}, &out, &errOut, inTab); code != 0 {
+		t.Fatalf("exit %d, %q", code, errOut.String())
+	}
+	if got := string((*calls)[0].args); !strings.Contains(got, `"port":5173,"perWorktree":true}`) || !strings.Contains(got, `"{port}"`) {
+		t.Errorf("sent %s", got)
+	}
+}
+
 func TestDevRefuses(t *testing.T) {
 	for _, args := range [][]string{{"start"}, {"start", "web", "api"}, {"list", "web"}, {"run", "web"}, {"add", "web"}, {"add", "web", "npm", "run"},
-		{"add", "web", "--port", "x", "--", "a"}, {"add", "web", "--port", "--", "a"}, {"add", "Web Site", "--", "a"}} {
+		{"add", "web", "--port", "x", "--", "a"}, {"add", "web", "--port", "--", "a"}, {"add", "Web Site", "--", "a"},
+		{"add", "web", "--per-worktree", "--", "a"}, {"add", "web", "--port", "5173", "--", "a", "{port}"}} {
 		calls := devAnswering(t, nil, devReply{})
 		var out, errOut bytes.Buffer
 		if code := Dev(args, &out, &errOut, inTab); code != 2 || len(*calls) != 0 {

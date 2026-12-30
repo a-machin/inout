@@ -59,8 +59,8 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 	}
 	w.must("dev-start", w.a, devArgs{Name: "web"})
 	w.isUp(w.a)
-	if name, in := devservers.Typed("cd "+photos+" && "+line, w.repo, w.known(w.b)); name != "web" || in != photos {
-		t.Errorf("typed in another worktree it's %q in %s", name, in)
+	if k, in := devservers.Typed("cd "+photos+" && "+line, w.repo, w.known(w.b)); k.Name != "web" || in != photos {
+		t.Errorf("typed in another worktree it's %q in %s", k.Name, in)
 	}
 
 	tabs := len(w.ts.List())

@@ -58,6 +58,8 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"carry-on":          askToCarryOn,
 	"closing-questions": askToAskClosing,
 	"goes":              askToStartGoes,
+	"finish-up":         askToFinishUp,
+	"finish-up-undo":    askToUndoFinishUp,
 }
 
 // yesFirstBy is yesFirst for calls where it matters which process makes them,
@@ -658,6 +660,18 @@ func (s *Server) registerAlwaysAsked() {
 			return nil, err
 		}
 		return s.carryOnForAgent(), nil
+	}
+	s.calls["finish-up"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("finish-up", caller); err != nil {
+			return nil, err
+		}
+		return s.finishAsked(), nil
+	}
+	s.calls["finish-up-undo"] = func(caller string, _ json.RawMessage) (any, error) {
+		if err := yes("finish-up-undo", caller); err != nil {
+			return nil, err
+		}
+		return s.finishUndo(), nil
 	}
 }
 

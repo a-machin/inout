@@ -56,29 +56,32 @@ func (s *Server) devKnown(project string) []devservers.Known {
 	}
 	s.dev.mu.Lock()
 	list := slices.Clone(s.dev.lists[project])
-	var live []devRun
-	for _, r := range s.dev.saved.Runs[project] {
-		live = append(live, *r)
-	}
 	s.dev.mu.Unlock()
+	live := s.dev.runsOf(project, "")
 	live = slices.DeleteFunc(live, func(r devRun) bool { return !s.devLive(r) || s.tabs.closingDown(r.Tab) })
 	if len(live) == 0 {
 		return nil
 	}
 	var out []devservers.Known
 	for _, r := range live {
-		k := devservers.Known{Name: r.Entry.Name, Command: r.Entry.Command, Folder: r.Dir, Port: r.Entry.Port, Running: true}
+		k := devservers.Known{Name: r.Entry.Name, Command: r.command(), Folder: r.Dir, Port: r.port(), Running: true}
 		if root, repo := sameplace.Find(r.Dir); repo != "" && !filepath.IsAbs(r.Entry.Folder) {
 			if in, err := filepath.Rel(root, r.Dir); err == nil {
 				k.Repo, k.Folder = repo, in
+			}
+			if r.Entry.PerWorktree {
+				k.Root = root
 			}
 		}
 		out = append(out, k)
 	}
 	_, repo := sameplace.Find(s.devRepo(project))
 	for _, e := range list {
-		if slices.ContainsFunc(live, func(r devRun) bool { return r.Entry.Name == e.Name }) {
+		if slices.ContainsFunc(live, func(r devRun) bool { return r.Entry.Name == e.Name }) && !e.PerWorktree {
 			continue
+		}
+		if e.PerWorktree {
+			e = e.ForPort(e.Port)
 		}
 		k := devservers.Known{Name: e.Name, Command: e.Command, Folder: filepath.Clean(e.Folder), Port: e.Port}
 		if !filepath.IsAbs(e.Folder) {
@@ -95,22 +98,22 @@ func (s *Server) devKnown(project string) []devservers.Known {
 // all that would work.
 func (s *Server) devCopy(a devAsk) string {
 	got, err := s.getDev(a)
-	r, _ := s.dev.run(a.project, a.Name)
+	r, _ := s.dev.run(a.project, a.key)
 	if err != nil || got.State != devUp && got.State != devStarting && got.State != devSilent {
 		return ""
 	}
-	if s.tabs.isHeldAside(r.Tab) && (got.State == devSilent || r.Entry.Port == 0) {
+	if s.tabs.isHeldAside(r.Tab) && (got.State == devSilent || r.port() == 0) {
 		return ""
 	}
 	s.useDev(a)
 	root, _ := s.devRoot(a)
 	home, _ := os.UserHomeDir()
-	c := devCopyText{name: a.Name, state: got.State, at: r.Entry.Address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
-		elsewhere: root != "" && r.Root != "" && root != r.Root, others: len(s.devOthers(r, a.caller, a.user))}
+	c := devCopyText{name: a.Name, state: got.State, at: r.address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
+		elsewhere: root != "" && r.Root != "" && root != r.Root && !r.Entry.PerWorktree, others: len(s.devOthers(r, a.caller, a.user))}
 	if c.at == "" {
 		c.at = "tab " + cmp.Or(s.numberOf(r.Tab), r.Tab)
 	} else if len(c.at) > 36 {
-		c.at = fmt.Sprintf("port %d", r.Entry.Port)
+		c.at = fmt.Sprintf("port %d", r.port())
 	}
 	return s.spend.Text(spend.DevServerCopy, c.full(), c.short())
 }
@@ -185,10 +188,10 @@ func endOf(text string, most int) string {
 const ownCopy = "env " + devservers.OwnCopy + "=1"
 
 // noDevCopy refuses what a session is about to start or type in a tab, when
-// it's the command of a server that's running. typed gives that server's name
+// it's the command of a server that's running. typed gives that server
 // and the folder the command would run in, and is asked only while one runs. The
 // user's own goes through.
-func (s *Server) noDevCopy(op, caller string, pid int, typed func([]devservers.Known) (name, dir string)) error {
+func (s *Server) noDevCopy(op, caller string, pid int, typed func([]devservers.Known) (k devservers.Known, dir string)) error {
 	r, err := s.callerRecord(op, caller)
 	if err != nil {
 		return nil // which the call itself says
@@ -197,11 +200,11 @@ func (s *Server) noDevCopy(op, caller string, pid int, typed func([]devservers.K
 	if len(list) == 0 {
 		return nil
 	}
-	name, dir := typed(list)
-	if name == "" {
+	k, dir := typed(list)
+	if k.Name == "" {
 		return nil
 	}
-	raw, err := json.Marshal(devArgs{Name: name, Cwd: dir})
+	raw, err := json.Marshal(devArgs{Name: k.Name, Root: k.Root, Cwd: dir})
 	if err != nil {
 		return nil
 	}
@@ -220,7 +223,7 @@ func (s *Server) noDevCopyOpened(caller string, pid int, argv []string, dir stri
 	if len(argv) == 0 {
 		return nil
 	}
-	return s.noDevCopy("new-tab", caller, pid, func(list []devservers.Known) (string, string) {
+	return s.noDevCopy("new-tab", caller, pid, func(list []devservers.Known) (devservers.Known, string) {
 		if t := s.tabs.Get(caller); dir == "" && t != nil {
 			dir = liveCwd(t)
 		}
@@ -236,9 +239,9 @@ func (s *Server) noDevCopyTyped(caller string, pid int, id, text string, enter b
 	if tab == nil || !enter && !strings.ContainsAny(text, "\r\n") {
 		return nil
 	}
-	return s.noDevCopy("send-tab", caller, pid, func(list []devservers.Known) (string, string) {
+	return s.noDevCopy("send-tab", caller, pid, func(list []devservers.Known) (devservers.Known, string) {
 		if !shellAtPrompt(tab.Record, tab.Term) {
-			return "", ""
+			return devservers.Known{}, ""
 		}
 		tab.Term.AskAgain() // it may have just been sent a cd
 		return devservers.Typed(text, liveCwd(tab), list)

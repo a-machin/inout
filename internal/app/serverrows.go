@@ -43,6 +43,9 @@ func serverRows(m *Model, p protocol.ProjectInfo) []listRow {
 			row.Symbol, row.Right, from = "✗", "stopped", strings.TrimPrefix(s.Why, "its program ") // the status is cut off otherwise
 		default:
 			row.Symbol, row.Dim, from = "○", true, "not running"
+			if s.PerWorktree {
+				from = "none up, one for each worktree"
+			}
 		}
 		if m.isTab(s.Tab) { // not while its holder can't be reached, say
 			row.Opens = s.Tab

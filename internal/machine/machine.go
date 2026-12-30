@@ -40,6 +40,8 @@ func (r Reading) Swapping(before Reading) (in, out float64) {
 type Process struct {
 	PID, Parent int
 	Name        string // the executable's, cut to what the kernel keeps
+	Group       int    // its process group, which it keeps when its parent goes
+	Began       int64  // when it started, to tell it from a later one with its pid
 }
 
 // Trees is the memory of each of roots together with all it started, by
