@@ -21,6 +21,7 @@ const (
 	PointsNote    Use = "points-note"
 	FinishUp      Use = "finish-up"
 	CarryOnAt     Use = "carry-on-at"
+	Closing       Use = "closing-questions"
 )
 
 // OnLow is what low does to a Use.
@@ -66,6 +67,8 @@ var list = []Entry{
 		"Only the user asks for it, and stopping is what saves tokens."},
 	{CarryOnAt, "Stopped sessions are started again at a time the user picked", Kept,
 		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
+	{Closing, "A session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
+		"Nothing is sent. The user can ask a session by hand."},
 }
 
 // List is everything that spends tokens.

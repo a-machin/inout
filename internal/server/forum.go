@@ -398,7 +398,7 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 // typed for one stop.
 func (s *Server) claimStart(tab string) bool {
 	t := s.tabs.Get(tab)
-	if t == nil {
+	if t == nil || s.answering(t.Record) { // it's given what waits after that
 		return false
 	}
 	claimed := false

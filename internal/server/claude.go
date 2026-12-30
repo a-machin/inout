@@ -251,6 +251,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if e.Name == "SessionStart" {
 			ts.claudeUp(tabID)
 		}
+		e.Closing, e.Answered, e.Asked = effect.Closing, effect.Answered, effect.Asked
 		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:
@@ -261,7 +262,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsFailed, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
-		case e.Name == "UserPromptSubmit":
+		case e.Name == "UserPromptSubmit" && !e.Closing:
 			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {

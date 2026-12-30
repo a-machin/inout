@@ -38,6 +38,8 @@ type sessionFacts struct {
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
 	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
+	// Low is that token use is low.
+	Low bool
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -72,6 +74,7 @@ const (
 	actClose
 	actKeep
 	actPoints   // opens the user's points
+	actRecord   // the session's record, which has all of the closing answers
 	actTokenUse // opens Settings on the token use setting
 )
 
@@ -770,6 +773,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	pointCount := len(points)
+	closing := closingLines(f, w, muted, text)
+	var cost []styledLine
+	if len(closing) > 0 && len(closingAnswers(t)) > 0 && !t.Closing.Asking && !t.Closing.Ends {
+		cost = closingCostLine(f, w, muted)
+	}
+	if h < sameRoom {
+		cost = nil
+		closing = closingRow(closing, muted)
+	}
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// The lines under the state line take more than a row each only once a row
@@ -806,20 +818,27 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		if keep <= 0 && count {
 			mid = append(mid, countRow()...)
 		}
+		mid = append(mid, closing...)
+		mid = append(mid, cost...)
 		if body >= 0 && body < len(mid) {
 			mid = mid[:body]
 		}
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then his points, down to what they come to; then
-	// each note is cut to noteTextRows.
-	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
+	// first, from the ends; then the closing answers go down to one row; then his
+	// points, down to what they come to; then each note is cut to noteTextRows.
+	stepCount = max(a.PlanTotal, len(steps))
+	if len(build(summaryRows, len(doing), len(notes), false, -1)) > h {
+		cost = nil // the first thing to go
+	}
+	for ; stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
 	stepCount = 0
+	closing = closingRow(closing, muted)
 	for ; pointCount > 0; pointCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
@@ -827,13 +846,14 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
-	// end down to the row that counts them, the summary, Now or the question,
+	// end down to the row that counts them, the closing answers, the summary, Now or the question,
 	// that row, then rows from just above the context.
 	for keep := len(notes); keep >= 1; keep-- {
 		if out := build(summaryRows, len(doing), keep, false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
+	closing = nil
 	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
 		if asks && c.now < len(doing) && len(pointsHead) > 0 {
 			pointsHead = nil // before any of what it asks

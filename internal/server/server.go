@@ -583,7 +583,13 @@ type Server struct {
 	// closing is the tabs being closed with their archived project,
 	// until their removal is noted; under closingMu.
 	closingMu sync.Mutex
-	closing   map[string]closingTab
+	// holds is the tabs that close once their session has answered its closing
+	// questions, and holdMost how long that may take, 0 for closingHoldMost;
+	// under holdMu.
+	holdMu   sync.Mutex
+	holds    map[string]*closingHold
+	holdMost time.Duration
+	closing  map[string]closingTab
 	// mainMu is held by project-grow, project-create carrying on in a
 	// project, project-close, move-tab and ensureMain (which also opens a
 	// session while holding it) from checking who is a project's main
@@ -1463,6 +1469,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Closing = s.closingOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it

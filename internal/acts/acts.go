@@ -35,6 +35,8 @@ const (
 	TabHistory   = "tab-history"
 	FocusProject = "focus-project"
 	LeaveFocus   = "leave-focus"
+
+	ClosingQuestions = "closing-questions"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -64,6 +66,7 @@ var all = []Act{
 	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level)"},
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
+	{Name: ClosingQuestions, On: Tab, Must: true, Server: true, What: "asks a finished session what it didn't test, what the next one should know and what got in its way; only when the user asks you to"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},

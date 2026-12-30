@@ -274,6 +274,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+	case protocol.TypeClosingHold:
+		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:

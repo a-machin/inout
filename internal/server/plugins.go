@@ -209,6 +209,16 @@ type claudeHookParams struct {
 // the bar. A float's own shell is told as its stand-in's (see standIn), and
 // with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
+	if e.Answered {
+		at := s.closingAnswered(tab, e)
+		go func() {
+			s.closingCost(tab, at, e, rec)
+			s.answersKept(tab)
+		}()
+	}
+	if e.Closing && e.Name != "UserPromptSubmit" {
+		go s.stopped(tab) // what was held meanwhile, as its state doesn't change
+	}
 	stateChanged := claudeState(rec) != was
 	s.stages.hook(tab, e)
 	s.claudeMoved(tab, e, was, claudeState(rec))
@@ -238,7 +248,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	if session == "" {
 		session = rec.ClaudeSession
 	}
-	if e.Name != "" {
+	// The turn that answers the closing questions isn't told: the notes plugin
+	// would have a model write its summary again.
+	if e.Name != "" && !e.Closing {
 		cwd := e.Cwd
 		if cwd == "" {
 			cwd = rec.Cwd
@@ -725,7 +737,7 @@ func (s *Server) registerPluginMethods() {
 			}
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", where)}
 		}
-		s.tabs.CloseFor(p.Tab, "closed by the "+c.Plugin+" plugin")
+		s.closeSoon(p.Tab, "closed by the "+c.Plugin+" plugin", nil, false, nil)
 		return nil, nil
 	}
 }

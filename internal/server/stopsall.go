@@ -385,17 +385,24 @@ func (s *Server) whichTab(r store.TabRecord) string {
 	return name + " in " + claude.OneLine(cmp.Or(s.projectName(r.ProjectID), r.ProjectID))
 }
 
-// typeCarryOn types carryOnText into tab and presses Enter, if its Claude is
-// at an empty prompt box and stopped is still true of it. It's looked at on the tab's input goroutine, right
-// before typing. An error is why not, to follow "it".
+// typeCarryOn types carryOnText into tab, if stopped is still true of it. An
+// error is why not, to follow "it".
 func (s *Server) typeCarryOn(tab *Tab, stopped func(store.TabRecord) bool) error {
+	return s.typeResting(tab, carryOnText, stopped)
+}
+
+// typeResting types text into tab and presses Enter, if its Claude is at an
+// empty prompt box and rests is still true of it. It's looked at on the tab's
+// input goroutine, right before typing. An error is why not, to follow "it".
+// Whoever calls it has leave to spend what that turn costs.
+func (s *Server) typeResting(tab *Tab, text string, rests func(store.TabRecord) bool) error {
 	id := tab.Record.ID
 	// A may have just signed in there.
 	time.Sleep(time.Until(tab.Keyed.Add(drawWait)))
 	try := func(in *tabInput) error {
 		tab := s.tabs.Get(id)
 		switch {
-		case tab == nil || !stopped(tab.Record):
+		case tab == nil || !rests(tab.Record):
 			return errors.New("isn't stopped any more")
 		case !s.up(id) || !claudeAtPrompt(tab):
 			return errNoPrompt
@@ -409,14 +416,14 @@ func (s *Server) typeCarryOn(tab *Tab, stopped func(store.TabRecord) bool) error
 			return errors.New("was just typed in")
 		}
 		in.withTerm(s, func(tm *term.Term) {
-			tm.Paste(carryOnText)
+			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
 		return nil
 	}
 	var taken atomic.Bool // by the typing, or by giving up on it
 	done := make(chan error, 1)
-	queued := s.input(id, carryOnText, func(in *tabInput) {
+	queued := s.input(id, text, func(in *tabInput) {
 		if taken.CompareAndSwap(false, true) {
 			done <- try(in)
 		}

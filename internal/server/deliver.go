@@ -504,7 +504,8 @@ func directs(role string) bool {
 func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 	ans.Taken = true
 	defer func() { s.finishMoved(caller, e, ans.Block != "") }()
-	if e.AgentID != "" {
+	// The closing questions' turn is for them alone: what waits goes after it.
+	if e.AgentID != "" || e.Name == "UserPromptSubmit" && claude.IsClosingAsk(e.Prompt) {
 		return ans
 	}
 	switch e.Name {

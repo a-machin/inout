@@ -57,7 +57,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.secondEnter(k) {
 		return nil
 	}
-	m.notice = ""
+	if m.closeHeldNow(k) {
+		return nil
+	}
+	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.pressed.keyed = true
@@ -455,6 +458,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.askCarry()
 	case keys.UsageBudget:
 		m.askBudget()
+	case keys.ClosingQuestions:
+		m.askClosing(m.aboutTab())
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made
@@ -646,7 +651,7 @@ func (m *Model) closeTab(at int) {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
 	}
-	if !tab.Running {
+	if !tab.Running || closesSoon(tab) {
 		close()
 		return
 	}

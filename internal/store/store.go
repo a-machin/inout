@@ -78,6 +78,8 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
+	// ClosingAnswers isn't about Closing, the tab closing.
+	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
 	// were then. It is never changed. nil is a tab no agent was started in, or
 	// a Claude from before it was kept. One that came back as a shell keeps
@@ -209,6 +211,24 @@ type AgentNotes struct {
 	Notes   []string `json:"notes,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Cleared []string `json:"cleared,omitempty"`
+}
+
+// ClosingAnswers is a session's answers to its closing questions, the conversation
+// they're from and when it gave them, and how often InOut has asked by itself.
+// It is replaced, never changed.
+type ClosingAnswers struct {
+	Session string   `json:"session,omitempty"`
+	Answers []string `json:"answers,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Asked   int      `json:"asked,omitempty"`
+	// Cost is what that turn used, nil when it couldn't be read.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is what the turn asked at At used.
+type ClosingCost struct {
+	claude.ClosingCost
+	At int64 `json:"at,omitempty"`
 }
 
 // Said is what an agent other than Claude says it's doing: with the signal it

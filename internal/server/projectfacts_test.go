@@ -143,7 +143,7 @@ func TestRestoredProjectKeepsItsRepo(t *testing.T) {
 	eventually(t, 5*time.Second, "the tab's repo", func() bool { return info().Repo == repo })
 
 	for _, round := range []string{"first", "second"} {
-		if err := srv.archiveProject(p.ID); err != nil {
+		if err := srv.archiveProject(p.ID, nil); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, 5*time.Second, "the project's tab to close", func() bool { return ts.Get(id) == nil })

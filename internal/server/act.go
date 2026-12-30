@@ -295,6 +295,11 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if now, _ := s.tabs.listedRecord(ask.Tab); was.Key != now.Key {
 			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
 		}
+	case acts.ClosingQuestions:
+		if err := s.askClosing(ask.Tab, byAgent); err != nil {
+			return got, fmt.Errorf("%s wasn't asked: it %w", name, err)
+		}
+		got = protocol.Act{Said: "asked " + name + " its closing questions"}
 	case acts.CloseTab:
 		said, err := s.asCall("close-tab", from.ID, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
 		if err != nil {

@@ -190,4 +190,6 @@ var actionWords = map[Action]words{
 	SaveSetup:      {"Saves your settings, themes, agents and roles as one file.", "export backup computer"},
 	LoadSetup:      {"Loads settings, themes, agents and roles from a file.", "import restore computer"},
 	UndoSetup:      {"Puts back what you had before the last setup you loaded.", "revert import"},
+
+	ClosingQuestions: {"Asks the session what it didn't test, what the next one should know and what got in its way, and keeps the answers.", "wrap up handover untested recap finished"},
 }

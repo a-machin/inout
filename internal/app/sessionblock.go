@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // sessionMinRows and sessionSteadyMax are the block's height, border
@@ -145,7 +146,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
-	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff, Same: m.samePlaces(t), CarryAt: m.carryFor(t.ProjectID)}
+	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff, Same: m.samePlaces(t), Low: m.set.TokenUse == string(spend.Low), CarryAt: m.carryFor(t.ProjectID)}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
@@ -335,6 +336,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actTokenUse:
 		m.unpress()
 		return m.openTokenUse()
+	case actRecord:
+		m.unpress()
+		return m.OpenRecord(b.tab)
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:

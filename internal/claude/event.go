@@ -6,6 +6,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/sameplace"
 )
@@ -39,10 +40,19 @@ type Event struct {
 	Error       string
 	LastMessage string
 	// Reply is Claude's last reply as its turn ends on a Stop. It's for the file
-	// a session asked to finish up leaves (the server's finishleft.go), and for
-	// ticking off the points of a message (points.go), which keeps what was said
-	// of each. It's kept nowhere else.
+	// a session asked to finish up leaves (the server's finishleft.go), the
+	// answers to the closing questions (closing.go), and ticking off the points
+	// of a message (points.go), which keeps what was said of each. The whole of
+	// it is kept nowhere else.
 	Reply string `json:",omitempty"`
+	// Changed is that the tool a PostToolUse is about changed a file or made a
+	// commit.
+	Changed bool `json:",omitempty"`
+	// Closing and Answered are what Effect says of it. The server sets them.
+	Closing  bool `json:"-"`
+	Answered bool `json:"-"`
+	// Asked is when an Answered turn began.
+	Asked time.Time `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
@@ -169,6 +179,14 @@ func ParseEvent(r io.Reader) (Event, error) {
 		case "Write":
 			content := string(input.Content)
 			e.Input = &EditInput{File: file, Content: &content}
+		}
+	}
+	if e.Name == "PostToolUse" {
+		switch e.ToolName {
+		case "Edit", "Write", "MultiEdit", "NotebookEdit":
+			e.Changed = true
+		case "Bash":
+			e.Changed = strings.Contains(string(input.Command), "git commit")
 		}
 	}
 	switch e.ToolName {

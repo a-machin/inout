@@ -538,7 +538,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
 		c.settledIn(m.Tab)
-		go c.srv.tabs.CloseFor(m.Tab, whyWindow)
+		go c.srv.closeSoon(m.Tab, whyWindow, c, false, nil)
+	case protocol.TypeClosingHold:
+		c.srv.closeHolds(c)
 	case protocol.TypeFocusMode:
 		c.srv.setFocus(m.Project)
 	case protocol.TypeRename:
@@ -618,7 +620,7 @@ func (c *client) handle(m protocol.Message) bool {
 			if c.keptIn(m.Project) {
 				p, _ := c.srv.project(m.Project)
 				c.fail(m.ID, p.Name+" wasn't archived, as a session couldn't be moved out of it.")
-			} else if err := c.srv.archiveProject(m.Project); err != nil {
+			} else if err := c.srv.archiveProject(m.Project, c); err != nil {
 				c.fail(m.ID, err.Error())
 			}
 		})
@@ -724,6 +726,8 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.carryOnStopped()
 	case protocol.TypeCarryAt:
 		go c.carryAt(m.Project, m.Text)
+	case protocol.TypeClosing:
+		go c.askClosing(m.Tab)
 	case protocol.TypeFinishUp:
 		go c.finishUp()
 	case protocol.TypeFinishLook:

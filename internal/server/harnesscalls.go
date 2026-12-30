@@ -1095,7 +1095,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) || s.onScreen(pid) || s.holdsDraft(pid) {
 			continue
 		}
-		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived); err != nil {
+		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived, nil); err != nil {
 			log.Printf("server: archiving project %s: %v", pid, err)
 			continue
 		}
@@ -1138,13 +1138,13 @@ func (s *Server) onScreen(project string) bool {
 // shells (the window asked A first about the running ones). Its folder
 // stays, and so does the repo its tabs were in, for when it is restored
 // without them.
-func (s *Server) archiveProject(id string) error {
+func (s *Server) archiveProject(id string, from *client) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
 	}
 	repo, _, _ := projectRepo(p, s.tabs.Listed())
-	_, err = s.archiveAndClose(id, repo, "", whyArchived)
+	_, err = s.archiveAndClose(id, repo, "", whyArchived, from)
 	return err
 }
 
@@ -1198,13 +1198,17 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 			s.acted(r.ID, t.Record.ID, "closed", confirmed)
 		}
 	}
-	n, err := s.archiveAndClose(id, repo, r.ID, whyFinished)
+	answers := len(s.tabsWhere(func(r store.TabRecord) bool { return r.ProjectID == id && s.answering(r) }))
+	n, err := s.archiveAndClose(id, repo, r.ID, whyFinished, nil)
 	if err != nil {
 		return nil, err
 	}
 	s.logAct(r, loggedAct{Did: "archived", Project: id, Confirmed: confirmed})
 	s.resendTabs()
 	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
+	if answers > 0 {
+		answer += fmt.Sprintf(" (%d of them once they've given their closing answers, in a minute at most)", answers)
+	}
 	if s.isStanding(p) {
 		answer += " (a standing project, so it stays archived on the next launch)"
 	}
@@ -1308,12 +1312,13 @@ const (
 // archiveAndClose archives project id by hand and closes its tabs, those
 // still to be brought back and its float's own included, and gives how many
 // were in the bar. repo is the repo they were in. The main agent's closes
-// last: once the others have gone, or after closeWait, or at once when the
+// last: once the others have gone, or after closeWait and any closing answers
+// (closeSoon, which tells window from), or at once when the
 // server stops. When it is asker, the tab that asked, it closes no sooner
 // than answerWait from now. why is what the tab history says. The tabs are noted as closing before the
 // archive, so nothing they still do brings the project back (see
 // noteActivity).
-func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
+func (s *Server) archiveAndClose(id, repo, asker, why string, from *client) (int, error) {
 	p, err := s.project(id)
 	if err != nil {
 		return 0, err
@@ -1325,7 +1330,7 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 	}
 	list := s.tabs.Listed()
 	main, inBar := mainIn(list, id), 0
-	var tabs []string
+	var tabs, floats []string
 	s.closingMu.Lock()
 	for _, t := range list {
 		r := t.Record
@@ -1338,10 +1343,16 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 		tabs = append(tabs, r.ID)
 		s.closing[r.ID] = closingTab{main: r.ID == main, why: why}
 	}
+	for _, t := range list { // what's done in one meanwhile doesn't bring the project back either
+		if r := t.Record; r.FloatOf != "" && slices.Contains(tabs, r.FloatOf) {
+			floats = append(floats, r.ID)
+			s.closing[r.ID] = closingTab{why: why}
+		}
+	}
 	s.closingMu.Unlock()
 	if err := s.work.ArchiveAt(id, s.now()); err != nil {
 		s.closingMu.Lock()
-		for _, tab := range tabs {
+		for _, tab := range append(floats, tabs...) {
 			delete(s.closing, tab)
 		}
 		s.closingMu.Unlock()
@@ -1366,7 +1377,7 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 			}()
 		} else if id != main {
 			// Close writes to the holder, which a stuck tab may not read.
-			go s.tabs.CloseFor(id, why)
+			go s.closeSoon(id, why, from, true, nil)
 		}
 	}
 	if main == "" {
@@ -1374,12 +1385,16 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 	}
 	go func() {
 		start := time.Now()
+		held := start // when one last waited for closing answers
 		waiting := func() bool {
-			since := time.Since(start)
-			if main == asker && since < answerWait {
+			if main == asker && time.Since(start) < answerWait {
 				return true
 			}
-			return since < closeWait && slices.ContainsFunc(tabs, func(id string) bool { return id != main && s.tabs.Get(id) != nil })
+			left := slices.DeleteFunc(slices.Clone(tabs), func(id string) bool { return id == main || s.tabs.Get(id) == nil })
+			if slices.ContainsFunc(left, s.closesAfter) {
+				held = time.Now()
+			}
+			return len(left) > 0 && time.Since(held) < closeWait
 		}
 		for waiting() {
 			select {
@@ -1389,7 +1404,7 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 			case <-time.After(50 * time.Millisecond):
 			}
 		}
-		s.tabs.CloseFor(main, why)
+		s.closeSoon(main, why, from, true, nil)
 	}()
 	return inBar, nil
 }
@@ -1422,6 +1437,11 @@ func (s *Server) closeMains() {
 		}
 	}
 	s.closingMu.Unlock()
+	s.holdMu.Lock()
+	for id, h := range s.holds { // these wait no longer
+		mains[id] = h.why
+	}
+	s.holdMu.Unlock()
 	if len(mains) == 0 {
 		return
 	}
