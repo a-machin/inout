@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,22 @@ func kilnTree(t *testing.T) (repo, tree string) {
 	return repo, tree
 }
 
+// putIn has tab id's record say it's in cwd of repo, once git has answered for
+// the folder it was in: that answer would go over this one.
+func putIn(t *testing.T, ts *Tabs, id, cwd, repo string) {
+	t.Helper()
+	eventually(t, busy, "git to answer for the tab", func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		e := ts.tabs[id]
+		if e.repoBusy || e.repoCwd != e.tab.Record.Cwd {
+			return false
+		}
+		e.tab.Record.Cwd, e.tab.Record.Repo, e.repoCwd = cwd, repo, cwd
+		return true
+	})
+}
+
 // sleeperIn is sleeper, asleep, whose folder is a worktree that has gone since.
 func sleeperIn(t *testing.T, script string) (srv *Server, ts *Tabs, id, repo, tree string) {
 	t.Helper()
@@ -38,7 +55,7 @@ func sleeperIn(t *testing.T, script string) (srv *Server, ts *Tabs, id, repo, tr
 	if !asleep(ts, id) {
 		t.Fatal("it isn't asleep")
 	}
-	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = tree, repo; return true })
+	putIn(t, ts, id, tree, repo)
 	ts.refreshFacts(id, false)
 	gitIn(t, repo, "worktree", "remove", tree)
 	time.Sleep(2 * glance) // for what going to sleep looks at
@@ -160,8 +177,8 @@ func TestMakingTheWorktreeAgain(t *testing.T) {
 			c := pipeClient(t, srv)
 			c.hello()
 			ask := goTo(t, c, id)
-			if choices(ask) != "worktree main" || !strings.Contains(ask.Text, "branch kiln-fix is still there") || !strings.Contains(ask.Text, "which is on oven") {
-				t.Fatalf("asked %+v", ask)
+			if choices(ask) != "worktree main" || !strings.Contains(ask.Text, "branch kiln-fix") || !strings.Contains(ask.Text, "which is on oven") {
+				t.Fatalf("asked %q with %s", ask.Text, choices(ask))
 			}
 			if !asleep(ts, id) {
 				t.Fatal("it woke before the answer")
@@ -261,11 +278,11 @@ func TestAWorktreeThatCantBeMadeAgain(t *testing.T) {
 		return q, err
 	}
 	must(t, os.RemoveAll(tree))
-	if q := ts.whereGone(rec, repo).question(); choices(q) != "worktree main" || !strings.Contains(q.Text, "kiln-fix is still there") {
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "worktree main" || !strings.Contains(q.Text, "on its branch kiln-fix") {
 		t.Errorf("with only git knowing its branch, asked %+v", q)
 	}
 	gitIn(t, repo, "worktree", "prune")
-	if q, err := ask(); choices(q) != "main" || !strings.Contains(q.Text, "doesn't know which branch") || err == nil {
+	if q, err := ask(); choices(q) != "main" || !strings.Contains(q.Text, "doesn't know which") || err == nil {
 		t.Errorf("with its branch not known, asked %+v, %v", q, err)
 	}
 	rec.Worktree = &store.Worktree{Dir: tree, Branch: "kiln-fix"}
@@ -333,7 +350,8 @@ func TestAnotherAgentWithItsWorktreeGone(t *testing.T) {
 	id := codexTab(t, ts, dir, "1B1", true)
 	repo, tree := kilnTree(t)
 	must(t, os.RemoveAll(tree))
-	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo, r.AgentSession = tree, repo, "c-1"; return true })
+	putIn(t, ts, id, tree, repo)
+	ts.update(id, func(r *store.TabRecord) bool { r.AgentSession = "c-1"; return true })
 	back, _ := ts.restored(ts.Get(id).Record)
 	if !back.Asleep || back.Kind != agentKind || back.Cwd != tree || back.AgentSession != "c-1" {
 		t.Fatalf("it came back as %+v", back)
@@ -352,7 +370,7 @@ func TestAnotherAgentWithItsWorktreeGone(t *testing.T) {
 	eventually(t, busy, "it to be started", func() bool { return !asleep(ts, id) })
 	r := ts.Get(id).Record
 	if line := strings.Join(r.Argv, " "); r.Waking || r.Kind != agentKind || r.Cwd != repo || !strings.Contains(line, "c-1") || !strings.Contains(line, "has gone") || r.StartNote != "" {
-		t.Errorf("it runs %q in %s, waking %v, to be told %q", r.Argv, r.Cwd, r.Waking, r.StartNote)
+		t.Errorf("a %s in %s, waking %v, to be told %q, runs %q", r.Kind, r.Cwd, r.Waking, r.StartNote, r.Argv)
 	}
 }
 
@@ -474,5 +492,250 @@ func TestAnOlderRecordsWorktree(t *testing.T) {
 	must(t, os.RemoveAll(tree))
 	if made, err := ts.remakeTree(rec, nil); err != nil || made.Cwd != tree || branchOf(tree) != "kiln-fix" {
 		t.Errorf("made again: %+v, %v", made, err)
+	}
+}
+
+// gitOut is what git says in dir.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Git keeps things of a worktree's own that go with its record: what's staged,
+// commits on no branch, a rebase that stopped, a submodule's repo. One deleted
+// without git is brought back from that, and the record is never taken away.
+func TestAWorktreeComesBackWithWhatGitHas(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before func(t *testing.T, repo, tree string)
+		said   string
+	}{
+		"staged": {func(t *testing.T, _, tree string) {
+			must(t, os.WriteFile(filepath.Join(tree, "tiles"), []byte("red\n"), 0o600))
+			gitIn(t, tree, "add", "tiles")
+		}, "on its branch kiln-fix"},
+		"on no branch": {func(t *testing.T, _, tree string) {
+			gitIn(t, tree, "checkout", "-q", "--detach")
+			gitIn(t, tree, "commit", "-q", "--allow-empty", "-m", "Only here")
+		}, "on no branch"},
+		"a stopped rebase": {func(t *testing.T, repo, tree string) {
+			gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "Another")
+			if err := exec.Command("git", "-C", tree, "rebase", "--exec", "false", "oven").Run(); err == nil {
+				t.Fatal("the rebase didn't stop")
+			}
+		}, "on no branch"},
+		"a submodule": {func(t *testing.T, _, tree string) {
+			lib := gitRepo(t, "lib")
+			gitIn(t, tree, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "lib")
+			gitIn(t, tree, "commit", "-q", "-m", "The lib")
+			gitIn(t, filepath.Join(tree, "lib"), "commit", "-q", "--allow-empty", "-m", "Only in the lib")
+		}, "on its branch kiln-fix"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, tree := kilnTree(t)
+			tc.before(t, repo, tree)
+			record := gitOut(t, tree, "rev-parse", "--absolute-git-dir")
+			facts := func() string { // of the files git tracks, but for a submodule's
+				return gitOut(t, tree, "rev-parse", "HEAD") + "\n" + gitOut(t, tree, "diff", "--cached", "--name-status") + "\n" + gitOut(t, tree, "ls-files", "-u")
+			}
+			lib := ""
+			if name == "a submodule" {
+				lib = gitOut(t, filepath.Join(tree, "lib"), "rev-parse", "HEAD")
+			}
+			was := facts()
+			must(t, os.RemoveAll(tree))
+			ts := newTabs(t)
+			rec := store.TabRecord{ID: "was", Name: "Fix the kiln", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+			if q := ts.whereGone(rec, repo).question(); choices(q) != "worktree main" || !strings.Contains(q.Text, tc.said) || !strings.Contains(q.Text, "weren't staged won't come back") {
+				t.Fatalf("asked %+v", q.Text)
+			}
+			made, err := ts.remakeTree(rec, nil)
+			if err != nil || !strings.Contains(made.StartNote, tc.said) {
+				t.Fatalf("told %q, %v", made.StartNote, err)
+			}
+			if now := facts(); now != was {
+				t.Errorf("it came back with\n%s\nand had\n%s", now, was)
+			}
+			if at := gitOut(t, tree, "rev-parse", "--absolute-git-dir"); at != record {
+				t.Errorf("its record is %s, and was %s", at, record)
+			}
+			if name == "a stopped rebase" {
+				if _, err := os.Stat(filepath.Join(record, "rebase-merge")); err != nil {
+					t.Error("the rebase is forgotten")
+				}
+			}
+			if b, _ := os.ReadFile(filepath.Join(tree, "glaze")); string(b) != "blue\n" {
+				t.Errorf("its file has %q", b)
+			}
+			if lib != "" {
+				gitIn(t, tree, "--git-dir", filepath.Join(record, "modules", "lib"), "cat-file", "-e", lib)
+			}
+		})
+	}
+}
+
+// The folder can come back after git was asked, as a disk is connected or it's
+// moved back. Nothing in it is touched.
+func TestAWorktreeThatComesBackMeanwhile(t *testing.T) {
+	repo, tree := kilnTree(t)
+	gitIn(t, tree, "checkout", "-q", "--detach")
+	must(t, os.WriteFile(filepath.Join(tree, ".env"), []byte("KILN=1\n"), 0o600))
+	must(t, os.Rename(tree, tree+"-away"))
+	rec := store.TabRecord{Worktree: &store.Worktree{Dir: tree}}
+	st := treeNow(repo, *rec.Worktree, "", false)
+	if !st.back {
+		t.Fatal(st.said)
+	}
+	must(t, os.Rename(tree+"-away", tree))
+	if err := st.refill(); err == nil {
+		t.Error("it was filled again")
+	}
+	if b, _ := os.ReadFile(filepath.Join(tree, ".env")); string(b) != "KILN=1\n" || !strings.Contains(gitOut(t, repo, "worktree", "list"), "detached") {
+		t.Errorf(".env has %q", b)
+	}
+}
+
+// A folder git was stopped part way through filling isn't the worktree yet, and
+// one it kept on no branch isn't put on the branch the tab was on before.
+func TestAWorktreeThatIsntWhole(t *testing.T) {
+	repo, tree := kilnTree(t)
+	rec := store.TabRecord{ID: "was", Name: "Fix the kiln", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+	lock := filepath.Join(gitOut(t, tree, "rev-parse", "--absolute-git-dir"), "locked")
+	must(t, os.WriteFile(lock, []byte("initializing"), 0o600))
+	if _, gone := goneTree(rec); !gone {
+		t.Error("half made, it counts as there")
+	}
+	must(t, os.WriteFile(lock, []byte("on the shelf"), 0o600))
+	if _, gone := goneTree(rec); gone {
+		t.Error("locked by hand, it counts as gone")
+	}
+	must(t, os.Remove(lock))
+	gitIn(t, repo, "worktree", "remove", tree)
+	rec.Worktree.Branch = ""
+	ts := newTabs(t)
+	ts.onBranches(func(string) string { return "kiln-fix" }, nil)
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "main" || !strings.Contains(q.Text, "wasn't on a branch") {
+		t.Errorf("asked %+v", q.Text)
+	}
+}
+
+// An empty folder where git still has a worktree, or one at the root of a disk,
+// can be a disk that isn't connected.
+func TestAWorktreeOnADiskOfItsOwn(t *testing.T) {
+	repo, tree := kilnTree(t)
+	must(t, os.RemoveAll(tree))
+	must(t, os.Mkdir(tree, 0o700))
+	if st := treeNow(repo, store.Worktree{Dir: tree, Branch: "kiln-fix"}, "", false); st.back || !strings.Contains(st.said, "disk that isn't connected") {
+		t.Errorf("an empty folder: %+v", st)
+	}
+	for dir, want := range map[string]bool{"/Volumes/Kiln": true, "/media/sam/Kiln": true, "/run/media/sam/Kiln": true, "/mnt/kiln": true, "/Volumes/Kiln/src": false, "/src/kiln": false} {
+		if got := diskRoot(dir); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
+	}
+}
+
+// What git has isn't always enough, or no longer fits: filled from it, the next
+// commit there would undo work. So it isn't offered.
+func TestAWorktreeGitCantFill(t *testing.T) {
+	for name, tc := range map[string]struct {
+		why string
+		do  func(t *testing.T, repo, tree, record string)
+	}{
+		"a conflict": {"conflict", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.WriteFile(filepath.Join(repo, "glaze"), []byte("green\n"), 0o600))
+			gitIn(t, repo, "add", "glaze")
+			gitIn(t, repo, "commit", "-q", "-m", "Another glaze")
+			if err := exec.Command("git", "-C", tree, "rebase", "oven").Run(); err == nil {
+				t.Fatal("no conflict")
+			}
+			must(t, os.RemoveAll(tree))
+		}},
+		"its branch moved on": {"has moved on", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.RemoveAll(tree))
+			gitIn(t, repo, "checkout", "-q", "--ignore-other-worktrees", "kiln-fix")
+			gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "Later")
+			gitIn(t, repo, "checkout", "-q", "oven")
+		}},
+		"its branch in use": {"is checked out in", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.RemoveAll(tree))
+			gitIn(t, repo, "checkout", "-q", "--ignore-other-worktrees", "kiln-fix")
+		}},
+		"its branch deleted": {"has gone too", func(t *testing.T, repo, tree, _ string) {
+			must(t, os.RemoveAll(tree))
+			gitIn(t, repo, "update-ref", "-d", "refs/heads/kiln-fix")
+		}},
+		"no index": {"isn't whole", func(t *testing.T, _, tree, record string) {
+			must(t, os.RemoveAll(tree))
+			must(t, os.Remove(filepath.Join(record, "index")))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, tree := kilnTree(t)
+			tc.do(t, repo, tree, gitOut(t, tree, "rev-parse", "--absolute-git-dir"))
+			rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+			ts := newTabs(t)
+			if q := ts.whereGone(rec, repo).question(); choices(q) != "main" || !strings.Contains(q.Text, tc.why) {
+				t.Errorf("asked %q", q.Text)
+			}
+			if _, err := ts.remakeTree(rec, nil); err == nil || isFolder(tree) {
+				t.Errorf("it was made: %v", err)
+			}
+		})
+	}
+}
+
+// One git can't finish filling leaves nothing where the worktree was, or beside
+// it, that could be taken for it.
+func TestAFillThatFails(t *testing.T) {
+	repo, tree := kilnTree(t)
+	gitIn(t, repo, "config", "filter.fire.smudge", "false")
+	gitIn(t, repo, "config", "filter.fire.required", "true")
+	must(t, os.WriteFile(filepath.Join(repo, ".git", "info", "attributes"), []byte("glaze filter=fire\n"), 0o600))
+	must(t, os.RemoveAll(tree))
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo}
+	ts := newTabs(t)
+	if _, err := ts.remakeTree(rec, nil); err == nil {
+		t.Error("it's said to be made")
+	}
+	if left, _ := filepath.Glob(tree + "*"); len(left) != 0 {
+		t.Errorf("it left %v", left)
+	}
+	if _, gone := goneTree(rec); !gone {
+		t.Error("it counts as there")
+	}
+	gitIn(t, repo, "config", "filter.fire.smudge", "cat")
+	gitIn(t, repo, "config", "filter.fire.clean", "cat")
+	if _, err := ts.remakeTree(rec, nil); err != nil || gitOut(t, tree, "status", "--short") != "" {
+		t.Errorf("tried again: %v, %q", err, gitOut(t, tree, "status", "--short"))
+	}
+}
+
+// One made inside another is itself, not that one, and a .git file with nothing
+// in it is no worktree. A hook of the user's that fails doesn't undo one that's
+// there.
+func TestWhichWorktreeItWas(t *testing.T) {
+	repo, tree := kilnTree(t)
+	in := filepath.Join(tree, "vent")
+	gitIn(t, repo, "worktree", "add", "-q", in, "-b", "vent")
+	gitIn(t, repo, "worktree", "remove", in)
+	must(t, os.RemoveAll(tree))
+	if st := treeNow(repo, store.Worktree{Dir: in, Branch: "vent"}, "", false); st.dir != in || st.branch != "vent" {
+		t.Errorf("the one inside is %+v", st)
+	}
+	must(t, os.Mkdir(tree, 0o700))
+	must(t, os.WriteFile(filepath.Join(tree, ".git"), nil, 0o600))
+	if treeThere(tree) {
+		t.Error("an empty .git counts")
+	}
+	must(t, os.RemoveAll(tree))
+	gitIn(t, repo, "worktree", "prune")
+	must(t, os.WriteFile(filepath.Join(repo, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+	if made, err := newTabs(t).remakeTree(rec, nil); err != nil || made.StartNote == "" || branchOf(tree) != "kiln-fix" {
+		t.Errorf("with a hook that fails: %v, told %q", err, made.StartNote)
 	}
 }
