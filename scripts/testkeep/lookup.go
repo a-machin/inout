@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 const (
@@ -255,6 +257,11 @@ type summary struct {
 	Not       int    // pass without it
 	Sometimes int
 	Broke     bool // go test failed without a test that did
+	// Ran is how many tests ran, Tree what they ran on, Failing how many are
+	// left failing there, and Changed that the files changed meanwhile.
+	Ran, Failing int
+	Tree         string
+	Changed      bool
 }
 
 func (s *summary) add(found []finding, failed bool) {
@@ -321,9 +328,10 @@ func (s summary) line() string {
 // tellWait is all the time InOut is given to take the line.
 const tellWait = 2 * time.Second
 
-// tell gives InOut the line for tab. One from before it took any answers with
+// tell gives InOut the line for tab, and the run it was, nil when that says
+// nothing. One from before it took any answers with
 // an error, and that's all right.
-func tell(socket, tab, line string) {
+func tell(socket, tab, line string, run *stage.Run) {
 	if socket == "" || tab == "" {
 		return
 	}
@@ -333,7 +341,10 @@ func tell(socket, tab, line string) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(tellWait))
-	args := map[string]string{"text": line}
+	args := map[string]any{"text": line}
+	if run != nil {
+		args["run"] = run
+	}
 	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) == nil {
 		conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
 	}

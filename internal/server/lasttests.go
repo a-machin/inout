@@ -8,12 +8,15 @@ import (
 	"errors"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/stage"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// testsArgs is what the tests op is sent: the line, "" when none failed.
+// testsArgs is what the tests op is sent: the line, "" when none failed, and
+// what the run was of, nil when it says nothing of the files.
 type testsArgs struct {
-	Text string `json:"text"`
+	Text string     `json:"text"`
+	Run  *stage.Run `json:"run"`
 }
 
 func (s *Server) registerTests() {
@@ -32,8 +35,12 @@ func (s *Server) registerTests() {
 		s.tabs.update(caller, func(r *store.TabRecord) bool {
 			changed := r.Tests != line || r.TestsAt != at
 			r.Tests, r.TestsAt = line, at
+			if a.Run != nil && (r.TestRun == nil || *r.TestRun != *a.Run) {
+				r.TestRun, changed = a.Run, true
+			}
 			return changed
 		})
+		s.stages.look(caller)
 		return "kept", nil
 	}
 }

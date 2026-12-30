@@ -147,6 +147,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.runSleep()
 	srv.wg.Add(1)
+	go srv.runStages()
+	srv.wg.Add(1)
 	go srv.watchMemory()
 	go srv.watchForums()
 	go srv.renewOldViews()
@@ -415,6 +417,7 @@ type Server struct {
 	windowLeft  chan struct{}
 
 	sides    sides    // the side view of each tab that has one
+	stages   stages   // how far along each session is (stages.go)
 	splits   splits   // the tabs that share the session panel
 	lastTabs lastTabs // each project's last tab, still to be saved
 
@@ -1367,6 +1370,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt}
+		st := s.stages.of(r.ID)
+		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}

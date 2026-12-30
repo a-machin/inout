@@ -280,7 +280,7 @@ done
 
 # -buildvcs=false is for speed in a worktree: see scripts/build.
 # Run from a tab, the tests would find the InOut the tab is in.
-bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE"
+bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
 GOFLAGS="${GOFLAGS:-} -buildvcs=false"
 export GOFLAGS
 
@@ -291,7 +291,7 @@ keeper() {
 	built=
 	if [ "${INOUT_TEST_KEEP:-}" != run ] && kept=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
 		kept=$kept/inout-tests/bin
-		built=$kept/testkeep-$(cat go.mod scripts/testkeep/*.go | cksum | tr ' ' -)
+		built=$kept/testkeep-$(cat go.mod scripts/testkeep/*.go internal/stage/*.go | cksum | tr ' ' -)
 		if [ ! -x "$built" ] && mkdir -p "$kept" && go build -o "$built.$$" ./scripts/testkeep; then
 			mv "$built.$$" "$built"
 			find "$kept" -name 'testkeep-*' -mtime +7 -delete 2>/dev/null
@@ -345,8 +345,12 @@ if [ $# -gt 0 ]; then
 	exit $ended
 fi
 fail=0
+# Until the last part InOut isn't told that tests passed, only that some failed.
+INOUT_TEST_MORE=1
+export INOUT_TEST_MORE
 tests "" -race ./... || fail=1
 tests "" -race -tags inouttest ./internal/server/ -run BuiltinRuns || fail=1
+unset INOUT_TEST_MORE
 tests plugins/tally -race ./... || fail=1
 notes
 exit $fail

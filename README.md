@@ -636,11 +636,25 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 
 Other marks: `↻` before a name is a tab on an older build of InOut, `✎` is a session with a note of its own, `◧` is a tab in a split, and `◫` in a session's title is a side view that isn't showing.
 
+Before the state, a session with a git worktree of its own has a dim word for how far its work has got, when there's room beside its whole name:
+
+| Word | Means |
+| --- | --- |
+| `plan` | No file has changed in its worktree, or only `.md` files |
+| `build` | A file has changed since its last tests, or no test run has been seen |
+| `test` | Tests ran on exactly these files, and some fail or not everything is committed |
+| `passed` | The tests it ran passed on exactly what's committed. It may have run only a few: the Session block says how many |
+| `batch` | Everything is committed and in a `batch-` branch |
+| `in` | Everything is committed and in main |
+
+InOut works it out from git and from `scripts/test` in repos that have it, so it uses none of your plan. An edit after the tests takes it back to `build`. A main agent, a reviewer or planner, a session in the repo's main folder and two sessions sharing a worktree have no word. A squash merge isn't seen. Changes made outside the session can take a minute to show.
+
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` in Settings and state).
 
 The Session block says more about the open session, or about a harness while its row is highlighted:
 
 - its state in words, with the tool it's running (`◌ working 2m · Edit text.go`)
+- how far its work has got and why (`Building: 3 files not committed, changed since its last tests`)
 - what it's for, and what it's doing now or the question it's asking
 - how far through its plan it is, with the steps themselves (cut to the ones round the current step when the column is short)
 - the notes Claude has left, and how full its context is

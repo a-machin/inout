@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 	"github.com/AaronMachin/inout/internal/theme"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -430,6 +431,27 @@ func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine)
 	}
 }
 
+// stageRoom is the fewest rows a block has for how far along a session is while
+// it needs A: under that, the row goes to what it asks.
+const stageRoom = 10
+
+// stageNames is each stage as the Session block says it.
+var stageNames = map[string]string{stage.Plan: "Planning", stage.Build: "Building", stage.Test: "Testing", stage.Passed: "Passed", stage.Batch: "In a batch", stage.In: "In main"}
+
+// stageLine is how far along a session is and why, "Building: 3 files not
+// committed, no test run seen", nil when it has no stage.
+func stageLine(th theme.Theme, f sessionFacts) styledLine {
+	name := stageNames[f.Tab.Stage]
+	if name == "" {
+		return nil
+	}
+	why := cleanWhole(f.Tab.StageWhy)
+	if f.Tab.StageAt > 0 {
+		why += " · " + clockTime(f.Tab.StageAt, f.Now)
+	}
+	return styledLine{{text: name + ": ", style: lipgloss.NewStyle().Foreground(th.Text)}, {text: why, style: lipgloss.NewStyle().Foreground(th.Muted)}}
+}
+
 // blockLines is what the Session block says about a session, at most h
 // lines of at most w cells: what it is, what it's doing, what it's for,
 // what it's doing now or asking, how far through its plan, the agent's
@@ -528,6 +550,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	withActed(f, w, muted, &state, &last)
 	if len(state) > 0 {
 		head = append(head, state)
+	}
+	if s := stageLine(th, f); len(s) > 0 && (h >= stageRoom || t.NeedsYou == "" && t.Look == "") {
+		head = append(head, s)
 	}
 	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
 		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "

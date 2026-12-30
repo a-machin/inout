@@ -838,6 +838,12 @@ type TabInfo struct {
 	// when that ended (unix seconds). "" when it had none.
 	Tests   string `json:"tests,omitempty"`
 	TestsAt int64  `json:"testsAt,omitempty"`
+	// Stage is how far along the session's work is (internal/stage has the
+	// words), "" for one that has none, StageWhy why, and StageAt when the
+	// tests it goes by ended (unix seconds), 0 when it goes by none.
+	Stage    string `json:"stage,omitempty"`
+	StageWhy string `json:"stageWhy,omitempty"`
+	StageAt  int64  `json:"stageAt,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`

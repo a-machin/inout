@@ -562,3 +562,62 @@ func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
 		t.Errorf("a shell's block %q", got)
 	}
 }
+
+func stagedTab() protocol.TabInfo {
+	return withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.Stage, t.StageWhy, t.StageAt = "passed", "the 12 tests it ran passed on what's committed", ago(58*time.Minute)
+	})
+}
+
+func TestTheBlockSaysHowFarAlong(t *testing.T) {
+	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 80); got[2] != "Passed: the 12 tests it ran passed on what's committed · 10:02" {
+		t.Errorf("%q", got[2])
+	}
+	for _, stage := range []string{"", "a later InOut's"} {
+		tab := withTab(stagedTab(), func(t *protocol.TabInfo) { t.Stage = stage })
+		if got := strings.Join(lineTexts(sessionFacts{Tab: tab, Now: sessionNow}, 80), "\n"); strings.Contains(got, "12 tests") {
+			t.Errorf("stage %q:\n%s", stage, got)
+		}
+	}
+}
+
+// A session's question isn't pushed out by how far along it is.
+func TestStageGivesWayToAQuestion(t *testing.T) {
+	for _, ask := range []func(*protocol.TabInfo){
+		func(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "Which colour?" },
+		func(t *protocol.TabInfo) { t.Look = "Which colour?" },
+	} {
+		for h, want := range map[int]bool{5: false, 9: false, 10: true} {
+			var out []string
+			for _, l := range blockLines(theme.Default(), sessionFacts{Tab: withTab(stagedTab(), ask), Now: sessionNow}, 60, h) {
+				out = append(out, l.text())
+			}
+			got := strings.Join(out, "\n")
+			if !strings.Contains(got, "Which colour?") || strings.Contains(got, "Passed: ") != want {
+				t.Errorf("%d rows:\n%s", h, got)
+			}
+		}
+	}
+}
+
+// The row has the word only where the whole name fits beside it, and what's
+// clicked at the right doesn't move for it.
+func TestTheRowSaysHowFarAlong(t *testing.T) {
+	h := sessionWindow(t, "k", sessionTabs())
+	row := func(w int) string {
+		r := listRow{Kind: lrSession, Group: "sessions", Num: 2, Left: "5K1 Text box", Right: "◌2m 38%", Stage: "build"}
+		return ansi.Strip(h.m.drawListRow(r, w, true, false, false))
+	}
+	if got := row(35); got != " 2 5K1 Text box       build ◌2m 38%" {
+		t.Errorf("%q", got)
+	}
+	for w := 20; w < 45; w++ {
+		got := row(w)
+		if ansi.StringWidth(got) != w || !strings.HasSuffix(got, "◌2m 38%") {
+			t.Errorf("%d wide: %q", w, got)
+		}
+		if strings.Contains(got, "build") && !strings.Contains(got, "5K1 Text box ") {
+			t.Errorf("%d wide, the name is cut for it: %q", w, got)
+		}
+	}
+}

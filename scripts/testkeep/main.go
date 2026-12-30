@@ -5,7 +5,8 @@
 //
 //	testkeep -files <folder> [-dir <folder>] [-base] <command with "go test" in it>
 //
-// It uses the standard library alone, so it builds while the rest doesn't. In
+// It uses the standard library and internal/stage, which does too, so it builds
+// while the rest doesn't. In
 // the folder it's given it leaves "code" (go's exit code, or "started" while it
 // runs), "notes" (what it has to say, for the end of the output) and "summary".
 package main
@@ -26,6 +27,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 func main() {
@@ -82,6 +85,7 @@ func (r runner) run() int {
 	}
 	state := make(chan gitState, 1)
 	go func() { state <- readState("") }() // now, as files may change while it runs
+	tree := treeOf("")                     // before it starts, so it's of what is tested
 	rel := newRelay(r.out, r.errOut, how == verbose)
 	code := r.start(args, r.dir, rel)
 	st := <-state
@@ -100,7 +104,16 @@ func (r runner) run() int {
 		r.note(words(found, b, module(r.dir), r.dir == "", now))
 	}
 	r.keep(st, this)
-	r.summarise(found, code != 0)
+	r.summarise(found, code != 0, func(s *summary) *stage.Run {
+		for _, p := range this.Packages {
+			s.Ran += len(p.Pass) + len(p.Fail)
+		}
+		left := 0
+		if tree != "" {
+			left = stillFailing(storeDir(st.common), tree, this, r.command, code != 0)
+		}
+		return s.ran(tree, treeOf(""), left, now)
+	})
 	return code
 }
 
@@ -235,17 +248,18 @@ func (r runner) note(text string) {
 
 // summarise adds this run's failures to those of the parts of scripts/test's
 // run before it, and gives InOut the line for all of them.
-func (r runner) summarise(found []finding, failed bool) {
+func (r runner) summarise(found []finding, failed bool, ran func(*summary) *stage.Run) {
 	path := filepath.Join(r.files, "summary")
 	var s summary
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
 	}
 	s.add(found, failed)
+	run := ran(&s)
 	if b, err := json.Marshal(s); err == nil {
 		os.WriteFile(path, b, 0o600)
 	}
-	tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), s.line())
+	tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), s.line(), run)
 }
 
 // How a run's output is taken.
