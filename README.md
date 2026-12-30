@@ -1242,7 +1242,9 @@ Which tabs a session may touch:
 
 A program says which tab it's in with `INOUT_TAB_ID`, which it could set to any tab's. So InOut checks each call against the program that made it, and a session can't pass itself off as another. One that runs in another tab is refused.
 
-Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. It then asks you, once for each program, whether it's in that tab. Until you say yes it's refused, and a Claude is told why at its next prompt. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
+What a session's command leaves running is still the session's once the command's shell has gone, as long as InOut saw that shell while it ran.
+
+Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. What such a program only reports, such as how its tests went or what its Claude is doing, is left out and noted in the server's log, and you aren't asked about it. When it wants something, such as to read the forum, InOut asks you, once for each program: "Let a program use InOut as the session Till?". The question says what it wants, what a yes and a no do, and to say no if you don't know, and `v` shows which program it is. Until you say yes it's refused. A Claude is told so as it starts, and that using one of InOut's tools has you asked. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
 
 If you or a script run a second InOut, say to try a build, a command goes to the InOut whose tab it runs in, as `INOUT_SOCKET` says. When `HOME`, `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` points at a different one, the command is refused and says which is which, so nothing meant for the second is done in the first. Claude's hooks still go to the tab's, so a Claude you run with another `HOME` keeps its state in the list. To use the second, clear `INOUT_SOCKET` and `INOUT_TAB_ID`. In this repo, `scripts/throwaway` starts one with folders of its own and stops only what it started.
 
@@ -1257,6 +1259,8 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 ### What any other session asks you first
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
+
+Press `g`, or click it, to go to the session that asked before you answer. That answers nothing: the question waits up to an hour more, and the session shows as needing you in the lists, with what's asked. It comes up again there when you press `ctrl+shift+g`, as the bottom bar says, or when you go to another session and come back. Other questions wait while you read. When that session has closed the question says so and there's no `g`. The questions you bring up yourself about another tab, such as closing it, have `g` too, and going there drops them. A question you don't answer goes after ten minutes, and the session is told that nobody answered.
 
 Only you can answer those questions, so what counts as your window goes by where it was opened:
 

@@ -1675,13 +1675,27 @@ func askAboutDev(op string) func(*Server, store.TabRecord, int, json.RawMessage)
 		runs := op != "dev-stop" && (len(seen.using) == 0 || !s.dev.agreedIn(a.project, a.entry, seen.dir))
 		if op == "dev-restart" && len(seen.using) > 0 && !runs {
 			run, _ := s.dev.run(a.project, a.key)
-			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))
+			from, to := devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})
+			moves := fmt.Sprintf("It runs from %s, and would run from %s.", from, to)
+			if from == to {
+				moves = fmt.Sprintf("It stops, then starts again from %s.", to)
+			}
+			body = append(body, moves)
 		}
 		if run, _ := s.dev.run(a.project, a.key); op == "dev-stop" && run.Port != 0 {
 			body = append(body, fmt.Sprintf("It's the one on port %d, which runs from %s.", run.Port, devservers.Quote([]string{run.Dir})))
 		}
 		if op == "dev-add" || runs {
 			body = append(body, devWords(seen))
+		}
+		if op != "dev-add" && runs { // why it's asked, before what runs
+			why, agreed := "You haven't said yes to it as it is now: it's new or has changed.", s.dev.agreedIn(a.project, a.entry, seen.dir)
+			if s.dev.agreed(a.project, a.entry) {
+				why = "You've said yes to it before, but not in this folder."
+			}
+			if !agreed {
+				body = append([]string{why}, append(body, "After a yes you aren't asked again for this folder, unless it changes.")...)
+			}
 		}
 		q.Body = strings.Join(body, "\n\n")
 		switch op {
@@ -1690,11 +1704,7 @@ func askAboutDev(op string) func(*Server, store.TabRecord, int, json.RawMessage)
 		case "dev-restart":
 			q.Title, q.Yes = fmt.Sprintf("Restart %s's dev server %s?", in, a.Name), "restart it"
 		case "dev-start":
-			why := "It isn't as you agreed to it"
-			if s.dev.agreed(a.project, a.entry) {
-				why = "It hasn't run in this folder"
-			}
-			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? %s", in, a.Name, why), "start it"
+			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s?", in, a.Name), "start it"
 		default:
 			q.Title, q.Yes = fmt.Sprintf("Let InOut run a dev server, %s, for %s?", a.Name, in), "let it"
 			q.Body += "\n\nAny session in the project can then start it there. InOut asks you about any other folder, and never starts it by itself."

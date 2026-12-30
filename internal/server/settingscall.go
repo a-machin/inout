@@ -382,6 +382,14 @@ func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker)
 	if whole := says(true); whole != q.Body {
 		q.Whole = whole
 	}
+	for _, one := range s.settingsOf(p) {
+		if one.Name == moves[0].Name && one.About != "" {
+			q.Body += "\n\n" + one.About
+			if q.Whole != "" {
+				q.Whole += "\n\n" + one.About
+			}
+		}
+	}
 	if err := saidYes(ask(q)); err != nil {
 		return false, err
 	}
@@ -740,7 +748,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		// The window doesn't take a yes to more than it has room for.
 		q.Body = strings.Join(shorts, "; ") + "."
 		if !slices.ContainsFunc(moves, func(m settings.Move) bool { return m.To != nil }) {
-			q.Body = "They'd all go back as InOut comes: " + q.Body
+			q.Body = "They'd all go back to InOut's defaults: " + q.Body
 		}
 		q.Body += " v shows each in full."
 	}

@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -301,7 +303,7 @@ func (s *Server) askAbout(top, pid int, id, op string, started int64) {
 		}
 	}()
 	answer, err := s.put(s.numbered(questionArgs{
-		Title: "Let a program use InOut as the session " + tabTitle(r) + "?",
+		Title: "Let a program use InOut as the session " + ansi.Truncate(tabTitle(r), 30, "…") + "?", // the body has all of it
 		Yes:   "let it",
 		Body: "It wants to " + cmp.Or(callWants[op], "use InOut") + ". It says it's part of " + s.tabWords(r) + ", and InOut can't check that. " +
 			"That's usual when a session runs inside tmux or screen, or left something running.\n\n" +

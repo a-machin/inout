@@ -220,7 +220,7 @@ func TestAnySessionAddsARoleOrSetsARepoOnceTheUserSaysYes(t *testing.T) {
 	if got, _ := srv.work.Get(p.ID); fail != "" || got.Repo != repo {
 		t.Fatalf("gave %q, %+v", fail, got)
 	}
-	askedOnce(t, asked, "Change which repo Kitchen timer is in?", "not set → "+repo)
+	askedOnce(t, asked, "Change which repo Kitchen timer is in?", "Now: not set\nIt would be: "+repo+"\n", "No files or sessions move")
 	_, asked, fail = yesCall(t, srv, "repo-home-create", ids["agent"], askNo, map[string]any{"repo": repo})
 	if fail == "" {
 		t.Fatal("a no made it")
