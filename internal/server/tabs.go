@@ -1488,6 +1488,12 @@ func (ts *Tabs) leaving() {
 	}
 }
 
+func (ts *Tabs) isLeaving() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.detaching
+}
+
 // DetachAll lets go of every tab without stopping its program, for a server
 // restart: the next server reattaches to the holders. It waits for Start to
 // finish the record it is on, saves tabs.json (with any records Start
@@ -2181,7 +2187,11 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 			e.hungUp = false
 			e.endRestartLocked(errors.New("its holder was lost, so its program was started again as it was"))
 		}
+		closed := e.closing()
 		ts.mu.Unlock()
+		if closed { // while it started, so only the old program was hung up
+			tm.Close()
+		}
 	}
 	return tm, true
 }

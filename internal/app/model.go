@@ -853,6 +853,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+		if len(m.backHeld) > 0 { // sent whenever it's back, it could be long after, and without the rest
+			m.notice = "InOut was away too long, so what you typed for it was dropped"
+		}
+		m.backHeld, m.backOver = nil, nil
 		return m.keepTrying()
 	case linkOpenedMsg:
 		m.linkOpened(msg)

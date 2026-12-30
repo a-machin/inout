@@ -138,6 +138,7 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 		return nil, err
 	}
 	say(SaysNew, saysRunning)
+	ctx = context.WithValue(ctx, sparingKey{}, nil) // it has just stopped one
 	c, err = startAndDial(ctx, func() {}, func() { say(SaysNew, saysSlow) })
 	if err != nil {
 		return nil, err

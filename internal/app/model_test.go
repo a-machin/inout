@@ -763,6 +763,43 @@ func TestReconnectKeepsTrying(t *testing.T) {
 	}
 }
 
+// What was typed while it reconnected isn't sent once that has failed: the
+// server may be back much later.
+func TestTypedBeforeItGaveUpIsntSentLater(t *testing.T) {
+	h := waitWindow(t)
+	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("gone") }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "se")
+	if len(h.m.backHeld) == 0 {
+		t.Fatal("nothing was held")
+	}
+	h.update(cmd())
+	if len(h.m.backHeld) != 0 || !strings.Contains(h.m.notice, "dropped") {
+		t.Fatalf("%d still held, and it says %q", len(h.m.backHeld), h.m.notice)
+	}
+}
+
+// A window that keeps trying starts a server less and less often, and a try
+// that started none doesn't count.
+func TestStartsAreSpacedOut(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := newStarts(now)
+	var gaps []time.Duration
+	last := now
+	for len(gaps) < 6 {
+		now = now.Add(time.Second)
+		if !s.due(now) {
+			s.failed(client.ErrNotStarted, now)
+			continue
+		}
+		gaps, last = append(gaps, now.Sub(last)), now
+		s.failed(errors.New("it didn't answer"), now)
+	}
+	if want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute}; !slices.Equal(gaps, want) {
+		t.Fatalf("started after %v, want %v", gaps, want)
+	}
+}
+
 func TestServerError(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypeError, Text: "unknown kind of tab"})

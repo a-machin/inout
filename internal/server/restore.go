@@ -361,7 +361,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}()
 	ts.startMu.RLock()
 	defer ts.startMu.RUnlock()
-	if ts.isClosed() {
+	if ts.isClosed() || ts.isLeaving() {
 		return false
 	}
 	turn := func() { ts.claudeStarted(saved.ID, run.shown, time.Now()) } // nextBack has waited for it
@@ -394,7 +394,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true
-	case (errors.Is(err, errLost) || errors.Is(err, errShut) || errors.Is(err, starting.ErrStuck) || errors.Is(err, errCutShort)) && ts.closed:
+	case err != nil && !exitedItself(err) && (ts.closed || ts.detaching):
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
@@ -597,7 +597,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
 			return nil, rec, false, false, errGone
 		}
-		rec, rec.Modes = inUsableDir(rec), store.Modes{}
+		rec, rec.Modes, rec.Replacing = inUsableDir(rec), store.Modes{}, ""
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -607,7 +607,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if !plugin.SpaceInstalled(rec.Space) {
 			return nil, rec, false, false, errGone
 		}
-		rec, rec.Modes = inUsableDir(rec), store.Modes{}
+		rec, rec.Modes, rec.Replacing = inUsableDir(rec), store.Modes{}, ""
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -677,7 +677,7 @@ func (ts *Tabs) leaveToNextLocked(e *entry) {
 func (ts *Tabs) stoppedBefore(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	return ts.closed && ts.returning[id]
+	return (ts.closed || ts.detaching) && ts.returning[id]
 }
 
 // forgetPrompts drops r's prompt lines, for a tab getting a new terminal:
@@ -926,6 +926,10 @@ const relaunches, relaunchGap = 3, time.Second
 // program's own doing, so its tab isn't over.
 var errCutShort = errors.New("something ended it as it started")
 
+// exitedItself is whether err, a launch's or bringBack's, is that the program
+// exited, and not because something ended it as it started.
+func exitedItself(err error) bool { return errors.Is(err, errGone) && !errors.Is(err, errCutShort) }
+
 // launch starts rec's program in a new holder, with rec.Env added to its
 // environment, and attaches to it. restarted is "reload" or "reopen" when
 // InOut is starting the program of a tab again; a Claude resumed that way
@@ -935,14 +939,22 @@ var errCutShort = errors.New("something ended it as it started")
 func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error) {
 	for try := 1; ; try++ {
 		tm, err := ts.launchOnce(rec, restarted)
-		if !errors.Is(err, errCutShort) || restarted == "" || try == relaunches || !ts.mayRelaunch(rec.ID) {
-			if errors.Is(err, starting.ErrStuck) || errors.Is(err, errCutShort) {
+		again := errors.Is(err, errCutShort) && restarted != "" && try < relaunches &&
+			(!hasFirstMessage(rec) || errors.Is(err, errHolderStopped)) // whose program never began
+		if !again || !ts.mayRelaunch(rec.ID) {
+			if err != nil && !exitedItself(err) {
 				ts.leaveToNext(rec.ID)
 			}
 			return tm, err
 		}
 		log.Printf("server: tab %s is tried again: %v", rec.ID, err)
 	}
+}
+
+// hasFirstMessage is whether rec's program is given a first message as it
+// starts, as a new Main harness is. Starting it twice could send that twice.
+func hasFirstMessage(rec store.TabRecord) bool {
+	return (rec.Kind == "claude" || rec.Kind == agentKind) && slices.Contains(rec.Argv, "--")
 }
 
 // mayRelaunch waits relaunchGap and reports whether tab id's program may be
@@ -977,12 +989,17 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 		ts.mu.Unlock()
 		return nil, false
 	}
+	atStart := e.atStart
 	ts.mu.Unlock()
 	log.Printf("server: tab %s is tried again as it had only just been started: %s", id, exitedWith(code))
 	untilHolderGone(id)
 	os.Remove(paths.HolderExit(id)) // or it says the tab is over
 	ts.mayRelaunch(id)              // for its wait: reconnect sees to a tab closed or left meanwhile
-	return ts.reconnect(id, tm)
+	next, ok := ts.reconnect(id, tm)
+	ts.mu.Lock()
+	e.atStart = atStart // the server's start brought it back, however many tries that took
+	ts.mu.Unlock()
+	return next, ok
 }
 
 func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {

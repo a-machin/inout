@@ -53,8 +53,12 @@ func locked(path string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close() // which lets go of it
-	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN) // closing isn't enough: see lockServer
+	return false
 }
 
 // startAndDial starts a server, unless one answers by the time it looks,

@@ -156,7 +156,7 @@ func (ts *Tabs) leftShell(rec store.TabRecord) store.TabRecord {
 // a shell instead. The record is what now runs.
 func (ts *Tabs) launchAgain(rec store.TabRecord, restarted string) (*term.Term, store.TabRecord, error) {
 	tm, err := ts.launch(rec, restarted)
-	if errors.Is(err, errGone) && agentConversation(rec) != "" {
+	if errors.Is(err, errGone) && !errors.Is(err, errCutShort) && agentConversation(rec) != "" {
 		untilHolderGone(rec.ID)
 		ts.sayNotResumed(rec)
 		rec = ts.leftShell(rec)

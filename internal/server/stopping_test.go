@@ -1,7 +1,9 @@
 package server
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
@@ -302,5 +305,102 @@ func TestAServerToldToStopStartsNothing(t *testing.T) {
 	eventually(t, busy, "the closed one to go", func() bool { return next.Get("s1") == nil })
 	if got := openIDs(next); !slices.Equal(got, []string{"c1", "c2", "c3"}) || !slices.Equal(closedIDs(next), []string{"s1"}) {
 		t.Errorf("the next server has %v, with %v in the tab history", got, closedIDs(next))
+	}
+}
+
+// One told to stop before it has brought its tabs back starts none of them
+// either, and keeps them all.
+func TestStoppingBeforeTheTabsAreBack(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	recs := append(threeClaudes(dir), store.TabRecord{ID: "s1", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh", "-l"}, Order: 3})
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-c1", "sess-c2", "sess-c3")
+	starts := holderStarts(t)
+	ts.leaving()
+	Start(ts, recs)
+	within(t, "the stop", ts.DetachAll)
+	if len(starts()) != 0 {
+		t.Errorf("started %v", starts())
+	}
+	nextServerHas(t, ts, savedIDs(recs), true, starts)
+}
+
+// A tab whose program was ended to start another, as one being woken is, still
+// gets it from a server told to stop, until the tabs are let go of: what was
+// typed at it is waiting for that.
+func TestARestartUnderWayFinishesBeforeTheTabsGo(t *testing.T) {
+	dir := setup(t)
+	ts, ids := claudesAndAShell(t, dir)
+	starts := holderStarts(t)
+	ts.leaving()
+	tab := ts.Get("c1")
+	ts.mu.Lock()
+	e := ts.tabs["c1"]
+	ts.mu.Unlock()
+	if how, err := ts.restart(e, tab.Term, tab.Term.ProgramPID(), restartRecord); err != nil || how != Restarted {
+		t.Fatalf("%q, %v", how, err)
+	}
+	within(t, "the stop", ts.DetachAll)
+	if got := savedIDs(saved(t)); !slices.Equal(got, ids) || starts()["c1"] != 1 || len(holderProcs("c1")) != 1 {
+		t.Fatalf("saved %v after starts %v, with %d holders", got, starts(), len(holderProcs("c1")))
+	}
+}
+
+// A tab closed just as its program is being started again goes, and the new
+// program with it.
+func TestATabClosedAsItStartsAgainStaysClosed(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "tab")
+	var once sync.Once
+	t.Cleanup(starting.StandIn(func(cmd *exec.Cmd) error {
+		once.Do(func() { ts.Close(id) })
+		return cmd.Start()
+	}, func() []int { return nil }, starting.Limits{Held: busy, Try: []time.Duration{busy}, End: busy}))
+	syscall.Kill(holderPID(t, id), syscall.SIGKILL)
+	eventually(t, busy, "the tab to go", func() bool { return ts.Get(id) == nil })
+	wantHoldersGone(t, "closing it", id)
+	if got := closedIDs(ts); !slices.Equal(got, []string{id}) {
+		t.Fatalf("%v in the tab history", got)
+	}
+}
+
+// A new Claude given a first message is never started with it again, however
+// its start was cut short, unless its program never began.
+func TestAFirstMessageIsGivenOnce(t *testing.T) {
+	for what, want := range map[string]int{"program": 1, "holder": 2} {
+		t.Run(what, func(t *testing.T) {
+			dir := setup(t)
+			// A holder that says its program was ended, before the server connects.
+			ended := filepath.Join(dir, "ended")
+			if err := os.WriteFile(ended, []byte("#!/bin/sh\necho '{\"code\":143}' >"+paths.HolderExit("h1")+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ts := newTabs(t)
+			fakeClaude(t, dir)
+			var mu sync.Mutex
+			given := 0
+			t.Cleanup(starting.StandIn(func(cmd *exec.Cmd) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if given++; given == 1 && what == "program" {
+					cmd.Path, cmd.Args = ended, []string{ended}
+				} else if given == 1 {
+					cmd.Path, cmd.Args = "/bin/sh", []string{"sh", "-c", "exit 1"}
+				}
+				return cmd.Start()
+			}, func() []int { return nil }, starting.Limits{Held: busy, Try: []time.Duration{busy}, End: busy}))
+			rec := store.TabRecord{ID: "h1", Kind: "claude", Cwd: dir, ClaudeSession: "sess-h", Argv: []string{"claude", "--session-id", "sess-h", "--", "Start"}}
+			tm, err := ts.launch(rec, "reload")
+			if tm != nil {
+				tm.Close()
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if given != want || (err == nil) != (what == "holder") {
+				t.Fatalf("started %d times, want %d; %v", given, want, err)
+			}
+		})
 	}
 }

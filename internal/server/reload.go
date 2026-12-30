@@ -374,7 +374,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
-	if ts.leaveToNext(id) != nil {
+	// Until the tabs are let go of it's started still: a Claude being woken has
+	// what was typed at it waiting (see takeLastKeys).
+	if ts.isClosed() && ts.leaveToNext(id) != nil {
 		return nil, false // the exit drops it, which keeps it listed for that
 	}
 	rec = withRole(rec)

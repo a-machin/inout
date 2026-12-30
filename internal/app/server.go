@@ -96,6 +96,25 @@ const (
 	startAgain, startAgainMax = 5 * time.Second, time.Minute
 )
 
+// starts is when a window that keeps trying may next start a server.
+type starts struct {
+	gap  time.Duration
+	next time.Time
+}
+
+func newStarts(now time.Time) *starts { return &starts{startAgain, now.Add(startAgain)} }
+
+func (s *starts) due(now time.Time) bool { return !now.Before(s.next) }
+
+// failed notes a try that ended with err. Only one that started a server
+// counts.
+func (s *starts) failed(err error, now time.Time) {
+	if !errors.Is(err, client.ErrNotStarted) {
+		s.gap = min(s.gap*2, startAgainMax)
+		s.next = now.Add(s.gap)
+	}
+}
+
 // keepTrying is reconnect once that has given up. It ends when a server
 // answers.
 func (m *Model) keepTrying() tea.Cmd {
@@ -104,19 +123,16 @@ func (m *Model) keepTrying() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		gap, last := startAgain, ""
-		for next := time.Now().Add(gap); ; {
+		starts, last := newStarts(time.Now()), ""
+		for {
 			time.Sleep(every)
 			ctx, cancel := context.WithTimeout(context.Background(), wait)
-			srv, err := connect(client.Sparing(ctx, !time.Now().Before(next)))
+			srv, err := connect(client.Sparing(ctx, starts.due(time.Now())))
 			cancel()
 			if err == nil {
 				return reconnectedMsg{srv}
 			}
-			if !errors.Is(err, client.ErrNotStarted) {
-				gap = min(gap*2, startAgainMax)
-				next = time.Now().Add(gap)
-			}
+			starts.failed(err, time.Now())
 			if said := err.Error(); said != last {
 				log.Printf("app: still reconnecting: %v", err) // once, not each time
 				last = said
