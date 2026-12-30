@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/gitstate"
 	"github.com/AaronMachin/inout/internal/goes"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -149,6 +150,15 @@ func (s *Server) together(a, b string) bool {
 			return slices.ContainsFunc(x.Goes, func(r goRow) bool { return r.Dir == dir })
 		}
 		return in(a) && in(b)
+	})
+}
+
+// isGoFolder reports whether dir is a go's, which is saved with links resolved.
+func (s *Server) isGoFolder(dir string) bool {
+	s.goes.mu.Lock()
+	defer s.goes.mu.Unlock()
+	return slices.ContainsFunc(s.goes.sets, func(x *goSet) bool {
+		return slices.ContainsFunc(x.Goes, func(r goRow) bool { return r.Dir == dir })
 	})
 }
 
@@ -631,7 +641,12 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string, l
 			log.Printf("server: can't read what %s said last: %v", r.Branch, err)
 		}
 		late = done && !last && err == nil
-		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(cleanSecrets(reply)), goReplyMost))
+		wrote, _ := goes.Run(reply)
+		out.Run, reply = goes.Run(cleanSecrets(reply)) // before it's cut, as it comes last
+		if out.Run != wrote {
+			out.Run = "" // with a secret taken out it's another command
+		}
+		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(reply), goReplyMost))
 	}
 	if !there(r.Dir) {
 		out.Gone = true
@@ -686,6 +701,80 @@ func lastReply(r conversation.Reader, path string) (text string, last bool, err 
 		return text == ""
 	})
 	return text, last, err
+}
+
+// promptWait is how long a new shell gets to be at its prompt. A var so tests
+// can shorten it.
+var promptWait = 5 * time.Second
+
+// readWait is how long the user has to leave the keys alone after a command is
+// typed for them before their keys work in that shell, so an enter already on
+// its way can't run what they haven't seen.
+const readWait = 500 * time.Millisecond
+
+// shellReady reports whether t's program is a shell waiting at its prompt, and
+// not something its start-up files put in its place, such as tmux.
+func shellReady(t *Tab) bool {
+	if !shellAtPrompt(t.Record, t.Term) || !t.Term.Modes().BracketedPaste {
+		return false
+	}
+	args := proc.Args(t.Term.ProgramPID())
+	return len(args) > 0 && hasShell(append([]string{strings.TrimPrefix(args[0], "-")}, args[1:]...))
+}
+
+// typeAtPrompt types command in tab, a shell the user has just had opened in
+// dir, and never enters it: that's theirs to do. It waits for the prompt, so
+// that nothing the shell starts with takes the letters as an answer, and types
+// nothing in another folder or after something of theirs. Then it says so, with
+// ask, the message that asked for the shell.
+func (c *client) typeAtPrompt(ask, tab, dir, command string) {
+	s := c.srv
+	if !goes.Typable(command) {
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as a shell could run something else than it reads as"})
+		return
+	}
+	not := func(why string) {
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "This wasn't typed, as " + why + ": " + command})
+	}
+	// Any key counts, an enter on its own too.
+	theirs := func(t *Tab) bool { return t.Record.Draft || !t.Typed.IsZero() || !t.Keyed.IsZero() }
+	for by := time.Now().Add(promptWait); ; {
+		t := s.tabs.Get(tab)
+		switch {
+		case t == nil:
+			return // it has closed
+		case theirs(t):
+			not("you had pressed a key")
+			return
+		case shellReady(t):
+			if sameplace.Real(liveCwd(t)) != dir || sameplace.Real(dir) != dir { // the folder as it was saved, and no link
+				not("the shell started in another folder")
+			} else if !s.input(tab, "text from Claude", func(in *tabInput) {
+				// The keys come this way too, and some may have come since.
+				if t := s.tabs.Get(tab); t == nil {
+					return // it has closed
+				} else if theirs(t) || !shellReady(t) {
+					not("the shell was in use by then")
+				} else if _, err := in.typeText(s, command, false); err != nil {
+					not("it " + err.Error())
+				} else {
+					in.saidQuiet = false
+					in.waitFrom(time.Now())
+				}
+			}) {
+				not(notTakingInput)
+			}
+			return
+		case time.Now().After(by):
+			not("the shell didn't say it was ready")
+			return
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-s.done:
+			return
+		}
+	}
 }
 
 // goes is what a window asks about sets. Only a window can start one without

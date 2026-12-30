@@ -195,7 +195,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `w` | Session overview, full screen; again to close |
 | `y` | Catch me up, full screen; again to close |
 | `g` | Go to what needs you |
-| `G` | Back from what needs you, to where you were before |
+| `G` | Back from what needs you, to where you were before, or from a go to [its card](#several-goes-at-one-job) |
 | `:` or `/` | Command palette |
 | `J` / `K` | Step projects: next / previous in the projects list |
 | `o` | Switch project |
@@ -402,6 +402,8 @@ The goes start from the last commit of the session you're in. Work there that is
 
 "Compare the ways a job was tried" in the palette shows them, in the session panel. Each has a card with its state, lines added and taken out, its last test run and its branch. While a session works its card has the end of its screen. Once it has finished, the card has a picture in text of what it made, when there's something to look at, and then what it says is good and bad about going that way. A narrow window shows one card at a time.
 
+To see what a go made rather than read about it, `enter` goes to its session and `s` to a shell in its folder. When the session said how to run what it made, the card has the command, and a new shell has it typed at its prompt. InOut never enters it: you press `enter` if you want it run. Once it's typed, your keys do nothing there until you've left them alone for half a second, so an `enter` pressed early or held down can't run it before you've read it. Only the characters of a plain keyboard are typed, and nothing a shell would run as something else than it reads as, such as `!`, `fc` or a `#` comment. A command with any of those, or an accented file name, stays in the reply on the card, and you get a plain shell. When it can't be typed, as in macOS's own bash, which doesn't say when it's ready, the bottom bar has it instead. `ctrl+b` `G`, or a click on "back to comparing" in the bottom bar, comes back to the card of the go you're at, from its session or its shell. So with three of them it's `s`, `enter`, look, `ctrl+b` `G`, `→` and again. Two that use the same port can't run at once.
+
 | Key | What it does |
 |---|---|
 | `←` `→` or `1` to `4` | goes to a card |
@@ -409,6 +411,7 @@ The goes start from the last commit of the session you're in. Work there that is
 | `p` | picks it, or takes the pick off, then asks whether to close the others |
 | `x` | asks that again |
 | `enter` | goes to the session |
+| `s` | goes to a shell in the go's folder, a closed go's too, opening one if there's none |
 | `r` | looks at git and the replies again |
 | `tab` | goes to the next job, when there are several |
 | `esc` | closes the page |

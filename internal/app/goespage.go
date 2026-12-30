@@ -29,13 +29,15 @@ type goesPage struct {
 	scroll int // of the highlighted one's text
 	end    int // the furthest that goes
 	states string
-	spots  []goesSpot // what can be clicked, as last drawn
+	spots  []goesSpot     // what can be clicked, as last drawn
+	drawn  map[int]string // each go's command, as its card last had it
+	whole  map[int]bool   // and whether the card had room for all of it
 }
 
 // goesSpot is a button, or a card, n being its go.
 type goesSpot struct {
 	Rect
-	do string // "pick", "open", "close", "select"
+	do string // "pick", "open", "shell", "close", "select"
 	n  int
 }
 
@@ -110,6 +112,7 @@ func (m *Model) compareGoes() tea.Cmd {
 
 func (m *Model) openGoes(set string) tea.Cmd {
 	p := &goesPage{}
+	m.goesBack = nil
 	cmd := m.OpenFloat(p)
 	p.show(m, set)
 	return cmd
@@ -260,7 +263,159 @@ func (p *goesPage) open(m *Model, i int) tea.Cmd {
 		m.notice = "That session has closed. Its branch is " + cleanWhole(x.Goes[i].Branch)
 		return nil
 	}
-	return m.openSession(t.ID)
+	cmd := m.openSession(t.ID)
+	m.goesBack = p
+	return cmd
+}
+
+// goRun is the command that shows what g made, "" for none that can be shown
+// and typed as it is.
+func goRun(g protocol.Go) string {
+	if !goes.Typable(g.Run) {
+		return ""
+	}
+	return g.Run
+}
+
+// shell goes to the shell in go i's folder, or opens one there with the command
+// its reply gave typed in it, for the user to enter or not.
+func (p *goesPage) shell(m *Model, i int) tea.Cmd {
+	x := m.goSet(p.set)
+	if x == nil || i >= len(x.Goes) {
+		return nil
+	}
+	g := x.Goes[i]
+	if g.Gone {
+		m.notice = "Its folder has been taken away"
+		return nil
+	}
+	run := goRun(g)
+	if t, ok := m.goShell(g); ok {
+		cmd := m.openSession(t.ID)
+		m.goesBack = p
+		// What's at its prompt may not be what the card says.
+		if s := m.goShells[g.Dir]; run != "" && (s.tab != t.ID || s.run != run) {
+			m.notice = "This shell was open already, so this wasn't typed in it: " + run
+		}
+		return cmd
+	}
+	if run != "" && p.drawn[i] != run {
+		m.notice = "Its command has only just come. Read it on the card, then press s again"
+		return nil
+	}
+	if run != "" && !p.whole[i] {
+		run, m.notice = "", "Its command wasn't typed, as its card hasn't shown all of it. A taller window has room"
+	}
+	// Beside its session or, with that closed, another of the set's, so it's in
+	// their project.
+	t, ok := m.goTab(g)
+	for _, other := range x.Goes {
+		if ok {
+			break
+		}
+		t, ok = m.goTab(other)
+	}
+	m.askNewTab(protocol.Message{Kind: "shell", Tab: t.ID, Cwd: g.Dir, Name: x.Name + " " + strconv.Itoa(i+1) + " · shell", Text: run})
+	if m.goShells == nil {
+		m.goShells = map[string]goShell{}
+	}
+	m.goShells[g.Dir] = goShell{ask: "new-" + strconv.Itoa(m.newSeq), run: run}
+	m.goesBack = p
+	return nil
+}
+
+// goShell is the shell asked for with message ask from a go's card, and the
+// command sent to be typed in it, "" once the server says it wasn't. tab is "" until the server has answered.
+type goShell struct{ ask, tab, run string }
+
+// goShellCame notes which tab a go's shell is, as its program may take it to
+// another folder.
+func (m *Model) goShellCame(ask, tab string) {
+	for dir, s := range m.goShells {
+		if ask != "" && s.ask == ask {
+			s.tab = tab
+			m.goShells[dir] = s
+		}
+	}
+}
+
+// forGosCommand reports whether message ask is for a shell that will have a go's
+// command typed in it.
+func (m *Model) forGosCommand(ask string) bool {
+	for _, s := range m.goShells {
+		if ask != "" && s.ask == ask && s.run != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// goNotTyped notes that the command sent with message ask wasn't typed.
+func (m *Model) goNotTyped(ask string) {
+	for dir, s := range m.goShells {
+		if ask != "" && s.ask == ask {
+			s.run = ""
+			m.goShells[dir] = s
+		}
+	}
+}
+
+// goShell is g's open shell: the one opened from its card, else one in its
+// folder. One that a session opened isn't it: what's at its prompt is that
+// session's, and the user would take it for the card's command.
+func (m *Model) goShell(g protocol.Go) (protocol.TabInfo, bool) {
+	if s := m.goShells[g.Dir]; s.tab != "" {
+		if i := tabIndex(m.allTabs, s.tab); i >= 0 {
+			return m.allTabs[i], true
+		}
+	}
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return !t.ByAgent && m.isGoShell(t, g) }); i >= 0 {
+		return m.allTabs[i], true
+	}
+	return protocol.TabInfo{}, false
+}
+
+// isGoShell reports whether t is a shell of g's: opened from its card, or in
+// its folder or one inside that. A tab's folder is that of what runs in it.
+func (m *Model) isGoShell(t protocol.TabInfo, g protocol.Go) bool {
+	return t.Kind == "shell" && (t.ID == m.goShells[g.Dir].tab || t.Cwd == g.Dir || strings.HasPrefix(t.Cwd, g.Dir+"/"))
+}
+
+// backToGoes is the page the user went to a go from and the go they're at now,
+// in its session or a shell in its folder. It's nil anywhere else.
+func (m *Model) backToGoes() (p *goesPage, at int) {
+	if m.goesBack == nil {
+		return nil, 0
+	}
+	x := m.goSet(m.goesBack.set)
+	t, ok := m.toastTab(m.here())
+	if x == nil || !ok {
+		return nil, 0
+	}
+	at = slices.IndexFunc(x.Goes, func(g protocol.Go) bool {
+		its, open := m.goTab(g)
+		return open && its.ID == t.ID || m.isGoShell(t, g)
+	})
+	if at < 0 {
+		return nil, 0
+	}
+	return m.goesBack, at
+}
+
+// goBackHere returns to the card of the go the user is at, when they came from one,
+// else to where going to what needs them started.
+func (m *Model) goBackHere() tea.Cmd {
+	p, at := m.backToGoes()
+	if p == nil {
+		return m.goBackFromReview()
+	}
+	m.goesBack = nil
+	if at != p.sel {
+		p.sel, p.scroll = at, 0
+	}
+	cmd := m.OpenFloat(p)
+	p.look(m)
+	return cmd
 }
 
 // next goes to the set after this one, the newest first.
@@ -334,6 +489,8 @@ func (p *goesPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		p.move(m, int(key[0]-'1')-p.sel)
 	case "enter":
 		return true, p.open(m, p.sel)
+	case "s":
+		return true, p.shell(m, p.sel)
 	case "p":
 		p.pick(m, p.sel)
 	case "x":
@@ -359,6 +516,9 @@ func (p *goesPage) Hints(m *Model) []Hint {
 		if p.sel < len(x.Goes) {
 			if _, ok := m.goTab(x.Goes[p.sel]); ok {
 				out = append(out, Hint{Key: "⏎", Label: "open", Press: "enter"})
+			}
+			if !x.Goes[p.sel].Gone {
+				out = append(out, Hint{Key: "s", Label: "shell", Press: "s"})
 			}
 		}
 		if n := len(m.goOthers(x)); n > 0 {
@@ -398,6 +558,8 @@ func (p *goesPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		p.pick(m, s.n)
 	case "open":
 		return p.open(m, s.n)
+	case "shell":
+		return p.shell(m, s.n)
 	case "close":
 		p.askClose(m)
 	case "select":
@@ -417,7 +579,7 @@ func (p *goesPage) HoverAt(m *Model, x, y int) hoverSpot {
 }
 
 func (p *goesPage) View(m *Model, w, h int) string {
-	p.spots = nil
+	p.spots, p.drawn, p.whole = nil, map[int]string{}, map[int]bool{}
 	inner, room := max(w-2, 1), max(h-2, 1)
 	muted, text := lipgloss.NewStyle().Foreground(m.theme.Muted), lipgloss.NewStyle().Foreground(m.theme.Text)
 	frame := func(body []string) string {
@@ -569,7 +731,28 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		add(plain.Foreground(colour).Render(mark) + muted.Render(" "+ansi.Truncate(says, max(inner-2, 1), "…")))
 	}
 	add(muted.Render(ansi.Truncate(cleanWhole(g.Branch), inner, "…")))
+	// All of the command, as it's what the shell will have typed in it.
+	runs := func(g protocol.Go) []string {
+		if goRun(g) == "" {
+			return nil
+		}
+		return strings.Split(ansi.Hardwrap("to run it: "+goRun(g), inner, true), "\n")
+	}
+	most = 0
+	for _, one := range x.Goes {
+		most = max(most, len(runs(one)))
+	}
+	run := runs(g)
+	p.drawn[i], p.whole[i] = goRun(g), len(head)+len(run)+2 <= h // with the frame
+	for j := range most {
+		line := ""
+		if j < len(run) {
+			line = run[j]
+		}
+		add(text.Render(line))
+	}
 	head = append(head, "")
+	fits := len(head)+3 <= h // with the frame and the buttons
 
 	room := max(h-2-len(head)-1, 0) // the buttons are the last line
 	var lines []string
@@ -609,12 +792,14 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		pick = "✓ Picked"
 	}
 	buttons, at := " ", 1
-	for _, b := range []struct{ words, do string }{{pick, "pick"}, {"Open", "open"}} {
-		if b.do == "open" && !open {
+	for _, b := range []struct{ words, do string }{{pick, "pick"}, {"Open", "open"}, {"Shell", "shell"}} {
+		if b.do == "open" && !open || b.do == "shell" && g.Gone {
 			continue
 		}
 		drawn := m.chip(b.words, b.do == "pick" && on)
-		p.spots = append(p.spots, goesSpot{Rect{X: x0 + 1 + at, Y: y0 + h - 2, W: lipgloss.Width(drawn), H: 1}, b.do, i})
+		if fits { // else they're cut off
+			p.spots = append(p.spots, goesSpot{Rect{X: x0 + 1 + at, Y: y0 + h - 2, W: lipgloss.Width(drawn), H: 1}, b.do, i})
+		}
 		buttons += drawn + " "
 		at += lipgloss.Width(drawn) + 1
 	}

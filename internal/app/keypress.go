@@ -589,7 +589,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ChangeLayout:
 		return m.changeLayout()
 	case keys.Return:
-		return m.goBackFromReview()
+		return m.goBackHere()
 	case keys.Notifications:
 		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:

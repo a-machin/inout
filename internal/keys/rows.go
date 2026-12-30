@@ -134,7 +134,7 @@ var actionWords = map[Action]words{
 	FinishUp:      {"Asks every working session, in every project, to finish the step it is on, commit it and stop, and shows which have, and which could not be asked. It checks with you first.", "wind down end day usage limit pause commit"},
 	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
 	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
-	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},
+	Return:        {"Goes back to where you were before you went to a session that needed you, or to the page comparing the ways a job was tried.", "previous goes card"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in the list of projects.", "step project down"},
 	PrevPlace:     {"Goes to the row before in the list of projects.", "step project up"},
