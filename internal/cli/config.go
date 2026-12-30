@@ -326,6 +326,7 @@ func (c configCmd) agreed(title, body, more, yes string) (bool, bool, error) {
 	q := question{Title: title, Body: body, Yes: yes}
 	if more != "" {
 		q.Whole = body + more
+		q.Body += "\n\nThe files show in full at v."
 	}
 	own, ok, err := agreedUnlessOwn(context.Background(), c.tab, q, c.computer.ConfigDir)
 	if !own && !ok && strings.Count(body, "\n") > longQuestion {

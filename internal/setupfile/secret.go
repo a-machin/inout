@@ -110,7 +110,7 @@ func FileSaid(path, text string) string {
 	case strings.HasPrefix(path, "agents/") && !json.Valid([]byte(text)):
 		return "not shown, as it can't be read as JSON"
 	case secretWord().MatchString(text) || fileSecret([]byte(text)) || Said(text) == NotSaid:
-		return "not shown, as it has a word like password, key or token in it. Open the file to read it"
+		return "not shown, as it has a word like password, key or token in it. Open the file once it's back to read it"
 	}
 	return text
 }
