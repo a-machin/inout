@@ -562,3 +562,53 @@ func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
 		t.Errorf("a shell's block %q", got)
 	}
 }
+
+// everythingOn is a session with every line the block can have under its state
+// line, and its points.
+func everythingOn() sessionFacts {
+	return sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) {
+		tab.State, tab.Tool = "idle", ""
+		tab.Tests, tab.TestsAt = "TestSave and TestLoad failed before this session changed anything, and still do, TestOpen fails since", ago(time.Minute)
+		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true,
+			Points: []protocol.Point{{Text: "the map", State: "done"}, {Text: "colours", State: "disagreed"}, {Text: "search"}}}}
+	}), Same: []samePlace{{"2 Photo upload", protocol.SamePlace{File: "src/keys.go", Func: "handleKey"}}, {"3 Login page", protocol.SamePlace{File: "src/save.go"}}}}
+}
+
+// With everything on at once, in a block of any height, nothing the block has
+// without those lines and matters more is pushed out: what the session asks,
+// what it's doing and how full its context is.
+func TestTheBlockWithEverythingOn(t *testing.T) {
+	const ask = "Drop the old box, or keep it beside the new one until everybody has moved over?"
+	draw := func(f sessionFacts, h int) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), f, 40, h) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	for name, change := range map[string]func(*protocol.TabInfo){
+		"nothing asked": func(*protocol.TabInfo) {},
+		"asks":          func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", ask },
+		"flagged":       func(tab *protocol.TabInfo) { tab.Look = ask },
+	} {
+		all := everythingOn()
+		all.Tab = withTab(all.Tab, change)
+		bare := sessionFacts{Now: all.Now, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.Tool = "idle", "" })}
+		bare.Tab = withTab(bare.Tab, change)
+		for h := 5; h <= 40; h++ {
+			got, without := draw(all, h), draw(bare, h)
+			if n := strings.Count(got, "\n") + 1; n > h {
+				t.Errorf("%s, %d rows in %d:\n%s", name, n, h, got)
+			}
+			for _, word := range append(strings.Fields(ask), "Now:", "Context 38%") {
+				if strings.Contains(without, word) && !strings.Contains(got, word) {
+					t.Errorf("%s, in %d rows, lost %q:\n%s\n-- without:\n%s", name, h, word, got, without)
+					break
+				}
+			}
+		}
+		if got := draw(all, 40); !strings.Contains(got, "Tests at") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
+			t.Errorf("%s, with room for all of it:\n%s", name, got)
+		}
+	}
+}

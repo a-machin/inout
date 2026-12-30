@@ -535,8 +535,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	// In a short block it gives way: its rows are never cut, and what the
-	// session asks would be.
+	// What stands under the state line, in order, sharing the room the rest
+	// leaves (see shareRows).
+	var under [][]styledLine
 	rows := testRows
 	if h < sameRoom {
 		rows = 1
@@ -544,13 +545,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	asks := t.NeedsYou != "" || t.Look != ""
 	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < sameRoom) {
 		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
+		var tests []styledLine
 		for i, r := range wrapTo(label+ran, w, rows) {
 			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
-				head = append(head, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+				tests = append(tests, styledLine{{text: label, style: muted}, {text: rest, style: text}})
 				continue
 			}
-			head = append(head, styledLine{{text: r, style: text}})
+			tests = append(tests, styledLine{{text: r, style: text}})
 		}
+		under = append(under, tests)
 	}
 	same := sameLines(th, f.Same, t.SameUntold)
 	if h < sameRoom && len(same) > 0 {
@@ -558,7 +561,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			same = nil // what it asks comes first, and the row has the mark
 		}
 	}
-	head = append(head, same...)
+	under = append(under, same)
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}
@@ -721,6 +724,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	pointCount := len(points)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
+	// The lines under the state line have the room that's left once a row each of
+	// the summary, Now, the plan and the notes' count have theirs, and all of
+	// what it asks.
+	least := len(head) + min(len(summary), 1) + min(len(doing), 1) + len(plan) + len(countRow()) + len(tail)
+	if asks {
+		least += max(len(doing)-1, 0)
+	}
+	head = append(head, shareRows(under, h-least)...)
+
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
 	// body, when not negative, cuts what's between the head and the context.
@@ -787,6 +799,25 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	return cutTo(fit(append(slices.Clone(head), tail...)), h)
+}
+
+// shareRows is groups one after another in at most room rows. When they're too
+// many each goes down to its first row, the last group first, and then goes
+// altogether, the last first again.
+func shareRows(groups [][]styledLine, room int) []styledLine {
+	groups = slices.Clone(groups)
+	total := 0
+	for _, g := range groups {
+		total += len(g)
+	}
+	for _, least := range []int{1, 0} {
+		for i := len(groups) - 1; i >= 0 && total > room; i-- {
+			if cut := len(groups[i]) - least; cut > 0 {
+				groups[i], total = groups[i][:least], total-cut
+			}
+		}
+	}
+	return slices.Concat(groups...)
 }
 
 // cutTo is rows cut to h, from the end.
