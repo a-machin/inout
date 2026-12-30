@@ -127,7 +127,10 @@ func (m *Model) savedCommand(project, id string) (protocol.SavedCommand, bool) {
 func (m *Model) commandState(c protocol.SavedCommand) string {
 	switch {
 	case c.New:
-		return "not used yet · from " + cmp.Or(cleanWhole(c.By), "an agent")
+		if by := cleanWhole(c.By); by != "" {
+			return "not used yet · from " + by
+		}
+		return "not used yet"
 	case c.Ran == 0:
 		return ""
 	case c.Failed:
@@ -533,18 +536,23 @@ func (f *commandForm) lines(m *Model, inner int) (head, rest []string, buttons i
 	for _, l := range drawCommand(m, f.c.Text, f.values(), room) {
 		head = append(head, " "+l)
 	}
-	by := cmp.Or(cleanWhole(f.c.By), "an agent")
+	by := func(before string) string {
+		if f.c.By == "" {
+			return ""
+		}
+		return before + cleanWhole(f.c.By)
+	}
 	switch {
 	case f.c.New && f.c.Was != "":
-		add(&head, muted, "You haven't used this since it was changed, by "+by, 2)
+		add(&head, muted, "You haven't used this since it was changed"+by(", by "), 2)
 		add(&head, muted, "It was:", 1)
 		for _, l := range drawCommand(m, f.c.Was, nil, room) {
 			head = append(head, " "+l)
 		}
 	case f.c.Was != "":
-		add(&head, muted, "⌥z puts back what it was before it was changed, by "+by, 2)
+		add(&head, muted, "⌥z puts back what it was before it was changed"+by(", by "), 2)
 	case f.c.New:
-		add(&head, muted, "You haven't used this yet. It was saved by "+by, 2)
+		add(&head, muted, "You haven't used this yet."+by(" It was saved by "), 2)
 	}
 	rest = append(rest, "")
 	labelW := f.labelW()

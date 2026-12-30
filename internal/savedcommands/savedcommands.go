@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -174,8 +175,8 @@ func allowed(name, text string) error {
 // Store is a project's list. It's safe for concurrent use, but only one process
 // should write the file.
 type Store struct {
-	path string
-	mu   sync.Mutex
+	path, record string
+	mu           sync.Mutex
 }
 
 // file is commands.json. Next is the next id to give out.
@@ -183,11 +184,23 @@ type file struct {
 	Next     int       `json:"next"`
 	Commands []Command `json:"commands"`
 	left     []Command // those left out as they couldn't have been saved
+	known    map[string]known
 }
 
-// Open is the list in projectDir, which need not have a file yet.
-func Open(projectDir string) *Store {
-	return &Store{path: filepath.Join(projectDir, "commands.json")}
+// known is a command as the user last wrote or used it.
+type known struct {
+	Name  string `json:"name"`
+	Text  string `json:"text"`
+	By    string `json:"by,omitempty"`
+	Was   string `json:"was,omitempty"`
+	WasBy string `json:"wasBy,omitempty"`
+}
+
+// Open is the list in projectDir, which need not have a file yet. Any session can
+// write that file, so what the user has written or used is kept in record too,
+// a file of InOut's own by command id. One that isn't as it says there is New.
+func Open(projectDir, record string) *Store {
+	return &Store{path: filepath.Join(projectDir, "commands.json"), record: record}
 }
 
 // List is every command, in the order they were saved.
@@ -319,12 +332,67 @@ func (s *Store) change(do func(*file) error) error {
 	if err := do(&f); err != nil {
 		return err
 	}
+	record := map[string]known{}
+	for _, c := range f.Commands {
+		if !c.New {
+			record[c.ID] = known{c.Name, c.Text, c.By, c.Was, c.WasBy}
+		} else if k, ok := f.known[c.ID]; ok {
+			record[c.ID] = k
+		}
+	}
+	for _, c := range f.left {
+		if k, ok := f.known[c.ID]; ok {
+			record[c.ID] = k
+		}
+	}
 	f.Commands = append(f.Commands, f.left...)
-	data, err := json.MarshalIndent(f, "", "  ")
+	if err := write(s.path, f); err != nil || maps.Equal(record, f.known) {
+		return err
+	}
+	// Without this one the user is only told again that they haven't used it.
+	if err := os.MkdirAll(filepath.Dir(s.record), 0o700); err != nil {
+		return err
+	}
+	return write(s.record, record)
+}
+
+func write(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	return store.WriteFile(s.path, append(data, '\n'))
+	return store.WriteFile(path, append(data, '\n'))
+}
+
+// readKnown is the record. One that can't be read says nothing, so all of the
+// list is marked until the user uses it.
+func (s *Store) readKnown() map[string]known {
+	var out map[string]known
+	data, err := os.ReadFile(s.record)
+	if err == nil {
+		err = json.Unmarshal(data, &out)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("savedcommands: can't read %s: %v", s.record, err)
+		return nil
+	}
+	return out
+}
+
+// check puts right what c's file says of whose it is, by k, how the user knows
+// it, if ok.
+func (c *Command) check(k known, ok bool) {
+	switch {
+	case ok && !c.New && c.Name == k.Name && c.Text == k.Text:
+		c.By, c.Was, c.WasBy = k.By, k.Was, k.WasBy
+		return
+	case !c.New: // InOut didn't write this
+		c.New, c.By = true, ""
+	}
+	c.Was, c.WasBy = "", ""
+	if ok && c.Text != k.Text {
+		c.Was, c.WasBy = k.Text, k.By
+	}
 }
 
 // read is the file, without any command that couldn't have been saved: another
@@ -348,6 +416,7 @@ func (s *Store) read() (file, error) {
 			f.Next = max(f.Next, n+1)
 		}
 	}
+	f.known = s.readKnown()
 	all, ids := f.Commands, map[string]bool{}
 	f.Commands = nil
 	for _, c := range all {
@@ -360,6 +429,8 @@ func (s *Store) read() (file, error) {
 		if allowed(c.Name, c.Text) != nil || c.Was != "" && allowed(c.Name, c.Was) != nil || strings.ContainsFunc(c.By+c.WasBy, unicode.IsControl) {
 			f.left = append(f.left, c)
 		} else {
+			k, ok := f.known[c.ID]
+			c.check(k, ok)
 			f.Commands = append(f.Commands, c)
 		}
 	}

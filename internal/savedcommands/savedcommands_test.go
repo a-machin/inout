@@ -52,7 +52,7 @@ func TestFillPutsInExactlyWhatWasTyped(t *testing.T) {
 func open(t *testing.T) (*Store, string) {
 	t.Helper()
 	dir := t.TempDir()
-	return Open(dir), filepath.Join(dir, "commands.json")
+	return Open(dir, filepath.Join(dir, "state", "seen.json")), filepath.Join(dir, "commands.json")
 }
 
 var day = time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
@@ -78,7 +78,7 @@ func only(t *testing.T, s *Store) Command {
 func TestSavedCommandsAreStillThereAfterwards(t *testing.T) {
 	s, path := open(t)
 	save(t, s, Ask{Name: " Release  an episode ", Text: publish})
-	c := only(t, Open(filepath.Dir(path)))
+	c := only(t, Open(filepath.Dir(path), s.record))
 	if c.Name != "Release an episode" || c.Text != publish || c.New || c.By != "" {
 		t.Errorf("got %+v", c)
 	}
@@ -341,5 +341,81 @@ func TestSpacesAroundOneInTheFileGo(t *testing.T) {
 	}
 	if got := only(t, s); got.Text != "ls" {
 		t.Errorf("got %q", got.Text)
+	}
+}
+
+// inFile has another program change the list's file.
+func inFile(t *testing.T, path, old, new string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(b), old) {
+		t.Fatalf("no %q in the file (%v):\n%s", old, err, b)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), old, new, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What another program writes in the file is as new to the user as what a
+// session saves, whatever the file says about it.
+func TestWhatAnotherProgramWroteIsMarked(t *testing.T) {
+	s, path := open(t)
+	c := save(t, s, Ask{Name: "Release", Text: "make release"})
+	if only(t, s).New {
+		t.Fatal("the user's own is marked")
+	}
+	inFile(t, path, "make release", "make other")
+	got := only(t, s)
+	if !got.New || got.Text != "make other" || got.Was != "make release" || got.By != "" {
+		t.Fatalf("changed in the file it's %+v", got)
+	}
+	if err := s.PutBack(c.ID, "make other", day); err != nil {
+		t.Fatal(err)
+	}
+	if got := only(t, s); got.New || got.Text != "make release" {
+		t.Errorf("put back it's %+v", got)
+	}
+	inFile(t, path, "make release", "make other")
+	if err := s.Used(c.ID, "make other", day); err != nil {
+		t.Fatal(err)
+	}
+	if got := only(t, s); got.New || got.Was != "make release" {
+		t.Errorf("once used it's %+v", got)
+	}
+	inFile(t, path, `"was": "make release"`, `"was": "make worse"`)
+	if got := only(t, s); got.New || got.Was != "make release" {
+		t.Errorf("with what it was changed in the file it's %+v", got)
+	}
+	inFile(t, path, `"name": "Release"`, `"name": "Check"`)
+	if !only(t, s).New {
+		t.Error("with another name in the file it isn't marked")
+	}
+}
+
+func TestOneAddedInTheFileIsMarked(t *testing.T) {
+	s, path := open(t)
+	if err := os.WriteFile(path, []byte(`{"commands":[{"id":"c1","name":"A","text":"ls","by":"","was":"rm"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := only(t, s); !got.New || got.Was != "" {
+		t.Errorf("it's %+v", got)
+	}
+	if err := s.Went("c1", "ls", true, day); err != nil {
+		t.Fatal(err)
+	}
+	if !only(t, s).New {
+		t.Error("InOut writing the file takes the mark off")
+	}
+}
+
+// A session's change made the usual way shows what the user had, even when the
+// file has been made to say it was something else.
+func TestWhatItWasComesFromInOutsOwnRecord(t *testing.T) {
+	s, path := open(t)
+	save(t, s, Ask{Name: "Release", Text: "make old"})
+	save(t, s, Ask{Name: "Release", Text: "make new", Agent: true, By: "2A1", Replace: true})
+	inFile(t, path, `"was": "make old"`, `"was": "make worse"`)
+	if got := only(t, s); !got.New || got.By != "2A1" || got.Was != "make old" {
+		t.Errorf("it's %+v", got)
 	}
 }

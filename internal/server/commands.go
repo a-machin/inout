@@ -53,7 +53,7 @@ func (s *Server) commandsOf(project string) (*savedcommands.Store, error) {
 	defer s.commands.mu.Unlock()
 	list := s.commands.lists[project]
 	if list == nil {
-		list = savedcommands.Open(paths.ProjectDir(project))
+		list = savedcommands.Open(paths.ProjectDir(project), paths.CommandsKnown(project))
 		if s.commands.lists == nil {
 			s.commands.lists = map[string]*savedcommands.Store{}
 		}
@@ -364,7 +364,11 @@ func commandsSaid(all []savedcommands.Command) string {
 	for _, x := range all {
 		b.WriteString(x.Name + ": " + x.Text)
 		if x.New {
-			b.WriteString(" (from " + cmp.Or(x.By, "a session") + ", not used yet by the user)")
+			from := ""
+			if x.By != "" {
+				from = "from " + x.By + ", "
+			}
+			b.WriteString(" (" + from + "not used yet by the user)")
 		}
 		if x.Ran > 0 {
 			how := "worked"

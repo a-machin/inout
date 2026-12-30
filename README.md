@@ -891,11 +891,11 @@ InOut never enters it: you read it at the shell's prompt and press `enter` there
 
 **Saving one.** Press the prefix then `h`, then `+`, then the letter of a command on screen. Give it a name, and put a word in curly brackets wherever a part changes, such as `{number}`. "Save a command to use again" in the palette opens the same form with nothing in it. The same blank twice is asked for once. `${HOME}`, `{a,b}` and `{{name}}` aren't blanks. `{print}` is one, so for awk or jq write `{ print }`, with spaces.
 
-**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says "not used yet" until you've had it typed, copied it from its form or changed it yourself. When one changes a command you had, the form shows both, and `option+z` still puts yours back after you've tried the new one. If a session changes it again after that, it's the one you last used that's kept. Agents can't remove any.
+**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says "not used yet" until you've had it typed, copied it from its form or changed the command yourself. A new name alone doesn't count. When one changes a command you had, the form shows both, and `option+z` still puts yours back after you've tried the new one. If a session changes it again after that, it's the one you last used that's kept. Agents can't remove any. A command that didn't come through InOut, as `commands.json` was edited by a program or by hand, says "not used yet" too.
 
 **How it last went.** A row says "worked 3 days ago", or is grey and says "failed yesterday". InOut knows this only for zsh, and only from the shell it typed the command in.
 
-The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you fill in isn't kept with it. (As for any command you run, the shell keeps its history, and InOut keeps the first words of the last one for the shell's row.) A command that looks like it has a password or key in it is refused, so put a blank there.
+The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you've used of it is in `commands-known/` in the state folder. What you fill in isn't kept with it. (As for any command you run, the shell keeps its history, and InOut keeps the first words of the last one for the shell's row.) A command that looks like it has a password or key in it is refused, so put a blank there.
 
 ## Claude in a tab
 

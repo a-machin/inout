@@ -25,7 +25,7 @@ It goes through what types a go's command (`typeAtPrompt`, [from a go's card to 
 
 A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first, and nothing is typed or copied until the form has been up for 0.4 seconds, as enter may have been pressed twice. An agent changes one that's there only with `--replace`. What the user had is shown and kept, also after they've used the new one, until they put it back or write their own. If a session changes it again after that, the one they last used is kept. Agents remove none.
 
-An agent can also write the file itself, as it can any file of the user's. Then nothing marks it. The user still sees all of it before it's typed or copied, as a palette row that cuts a command opens it, and they still have to enter it.
+An agent can also write the file itself, as it can any file in the project's folder. So InOut keeps each command as the user last wrote or used it in a file of its own, `commands-known/<project>.json` in its state folder. One in the list that isn't the same there, by name and text, is marked "not used yet", and what the user had is shown and can be put back. With no record, as when a project comes from another computer, all of them are marked until they're used. This tells what the user has seen from what they haven't. It's no lock: a program running as the user could write the record too, or take a command out of the list. A palette row that cuts a command opens it, all of it is seen before it's typed or copied, and the user still has to enter it.
 
 ## Secrets
 

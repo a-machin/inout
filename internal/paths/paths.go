@@ -68,6 +68,10 @@ func Projects() string { return filepath.Join(StateDir(), "projects") }
 // ProjectDir is a project's own folder.
 func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
 
+// CommandsKnown is the saved commands of a project as the user last wrote or
+// used each. It isn't in the project's folder, which its sessions write in.
+func CommandsKnown(id string) string { return filepath.Join(StateDir(), "commands-known", id+".json") }
+
 // ProjectSettings is a project's own settings, with only what differs from
 // Settings.
 func ProjectSettings(id string) string { return filepath.Join(ProjectDir(id), "settings.json") }

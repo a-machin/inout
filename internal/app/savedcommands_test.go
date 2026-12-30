@@ -457,3 +457,18 @@ func TestNotUsedYetIsNeverCutOff(t *testing.T) {
 		t.Errorf("the form:\n%s", out)
 	}
 }
+
+// One that another program put in the file has nobody's name on it.
+func TestOneFromNobodyKnownIsMarked(t *testing.T) {
+	h := commandsWindow(t)
+	h.press("ctrl+alt+p")
+	h.listCame(t, "p", protocol.SavedCommand{ID: "c9", Name: "Demo", Text: "make other", New: true, Was: "make demo"})
+	typeText(h, "demo")
+	if out := h.plain(); !strings.Contains(out, "not used yet") || strings.Contains(out, "from an agent") {
+		t.Errorf("the row:\n%s", out)
+	}
+	h.press("enter")
+	if out := h.plain(); !strings.Contains(out, "You haven't used this since it was changed") || !strings.Contains(out, "make demo") || strings.Contains(out, "an agent") {
+		t.Errorf("the form:\n%s", out)
+	}
+}
