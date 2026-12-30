@@ -248,9 +248,15 @@ func TestWhatTheBudgetQuestionSays(t *testing.T) {
 			at := later.Add(time.Hour)
 			srv.setClock(func() time.Time { return at })
 		}, `"name":"weekBudget","value":"1"`, "may be straight away"},
-		"lower while it's stopped":  {nil, `"name":"weekBudget","value":"40"`, ""},
-		"raised, but not past it":   {nil, `"name":"weekBudget","value":"55"`, "stay stopped"},
-		"raised past it":            {nil, `"name":"weekBudget","value":"90"`, "carry on"},
+		"lower while it's stopped": {nil, `"name":"weekBudget","value":"40"`, ""},
+		"raised, but not past it":  {nil, `"name":"weekBudget","value":"55"`, "stay stopped"},
+		"raised past it":           {nil, `"name":"weekBudget","value":"90"`, "carry on"},
+		"cleared, when it can't be read": {func(srv *Server, project string) {
+			must(t, os.WriteFile(paths.ProjectSettings(project), []byte(`{"weekBudget":"50%"}`), 0o600))
+			srv.projectSetMu.Lock()
+			srv.projectSettingsMoved(project)
+			srv.projectSetMu.Unlock()
+		}, `"name":"weekBudget","clear":true`, "isn't a number"},
 		"if empty, and it isn't":    {nil, `"name":"weekBudget","value":"90","ifEmpty":true`, ""},
 		"a way to stop there isn't": {nil, `"name":"weekBudgetStop","value":"later"`, ""},
 		"lower after carrying on": {func(srv *Server, _ string) { srv.liftBudgets(nil) },

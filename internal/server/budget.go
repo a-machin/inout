@@ -270,8 +270,11 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 	stay := !stops && !starts && to != 0 && unseen == "" && u.Week >= budgetAt(to, finish)
 	var q questionArgs
 	switch {
-	case was == to && (finish == wasFinish || to == 0):
+	case was == to && !starts && (finish == wasFinish || to == 0):
 		return nil
+	case was == 0 && to == 0: // one the user wrote that can't be read
+		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
+			Body: "What it's set to isn't a number, so InOut keeps to what it was."}
 	case was == 0:
 		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of the week?", p.Name, to), Yes: "set it",
 			Body: fmt.Sprintf("Its sessions stop once %d%% of your weekly Claude usage is gone.", to)}
@@ -304,7 +307,7 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 	}
 	switch {
 	case starts:
-		q.Body += " Those it has stopped carry on."
+		q.Body += " Those it has stopped carry on, but not any you stopped yourself."
 	case stops:
 		q.Body += fmt.Sprintf(" The week is at %d%%, so those working now stop straight away.", int(u.Week))
 	case unsure:
