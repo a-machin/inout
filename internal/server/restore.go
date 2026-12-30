@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	mrand "math/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -393,7 +394,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true
-	case (errors.Is(err, errLost) || errors.Is(err, errShut) || errors.Is(err, starting.ErrStuck)) && ts.closed:
+	case (errors.Is(err, errLost) || errors.Is(err, errShut) || errors.Is(err, starting.ErrStuck) || errors.Is(err, errCutShort)) && ts.closed:
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
@@ -469,6 +470,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
 	e.atStart = launched
+	if launched {
+		e.relaunchedAt = time.Now()
+	}
 	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
@@ -640,8 +644,8 @@ func (ts *Tabs) closing(id string) bool {
 var errLeftToNext = errors.New("the server is stopping, so the next one starts it")
 
 // leaveToNext leaves listed tab id, whose program has gone, to the next server
-// when this one is letting go of its tabs, and says so with errLeftToNext, or
-// errGone for one that was closed. It's nil when the program is to be started
+// when this one is letting go of its tabs, and says so with errLeftToNext. It's
+// errGone for one closed meanwhile, and nil when the program is to be started
 // here. Doing that while stopping would only hold the next server up: the
 // tabs' Claudes start one by one.
 func (ts *Tabs) leaveToNext(id string) error {
@@ -649,10 +653,12 @@ func (ts *Tabs) leaveToNext(id string) error {
 	defer ts.mu.Unlock()
 	e := ts.tabs[id]
 	switch {
-	case e == nil || !ts.detaching:
+	case e == nil:
 		return nil
-	case e.hungUp && e.restart == nil:
+	case e.closing():
 		return errGone
+	case !ts.detaching:
+		return nil
 	}
 	ts.leaveToNextLocked(e)
 	return errLeftToNext
@@ -911,12 +917,75 @@ func (ts *Tabs) waitClaudeTurn() {
 	}
 }
 
+// relaunches is how many times a tab that is brought back has its program
+// started, when each is cut short, and relaunchGap the wait between them.
+const relaunches, relaunchGap = 3, time.Second
+
+// errCutShort is a program that something ended as it was starting, or whose
+// holder it did, as when every program on the Mac is told to end. It isn't the
+// program's own doing, so its tab isn't over.
+var errCutShort = errors.New("something ended it as it started")
+
 // launch starts rec's program in a new holder, with rec.Env added to its
 // environment, and attaches to it. restarted is "reload" or "reopen" when
 // InOut is starting the program of a tab again; a Claude resumed that way
 // gets INOUT_RESTARTED set to it, for its SessionStart note. It goes to
-// this launch only, never into rec.Env, which is saved.
+// this launch only, never into rec.Env, which is saved. A program started
+// again that is cut short is tried again.
 func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error) {
+	for try := 1; ; try++ {
+		tm, err := ts.launchOnce(rec, restarted)
+		if !errors.Is(err, errCutShort) || restarted == "" || try == relaunches || !ts.mayRelaunch(rec.ID) {
+			if errors.Is(err, starting.ErrStuck) || errors.Is(err, errCutShort) {
+				ts.leaveToNext(rec.ID)
+			}
+			return tm, err
+		}
+		log.Printf("server: tab %s is tried again: %v", rec.ID, err)
+	}
+}
+
+// mayRelaunch waits relaunchGap and reports whether tab id's program may be
+// tried again: not once the tab is closed or the server is stopping.
+func (ts *Tabs) mayRelaunch(id string) bool {
+	select {
+	case <-ts.finished:
+	case <-time.After(relaunchGap):
+	}
+	if ts.isClosed() || ts.closing(id) {
+		return false
+	}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e == nil || !e.closing()
+}
+
+// startAfterCut starts tab id's program again, as reconnect does for a lost
+// holder, when code says something told it to end within quickExit of InOut
+// starting it again, before anything was typed in it. After relaunches in a
+// row the tab goes, as one whose program exited does.
+func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil || !toldToEnd(code) || e.hungUp || e.restart != nil || e.typedIn || ts.closed && !ts.detaching ||
+		time.Since(e.relaunchedAt) > quickExit {
+		ts.mu.Unlock()
+		return nil, false
+	}
+	if e.cuts++; e.cuts >= relaunches {
+		ts.mu.Unlock()
+		return nil, false
+	}
+	ts.mu.Unlock()
+	log.Printf("server: tab %s is tried again as it had only just been started: %s", id, exitedWith(code))
+	untilHolderGone(id)
+	os.Remove(paths.HolderExit(id)) // or it says the tab is over
+	ts.mayRelaunch(id)              // for its wait: reconnect sees to a tab closed or left meanwhile
+	return ts.reconnect(id, tm)
+}
+
+func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {
 	env := rec.Env
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
@@ -931,25 +1000,40 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	// The holder writes its exit file before it stops answering, so a
 	// program that exited at once (or couldn't be run) has left one. Its
 	// log stays until the next Start, so the reason can be read.
-	if errors.Is(err, starting.ErrStuck) {
-		ts.mu.Lock()
-		if e := ts.tabs[rec.ID]; e != nil && ts.detaching {
-			ts.leaveToNextLocked(e)
-		}
-		ts.mu.Unlock()
-	}
 	exit := paths.HolderExit(rec.ID)
 	if _, serr := os.Stat(exit); serr == nil {
+		gone := readExit(exit)
 		os.Remove(exit)
-		return nil, fmt.Errorf("%s exited straight away (see %s): %w", rec.Argv[0], paths.HolderLog(rec.ID), errGone)
+		if e, ok := gone.(exitedError); ok && toldToEnd(e.code) {
+			err = fmt.Errorf("%s was ended straight away (see %s): %w: %w", rec.Argv[0], paths.HolderLog(rec.ID), errCutShort, errGone)
+		} else {
+			err = fmt.Errorf("%s exited straight away (see %s): %w", rec.Argv[0], paths.HolderLog(rec.ID), errGone)
+		}
+		return nil, err
 	}
 	if pid != 0 {
 		// It started but can't be spoken to (no Hello in time): stop it, as
 		// no record will point to it.
 		syscall.Kill(-pid, syscall.SIGKILL)
+		var slow net.Error
+		if !errors.As(err, &slow) || !slow.Timeout() { // it had gone
+			err = fmt.Errorf("%w: %w", errCutShort, err)
+		}
 		err = fmt.Errorf("%w (see %s)", err, paths.HolderLog(rec.ID))
+	} else if errors.Is(err, errHolderStopped) {
+		err = fmt.Errorf("%w: %w", errCutShort, err)
 	}
 	return nil, err
+}
+
+// toldToEnd is whether code, how a program exited, is one of the signals that
+// tell a program to end, rather than a crash or its own choice.
+func toldToEnd(code int) bool {
+	switch syscall.Signal(code - 128) {
+	case syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGKILL:
+		return true
+	}
+	return false
 }
 
 // dialNew connects to a holder that has just made its socket. The socket

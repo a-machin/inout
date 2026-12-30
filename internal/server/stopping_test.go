@@ -3,6 +3,7 @@ package server
 import (
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -14,7 +15,12 @@ import (
 )
 
 // holderStarts counts the holders started from now on, by tab.
-func holderStarts(t *testing.T) func() map[string]int {
+func holderStarts(t *testing.T) func() map[string]int { return failingHolders(t, 0, "") }
+
+// failingHolders is holderStarts, with each tab's first fail starts cut short,
+// as something ending every program does: the holder's, or with what
+// "program" the program's in it.
+func failingHolders(t *testing.T, fail int, what string) func() map[string]int {
 	t.Helper()
 	var mu sync.Mutex
 	n := map[string]int{}
@@ -22,6 +28,14 @@ func holderStarts(t *testing.T) func() map[string]int {
 		if i := slices.Index(cmd.Args, "--id"); i > 0 && cmd.Args[i-1] == "hold" {
 			mu.Lock()
 			n[cmd.Args[i+1]]++
+			if n[cmd.Args[i+1]] <= fail {
+				if what == "program" {
+					end := slices.Index(cmd.Args, "--") + 1
+					cmd.Args = append(slices.Clone(cmd.Args[:end]), "sh", "-c", "kill -TERM $$")
+				} else {
+					cmd.Path, cmd.Args = "/bin/sh", []string{"sh", "-c", "exit 1"}
+				}
+			}
 			mu.Unlock()
 		}
 		return cmd.Start()
@@ -183,5 +197,80 @@ func TestStoppingLeavesAReloadsRestarts(t *testing.T) {
 		if n := len(holderProcs(id)); n != 1 {
 			t.Errorf("%s has %d holders", id, n)
 		}
+	}
+}
+
+// A tab whose new program or holder is ended too as it starts isn't closed for
+// it: it's tried again, by a server that has lost its holder and by one
+// bringing its tabs back.
+func TestEndedTwiceIsntTheTabEnding(t *testing.T) {
+	for _, what := range []string{"holder", "program"} {
+		t.Run(what, func(t *testing.T) {
+			dir := setup(t)
+			ts := newTabs(t)
+			id := mustNew(t, ts, "shell", dir, "tab")
+			starts := failingHolders(t, 2, what)
+			syscall.Kill(holderPID(t, id), syscall.SIGKILL)
+			eventually(t, busy, "the tab to come back or go", func() bool { tab := ts.Get(id); return tab == nil || starts()[id] == 3 && tab.Term.ProgramPID() > 0 })
+			if ts.Get(id) == nil || starts()[id] != 3 || len(closedIDs(ts)) != 0 {
+				t.Fatalf("listed %v after %d starts, with %v in the tab history", openIDs(ts), starts()[id], closedIDs(ts))
+			}
+			within(t, "the stop", ts.DetachAll)
+			syscall.Kill(holderPID(t, id), syscall.SIGKILL)
+			wantHoldersGone(t, "killing it", id)
+			starts = failingHolders(t, 2, what)
+			next := newTabs(t)
+			Start(next, saved(t))
+			eventually(t, busy, "the tries", func() bool { return next.Get(id) == nil || starts()[id] == 3 })
+			if next.Get(id) == nil || starts()[id] != 3 || len(closedIDs(next)) != 0 {
+				t.Fatalf("the next server lists %v after %d starts, with %v in the tab history", openIDs(next), starts()[id], closedIDs(next))
+			}
+		})
+	}
+}
+
+// One that never starts does go to the tab history, unless the server is
+// stopping: then the next one tries it.
+func TestOneThatIsAlwaysEnded(t *testing.T) {
+	for name, stopping := range map[string]bool{"holder": false, "program": false, "holder, stopping": true, "program, stopping": true} {
+		t.Run(name, func(t *testing.T) {
+			what, _, _ := strings.Cut(name, ",")
+			dir := setup(t)
+			ts := newTabs(t)
+			id := mustNew(t, ts, "shell", dir, "tab")
+			starts := failingHolders(t, 1000, what)
+			syscall.Kill(holderPID(t, id), syscall.SIGKILL)
+			eventually(t, busy, "a try", func() bool { return starts()[id] > 0 })
+			if stopping {
+				within(t, "the stop", ts.DetachAll)
+				if got := savedIDs(saved(t)); !slices.Equal(got, []string{id}) || len(closedIDs(ts)) != 0 {
+					t.Errorf("saved %v, with %v in the tab history", got, closedIDs(ts))
+				}
+				return
+			}
+			eventually(t, busy, "the tab to go", func() bool { return ts.Get(id) == nil })
+			if got := closedIDs(ts); !slices.Equal(got, []string{id}) || starts()[id] != relaunches {
+				t.Errorf("%v in the tab history after %d starts", got, starts()[id])
+			}
+		})
+	}
+}
+
+// Nor does one closed while it waits its turn to be started again.
+func TestATabClosedWhileItWaitsStaysClosed(t *testing.T) {
+	dir := setup(t)
+	ts, _ := claudesAndAShell(t, dir)
+	starts := holderStarts(t)
+	waiting, goOn := make(chan struct{}), make(chan struct{})
+	ts.mu.Lock()
+	ts.reconnecting = func(string) { close(waiting); <-goOn }
+	ts.mu.Unlock()
+	syscall.Kill(holderPID(t, "c2"), syscall.SIGKILL)
+	<-waiting
+	ts.Close("c2")
+	close(goOn)
+	eventually(t, busy, "the tab to go", func() bool { return ts.Get("c2") == nil })
+	if got := closedIDs(ts); !slices.Equal(got, []string{"c2"}) || len(starts()) != 0 {
+		t.Fatalf("%v in the tab history, and started %v", got, starts())
 	}
 }

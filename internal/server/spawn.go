@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -72,7 +73,7 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	for !exists(socket) {
 		select {
 		case <-run.Exited:
-			return 0, fmt.Errorf("the holder for tab %s stopped before it was ready (see %s)", id, logPath)
+			return 0, fmt.Errorf("the holder for tab %s %w (see %s)", id, errHolderStopped, logPath)
 		case <-time.After(20 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
@@ -82,6 +83,9 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []str
 	}
 	return run.Pid, nil
 }
+
+// errHolderStopped is a holder that ended before it had a socket.
+var errHolderStopped = errors.New("stopped before it was ready")
 
 func exists(path string) bool {
 	_, err := os.Stat(path)

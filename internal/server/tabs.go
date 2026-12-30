@@ -152,6 +152,8 @@ type entry struct {
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
 	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
 	atStart        bool                  // a start started its program again
+	relaunchedAt   time.Time             // when InOut last started its program again
+	cuts           int                   // how many times in a row that was ended as it started (see startAfterCut)
 	typedIn        bool                  // something has been typed in it since its program started or the server did
 	hungUp         bool                  // the server asked its program to stop
 	why            string                // why the tab is closing, once something asked for it
@@ -1667,6 +1669,10 @@ func (ts *Tabs) watch(e *entry) {
 				tm = next // it couldn't carry on its conversation
 				continue
 			}
+			if next, ok := ts.startAfterCut(id, tm, code); ok {
+				tm = next // something ended it as it started
+				continue
+			}
 			ts.exited(id, exitedWith(code))
 			return
 		case <-tm.Detached():
@@ -2192,6 +2198,10 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		forgetPrompts(r)
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
+			if time.Since(e.relaunchedAt) > quickExit+relaunchGap {
+				e.cuts = 0
+			}
+			e.relaunchedAt = time.Now()
 		}
 		if launched {
 			e.resumedLocked(rec)
