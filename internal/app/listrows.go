@@ -52,6 +52,7 @@ type listRow struct {
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
+	Stage                         string // how far along a session is, left of Right where there is room
 	Dim, Purple, Bold, Selectable bool
 	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
@@ -476,6 +477,9 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: name, Right: sessionRight(m, t, state), Selectable: true,
 			Purple: wantsYou(sym), Dim: sym == "✓"}
+		if !m.narrow() {
+			r.Stage = cleanLine(t.Stage)
+		}
 		if i < 9 {
 			r.Num = i + 1
 		}
@@ -522,7 +526,7 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 }
 
 // sessionRight is what is at the right of a session row: sideMark while its
-// side view isn't on screen, the plugins' badges as they draw them, then the state with its time, then how full
+// side view isn't on screen, the plugins' badges as they draw them, sameMark, his points with no answer, then the state with its time, then how full
 // the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
@@ -531,6 +535,12 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	}
 	badges, state := badgesAndState(m, t, state)
 	parts = append(parts, badges...)
+	if same := sameRight(m, t); same != "" {
+		parts = append(parts, same)
+	}
+	if left := pointsRight(t); left != "" {
+		parts = append(parts, left)
+	}
 	if state != "" {
 		parts = append(parts, state)
 	}
@@ -658,6 +668,9 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "◌", "◌" + workingFor(now.Sub(time.Unix(t.Since, 0)))
 	case t.Look != "":
 		return "✦", "✦"
+	case waitsNow(t):
+		w, _ := openWait(t)
+		return waitMark, waitMark + workingFor(now.Sub(time.Unix(w.Since, 0)))
 	case t.State == "done":
 		return "✓", "✓"
 	case t.State == "paused":
@@ -767,7 +780,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			waiting = append(waiting, t)
 		}
 	}
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 			continue
 		}

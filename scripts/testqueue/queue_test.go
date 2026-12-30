@@ -33,7 +33,7 @@ func newScript(t *testing.T) *script {
 	}
 	s := &script{dir: dir}
 	s.env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
-		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=",
+		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=", "INOUT_TEST_BASE=", "INOUT_TEST_KEEP=run",
 		"INOUT_TEST_FULL_LOCK="+dir+"/full", "INOUT_TEST_SERVER_LOCK="+dir+"/server",
 		"INOUT_TEST_SMALL_LOCK="+dir+"/small", "INOUT_TEST_QUEUE="+dir+"/queue",
 		"INOUT_TEST_MEMORY="+dir+"/memory", "INOUT_TEST_TIMING_LOCK="+dir+"/timing",

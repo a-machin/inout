@@ -26,6 +26,9 @@ const barBadgeWidth = 8
 // PluginTopbar is plugin's topbar decoration text, "" when it has none.
 // Column 1 reads the decisions plugin's ("◆3 ◇2") for the ◆ row.
 func (m *Model) PluginTopbar(plugin string) string {
+	if m.focusOn != nil && plugin == decisionsPlugin {
+		return m.focusDecisions()
+	}
 	for _, d := range m.topbar {
 		if d.Slot == "topbar" && d.Plugin == plugin {
 			return d.Text

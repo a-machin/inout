@@ -153,6 +153,7 @@ After that:
 
 - *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
+- *(new)* "While you were away". Tested, not merged yet: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
 
 ## Stage 3: Finding your way around
 

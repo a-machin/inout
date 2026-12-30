@@ -399,6 +399,12 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("PURPOSE", a.Summary)
 	}
+	for i, answer := range closingAnswers(t) {
+		section(strings.ToUpper(closingLabel(t, i)), answer)
+	}
+	if cost := closingCostText(t); cost != "" {
+		section("CLOSING QUESTIONS, ASKED AT "+clockTime(t.Closing.Cost.At, facts.Now), cost)
+	}
 	if summaryOff(facts) == "" && notUpdated(t, a.Now, m.summariesOff, facts.Now) != "" {
 		section(clockTime(a.At, facts.Now)+", NOT UPDATED", a.Now)
 	} else if a.Old {

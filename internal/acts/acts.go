@@ -45,6 +45,11 @@ const (
 	ReloadAll   = "reload-all-tabs"
 	CarryOn     = "carry-on"
 	ToggleTheme = "toggle-theme"
+
+	FocusProject = "focus-project"
+	LeaveFocus   = "leave-focus"
+
+	ClosingQuestions = "closing-questions"
 )
 
 // Act is an action an agent can run. One with the name of an action in
@@ -55,8 +60,8 @@ type Act struct {
 	What string
 	On   On
 	Must bool // On has to be named
-	// Goes is that it takes the user somewhere, so it's only for when they
-	// asked to be.
+	// Goes is that it takes the user somewhere or changes what shows, so it's
+	// only for when they asked.
 	Goes bool
 	// Server is that it needs no window.
 	Server bool
@@ -78,6 +83,7 @@ var all = []Act{
 	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level)"},
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
+	{Name: ClosingQuestions, On: Tab, Must: true, Server: true, What: "asks a finished session what it didn't test, what the next one should know and what got in its way; only when the user asks you to"},
 	{Name: FloatShell, On: Project, Server: true, What: "starts a shell in a project's float, or the global float for the top level, without opening the float"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
 	{Name: ReloadTab, On: Tab, Server: true, What: "moves a tab onto the InOut now installed, once the user has said yes to InOut's question"},
@@ -105,8 +111,11 @@ var all = []Act{
 	{Name: "notifications", Goes: true, What: "opens the notifications"},
 	{Name: "overview", Goes: true, What: "opens the page of every session"},
 	{Name: "catch-up", Goes: true, What: "opens the page of what waits, finished and is in progress"},
+	{Name: "who-waits", Goes: true, What: "opens the page of which session is waiting for which"},
 	{Name: "settings", Goes: true, What: "opens the settings"},
 	{Name: "help", Goes: true, What: "opens the help"},
+	{Name: FocusProject, On: Project, Must: true, Goes: true, What: "turns focus mode on: other projects' rows, toasts and notifications are hidden, with a count of those that need the user"},
+	{Name: LeaveFocus, Goes: true, What: "turns focus mode off, and lists what waited in other projects"},
 }
 
 // Why an agent can't run the rest.
@@ -125,9 +134,14 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
+	"carry-on-at":  "it asks for a time, and starts sessions then, so it's the user's to set",
+	"usage-budget": "it asks for a figure: set weekBudget in the project's settings instead",
+	"finish-up":    "it interrupts every working session, so it's the user's to start",
+	"save-setup":   needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
+	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
+	"end-wait":          "inout wait end does that for your own, and another session's is the user's to end",
 
 	"toggle-motion": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 

@@ -17,7 +17,7 @@ import (
 func oddKeys(t *testing.T) (prefix string, own map[string]string) {
 	t.Helper()
 	var letters []string
-	for _, r := range [][2]rune{{'а', 'я'}, {'α', 'ω'}, {'ա', 'ֆ'}} {
+	for _, r := range [][2]rune{{'а', 'я'}, {'α', 'ω'}, {'ա', 'ֆ'}, {'ა', 'ჰ'}} {
 		for l := r[0]; l <= r[1]; l++ {
 			letters = append(letters, "ctrl+alt+"+string(l))
 		}

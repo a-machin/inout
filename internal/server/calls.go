@@ -736,6 +736,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			s.tabs.sent(in.id, true) // before a shell can start on it
 		}
 		if text != "" {
+			s.tabs.typedFor(in.id, text)
 			tm.Paste(text)
 		}
 		if enter {

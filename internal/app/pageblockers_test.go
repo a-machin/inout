@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -72,6 +73,19 @@ func TestATerminalFloatOverAPageIsLookedAt(t *testing.T) {
 		if got := h.m.looking(); slices.Contains(got, h.m.Selection().Tab) {
 			t.Errorf("%s: looking at %v", page, got)
 		}
+	}
+}
+
+// The session behind "Who is waiting for whom" isn't being looked at.
+func TestWhoIsWaitingIsAPage(t *testing.T) {
+	h := decisionWindow(t, "b2")
+	h.m.SelectTab("b2")
+	h.m.do(keys.WhoWaits)
+	if got := h.m.looking(); !h.m.covered() || slices.Contains(got, "b2") {
+		t.Errorf("covered %v, looking at %v", h.m.covered(), got)
+	}
+	if got := shellBarText(h); !strings.Contains(got, "go to it") {
+		t.Errorf("bar under it %q", got)
 	}
 }
 

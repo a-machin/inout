@@ -35,3 +35,12 @@ func TestUseSaysWhenItChanges(t *testing.T) {
 		t.Error("wrong about a change")
 	}
 }
+
+func TestSoon(t *testing.T) {
+	now := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
+	for want, at := range map[string]time.Time{"18:00": now.Add(4 * time.Hour), "tomorrow 09:00": now.Add(19 * time.Hour), "Tue 5 Jan 19:00": now.Add(5*24*time.Hour + 5*time.Hour)} {
+		if got := Soon(at, now); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
