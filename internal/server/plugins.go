@@ -211,6 +211,7 @@ type claudeHookParams struct {
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	if e.Answered {
 		s.closingAnswered(tab, e)
+		s.answersKept(tab)
 	}
 	if e.Closing && e.Name != "UserPromptSubmit" {
 		go s.stopped(tab) // what was held meanwhile, as its state doesn't change
@@ -732,7 +733,7 @@ func (s *Server) registerPluginMethods() {
 			}
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", where)}
 		}
-		s.tabs.CloseFor(p.Tab, "closed by the "+c.Plugin+" plugin")
+		s.closeSoon(p.Tab, "closed by the "+c.Plugin+" plugin", nil, false, nil)
 		return nil, nil
 	}
 }

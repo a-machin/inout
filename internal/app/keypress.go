@@ -57,7 +57,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.secondEnter(k) {
 		return nil
 	}
-	m.notice = ""
+	if m.closeHeldNow(k) {
+		return nil
+	}
+	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.pressed.keyed = true
@@ -632,7 +635,7 @@ func (m *Model) closeTab(at int) {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
 	}
-	if !tab.Running {
+	if !tab.Running || closesSoon(tab) {
 		close()
 		return
 	}

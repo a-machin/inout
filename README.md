@@ -351,6 +351,8 @@ Real work is ten minutes or more, with a file changed or a commit made. Main age
 
 "Ask this session its closing questions" in the palette asks now, whichever session it is. An agent can do it with `run_action` when you ask it to.
 
+Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
+
 **What it costs.** It's asked while the conversation is still cached, which lasts an hour, and never later: not after the Mac has slept through it, and not when Claude Code is using its five-minute cache or InOut can't tell. These are from the token counts of 205 sessions over 21 days on one Mac, in input-token equivalents, by Claude's published prices.
 
 | | Typical session |
@@ -360,7 +362,7 @@ Real work is ten minutes or more, with a file changed or a commit made. Main age
 | Asked once the cache has gone | about 480,000 |
 | Asking all the sessions that did real work, once each | 0.3% to 0.5% of what all main sessions used |
 
-It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. How long a real answer is hasn't been measured, nor how the weekly limit weighs cached reads. With [`tokenUse`](#settings-and-state) on `low` nobody is asked, and the block says so.
+It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. In the one try with a real Claude the answer was 185 tokens, against the 600 assumed here. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](#settings-and-state) on `low` nobody is asked, and the block says so.
 
 ## Finish up and stop
 

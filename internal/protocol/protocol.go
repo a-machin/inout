@@ -60,6 +60,10 @@ const (
 	// TypeClosing asks the session in tab Tab its closing questions. The
 	// window hears how that went as an info.
 	TypeClosing = "closing-questions"
+	// TypeClosingHold, from the server, is Text for the window's strip while
+	// what it closed waits for closing answers, and "" once that's over. From
+	// the window it closes them at once.
+	TypeClosingHold = "closing-hold"
 	// TypeFinishUp asks every working session to finish the step it's on,
 	// commit and stop. From the server it's how that is going, in Finish: sent
 	// to every window when it changes, with no Finish once nobody is on it.
@@ -749,13 +753,14 @@ type ShownTab struct {
 
 // Closing is a session's closing questions: Answers, one for each question ("" for
 // nothing) or one alone when it didn't answer by number, and when it gave them.
-// Asking is that it's answering now, and Worked that it has done work it hasn't
+// Asking is that it's answering now, Worked that it has done work it hasn't
 // been asked about.
 type Closing struct {
 	Answers []string `json:"answers,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Asking  bool     `json:"asking,omitempty"`
 	Worked  bool     `json:"worked,omitempty"`
+	Ends    bool     `json:"ends,omitempty"` // it closes once it has answered
 }
 
 // TabInfo is one tab record in a tabs message.

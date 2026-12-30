@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -62,5 +63,47 @@ func TestClosingLinesGiveWay(t *testing.T) {
 		if got := rows(h); strings.Contains(got, "losing") || strings.Contains(got, "Not tested") || !strings.Contains(got, "Drop the old box?") {
 			t.Errorf("%d rows:\n%s", h, got)
 		}
+	}
+}
+
+// The window says what closing waits for until it's over, whatever is typed, and
+// esc closes at once.
+func TestClosingHeld(t *testing.T) {
+	h := sessionWindowSize(t, 200, 50, "k", answeredTabs())
+	const line = "Waiting for Login page's closing answers, up to a minute"
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	if !strings.Contains(h.plain(), line+" · esc closes now") {
+		t.Fatalf("it doesn't say so:\n%s", h.plain())
+	}
+	h.press("a", "esc") // the esc is for the program typed into
+	h.srv.none(t, protocol.TypeClosingHold)
+	if out := h.plain(); !strings.Contains(out, line) || strings.Contains(out, "esc closes now") {
+		t.Fatalf("once something is typed:\n%s", out)
+	}
+	h.server(protocol.Message{Type: protocol.TypeClosingHold})
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	h.m.do(keys.Help)
+	h.press("esc") // the esc is the help's
+	h.srv.none(t, protocol.TypeClosingHold)
+	h.server(protocol.Message{Type: protocol.TypeClosingHold})
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	h.press("esc")
+	h.srv.last(t, protocol.TypeClosingHold)
+	if strings.Contains(h.plain(), line) {
+		t.Error("it still says so after esc")
+	}
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	h.server(protocol.Message{Type: protocol.TypeClosingHold})
+	if strings.Contains(h.plain(), line) {
+		t.Error("it still says so once it's over")
+	}
+}
+
+func TestTheBlockSaysItCloses(t *testing.T) {
+	f := sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.State, t.Closing = "done", &protocol.Closing{Asking: true, Ends: true}
+	})}
+	if got := strings.Join(lineTexts(f, 60), "\n"); !strings.Contains(got, "Closes once it has answered") {
+		t.Errorf("%q", got)
 	}
 }

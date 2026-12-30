@@ -96,7 +96,7 @@ func TestAProjectArchivedAsItsOwnTabOpensClosesALateOne(t *testing.T) {
 		}
 		return time.Now()
 	})
-	if _, err := srv.archiveAndClose("alpha", "", "", whyArchived); err != nil {
+	if _, err := srv.archiveAndClose("alpha", "", "", whyArchived, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the late forum to close", func() bool { return len(tabsIn(ts, "alpha")) == 0 })

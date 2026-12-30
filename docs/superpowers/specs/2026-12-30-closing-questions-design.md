@@ -17,7 +17,11 @@ Sizes are from the token counts in one Mac's Claude transcripts over 21 days (co
 
 Asking in time costs 3% to 5% of asking late. It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these things out.
 
-**Not measured:** a real Claude answering. The reply is assumed at 600 tokens, or 2,000 with thinking. How often a session would have been woken for one of these can't be told from the counts. How the weekly limit weighs cached reads isn't published, so the shares are by price. Subagents aren't in the totals.
+The reply is assumed at 600 tokens, or 2,000 with thinking.
+
+**Tried once with a real Claude** (Opus 5.6, one small made-up job and a commit, 60,000 tokens of conversation, the wait made to look 45 minutes long). It answered all three by number, the third with "Nothing", in 503 characters, without a tool. That was 185 output tokens, with no thinking. The conversation had been closed and resumed for the try, and 31,000 tokens came from the cache while 29,000 were written again, so it cost about 60,000. By the same ratios it would have been about 4,000 had it all been cached, which this try didn't show. InOut doesn't ask a resumed session by itself, nor does an agent: it no longer counts as having finished until it has worked again. Asked by hand, it can cost this much.
+
+**Not measured:** a real session asked with all of it cached, and a long one. How often a session would have been woken for one of these can't be told from the counts. How the weekly limit weighs cached reads isn't published, so the shares are by price. Subagents aren't in the totals.
 
 ## Token use
 
@@ -68,6 +72,8 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 - **InOut looks every five minutes,** on the loop that puts sessions to sleep, so it asks between 45 and 50 minutes. No new timer.
 - **Asked by hand doesn't count towards the two,** and has none of the checks on time, work or cache. It still never types over anything, or asks a session with something running in the background. An agent's asking needs the conversation to be cached, and token use to be high.
 - **It's asked once about the same work, answered or not.** `esc`, an error or a lost answer doesn't have it asked again.
+- **Closing waits for the answer, for up to a minute.** The minute is our pick, not measured. It covers closing the tab, archiving its project, and an agent or a plugin closing either. The window that asked says "Waiting for Login page's closing answers, up to a minute · esc closes now", and `esc` as the next key, or closing it again, closes at once. Once you've typed anything else, or with a float or a question open, `esc` is for that. A session you give something else to do meanwhile, or half type something into, stays open, unless its project was archived. Asked by hand about work it was already asked about, closing in the second or so before Claude has taken the question doesn't wait. "Finish up and stop" closes nothing, so an answer just carries on.
+- **A session that's closing isn't asked,** nor one that was asked to finish up. You can still ask the second by hand once it has stopped.
 - **Forum posts and plugins' texts wait until it has answered,** so nothing else is done in that turn.
 - **If you type something else before it answers,** the question is dropped and nothing is kept.
 - **No setting of its own.** Token use on low turns it off.
@@ -78,7 +84,8 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 - A session that only changed files through shell commands, without a commit, reads as having changed none.
 - The cleaner goes by patterns, so an unusual secret in an answer can stay.
 - After `/clear` a session isn't asked.
-- "Finish up and stop" and archiving a project take a session that's answering as finished. Closed then, its answers are lost.
+- Quitting InOut with all its tabs, and InOut restarting, don't wait for an answer.
+- An answer comes whole, at the end of the turn, so when a minute isn't enough there's nothing to keep.
 
 ## Tests
 

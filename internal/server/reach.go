@@ -266,8 +266,10 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 		}
 	}
 	s.acted(caller, id, "closed", confirmed) // while its record is there
-	answer := s.closesMain(tab.Record)
-	s.tabs.CloseFor(id, s.closedBy(caller))
+	answer := "ok"
+	if s.closeSoon(id, s.closedBy(caller), nil, false, func() { answer = s.closesMain(tab.Record) }) {
+		return "closing: it's giving its closing answers first, which takes a minute at most. It stays open if the user gives it something else to do meanwhile", nil
+	}
 	if !tab.Record.InBar() || ownKind(tab.Record) {
 		return "closed, and Closed tabs doesn't keep this kind of tab, so it can't be reopened from there", nil
 	}

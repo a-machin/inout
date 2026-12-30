@@ -240,6 +240,8 @@ type Model struct {
 	slowTicking bool // harnessSlowMsg is on its way
 	newSeq      int
 	notice      string
+	holding     string // what closing something waits for (closingHeld), said until it's over
+	holdEsc     bool   // esc still closes it at once: nothing has been typed since
 
 	scroll scrollback // how far the focused tab is scrolled back
 	// parked is where the other panes of the split are scrolled back to, by
@@ -759,6 +761,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		m.closingHeld("")                        // a new server waits for nothing
 		turned, want := m.turning != "", m.light // a toggle the old server may not have taken
 		m.turning = ""
 		light := m.light

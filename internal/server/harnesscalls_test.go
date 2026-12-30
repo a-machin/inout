@@ -1469,7 +1469,7 @@ func TestProjectCloseFinishedByStop(t *testing.T) {
 			}
 			waitScreen(t, stuck, "ready")
 			inProject(ts, stuck.Record.ID, p.ID, "", "", "")
-			if err := srv.archiveProject(p.ID); err != nil {
+			if err := srv.archiveProject(p.ID, nil); err != nil {
 				t.Fatal(err)
 			}
 			stop(srv)

@@ -75,7 +75,7 @@ func (s *Server) closingDue(t *Tab, now time.Time) bool {
 	}
 	quiet := sinceDone(r, now)
 	return quiet >= closingQuiet && quiet < closingLate && sleepable(t, now, closingQuiet) &&
-		!s.finish.about(r.ID) && !s.stopsNow(r.ProjectID)
+		!s.isClosing(r.ID) && !s.finish.about(r.ID) && !s.stopsNow(r.ProjectID)
 }
 
 // askQuiet asks every session that's due at now. It reads transcripts, so never
@@ -114,6 +114,10 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		return errors.New("is still working, or hasn't started")
 	case s.answering(t.Record):
 		return errors.New("is answering them now")
+	case s.isClosing(tab):
+		return errors.New("is closing")
+	case by == byAgent && (s.finish.about(tab) || s.stopsNow(t.Record.ProjectID)):
+		return errors.New("has been asked to finish up and stop")
 	case by == byAgent && sinceDone(t.Record, s.now()) >= closingLate:
 		return errors.New("has been quiet for too long, so asking would read its whole conversation again. The user can still ask, from the palette")
 	}
@@ -130,6 +134,9 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		return errors.New("isn't known to be on the one-hour cache, so asking would cost too much")
 	}
 	still := func(r store.TabRecord) bool {
+		if s.isClosing(tab) {
+			return false
+		}
 		if by == byUser {
 			return closingRests(r)
 		}
@@ -139,12 +146,16 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		now := s.tabs.Get(tab)
 		return now != nil && permit.Context().Err() == nil && s.closingDue(now, s.now())
 	}
+	was := t.Record.Claude.WorkFrom
 	if err := s.typeResting(t, claude.ClosingAsk, still); err != nil {
 		return err
 	}
 	s.tabs.update(tab, func(r *store.TabRecord) bool {
 		if c := r.Claude; c != nil { // here too, in case its hook is lost
 			next := *c
+			if !was.IsZero() && c.WorkFrom.Equal(was) && c.Closing.IsZero() {
+				next.Closing = s.now() // so nothing closes it before its hook comes
+			}
 			next.WorkFrom, next.Changed = time.Time{}, false
 			r.Claude = &next
 		}
@@ -203,11 +214,11 @@ func (s *Server) answering(r store.TabRecord) bool {
 // closingOf is what the windows show of r's closing questions, nil for
 // nothing. The answers show only in the conversation they're from.
 func (s *Server) closingOf(r store.TabRecord) *protocol.Closing {
-	out := protocol.Closing{Asking: s.answering(r), Worked: r.Kind == "claude" && closingWorked(r)}
+	out := protocol.Closing{Asking: s.answering(r), Worked: r.Kind == "claude" && closingWorked(r), Ends: s.closesAfter(r.ID)}
 	if c := r.ClosingAnswers; c != nil && len(c.Answers) > 0 && (c.Session == "" || c.Session == currentSession(r)) {
 		out.Answers, out.At = slices.Clone(c.Answers), c.At
 	}
-	if !out.Asking && !out.Worked && out.Answers == nil {
+	if !out.Asking && !out.Worked && !out.Ends && out.Answers == nil {
 		return nil
 	}
 	return &out
