@@ -572,66 +572,51 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	// What stands under the state line, in order, sharing the room the rest
-	// leaves (see shareRows).
-	var under [][]styledLine
 	asks := t.NeedsYou != "" || t.Look != ""
-	switch {
-	case h >= sameRoom && !asks:
-		under = append(under, stageLines(th, f, w, 2))
-	case h >= sameRoom || !asks:
-		under = append(under, stageLines(th, f, w, 1))
-	}
-	rows := testRows
-	if h < sameRoom {
-		rows = 1
-	}
-	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < sameRoom) {
-		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
-		var tests []styledLine
-		for i, r := range wrapTo(label+ran, w, rows) {
-			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
-				tests = append(tests, styledLine{{text: label, style: muted}, {text: rest, style: text}})
-				continue
+	// under is what stands under the state line, in order, and last when its
+	// stopped sessions carry on, which goes over the context. They share the
+	// room the rest leaves (see shareRows), and with short they have a row each.
+	under := func(short bool) [][]styledLine {
+		if h < sameRoom && asks {
+			return nil // what it asks comes first
+		}
+		most := func(n int) int {
+			if short {
+				return 1
 			}
-			tests = append(tests, styledLine{{text: r, style: text}})
+			return n
 		}
-		under = append(under, tests)
-	}
-	if b := budgetOf(f.Projects, t.ProjectID); b != "" && !(asks && h < sameRoom) {
-		rows := 2
-		if h < sameRoom {
-			rows = 1
+		stageRows := most(2)
+		if asks {
+			stageRows = 1
 		}
-		under = append(under, plain(b, rows, text))
-	}
-	if lines := waitLines(t, f.Now); len(lines) > 0 && !(asks && h < sameRoom) {
-		rows := waitRows
-		if h < sameRoom {
-			lines, rows = lines[:1], 1
+		var tests, budget, waits, carry []styledLine
+		if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
+			label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
+			for i, r := range wrapTo(label+ran, w, most(testRows)) {
+				if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+					tests = append(tests, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+					continue
+				}
+				tests = append(tests, styledLine{{text: r, style: text}})
+			}
 		}
-		var waits []styledLine
-		for _, line := range lines {
-			for _, l := range plain(line, rows, text) {
+		if b := budgetOf(f.Projects, t.ProjectID); b != "" {
+			budget = plain(b, most(2), text)
+		}
+		waiting := waitLines(t, f.Now)
+		for _, line := range waiting[:min(len(waiting), most(len(waiting)))] {
+			for _, l := range plain(line, most(waitRows), text) {
 				l[0].act = actWaits
 				waits = append(waits, l)
 			}
 		}
-		under = append(under, waits)
-	}
-	same := sameLines(th, f.Same, t.SameUntold)
-	if h < sameRoom && len(same) > 0 {
-		if same = same[:1]; asks {
-			same = nil // what it asks comes first, and the row has the mark
+		same := sameLines(th, f.Same, t.SameUntold)
+		if f.CarryAt != 0 {
+			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
 		}
+		return [][]styledLine{stageLines(th, f, w, stageRows), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
-	under = append(under, same)
-	// When its stopped sessions carry on goes last of all, over the context.
-	var carry []styledLine
-	if f.CarryAt != 0 && !(asks && h < sameRoom) {
-		carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
-	}
-	under = append(under, carry)
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}
@@ -804,18 +789,21 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// The lines under the state line take more than a row each only once a row
-	// each of the summary, Now, the plan and the notes' count have theirs. A row
-	// each they have before those, but never before all of what it asks.
-	roomy := h - len(head) - len(tail) - min(len(summary), 1) - min(len(doing), 1) - len(plan) - len(countRow())
+	// each of the summary, Now, the points, the plan, the notes' count and the
+	// closing answers have theirs. A row each they have before those, but never
+	// before all of what it asks.
 	tight := h - len(head) - len(tail) - 1
+	roomy := h - len(head) - len(tail) - min(len(summary)+len(offRows), 1) - min(len(doing), 1) - len(plan) - len(countRow())
 	if asks {
 		roomy -= max(len(doing)-1, 0)
 		tight = roomy
 	}
-	under = shareRows(under, roomy, tight)
-	carry = under[len(under)-1]
-	head = append(head, slices.Concat(under[:len(under)-1]...)...)
-	tail = append(slices.Clone(carry), tail...)
+	roomy -= min(len(pointsHead), 1) + min(len(closing), 1)
+	if lines := shareRows(under(h < sameRoom), under(true), roomy, tight); len(lines) > 0 {
+		end := len(lines) - 1
+		head = append(head, slices.Concat(lines[:end]...)...)
+		tail = append(slices.Clone(lines[end]), tail...)
+	}
 
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
@@ -884,6 +872,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			return fit(out)
 		}
 	}
+	pointsHead = firstCounts(pointsHead)
 	mid := len(build(1, 1, 0, false, -1)) - len(head) - len(tail)
 	for body := mid; body >= 0; body-- {
 		if out := build(1, 1, 0, false, body); len(out) <= h {
@@ -893,21 +882,22 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	return cutTo(fit(append(slices.Clone(head), tail...)), h)
 }
 
-// shareRows is groups cut to the room there is. When they take more than roomy rows
-// each goes down to its first, the last group first, and when that's still more
-// than tight they go altogether, the last first again.
-func shareRows(groups [][]styledLine, roomy, tight int) [][]styledLine {
+// shareRows is groups cut to the room there is. When they take more than roomy
+// rows each goes down to its row in short, the last group first, and when that's
+// still more than tight they go altogether, the last first again.
+func shareRows(groups, short [][]styledLine, roomy, tight int) [][]styledLine {
 	groups = slices.Clone(groups)
 	total := 0
 	for _, g := range groups {
 		total += len(g)
 	}
-	for _, to := range []struct{ least, room int }{{1, roomy}, {0, tight}} {
-		for i := len(groups) - 1; i >= 0 && total > to.room; i-- {
-			if cut := len(groups[i]) - to.least; cut > 0 {
-				groups[i], total = groups[i][:to.least], total-cut
-			}
-		}
+	for i := len(groups) - 1; i >= 0 && total > roomy; i-- {
+		total -= len(groups[i]) - len(short[i])
+		groups[i] = short[i]
+	}
+	for i := len(groups) - 1; i >= 0 && total > tight; i-- {
+		total -= len(groups[i])
+		groups[i] = nil
 	}
 	return groups
 }

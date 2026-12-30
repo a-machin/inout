@@ -75,7 +75,7 @@ func (s *Server) closingDue(t *Tab, now time.Time) bool {
 	}
 	quiet := sinceDone(r, now)
 	return quiet >= closingQuiet && quiet < closingLate && sleepable(t, now, closingQuiet) &&
-		!s.isClosing(r.ID) && !s.finish.about(r.ID) && !s.stopsNow(r.ProjectID)
+		!s.isClosing(r.ID) && !s.waits.any(r.ID) && !s.finish.about(r.ID) && !s.stopsNow(r.ProjectID)
 }
 
 // askQuiet asks every session that's due at now. It reads transcripts, so never

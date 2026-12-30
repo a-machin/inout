@@ -147,6 +147,7 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		holds = append(holds, "it hasn't started")
 	}
 	hold(s.answering(r), "it's giving its closing answers")
+	hold(s.waits.any(id), "it's waiting for something, which InOut wakes it for")
 	hold(s.calledFor()[id] || r.Claude != nil && (r.Claude.Look != "" || r.Claude.LookFlagged) || asking(t), "it's waiting on the user")
 	typed := halfTyped(t)
 	hold(typed, "something is half typed in it")

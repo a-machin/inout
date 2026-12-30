@@ -1011,7 +1011,7 @@ func (s *Server) endedByUser(tab, id string) {
 // one too.
 var waitsHeld = func(s *Server, tab string) bool {
 	r, ok := s.tabs.listedRecord(tab)
-	return ok && s.stopsNow(r.ProjectID)
+	return ok && s.stopsNow(s.carryProject(r))
 }
 
 func (s *Server) waitsHeld(tab string) bool { return waitsHeld(s, tab) }
@@ -1197,6 +1197,7 @@ func (s *Server) giveWaits(id string) {
 			release()
 			return
 		}
+		s.tabs.typedFor(id, text)
 		in.withTerm(s, func(tm *term.Term) {
 			tm.Paste(text)
 			s.tabs.entered(id)

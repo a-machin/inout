@@ -33,7 +33,7 @@ func init() {
 		protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeAway, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
-		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits,
+		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,
 		protocol.TypeClosing, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeCarryAt,
 	} {
 		fromWindows[t] = true

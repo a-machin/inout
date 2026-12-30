@@ -591,21 +591,32 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 	}
 	for name, change := range map[string]func(*protocol.TabInfo){
 		"nothing asked": func(*protocol.TabInfo) {},
-		"asks":          func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", ask },
-		"flagged":       func(tab *protocol.TabInfo) { tab.Look = ask },
+		"asks, with no summary on low": func(tab *protocol.TabInfo) {
+			tab.State, tab.NeedsYou, tab.Record, tab.LastPrompt = "needs_you", ask+" Nobody has asked for it.", nil, ""
+		},
+		"asks":    func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", ask },
+		"flagged": func(tab *protocol.TabInfo) { tab.Look = ask },
 	} {
 		all := everythingOn()
 		all.Tab = withTab(all.Tab, change)
 		bare := sessionFacts{Now: all.Now, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.Tool = "idle", "" })}
 		bare.Tab = withTab(bare.Tab, change)
+		all.SummariesOff = strings.Contains(name, "low")
+		bare.SummariesOff = all.SummariesOff
 		for h := 5; h <= 40; h++ {
 			got, without := draw(all, h), draw(bare, h)
+			// What's cut to a row says so, or ends on something whole.
+			if strings.Contains(got, "You said") && !strings.Contains(got, "1 done") && !strings.Contains(got, "\nYou said 3 things · 1 no answer\n") ||
+				strings.Contains(got, "Waiting for") && !strings.Contains(got, "until") && !strings.Contains(got, "…") ||
+				strings.Contains(got, "The week is") && !strings.Contains(got, "budget.") && !strings.Contains(got, "…") {
+				t.Errorf("%s, in %d rows, a line is cut without saying so:\n%s", name, h, got)
+			}
 			if n := strings.Count(got, "\n") + 1; n > h {
 				t.Errorf("%s, %d rows in %d:\n%s", name, n, h, got)
 			}
 			keeps := []string{"Context 38%"}
 			if name != "nothing asked" {
-				keeps = append(keeps, strings.Fields(ask)...)
+				keeps = append(keeps, strings.Fields(all.Tab.NeedsYou+" "+all.Tab.Look)...)
 			} else if h >= sameRoom+3 { // with room for a row of each
 				keeps = append(keeps, "Now:")
 			}
@@ -616,7 +627,7 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 				}
 			}
 		}
-		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "Waiting for offline-mode") || !strings.Contains(got, "Not tested:") || !strings.Contains(got, "Carrying on at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
+		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "Waiting for offline-mode") || name == "nothing asked" && !strings.Contains(got, "Not tested:") || !strings.Contains(got, "Carrying on at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
 			t.Errorf("%s, with room for all of it:\n%s", name, got)
 		}
 	}

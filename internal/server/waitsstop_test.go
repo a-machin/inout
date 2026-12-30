@@ -31,4 +31,7 @@ func TestAWaitIsHeldByFinishUp(t *testing.T) {
 	}
 	srv.finishUndo()
 	isTold(t, srv, login, out, "1B1 has finished.")
+	if ts.isHis(login, typed(out)) {
+		t.Error("what InOut typed is taken for a message of the user's")
+	}
 }
