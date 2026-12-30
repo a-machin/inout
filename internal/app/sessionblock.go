@@ -237,6 +237,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
+	if key := shortPrefixKey(m.keymap.KeyFor(keys.LooseEnds)); key != "" && mostlyDone(f.Tab) > 0 {
+		out = append(out, Hint{Key: key, Label: "loose ends", Action: keys.LooseEnds})
+	}
 	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
 		out = append(out, Hint{Key: key, Label: "clear Claude's notes", Action: keys.ClearAgentNotes})
 	}
@@ -334,6 +337,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actPoints:
 		m.unpress()
 		return m.openPoints(b.tab)
+	case actLoose:
+		m.unpress()
+		return m.toggleLoose(b.tab)
 	case actWaits:
 		m.unpress()
 		return m.toggleWhoWaits()

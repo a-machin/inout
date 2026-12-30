@@ -33,11 +33,11 @@ The sentence goes with the plugins' instructions, not in `Instructions` in inter
 ## What you see
 
 - **The row** of a finished session: `mostly done ✓2` in the warning colour. "mostly done" goes where the stage word does and in its place, only with the name whole beside it. Without room it's `✓2`. The count is what says it without colour.
-- **The Session block:** "✓ mostly done 14:54 · 2 loose ends", then a row for each. Short of room they go down to none, as the first line has the count. A click opens the pop-up.
+- **The Session block:** "✓ mostly done · 2 loose ends · 14:54", then a row for each. Short of room they go down to none, as the first line has the count. A click opens the pop-up.
 - **Claude's record** has them under LOOSE ENDS.
 - **Catch me up** says "2 loose ends: debug logging still on in overlay.go" for a finished session, in place of its summary.
 - **The finished list and `project_status`** no longer call the session finished: it has "2 loose ends" left, with the first. So a main agent hears of them without anything new to call.
-- **`prefix E`** ("What this session left undone" in the palette) opens a pop-up with them whole: `f` sends the session back to finish them, `enter` says they're fine as they are, `esc` leaves them. Keys do nothing for the first 0.4 seconds.
+- **`prefix &`** ("What this session left undone" in the palette) opens a pop-up with them whole: `f` sends the session back to finish them, `enter` says they're fine as they are, `esc` leaves them. Keys do nothing for the first 0.4 seconds.
 
 While the session works, or needs the user, none of it shows but in the record.
 
@@ -54,6 +54,7 @@ InOut types one message, through the same checks as closing questions (nothing h
 - **No action for agents.** A main agent has `project_status` and `send_to_tab`, which do the same.
 - **A tick still, not another symbol.** The session has finished. What waits on the user is purple, and this doesn't.
 - **Claude sessions only,** as with notes.
+- **`prefix &`,** as every letter that fits is taken. In the menu pins moved up beside decisions to make room for it.
 
 ## Not covered
 

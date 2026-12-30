@@ -27,6 +27,9 @@ const (
 	DevServerCopy Use = "dev-server-copy"
 	Goes          Use = "goes"
 	WorktreeGone  Use = "worktree-gone"
+	LooseEnds     Use = "loose-ends"
+
+	FinishLooseEnds Use = "finish-loose-ends"
 )
 
 // OnLow is what low does to a Use.
@@ -84,6 +87,10 @@ var list = []Entry{
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 	{WorktreeGone, "A session whose worktree has gone is told, as the user opens it in another folder or has the worktree made again, where it is now, in about 80 tokens", Kept,
 		"Only the user's answer starts it. Without it the session could edit or commit on the wrong branch."},
+	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
+		"No session is told. The tool is still there for one that's asked to use it."},
+	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
+		"It's only ever asked for, so it always goes ahead."},
 }
 
 // List is everything that spends tokens.

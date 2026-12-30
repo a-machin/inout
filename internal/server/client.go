@@ -785,6 +785,9 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.carryAt(m.Project, m.Text)
 	case protocol.TypeClosing:
 		go c.askClosing(m.Tab)
+	case protocol.TypeLooseEnds:
+		c.srv.used(c)
+		go c.looseEnds(m)
 	case protocol.TypeFinishUp:
 		go c.finishUp()
 	case protocol.TypeFinishLook:

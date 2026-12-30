@@ -85,6 +85,7 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
+	LooseEnds     *LooseEnds      `json:"looseEnds,omitempty"`
 	// ClosingAnswers isn't about Closing, the tab closing.
 	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
@@ -232,6 +233,17 @@ type AgentNotes struct {
 	Notes   []string `json:"notes,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Cleared []string `json:"cleared,omitempty"`
+}
+
+// LooseEnds are what a Claude says it left undone: the session they're from,
+// when it said so (unix seconds), and those the user said are fine as they are,
+// which are not shown again, with when that was. It is replaced, never changed.
+type LooseEnds struct {
+	Session string   `json:"session,omitempty"`
+	Ends    []string `json:"ends,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Fine    []string `json:"fine,omitempty"`
+	FineAt  int64    `json:"fineAt,omitempty"`
 }
 
 // ClosingAnswers is a session's answers to its closing questions, the conversation

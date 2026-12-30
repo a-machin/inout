@@ -171,6 +171,17 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 			hold(!slices.Contains(holds, hasUnder), hasUnder)
 		}
 	}
+	if l := looseEndsOf(r); l.Count() > 0 {
+		first := l.NotTested
+		if len(l.Ends) > 0 {
+			first = l.Ends[0]
+		}
+		first = "\"" + clip(first, 60) + "\""
+		if l.Count() > 1 {
+			first = "the first " + first
+		}
+		hold(true, counted(l.Count(), "loose end")+" it says it left, "+first)
+	}
 	// A post only to all isn't for it in particular.
 	unseen, err := s.readUnseen(id)
 	if err != nil {

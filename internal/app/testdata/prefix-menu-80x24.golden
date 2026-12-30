@@ -15,9 +15,9 @@
 │ PROJECT                   L    update tab         % "     new shell beside │ │
 │ S       project harness   H u  closed, reopen     +       Claude beside    │ │
 │ e       notes             R Y  record, timeline   F ! =   only, out, even  │ │
-│ f       forum             i    its decisions      ; { }   back, swap panes │ │
-│ B V     board, changes    W    improve prompt     Z       arrange panes    │ │
-│ .       its settings      P    pins                                        │ │
+│ f       forum             i P  decisions, pins    ; { }   back, swap panes │ │
+│ B V     board, changes    &    its loose ends     Z       arrange panes    │ │
+│ .       its settings      W    improve prompt                              │ │
 │ \       project float     l    links                                       │ │
 │ ctrl+b again sends ctrl+b to the program                                   │ │
 ╰────────────────────────────────────────────────────────────────────────────╯─╯
