@@ -31,7 +31,11 @@ func (m *Model) strip() string {
 // except the prompt for a blocked session, kept at the far right.
 func (m *Model) barContent() (left string, counts barCount) {
 	if text, ok := m.barText(); ok {
-		return lipgloss.NewStyle().Foreground(m.theme.Text).Render(text), barCount{}
+		text = lipgloss.NewStyle().Foreground(m.theme.Text).Render(text)
+		if red := m.runawayLine(); red != "" {
+			text = red + "  " + text
+		}
+		return text, barCount{}
 	}
 	lead, hints, counts := m.barParts()
 	left = lead + m.drawHints(hints)
@@ -115,6 +119,9 @@ func (m *Model) barLead() (text, gap string) {
 		return plain.Render("/"+shown) + muted.Render(tag), "  "
 	}
 	var parts []string
+	if red := m.runawayLine(); red != "" {
+		parts = append(parts, red)
+	}
 	if to, ok := m.dropTarget(); ok {
 		if t, has := m.tabInfo(m.shell.dragged.Tab); has {
 			name := m.projectName(to.Project)

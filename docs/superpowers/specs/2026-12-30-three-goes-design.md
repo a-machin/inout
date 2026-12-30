@@ -92,5 +92,5 @@ Claude Code says a session has finished before its last reply is in the conversa
 ## Later
 
 - `inout wait goes` for an agent that wants one message when all have finished, and one when you pick.
-- "Run them": start each go's program from its card.
+- ~~"Run them": start each go's program from its card.~~ See [from a go's card to what it made](2026-12-31-goes-own-screen-design.md).
 - Taking away the folders and branches of the ones you didn't pick, when you say so.

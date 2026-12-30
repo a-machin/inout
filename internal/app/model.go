@@ -173,6 +173,7 @@ type Model struct {
 	screens    map[string]*screen
 	sides      map[string]*sideState                                            // each tab's side view (sideview.go)
 	sideFormat *sideFormat                                                      // the side view's text being formatted, nil for none
+	goShells   map[string]goShell                                               // the shells opened from goes' cards, by the go's folder
 	formatView func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
@@ -431,7 +432,8 @@ type Model struct {
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
 
-	reviewFrom string // where going to what needs A started, "" for nowhere
+	reviewFrom string    // where going to what needs A started, "" for nowhere
+	goesBack   *goesPage // the page A went to a go from, nil for none
 
 	spun int // frames the working mark has turned
 

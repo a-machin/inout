@@ -44,6 +44,8 @@ const (
 	ReloadTab   = "reload-tab"
 	ReloadAll   = "reload-all-tabs"
 	CarryOn     = "carry-on"
+	FinishUp    = "finish-up"
+	FinishUndo  = "finish-up-undo"
 	ToggleTheme = "toggle-theme"
 
 	FocusProject = "focus-project"
@@ -90,6 +92,8 @@ var all = []Act{
 	{Name: ReloadAll, Server: true, What: "does that for every tab, asking the same way"},
 	{Name: ToggleTheme, Server: true, What: "shows the other one of a light and dark pair of themes, until the computer next changes"},
 	{Name: CarryOn, Server: true, What: "types \"carry on\" into the sessions a failed sign-in or a usage limit stopped, asking the same way"},
+	{Name: FinishUp, Server: true, What: "has every working session finish its step, commit, say where it got to and stop, asking the same way"},
+	{Name: FinishUndo, Server: true, What: "lets the sessions finish-up asked carry on, asking the same way"},
 
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
@@ -134,15 +138,14 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"carry-on-at":  "it asks for a time, and starts sessions then, so it's the user's to set",
-	"usage-budget": "it asks for a figure: set weekBudget in the project's settings instead",
-	"start-goes":   "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
-	"compare-goes": "it's the user's own page, where only they pick; inout goes list has the same",
-	"finish-up":    "it interrupts every working session, so it's the user's to start",
-	"save-setup":   needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
-	"stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
-	"while-away":        "it's the user's own page; project_status, forum_read and list_tabs have the same records",
-	"improve-prompt":    "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
+	"carry-on-at":   "it asks for a time, and starts sessions then, so it's the user's to set",
+	"usage-budget":  "it asks for a figure: set weekBudget in the project's settings instead",
+	"start-goes":    "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
+	"compare-goes":  "it's the user's own page, where only they pick; inout goes list has the same",
+	"stop-programs": "it ends programs in a session, so it's the user's to do",
+	"save-setup":    needsHands, "load-setup": asksFirst, "undo-setup": asksFirst, "stop-good-moments": "a click on the line does it; to have it never come, set goodMoments to false",
+	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
+	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 	"group-by-stage":    "it's how the user likes the sessions list, so it's theirs to turn on from the palette",
 	"end-wait":          "inout wait end does that for your own, and another session's is the user's to end",

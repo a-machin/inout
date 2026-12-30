@@ -30,13 +30,15 @@ Any session can now list roles and read another project's settings, with no ques
 
 ## Always asked, whoever wants it
 
-Three more actions agents can run (`run_action`, `inout act`), which ask you even when the harness or a main agent makes them, as each reaches into work that's going on:
+Five more actions agents can run (`run_action`, `inout act`), which ask you even when the harness or a main agent makes them, as each reaches into work that's going on:
 
 | Action | The question says |
 | --- | --- |
 | `reload-tab` | The tab, and whether it keeps running or has to restart its program, which cuts off what it's doing |
 | `reload-all-tabs` | The same for all of them, how many there are and how many have to restart |
 | `carry-on` | That "carry on" is typed into every session stopped by a failed sign-in, or by a usage limit that has lifted, with the names of those stopped now |
+| `finish-up` | How many sessions are working and which, what being told costs, and any that can't be asked |
+| `finish-up-undo` | How many would start, who was asked, and which projects have their budget lifted |
 
 They do just what your own keys do. A session that stops while the "carry on" question is up is carried on too: the names are how things stand when you're asked, and your yes is to all that are stopped.
 

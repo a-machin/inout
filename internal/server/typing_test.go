@@ -135,7 +135,7 @@ func TestANewShellThatEndsAsATypes(t *testing.T) {
 			for range 4 {
 				j.ctrl('t')
 				j.keepTyping(func() { j.shellEnds(answers) })
-				if w, s := j.agree(); w != on || s != on {
+				if w, s := j.agree(on); w != on || s != on {
 					t.Fatalf("the window is at %+v, the server at %+v, want %+v", w, s, on)
 				}
 				if in := j.typedInto("q"); len(in) != 0 {
@@ -161,7 +161,7 @@ func TestANewShellThatEndsInAnEmptyProject(t *testing.T) {
 		j.setShell(exiting(t, wait))
 		j.ctrl('t')
 		j.keepTyping(func() { j.shellEnds(answers) })
-		if w, s := j.agree(); w != on || s != on {
+		if w, s := j.agree(on); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)
 		}
 		if in := j.typedInto("q"); len(in) != 0 {
@@ -182,7 +182,7 @@ func TestAFloatingShellThatEndsAsATypes(t *testing.T) {
 		j.shells()
 		j.keepTyping(func() { j.shellEnds(answers) })
 		on.float = j.ts.harnessID()
-		if w, s := j.agree(); w != on || s != on {
+		if w, s := j.agree(on); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)
 		}
 		if in := j.typedInto("q"); len(in) != 0 {

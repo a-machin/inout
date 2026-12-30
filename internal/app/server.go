@@ -323,6 +323,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeAgents:
 		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
+		m.goShellCame(msg.ID, msg.Tab)
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
@@ -336,8 +337,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeFolderGone:
 		m.folderGone(msg)
+	case protocol.TypeDesktop:
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Raw(terminalNotice(msg.Text)))
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+		m.goNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
