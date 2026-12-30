@@ -6,6 +6,7 @@ package server
 // stays asleep, says why, and the user picks where it opens when they go to it.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -108,12 +109,23 @@ func goneTree(r store.TabRecord) (w store.Worktree, gone bool) {
 	return store.Worktree{}, false
 }
 
-// treeThere reports whether the worktree at dir is. A folder something else
-// left there isn't one: with it inside its repo, git there would mean the main
-// checkout.
-func treeThere(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, ".git"))
-	return err == nil && !beingMade(dir)
+// treeThere reports whether the worktree at dir is, whole. A folder something
+// else left there isn't one: with it inside its repo, git there would mean the
+// main checkout.
+func treeThere(dir string) bool { return !beingMade(dir) && isTree(dir) }
+
+// isTree reports whether dir is the top of a checkout that git isn't still
+// making.
+func isTree(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+		return false
+	}
+	_, record := gitDirOf(dir)
+	if record == "" {
+		return false // there's nothing of use in its .git
+	}
+	why, _ := os.ReadFile(filepath.Join(record, "locked"))
+	return strings.TrimSpace(string(why)) != "initializing" // what git has there until it's done
 }
 
 // making is the worktrees git is making again, whose folders fill up as it goes.
@@ -225,13 +237,15 @@ type treeState struct {
 	back   bool
 	said   string
 	main   string
-	listed bool // git still has it down as a worktree
+	listed bool   // git still has it down as a worktree
+	record string // where git keeps what it has of it, when it's listed
 	locked bool
 }
 
 // treeNow asks git about w, a worktree of the repo whose main folder is repo.
-// last is the branch it was last seen on, for one kept without.
-func treeNow(repo string, w store.Worktree, last string) treeState {
+// older is that it wasn't kept in the tab's record, so w can be a folder in it,
+// and last is the branch the tab was last seen on then.
+func treeNow(repo string, w store.Worktree, last string, older bool) treeState {
 	ctx := context.Background()
 	list, err := gitSays(ctx, repo, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -252,8 +266,8 @@ func treeNow(repo string, w store.Worktree, last string) treeState {
 			locked = locked || l == "locked" || strings.HasPrefix(l, "locked ")
 		}
 		switch {
-		case sameplace.Real(dir) == at, i > 0 && !isFolder(dir) && under(at, sameplace.Real(dir)): // or a folder in it, from before it was kept
-			st.dir, st.listed, st.locked, st.branch = dir, true, locked, cmp.Or(st.branch, branch)
+		case sameplace.Real(dir) == at, older && i > 0 && !isFolder(dir) && under(at, sameplace.Real(dir)):
+			st.dir, st.listed, st.locked, st.branch = dir, true, locked, branch // as git has it: "" for none
 			continue
 		case i == 0:
 			st.main = branch
@@ -262,7 +276,11 @@ func treeNow(repo string, w store.Worktree, last string) treeState {
 			in[branch] = dir
 		}
 	}
-	st.branch = cmp.Or(st.branch, last)
+	if st.listed {
+		st.record = recordOf(repo, st.dir)
+	} else {
+		st.branch = cmp.Or(st.branch, last)
+	}
 	left, err := os.ReadDir(st.dir)
 	up := filepath.Dir(st.dir)
 	switch {
@@ -273,23 +291,36 @@ func treeNow(repo string, w store.Worktree, last string) treeState {
 	case st.locked:
 		st.said = "It's locked in git, so it can't be made again."
 	case st.listed && !isFolder(up):
-		// Made again, git would forget what it has on the one that's out of reach.
+		// Made again, it and the one that's out of reach would share git's record.
 		st.said = "The folder it was in, " + tildePath(up, os.Getenv("HOME")) + ", isn't there either. That can be a disk that isn't connected, so InOut won't make the worktree again."
-	case st.branch == "":
-		st.said = "InOut doesn't know which branch it was on, so it can't make the worktree again."
-	case in[st.branch] != "":
+	case st.listed && (err == nil || awayDisk(st.dir)):
+		st.said = "It can be on a disk that isn't connected, so InOut won't make the worktree again."
+	case st.branch != "" && in[st.branch] != "":
 		st.said = "Its branch " + st.branch + " is checked out in " + tildePath(in[st.branch], os.Getenv("HOME")) + ", so it can't have a worktree too."
+	case st.listed:
+		if st.said = st.unfit(repo); st.said != "" {
+			break
+		}
+		st.back = true
+		st.said = "Git still has it " + st.on() + ", with what was staged, so the worktree can be made again. Changes that weren't staged won't come back. If you moved it, don't: that breaks the one you moved. Run git worktree repair in that one instead."
+	case st.branch == "":
+		st.said = "It wasn't on a branch, or InOut doesn't know which, so it can't make the worktree again."
 	default:
 		if _, err := gitSays(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+st.branch); err != nil {
 			st.said = "Its branch " + st.branch + " has gone too."
 			break
 		}
-		st.back, st.said = true, "Its branch "+st.branch+" is still there, so the worktree can be made again."
-		if st.listed { // deleted or moved without git, which can't say which
-			st.said += " If you moved it, leave this and run git worktree repair in it instead."
-		}
+		st.back, st.said = true, "Its branch "+st.branch+" is still there, so the worktree can be made again. What wasn't committed won't come back."
 	}
 	return st
+}
+
+// on is where the worktree's commits are, in words.
+func (st treeState) on() string {
+	if st.branch == "" {
+		return "on no branch"
+	}
+	return "on its branch " + st.branch
 }
 
 // whereGone is what to ask the user about rec, whose folder has gone, dir being
@@ -298,7 +329,7 @@ func (ts *Tabs) whereGone(rec store.TabRecord, dir string) *goneFolder {
 	e := &goneFolder{Tab: rec.ID, Name: tabTitle(rec), Was: rec.Cwd, Dir: dir}
 	w, gone := goneTree(rec)
 	if gone && rec.Repo != "" && isFolder(rec.Repo) {
-		st := treeNow(rec.Repo, w, ts.lastBranch(rec.ID))
+		st := treeNow(rec.Repo, w, ts.branchBefore(rec), rec.Worktree == nil)
 		e.Was, e.Tree = st.dir, &st
 	}
 	return e
@@ -312,18 +343,23 @@ func (ts *Tabs) onBranches(last func(id string) string, gate *spend.Gate) {
 	ts.branchSeen, ts.gate = last, gate
 }
 
-// lastBranch is the branch tab id was last seen on, "" when it isn't known.
-func (ts *Tabs) lastBranch(id string) string {
+// branchBefore is the branch rec's tab was last seen on, when its worktree isn't
+// kept in it, "" when it isn't known. One that's kept says itself, and has no
+// branch for commits on none.
+func (ts *Tabs) branchBefore(rec store.TabRecord) string {
+	if rec.Worktree != nil {
+		return ""
+	}
 	ts.mu.Lock()
 	f := ts.branchSeen
 	ts.mu.Unlock()
 	if f == nil {
 		return ""
 	}
-	return f(id)
+	return f(rec.ID)
 }
 
-// remakeTree makes the worktree rec was in again, on its own branch, and gives
+// remakeTree makes the worktree rec was in again, where it was, and gives
 // rec there with a note of it for its session. Nothing starts in it until keep,
 // when it isn't nil, has kept that. Call it with ts.treeMu held.
 func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (store.TabRecord, error) {
@@ -332,20 +368,24 @@ func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (sto
 		return rec, nil // another window had it made
 	}
 	session := rec.Asleep || ts.stranded(rec)
-	st := treeNow(rec.Repo, w, ts.lastBranch(rec.ID))
+	st := treeNow(rec.Repo, w, ts.branchBefore(rec), rec.Worktree == nil)
 	if !st.back {
 		return rec, errors.New(st.said)
 	}
 	w.Dir = st.dir
 	defer markMaking(w.Dir)()
+	lost := "What was committed is there. Anything that wasn't, and files git ignores, are not"
+	var err error
 	if st.listed {
-		// Git refuses the folder while it has the old one down as there. This
-		// takes away no files: git won't remove a worktree with changes in it.
-		if err := changeTrees(rec.Repo, "remove", w.Dir); err != nil {
-			return rec, err
+		err = st.refill()
+		lost = "What was committed or staged is there. Other changes, files git ignores and submodules' files are not"
+	} else {
+		err = runGit(exec.Command("git", "-C", rec.Repo, "worktree", "add", w.Dir, st.branch))
+		if err != nil && isTree(w.Dir) {
+			err = nil // it's there: only a hook of the user's failed
 		}
 	}
-	if err := changeTrees(rec.Repo, "add", w.Dir, st.branch); err != nil {
+	if err != nil {
 		return rec, err
 	}
 	rec.Worktree = &store.Worktree{Dir: w.Dir, Branch: st.branch}
@@ -353,7 +393,7 @@ func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (sto
 		rec.Cwd = w.Dir // it was in a folder the branch doesn't have
 	}
 	if session {
-		rec.StartNote = fmt.Sprintf("This session's worktree %s had gone, and InOut has made it again on its branch %s. What was committed is there. Anything that wasn't, and files git ignores, are not, so look before you carry on.", w.Dir, st.branch)
+		rec.StartNote = fmt.Sprintf("This session's worktree %s had gone, and InOut has made it again %s. %s, so look before you carry on.", w.Dir, st.on(), lost)
 	}
 	if keep != nil {
 		keep(rec)
@@ -361,25 +401,137 @@ func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (sto
 	return rec, nil
 }
 
-// changeTrees is git worktree with args, in repo. An error is what git said.
-func changeTrees(repo string, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
-	defer cancel()
-	defer perflog.Ran("git")()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo, "worktree"}, args...)...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // git takes away what it had half made
-	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.CombinedOutput()
+// refill makes a worktree git still has down again from what it has: the commit
+// it was on, what was staged and a rebase or merge that was part way through.
+// Git's record of it is only read. Taking that away and adding the worktree
+// afresh would lose all of those. It's filled beside its place and moved there
+// once it's whole, so one that's part filled is never taken for it.
+func (st treeState) refill() error {
+	dir := st.dir + "-being-made-" + newID()
+	if err := os.Mkdir(dir, 0o777); err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) // it's only there when this failed
+	cmd := exec.Command("git", "checkout-index", "--all")
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_DIR="+st.record, "GIT_WORK_TREE="+dir)
+	if err := runGit(cmd); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+st.record+"\n"), 0o666); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(st.dir); err == nil {
+		return errors.New("the folder is back")
+	}
+	return os.Rename(dir, st.dir) // which refuses one with anything in it
+}
+
+// unfit is why the worktree can't be filled from what git has of it, "" when it
+// can. Filled from a record that isn't whole, or that its branch has left
+// behind, it would look as if work had been taken out, and the next commit there
+// would do so.
+func (st treeState) unfit(repo string) string {
+	const cant = ", so it can't be made again."
+	if st.record == "" {
+		return "InOut can't find what git has of it" + cant
+	}
+	ctx := context.Background()
+	if _, err := os.Stat(filepath.Join(st.record, "index")); err != nil {
+		return "What git has of it isn't whole" + cant
+	}
+	unmerged, err := gitSays(ctx, repo, "--git-dir="+st.record, "--work-tree="+repo, "ls-files", "--unmerged")
 	switch {
-	case ctx.Err() != nil:
-		return fmt.Errorf("git worktree %s took longer than %v, so it was stopped", args[0], worktreeWait)
 	case err != nil:
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		return "Git can't read what it has of it" + cant
+	case unmerged != "":
+		return "It has a conflict that was being sorted out, and git doesn't have those files as they were" + cant
+	case st.branch == "":
+		return ""
+	}
+	tip, err := gitSays(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+st.branch)
+	if err != nil {
+		return "Its branch " + st.branch + " has gone too."
+	}
+	if strings.TrimSpace(tip) != lastAt(st.record) {
+		return "Its branch " + st.branch + " has moved on since, and what git has of the worktree hasn't" + cant
+	}
+	return ""
+}
+
+// lastAt is the commit the checkout git keeps in record was last on, by its log
+// of that, "" when it has none.
+func lastAt(record string) string {
+	b, _ := os.ReadFile(filepath.Join(record, "logs", "HEAD"))
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if f := strings.Fields(lines[len(lines)-1]); len(f) > 1 {
+		return f[1] // after the one it was on before
+	}
+	return ""
+}
+
+// runGit runs cmd, a git command that can take a while. An error is what git
+// said.
+func runGit(cmd *exec.Cmd) error {
+	defer perflog.Ran("git")()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	late := time.AfterFunc(worktreeWait, func() { cmd.Process.Signal(syscall.SIGTERM) }) // git takes away what add had half made
+	err := cmd.Wait()
+	switch {
+	case !late.Stop():
+		return fmt.Errorf("git took longer than %v, so it was stopped", worktreeWait)
+	case errors.Is(err, exec.ErrWaitDelay):
+		return nil // it's done, and something a hook of theirs started has its output
+	case err != nil:
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 		if said := strings.TrimPrefix(lines[len(lines)-1], "fatal: "); said != "" {
 			return errors.New("git says: " + said)
 		}
 	}
 	return err
+}
+
+// recordOf is where git keeps what it has of the worktree at dir, in the repo
+// whose main folder is repo, "" when it isn't found.
+func recordOf(repo, dir string) string {
+	common, err := gitSays(context.Background(), repo, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return ""
+	}
+	if common = strings.TrimSpace(common); !filepath.IsAbs(common) {
+		common = filepath.Join(repo, common)
+	}
+	records, _ := os.ReadDir(filepath.Join(common, "worktrees"))
+	for _, r := range records {
+		f := filepath.Join(common, "worktrees", r.Name(), "gitdir")
+		b, _ := os.ReadFile(f)
+		at := strings.TrimSpace(string(b)) // its .git file
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(filepath.Dir(f), at)
+		}
+		if sameplace.Real(filepath.Dir(at)) == sameplace.Real(dir) {
+			return filepath.Dir(f)
+		}
+	}
+	return ""
+}
+
+// awayDisk reports whether the worktree at dir, which isn't there, was at the root
+// of a disk or straight in one, and that may not be connected.
+func awayDisk(dir string) bool {
+	up := filepath.Dir(dir)
+	in, err := os.ReadDir(up)
+	return diskRoot(dir) || diskRoot(up) && err == nil && len(in) == 0
+}
+
+// diskRoot reports whether dir is where a disk of its own would be.
+func diskRoot(dir string) bool {
+	up := filepath.Dir(dir)
+	return up == "/Volumes" || up == "/mnt" || filepath.Dir(up) == "/media" || filepath.Dir(up) == "/run/media"
 }
 
 // inMainFolder is rec, whose worktree has gone, in dir, with a note of it for
