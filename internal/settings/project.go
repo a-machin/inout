@@ -186,7 +186,7 @@ func projectSettingNamed(name string) (Setting, error) {
 	if _, ok := Named(name); ok || objectNamed(name) != "" {
 		return Setting{}, fmt.Errorf("%s can't be set for one project", name)
 	}
-	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
+	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", Shown(name))
 }
 
 // ProblemOf reports whether p is about the entry called name. Its Key may be a

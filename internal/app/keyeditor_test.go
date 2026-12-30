@@ -866,3 +866,22 @@ func TestTypingAKeyNothingHas(t *testing.T) {
 		t.Error("nothing is found after a key that nothing has")
 	}
 }
+
+// A password pasted where a shortcut's name goes isn't shown when its key is
+// wanted for something else.
+func TestAPastedPasswordIsntShownAsAHolder(t *testing.T) {
+	const pasted = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+	h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"`+pasted+`": "ctrl+n"}}`)
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	h.m.placeGoToItem("prefix", "")
+	h.press("enter", "ctrl+n")
+	wantSaid(t, "the first key", room(h), "You've given ^n to a name that looks like a password")
+	if text := pageText(t, h); strings.Contains(text, pasted[:12]) {
+		t.Errorf("it's shown:\n%s", text)
+	}
+	h, _ = keysPage(t, `{"vim": false, "keys": {"tally.`+pasted+`": "ctrl+n"}}`, keys.Zoom)
+	h.press("enter", "ctrl+n")
+	if text := pageText(t, h); !strings.Contains(text, "looks like a password") || strings.Contains(text, pasted[:12]) {
+		t.Errorf("for another action:\n%s", text)
+	}
+}

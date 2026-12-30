@@ -113,7 +113,7 @@ func (r *reader) place(under string, e entry, from int) placed {
 func (r *reader) entries(v placed) ([]entry, bool) {
 	entries, err := parseObject(v.value)
 	if err != nil {
-		r.problem(v.line, v.name, fmt.Errorf("%s has to be an object, { ... }", shown(v.name)))
+		r.problem(v.line, v.name, fmt.Errorf("%s has to be an object, { ... }", Shown(v.name)))
 		return nil, false
 	}
 	return entries, true
@@ -273,7 +273,11 @@ func objectNamed(name string) string {
 func (r *reader) unknown(v placed) {
 	if in := goesInside(v.name); in != "" {
 		r.slip = r.slip || strings.EqualFold(v.name, "improvements.enabled")
-		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", shown(v.name), shown(in)))
+		if Shown(v.name) != shown(v.name) { // in has the name too
+			top, _, _ := strings.Cut(v.name, ".")
+			in = `"` + top + `"`
+		}
+		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", Shown(v.name), shown(in)))
 		return
 	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
