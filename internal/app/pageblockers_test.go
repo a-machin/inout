@@ -76,7 +76,7 @@ func TestATerminalFloatOverAPageIsLookedAt(t *testing.T) {
 	}
 }
 
-// The session behind "Who is waiting for whom" isn't being looked at.
+// The session behind "What sessions are waiting for" isn't being looked at.
 func TestWhoIsWaitingIsAPage(t *testing.T) {
 	h := decisionWindow(t, "b2")
 	h.m.SelectTab("b2")

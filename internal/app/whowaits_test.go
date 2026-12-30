@@ -108,7 +108,7 @@ func TestWhoWaitsPage(t *testing.T) {
 	h := col1Window(t, overviewProjects, waitingTabs(), "n")
 	h.m.do(keys.WhoWaits)
 	out := h.plain()
-	for _, want := range []string{"Global › Who is waiting for whom", "Photo upload holds up 2 sessions.", "Keep the old photo sizes?", "frees 2", "└ ◷ Merging", "offline-mode to reach main", "Release notes"} {
+	for _, want := range []string{"Global › What sessions are waiting for", "Photo upload holds up 2 sessions.", "Keep the old photo sizes?", "frees 2", "└ ◷ Merging", "offline-mode to reach main", "Release notes"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q on\n%s", want, out)
 		}
@@ -138,7 +138,7 @@ func TestWhoWaitsWithNobodyWaiting(t *testing.T) {
 	h := col1Window(t, overviewProjects, catchupTabs(), "o")
 	h.m.do(keys.WhoWaits)
 	h.press("down", "enter", "x")
-	if out := h.plain(); !strings.Contains(out, "Nobody is waiting for anything.") {
+	if out := h.plain(); !strings.Contains(out, "No session is waiting for anything.") {
 		t.Errorf("it says\n%s", out)
 	}
 }

@@ -128,6 +128,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
 	}
 	srv.announceUpdate()
+	srv.renameWeeklyAtStart()
 	// After the upgrade and the built-in roles, and once every saved record
 	// is in pending, so a harness being brought back isn't opened twice.
 	// Away from the start: reading the role can mean asking claude.

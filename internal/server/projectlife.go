@@ -202,7 +202,8 @@ func (s *Server) restoreMissed() {
 // at either end. The weekly runs' project is one without being in them, by its
 // name or by the id the runs keep.
 func (s *Server) isStanding(p work.Project) bool {
-	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weekly.ProjectName) {
+	name := strings.TrimSpace(p.Name)
+	if p.Standing || strings.EqualFold(name, weekly.ProjectName) || strings.EqualFold(name, weekly.OldProjectName) {
 		return true
 	}
 	for _, sp := range s.tabs.cfg().StandingProjects {

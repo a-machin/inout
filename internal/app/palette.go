@@ -367,7 +367,7 @@ func (m *Model) paletteResults() []palItem {
 			}
 			if a == keys.CarryOnAt {
 				if at := m.carryFor(m.viewed()); at != 0 {
-					label = "Carry on at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
+					label = "Carry on stopped sessions at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
 				}
 			}
 			if stopped > 0 {
