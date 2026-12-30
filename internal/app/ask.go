@@ -13,26 +13,54 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// askArrived takes a question to show, or one that has gone.
+// asideAsk is a question the user went to the session of before answering. It comes
+// up again there: at the key the bottom bar names, or on coming back to it.
+type asideAsk struct {
+	q          protocol.Message
+	been, left bool // whether they've been on its session since, and then gone from it
+	wanted     bool // the key for it was pressed
+}
+
+func isAsk(id string) func(protocol.Message) bool {
+	return func(q protocol.Message) bool { return q.ID == id }
+}
+
+func (m *Model) asideAt(is func(asideAsk) bool) int { return slices.IndexFunc(m.askAside, is) }
+
+// askArrived takes a question to show, one that was set aside, or one that has
+// gone.
 func (m *Model) askArrived(msg protocol.Message) {
 	showing := m.mode == modeConfirm && m.confirm.asked == msg.ID
-	at := slices.IndexFunc(m.asks, func(q protocol.Message) bool { return q.ID == msg.ID })
-	switch {
-	case msg.Open && !showing && at < 0:
-		m.asks = append(m.asks, msg)
-	case !msg.Open && showing:
+	at := slices.IndexFunc(m.asks, isAsk(msg.ID))
+	aside := m.asideAt(func(a asideAsk) bool { return a.q.ID == msg.ID })
+	if msg.Open && (msg.Choice != protocol.AskAside && (showing || at >= 0) || aside >= 0) {
+		return
+	}
+	if showing {
 		m.mode, m.confirm = modeTab, nil
-	case !msg.Open && at >= 0:
+	}
+	if at >= 0 {
 		m.asks = slices.Delete(m.asks, at, at+1)
+	}
+	if aside >= 0 {
+		m.askAside = slices.Delete(m.askAside, aside, aside+1)
+	}
+	switch {
+	case !msg.Open:
+	case msg.Choice == protocol.AskAside:
+		m.askAside = append(m.askAside, asideAsk{q: msg})
+	default:
+		m.asks = append(m.asks, msg)
 	}
 }
 
 // dropAsks forgets the questions: a new server sends its own.
 func (m *Model) dropAsks() {
-	m.asks, m.whereAsked = nil, nil
+	m.asks, m.askAside, m.whereAsked = nil, nil, nil
 	if m.mode == modeConfirm && m.confirm.asked != "" {
 		m.mode, m.confirm = modeTab, nil
 	}
@@ -41,6 +69,10 @@ func (m *Model) dropAsks() {
 // syncAsk shows the next question when nothing else is up and A isn't in the
 // middle of typing, after every update.
 func (m *Model) syncAsk() {
+	m.followAsides()
+	if c := m.confirm; m.mode == modeConfirm && c.from != nil {
+		c.goes = m.askerOf(*c.from) // it can close meanwhile
+	}
 	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
 	}
@@ -48,17 +80,91 @@ func (m *Model) syncAsk() {
 		m.syncWhere() // what he's typing goes nowhere, so there's nothing to wait for
 		return
 	}
-	if len(m.asks) == 0 || m.midSentence() {
+	here := m.here()
+	if i := m.asideAt(func(a asideAsk) bool { return a.q.Tab == here && (a.wanted || a.left && !m.midSentence()) }); i >= 0 {
+		q := m.askAside[i].q
+		m.askAside = slices.Delete(m.askAside, i, i+1)
+		m.showAsk(q)
+		return
+	}
+	// The others wait while the session is read for one.
+	if len(m.asks) == 0 || m.midSentence() || m.asideAt(func(a asideAsk) bool { return a.q.Tab == here }) >= 0 {
 		return
 	}
 	q := m.asks[0]
 	m.asks = m.asks[1:]
+	m.showAsk(q)
+}
+
+// followAsides notes which of the sessions with a question set aside the user is
+// on, and has gone from. A session that has closed can't be gone back to, so its
+// question is asked wherever they are.
+func (m *Model) followAsides() {
+	here := m.here()
+	for i := 0; i < len(m.askAside); i++ {
+		a := &m.askAside[i]
+		switch at := a.q.Tab == here; {
+		case m.askerOf(a.q) == "" && len(m.allTabs) > 0:
+			m.asks = append(m.asks, a.q)
+			m.askAside = slices.Delete(m.askAside, i, i+1)
+			i--
+		case at:
+			a.been = true
+		case a.been:
+			a.left = true
+		}
+	}
+}
+
+// askerOf is the tab g goes to from question q, "" when none asked it or it has
+// closed.
+func (m *Model) askerOf(q protocol.Message) string {
+	if _, open := m.toastTab(q.Tab); !open {
+		return ""
+	}
+	return q.Tab
+}
+
+// wantAside has the question set aside for tab id asked again, when there is one.
+func (m *Model) wantAside(id string) bool {
+	i := m.asideAt(func(a asideAsk) bool { return a.q.Tab == id })
+	if i >= 0 {
+		m.askAside[i].wanted = true
+	}
+	return i >= 0
+}
+
+// asideHints is how to answer the question set aside for the session on screen.
+func (m *Model) asideHints() []Hint {
+	here, k := m.here(), m.rowKey(keys.GoToNeedsYou)
+	i := m.asideAt(func(a asideAsk) bool { return a.q.Tab == here })
+	if i < 0 || k == "" {
+		return nil
+	}
+	return []Hint{{Key: k, Label: "answer: " + ansi.Truncate(cleanWhole(m.askAside[i].q.Name), 40, "…"), Action: keys.GoToNeedsYou}}
+}
+
+func (m *Model) showAsk(q protocol.Message) {
 	labels := map[string]string{}
 	for _, c := range q.Choices {
 		labels[c.Key] = cleanLine(c.Label)
 	}
 	m.ask(cleanWhole(q.Name), cleanLines(q.Text), labels["y"], labels["n"], nil)
-	m.confirm.asked, m.confirm.other, m.confirm.opened = q.ID, cleanLines(q.Whole), m.now()
+	c := m.confirm
+	c.asked, c.other, c.opened = q.ID, cleanLines(q.Whole), m.now()
+	c.from, c.goes = &q, m.askerOf(q)
+}
+
+// askerGone is what a question says when the session that asked has closed.
+const askerGone = "The session that asked has closed."
+
+// confirmBody is what the question showing says under its title.
+func (m *Model) confirmBody() string {
+	c := m.confirm
+	if c.from != nil && c.from.Tab != "" && c.goes == "" {
+		return c.body + "\n\n" + askerGone
+	}
+	return c.body
 }
 
 // cleanLines is body, a question's, clean on each line. It's never cut, or
@@ -78,27 +184,22 @@ const pauseToAnswer = "pause typing to answer"
 // for it to open, so it's only an answer once Ash has left the keys alone for
 // typingPause: the y of a word he's typing isn't a yes. What's typed until then
 // is dropped, as it may have been meant for either.
-func (m *Model) askKey(k string) {
+func (m *Model) askKey(k string) tea.Cmd {
 	if m.askPausing() {
 		m.askTyped()
-		return
+		return nil
 	}
-	switch k {
-	case "y":
-		m.answerAsk("y")
-	case "n", "esc":
-		m.answerAsk("n")
-	case "m":
-		if m.confirm.main == nil {
-			m.askTyped()
-			return
-		}
-		m.answerAsk("m")
-	case "v":
+	switch c := m.confirm; {
+	case k == "y", k == "n", k == "m" && c.main != nil, k == "g" && c.goes != "":
+		return m.answerAsk(k)
+	case k == "esc":
+		return m.answerAsk("n")
+	case k == "v":
 		m.askOther()
 	default:
 		m.askTyped() // the start of a word
 	}
+	return nil
 }
 
 // askTyped has the command's question showing wait again, after a key or a paste.
@@ -133,27 +234,36 @@ func (m *Model) askOther() {
 }
 
 // answerAsk sends k, y or n, as the answer to the question showing. v only
-// shows more of it.
-func (m *Model) answerAsk(k string) {
-	if k == "v" {
+// shows more of it, and g sets it aside and goes to the session that asked.
+func (m *Model) answerAsk(k string) tea.Cmd {
+	c := m.confirm
+	switch {
+	case k == "v":
 		m.askOther()
-		return
+		return nil
+	case (k == "y" || k == "m") && m.askCut():
+		return nil
+	case k == "g" && c.goes == "":
+		return nil
 	}
-	if (k == "y" || k == "m") && m.askCut() {
-		return
-	}
-	if c := m.confirm; c.yes != nil { // it's about a tab, and no command waits on it
-		m.mode, m.confirm = modeTab, nil
+	m.mode, m.confirm = modeTab, nil
+	if c.yes != nil { // it's about a tab, and no command waits on it
 		switch k {
 		case "y":
-			c.yes()
+			return c.yes()
 		case "m":
-			c.main()
+			return c.main()
 		}
-		return
+		return nil
 	}
-	m.send(protocol.Message{Type: protocol.TypeAsk, ID: m.confirm.asked, Choice: k})
-	m.mode, m.confirm = modeTab, nil
+	if k == "g" {
+		m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: protocol.AskAside})
+		cmd := m.goToWaitingTab(c.goes)
+		m.askAside = append(m.askAside, asideAsk{q: *c.from})
+		return cmd
+	}
+	m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: k})
+	return nil
 }
 
 // askCut is whether the window is too small for all that a command's question
@@ -165,7 +275,7 @@ func (m *Model) askCut() bool {
 	}
 	_, tabH := m.tabArea()
 	room := m.confirmRoom()
-	lines := strings.Count(ansi.Wrap(c.body, min(popupBodyWidth, room), ""), "\n") + 1
+	lines := strings.Count(ansi.Wrap(m.confirmBody(), min(popupBodyWidth, room), ""), "\n") + 1
 	least := tabH - 5 // its edges, the gap and up to two rows of answers
 	if all := c.answers(); answersWidth(all) > room {
 		least -= len(all) - 2 // and one for each more
