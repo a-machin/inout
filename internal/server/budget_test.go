@@ -345,3 +345,26 @@ func TestTheFirstFigureReachesTheWindows(t *testing.T) {
 	week(t, srv, 60, time.Now().Add(48*time.Hour))
 	c.next("nothing to say", says(""))
 }
+
+// A budget holds nothing once its week is over, though every session is stopped
+// and so none has given the new week's figure.
+func TestABudgetsHoldEndsWithItsWeek(t *testing.T) {
+	srv, ts, project, one, _ := budgetServer(t, "85", "finish")
+	week(t, srv, 85, time.Now().Add(48*time.Hour))
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	if !srv.stopsNow(project) {
+		t.Fatal("not held in its week")
+	}
+	srv.budgets.mu.Lock()
+	st := srv.budgets.stops[project]
+	st.Resets = time.Now().Add(-time.Minute).Unix()
+	srv.budgets.stops[project] = st
+	srv.budgets.mu.Unlock()
+	if srv.stopsNow(project) {
+		t.Error("held after its week")
+	}
+	if _, asked := finishRowOf(srv, one); !asked {
+		t.Error("the session it stopped is no longer on the page")
+	}
+}

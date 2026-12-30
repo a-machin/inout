@@ -465,11 +465,12 @@ func (s *Server) stopsNow(project string) bool {
 }
 
 // holds is stopsNow for one row. Asked by hand, it's every project that stops,
-// and by a budget its own.
+// and its own once a budget had. What a budget alone asked is budgetStopped's to
+// say, as that ends with its week.
 // One that has closed, that A started again himself, or that was never told and
 // now won't be, no longer holds the others.
 func (r *finishRow) holds(project string, now time.Time) bool {
-	return (!r.Budget || r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
+	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
 }
 
 // finishUndo lets every session that was asked carry on, and says how that
