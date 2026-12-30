@@ -265,6 +265,19 @@ func TestFinishUpWaitsForAKeyInAnotherAgent(t *testing.T) {
 	}
 }
 
+// The arrows that pick an answer to what an agent asks leave nothing typed.
+func TestPickingAnAnswerIsNoDraftInAnotherAgent(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id := codexTab(t, ts, dir, "1B1", true)
+	signals(t, dir, id, "state=working", "state=blocked:kind=permission")
+	saidIs(t, ts, id, true, claude.NeedsYou)
+	srv.keyTyped(id, uv.Key{Code: uv.KeyUp})
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+	if ts.Get(id).Record.Draft {
+		t.Error("it counts as half typed")
+	}
+}
+
 // An older state that comes late doesn't land last, and one typed to just
 // before a restart doesn't show as working for ever.
 func TestAnotherAgentsRowIsAsItIsNow(t *testing.T) {

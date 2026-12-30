@@ -508,10 +508,13 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	if enter {
 		s.finishEnter(tab)
 	}
-	if enter || stop || k.Text != "" {
-		if t := s.tabs.Get(tab); t != nil && doing(t.Record) != nil && doing(t.Record).State == claude.NeedsYou {
-			return
-		}
+	asks := false
+	if t := s.tabs.Get(tab); t != nil {
+		does := doing(t.Record)
+		asks = does != nil && does.State == claude.NeedsYou
+	}
+	if asks && (enter || stop || k.Text != "") {
+		return
 	}
 	switch {
 	case enter && mod == 0, stop:
@@ -527,7 +530,7 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 		}
 		// Either can put something of A's where a session left its own text. Of
 		// another agent's box InOut sees only the keys, as of a shell's.
-		if t.Record.DraftLeft || !ownEditor && (t.Record.Kind == "shell" && t.Record.Claude == nil || t.Record.Kind == agentKind) {
+		if t.Record.DraftLeft || !ownEditor && (t.Record.Kind == "shell" && t.Record.Claude == nil || t.Record.Kind == agentKind && !asks) {
 			s.drafting(tab, true)
 		}
 	}
