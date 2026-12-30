@@ -597,7 +597,11 @@ func TestReopenedSessionKeepsItsPosts(t *testing.T) {
 	ts.Close(id)
 	eventually(t, 5*time.Second, "the tab to close", func() bool { return ts.Get(id) == nil })
 	while := post("While closed")
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reopen-tab", Args: json.RawMessage(`{}`)})
+	mine, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reopen-tab", Caller: mine.Record.ID, PID: mine.Term.ProgramPID(), Args: json.RawMessage(`{}`)})
 	var got struct {
 		ID string `json:"id"`
 	}

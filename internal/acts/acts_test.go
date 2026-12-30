@@ -23,7 +23,7 @@ func TestEveryActionIsDecided(t *testing.T) {
 }
 
 func TestWhatAsksFirstOrIsNeverAnAgentsIsNotInTheList(t *testing.T) {
-	for _, name := range []string{"quit-all", "detach", "reload-tab", "reload-all-tabs", "send-to-tab", "load-setup", "undo-setup", "improve-prompt", "palette"} {
+	for _, name := range []string{"quit-all", "detach", "send-to-tab", "load-setup", "undo-setup", "improve-prompt", "palette"} {
 		if _, can := Find(name); can {
 			t.Errorf("an agent can run %s", name)
 		}

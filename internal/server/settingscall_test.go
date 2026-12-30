@@ -152,7 +152,8 @@ func TestAnAgentUndoesTheUsersChange(t *testing.T) {
 		}
 		return answer.([]settingChange)
 	}
-	if got := list(); len(got) != 1 || got[0].ID != c.ID || got[0].By != "the user" || string(got[0].To) != "true" {
+	// Any session may see another project's settings, so its changes too.
+	if got := list(); len(got) != 2 || got[1].ID != c.ID || got[1].By != "the user" || string(got[1].To) != "true" {
 		t.Errorf("a session outside the project has %+v", got)
 	}
 	inProject(ts, ids["agent"], p.ID, "builder", "1B1", "Bell")
@@ -249,13 +250,14 @@ func TestSettingsListAndWhatIsRefused(t *testing.T) {
 // change a project's settings as it, or put a change under its name.
 func TestSettingsAreChangedAsTheTabTheyreRunIn(t *testing.T) {
 	_, _, ids, dial, _ := askServer(t)
+	callsFrom(t, aProgramApart(t))
 	nc := dial()
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "settings", Caller: ids["agent"],
 		Args: []byte(`{"name": "vim", "value": "on"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	nc.SetReadDeadline(time.Now().Add(busy))
-	if m, err := protocol.NewDecoder(nc).Next(); err != nil || !strings.Contains(m.Error, "running in that tab") {
+	if m, err := protocol.NewDecoder(nc).Next(); err != nil || !strings.Contains(m.Error, "can't tell whether this program is running in tab") {
 		t.Errorf("got %+v, %v", m, err)
 	}
 }

@@ -264,8 +264,14 @@ func (c *client) handleInTime(m protocol.Message) bool {
 func (c *client) answer(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	if err := c.srv.notItsTab(m, c.conn); err != nil {
-		reply.Error = err.Error()
+		var why unplaced
+		if errors.As(err, &why) && m.Op == "hook" {
+			reply.Data, _ = json.Marshal(hookRefused(m.Args, why))
+		} else {
+			reply.Error = err.Error()
+		}
 	} else {
+		m.PID = peerPID(c.conn)
 		reply = c.srv.call(m)
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
@@ -292,12 +298,16 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.Op == "deliveries-watch" {
 			return c.watch(m)
 		}
-		if m.Op == "theme-watch" {
+		if m.Op == "theme-watch" { // it's only told colours, so any program may
 			c.watchTheme()
 			return true
 		}
 		if m.Op == "settings" { // it may have to ask the user, who can take minutes
 			c.callSettings(m)
+			return true
+		}
+		if yesFirst[m.Op] != nil {
+			c.callAsking(m)
 			return true
 		}
 		if m.Op == "ask" {

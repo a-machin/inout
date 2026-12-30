@@ -57,6 +57,9 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 	for _, id := range []string{"model", "broken", "program", "plain"} {
 		call("a tab on "+id, "new-tab", map[string]any{"kind": "agent", "agent": id})
 	}
+	for _, id := range []string{"model", "broken"} {
+		call("a project on "+id, "project-create", map[string]any{"name": "Kitchen timer", "prompt": "Go.", "agent": id})
+	}
 	call("agents", "agents-list", nil)
 	t.Setenv("PATH", t.TempDir())
 	call("a claude tab", "new-tab", map[string]any{"kind": "claude"})
@@ -67,7 +70,7 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 			t.Errorf("%s says one: %s", what, text)
 		}
 	}
-	for what, want := range map[string]string{"agent plain": "no-such-program", "role plain": "colours", "roles": "colours", "agents": "not installed", "a claude tab": "claude.json", "agent model": "not shown, as it looks like"} {
+	for what, want := range map[string]string{"agent plain": "no-such-program", "role plain": "colours", "roles": "colours", "agents": "not installed", "a claude tab": "claude.json", "agent model": "not shown, as it looks like", "a project on model": "not shown, as it looks like"} {
 		if !strings.Contains(said[what], want) {
 			t.Errorf("%s doesn't say %q: %s", what, want, said[what])
 		}

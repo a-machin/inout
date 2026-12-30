@@ -524,6 +524,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nc.Close()
+	callsFrom(t, aProgramApart(t))
 	raw, _ := json.Marshal(map[string]any{"id": id})
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "close-tab", Caller: main, Args: raw}); err != nil {
 		t.Fatal(err)
@@ -533,7 +534,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	if err := json.NewDecoder(nc).Decode(&reply); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.Error, "didn't come from") {
+	if !strings.Contains(reply.Error, "can't tell whether this program is running in tab") {
 		t.Fatalf("answered %+v", reply)
 	}
 	if ts.Get(id) == nil {
