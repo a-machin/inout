@@ -118,6 +118,23 @@ func TestFinishedListFits(t *testing.T) {
 	}
 }
 
+// With only ones InOut isn't sure of, a has nothing to tick and says so, and
+// why it isn't sure is said to its end while there's room.
+func TestFinishedListOfUnsureOnes(t *testing.T) {
+	one := someFinished()[2]
+	one.Unsure = "its screen doesn't show an empty prompt with nothing running, it moved to another conversation, and InOut looks only at the one it's in"
+	h := finishedWindow(t, 80, 24, one)
+	h.press("x")
+	h.saysFinished("", one)
+	if !strings.Contains(h.plain(), "│ it's in.") || !strings.Contains(h.plain(), "Tick all ready") {
+		t.Errorf("why is cut:\n%s", h.plain())
+	}
+	h.press("a")
+	if strings.Contains(h.plain(), "[✓]") || !strings.Contains(h.bar(), "None is sure to be ready") {
+		t.Errorf("a says nothing:\n%s", h.plain())
+	}
+}
+
 // An older server would answer what it doesn't know with an error.
 func TestOlderServerIsntAskedWhatIsFinished(t *testing.T) {
 	h := col1Window(t, overviewProjects, overviewTabs(3), "s0")

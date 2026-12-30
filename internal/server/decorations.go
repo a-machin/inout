@@ -95,6 +95,9 @@ func pluginText(s string) string {
 	return claude.OneLine(ansi.Strip(s))
 }
 
+// pluginProse is pluginText for a box that wraps it, so none of it is cut.
+func pluginProse(s string) string { return claude.OneLineWhole(ansi.Strip(s)) }
+
 // pluginName is plugin id's name, as the strip says it.
 func (s *Server) pluginName(id string) string {
 	if p := s.host.Catalogue().Find(id); p != nil && p.Manifest.Name != "" {

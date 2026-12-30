@@ -83,6 +83,9 @@ func TestAskHasToBeSeenWhole(t *testing.T) {
 	if !strings.Contains(h.plain(), typingTooBig) {
 		t.Fatalf("it doesn't say so:\n%s", h.plain())
 	}
+	if hints := h.m.confirmHints(); len(hints) != 1 || hints[0].Press != "n" {
+		t.Errorf("the bottom bar offers %+v", hints)
+	}
 	h.press("y")
 	h.srv.none(t, protocol.TypeAsk)
 	h.press("n")

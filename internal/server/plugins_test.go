@@ -1482,6 +1482,7 @@ func TestPluginsMessage(t *testing.T) {
 // message has each plugin's spaces, lists, selections and settings, a key's
 // group, a command's space or list, and which commands are a built-in's.
 func TestPluginsMessageCarriesSpacesListsSettings(t *testing.T) {
+	long := strings.Repeat(" It says where the file is.", 12) // a page wraps it, so none of it goes
 	setup(t)
 	plugin.RegisterBuiltin(plugin.Builtin{ID: "inner", Manifest: []byte(`schema = 1
 id = "inner"
@@ -1546,7 +1547,7 @@ label = "add to notes"
 [[settings]]
 key = "record"
 title = "Claude's record"
-about = "Keeps a record."
+about = "Keeps a record.`+long+`"
 type = "bool"
 default = true
 
@@ -1583,7 +1584,7 @@ default = "haiku"
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
-			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
+			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record." + long, Type: "bool", Default: true},
 			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},
 			{Plugin: "fake", Key: "model", Title: "Model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
 		},

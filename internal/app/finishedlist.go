@@ -215,6 +215,9 @@ func (f *finishedFloat) tick(s protocol.FinishedSession) {
 // clears them. One InOut isn't sure of is only ever ticked by itself.
 func (f *finishedFloat) tickAll(m *Model) {
 	sure := slices.DeleteFunc(f.rows(m), func(s protocol.FinishedSession) bool { return s.Unsure != "" })
+	if len(sure) == 0 {
+		m.notice = "None is sure to be ready, so tick those you want"
+	}
 	on := slices.ContainsFunc(sure, func(s protocol.FinishedSession) bool { return !f.isTicked(s) })
 	for _, s := range sure {
 		if on {
@@ -319,7 +322,16 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 		head = d.said + "."
 	}
 	body := []string{" " + text.Render(ansi.Truncate(head, inner-2, "…")), ""}
-	for i := range room {
+	about := []string{"", ""}
+	if len(rows) > 0 {
+		says := "Nothing left that InOut can see. It misses files a shell command wrote where no git was used."
+		if s := rows[f.list.cur]; s.Unsure != "" {
+			says = "InOut can't tell: " + cleanLine(s.Unsure) + "."
+		}
+		lines := wrapTo(says, inner-2, len(about)+max(room-len(rows), 0)) // a short list leaves it more
+		about = append(lines, about[min(len(lines), len(about)):]...)
+	}
+	for i := range room + 2 - len(about) {
 		if at := f.list.top + i; at < len(rows) {
 			body = append(body, f.line(m, rows[at], at == f.list.cur, inner))
 		} else if i == 0 {
@@ -328,15 +340,10 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 			body = append(body, "")
 		}
 	}
-	about := []string{"", ""}
-	if len(rows) > 0 {
-		says := "Nothing left that InOut can see. It misses files a shell command wrote where no git was used."
-		if s := rows[f.list.cur]; s.Unsure != "" {
-			says = "InOut can't tell: " + cleanLine(s.Unsure) + "."
-		}
-		copy(about, wrapTo(says, inner-2, 2))
+	body = append(body, "")
+	for _, l := range about {
+		body = append(body, " "+muted.Render(l))
 	}
-	body = append(body, "", " "+muted.Render(about[0]), " "+muted.Render(about[1]))
 	picked, _ := f.picked(m)
 	words, _ := f.finishedButtons(m)
 	body = append(body, " "+m.chip(words[0], false)+" "+m.chip(words[1], len(picked) > 0))

@@ -1115,7 +1115,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	// itself once it has been quiet.
 	archived := false
 	for pid := range left {
-		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) || s.onScreen(pid) || s.holdsDraft(pid) {
+		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid, nil) || s.onScreen(pid) || s.holdsDraft(pid) {
 			continue
 		}
 		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived); err != nil {
@@ -1132,10 +1132,11 @@ func (s *Server) moveTab(id, project string) (any, error) {
 
 // hasSessions is whether project has a tab of its own left, one still to be
 // brought back or out of reach included: any but its forum, board and notes
-// and a plugin's permanent one, which InOut opens itself.
-func (s *Server) hasSessions(project string) bool {
+// and a plugin's permanent one, which InOut opens itself. Those in but don't
+// count.
+func (s *Server) hasSessions(project string, but map[string]bool) bool {
 	for _, r := range s.tabs.allRecords() {
-		if r.ProjectID != project || r.Closing || r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes" {
+		if r.ProjectID != project || but[r.ID] || r.Closing || r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes" {
 			continue
 		}
 		if r.InBar() || r.FloatShell {

@@ -105,9 +105,19 @@ func (c *client) closeFinished(picked []protocol.FinishedSession) string {
 		})
 	}
 	going.Wait()
+	return closedWords(closed, freed, kept, why)
+}
+
+// closedWords says how closing went: how many closed and the bytes they held,
+// and how many were left, the first for why.
+func closedWords(closed int, freed uint64, kept int, why string) string {
 	text := "Nothing was closed"
 	if closed > 0 {
-		text = fmt.Sprintf("Closed %s, which held %.1f GB", counted(closed, "session"), float64(freed)/1e9)
+		held := fmt.Sprintf("%.1f GB", float64(freed)/1e9)
+		if freed < 100e6 { // as the window has it
+			held = fmt.Sprintf("%d MB", freed/1e6)
+		}
+		text = fmt.Sprintf("Closed %s, which held %s", counted(closed, "session"), held)
 	}
 	switch {
 	case kept == 1:
