@@ -1,0 +1,29 @@
+#!/bin/sh
+# A throwaway InOut, to try something by hand without touching your own. Use
+# this rather than a script that sets up and stops one itself: on 24 December
+# one of those opened a tab in the real InOut, as INOUT_SOCKET was still set, and
+# on 30 December one with an empty folder variable stopped every program there was.
+#
+#   scripts/throwaway new                      builds this checkout, and prints the new folder
+#   scripts/throwaway run <folder> inout       its window, in this terminal
+#   scripts/throwaway run <folder> inout tab new --label Till
+#   scripts/throwaway list <folder>            what runs from it, by process id
+#   scripts/throwaway stop <folder>            stops those and nothing else
+#   scripts/throwaway remove <folder>          stops them and deletes the folder
+#
+# What it runs has its own home, settings, state and decisions, and none of the
+# environment of the tab you're in. A real Claude is signed in only with your own
+# home: run --real-home <folder> inout. It then writes to your ~/.claude.
+#
+# stop and remove take only a folder that new made, given in full, and refuse
+# an empty one.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+tool=$(mktemp -d /tmp/inout-throwaway.XXXXXX)
+trap 'rm -rf "$tool"' EXIT
+(cd "$repo" && go build -buildvcs=false -o "$tool/throwaway" ./scripts/throwaways)
+if [ "${1:-}" = new ] && [ $# -eq 1 ]; then
+	"$repo/scripts/build" >&2
+	set -- new "$repo/bin/inout"
+fi
+"$tool/throwaway" "$@"

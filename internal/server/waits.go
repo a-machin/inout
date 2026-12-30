@@ -1220,7 +1220,7 @@ func (s *Server) giveWaits(id string) {
 			release()
 			return
 		}
-		s.tabs.typedFor(id, text)
+		s.tabs.typedByInOut(id, text)
 		in.withTerm(s, func(tm *term.Term) {
 			tm.Paste(text)
 			s.tabs.entered(id)

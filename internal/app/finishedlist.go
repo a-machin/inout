@@ -22,6 +22,7 @@ import (
 // finishedSessions is what the server last said of them.
 type finishedSessions struct {
 	ask     string // the last ask
+	asking  bool   // and it has no answer yet
 	list    []protocol.FinishedSession
 	closing bool   // the last ask was to close some
 	said    string // how the last closing went
@@ -39,13 +40,14 @@ func (p *overviewPage) askFinished(m *Model, closes []protocol.FinishedSession) 
 	}
 	m.askSeq++
 	p.done.ask, p.done.closing, p.done.said = "finished-"+strconv.Itoa(m.askSeq), len(closes) > 0, ""
+	p.done.asking = true
 	m.send(protocol.Message{Type: protocol.TypeFinished, ID: p.done.ask, Finished: closes})
 }
 
 // finishedAgain asks a new server, as the old one took any answer with it.
 func (m *Model) finishedAgain() {
 	if p := m.overviewUp(); p != nil {
-		p.done.closing = false
+		p.done.closing, p.done.asking = false, false
 		p.askFinished(m, nil)
 	}
 }
@@ -59,7 +61,15 @@ func (m *Model) finishedCame(msg protocol.Message) {
 		}
 		return
 	}
-	p.done.list, p.done.closing, p.done.said = msg.Finished, false, cleanLine(msg.Text)
+	p.done.list, p.done.closing, p.done.said, p.done.asking = msg.Finished, false, cleanLine(msg.Text), false
+}
+
+// none is what to say with nothing in the list.
+func (d *finishedSessions) none() string {
+	if d.asking {
+		return "Still looking for sessions that are ready to close"
+	}
+	return "No sessions look ready to close"
 }
 
 // open is those of the list still open.
@@ -110,7 +120,7 @@ func (p *overviewPage) finishedHints(m *Model) []Hint {
 func (p *overviewPage) openFinished(m *Model) tea.Cmd {
 	if p.finishedLine(m) == "" {
 		if m.takesFinished() {
-			m.notice = "No sessions look ready to close"
+			m.notice = p.done.none()
 		}
 		return nil
 	}
@@ -340,7 +350,7 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 		if at := f.list.top + i; at < len(rows) {
 			body = append(body, f.line(m, rows[at], at == f.list.cur, inner))
 		} else if i == 0 {
-			body = append(body, " "+muted.Render("No sessions look ready to close"))
+			body = append(body, " "+muted.Render(f.page.done.none()))
 		} else {
 			body = append(body, "")
 		}

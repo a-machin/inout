@@ -227,13 +227,13 @@
       "properties": {
         "finished": {
           "default": true,
-          "description": "It has ended its reply. The whole job may be done, or only a step. If the reply ends by asking you something, it usually comes as this and not as \"needs you\". Counts only where desktop notifications are on.",
+          "description": "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",
           "title": "Notify when a session finishes",
           "type": "boolean"
         },
         "needsYou": {
           "default": true,
-          "description": "It has stopped partway: it asked you a question or for permission, turned purple in the list to call you, or needs a decision. A question at the end of an ordinary reply usually comes as \"finishes\" instead. Counts only where desktop notifications are on.",
+          "description": "It asked you a question or for permission, turned purple in the list to call you, or needs a decision. A question in the reply that ends its turn counts too. Counts only where desktop notifications are on.",
           "title": "Notify when a session needs you",
           "type": "boolean"
         },
@@ -277,7 +277,7 @@
     },
     "notify": {
       "default": true,
-      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
+      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you're looking at, unless its Claude quits. With InOut behind another app you get that one's too. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
       "title": "Desktop notifications",
       "type": "boolean"
     },
@@ -394,7 +394,7 @@
     },
     "tokenUse": {
       "default": "high",
-      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
+      "description": "What InOut may use of your Claude plan by itself. On low InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
       "enum": [
         "low",
         "high"

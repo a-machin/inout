@@ -8,4 +8,5 @@ Rules for any agent changing this repo, each here because finding it out later c
 - **A new action** needs its line in `actionWords` (`internal/keys/rows.go`): what it does in a sentence, and other words people would search for. Its name follows "Names and values" in `docs/design-guidelines.md`.
 - **Made-up names only** in code, tests, samples, pictures and commits. This repo is public, so no real person, company, host, project or path.
 - **Never `pkill` or `killall`.** What they match can be the user's own sessions. List what you started, check it runs from your own folder, and stop it by process id.
+- **To try something by hand,** use `scripts/throwaway`, which starts an InOut of its own and stops only that one. Scripts that did it themselves have opened a tab in the user's InOut and stopped every program they had running.
 - **Nothing slow in the window.** `internal/app` reads no files while drawing or taking a key: do it in the background (`fileWork`), and add no timers.

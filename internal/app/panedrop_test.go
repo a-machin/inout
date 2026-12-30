@@ -488,6 +488,10 @@ func TestADragEndsWithTheWindowsFocus(t *testing.T) {
 	was := h.before()
 	h.dragTab("b", 120, 20)
 	h.update(tea.BlurMsg{})
+	// The server is told only that the user has gone to another app.
+	if sent := h.srv.take(); len(sent) != 1 || sent[0].Type != protocol.TypeShow || !sent[0].Behind || sent[0].Focused != "a" || len(sent[0].Shown) != 1 || sent[0].Shown[0].Tab != "a" {
+		t.Fatalf("as the window lost focus the server was sent %+v", sent)
+	}
 	h.update(release(120, 20))
 	h.wantAsBefore("the window lost focus", was)
 }

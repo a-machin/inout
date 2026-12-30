@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -294,8 +295,21 @@ func TestLostTabsKeepTheBarsOrderInTheHistory(t *testing.T) {
 	}
 }
 
-// A tab whose folder has gone comes back in the home folder, and doesn't say
-// it's still in its old repo.
+// One asleep whose worktree has gone stays asleep in the repo's main folder
+// after the computer restarts, and InOut says so then.
+func TestComingBackInTheMainFolderIsSaid(t *testing.T) {
+	ts := newTabs(t)
+	repo, gone := goneWorktree(t, setup(t))
+	var said []string
+	ts.onRestoreNews(func(text string) { said = append(said, text) })
+	rec, _ := ts.restored(store.TabRecord{ID: "x", Name: "Nap", Renamed: true, Kind: "shell", Cwd: gone, Repo: repo})
+	if rec.Cwd != repo || len(said) != 1 || !strings.HasSuffix(said[0], "kiln-fix has gone, so Nap came back in "+tildePath(repo, os.Getenv("HOME"))) {
+		t.Errorf("it came back in %s, saying %q", rec.Cwd, said)
+	}
+}
+
+// A tab whose folder and repo have gone comes back in the home folder, and
+// doesn't say it's still in its old repo.
 func TestATabWhoseFolderHasGoneLeavesItsRepo(t *testing.T) {
 	setup(t)
 	there := t.TempDir()

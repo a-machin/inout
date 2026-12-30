@@ -62,40 +62,6 @@ func ReadTurn(r conversation.Reader, path string) (turn string, ok bool, err err
 	return head + "\n" + body, true, nil
 }
 
-// LastQuestion is the last line of the agent's last reply in the conversation
-// at path when that line ends in a question, redacted, or "".
-func LastQuestion(r conversation.Reader, path string) (string, error) {
-	line := ""
-	_, err := r.ReadBack(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
-		if e.Bad || e.Queued || e.Role == conversation.RoleSystem || e.Subagent {
-			return true
-		}
-		if _, prompt := promptText(e); prompt {
-			return false // no reply since
-		}
-		if e.Role != conversation.RoleAgent {
-			return true
-		}
-		text := ""
-		for _, p := range e.Parts {
-			if p.Kind == conversation.Message && trim(p.Text) != "" {
-				text = trim(p.Text)
-			}
-		}
-		if text == "" {
-			return true
-		}
-		line = text[strings.LastIndexByte(text, '\n')+1:]
-		return false
-	})
-	// Markdown can close after the question mark: **Shall I push?**
-	line = strings.Trim(line, " \t*_`\"”")
-	if err != nil || !strings.HasSuffix(line, "?") {
-		return "", err
-	}
-	return trim(Redact(line)), nil
-}
-
 var (
 	interrupted      = regexp.MustCompile(`^[\t\n\v\f\r ]*\[Request interrupted`)
 	taskNotification = regexp.MustCompile(`^[\t\n\v\f\r ]*<task-notification>`)

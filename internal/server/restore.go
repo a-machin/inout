@@ -722,12 +722,19 @@ func forgetPrompts(r *store.TabRecord) {
 // runs this build's forum program, a board tab its board program and a notes
 // tab its notes editor, every other tab is a shell (which says what last ran
 // in it, and doesn't run it), and a folder that no
-// longer exists becomes $HOME. What was known of the old program's Claude (its process,
+// longer exists becomes its repo's main one, or $HOME, and is told. What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays, and so does that it had
 // stopped part way (stillStopped). A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
+	if dir, gone := insteadOf(rec); gone {
+		who, what := tabTitle(rec)+" came back in ", tildePath(rec.Cwd, os.Getenv("HOME"))+" has gone"
+		if rec.Kind == "shell" && !rec.Renamed { // its title is its folder
+			who = "a shell came back in "
+		}
+		ts.tellRestore(what + ", so " + who + inFolder(dir))
+	}
 	rec = inUsableDir(rec)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
@@ -1125,11 +1132,16 @@ func pruneHolderFiles(keep map[string]bool) {
 	}
 }
 
-// inUsableDir is rec in a folder that exists. One moved to $HOME, as its own
-// has gone, is no longer known to be in a repo.
+// inUsableDir is rec in a folder that exists: its repo's main one when its own
+// has gone (see insteadOf). One moved to $HOME is no longer known to be in a
+// repo.
 func inUsableDir(rec store.TabRecord) store.TabRecord {
-	if dir := usableDir(rec.Cwd); dir != rec.Cwd {
-		rec.Cwd, rec.Repo = dir, ""
+	dir, gone := insteadOf(rec)
+	switch {
+	case gone && dir == rec.Repo:
+		rec.Cwd = dir
+	case gone || dir == "":
+		rec.Cwd, rec.Repo = usableDir(dir), ""
 	}
 	return rec
 }

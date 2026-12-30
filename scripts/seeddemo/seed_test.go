@@ -13,6 +13,7 @@ import (
 func TestEveryExampleProjectIsMadeNew(t *testing.T) {
 	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]string{"project": "p", "tab": "t1"}})
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", filepath.Dir(socket)) // the same InOut, or calls to it are refused
 	state := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", state)
 	go (&fake{out: io.Discard, dir: filepath.Join(state, "demo"), s: fakeSession{Tab: "h"}}).listen()

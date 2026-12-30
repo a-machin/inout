@@ -1,42 +1,46 @@
 package plugin
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // MethodPermission is every method a plugin may call, with the permission
 // it needs. "" needs none: a panel, space or list is the plugin's own,
 // and anyone may log.
 var MethodPermission = map[string]string{
-	"tabs/list":       "tabs.read",
-	"tab/get":         "tabs.read",
-	"tab/read":        "tabs.read-screen",
-	"tab/links":       "tabs.read-screen",
-	"tab/open":        "tabs.write",
-	"tab/update":      "tabs.write",
-	"tab/goto":        "tabs.write",
-	"tab/notes":       "tabs.read",
-	"tab/close":       "tabs.write",
-	"tab/send":        "tabs.input",
-	"tab/decorate":    "tabs.decorate",
-	"toast/show":      "ui.notify",
-	"tab/flag":        "ui.notify",
-	"tab/attention":   "ui.notify",
-	"strip/say":       "ui.notify",
-	"popup/show":      "ui.popup",
-	"input/show":      "ui.popup",
-	"claude/deliver":  "claude.deliver",
-	"claude/takeBack": "claude.deliver",
-	"dock/size":       "",
-	"dock/card":       "",
-	"dock/leave":      "",
-	"panel/show":      "",
-	"panel/hide":      "",
-	"panel/focus":     "",
-	"space/open":      "",
-	"space/close":     "",
-	"space/hide":      "",
-	"list/set":        "",
-	"list/close":      "",
-	"log":             "",
+	"tabs/list":              "tabs.read",
+	"tab/get":                "tabs.read",
+	"tab/read":               "tabs.read-screen",
+	"tab/links":              "tabs.read-screen",
+	"tab/open":               "tabs.write",
+	"tab/update":             "tabs.write",
+	"tab/goto":               "tabs.write",
+	"tab/notes":              "tabs.read",
+	"tab/close":              "tabs.write",
+	"tab/send":               "tabs.input",
+	"tab/decorate":           "tabs.decorate",
+	"toast/show":             "ui.notify",
+	"tab/flag":               "ui.notify",
+	"tab/attention":          "ui.notify",
+	"strip/say":              "ui.notify",
+	"popup/show":             "ui.popup",
+	"input/show":             "ui.popup",
+	"claude/deliver":         "claude.deliver",
+	"claude/takeBack":        "claude.deliver",
+	"claude/questionSettled": "claude.events",
+	"dock/size":              "",
+	"dock/card":              "",
+	"dock/leave":             "",
+	"panel/show":             "",
+	"panel/hide":             "",
+	"panel/focus":            "",
+	"space/open":             "",
+	"space/close":            "",
+	"space/hide":             "",
+	"list/set":               "",
+	"list/close":             "",
+	"log":                    "",
 }
 
 // MethodAlsoPermitted is a second permission that lets a plugin call a
@@ -52,7 +56,11 @@ var MethodAlsoPermitted = map[string]string{"tab/send": "tabs.type"}
 var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "list/opened", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed", "tokenUse/changed"}
 
 // ServerRequests are the requests InOut sends a plugin.
-var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}
+var ServerRequests = append([]string{"initialize", "mcp/call", "shutdown"}, slices.Sorted(maps.Keys(AskPermission))...)
+
+// AskPermission is every request InOut sends only to a plugin that says it
+// answers it, with the permission that takes.
+var AskPermission = map[string]string{"claude/question": "claude.events"}
 
 // panelMethods are the methods whose panel param must be one of the
 // caller's own.

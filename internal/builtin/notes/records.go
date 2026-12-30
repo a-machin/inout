@@ -143,7 +143,6 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 	if t := p.turns[tab]; stop && t.prompted {
 		p.turns[tab] = turn{t.n + 1, false}
 	}
-	n := p.turns[tab].n
 	p.recMu.Unlock()
 	// The setting covers ordinary tabs' records; an Ask always gets its
 	// answer card.
@@ -151,29 +150,11 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 		return
 	}
 	if p.spend.Level() == spend.Low {
-		p.askedAloud(tab, transcript, n)
-		return
+		return // InOut sees for itself what a reply asks
 	}
 	if j, ok := p.job(tab, transcript, cwd); ok {
 		p.sched.Stop(j)
 	}
-}
-
-// askedAloud flags the tab when Claude's reply ends in a question, once the
-// reply is in the transcript. It's what's left on low of a record's flag, as
-// it takes no model: a question further up isn't seen.
-func (p *plugin) askedAloud(tab, transcript string, turn int) {
-	time.AfterFunc(settle, func() {
-		if p.ctx.Err() != nil || p.spend.Level() != spend.Low {
-			return
-		}
-		line, err := record.LastQuestion(reader(), transcript)
-		if err != nil {
-			p.log.Printf("looking for a question in tab %s: %v", tab, err)
-			return
-		}
-		p.flag(tab, line, turn)
-	})
 }
 
 // refreshRecord runs an update of the tab's record now, showing so in the
@@ -355,7 +336,7 @@ func (p *plugin) label(id, mark string) {
 }
 
 // flag lights the tab up with line, unless it's empty, the tab is lit up
-// already (Claude flagged it itself), it's the line last flagged for the tab and
+// already (Claude flagged it itself, or asked in chat), it's the line last flagged for the tab and
 // the user hasn't begun a turn since, or a later turn has flagged: this one's
 // record was slow.
 func (p *plugin) flag(id, line string, turn int) {
@@ -364,7 +345,7 @@ func (p *plugin) flag(id, line string, turn int) {
 		return
 	}
 	t, ok := p.tab(id)
-	if !ok || t.Look != "" {
+	if !ok || t.Look != "" || t.Asked != "" {
 		return
 	}
 	p.recMu.Lock()

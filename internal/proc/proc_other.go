@@ -132,3 +132,16 @@ func Args(pid int) []string {
 	}
 	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
 }
+
+// Program is the file pid runs, or "" when it can't be read. Unlike its argv[0]
+// it has the folder even when a shell found it on PATH.
+func Program(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	path, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	if err != nil {
+		return ""
+	}
+	return path
+}

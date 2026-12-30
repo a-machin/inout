@@ -607,8 +607,11 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 			s.setWakeFact(main, func(f *wakeFacts) { f.Starting = false })
 			return card, errMainWorking
 		}
+		if s.tabs.isClosed() {
+			return card, errMainWorking // the next server types it, as the file still has it
+		}
 		s.dropHeld(project, id)
-		s.tabs.typedFor(main, boardPrompt(card))
+		s.tabs.typedByInOut(main, boardPrompt(card))
 		tab.Term.Paste(boardPrompt(card))
 		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 		return card, nil
@@ -676,9 +679,77 @@ func (s *Server) dropHeld(project, id string) {
 	if h == nil {
 		return
 	}
+	had := len(h.cards)
 	h.cards = slices.DeleteFunc(h.cards, func(x heldCard) bool { return id == "" || x.id == id })
+	if len(h.cards) == had {
+		return
+	}
 	if len(h.cards) == 0 {
 		delete(s.held, project)
+	}
+	s.saveHeld()
+}
+
+// savedCard is heldCard in the file.
+type savedCard struct {
+	ID     string `json:"id"`
+	Column string `json:"column"`
+	On     string `json:"on,omitempty"`
+}
+
+// heldFile has the cards that wait, by project, each in their order.
+func heldFile() string { return filepath.Join(paths.StateDir(), "held-cards.json") }
+
+// saveHeld brings the file up to date before it returns, so a card that's
+// about to be typed is never sent again after a restart. heldMu must be held.
+func (s *Server) saveHeld() {
+	all := map[string][]savedCard{}
+	for project, h := range s.held {
+		for _, c := range h.cards {
+			all[project] = append(all[project], savedCard{c.id, c.column, c.on})
+		}
+	}
+	var err error
+	if len(all) == 0 {
+		if err = os.Remove(heldFile()); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	} else {
+		var b []byte
+		if b, err = json.Marshal(all); err == nil {
+			err = store.WriteFile(heldFile(), b)
+		}
+	}
+	if err != nil {
+		log.Printf("server: can't save the cards waiting for main agents: %v", err)
+	}
+}
+
+// loadHeld reads what the last server kept.
+func (s *Server) loadHeld() {
+	b, err := os.ReadFile(heldFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var all map[string][]savedCard
+	if err == nil {
+		err = json.Unmarshal(b, &all)
+	}
+	if err != nil {
+		log.Printf("server: the cards waiting for main agents can't be read, so they have to be sent again: %v", err)
+		return
+	}
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	for project, cards := range all {
+		if len(cards) == 0 {
+			continue
+		}
+		h := &heldCards{}
+		for _, c := range cards {
+			h.cards = append(h.cards, heldCard{c.ID, c.Column, c.On})
+		}
+		s.held[project] = h
 	}
 }
 
@@ -707,6 +778,7 @@ func (s *Server) holdCard(b *board.Board, project, main string, card board.Card)
 			s.held[project] = h
 		}
 		h.cards = append(h.cards, heldCard{card.ID, card.Column, card.On})
+		s.saveHeld()
 		s.heldMu.Unlock()
 	}
 	if t := s.tabs.Get(main); t != nil && finished(t.Record, s.wakeFactsOf(main)) {

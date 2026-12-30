@@ -268,7 +268,7 @@ func (s *Server) tellStopped(o *stopsAll, k *cause) {
 		if t.Record.FloatOf != "" {
 			id = t.Record.FloatOf
 		}
-		return len(s.windowsOn(id)) == 0 && !s.paneSeen(id)
+		return len(lookedAt(s.windowsOn(id))) == 0 && !s.paneSeen(id)
 	})
 	if !unseen || !s.tabs.cfg().Notifications.Stopped {
 		return
@@ -449,7 +449,7 @@ func (s *Server) typeResting(tab *Tab, text string, rests func(store.TabRecord) 
 		if boxHeld(tab) || !s.claimStart(id) {
 			return errors.New("was just typed in")
 		}
-		s.tabs.typedFor(id, text)
+		s.tabs.typedByInOut(id, text)
 		in.withTerm(s, func(tm *term.Term) {
 			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})

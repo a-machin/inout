@@ -119,6 +119,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.budgets.ready.Store(true)
 			srv.checkBudgets()
 			srv.startCarry()
+			srv.untoldQuestions()
 		}
 	}()
 	srv.spend.Log = paths.TokenUse()
@@ -261,6 +262,7 @@ func lockServer(ctx context.Context, socket string) (unlock func(), err error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
+			noteState(f)
 			return func() {
 				// Closing it isn't enough: a program that froze as it was
 				// starting has a copy, which would keep the lock.
@@ -284,6 +286,22 @@ func lockServer(ctx context.Context, socket string) (unlock func(), err error) {
 			return nil, ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+// noteState writes the state folder in the lock file, so that a command in a tab
+// can tell when it's set up for another InOut (client.StateNote). Without it
+// only the socket's folder is checked.
+func noteState(f *os.File) {
+	dir, err := filepath.Abs(paths.StateDir())
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.WriteAt([]byte(dir+"\n"), 0)
+	}
+	if err != nil {
+		log.Printf("server: couldn't note the state folder in %s: %v", f.Name(), err)
 	}
 }
 
@@ -386,6 +404,10 @@ func loadRecords() ([]store.TabRecord, error) {
 		for i := range records {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
+			}
+			// InOut stopped before it knew whether a plugin had this one.
+			if c := records[i].Claude; c != nil && c.Pending != "" {
+				c.Ask(c.PendingAt)
 			}
 		}
 		return records, nil
@@ -564,7 +586,7 @@ type Server struct {
 	boardState map[string]boardState
 	boardRepo  map[string]string
 	// held is the cards waiting for each project's main agent to stop,
-	// under heldMu. Memory only: a restart forgets them.
+	// under heldMu. They're kept in a file over a restart (saveHeld).
 	heldMu sync.Mutex
 	held   map[string]*heldCards
 	// forumTabMu is held while a project's forum tab is found and opened,
@@ -582,6 +604,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+
+	stopSaid stopSaid // how the plugins' Stop hooks took a reply that asks something
 	// waits is what sessions wait for (waits.go).
 	waits waitList
 	dev   devList
@@ -795,6 +819,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
+	tabs.onReopening(s.carryMarks)
 	tabs.onArchived(s.projectArchived)
 	tabs.holdInput = s.holdInput
 	tabs.onProjectClosed(s.projectClosed)
@@ -814,9 +839,11 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTests()
 	s.registerGoes()
 	s.registerWaits()
+	s.registerInChat()
 	s.waits.load()
 	s.registerDev()
 	s.loadDev()
+	s.loadHeld()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()
@@ -1567,7 +1594,13 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			if !c.Lifts.IsZero() {
 				info.Lifts = c.Lifts.Unix()
 			}
-			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
+			state, asks := c.Shows()
+			info.State, info.NeedsYou, info.LastAction, info.Tool = string(state), asks, c.LastAction, c.Tool
+			info.InChat = c.InChat() != ""
+			info.InTurn = info.InChat && c.State == claude.Working
+			if c.Asked != "" {
+				info.AskedAt = c.AskedAt.UnixMilli()
+			}
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
 			}
@@ -1712,7 +1745,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if c == nil {
 				continue
 			}
-			switch c.State {
+			switch state, _ := c.Shows(); state {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:

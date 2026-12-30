@@ -756,3 +756,51 @@ func TestToastHintFollowsTheKey(t *testing.T) {
 		t.Errorf("with no key the hint is %q", got)
 	}
 }
+
+// A permission prompt that comes and goes over a question asked in chat doesn't
+// make the question new.
+func TestAQuestionInChatIsToastedOnce(t *testing.T) {
+	h, _ := toastHarness(t)
+	asks := func(line string, inChat bool, at int64) func(*protocol.TabInfo) {
+		return func(tab *protocol.TabInfo) {
+			tab.State, tab.NeedsYou, tab.InChat, tab.AskedAt = "needs_you", line, inChat, at
+		}
+	}
+	tabs := change(h, waitTabs(), "b", asks("Which port?", true, 1))
+	tabs = change(h, tabs, "b", asks("Allow it?", false, 1))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Allow it?") {
+		t.Fatalf("the dialog's toast says %q", rows)
+	}
+	tabs = change(h, tabs, "b", asks("Which port?", true, 1))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Allow it?") {
+		t.Fatalf("the question is told again: %q", rows)
+	}
+	change(h, tabs, "b", asks("Which port?", true, 2))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Which port?") {
+		t.Fatalf("asked again it isn't told: %q", rows)
+	}
+}
+
+// A toast keeps off the top of a page, where its search box and first rows
+// are, and is clicked where it's drawn.
+func TestToastKeepsOffTheTopOfAPage(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {200, 50}} {
+		h, _ := settingsPageHarness(t, `{}`)
+		h.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		h.m.startToast(&toast{tab: threeTabs[1].ID, kind: toastDone, until: h.m.now().Add(time.Hour)})
+		r, page := toastAt(h), h.m.slotRect(h.m.shell.float)
+		if !toastShows(h) || r.Y+r.H > h.m.shellLayout().Bar.Y {
+			t.Fatalf("%v: the toast is at %+v:\n%s", size, r, h.plain())
+		}
+		if over := clip(r, Rect{X: page.X, Y: page.Y, W: page.W, H: 6}); over.W > 0 && over.H > 0 {
+			t.Errorf("%v: it's over the top of the page: %+v and %+v", size, r, page)
+		}
+		h.press("esc", "esc")
+		if h.m.shell.float != nil {
+			t.Fatalf("%v: Settings is still up", size)
+		}
+		if _, y := h.m.tabOrigin(); toastAt(h).Y != y {
+			t.Errorf("%v: with Settings closed it's at %+v", size, toastAt(h))
+		}
+	}
+}

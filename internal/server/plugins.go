@@ -59,6 +59,7 @@ type pluginTab struct {
 	PanelOf string `json:"panelOf"`
 	Note    string `json:"note"`
 	Look    string `json:"look"`
+	Asked   string `json:"asked"` // in chat, still unanswered
 	Mine    bool   `json:"mine"`
 
 	ProjectID   string `json:"projectId"`
@@ -90,6 +91,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 	}
 	if r.Claude != nil {
 		t.Look = r.Claude.Look // its own: a scratch shell's flag isn't the tab's
+		t.Asked = r.Claude.InChat()
 	}
 	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude

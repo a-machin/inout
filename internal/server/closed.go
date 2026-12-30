@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -182,6 +183,14 @@ func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.projectLive = live
 }
 
+// onReopening has Reopen call carry before it starts the tab was again as now,
+// in project, and back when it couldn't.
+func (ts *Tabs) onReopening(carry func(project, was, now string) (back func())) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.carryOver = carry
+}
+
 // onArchived has archived say whether a project is there and archived, so its
 // float's shells are closed. One that can't be found isn't: the projects may
 // not have been readable, which mustn't end what runs in them.
@@ -242,12 +251,51 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	return ts.reopen(id, index, focused, false)
+	return ts.reopen(id, index, focused, false, false)
+}
+
+// goneFolder is why a tab isn't reopened by a caller that asks first: its
+// folder, Was, has gone. Dir is where it can open instead (see insteadOf).
+type goneFolder struct{ Tab, Name, Was, Dir string }
+
+func (e *goneFolder) Error() string { return tildePath(e.Was, os.Getenv("HOME")) + " has gone" }
+
+// offer says where it can open instead.
+func (e *goneFolder) offer() string {
+	to := inFolder(e.Dir)
+	if to != yourHome {
+		to += ", the main folder of its repo"
+	}
+	return e.Error() + ". It can open in " + to + "."
+}
+
+const yourHome = "your home folder"
+
+// inFolder is dir as a sentence has it.
+func inFolder(dir string) string {
+	if home, _ := os.UserHomeDir(); dir == home {
+		return yourHome
+	}
+	return tildePath(dir, os.Getenv("HOME"))
+}
+
+// insteadOf is where closed tab rec opens when its folder has gone: its repo's
+// main folder, for one that was in a worktree or a folder inside it, else the
+// home folder. gone is false while its folder is there.
+func insteadOf(rec store.TabRecord) (dir string, gone bool) {
+	if rec.Cwd == "" || isFolder(rec.Cwd) {
+		return rec.Cwd, false
+	}
+	if rec.Repo != "" && isFolder(rec.Repo) {
+		return rec.Repo, true
+	}
+	return usableDir(rec.Cwd), true
 }
 
 // reopen is Reopen, with retry for the second try of a Claude whose resume
-// failed.
-func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopened, error) {
+// failed. With ask, a tab whose folder has gone stays closed, and the error is
+// a goneFolder.
+func (ts *Tabs) reopen(id string, index int, focused string, retry, ask bool) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -321,11 +369,15 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 			return Reopened{}, errStillComing
 		}
 	}
-	rec, _ := ts.restored(c.Record)
 	got := Reopened{Was: c.Record.ID}
-	if c.Record.Cwd != "" && rec.Cwd != c.Record.Cwd {
-		got.Moved = c.Record.Cwd
+	if dir, gone := insteadOf(c.Record); gone {
+		if ask {
+			back = true
+			return Reopened{}, &goneFolder{c.Record.ID, tabTitle(c.Record), c.Record.Cwd, dir}
+		}
+		got.Moved, c.Record.Cwd = c.Record.Cwd, dir
 	}
+	rec, _ := ts.restored(c.Record)
 	rec.ID, rec.Order = newID(), 0
 	ts.mu.Lock()
 	live := ts.projectLive
@@ -375,10 +427,17 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
+	carry, carryBack := ts.carryOver, func() {}
 	ts.mu.Unlock()
+	if carry != nil && rec.ProjectID != "" {
+		carryBack = carry(rec.ProjectID, was.ID, rec.ID)
+	}
 	tab, err := ts.addIn(rec, after, family)
 	if err != nil {
-		if back = !errors.Is(err, errLeftRunning); !back {
+		if back = !errors.Is(err, errLeftRunning); back {
+			carryBack()
+		}
+		if !back {
 			now, opened = rec.ID, rec
 		} else if rec.Kind == "claude" && rec.Key == "main" && !errors.Is(err, errStopping) && cantRun("", rec.Argv[0]) != nil {
 			if why := ts.harnessNeeds(); why != nil {
@@ -502,11 +561,16 @@ func (c *client) reopen(m protocol.Message) {
 	var got Reopened
 	var err error
 	if m.Session != "" {
-		got, err = c.srv.tabs.ReopenConversation(m.Session, c.onNow())
+		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), m.AskFolder)
 	} else {
-		got, err = c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, m.AskFolder)
 	}
+	var gone *goneFolder
 	switch {
+	case errors.As(err, &gone):
+		c.send(protocol.Message{Type: protocol.TypeFolderGone, ID: m.ID, Tab: gone.Tab, Session: m.Session,
+			Name: gone.Name, Text: gone.offer(), Path: gone.Dir})
+		return
 	case errors.Is(err, errNoClosed):
 		c.fail(m.ID, err.Error())
 		return
@@ -525,9 +589,9 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.sendTabsTo([]*client{c})
 	c.answerNew(m.ID, got.Tab.Record.ID)
 	c.goTo(got.Tab.Record.ID)
-	if got.Moved != "" {
+	if cwd := got.Tab.Record.Cwd; got.Moved != "" && cwd != m.Path { // else the user has just said yes to it
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",
-			Text: tildePath(got.Moved, os.Getenv("HOME")) + " has gone, so it opened in your home folder"})
+			Text: tildePath(got.Moved, os.Getenv("HOME")) + " has gone, so it opened in " + inFolder(cwd)})
 	}
 }
 
@@ -587,7 +651,7 @@ func (s *Server) reopenFor(from store.TabRecord, pid int, a reopenArgs) (map[str
 	s.reopened(got)
 	out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
 	if got.Moved != "" {
-		out["moved"] = got.Moved
+		out["moved"], out["folder"] = got.Moved, got.Tab.Record.Cwd
 	}
 	return out, nil
 }
@@ -688,11 +752,35 @@ func (s *Server) projectClosed(id string) bool {
 	return ok && p.Archived && !p.TabsKept
 }
 
-// reopened brings back the archived project a reopened tab came back in,
-// notes a main agent that is back as its project's,
-// and carries what the forum knows of the tab under its old id (the posts
-// it was given or woken for) over to its new one, so the hook doesn't give
-// them again.
+// carryMarks moves what project's forum knows of tab was (the posts it was
+// given or woken for) to now, its id once it's reopened, so it isn't given them
+// again. That's done before its program starts, as an agent that is idle at once
+// is typed what it seems not to have had. back undoes it.
+func (s *Server) carryMarks(project, was, now string) (back func()) {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		log.Printf("server: can't tell which posts reopened tab %s has had, so it may be given some again: %v", now, err)
+		return func() {}
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	m := pf.marksOf(was)
+	m.Was = append(m.Was, was)
+	pf.marks[now] = m
+	delete(pf.marks, was)
+	pf.save()
+	return func() {
+		pf.mu.Lock()
+		defer pf.mu.Unlock()
+		m.Was = slices.DeleteFunc(m.Was, func(id string) bool { return id == was })
+		pf.marks[was] = m
+		delete(pf.marks, now)
+		pf.save()
+	}
+}
+
+// reopened brings back the archived project a reopened tab came back in, and
+// notes a main agent that is back as its project's.
 func (s *Server) reopened(got Reopened) {
 	if got.Existing && got.Tab != nil {
 		s.bringBackKept(got.Tab.Record.ProjectID)
@@ -710,17 +798,6 @@ func (s *Server) reopened(got Reopened) {
 			log.Printf("server: can't note that %s's main agent is open again: %v", r.ProjectID, err)
 		}
 	}
-	pf, err := s.forumFor(got.Tab.Record.ProjectID)
-	if err != nil {
-		return
-	}
-	pf.mu.Lock()
-	defer pf.mu.Unlock()
-	m := pf.marksOf(got.Was)
-	m.Was = append(m.Was, got.Was)
-	pf.marks[got.Tab.Record.ID] = m
-	delete(pf.marks, got.Was)
-	pf.save()
 }
 
 // tildePath is path with home written as ~.

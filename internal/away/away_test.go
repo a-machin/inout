@@ -389,3 +389,85 @@ func TestTheBranchAMergeNames(t *testing.T) {
 		}
 	}
 }
+
+func needsHim(id, tab, text string, at int64) work.Post {
+	return work.Post{ID: id, At: at, From: work.From{Tab: tab, Key: tab, Title: "Login page"}, Kind: "question", Text: text, Summary: text, NeedsUser: true}
+}
+
+func reply(id, to, key, tab, kind, text string) work.Post {
+	return work.Post{ID: id, At: day(12), From: work.From{Key: key, Tab: tab}, Kind: kind, Text: text, ReplyTo: to}
+}
+
+// A post that says it needs Ash is a question until it's answered: by him, by
+// a main agent saying it's settled, or in the decisions pane.
+func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
+	const asks = "Which colour should the login button be?"
+	pane := func(state string, answered int64) Decision {
+		d := question("d1", "s", day(10))
+		d.Title, d.State, d.AnsweredAt = "The colour of the login button", state, answered
+		return d
+	}
+	other := question("d1", "s", day(10))
+	other.Title = "Whether to keep the old form"
+	closed := session("s", "p")
+	closed.Open, closed.OnPurpose, closed.ClosedAt = false, true, day(14)
+	flagged := session("s", "p")
+	flagged.Waiting, flagged.Asks = true, "Which colour for the login button?"
+	near := pane("sent", day(12))
+	near.Title = "Which colour for the logout button"
+	for name, c := range map[string]struct {
+		later     []work.Post
+		decisions []Decision
+		session   Session
+		want      string // the questions' kinds
+		why       string
+	}{
+		"nobody answered":                     {want: "post"},
+		"he replied":                          {later: []work.Post{reply("p2", "p1", "A", "", "note", "green")}},
+		"he replied to an answer":             {later: []work.Post{reply("p2", "p1", "1B", "x", "note", "either"), reply("p3", "p2", "A", "", "note", "green")}},
+		"he wrote something else":             {later: []work.Post{reply("p2", "", "A", "", "note", "green")}, want: "post"},
+		"a main agent says it's settled":      {later: []work.Post{reply("p2", "p1", "main", "m", "status", "Settled: green.")}},
+		"a main agent says it'll ask":         {later: []work.Post{reply("p2", "p1", "main", "m", "note", "I'll ask.")}, want: "post"},
+		"another session says it's settled":   {later: []work.Post{reply("p2", "p1", "1B", "x", "status", "Settled: green.")}, want: "post"},
+		"it says so itself":                   {later: []work.Post{reply("p2", "p1", "s", "s", "status", "Settled: green.")}},
+		"asked again":                         {later: []work.Post{func() work.Post { p := needsHim("p2", "s", asks, day(12)); p.ReplyTo = "p1"; return p }()}, want: "post"},
+		"in the pane too, open":               {decisions: []Decision{pane("open", 0)}, want: "question"},
+		"in the pane too, answered":           {decisions: []Decision{pane("sent", day(12))}},
+		"answered in the pane before":         {decisions: []Decision{pane("sent", day(9))}, want: "post"},
+		"something else is open in the pane":  {decisions: []Decision{other}, want: "question post"},
+		"one much like it is answered":        {decisions: []Decision{near}, want: "post"},
+		"flagged on the tab too":              {session: flagged, want: "asks"},
+		"its session was closed since":        {session: closed, want: "post", why: "the session was closed on 14 Dec"},
+		"its session isn't known, still asks": {session: session("other", "p"), want: "post"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.session.ID == "" {
+				c.session = session("s", "p")
+			}
+			p := project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{c.session}, Decisions: c.decisions,
+				Posts: map[string][]work.Post{"p": append([]work.Post{needsHim("p1", "s", asks, day(10))}, c.later...)}}), "p")
+			if got := kinds(p.Questions); got != c.want {
+				t.Fatalf("questions %q, want %q: %+v", got, c.want, p.Questions)
+			}
+			if c.want != "" && p.Questions[len(p.Questions)-1].Why != c.why {
+				t.Errorf("why %q", p.Questions[len(p.Questions)-1].Why)
+			}
+			if c.want == "post" && (p.Questions[0].Post == "" || p.Questions[0].Tab != "" || p.Finished != (c.why != "")) {
+				t.Errorf("%+v, finished %v", p.Questions[0], p.Finished)
+			}
+			if c.want == "post" && strings.Contains(kinds(p.Facts), "post") && c.later == nil {
+				t.Errorf("it's a question and something that happened: %+v", p.Facts)
+			}
+		})
+	}
+}
+
+// One that names its decision is that question, whatever its words.
+func TestAPostThatNamesItsDecisionIsCountedOnce(t *testing.T) {
+	d := question("d7", "s", day(10))
+	p := project(t, build(Input{Projects: []Project{{ID: "p"}}, Sessions: []Session{session("s", "p")}, Decisions: []Decision{d},
+		Posts: map[string][]work.Post{"p": {needsHim("p1", "main", "The help pages need a name. Asked in d7.", day(10))}}}), "p")
+	if got := kinds(p.Questions); got != "question" {
+		t.Fatalf("questions %q", got)
+	}
+}

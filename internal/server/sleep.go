@@ -195,7 +195,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 		return false
 	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false
-	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || r.Draft:
+	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || c.InChat() != "" || c.Pending != "" || r.Draft:
 		return false
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell
@@ -261,10 +261,14 @@ func (s *Server) wakeAsleep(id string) {
 		defer s.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
 		var err error
 		for range 90 { // a reload of the tab may be under way
-			if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
+			t := s.tabs.Get(id)
+			if t == nil || !t.Record.Asleep {
 				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
+				if dir, gone := insteadOf(t.Record); gone {
+					s.toast(s.whichTab(t.Record) + ": " + tildePath(t.Record.Cwd, os.Getenv("HOME")) + " has gone, so it woke in " + inFolder(dir))
+				}
 				s.watchWaking(id)
 				return
 			}

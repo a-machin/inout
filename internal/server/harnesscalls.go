@@ -419,7 +419,7 @@ func (s *Server) projectsList() []projectSummary {
 				continue
 			}
 			sum.Sessions++
-			if c != nil && (c.State == claude.NeedsYou || c.State == claude.Error) {
+			if c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.InChat() != "") {
 				sum.Waiting++
 			}
 		}
@@ -1312,7 +1312,9 @@ const waitingOnUser = " is waiting on the user"
 func sessionBusy(r store.TabRecord) string {
 	var state claude.State
 	if c := doing(r); c != nil {
-		state = c.State
+		if state = c.State; state != claude.Working {
+			state, _ = c.Shows()
+		}
 	}
 	switch {
 	case state == claude.Working:

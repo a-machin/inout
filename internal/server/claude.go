@@ -87,10 +87,14 @@ func (s *Server) registerClaudeCalls() {
 		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
 			time.Sleep(10 * time.Millisecond)
 		}
+		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
 		ans := s.handOver(caller, a.Event)
+		if a.Event.InChat != nil {
+			go s.askedInChat(caller, a.Event)
+		}
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
@@ -231,6 +235,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		session := en.tab.Record.ClaudeSession
 		if e.Name == "UserPromptSubmit" {
 			en.promptedAt = now
+			e.Own = en.ownLocked(e.Prompt)
 		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {
@@ -277,6 +282,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
+		case effect.Became == claude.Done && after.Claude.Pending != "":
+			// Whether it has finished or needs A isn't known yet (see askedInChat).
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
 		case effect.Became == claude.Error:
@@ -659,7 +666,8 @@ type lookArgs struct {
 
 // look lights tab id up with line (inout look). A window on the tab only
 // shows the line (every window on it does), and the answer is "shown";
-// otherwise the tab keeps the line until a window goes to it, and the answer
+// otherwise, or with A in another app, the tab keeps the line until a window
+// goes to it or A comes back, and the answer
 // is "flagged". Either way the tab is marked as flagged by Claude this turn.
 // told says that another tab's session, a main agent, raised it.
 func (s *Server) look(id, line string, told bool) (string, error) {
@@ -675,7 +683,7 @@ func (s *Server) look(id, line string, told bool) (string, error) {
 	} else {
 		id = s.lookTab(id)
 	}
-	if on := seeing(id); len(on) > 0 {
+	if on := lookedAt(seeing(id)); len(on) > 0 {
 		s.tabs.flagLook(id, "", told)
 		for _, w := range on {
 			w.note(id, line)
@@ -684,7 +692,7 @@ func (s *Server) look(id, line string, told bool) (string, error) {
 	}
 	s.tabs.flagLook(id, line, told)
 	// A window that went to the tab meanwhile may have missed the line.
-	if on := seeing(id); len(on) > 0 {
+	if on := lookedAt(seeing(id)); len(on) > 0 {
 		if line := s.tabs.takeLook(id); line != "" {
 			for _, w := range on {
 				w.note(id, line)
@@ -708,12 +716,13 @@ const (
 var errFlagNotOwn = errors.New("a main agent raised this flag, so only a main agent can clear it: tell it if it's settled")
 
 // clearFlag puts out tab id's flag for the session in tab caller, as it is
-// settled: its own, or any for a main agent. A question the tab has up, or
+// settled: its own, or any for a main agent, and what it asked in chat. A question the tab has up, or
 // what a plugin calls for A about, stays.
 func (s *Server) clearFlag(caller, id string) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
+	asked := s.clearInChat(id) // kept with the session itself, in a float too
 	if !s.isShell(id) {
 		id = s.lookTab(id) // where look put it
 	}
@@ -750,6 +759,12 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		r.Claude = &next
 		return true
 	})
+	if asked && refused {
+		return flagLeft, nil
+	}
+	if asked && said == noFlag {
+		return flagCleared, nil
+	}
 	if refused {
 		return "", errFlagNotOwn
 	}
@@ -786,13 +801,22 @@ func (s *Server) windowsOn(id string) []*client {
 	return on
 }
 
+// lookedAt is those of on whose window A is in, rather than in another app.
+func lookedAt(on []*client) []*client {
+	return slices.DeleteFunc(on, func(c *client) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.behind
+	})
+}
+
 // paneSeenFor is how long after A last used InOut a pane without the keys
 // still counts as seen. After that A may be in another app.
 const paneSeenFor = time.Minute
 
 // paneSeen is whether A can see tab id's news for itself, in a pane without
-// the keys: nothing covers it, no float is open over the panes, and A has
-// used InOut just now.
+// the keys: nothing covers it, no float is open over the panes, and A is in
+// InOut and has used it just now.
 func (s *Server) paneSeen(id string) bool {
 	s.mu.Lock()
 	last := s.lastInput
@@ -800,7 +824,7 @@ func (s *Server) paneSeen(id string) bool {
 	if s.clock().Sub(last) >= paneSeenFor {
 		return false
 	}
-	return slices.ContainsFunc(s.usersWindows(), func(c *client) bool {
+	return slices.ContainsFunc(lookedAt(s.usersWindows()), func(c *client) bool {
 		c.mu.Lock()
 		over := c.focused != c.base
 		c.mu.Unlock()
@@ -926,8 +950,8 @@ func (c *client) note(id, line string) {
 // scratch shell puts out its own flag, and leaves its owner's for when A
 // goes there.
 func (c *client) arrived(focused string) {
-	if focused == "" {
-		return
+	if focused == "" || len(lookedAt([]*client{c})) == 0 {
+		return // what waits there does until A is back
 	}
 	id := c.on(focused)
 	lit := []string{id}

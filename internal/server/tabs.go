@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/progstatus"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -96,6 +97,9 @@ type Tab struct {
 	// Started is when an agent other than Claude last said something that
 	// shows it at work, or a turn of it ending. Not saved.
 	Started time.Time
+	// Ended is how its last turn ended by its signal, "" when that isn't known,
+	// as after a restart. Not saved.
+	Ended progstatus.End
 	// Reported is whether what is in the tab's shell has said what it's doing,
 	// as only an agent does. False again once the shell has its terminal back.
 	Reported bool
@@ -166,6 +170,7 @@ type entry struct {
 	readingContext bool                  // a read of it is going
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
+	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
 	restLook       restLook              // what findClaudes last saw of it
 	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
@@ -216,7 +221,7 @@ type Tabs struct {
 	startMu    sync.RWMutex             // held to read while Start brings back a record, of which one macOS holds up may go beside others
 	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
 	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
-	notesMu    sync.Mutex               // held while a notes tab is found or opened
+	notesLocks map[string]*sync.Mutex   // per project, held while its notes tab is found or opened; see lockNotes
 	unpinned   []unpinned               // pins agents removed, oldest first (see takePin)
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
@@ -287,6 +292,10 @@ type Tabs struct {
 	// projectLive is the server's answer to whether a project is still
 	// open, under mu; nil (no server) takes every project as open.
 	projectLive func(id string) bool
+	// carryOver has the server move what it keeps under a closed tab's id to
+	// its new one, before the program starts, under mu; nil with no server.
+	// back undoes that.
+	carryOver func(project, was, now string) (back func())
 	// projectArchived is the server's answer to whether a project is there
 	// and archived, under mu; nil (no server) takes none as archived.
 	projectArchived func(id string) bool
@@ -2011,10 +2020,11 @@ func (ts *Tabs) refreshRepo(id string) {
 
 // resolveRepo sets the tab's repo for cwd. Outside git a folder is not
 // a repo: the tab is named for the folder, takes no colour (the app draws
-// it muted) and nothing is saved in repos.json. While git can't say, a tab
-// keeps the repo it's known to be in.
+// it muted) and nothing is saved in repos.json. While git can't say, or once
+// the folder has gone, a tab keeps the repo it's known to be in.
 func (ts *Tabs) resolveRepo(id, cwd string) {
 	root, answered := ts.roots.of(cwd)
+	gone := root == "" && !isFolder(cwd)
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	// A lookup that finishes after the tab went, or the server began
@@ -2027,6 +2037,9 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 	repo, colour, picked := cwd, "", false
 	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && ts.hasColourLocked(known) {
 		root = known
+	}
+	if known := e.tab.Record.Repo; gone && known != cwd {
+		root = known // a folder that has gone isn't in git, and its tab was
 	}
 	if root != "" {
 		repo = root

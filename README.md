@@ -361,6 +361,8 @@ Each project has what it's for, what happened (merges, sessions that finished, s
 
 The arrows move. `space` opens a count to its list, and a line to where it came from: the commit, the post, the decision, or the session and when its summary was written. `enter` goes there when there's somewhere to go, `w` shows Catch me up as usual, and `esc` closes.
 
+Its questions are the ones open in the decisions pane, what a session is waiting on, and forum posts marked as needing you with no answer. A post counts as answered once you reply, its author or a main agent replies that it's settled, or the same question is answered in the decisions pane. One asked in two places is counted once.
+
 A question is folded away as one that no longer matters only when that's on record: its session was closed after it was asked, its branch was merged since or deleted, or a later answered question says it replaced this one. Each gives its reason, and `z` shows them all. None is answered or closed for you.
 
 It's put together from InOut's own records and git, with no model, so it uses no tokens. Merges are those on the repo's main branch, here and on origin as last fetched. When something can't be read, the page says so.
@@ -419,7 +421,9 @@ Two goes at one job aren't marked as having [changed the same place](#claude-in-
 
 "Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
-Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed, and nothing is ever closed.
+Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed to a Claude, and nothing is ever closed.
+
+Another agent, such as Codex, can't be told part way through a turn. InOut types the request there as its turn ends, and it gets one more turn to commit in. The page names any it couldn't ask: one that never says what it's doing, one with something half typed in it, or one whose turn failed or that you may have stopped with `esc`. Letting them carry on works the same way, and a session you've given something else since isn't told. A project's usage budget is for your Claude plan, so it only stops Claude sessions.
 
 A page in the session panel ticks them off, going by git and not by what the session says: "all committed", "3 files not committed", "in the middle of a merge", or how long it has been finishing. After 15 minutes a row says it wasn't finished in time. Pick the command again to go back to the page.
 
@@ -605,7 +609,7 @@ A pane that fills the panel still does when you go to another tab and come back.
 
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
-- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
+- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you're in another app, you haven't used InOut for a minute, or something covers the pane.
 - **Decisions:** with the decisions plugin, one decisions strip runs under the whole split. It's for the pane with your keys, and its border says which that is.
 - **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 
@@ -693,7 +697,7 @@ What comes back:
 - **A Claude tab** resumes its conversation, under its name if it had one. So does a project's main agent you left with `/exit`. If that conversation is already open in another tab, the window goes there instead.
 - **Any other tab** is a fresh shell in its folder, with nothing run again. It says what last ran in it until something else does (`zsh · ran npm run dev`), as a shell does after a Mac restart. Only the program and up to two plain words are kept, never flags or anything that could be a password, so `mysql -u root -phunter2` is `mysql …`.
 - **Where it goes:** after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on. The window moves to it.
-- **A folder that has gone** since means it opens in your home folder, and a toast says so.
+- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder. A sleeping session wakes there without asking, and InOut says so.
 
 Less common:
 
@@ -849,7 +853,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 
 | At the right | Means |
 | --- | --- |
-| `●` | Claude needs you: a permission prompt or a question. Typing in the tab sets it back to working |
+| `●` | Claude needs you: a permission prompt or a question. Typing in the tab sets it back to working, unless it [asked in its reply](#a-question-in-a-reply) |
 | `◌4m` | Working, and for how long |
 | `✗` | Stopped part way through: a request failed or it reached a usage limit. The Session block says which (`✗ stopped: usage limit until 9pm`) |
 | `‖` | Paused: you stopped it with `esc` |
@@ -947,11 +951,23 @@ Typing searches the list as you go, on the text each row shows (a pull request s
 
 `ctrl+p` on the highlighted link, or clicking the 📌 at the right of its row, pins it to the top of the list in the accent colour, and the same again unpins it. Pins survive restarts and stay after the link has scrolled away. In a Claude tab they belong to the Claude session, otherwise to the tab. A pin made in a tab before Claude started there belongs to the tab, so once Claude runs the list shows the session's pins instead and that pin can seem to vanish until Claude leaves. Claude's record keeps its own links section of tickets and pull requests, as before.
 
-When no window is on the tab, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. One that needs you has asked something, flagged its tab, or is held up on a decision. A question always sends one. A flag and a decision within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound and when it's quiet, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
+When no window is on the tab, or InOut is behind another app, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound and when it's quiet, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
 
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 
 InOut runs alongside the floatterm, the floating terminal in nvim that InOut replaces. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
+
+## A question in a reply
+
+A Claude session that ends its turn by asking you something in its reply needs you, as one with a question box up does, and its row says what it asked. It counts as a question when:
+
+- the reply's last sentence ends in a question mark
+- two or more items of a list do, with no more than a sentence after them
+- a sentence anywhere in it is a question that starts "Should I", "Do you want", "Want me to", "Can I", "Would you prefer" or "Which would you prefer"
+
+An offer to carry on ("Shall I continue?") or to start something ("What do you want to work on?") doesn't count, and nor does anything in code. "Shall I go ahead and delete it?" does. It stops needing you once the session gets a message, from you or another session, or the session clears it, or a plugin says it's settled. Going to the tab doesn't clear it. Nor does a turn Claude starts by itself, such as when something it left running ends, or what InOut types there by itself, such as that a wait has ended or a forum post has come. You're told once for each question. When a plugin such as Decisions sends Claude back to ask in its own pane, or says the question is already there, the reply isn't counted as well.
+
+InOut works this out from the text of the reply, on `low` as on `high`, and asks no model.
 
 ## Notes, Claude's record and quick questions
 
@@ -1211,6 +1227,8 @@ A program says which tab it's in with `INOUT_TAB_ID`, which it could set to any 
 
 Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. It then asks you, once for each program, whether it's in that tab. Until you say yes it's refused, and a Claude is told why at its next prompt. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
 
+If you or a script run a second InOut, say to try a build, a command goes to the InOut whose tab it runs in, as `INOUT_SOCKET` says. When `HOME`, `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` points at a different one, the command is refused and says which is which, so nothing meant for the second is done in the first. Claude's hooks still go to the tab's, so a Claude you run with another `HOME` keeps its state in the list. To use the second, clear `INOUT_SOCKET` and `INOUT_TAB_ID`. In this repo, `scripts/throwaway` starts one with folders of its own and stops only what it started.
+
 A plugin's own program isn't in any tab. InOut started it, so it doesn't ask you which tab it's in. A plugin allowed to read your tabs can list your projects, and it can't do anything as one of your tabs, or as you: a command such as `inout plugin remove` is refused when a plugin runs it. So is one InOut can't trace to a program while plugins are running.
 
 `inout tab closed` and `inout tab reopen` go by the same check. In a shell of yours they cover every tab that closed, as they do for the harness and main agents. For any other session they cover the tabs it opened and those of its own project or repo.
@@ -1265,7 +1283,7 @@ InOut knows a main agent by its own record of the tab, and checks that the call 
 | `tabs.input` | Type into a tab, only while answering a Claude's tool call and only into a tab that Claude could type into itself |
 | `tabs.type` | Ask to type into any tab. You're taken to the tab and say yes or no first |
 | `tabs.decorate` | Write text on a session's row in the sessions list, in the Session block and in the bottom bar |
-| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
+| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included), and say that a question a session asked in chat is settled, or is one of the plugin's own |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which gets it at its next hook |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work |
@@ -1421,7 +1439,6 @@ What each setting does, by its name in `settings.json`:
 - **`tokenUse`**: `low` stops what InOut spends of your plan by itself, for when you're near a limit. It's off straight away, and `high` turns it all on again without making up for what was missed. What your own sessions use doesn't change, and that's usually far more. Settings says about how much InOut's own calls come to in a day, once it has counted a full one. On `low`:
   - No session's summary is written, and no quick question's answer card. The last one stays, with the time it was written. "Summary off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
   - No session is asked its [closing questions](#closing-questions) by itself, even with `askClosingQuestions` on. You can still ask one by hand.
-  - A session that asks you something in its reply is flagged only when the reply's last line ends in a question mark, so you can miss one that's put another way.
   - No session is asked to answer your message point by point.
   - The weekly suggestions don't start by themselves, and one InOut had started ends. `inout improve run` still starts one when you run it yourself, and that one carries on.
   - The harness and your standing projects' main agents open without their first message, and wait for yours. A main agent isn't asked to write what its project is about.

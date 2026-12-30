@@ -41,6 +41,10 @@ func main() {
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
+	switch cmd {
+	case "hook", "usage", "plugin-hook", "deliveries": // what Claude's hooks and InOut's mod in it run
+		client.GoByTab()
+	}
 	var err error
 	switch cmd {
 	case "":

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/client"
 )
 
 var lookFlags = []flagDoc{
@@ -68,6 +70,9 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 	err := call(ctx, "look", tab, lookArgs{Text: text}, &answer)
 	if clear && err != nil {
 		return fail("the flag isn't cleared: " + err.Error())
+	}
+	if errors.Is(err, client.ErrTwoInOuts) {
+		return fail(err.Error())
 	}
 	if err != nil || answer == "" {
 		return fail("InOut didn't take it: say it in your reply")

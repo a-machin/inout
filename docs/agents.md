@@ -81,7 +81,7 @@ make; inout report done
 
 An agent that does neither shows no state. In a tab InOut started it in, Enter is always left out of what other sessions send it. One you typed in a shell is any other program to InOut until it first says something.
 
-If your agent uses `inout report`, have it say `working` when it starts on a prompt and `done` or `idle` when it stops. After Enter is pressed there, InOut waits for its next report before pressing Enter again.
+If your agent uses `inout report`, have it say `working` when it starts on a prompt, `done` when it has finished and `idle` when you stopped it. "Have all sessions finish up and stop" types its request only after `done`, as InOut can't tell otherwise that the turn ended by itself. After Enter is pressed there, InOut waits for its next report before pressing Enter again.
 
 ## Carrying on after a restart
 

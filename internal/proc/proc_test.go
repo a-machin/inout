@@ -187,3 +187,22 @@ func TestStarted(t *testing.T) {
 		t.Errorf("no process started at %v", at)
 	}
 }
+
+func TestProgramHasTheFolderOfOneFoundOnPath(t *testing.T) {
+	path, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command(path, "60")
+	c.Args[0] = "sleep" // as a shell starts it
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { c.Process.Kill(); c.Wait() }()
+	if got := Program(c.Process.Pid); !strings.Contains(got, "/") {
+		t.Fatalf("Program = %q, want where it is (%s)", got, path)
+	}
+	if got := Program(0); got != "" {
+		t.Fatalf("Program(0) = %q", got)
+	}
+}

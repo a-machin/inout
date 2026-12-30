@@ -137,7 +137,7 @@ func (s *Server) registerFindCalls() {
 		s.reopened(got)
 		out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
 		if got.Moved != "" {
-			out["moved"] = got.Moved
+			out["moved"], out["folder"] = got.Moved, got.Tab.Record.Cwd
 		}
 		return out, nil
 	}

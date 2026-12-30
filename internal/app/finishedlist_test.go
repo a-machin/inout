@@ -186,3 +186,26 @@ func TestFinishedListAsksANewServer(t *testing.T) {
 		t.Fatalf("asked %+v:\n%s", ask, h.plain())
 	}
 }
+
+// Until the first answer has come, x says InOut is still looking.
+func TestReadyToCloseSaysItsStillLooking(t *testing.T) {
+	h := col1Window(t, overviewProjects, overviewTabs(6), "s0")
+	h.srv.finishes = true
+	h.srv.take()
+	h.press("ctrl+b", "w", "x")
+	if got := h.m.notice; got != "Still looking for sessions that are ready to close" {
+		t.Errorf("before the answer: %q", got)
+	}
+	h.saysFinished("")
+	h.press("x")
+	if got := h.m.notice; got != "No sessions look ready to close" {
+		t.Errorf("with none: %q", got)
+	}
+	// One that connects to a server that can't say doesn't look for ever.
+	h.m.overviewUp().askFinished(h.m, nil)
+	h.srv = newFake()
+	h.update(reconnectedMsg{srv: h.srv})
+	if h.m.overviewUp().done.asking {
+		t.Error("still looking, with nobody asked")
+	}
+}
