@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log"
 	"net"
 	"os"
@@ -240,9 +241,12 @@ main.host(0x1)
 	if strings.Contains(got, "surprise") || strings.Contains(got, "Friday") || strings.Count(got, "\n") > 200 {
 		t.Errorf("logged %d lines: %.400s", strings.Count(got, "\n"), got)
 	}
-	logShared(strings.NewReader("panic: runtime error: index out of range [5] with length 3\n"))
+	logShared(strings.NewReader("panic: runtime error: index out of range [5] with length 3\n\tpanic: the surprise party\n"))
 	if !strings.Contains(said.String(), "index out of range") {
 		t.Error("what Go itself says of a crash is left out")
+	}
+	if strings.Contains(said.String(), "surprise") {
+		t.Error("a panic during another is logged")
 	}
 }
 
@@ -253,4 +257,64 @@ func askShared(nc net.Conn, tab string) string {
 		return "failed: " + err.Error()
 	}
 	return no
+}
+
+// One that has stopped answering, but hasn't ended, is ended, and the next session has a
+// new one. One whose sessions are only waiting for a call isn't.
+func TestASharedProgramThatHangs(t *testing.T) {
+	was := sharedAsk
+	sharedAsk = 100 * time.Millisecond
+	defer func() { sharedAsk = was }()
+	said := keepLog(t)
+	runs := sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	finish := make(chan struct{})
+	srv.callsBy["notes-path"] = func(string, int, json.RawMessage) (any, error) { <-finish; return "there", nil }
+	cs := toolsOf(t, dial, ids["agent"], "/")
+	time.AfterFunc(20*sharedAsk, func() { close(finish) })
+	if says, _ := useTool(t, cs, "notes_path", nil); says != "there" {
+		t.Errorf("a slow call was told %q", says)
+	}
+	hung := runs()[0]
+	must(t, syscall.Kill(hung, syscall.SIGSTOP))
+	eventually(t, busy, "it to go", func() bool { return !alive(hung) })
+	eventually(t, busy, "a new one", func() bool { return askShared(dial(), ids["agent"]) == "" })
+	if n := len(runs()); n != 2 {
+		t.Errorf("%d were started", n)
+	}
+	if !strings.Contains(said.String(), "stopped answering") {
+		t.Errorf("the log doesn't say so:\n%s", said)
+	}
+	srv.stopTools()
+}
+
+// With sessions connected and no window, nothing takes a session for one: what's done
+// for windows, at every change to a tab and every minute, has none to do it for.
+func TestSessionsArentWindows(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.conn.Close()
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	cs := toolsOf(t, dial, ids["agent"], "/")
+	toolsOf(t, dial, ids["agent"], "/")
+	eventually(t, busy, "the connections that can be windows to go", func() bool { return len(srv.clientsNow()) == 0 })
+	if n := len(srv.windows()); n != 0 {
+		t.Errorf("%d windows", n)
+	}
+	if srv.shownInWindow(ids["agent"]) || srv.canAsk() {
+		t.Error("a session is taken for a window")
+	}
+	select {
+	case <-srv.windowLeft: // the window's own
+	default:
+	}
+	srv.mu.Lock()
+	sessions := len(srv.sessions)
+	srv.mu.Unlock()
+	if sessions != 2 {
+		t.Errorf("%d sessions", sessions)
+	}
+	if says, bad := useTool(t, cs, "whoami", nil); bad {
+		t.Error(says)
+	}
 }

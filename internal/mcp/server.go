@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -518,15 +519,33 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
 			continue
 		}
+		if !s.addPluginTool(m, t) {
+			continue
+		}
 		s.hasMu.Lock()
 		if s.has == nil {
 			s.has = map[string]bool{}
 		}
 		s.has[t.Name] = true
 		s.hasMu.Unlock()
-		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
 	}
 	return nil
+}
+
+// leftOut is the plugins' tools the library wouldn't take, each logged once.
+var leftOut sync.Map
+
+// addPluginTool adds t, unless the library panics at its schema.
+func (s *server) addPluginTool(m *sdk.Server, t pluginTool) (added bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			if _, said := leftOut.LoadOrStore(t.Name, true); !said {
+				log.Printf("mcp: the plugin's tool %s is left out, as its schema can't be used", t.Name)
+			}
+		}
+	}()
+	m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
+	return true
 }
 
 // hasPlugins is whether it has been given a plugin's tool called name.

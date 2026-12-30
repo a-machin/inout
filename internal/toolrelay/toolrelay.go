@@ -35,13 +35,15 @@ const (
 	// openWait is how long it has for Claude's opening message, for which it asks
 	// the plugins for their tools.
 	openWait = 10 * time.Second
-	// A cut connection is tried again after firstAgain, then twice as long each
-	// time up to lastAgain.
-	firstAgain = 200 * time.Millisecond
-	lastAgain  = 30 * time.Second
 	// bigLine is a message long enough for its memory to be given back at once.
 	bigLine = 64 << 10
 )
+
+// A cut connection is tried again after firstAgain, then twice as long each time up to
+// lastAgain. Tests shorten the first.
+var firstAgain = 200 * time.Millisecond
+
+const lastAgain = 30 * time.Second
 
 // AnswerWait is how long the server has to take the connection, which waits for a
 // tab that's coming back and for the shared program to start. Claude gives its MCP
@@ -56,6 +58,7 @@ const MaxMessage = 4 << 20
 // What Claude is told.
 const (
 	noServer = "InOut isn't running." // as the tools say themselves
+	cantRun  = "InOut's tools keep ending as they start in this session, so nothing was done."
 	tooLong  = "That's over 4 MB, which is the most InOut's tools take at once, so nothing was done."
 	cutOff   = "The connection to InOut was cut during this call, as when InOut restarts, so it may or may not have been done. Check before doing it again."
 )
@@ -76,6 +79,10 @@ type Session struct {
 // crashes is how many times that program may end with a message of this session's
 // under way before the session has a whole one of its own, as it may be the cause.
 const crashes = 2
+
+// wholeTries is how many whole programs are started one after another with no answer
+// from any. After that one is only started when Claude asks for something.
+const wholeTries = 5
 
 // errOlder is an InOut that doesn't run the tools for a program like this one.
 var errOlder = errors.New("this InOut doesn't know the call")
@@ -127,6 +134,7 @@ type relay struct {
 	run     string              // which run of InOut's the last connection was to
 	midway  bool                // that was cut with something of Claude's under way
 	crashed int                 // times it was, by the shared program ending
+	wholes  int                 // whole programs started since one last answered
 }
 
 // Main is `inout-hold tools`. It returns only once Claude has gone, or when it has
@@ -224,13 +232,13 @@ func (r *relay) fromClaude(line []byte) {
 	if m.Method == "notifications/cancelled" {
 		delete(r.waiting, string(m.Params.RequestID)) // it gets no answer
 	}
-	held := m.Method == "tools/list"
-	if to == nil && request && !opening && !held {
+	held := r.again && (opening || m.Method == "tools/list") // for the next connection
+	if to == nil && request && !held {
 		delete(r.waiting, string(m.ID))
 	}
 	r.mu.Unlock()
 	if to == nil {
-		if request && !opening && !held {
+		if request && !held {
 			r.say(offline(m, why))
 		}
 		return
@@ -272,6 +280,7 @@ func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
 		if waits {
 			delete(r.waiting, id)
 			r.opened = r.opened || id == r.openID
+			r.wholes = 0
 		}
 		r.mu.Unlock()
 		if !waits {
@@ -321,6 +330,9 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 func (r *relay) connectAgain() {
 	for wait := firstAgain; ; wait = min(wait*2, lastAgain) {
 		time.Sleep(wait)
+		if r.gaveUp() {
+			return
+		}
 		r.connect()
 		r.mu.Lock()
 		if r.server != nil {
@@ -330,6 +342,27 @@ func (r *relay) connectAgain() {
 		}
 		r.mu.Unlock()
 	}
+}
+
+// gaveUp is whether whole programs keep ending, so that no more is tried for until
+// Claude asks for something. What is still waiting is told so.
+func (r *relay) gaveUp() bool {
+	r.mu.Lock()
+	if r.wholes < wholeTries {
+		r.mu.Unlock()
+		return false
+	}
+	r.again, r.refused = false, cantRun
+	var say [][]byte
+	for id, p := range r.waiting {
+		say = append(say, failed(json.RawMessage(id), p.call, cantRun))
+	}
+	clear(r.waiting)
+	r.mu.Unlock()
+	for _, line := range say {
+		r.say(line)
+	}
+	return true
 }
 
 // connect makes a connection when there's none, and says Claude's opening messages
@@ -409,11 +442,11 @@ func (r *relay) dial() (io.ReadWriteCloser, error) {
 	own := r.crashed >= crashes
 	r.mu.Unlock()
 	if own {
-		return r.o.Whole()
+		return r.whole()
 	}
 	server, run, err := dial(r.o)
 	if errors.Is(err, errOlder) || errors.Is(err, errNoShare) {
-		return r.o.Whole()
+		return r.whole()
 	}
 	if err != nil {
 		return nil, err
@@ -427,9 +460,16 @@ func (r *relay) dial() (io.ReadWriteCloser, error) {
 	r.mu.Unlock()
 	if own {
 		server.Close()
-		return r.o.Whole()
+		return r.whole()
 	}
 	return server, nil
+}
+
+func (r *relay) whole() (io.ReadWriteCloser, error) {
+	r.mu.Lock()
+	r.wholes++
+	r.mu.Unlock()
+	return r.o.Whole()
 }
 
 // openAnswer is the server's answer to Claude's initialize.

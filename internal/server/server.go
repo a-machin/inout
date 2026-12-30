@@ -402,8 +402,9 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	thisRun      string // which run of the server this is, for toolsAnswer
 	shared       *sharedTools
-	toolsStopped atomic.Bool   // see stopTools
-	slowCall     time.Duration // what a slow call is; tests shorten it
+	sessions     map[*client]bool // the ones that are a session's tools, not in clients; under mu
+	toolsStopped atomic.Bool      // see stopTools
+	slowCall     time.Duration    // what a slow call is; tests shorten it
 	acts         actsAsked
 	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)
 	tabs         *Tabs
@@ -701,6 +702,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s := &Server{
 		thisRun:        strconv.FormatInt(time.Now().UnixNano(), 36),
 		shared:         newSharedTools(),
+		sessions:       map[*client]bool{},
 		tabs:           tabs,
 		build:          build,
 		stopping:       make(chan int, 1),
@@ -1170,11 +1172,16 @@ func (s *Server) close() {
 func (s *Server) remove(c *client) {
 	s.mu.Lock()
 	delete(s.clients, c)
+	session := s.sessions[c]
+	delete(s.sessions, c)
 	s.byUse = slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c })
 	delete(s.focusSent, c)
 	panels := s.docked[c]
 	delete(s.docked, c)
 	s.mu.Unlock()
+	if session {
+		return
+	}
 	select {
 	case s.windowLeft <- struct{}{}:
 	default:

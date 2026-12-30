@@ -92,7 +92,7 @@ func (h *host) give(tab string) *session {
 		defer close(s.calls)
 		for {
 			got, err := fdpass.Receive(line, 1)
-			if err != nil {
+			if err != nil || len(got) != 1 {
 				return
 			}
 			line.Write([]byte{0})
@@ -275,6 +275,20 @@ func TestAMessageOverTheLimit(t *testing.T) {
 	got := use(still, "whoami")
 	other.next().answer("me")
 	says(t, got, "me")
+}
+
+// It answers when the server asks whether it still does, whatever its sessions wait on.
+func TestItSaysItsStillThere(t *testing.T) {
+	h := start(t)
+	s := h.give("one")
+	use(s.open(), "whoami")
+	s.next() // never answered
+	for range 3 {
+		must(t, fdpass.Send(h.control))
+		h.control.SetReadDeadline(time.Now().Add(long))
+		_, err := io.ReadFull(h.control, make([]byte, 1))
+		must(t, err)
+	}
 }
 
 // It ends with the server that started it, whatever its sessions are doing.

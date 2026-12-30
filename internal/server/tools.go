@@ -11,7 +11,9 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
+	"slices"
 	"syscall"
 	"time"
 
@@ -38,8 +40,9 @@ type toolsAnswer struct {
 // closes.
 func (c *client) tools(m protocol.Message) {
 	c.mu.Lock()
-	c.watching, c.hasTools = true, true // no window's messages come down it from here
+	c.watching = true
 	c.mu.Unlock()
+	c.srv.isSession(c)
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	var a toolsArgs
 	pid := peerPID(c.conn)
@@ -47,7 +50,7 @@ func (c *client) tools(m protocol.Message) {
 	err := json.Unmarshal(m.Args, &a)
 	switch {
 	case err != nil:
-	case c.srv.toolsStopped.Load(): // looked at once hasTools is set, so stopTools misses none
+	case c.srv.toolsStopped.Load(): // looked at once it's in sessions, so stopTools misses none
 		err = errStopping
 	case m.Caller == "" || a.Folder == "":
 		err = errors.New("tools needs a tab and a folder")
@@ -75,19 +78,27 @@ func (c *client) tools(m protocol.Message) {
 	}
 }
 
+// isSession takes c out of the connections that can be windows, where it would be
+// counted as one, and gone through at every change to a tab, for as long as the
+// session lasts.
+func (s *Server) isSession(c *client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.clients, c)
+	s.sessions[c] = true
+}
+
 // stopTools ends every session's tools, and the program that runs them, before
 // anything else goes as InOut stops. A call under way isn't answered, so the small
 // program says it may have been done, and none is answered by a server that has let
 // go of its tabs.
 func (s *Server) stopTools() {
 	s.toolsStopped.Store(true)
-	for _, c := range s.clientsNow() {
-		c.mu.Lock()
-		has := c.hasTools
-		c.mu.Unlock()
-		if has {
-			hangUp(c.conn)
-		}
+	s.mu.Lock()
+	sessions := slices.Collect(maps.Keys(s.sessions))
+	s.mu.Unlock()
+	for _, c := range sessions {
+		hangUp(c.conn)
 	}
 	s.shared.end()
 }
@@ -114,7 +125,7 @@ func (s *Server) callsDown(line *net.UnixConn, from toolCaller) {
 	defer line.Close()
 	for {
 		got, err := fdpass.Receive(line, 1)
-		if err != nil {
+		if err != nil || len(got) != 1 {
 			return
 		}
 		line.SetWriteDeadline(time.Now().Add(time.Second))

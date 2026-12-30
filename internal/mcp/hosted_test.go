@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -325,4 +326,136 @@ func TestToolsAreDescribedOnce(t *testing.T) {
 	if n := testing.AllocsPerRun(5, one); n > 15000 {
 		t.Errorf("another session's tools took %.0f allocations", n)
 	}
+}
+
+// A message it can't read ends the session, and what was in it isn't in the error,
+// which is logged.
+func TestAMessageItCantReadIsntLogged(t *testing.T) {
+	startFake(t)
+	for _, bad := range []string{`{"jsonrpc":"2.0","id":2,"error":"the surprise party"}`, `{"jsonrpc":"the surprise party","id":2,"method":"ping"}`, `"the surprise party"`} {
+		mine, its := net.Pipe()
+		ended := make(chan error, 1)
+		go func() { ended <- Host(context.Background(), "t1", os.Getenv, usual("/"), its) }()
+		go io.Copy(io.Discard, mine)
+		mine.Write([]byte(bad + "\n"))
+		select {
+		case err := <-ended:
+			if err == nil || strings.Contains(err.Error(), "surprise") {
+				t.Errorf("%s: %v", bad, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: it's still going", bad)
+		}
+		mine.Close()
+	}
+}
+
+// One session can have only so many calls running, and the rest wait for them, and only
+// so much in them all, as every session's are held by one program.
+func TestTooManyCallsAtOnce(t *testing.T) {
+	startFake(t)
+	finish := make(chan struct{})
+	var running, most atomic.Int64
+	via := usual("/")
+	via.Call = func(ctx context.Context, op, tab string, args, out any) error {
+		if op == "send-tab" {
+			most.Store(max(most.Load(), running.Add(1)))
+			<-finish
+			running.Add(-1)
+		}
+		return nil
+	}
+	cs, _ := hosted(t, via)
+	send := func(text string) string {
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "send_to_tab", Arguments: map[string]any{"id": "t2", "text": text}})
+		if err != nil {
+			return err.Error()
+		}
+		if res.IsError {
+			return res.Content[0].(*sdk.TextContent).Text
+		}
+		return ""
+	}
+	const extra = 20
+	small := make(chan string, mostCalls+extra)
+	for range mostCalls + extra {
+		go func() { small <- send("x") }()
+	}
+	for end := time.Now().Add(20 * time.Second); running.Load() < mostCalls; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("only %d are running", running.Load())
+		}
+	}
+	large := strings.Repeat("x", 3<<20)
+	const sent = mostHeld/(3<<20) + 3
+	larges := make(chan string, sent)
+	for range sent {
+		go func() { larges <- send(large) }()
+	}
+	refused := 0
+	for refused < 3 {
+		select {
+		case says := <-larges:
+			if !strings.Contains(says, "nothing was done") {
+				t.Fatalf("it says %q", says)
+			}
+			refused++
+		case says := <-small:
+			t.Fatalf("a small one was answered %q", says)
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%d were refused", refused)
+		}
+	}
+	close(finish)
+	for range mostCalls + extra {
+		if says := <-small; says != "" {
+			t.Errorf("a small one: %s", says)
+		}
+	}
+	for range sent - refused {
+		if says := <-larges; says != "" && !strings.Contains(says, "nothing was done") {
+			t.Errorf("a large one: %s", says)
+		}
+	}
+	if most.Load() > mostCalls {
+		t.Errorf("%d ran at once", most.Load())
+	}
+	if says := send(large); says != "" {
+		t.Errorf("once they're done: %s", says)
+	}
+}
+
+// A plugin's tool that the library won't take is left out, and the session has the
+// rest, whether they come as it starts or later.
+func TestAPluginsToolThatCantBeAdded(t *testing.T) {
+	f := startFake(t)
+	first, longest := firstRetry, longestRetry
+	firstRetry, longestRetry = 5*time.Millisecond, 20*time.Millisecond
+	defer func() { firstRetry, longestRetry = first, longest }()
+	odd := map[string]any{"name": "tally_odd", "description": "x", "inputSchema": map[string]any{"type": "object",
+		"properties": map[string]any{"a": map[string]any{"type": "object", "x-mcp-header": "A"}}}}
+	f.answers["plugin-tools"] = append([]any{odd}, tally...)
+	for _, late := range []bool{false, true} {
+		var busy atomic.Bool
+		busy.Store(late)
+		via := usual("/")
+		via.Call = func(ctx context.Context, op, tab string, args, out any) error {
+			if busy.Load() {
+				return errors.New("busy")
+			}
+			return client.Call(ctx, op, tab, args, out)
+		}
+		cs, _ := hosted(t, via)
+		busy.Store(false)
+		var names []string
+		for end := time.Now().Add(20 * time.Second); !slices.Contains(names, "tally_put"); time.Sleep(5 * time.Millisecond) {
+			if names = toolNames(t, cs); time.Now().After(end) {
+				t.Fatalf("late %v: it has %v", late, names)
+			}
+		}
+		if slices.Contains(names, "tally_odd") {
+			t.Error("it has the odd one")
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // for a try under way
 }

@@ -66,6 +66,16 @@ func Serve(control *net.UnixConn) error {
 		if err != nil {
 			return fmt.Errorf("being given a session: %w", err)
 		}
+		if len(got) == 0 { // the server asks whether it's still answering
+			control.SetWriteDeadline(time.Now().Add(lineWait))
+			if _, err := control.Write([]byte{0}); err != nil {
+				return err
+			}
+			continue
+		}
+		if len(got) != 2 {
+			return errors.New("being given a session: it had no line")
+		}
 		line, ok := got[1].(*net.UnixConn)
 		if !ok {
 			return errors.New("being given a session: its line isn't a socket")

@@ -312,7 +312,7 @@ func programWords(pid int) string {
 	var names []string
 	for ; pid > 1 && pid != os.Getpid() && len(names) < 8; pid = proc.Parent(pid) {
 		name := visible(filepath.Base(proc.Name(pid)))
-		if name == "inout" && len(names) == 0 {
+		if ours(name) && len(names) == 0 {
 			continue // the command that made the call
 		}
 		names = append(names, name)

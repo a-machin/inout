@@ -636,3 +636,41 @@ func TestAMessageTooLong(t *testing.T) {
 	l.say(reads)
 	w.claude.hears(reads)
 }
+
+// A whole program that keeps ending before it's ready isn't started for ever. It's
+// tried again when Claude next asks for something.
+func TestAWholeProgramThatWontOpen(t *testing.T) {
+	was := firstAgain
+	firstAgain = 5 * time.Millisecond
+	defer func() { firstAgain = was }()
+	w, l := opened(t)
+	l.w.Close()
+	raw, _ := json.Marshal(NoShare)
+	starts := func() (n int) {
+		for {
+			select {
+			case nc := <-w.conns:
+				nc.next()
+				nc.say(`{"type":"reply","error":` + string(raw) + `}`)
+			case whole := <-w.whole:
+				n++
+				whole.hears(hello)
+				whole.w.Close()
+			case <-time.After(time.Second):
+				return n
+			}
+		}
+	}
+	if n := starts(); n != wholeTries {
+		t.Errorf("it was started %d times", n)
+	}
+	for _, ask := range []string{read, `{"jsonrpc":"2.0","id":"r","method":"tools/list"}`} {
+		go w.claude.say(ask)
+		if n := starts(); n != 1 {
+			t.Errorf("for a message it was started %d times", n)
+		}
+		if says := w.claude.next(); !strings.Contains(says, cantRun) {
+			t.Errorf("it says %q", says)
+		}
+	}
+}

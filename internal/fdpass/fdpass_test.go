@@ -115,18 +115,21 @@ func TestTheOtherEndGoing(t *testing.T) {
 	}
 }
 
-// What wasn't asked for is refused, and none of it is left open.
+// More than was asked for is refused, and none of it is left open. None is no error.
 func TestAnotherNumberOfConnections(t *testing.T) {
 	a, b := pair(t)
-	for _, sent := range [][]net.Conn{nil, func() []net.Conn { x, y := pair(t); return []net.Conn{x, y} }()} {
-		before := open(t)
-		must(t, Send(a, sent...))
-		if got, err := Receive(b, 1); err == nil {
-			t.Errorf("%d were taken as %d", len(sent), len(got))
-		}
-		if after := open(t); after != before {
-			t.Errorf("%d files open, %d before", after, before)
-		}
+	must(t, Send(a))
+	if got, err := Receive(b, 1); err != nil || len(got) != 0 {
+		t.Errorf("none came as %d, %v", len(got), err)
+	}
+	x, y := pair(t)
+	before := open(t)
+	must(t, Send(a, x, y))
+	if got, err := Receive(b, 1); err == nil {
+		t.Errorf("2 were taken as %d", len(got))
+	}
+	if after := open(t); after != before {
+		t.Errorf("%d files open, %d before", after, before)
 	}
 	if err := Send(a, struct{ net.Conn }{}); err == nil {
 		t.Error("one with no file was sent")

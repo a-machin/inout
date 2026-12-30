@@ -9,6 +9,8 @@ import (
 	"net"
 	"runtime/debug"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -44,12 +46,56 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 	if s.toolsMissing || s.rulesMissing {
 		go s.addToolsLater(ctx, m)
 	}
-	m.AddReceivingMiddleware(guarded(tab, conn), s.lateTools)
+	m.AddReceivingMiddleware(new(limits).middleware, guarded(tab, conn), s.lateTools)
 	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn, MaxLineLength: toolrelay.MaxMessage})
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 		return nil
 	}
-	return err
+	if err != nil {
+		// The library's words have some of the message in them, and this is logged.
+		return errors.New("its connection ended: a message was too long, or not one InOut's tools could read")
+	}
+	return nil
+}
+
+// Every session's calls are held by one program, so each has a limit on its own.
+// mostCalls run at once and the rest wait their turn, and one that would take what
+// they hold over mostHeld is refused. That's far over what an agent does: it's eight
+// of the largest messages, or two thousand small calls.
+const (
+	mostCalls = 100
+	mostHeld  = 32 << 20
+	callCosts = 16 << 10 // at the least, whatever is in it
+)
+
+type limits struct {
+	held    atomic.Int64
+	once    sync.Once
+	running chan struct{}
+}
+
+func (l *limits) middleware(next sdk.MethodHandler) sdk.MethodHandler {
+	l.once.Do(func() { l.running = make(chan struct{}, mostCalls) })
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		call, ok := req.(*sdk.CallToolRequest)
+		if !ok || call.Params == nil {
+			return next(ctx, method, req)
+		}
+		size := int64(callCosts + len(call.Params.Arguments))
+		defer l.held.Add(-size)
+		if l.held.Add(size) > mostHeld {
+			res := text("This session has too many calls under way, so nothing was done. Try again once some have been answered.")
+			res.IsError = true
+			return res, nil
+		}
+		select {
+		case l.running <- struct{}{}:
+			defer func() { <-l.running }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return next(ctx, method, req)
+	}
 }
 
 var errToolFailed = errors.New("InOut's tool failed")

@@ -143,7 +143,6 @@ type client struct {
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
-	hasTools bool // it's a session's tools (tools.go)
 	themed   bool // and one that follows the theme (see watchTheme)
 	// moves is closed once the last move the window asked for, and what
 	// waited for it, is done. Only the reader uses it (see afterMoves).

@@ -69,9 +69,9 @@ func withFiles(conns []net.Conn, fds []int, do func([]int) error) error {
 	return errors.Join(err, inner)
 }
 
-// Receive is the next n connections sent over over, by one Send. It's io.EOF when
-// the other end has gone. After another error over is no use.
-func Receive(over *net.UnixConn, n int) ([]net.Conn, error) {
+// Receive is the connections sent over over by the next Send, up to most of them. One
+// can have sent none. It's io.EOF when the other end has gone. After another error over is no use.
+func Receive(over *net.UnixConn, most int) ([]net.Conn, error) {
 	raw, err := over.SyscallConn()
 	if err != nil {
 		return nil, err
@@ -104,8 +104,8 @@ func Receive(over *net.UnixConn, n int) ([]net.Conn, error) {
 		switch {
 		case got == 0:
 			err = io.EOF
-		case len(fds) != n || flags&unix.MSG_CTRUNC != 0:
-			err = fmt.Errorf("%d connections came, not %d", len(fds), n)
+		case len(fds) > most || flags&unix.MSG_CTRUNC != 0:
+			err = fmt.Errorf("more connections came than %d, or than can be open", most)
 		}
 	}
 	if err != nil {

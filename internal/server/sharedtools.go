@@ -30,10 +30,18 @@ import (
 // sharedReady is how long the program has to say it's ready once it has started:
 // macOS has been seen to hold a new one for 3 s before any of it runs. sharedWait is
 // how long a session waits for it, which leaves time for its small program to be
-// told. Tests shorten the first.
+// told. Tests shorten both.
 var sharedReady = 10 * time.Second
 
-const sharedWait = toolrelay.AnswerWait - 8*time.Second
+var sharedWait = toolrelay.AnswerWait - 8*time.Second
+
+// Every sharedAsk the program is asked whether it's still answering, which it says by
+// itself, whatever its sessions are waiting on. When it has said nothing sharedMisses
+// times in a row it's taken as hung, and ended. The clock is stopped while the Mac is
+// asleep. Tests shorten it.
+var sharedAsk = 20 * time.Second
+
+const sharedMisses = 4
 
 // Once the program has ended by itself, or not started, sharedEnds times within
 // sharedWithin it isn't started again, and each session runs its own tools.
@@ -136,16 +144,10 @@ func (t *sharedTools) run(p *sharedProgram) {
 	}
 	close(p.ready)
 	if err == nil {
-		// It says nothing more, so a read ends when it lets go of its end.
-		let := make(chan struct{})
-		go func() { io.Copy(io.Discard, p.control); close(let) }()
-		select {
-		case <-running.Exited:
-		case <-let:
-		case <-t.stop:
+		if p.watch(running, t.stop) {
+			syscall.Kill(running.Pid, syscall.SIGKILL)
+			<-running.Exited
 		}
-		syscall.Kill(running.Pid, syscall.SIGKILL) // still this server's child
-		<-running.Exited
 		p.control.Close()
 	}
 	t.mu.Lock()
@@ -169,6 +171,47 @@ func (t *sharedTools) run(p *sharedProgram) {
 	if len(t.ended) >= sharedEnds {
 		t.off = true
 		log.Printf("server: that's %d times in %v, so it isn't started again and each session runs its own", len(t.ended), sharedWithin)
+	}
+}
+
+// watch stays until p has ended, or has to be, which it reports.
+func (p *sharedProgram) watch(running *starting.Running, stop <-chan struct{}) (end bool) {
+	said, let := make(chan struct{}, 1), make(chan struct{})
+	go func() {
+		defer close(let) // it has let go of its end
+		for b := make([]byte, 64); ; {
+			if _, err := p.control.Read(b); err != nil {
+				return
+			}
+			select {
+			case said <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	tick := time.NewTicker(sharedAsk)
+	defer tick.Stop()
+	for asked := 0; ; {
+		select {
+		case <-running.Exited:
+			return false
+		case <-let:
+			return true
+		case <-stop:
+			return true
+		case <-said:
+			asked = 0
+		case <-tick.C:
+			if asked == sharedMisses {
+				log.Printf("server: the shared tools program (process %d) stopped answering, so it's ended", running.Pid)
+				return true
+			}
+			asked++
+			p.giving.Lock()
+			p.control.SetWriteDeadline(time.Now().Add(time.Second))
+			fdpass.Send(p.control) // if it can't be, it has ended or isn't reading
+			p.giving.Unlock()
+		}
 	}
 }
 
@@ -321,9 +364,10 @@ func logShared(from io.Reader) {
 	for {
 		line, err := in.ReadString('\n')
 		line = strings.TrimRight(line, "\n")
-		says := strings.HasPrefix(line, "panic: ")
+		said := strings.TrimLeft(line, "\t") // one during another is set in
+		says := strings.HasPrefix(said, "panic: ")
 		switch {
-		case says && !strings.HasPrefix(line, "panic: runtime error: "):
+		case says && !strings.HasPrefix(said, "panic: runtime error: "):
 			line, skipping, left = "panic (what it said is left out)", true, crashLines
 		case says || strings.HasPrefix(line, "fatal error: "):
 			left = crashLines
