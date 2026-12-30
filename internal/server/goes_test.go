@@ -206,7 +206,7 @@ func TestGoesCutShort(t *testing.T) {
 	set := srv.goesCopy()[0]
 	p := goesPlan{Ask: goes.Ask{Ways: []string{"A float", "A row on top", "A page"}}, main: repo}
 	left, err := srv.goesCutShort(p, set.ID, set.Goes, 1, errors.New("no room"))
-	if len(left.Goes) != 1 || !strings.Contains(err.Error(), "go 2 of 3 didn't start: no room") || !strings.Contains(err.Error(), set.Goes[0].Tab) {
+	if len(left.Goes) != 1 || !strings.Contains(err.Error(), "go 2 of 3 didn't start: no room") || !strings.Contains(err.Error(), "Of the 3, 1 started") {
 		t.Errorf("it left %+v and said %v", left, err)
 	}
 	if b := goBranches(t, repo); b != "recipe-filter-go-1" {
@@ -214,6 +214,46 @@ func TestGoesCutShort(t *testing.T) {
 	}
 	if left, _ := srv.goesCutShort(p, set.ID, set.Goes[:1], 0, errors.New("no room")); left.ID != "" || len(srv.goesCopy()) != 0 {
 		t.Errorf("with none started it left %+v", srv.goesCopy())
+	}
+}
+
+// Folders stay when the set still has their goes, as it couldn't be saved.
+func TestGoesCutShortButNotSaved(t *testing.T) {
+	srv, _, caller, repo := goesWorld(t)
+	if _, _, fail := yesCall(t, srv, "goes", caller, askYes, filterGoes()); fail != "" {
+		t.Fatal(fail)
+	}
+	set := srv.goesCopy()[0]
+	must(t, os.Remove(goesFile()))
+	must(t, os.MkdirAll(filepath.Join(goesFile(), "in the way"), 0o700))
+	p := goesPlan{Ask: goes.Ask{Ways: []string{"A float", "A row on top", "A page"}}, main: repo}
+	left, err := srv.goesCutShort(p, set.ID, set.Goes, 1, errors.New("no room"))
+	if len(left.Goes) != 3 || !strings.Contains(err.Error(), "couldn't be saved either") {
+		t.Errorf("it left %+v and said %v", left, err)
+	}
+	if b := goBranches(t, repo); b != "recipe-filter-go-1 recipe-filter-go-2 recipe-filter-go-3" {
+		t.Errorf("left branches %q", b)
+	}
+}
+
+// A go that was starting as InOut restarted runs on, so its folder stays.
+func TestGoesWhileInOutRestarts(t *testing.T) {
+	srv, ts, _, repo := goesWorld(t)
+	p, err := planGoes(goes.Ask{Name: "Recipe filter", Job: "Filter it.", Ways: []string{"A float", "A row", "A page"}}, "", "recipes", repo)
+	must(t, err)
+	n := 0
+	launchedHook(func(string) {
+		if n++; n == 2 {
+			ts.DetachAll()
+		}
+	})
+	t.Cleanup(func() { addLaunched.Store(nil) })
+	set, err := srv.startGoes(p)
+	if err == nil || !strings.Contains(err.Error(), "while go 2 of 3 was starting") || len(set.Goes) != 2 {
+		t.Errorf("it left %+v and said %v", set, err)
+	}
+	if !there(repo+"-recipe-filter-go-2") || goBranches(t, repo) != "recipe-filter-go-1 recipe-filter-go-2" {
+		t.Errorf("left branches %q", goBranches(t, repo))
 	}
 }
 

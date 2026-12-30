@@ -122,11 +122,8 @@ func (s *Server) changeGoes(f func(g *goesList) error) error {
 		g.sets = sets
 	}
 	g.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	s.goesNews()
-	return nil
+	s.goesNews() // when it failed too, as a window shows a pick before it's saved
+	return err
 }
 
 // find is set id. g.mu must be held.
@@ -330,10 +327,15 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 	return s.goSetNow(set.ID), nil
 }
 
-// goesCutShort leaves set id with the n goes that started, as the next didn't
-// for why, and takes away the worktrees of the rest.
+// goesCutShort leaves set id with its first n goes, as the next one couldn't
+// start for why, and takes away the worktrees of the rest, where nothing ran.
 func (s *Server) goesCutShort(p goesPlan, id string, rows []goRow, n int, why error) (goSet, error) {
 	from := s.goSetNow(id).From
+	stopped := fmt.Errorf("go %d of %d didn't start: %w", n+1, len(rows), why)
+	if errors.Is(why, errLeftRunning) { // it did, and is found by its folder once InOut is back
+		stopped = fmt.Errorf("InOut stopped or restarted while go %d of %d was starting, so look at which are there", n+1, len(rows))
+		n++
+	}
 	if err := s.changeGoes(func(g *goesList) error {
 		if x := g.find(id); x != nil && n > 0 {
 			x.Goes = x.Goes[:n]
@@ -342,7 +344,7 @@ func (s *Server) goesCutShort(p goesPlan, id string, rows []goRow, n int, why er
 		}
 		return nil
 	}); err != nil {
-		log.Printf("server: can't save which goes started: %v", err)
+		return s.goSetNow(id), fmt.Errorf("%w. The set couldn't be saved either, so the folders of all %d are still there: %w", stopped, len(rows), err)
 	}
 	for _, r := range rows[n:] {
 		dropWorktree(p.main, r.Dir, r.Branch, from)
@@ -350,8 +352,7 @@ func (s *Server) goesCutShort(p goesPlan, id string, rows []goRow, n int, why er
 	if n == 0 {
 		return goSet{}, fmt.Errorf("the first go didn't start, so none was started: %w", why)
 	}
-	set := s.goSetNow(id)
-	return set, fmt.Errorf("go %d of %d didn't start: %w. Still running:\n%s", n+1, len(rows), why, s.goLines(set))
+	return s.goSetNow(id), fmt.Errorf("%w. Of the %d, %d started", stopped, len(rows), n)
 }
 
 // goSetNow is set id as it is, empty for none.
@@ -401,6 +402,9 @@ func (s *Server) registerGoes() {
 			return nil, needsYes{error: errors.New("only the user can say yes to several sessions on one job, in InOut's window")}
 		}
 		set, err := s.startGoes(p)
+		if err != nil && len(set.Goes) > 0 {
+			err = fmt.Errorf("%w:\n%s", err, s.goLines(set))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -560,7 +564,6 @@ func (s *Server) lookAtGoes(id string) {
 	}
 	if err := s.changeGoes(func(*goesList) error { return nil }); err != nil {
 		log.Printf("server: can't save where the goes' conversations are: %v", err)
-		s.goesNews()
 	}
 }
 
