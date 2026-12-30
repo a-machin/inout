@@ -1,16 +1,16 @@
 # 1H Reading back
 
-This document outlines how Ash scrolls, selects and copies in one pane of a split while the others carry on. It builds on 0A's panes. Resizing and filling a pane (1E) and keeping splits (1G) are separate work and not in scope.
+This document outlines how the user scrolls, selects and copies in one pane of a split while the others carry on. It builds on 0A's panes. Resizing and filling a pane (1E) and keeping splits (1G) are separate work and not in scope.
 
-## What Ash sees
+## What the user sees
 
 A builder is on the right and its main agent, with the keys, is on the left.
 
-1. Ash turns the wheel over the builder. It scrolls back, its title says `12 lines back`, and the keys stay in the main agent.
-2. The builder goes on printing. The lines Ash is reading don't move, and the count in the title goes up.
-3. Ash types to the main agent. The builder stays where it is, as typing only returns the pane that has the keys to its live screen.
-4. Ash wheels back in the main agent too. Each pane is now at its own place.
-5. Ash presses `ctrl+shift+l`. The builder gets the keys, still 12 lines back. The main agent stays on what Ash was reading.
+1. The user turns the wheel over the builder. It scrolls back, its title says `12 lines back`, and the keys stay in the main agent.
+2. The builder goes on printing. The lines the user is reading don't move, and the count in the title goes up.
+3. The user types to the main agent. The builder stays where it is, as typing only returns the pane that has the keys to its live screen.
+4. The user wheels back in the main agent too. Each pane is now at its own place.
+5. The user presses `ctrl+shift+l`. The builder gets the keys, still 12 lines back. The main agent stays on what the user was reading.
 6. The next key typed in the builder takes it back to its live screen and reaches its program, as with no split.
 
 ## Each pane's own place, or one at a time
@@ -35,9 +35,9 @@ Picked the second: `m.scroll` stays the terminal with the keys, and `m.parked` h
 
 | Option | For | Against |
 |---|---|---|
-| End it, back to the live screen | As changing tab does today | Ash loses the place |
+| End it, back to the live screen | As changing tab does today | The user loses the place |
 | Hold it, cursor and selection too | Nothing lost | Two panes in copy mode, against "one pane at a time", with a frozen screen that looks live |
-| **End it, and leave the pane on the lines Ash was reading** | Same as going from a session to its side view today | The selection goes |
+| **End it, and leave the pane on the lines the user was reading** | Same as going from a session to its side view today | The selection goes |
 
 Picked the third. If those lines are still the live screen, the pane is just live. `ctrl+shift+h/j/k/l` do nothing in copy mode today. Towards another pane they now go there; anywhere else they still do nothing.
 
@@ -45,7 +45,7 @@ Copying ends copy mode and returns to the live screen, as today.
 
 ## Clicking
 
-A click that selects nothing returns a scrolled-back session to its live screen today. In a split, a click is also how a pane gets the keys, so Ash would lose the place by clicking into the pane they were reading. In a split such a click leaves the pane where it was. With no split it's as today.
+A click that selects nothing returns a scrolled-back session to its live screen today. In a split, a click is also how a pane gets the keys, so the user would lose the place by clicking into the pane they were reading. In a split such a click leaves the pane where it was. With no split it's as today.
 
 A press on a pane that's scrolled back doesn't reach its program, as with no split: what's under the pointer isn't the program's screen.
 
@@ -61,7 +61,7 @@ A program that takes the wheel gets the notch, as when it has the keys. Any othe
 
 | Option | For | Against |
 |---|---|---|
-| Keep the place whatever happens to the size | Ash keeps reading | Claude can clear its history and print it again at a new width. The place would then be the top of that, which is worse than live |
+| Keep the place whatever happens to the size | The user keeps reading | Claude can clear its history and print it again at a new width. The place would then be the top of that, which is worse than live |
 | **A pane that changes size returns to its live screen, and the rest stay** | As today with no split | Resizing a pane while reading it loses the place |
 
 Picked the second. Adding a third pane below the builder leaves the main agent's place alone. So does taking it out again. Opening the decisions strip makes the panes shorter, so those return to live.

@@ -94,7 +94,7 @@ func clears(run shellmarks.Run) bool {
 	if !run.Ended || len(words) == 0 {
 		return false
 	}
-	switch words[0] { // not any path: ./reset is a script of Ash's
+	switch words[0] { // not any path: ./reset is a script of the user's
 	case "clear", "reset", "/usr/bin/clear", "/usr/bin/reset":
 	default:
 		return false

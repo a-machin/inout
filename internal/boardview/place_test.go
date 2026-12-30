@@ -90,7 +90,7 @@ type failing struct{ noDrafts }
 
 func (failing) Save(Draft) error { return errors.New("disk full") }
 
-// Nothing Ash has typed or begun is lost: it isn't free until that is done.
+// Nothing the user has typed or begun is lost: it isn't free until that is done.
 func TestNoSwapWhileSomethingIsUp(t *testing.T) {
 	free := func(m *Model) bool { _, ok := m.carry(); return ok }
 	for name, keys := range map[string][]string{

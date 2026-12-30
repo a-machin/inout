@@ -1,10 +1,10 @@
 # 2F Drag to split
 
-This document outlines how Ash puts a tab in a pane with the mouse. It builds on 1D's `AddPane`, so a drop and prefix `s` do the same thing. Resizing by dragging the line between panes is separate work and not in scope.
+This document outlines how the user puts a tab in a pane with the mouse. It builds on 1D's `AddPane`, so a drop and prefix `s` do the same thing. Resizing by dragging the line between panes is separate work and not in scope.
 
-## What Ash sees
+## What the user sees
 
-Ash is in a builder and wants its main agent on the left.
+The user is in a builder and wants its main agent on the left.
 
 1. Press on the main agent's row in column 2 and hold. Nothing changes.
 2. Move off the row, over the builder. The part of the panel the main agent will take lights up with its name in it, and the bottom bar says "Put Project harness · shop to the left of builder · shop, esc cancels".

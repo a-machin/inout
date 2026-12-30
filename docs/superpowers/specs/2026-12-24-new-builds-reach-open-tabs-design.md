@@ -8,7 +8,7 @@ The program swaps itself (exec: same process, same terminal), as it is the one t
 
 1. Every 10 seconds it asks the server which build it runs (a new call, `build`): the version, and the size and time of the file it was started from. Two development builds of one commit have the same version (`-dirty`), and only the file tells them apart. An older server doesn't know the call, and then nothing happens.
 2. When that isn't its own build, and nothing is half written, and nothing has been typed, clicked or pasted for 3 seconds, it checks that the installed file is the one the server was started from, and runs `inout version` on it. So a file that doesn't run, or that the server hasn't moved to yet, is never swapped to. After a refusal it waits twice as long each time, up to 10 minutes, and starts over for another build.
-3. It ends its view, and starts the installed file in its place with the same arguments. The last look at whether it's free and the end are one step (a Bubble Tea filter), as a key taken between them would be lost. Where Ash was goes in an environment variable, INOUT_CARRIED, which the new one reads and removes. If the exec fails, the old view goes on where it was.
+3. It ends its view, and starts the installed file in its place with the same arguments. The last look at whether it's free and the end are one step (a Bubble Tea filter), as a key taken between them would be lost. Where the user was goes in an environment variable, INOUT_CARRIED, which the new one reads and removes. If the exec fails, the old view goes on where it was.
 4. What's typed before the new one has read the posts or cards waits until it has, as it's meant for what was there.
 
 One gap is left: a key that arrives in the instant the view ends, read from the terminal and not yet handed on, is lost. It takes a key in those few milliseconds after 3 quiet seconds. A paste that lands between the two programs comes as plain keys.
@@ -19,7 +19,7 @@ A build that doesn't know INOUT_CARRIED ignores it and starts at the top.
 
 **Half written, board:** the editor, the search box or a question up, a call out or keys waiting for one, or a draft that isn't in its file. Drafts in files stay there, as now.
 
-**Half written, board (also):** the lanes still being in the places they had when Ash last used it, as the new one would show them in others. That's up to a minute.
+**Half written, board (also):** the lanes still being in the places they had when the user last used it, as the new one would show them in others. That's up to a minute.
 
 **Half written, notes:** a text not all in its file, a note not read, or some text selected. The text and the cursor are in files already, so only how far each note is scrolled is carried.
 
@@ -33,11 +33,11 @@ Their programs can't do it. The record of a forum, board or notes tab gets `move
 
 - no window shows the tab
 - the keys it last sent for the bottom bar are not those of a box, an editor or a question. Every build that sends them sends others while something is being typed
-- for a forum, the last row of its screen is the rule: a draft left in the box shows under it. Between 16 December (f90f3142) and 17 December 00:06 (d2dfe046) it didn't show, so a tab from those hours with a draft would lose it. None of Ash's is that old. With a post open, the last row mustn't be a draft
-- a box that is up is empty: after a post goes it stays up, as one row like `note ›` under a rule that says nothing. Left as "being typed in", an old forum Ash had posted in would never move
+- for a forum, the last row of its screen is the rule: a draft left in the box shows under it. Between 16 December (f90f3142) and 17 December 00:06 (d2dfe046) it didn't show, so a tab from those hours with a draft would lose it. None of the user's is that old. With a post open, the last row mustn't be a draft
+- a box that is up is empty: after a post goes it stays up, as one row like `note ›` under a rule that says nothing. Left as "being typed in", an old forum the user had posted in would never move
 - for a board, no new card has been left as a draft. Drafts are in files, but this one can wait
 
-One that is scrolled, searched, or has a post or card open loses that place, so it has to be out of sight for ten minutes first. Leaving it would keep the slow old view for as long as the tab is open, which is what Ash hit on 24 December: a forum open for 40 hours. A board's cursor can't be told from its keys, so it comes back at its first card.
+One that is scrolled, searched, or has a post or card open loses that place, so it has to be out of sight for ten minutes first. Leaving it would keep the slow old view for as long as the tab is open, which is what the user hit on 24 December: a forum open for 40 hours. A board's cursor can't be told from its keys, so it comes back at its first card.
 
 A tab that has sent no keys (from before 16 December) can't be told, so it is left, and the log says so. Notes from before this save what's typed as they end, and always have, so they only have to be off screen.
 
@@ -67,4 +67,4 @@ digest's patterns are compiled when first used. A test runs the program with GOD
 
 - **The server renews every tab at each start.** It can't see a draft for sure, and loses the place each time. Used only for the old ones, with the checks above.
 - **Watch the installed file instead of asking the server.** The file changes before the server does, and an install can be refused, so the view could be newer than its server.
-- **Carry a half-written post over too.** Possible, but a mistake in it loses Ash's words. Waiting can't.
+- **Carry a half-written post over too.** Possible, but a mistake in it loses the user's words. Waiting can't.

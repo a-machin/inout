@@ -94,7 +94,7 @@ func TestShellRowColours(t *testing.T) {
 	h := colWindow(t, shellTabsRan(), []protocol.ProjectInfo{{ID: "ra", Name: "Recipe app", Repo: "/r/recipes"}}, "ra")
 	row := rowWith(t, colRows(h), "npm test")
 	if row.Purple || row.Symbol != "" || row.Dim {
-		t.Errorf("the row waits on Ash: %+v", row)
+		t.Errorf("the row waits on the user: %+v", row)
 	}
 	red := lipgloss.NewStyle().Foreground(h.m.theme.Red).Render(exitMark + "1")
 	if got := h.m.stateText(row.Right, lipgloss.NewStyle()); !strings.Contains(got, red) {

@@ -9,7 +9,7 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// Pins for agents: the same pins Ash's list has, by the pins call. Nothing
+// Pins for agents: the same pins the user's list has, by the pins call. Nothing
 // here moves the window or brings a float up.
 
 // maxPinRead is how much of a pin's text list gives, in characters.
@@ -208,7 +208,7 @@ func pinIn(tab store.TabRecord, id string) (*pinShown, error) {
 	return shownPin(tab.Pins[i]), nil
 }
 
-// listPins puts tab's pins in out, newest first as in Ash's list, or with id
+// listPins puts tab's pins in out, newest first as in the user's list, or with id
 // that one and its text.
 func (s *Server) listPins(tab store.TabRecord, id string, out *pinsAnswer) error {
 	open := map[string]string{}

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The session panel shows two or more existing tabs, and only the one with the keys gets what Ash types.
+**Goal:** The session panel shows two or more existing tabs, and only the one with the keys gets what the user types.
 
 **Architecture:** `layout.Panes` is a pure tree of tabs. The model holds a list of them and draws the one `m.focused` is in. The show names the pane with the keys first and the others after it, marked.
 
@@ -25,7 +25,7 @@
 - A float over the panes showing a tab that's also a pane: the tab is in the show once, at the float's size, and the panes stay drawn under it. (Task 3)
 - The project the window is in is emptied, with the tab it left in a split: no pane shows or is in the show. (Task 3)
 - The strip has the keys and there's a pane below or beside: `ctrl+shift+j/l` goes there, not to the strip's program. (Task 4)
-- A rename is open and Ash clicks another pane: the rename keeps its tab. (Task 4)
+- A rename is open and the user clicks another pane: the rename keeps its tab. (Task 4)
 - Two tabs of a three-pane split close in one list: one tab is left, alone, and there's no split. (Task 3)
 
 ---

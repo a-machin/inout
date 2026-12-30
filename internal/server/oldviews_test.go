@@ -116,7 +116,7 @@ func TestOldViewsAreRenewedAtRest(t *testing.T) {
 	}
 }
 
-// One that is scrolled is Ash's place in it, so it goes only once it has been
+// One that is scrolled is the user's place in it, so it goes only once it has been
 // out of sight for long enough.
 func TestAScrolledOldViewIsRenewedLater(t *testing.T) {
 	srv, ts, dir := forumServer(t)

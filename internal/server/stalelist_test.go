@@ -7,7 +7,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// Ash goes to b1, in another project. A list that goes out while the server is
+// The user goes to b1, in another project. A list that goes out while the server is
 // still taking the window there names the project it was in, and says it's from
 // before the move, so the window passes over the project it names.
 func TestAListSentDuringAMoveIsFromBeforeIt(t *testing.T) {

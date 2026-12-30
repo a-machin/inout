@@ -2,11 +2,11 @@
 
 Pick a time, or when your usage comes back, and InOut starts the stopped sessions then.
 
-Ash's words: "again, needs to be easy to use - maybe just a pallete action?"
+The user's words: "again, needs to be easy to use - maybe just a pallete action?"
 
 It's built on the usage budget (`usage-budget`) and Finish up and stop, and starts sessions the way those and "Carry on stopped sessions" already do.
 
-## What Ash sees
+## What the user sees
 
 - **One palette action, "Carry on at...".** The bottom bar asks `Carry on at`, and he types `18:00` or `6pm`. With nothing typed, it says beside the cursor what Enter alone does: `⏎ when your five hours reset, 18:20`. That part is only there when InOut knows a reset. No page, no form.
 - **What it costs, before he confirms:** `10 sessions, read again in full if quiet over an hour`, after what Enter alone does and after a time he has typed. The count is of those stopped now. With a time typed before a limit lifts or the week resets it says "up to", as some may be left, and the line after he sets it has the exact count. It's said generally, as which ones will have been quiet an hour depends on the time he picks. Where it doesn't fit it's `reread in full if quiet 1h+`, then `reread in full`, and under 110 columns "⏎ set" gives way to it. With none to start it says nothing.
@@ -58,7 +58,7 @@ From the top level, projects whose budget holds are left out and named, when the
 
 ## Token use
 
-**Token use: none unasked.** Ash asks for it, at a time he picks, so it's Kept on low: `CarryOnAt` in `internal/spend/list.go`. Nothing is spent while it waits. When it runs, each stopped session gets the two words "carry on", which starts one turn. One still working, or with a question up, is told in about 25 words at its next hook instead. A turn reads the whole conversation again: if Claude's cache of it has gone, as it will have after a long stop, a session holding 100,000 tokens costs about 100,000 tokens of input to start, before it does any work (reckoned, not measured). Waits it lets go can each start a turn too.
+**Token use: none unasked.** The user asks for it, at a time he picks, so it's Kept on low: `CarryOnAt` in `internal/spend/list.go`. Nothing is spent while it waits. When it runs, each stopped session gets the two words "carry on", which starts one turn. One still working, or with a question up, is told in about 25 words at its next hook instead. A turn reads the whole conversation again: if Claude's cache of it has gone, as it will have after a long stop, a session holding 100,000 tokens costs about 100,000 tokens of input to start, before it does any work (reckoned, not measured). Waits it lets go can each start a turn too.
 
 ## Limits set before building
 
@@ -67,7 +67,7 @@ From the top level, projects whose budget holds are left out and named, when the
 
 ## Our picks
 
-Ash can change any of these later.
+The user can change any of these later.
 
 - One for each project, and one for everything from the top level. A project with its own time is left out of the other, so it isn't started early.
 - They all start at once, as "Carry on stopped sessions" does it.

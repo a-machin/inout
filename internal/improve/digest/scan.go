@@ -17,19 +17,19 @@ import (
 type kind int
 
 const (
-	typed        kind = iota // a message from Ash
+	typed        kind = iota // a message from the user
 	correction               // one that pushes back; label is the topic
 	interruption             // label is what Claude was doing
 	rejection                // label is the tool
 	toolError                // label is the tool and what went wrong
 	hookError                // label is the hook
 	command                  // a shell command Claude ran
-	ownCommand               // one Ash ran with !
+	ownCommand               // one the user ran with !
 	compaction
 )
 
 // event is one thing that happened in a session. text is set only for
-// Ash's own words, and is as typed: it goes through excerpt before it is
+// the user's own words, and is as typed: it goes through excerpt before it is
 // shown. label is safe to show.
 type event struct {
 	kind    kind
@@ -120,7 +120,7 @@ type scanner struct {
 	tools    map[string]string   // each call's tool, for its result
 	doing    string              // what Claude last did
 	replied  bool                // whether Claude has done anything yet to push back on
-	rejected bool                // whether Ash turned a call down since Claude last did anything
+	rejected bool                // whether the user turned a call down since Claude last did anything
 }
 
 // scan reads the conversation f. Records from before since only say what the
@@ -206,7 +206,7 @@ func (s *scanner) reply() {
 	}
 }
 
-// user is a record given to Claude as Ash's: a message, or what calls gave
+// user is a record given to Claude as the user's: a message, or what calls gave
 // back.
 func (s *scanner) user() {
 	e := s.rec
@@ -280,7 +280,7 @@ func (s *scanner) result(r *conversation.Result) {
 	}
 }
 
-// typed is a message Ash typed.
+// typed is a message the user typed.
 func (s *scanner) typed(text string) {
 	s.emit(typed, "typed", "", text)
 	if s.replied {
@@ -288,11 +288,11 @@ func (s *scanner) typed(text string) {
 			s.emit(correction, "correction", topic, text)
 		}
 	}
-	// What Claude did before this message isn't what Ash stops next.
+	// What Claude did before this message isn't what the user stops next.
 	s.rejected, s.doing = false, ""
 }
 
-// own is the shell commands Ash ran in the record, when that's how it starts.
+// own is the shell commands the user ran in the record, when that's how it starts.
 func (s *scanner) own() {
 	n := 0
 	for _, p := range s.rec.Parts {

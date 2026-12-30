@@ -1,6 +1,6 @@
 # Notifications you choose
 
-## What changes for Ash
+## What changes for the user
 
 - The settings page has a Notifications group. Turn "Notify: finished" off and the Mac still says when a session is stuck, but not each time one is done.
 - A session that flags its tab, or is held up on a decision, now reaches the Mac as "needs you". Before, only a question asked in the session itself did.
@@ -20,7 +20,7 @@
 
 ## Approaches to the kinds
 
-- **A switch each for needs you, finished and stopped** (picked): three rows, and each is something Ash would want without the others.
+- **A switch each for needs you, finished and stopped** (picked): three rows, and each is something the user would want without the others.
 - One list of levels ("everything", "only when stuck", "nothing"): one row, but no way to have finished without stopped.
 - A choice of Mac, InOut or neither for each kind: covers the pop-up notices too, but it's more to take in, and those only show in a window that's already open.
 
@@ -28,13 +28,13 @@
 
 - Flags and decisions count as "needs you" rather than having switches of their own: they're the same purple in the window.
 - They're on from the start, as being told a session is stuck is the point.
-- A question is always sent, and nothing is left out because of one: a session stuck on a question Ash never heard about is the worst this can do. So a question and a flag seconds apart are two.
+- A question is always sent, and nothing is left out because of one: a session stuck on a question the user never heard about is the worst this can do. So a question and a flag seconds apart are two.
 - A flag and a decision within 10 seconds are one, and finishing just after either adds none. Going to the session or giving it a new prompt starts afresh. Whichever was left out is sent once the other ends, if it's still there. That can give one too many, and what was left out is forgotten if InOut's server restarts: the tab is still marked.
 - A session that flags the same line again after 10 seconds is sent again.
 - A session that finishes and is held up on a decision a moment later, with no flag, gives two: joining them would mean holding back every "finished".
 - A second decision while the first is open isn't sent. Decisions only tells InOut new words ("blocked on 2 decisions"), which could as well be one fewer. It would need to say which.
 - A decision that was already waiting before a restart isn't sent again. InOut can't tell it from a new one raised on the same tab in the first minute after, so that isn't sent either.
-- Quiet means quiet: a session that needs Ash waits too, and nothing is sent afterwards.
+- Quiet means quiet: a session that needs the user waits too, and nothing is sent afterwards.
 - Quiet time is one setting holding both times, so it can't be half set. It goes by the clock on the wall.
 - One sound for every kind. Off is the default, as today.
 - A project will only have its own `notify`, which is enough to silence a busy one. The project settings page brings that: here `notifies` only looks at the main setting.

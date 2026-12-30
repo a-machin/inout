@@ -154,7 +154,7 @@ func TestClosingATabAfterAGotoOutOfTheSplit(t *testing.T) {
 	c.focusedOn(ids["b1"])
 }
 
-// A goto to a pane which closes at once: the one Ash was on is still on screen.
+// A goto to a pane which closes at once: the one the user was on is still on screen.
 func TestClosingAPaneJustAfterAGotoToIt(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.showPanes(ids["a2"], ids["b1"])

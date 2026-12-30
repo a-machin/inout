@@ -190,7 +190,7 @@ func (h *harness) clickAnswer(key string) {
 	h.t.Fatalf("no answer %s", key)
 }
 
-// A sleeping session whose worktree has gone is asked about as Ash goes to it.
+// A sleeping session whose worktree has gone is asked about as the user goes to it.
 // A y of what he's typing is no answer, and one from another window, or going
 // somewhere else, takes the question away.
 func TestASleepingTabWhoseWorktreeHasGone(t *testing.T) {

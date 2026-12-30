@@ -1,6 +1,6 @@
 // Package digest turns a week of Claude Code transcripts into one short
 // markdown file: what kept going wrong, counted and grouped, with a few
-// redacted excerpts of what Ash typed. It runs on this machine, uses no AI
+// redacted excerpts of what the user typed. It runs on this machine, uses no AI
 // and sends nothing anywhere.
 package digest
 
@@ -25,7 +25,7 @@ const (
 	// maxExcerpts is the most excerpts a pattern shows.
 	maxExcerpts = 3
 	// A command counts as repeated from this many times, in this many
-	// sessions. One Ash types with ! is worth a line sooner.
+	// sessions. One the user types with ! is worth a line sooner.
 	minRepeats, minRepeatSessions = 5, 2
 	minOwnRepeats                 = 2
 	// manyCompactions is how often a session can compact before it is listed.
@@ -37,7 +37,7 @@ type Options struct {
 	Reader     conversation.Reader
 	Outputs    string // Claude Code's projects folder, where it saves tool outputs too
 	Since, Now time.Time
-	Excerpts   bool   // whether Ash's words may be quoted, redacted
+	Excerpts   bool   // whether the user's words may be quoted, redacted
 	Skip       string // a folder whose sessions are left out: the improver's own
 	MaxBytes   int    // the most the markdown can be; 0 is 40 KB
 }
@@ -285,14 +285,14 @@ func (d *Digest) count(events []event, sessions map[string]string) {
 
 	quote := d.options.Excerpts
 	d.sections = []signal{
-		{"Corrections", "Ash pushing back on what Claude just did, by what it was about.", tallies[correction].rows(1, 1, quote)},
-		{"Interruptions", "Ash stopping Claude, by what it was doing. One that came with a rejected call is under those.", tallies[interruption].rows(1, 1, false)},
-		{"Rejected tool calls", "Calls Ash turned down.", tallies[rejection].rows(1, 1, false)},
+		{"Corrections", "The user pushing back on what Claude just did, by what it was about.", tallies[correction].rows(1, 1, quote)},
+		{"Interruptions", "The user stopping Claude, by what it was doing. One that came with a rejected call is under those.", tallies[interruption].rows(1, 1, false)},
+		{"Rejected tool calls", "Calls the user turned down.", tallies[rejection].rows(1, 1, false)},
 		{"Tool errors", "Calls that failed, subagents' included.", tallies[toolError].rows(1, 1, false)},
 		{"Hook errors", "Hooks that blocked a step or failed. A blocked call can be under Tool errors too.", tallies[hookError].rows(1, 1, false)},
 		{"Repeated requests", "Messages asking for much the same thing in more than one session: a skill or a rule might save them.", repeated(asked, pushback, names, quote)},
 		{"Repeated commands (Claude)", "Run at least 5 times in at least 2 sessions, subagents' included.", tallies[command].rows(minRepeats, minRepeatSessions, false)},
-		{"Ash's own ! commands", "Run by hand at least twice.", tallies[ownCommand].rows(minOwnRepeats, 1, false)},
+		{"The user's own ! commands", "Run by hand at least twice.", tallies[ownCommand].rows(minOwnRepeats, 1, false)},
 		{"Sessions that compacted more than twice", "Long sessions that ran out of room.", manyTimes(compactions, compactedIn)},
 	}
 	for _, p := range projects {

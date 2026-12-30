@@ -359,7 +359,7 @@ func TestAMainAgentClosesAnyTab(t *testing.T) {
 	}
 	working, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
 	inElsewhere(ts, working)
-	_, fail := closeTab(other, working, "Ash said so")
+	_, fail := closeTab(other, working, "the user said so")
 	wantFail(t, "an ordinary session", fail, "wasn't opened by this session")
 	_, fail = closeTab(main, working, "")
 	wantFail(t, "a working one", fail, "")

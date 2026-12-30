@@ -6,10 +6,10 @@ import (
 )
 
 // This file is what goes over when the board tab's program is swapped for a
-// new build of itself (tabprog.Swap): where Ash is on the board. What he has
+// new build of itself (tabprog.Swap): where the user is on the board. What he has
 // typed doesn't: the swap waits until no box is up, and drafts are in files.
 
-// place is where Ash is.
+// place is where the user is.
 type place struct {
 	W, H                         int
 	From                         string // the project the board was opened from
@@ -24,10 +24,10 @@ type place struct {
 	Status, Waiting, WaitingSays string
 }
 
-// carry gives where Ash is, ok only when nothing is half written or half
+// carry gives where the user is, ok only when nothing is half written or half
 // done: a box, the editor or a question up, a card being dragged, a call out,
 // keys waiting for one, or a draft that couldn't be put in its file. Nor is it
-// while the lanes keep the places they had when Ash last used the board, as
+// while the lanes keep the places they had when the user last used the board, as
 // the new one would show them in others.
 func (m *Model) carry() (at any, ok bool) {
 	if !m.loaded || m.resuming != nil || m.typing() || m.asking() || m.busy || len(m.queue) > 0 || m.pressID != "" || m.pendingG || m.held() || !m.draftsKept() {

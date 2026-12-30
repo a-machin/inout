@@ -15,7 +15,7 @@ Every slow moment carries how much was going in and out of swap in the 2 seconds
 
 **The window.** A key, click, wheel notch or paste, from the window taking it to the terminal taking the drawing with its answer, in five parts: handling it, waiting for the answer, waiting to draw, drawing, writing. A switch is one that changed the open tab, and ends when the new tab's screen is drawn. Keys that come before the first of them has been answered are one wait, from the first (`several`), as the next rows answer that one. Also each update by message type, each drawing, how long the server's messages waited, and stretches where the window did one thing after another with no break, as a key pressed then waits.
 
-**InOut opening.** From the computer making the window's process to the terminal taking the window, in steps, each with the processor time it used: the computer starting the program, the state folder, the settings, app.json and the themes, setting up the terminal, then what the loading screen says it's waiting for. Also how long nothing was on screen. It's slow from 1 second. One Ash gave up on is written down as that.
+**InOut opening.** From the computer making the window's process to the terminal taking the window, in steps, each with the processor time it used: the computer starting the program, the state folder, the settings, app.json and the themes, setting up the terminal, then what the loading screen says it's waiting for. Also how long nothing was on screen. It's slow from 1 second. One the user gave up on is written down as that.
 
 **The server.** Requests by type, calls (hooks are one) by name, tab events, input to a tab from being queued to being written, a tab's screen from changing to being sent, each send with its size, commands it runs (the program's name only), and locks held.
 
@@ -50,7 +50,7 @@ The server looks at memory every 10 seconds. After 30 seconds at `critical`, or 
 ## Approaches not taken
 
 - **Every step logged, as the throwaway trace did.** It answers more, but writes thousands of lines a minute while sessions print.
-- **Only a profile kept in memory, saved on request.** Ash says it was slow afterwards, and a profile doesn't show waiting.
+- **Only a profile kept in memory, saved on request.** The user says it was slow afterwards, and a profile doesn't show waiting.
 - **The server reading the computer for everyone.** A window whose server is stuck would then have no reading.
 
 ## What it can't see

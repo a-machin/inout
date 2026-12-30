@@ -18,7 +18,7 @@ Files: new `internal/app/arrange.go`, `arrange_test.go`; `model.go` (mode, paste
 
 ## 4. Filling the panel
 Files: `panes.go` (`panesWith`, `shownSplit`, one line in `SplitBeside`), `model.go` (end of `Update`), `arrange.go`.
-- Tests: the show message has only the filling pane, and all of them after; remembered when Ash leaves and returns; ended by going to another pane and by adding one; not by another closing; with no split nothing changes.
+- Tests: the show message has only the filling pane, and all of them after; remembered when the user leaves and returns; ended by going to another pane and by adding one; not by another closing; with no split nothing changes.
 
 ## 5. Taking out, and tabs that close
 - Tests: `x` with three panes and with two; `x` while filling; the pane with the keys closing, another closing, and the split ending while arranging, each followed by keys that reach nothing.

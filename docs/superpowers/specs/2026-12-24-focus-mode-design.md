@@ -1,10 +1,10 @@
 # Focus mode
 
-Ash's words: "call thsi focus mode! Focus on this project as a command pallet action".
+The user's words: "call thsi focus mode! Focus on this project as a command pallet action".
 
 Status: built, and tried by hand. Three readers other than its author have been through it. Stacked on go-to-just-started, which changes the same bottom bar.
 
-## What Ash sees
+## What the user sees
 
 - **"Focus on this project"** in the palette, for the project he's in. The other projects' rows and counts, their purple, toasts, notifications and desktop notifications all go. This project's sessions show and ask as they do now.
 - **The bottom bar** says "Focus mode: Recipe app · leave from the palette" while it's on.
@@ -14,7 +14,7 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 
 ## From InOut's main agent (forum p143)
 
-- **An agent can turn it on or off with `run_action`, when Ash asks.** `focus-project <project>` and `leave-focus` are among the actions that are only for when he asked. Like those, they wait while he's typing or in the middle of something. The answer says how to undo it, and a line in the window says which session did it.
+- **An agent can turn it on or off with `run_action`, when the user asks.** `focus-project <project>` and `leave-focus` are among the actions that are only for when he asked. Like those, they wait while he's typing or in the middle of something. The answer says how to undo it, and a line in the window says which session did it.
 - **While he's scrolled back** the bar's own text has the count too.
 - **The line always counts who needs him elsewhere**: "Focus mode: Recipe app · 2 need you elsewhere". The session he's on isn't counted. It isn't purple and makes no toast or sound. In a narrow bar the words go first and the count stays, down to "+2". A click on it leaves focus mode and lists them, and so does "Leave focus mode · 2 need you elsewhere" in the palette.
 

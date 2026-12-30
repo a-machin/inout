@@ -39,7 +39,7 @@ func labels(list []event) []string {
 	return out
 }
 
-func TestAshsWords(t *testing.T) {
+func TestTheUsersWords(t *testing.T) {
 	b := newTranscript(t, "s", "/work/inout")
 	b.types("first typed").
 		add(user([]obj{{"type": "text", "text": "second typed"}, {"type": "image"}})).
@@ -50,7 +50,7 @@ func TestAshsWords(t *testing.T) {
 		types("<pasted_content id=\"1\">zebedee</pasted_content>").
 		types("why does <ide_selection> count as typed").
 		types("<my_widget> is broken").
-		// None of these are Ash's.
+		// None of these are the user's.
 		types("<ide_selection>The user selected zebedee</ide_selection>").
 		types("<ide_selection>The user selected zebedee").
 		types("<ide_opened_file>a</ide_opened_file>\n<ide_selection>The user selected zebedee").
@@ -240,7 +240,7 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("Claude's %q", got)
 	}
 	if got := labels(events(t, b, ownCommand)); !slices.Equal(got, []string{"make lint", "git status", "make build"}) {
-		t.Fatalf("Ash's %q", got)
+		t.Fatalf("the user's %q", got)
 	}
 }
 

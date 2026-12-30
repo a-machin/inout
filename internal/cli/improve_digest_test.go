@@ -47,7 +47,7 @@ const digestQuote = `"no, this doesn't sound like me"`
 func TestImproveDigestPrints(t *testing.T) {
 	digestHome(t)
 	out, _ := runDigest(t, 0)
-	for _, want := range []string{"# Weekly digest: ", "Messages from Ash: 3.", "- 1 x wording, inout (1 session)", "Excerpts are switched off"} {
+	for _, want := range []string{"# Weekly digest: ", "Messages from the user: 3.", "- 1 x wording, inout (1 session)", "Excerpts are switched off"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}
@@ -79,7 +79,7 @@ func TestImproveDigestOut(t *testing.T) {
 
 func TestImproveDigestSince(t *testing.T) {
 	digestHome(t)
-	for since, want := range map[string]string{"36h": "Messages from Ash: 1.", "1d": "Messages from Ash: 1.", "7d": "Messages from Ash: 3."} {
+	for since, want := range map[string]string{"36h": "Messages from the user: 1.", "1d": "Messages from the user: 1.", "7d": "Messages from the user: 3."} {
 		if out, _ := runDigest(t, 0, "--since", since); !strings.Contains(out, want) {
 			t.Errorf("--since %s lacks %q", since, want)
 		}

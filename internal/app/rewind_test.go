@@ -355,7 +355,7 @@ func TestRewindEndsWithWhatItWasOn(t *testing.T) {
 	}
 }
 
-// Whatever ends it but Ash, what they press next is for the past screens and
+// Whatever ends it but the user, what they press next is for the past screens and
 // never reaches the program, not after a pause either.
 func TestNoKeyForAPastScreenReachesTheProgram(t *testing.T) {
 	for name, end := range map[string]func(*rewinder){
@@ -446,7 +446,7 @@ func (r *rewinder) sent() int {
 }
 
 // The key that leaves is often pressed twice or held down. The program gets it
-// only once Ash has let go for a moment, and gets any other at once.
+// only once the user has let go for a moment, and gets any other at once.
 func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 	for name, keys := range map[string][]string{
 		"esc": {"esc"}, "esc from the cursor": {"enter", "esc", "esc"}, "enter after copying": {"enter", "v", "enter"},
@@ -560,7 +560,7 @@ func TestRewindThatCannotStartStopsTyping(t *testing.T) {
 	}
 }
 
-// A copy dragged out of a past screen ends rewinding when Ash may think it's
+// A copy dragged out of a past screen ends rewinding when the user may think it's
 // still up, and the bar had said that enter copies: typing stops for a moment.
 func TestDraggingACopyFromAPastScreenStopsTyping(t *testing.T) {
 	r := eleven(t)

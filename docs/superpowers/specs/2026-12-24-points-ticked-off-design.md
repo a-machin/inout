@@ -1,8 +1,8 @@
 # Points ticked off
 
-When Ash sends a message with three or more separate things in it, InOut keeps them as a list and shows which the session says are done, which it's still on, which it disagrees with and which it never mentioned.
+When the user sends a message with three or more separate things in it, InOut keeps them as a list and shows which the session says are done, which it's still on, which it disagrees with and which it never mentioned.
 
-Ash's yes: "this is a great idea but it'll be importtnt to think about where this displays and that it tracks all thing snad it's easy to see al the things you said - it also shouldn't get crazy with this because it could flood the user with things they don't care about - but yes if you have answers to those, implement it!"
+The user's yes: "this is a great idea but it'll be importtnt to think about where this displays and that it tracks all thing snad it's easy to see al the things you said - it also shouldn't get crazy with this because it could flood the user with things they don't care about - but yes if you have answers to those, implement it!"
 
 Example. He sends "really good! but 1. the map jumps 2. fewer colours 3. where did search go". The session's reply has "1. Done - it stays put" and "2. Disagree - four is the fewest that can be told apart", and nothing about 3. The Session block then says "You said 3 things · 1 no answer · 1 disagreed · 1 done".
 
@@ -90,7 +90,7 @@ The note goes through the setting's one check, `s.spend.Text(spend.PointsNote, .
 - Everything kept goes through `record.Redact`, which takes out what looks like a password or key. It goes by patterns, so it can miss one.
 - `?1` comes after `≈2` on a row and before the state, and the points go below everything else under the state line in the Session block, as agreed with the other sessions adding to both.
 - A line straight under the last item is a point of its own, unless the items before it run over lines too.
-- What an agent leaves unsent in a prompt box counts as Ash's if he changes it and sends it, as does what an agent typed just before InOut restarted.
+- What an agent leaves unsent in a prompt box counts as the user's if he changes it and sends it, as does what an agent typed just before InOut restarted.
 - Closing a tab loses its points, reopened or not.
 - The tab list sent to windows has only the start of each point. The full text is asked for when the list is opened.
 - Claude sessions only, as other agents don't pass on their replies this way.

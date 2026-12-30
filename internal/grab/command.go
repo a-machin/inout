@@ -25,7 +25,7 @@ var (
 		onUse(`^[~/]\S*\s+[$%]\s+` + started),
 		onUse(`^(?:\([\w.-]+\)\s+)?\[?[\w.-]+@[\w.-]+[ :].*?[$%#]\s+` + started),
 	}
-	// shellRe are the ones that don't: ❯ is where Ash types to Claude.
+	// shellRe are the ones that don't: ❯ is where the user types to Claude.
 	shellRe = []pattern{
 		onUse(`^➜\s+\S+\s+(?:git:\(\S*\)\s*)?(?:✗\s*)?` + started),
 		onUse(`^(?:.*\s)?❯\s+` + started),

@@ -1,6 +1,6 @@
 # 3K Notes, forum and board in a split
 
-This document outlines how Ash puts a project's notes, forum or board beside a session, whether or not it's open yet. Ash tried it on 24 December: "oh notes, forum, board don't do this?" Taking a pane out with the mouse is the other half of 3K and has its own spec.
+This document outlines how the user puts a project's notes, forum or board beside a session, whether or not it's open yet. The user tried it on 24 December: "oh notes, forum, board don't do this?" Taking a pane out with the mouse is the other half of 3K and has its own spec.
 
 ## What was wrong
 
@@ -9,7 +9,7 @@ A session is always an open tab. Notes, a forum and a board have a row in column
 | Row | Drag onto the panel | `ctrl+b` `s` | `ctrl+b` `-`, coming from it |
 |---|---|---|---|
 | Notes, Forum, Board, open | worked | worked | added an older session instead |
-| Notes, Forum, Board, not open | did nothing | not listed | can't be: it's open if Ash was in it |
+| Notes, Forum, Board, not open | did nothing | not listed | can't be: it's open if the user was in it |
 | Project harness, repo's main agent, running | worked | worked | worked |
 | The same, stopped | did nothing | not listed | can't be |
 | Main harness, in Projects | opened it | worked | worked |
@@ -27,14 +27,14 @@ A session is always an open tab. Notes, a forum and a board have a row in column
 - **Dragging** Notes, Forum or Board works whether or not it's open. One that isn't is opened straight into the pane.
 - **Dragging the Main harness** from Projects works while it's running.
 - **`ctrl+b` `s`** lists the notes, forum and board of the project column 2 is on, open or not, once each.
-- **`ctrl+b` `-`** goes by the tab Ash was really last in, of any kind. `ctrl+b` `tab` stays as it is, going between sessions.
+- **`ctrl+b` `-`** goes by the tab the user was really last in, of any kind. `ctrl+b` `tab` stays as it is, going between sessions.
 - **A row that can't be a pane** says why while it's dragged, and letting go does nothing. Example: "Overview is a page, so it can't be a pane".
 
 ## Options for one that isn't open
 
 | Option | For | Against |
 |---|---|---|
-| Go to it, then split | Uses what's there | The panel changes twice and Ash loses their place, which the brief rules out |
+| Go to it, then split | Uses what's there | The panel changes twice and the user loses their place, which the brief rules out |
 | As a new shell (`newBeside`) | Its waiting is already written | A new shell takes the keys and keeps what's typed for it. A dragged tab doesn't |
 | **Ask for it in the background, then add it as a drag of an open tab would** | The panel changes once, and the keys never move | A small wait of its own |
 
@@ -53,6 +53,6 @@ Picked the third. The server already opens these without moving the window, for 
 - **Projects and headings** keep working on the press. They aren't tabs and don't look like one.
 - **The list keeps the project it opened with.** If the project in view changes while it's up, a highlighted Forum stays the first project's.
 - **A press on Overview, Catch me up, a harness or Global float acts as the button comes up,** as on any other row that can be dragged.
-- **A repo's projects share one board.** It's listed once, as the board of the project in view, and becomes that project's when it's added, as it does when Ash goes to it.
+- **A repo's projects share one board.** It's listed once, as the board of the project in view, and becomes that project's when it's added, as it does when the user goes to it.
 - **If the server restarts before it answers,** the bar says the page didn't open, and trying again works.
 - **A forum in a pane counts as seen,** as one in the project float does, so its row doesn't say "3 new" beside the posts themselves. That's so wherever the keys are.

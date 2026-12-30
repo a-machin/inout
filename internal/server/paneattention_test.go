@@ -173,7 +173,7 @@ func TestAskingForASpaceFromUnderAFloat(t *testing.T) {
 }
 
 // A flag or a plugin's call in a pane in view is told as a question there is:
-// its title shows it, and the desktop only once Ash may be elsewhere.
+// its title shows it, and the desktop only once the user may be elsewhere.
 func TestAFlagInAPaneInViewIsntToldOnTheDesktop(t *testing.T) {
 	for name, call := range map[string]func(srv *Server, id string){
 		"a flag":          func(srv *Server, id string) { _, _ = srv.look(id, "Which region?", false) },
@@ -187,7 +187,7 @@ func TestAFlagInAPaneInViewIsntToldOnTheDesktop(t *testing.T) {
 			srv.setClock(func() time.Time { return time.Now().Add(after) })
 			call(srv, id)
 			if got := n.take(); len(got) != want {
-				t.Errorf("%s %v after Ash last used InOut: notified %q, want %d", name, after, got, want)
+				t.Errorf("%s %v after the user last used InOut: notified %q, want %d", name, after, got, want)
 			}
 		}
 	}

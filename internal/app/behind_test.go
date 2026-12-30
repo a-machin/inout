@@ -8,9 +8,9 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// The server is told when Ash goes to another app and comes back, by the
+// The server is told when the user goes to another app and comes back, by the
 // terminal's word or by his keys, and only when that changes.
-func TestTheServerIsToldWhenAshIsInAnotherApp(t *testing.T) {
+func TestTheServerIsToldWhenTheUserIsInAnotherApp(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	for _, c := range []struct {
 		does string

@@ -9,7 +9,7 @@
 
 ## Global Constraints
 
-- No new power to read, type into or close tabs. Keep edits to calls.go small. Leave internal/mcp/instructions.go alone (Ash has uncommitted changes to it).
+- No new power to read, type into or close tabs. Keep edits to calls.go small. Leave internal/mcp/instructions.go alone (the user has uncommitted changes to it).
 - Tests use temporary HOME, state and config folders.
 
 ## Review Focus
@@ -52,7 +52,7 @@ Files: internal/mcp/server.go and tests, internal/plugin/catalogue.go, internal/
 ### Task 5: REPO, PROJECT and SESSIONS in column 2 and the project float
 
 Not to be started until main says so (rd-onscreen may be changing the same rows). Merge main first. Rules: the last section of the brief.
-Files: a new file in internal/app; a protocol message so Ash's window can make a home; docs/design-guidelines.md; README.md.
+Files: a new file in internal/app; a protocol message so the user's window can make a home; docs/design-guidelines.md; README.md.
 
 - [ ] Tests: rows and their order in column 2 and the float; the home project shows its main agent once; the offer row when there's no home; no REPO without a repo; next/previous, numbers, clicks, folding, narrow window.
 - [ ] Fail, implement, pass, commit. Three screens as text in the final post.

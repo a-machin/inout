@@ -1,14 +1,14 @@
 # Instructions repo: design
 
-This document outlines how InOut keeps Ash's instruction files (CLAUDE.md, skills, memory, roles, settings) in a git repo, and how a weekly run's proposed changes are shown and accepted.
+This document outlines how InOut keeps the user's instruction files (CLAUDE.md, skills, memory, roles, settings) in a git repo, and how a weekly run's proposed changes are shown and accepted.
 
 ## Why
 
-Ash's requirement (22 Dec): the instruction files are "a git repo with commits on changes so that we don't lose information". The weekly run also needs somewhere to propose changes that aren't live until Ash accepts them.
+The user's requirement (22 Dec): the instruction files are "a git repo with commits on changes so that we don't lose information". The weekly run also needs somewhere to propose changes that aren't live until the user accepts them.
 
 ## What it does
 
-- `inout improve commit` records every edit made to a listed file since the last commit. It never changes Ash's files.
+- `inout improve commit` records every edit made to a listed file since the last commit. It never changes the user's files.
 - A run gets a branch `run/<id>` in its own folder. A session edits there, so nothing is live.
 - `inout improve diff <id>` shows the proposed changes, and with `--json` numbers them. `inout improve apply <id>` writes the chosen ones to the real files, as one commit.
 
@@ -45,13 +45,13 @@ Taking a path off the list drops it from the newest commit. The file and its his
 
 `.DS_Store` and `node_modules` are ignored without a line. A file already committed that grows too big, becomes a symlink or can't be read keeps its last committed version, so it never shows as deleted.
 
-This goes by name, not content. A token pasted into `~/.claude/settings.json` is committed, to a folder only Ash can read, on the machine it was already on.
+This goes by name, not content. A token pasted into `~/.claude/settings.json` is committed, to a folder only the user can read, on the machine it was already on.
 
 ## A run
 
 `StartRun` commits hand edits, picks the id (ISO week, then `-2`, `-3`), makes `run/<id>` and its worktree at `improvements/runs/<id>/tree`, and keeps the commit it started from in `refs/improve/base/<id>`.
 
-A diff is always base to the tip of the run branch, with every option that affects numbering fixed. Ash can ask the session to change something mid-review, so numbers can move. Two things cover that:
+A diff is always base to the tip of the run branch, with every option that affects numbering fixed. The user can ask the session to change something mid-review, so numbers can move. Two things cover that:
 - each change has an `id` made from its content and where it starts in the original file. A verdict carries it, so it follows the change to a new number.
 - each verdict also keeps the change's edits (`parts`: the lines they are on in the file as the run found it, and what those become). Git makes edits within a few lines of each other one change, so a later edit by the session can join one already answered and come back with no answer. If the answered one was rejected, the joined change has `rejectedBefore` and `--all` and `--file` leave it out: only its number takes it. If it was accepted, `apply` writes what the joined change adds to it. A rejection with no lines (a binary or empty file, or permissions) covers the whole file.
 - `apply --head <commit>` refuses if the branch has moved since the diff was read.
@@ -79,4 +79,4 @@ One lock file (`instructions.lock`) covers every write, so the five-minute commi
 | Where the list lives | file in the git folder; an `improvements.track` setting | The file. No settings change, and comments explain each line. A setting would show in the settings screen, but as a long list |
 | Making commits | `git add` with paths; own walk and plumbing | Own walk, for the reasons above. More code |
 | Applying | `git apply`; working out the exact place | The exact place, for the reason under Applying |
-| Numbers that move | freeze the branch once ready; content ids | Content ids, so Ash can keep talking to the session |
+| Numbers that move | freeze the branch once ready; content ids | Content ids, so the user can keep talking to the session |

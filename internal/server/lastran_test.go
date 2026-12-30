@@ -123,7 +123,7 @@ func TestARestoredCommandTabSaysWhatItRan(t *testing.T) {
 }
 
 // What a shell runs by itself as it starts, from its own files, leaves what
-// ran before. The first thing Ash types there takes its place.
+// ran before. The first thing the user types there takes its place.
 func TestAShellsOwnStartIsntWhatRan(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)

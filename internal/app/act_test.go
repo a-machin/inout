@@ -54,7 +54,7 @@ func TestAnAgentSplitsTwoTabsAndTheKeysStay(t *testing.T) {
 			t.Errorf("undo %q", got.Undo)
 		}
 		if on == "c" && !strings.Contains(got.Said, "isn't on screen") {
-			t.Errorf("Ash is on c, and it says %q", got.Said)
+			t.Errorf("the user is on c, and it says %q", got.Said)
 		}
 		if !strings.HasPrefix(h.m.notice, "Builder: ") {
 			t.Errorf("the bar says %q, not who did it", h.m.notice)
@@ -155,8 +155,8 @@ func TestAFoldWaitsForANameBeingTyped(t *testing.T) {
 	}
 }
 
-// "Go back to the session I was in", but not with Ash in the middle of a line.
-func TestGoingBackWaitsForAshToStopTyping(t *testing.T) {
+// "Go back to the session I was in", but not with the user in the middle of a line.
+func TestGoingBackWaitsForTheUserToStopTyping(t *testing.T) {
 	h := stepWindow(t, "a1")
 	now := time.Now()
 	h.m.now = func() time.Time { return now }
@@ -237,7 +237,7 @@ func TestTheWindowKnowsEveryAction(t *testing.T) {
 	}
 }
 
-// With "Close?" up, Ash's y would be typed into wherever they were taken.
+// With "Close?" up, the user's y would be typed into wherever they were taken.
 func TestGoingWaitsForTheCloseQuestion(t *testing.T) {
 	h := stepWindow(t, "a1")
 	h.m.shell.session.asking = true
@@ -246,7 +246,7 @@ func TestGoingWaitsForTheCloseQuestion(t *testing.T) {
 	}
 }
 
-// What can't be opened leaves the page Ash is reading.
+// What can't be opened leaves the page the user is reading.
 func TestAPlaceThatIsntThereLeavesThePageUp(t *testing.T) {
 	h := stepWindow(t, "a1")
 	h.done(protocol.Act{Name: "overview"})
@@ -382,7 +382,7 @@ func TestAnAgentFillsThePanelWithAPane(t *testing.T) {
 	h.m.SelectTab("a")
 	h.done(protocol.Act{Name: "split-pane", Tab: "b", Beside: "a"})
 	if got := h.acts(protocol.Act{Name: "fill-panel", Tab: "b"}); !strings.Contains(got.Why, "another pane") || h.m.filled["b"] {
-		t.Errorf("it would hide the pane Ash is in: %+v", got)
+		t.Errorf("it would hide the pane the user is in: %+v", got)
 	}
 	got := h.done(protocol.Act{Name: "fill-panel", Tab: "a"})
 	if _, shown := h.m.shownSplit(); shown || got.Undo != "show-panes a" {
@@ -469,7 +469,7 @@ func TestAnAgentSizesAPaneBetweenTwo(t *testing.T) {
 }
 
 // A new size would take someone reading back to the end.
-func TestSizingWaitsWhileAshReadsBack(t *testing.T) {
+func TestSizingWaitsWhileTheUserReadsBack(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs)
 	h.m.SelectTab("a")
 	h.done(protocol.Act{Name: "split-pane", Tab: "b", Beside: "a"})

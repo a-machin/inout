@@ -192,7 +192,7 @@ func TestWhatNeverSleeps(t *testing.T) {
 				return true
 			})
 		},
-		// Claude started a turn itself, or Enter only added a line: what Ash
+		// Claude started a turn itself, or Enter only added a line: what the user
 		// typed is still there, though InOut's own note of it has gone.
 		"half typed, on screen": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
 			paint(t, srv, id, rule+"\n❯ and then\n"+rule+"\n  ⏵⏵ auto mode on\n")
@@ -583,7 +583,7 @@ func TestAWakeIsntTypedIntoTheResumeQuestion(t *testing.T) {
 	if err := srv.typeInto(id, "text", true); err == nil {
 		t.Fatal("an agent typed into the question")
 	}
-	ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter}) // Ash answers it
+	ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter}) // the user answers it
 	waitWoken(t, wakeText(p))
 }
 

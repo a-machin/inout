@@ -21,7 +21,7 @@ func redesignMarker() string { return filepath.Join(paths.StateDir(), "redesign.
 
 // keepOldState copies tabs.json and work.json, byte for byte, to
 // "<name>.pre-redesign" on the first start, before anything saves them: the
-// old build drops the fields it doesn't know, so these are what Ash goes back
+// old build drops the fields it doesn't know, so these are what the user goes back
 // with. A copy that exists is never replaced. first says this is that start.
 func keepOldState() (first bool, err error) {
 	if _, err := os.Stat(redesignMarker()); err == nil {
@@ -82,7 +82,7 @@ func writeNew(path string, b []byte) error {
 }
 
 // readOldPosts marks as read the forum posts that are there on the first
-// start, when the build before didn't count what Ash had read, so all of them
+// start, when the build before didn't count what the user had read, so all of them
 // would show as new. A build that kept a read count or a last tab did, and its
 // unread posts stay unread. A forum that can't be read, or a count that can't
 // be saved, is logged and left.

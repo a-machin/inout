@@ -75,7 +75,7 @@ In a Claude's tab and a plain shell nothing changes. In another agent's tab, and
 
 It's checked on the tab's input goroutine, reading the terminal's own state there rather than the server's copy. When one doesn't hold, the text is typed without Enter and the answer says why. A program in a shell counts as an agent from the first time it says something until the shell has the terminal again, even if it takes its state back, as Codex does while an editor is open. Before that it's a program like any other.
 
-Two cases type nothing at all: the agent is asking something, or it has no bracketed paste and isn't known to be idle or finished, as one letter could answer a menu. Ash's own keys aren't held back by any of this.
+Two cases type nothing at all: the agent is asking something, or it has no bracketed paste and isn't known to be idle or finished, as one letter could answer a menu. The user's own keys aren't held back by any of this.
 
 Forum posts wake another agent's session under the same rules. If they don't hold, the post waits until the state next changes to one where they do.
 

@@ -297,7 +297,7 @@ func TestTheLastShowIgnoredCountsOnceTheMoveIsGivenUp(t *testing.T) {
 }
 
 // The harness dropped down over the tab the window is leaving is sent to it
-// straight away, at its own size, and shows what Ash types there, though the
+// straight away, at its own size, and shows what the user types there, though the
 // tab the window is moved to is stuck. The move goes on.
 func TestAFloatOpenedDuringAMoveIsSentAtOnce(t *testing.T) {
 	srv, _, ids, c, release := movingWindow(t)

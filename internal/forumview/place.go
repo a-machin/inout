@@ -7,10 +7,10 @@ import (
 )
 
 // This file is what goes over when the forum tab's program is swapped for a
-// new build of itself (tabprog.Swap): where Ash is in the forum. What he has
+// new build of itself (tabprog.Swap): where the user is in the forum. What he has
 // written doesn't: the swap waits until there's none.
 
-// place is where Ash is.
+// place is where the user is.
 type place struct {
 	W, H     int
 	Cursor   string
@@ -26,7 +26,7 @@ type place struct {
 	Status   string
 }
 
-// carry gives where Ash is, ok only when nothing is half written: text in the
+// carry gives where the user is, ok only when nothing is half written: text in the
 // box, or a post on its way or waiting to come back to it.
 func (m *Model) carry() (at any, ok bool) {
 	if !m.loaded || m.resuming != nil || strings.TrimSpace(m.box.Value()) != "" || len(m.failed) > 0 || m.sending > 0 {

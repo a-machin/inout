@@ -1,6 +1,6 @@
 # 7W: the right thing on screen
 
-What the window shows always matches what's really open, after any order of clicks, gotos and plugin calls. This covers eleven reported cases. Each was tried on c8d21ad first, in a test. The choices below are Claude's calls, and Ash can overrule any of them.
+What the window shows always matches what's really open, after any order of clicks, gotos and plugin calls. This covers eleven reported cases. Each was tried on c8d21ad first, in a test. The choices below are Claude's calls, and the user can overrule any of them.
 
 ## What was found
 
@@ -8,7 +8,7 @@ What the window shows always matches what's really open, after any order of clic
 |---|---|---|
 | A plugin's popover opened while search previews another session | Never shows | Fix 1 |
 | ctrl+t with Everything picked, after an empty project | Already fixed by ae51aed. One case left: no tab open anywhere, not even the main harness | Leave it, and keep the test for the fixed part |
-| A goto to the tab Ash is on, under a float | Float stays, server thinks it has gone | Fix 2 |
+| A goto to the tab the user is on, under a float | Float stays, server thinks it has gone | Fix 2 |
 | Picks and gotos within milliseconds leave "Nothing open" | Happens, when a float is opened on the way back from an empty project | Fix 3 |
 | The notifications list names a float shell's owner | Already fixed by 2018b54 and 87af91a | Keep a test |
 | A new window lands on the owner of a float shell | Didn't happen in ten variants | Keep a test |
@@ -21,10 +21,10 @@ What the window shows always matches what's really open, after any order of clic
 
 ## How each should behave
 
-1. **Popover during a search.** Ash presses `/`, types, and the preview shows another session. A plugin opens its popover for the session Ash came from. Nothing shows over the search, and the popover opens once Ash is back on that session. If Ash goes to another session instead, it doesn't open, then or when they next visit. One asked for before the screen has left that session follows the older rule: it waits, and opens when Ash is next there. A program in the tab that asks (`space-open`) gets the same, not an error. The window tells the server which tab the search came from, as the server can't tell a preview from a real move.
-2. **Goto to the tab under a float.** The float closes, as it does for a goto to any other tab. One Ash is typing in stays up, by the same rule as every other goto (`staysUp`). Either way the server and the window agree on what's in front.
-3. **Nothing open.** When the server's list says the window is in the project of the tab Ash went back to, the window is on that tab, whatever older list came first.
-   **Ash's last move stands.** Added after random orderings of picks, gotos and floats turned it up. The window numbers each move Ash makes, and the server says which it had taken when it says where the window is. The window passes over a place named before its last move, so a goto already on its way no longer undoes a pick. A goto that comes after the pick still moves the window. A side that gives no numbers works as before.
+1. **Popover during a search.** The user presses `/`, types, and the preview shows another session. A plugin opens its popover for the session the user came from. Nothing shows over the search, and the popover opens once the user is back on that session. If the user goes to another session instead, it doesn't open, then or when they next visit. One asked for before the screen has left that session follows the older rule: it waits, and opens when the user is next there. A program in the tab that asks (`space-open`) gets the same, not an error. The window tells the server which tab the search came from, as the server can't tell a preview from a real move.
+2. **Goto to the tab under a float.** The float closes, as it does for a goto to any other tab. One the user is typing in stays up, by the same rule as every other goto (`staysUp`). Either way the server and the window agree on what's in front.
+3. **Nothing open.** When the server's list says the window is in the project of the tab the user went back to, the window is on that tab, whatever older list came first.
+   **The user's last move stands.** Added after random orderings of picks, gotos and floats turned it up. The window numbers each move the user makes, and the server says which it had taken when it says where the window is. The window passes over a place named before its last move, so a goto already on its way no longer undoes a pick. A goto that comes after the pick still moves the window. A side that gives no numbers works as before.
 4. **Main harness from the notifications list.** If it's already in the main area the list only closes and the keys go to it. Otherwise it opens in the global float, as from the toast. Its row in the Everything list still opens it in the main area (design guideline 1).
 5. **Pins over a harness.** The pins are the harness's, for the list, copy mode's `p`, a mouse copy and "Pin copied text". A shell in a float has no pins, as the README says.
 6. **Panels over two reconnects.** A panel that was up before the first drop stays and asks again after each one. One still waiting for its first tab closes, as now. So does one under the palette at the second drop, as only the float in front is asked for again.

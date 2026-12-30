@@ -306,7 +306,7 @@ func (c *testClient) show(focused string, cols, rows int, tabs ...string) {
 	c.sendShow(false, focused, cols, rows, tabs)
 }
 
-// pick is show for a tab Ash went to in the window. A test that takes the
+// pick is show for a tab the user went to in the window. A test that takes the
 // window on from where the server has just moved it uses this: the server
 // can still be about to note that the window was told, and until then it
 // ignores any other show.

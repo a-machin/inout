@@ -1,6 +1,6 @@
 # Weekly run (1E)
 
-InOut starts one improvement run a week by itself: it saves hand edits, writes the week's digest, opens a run branch, starts a session that proposes changes, and tells Ash when it starts and when it's ready. Ash does nothing until there's something to review.
+InOut starts one improvement run a week by itself: it saves hand edits, writes the week's digest, opens a run branch, starts a session that proposes changes, and tells the user when it starts and when it's ready. The user does nothing until there's something to review.
 
 ## Goals
 
@@ -9,7 +9,7 @@ InOut starts one improvement run a week by itself: it saves hand edits, writes t
 - A run that goes wrong says so and is tried again the next day.
 - Everything about time is testable with a fake clock.
 
-Not goals: changing real files (the Improvements tab does that), side by side, deleting old runs. Must not happen: a run set off by installing a build, two runs at once, a new run over one Ash hasn't reviewed, or a throwaway InOut reading Ash's real files.
+Not goals: changing real files (the Improvements tab does that), side by side, deleting old runs. Must not happen: a run set off by installing a build, two runs at once, a new run over one the user hasn't reviewed, or a throwaway InOut reading the user's real files.
 
 ## Approaches
 
@@ -34,14 +34,14 @@ Not goals: changing real files (the Improvements tab does that), side by side, d
  "tried": "...", "told": "...", "project": "weekly-improvements"}
 ```
 
-`id` and `at` are the last run that became ready, `at` being when it started. `current` is the newest run and the last state the server saw it in. `tried` is when a run was last started, or when it failed if it did, so the next try is always a day after Ash was told. `told` is the due time Ash was last told a run is waiting for. When the file doesn't exist, the server writes `at` as now with no `id`, so the first run is the next Monday, not the moment a build is installed.
+`id` and `at` are the last run that became ready, `at` being when it started. `current` is the newest run and the last state the server saw it in. `tried` is when a run was last started, or when it failed if it did, so the next try is always a day after the user was told. `told` is the due time the user was last told a run is waiting for. When the file doesn't exist, the server writes `at` as now with no `id`, so the first run is the next Monday, not the moment a build is installed.
 
 ### Each minute
 
 1. If `current`'s state in `run.json` differs from the one saved: save it and notify. `ready` or `applied` also sets `id` and `at`.
 2. If it's `digesting` and this server isn't the one doing it: `failed`, "InOut stopped while it was reading the week's transcripts".
-3. If it's `analysing` and its session has been quiet for 2 hours: `failed`. Quiet is counted a minute at a time while the server watches, so a Mac asleep overnight doesn't count, and the count is kept in `last-run.json` (`current.quiet`), so restarting InOut doesn't start it again. A session waiting on Ash (a permission prompt, say) isn't quiet: its tab is already lit up. Nor is one that's working while its screen changes. One that says it's working behind a still screen has hung, so it is quiet. A closed tab fails the run after 10 minutes, which is time to reopen one closed by mistake. A tab a start has still to bring back, or can't reach, isn't closed. A session that hasn't begun after 5 minutes may be asking Ash to trust its folder, which lights nothing up, so Ash is told to look at it, and it's failed a day after that. When Ash was told is kept in `last-run.json` (`current.stuck`), so restarting InOut neither says it again nor starts the day again.
-4. If a run is due, enabled, and `tried` is over 24 hours ago or before the due time: start one. While `current` is `ready` with changes nobody has answered, tell Ash once per due time that last week's is still waiting instead. While it's `digesting` or `analysing`, start nothing. If it started over a day before the due time, tell Ash once per due time that it's still going and where to look, as its session may be waiting on a permission prompt.
+3. If it's `analysing` and its session has been quiet for 2 hours: `failed`. Quiet is counted a minute at a time while the server watches, so a Mac asleep overnight doesn't count, and the count is kept in `last-run.json` (`current.quiet`), so restarting InOut doesn't start it again. A session waiting on the user (a permission prompt, say) isn't quiet: its tab is already lit up. Nor is one that's working while its screen changes. One that says it's working behind a still screen has hung, so it is quiet. A closed tab fails the run after 10 minutes, which is time to reopen one closed by mistake. A tab a start has still to bring back, or can't reach, isn't closed. A session that hasn't begun after 5 minutes may be asking the user to trust its folder, which lights nothing up, so the user is told to look at it, and it's failed a day after that. When the user was told is kept in `last-run.json` (`current.stuck`), so restarting InOut neither says it again nor starts the day again.
+4. If a run is due, enabled, and `tried` is over 24 hours ago or before the due time: start one. While `current` is `ready` with changes nobody has answered, tell the user once per due time that last week's is still waiting instead. While it's `digesting` or `analysing`, start nothing. If it started over a day before the due time, tell the user once per due time that it's still going and where to look, as its session may be waiting on a permission prompt.
 
 A session whose tab was closed and reopened has a new tab id. The server follows it, and writes the new id into `run.json`, where the Improvements tab finds the session to go to.
 
@@ -59,8 +59,8 @@ The sessions of earlier runs are closed when a new one starts, if their run is o
 
 - Project "Weekly improvements", found by the id in `last-run.json`, then by name, else made. Brought back if archived. It never archives itself, renamed or not. No main agent.
 - Role `improver`, key `W52` (`W52b`, `W52c` for later runs that week), title `Weekly improvements <id>`.
-- Starts in `$INOUT_STATE_DIR/improvements`, not the run's `tree/`. In `tree/` the copy of Claude's `settings.json` would load as project settings and run every hook twice, and a new folder each week could ask Ash to trust it each week. It's still under the folder the digest leaves out.
-- Permission mode is whatever Ash's is. Nothing is overridden.
+- Starts in `$INOUT_STATE_DIR/improvements`, not the run's `tree/`. In `tree/` the copy of Claude's `settings.json` would load as project settings and run every hook twice, and a new folder each week could ask the user to trust it each week. It's still under the folder the digest leaves out.
+- Permission mode is whatever the user's is. Nothing is overridden.
 
 ### Commands
 
@@ -79,7 +79,7 @@ inout improve status [--json]   {"id","state","started","finished","error","file
 
 ### Notifications
 
-A toast, an entry in Notifications, and a desktop notification when `notify` is on. The key shown uses Ash's own prefix.
+A toast, an entry in Notifications, and a desktop notification when `notify` is on. The key shown uses the user's own prefix.
 
 - Start: `Weekly improvements: reading your week. You'll hear when there's something to review`
 - Ready: `Weekly improvements: 5 changes to review. ctrl+b I, or Improvements in the global float (ctrl+|)`
@@ -90,11 +90,11 @@ A toast, an entry in Notifications, and a desktop notification when `notify` is 
 
 ### Throwaways
 
-With `INOUT_STATE_DIR` set, and `HOME` or `INOUT_INSTRUCTIONS_HOME` the account's real home (the digest reads `HOME`), the server runs neither timer and refuses `improve run`. That is a throwaway or a test looking at Ash's real files.
+With `INOUT_STATE_DIR` set, and `HOME` or `INOUT_INSTRUCTIONS_HOME` the account's real home (the digest reads `HOME`), the server runs neither timer and refuses `improve run`. That is a throwaway or a test looking at the user's real files.
 
 ### Commits
 
-At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes. When commits fail three times in a row (a typo in `instructions.git/track`, say), Ash is told, with the first line of the error, as no history is kept until it's put right. It's said again for a different error that lasts, and otherwise once a day. One or two failures are only logged, as git's own leftover locks are cleared up within that.
+At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes. When commits fail three times in a row (a typo in `instructions.git/track`, say), the user is told, with the first line of the error, as no history is kept until it's put right. It's said again for a different error that lasts, and otherwise once a day. One or two failures are only logged, as git's own leftover locks are cleared up within that.
 
 ## Left to the builder
 

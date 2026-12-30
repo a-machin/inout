@@ -24,7 +24,7 @@ import (
 // program goes on as it was, for as long as the tab is open. It is the one
 // that knows whether something in it is half written, so it sees to it: the
 // new build is started in its place (the same process and terminal) and told
-// where Ash was.
+// where the user was.
 
 const (
 	// swapEvery is how often it looks for a new build, and swapAgainMost the
@@ -107,7 +107,7 @@ func fileID(bin string) string {
 	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
 }
 
-// NewSwap is a Swap for tab's program. place gives where Ash is in it, for
+// NewSwap is a Swap for tab's program. place gives where the user is in it, for
 // Carried in the new build to read, and ok false while anything is half
 // written or on its way to the server.
 func NewSwap(tab string, place func() (at any, ok bool)) *Swap {
