@@ -598,6 +598,21 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 	eventually(t, busy, "a later enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
 }
 
+// A key held up behind the typing is older than the wait, and doesn't end it.
+func TestAGosWaitIsNeverCutShort(t *testing.T) {
+	now := time.Now()
+	in := &tabInput{}
+	in.waitFrom(now)
+	in.waitFrom(now.Add(-readWait))
+	if want := now.Add(readWait); !in.quiet.Equal(want) {
+		t.Errorf("an old key moved it by %s", in.quiet.Sub(want))
+	}
+	in.waitFrom(now.Add(readWait / 2))
+	if want := now.Add(readWait * 3 / 2); !in.quiet.Equal(want) {
+		t.Errorf("a later key left it %s out", in.quiet.Sub(want))
+	}
+}
+
 func TestAnEnterBeforeAGosCommandKeepsItOut(t *testing.T) {
 	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\n")
 	id := open("touch made").Record.ID

@@ -758,7 +758,8 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 				} else if _, err := in.typeText(s, command, false); err != nil {
 					not("it " + err.Error())
 				} else {
-					in.quiet = time.Now().Add(readWait)
+					in.saidQuiet = false
+					in.waitFrom(time.Now())
 				}
 			}) {
 				not(notTakingInput)

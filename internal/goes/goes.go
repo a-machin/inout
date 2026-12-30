@@ -261,7 +261,7 @@ func Run(reply string) (command, rest string) {
 // a ^ in front, takes a line from its history, and so do fc and zsh's r, and
 // what's after a # is a comment to the reader and in a script, but not at zsh's
 // prompt.
-var misread = regexp.MustCompile("!|^\\^|(^|[\\s;&|(){}`])#|(^|[^\\w./=:@%+-])(r|fc)($|[^\\w./=:@%+-])")
+var misread = regexp.MustCompile("!|^\\^|(^|[\\s;&|(){}<>`])#|(^|[^\\w./=:@%+-])(r|fc)($|[^\\w./=:@%+-])")
 
 // Typable reports whether command can be shown and typed in a shell as it is.
 // A session wrote it, so what the user reads has to be what their enter runs.
