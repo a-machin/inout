@@ -263,7 +263,7 @@ func (e *setupsEditor) look(m *Model) {
 		var texts []setupfile.Change
 		for _, f := range back.Texts {
 			if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
-				texts = append(texts, setupfile.Change{What: f.What, Now: setupfile.FileSaid(f.Now)})
+				texts = append(texts, setupfile.Change{What: f.What, Now: setupfile.FileSaid(f.What, f.Now)})
 			}
 		}
 		var parts []setups.Part
