@@ -431,14 +431,18 @@ func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 			return refuse(stderr, "setup", "don't know "+a, setupUsage)
 		}
 	}
+	home, _ := os.UserHomeDir()
+	if h := getenv("HOME"); h != "" {
+		home = h
+	}
+	if err := claudewire.KeptIn(home); err != nil {
+		fmt.Fprintln(stderr, "inout setup:", err)
+		return 1
+	}
 	if uninstall {
 		return InstallClaude([]string{"--uninstall"}, stdout, stderr, getenv)
 	}
 	if undoFont {
-		home, _ := os.UserHomeDir()
-		if h := getenv("HOME"); h != "" {
-			home = h
-		}
 		configHome := getenv("XDG_CONFIG_HOME")
 		if configHome == "" {
 			configHome = filepath.Join(home, ".config")

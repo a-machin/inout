@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claudewire"
 )
 
 const testInout = "/opt/x/inout"
@@ -751,5 +753,30 @@ func TestStopHooksGoInOnceClaudeKnowsThem(t *testing.T) {
 	s.run(t, "--uninstall")
 	if got := s.read(t); strings.Contains(got, "inout") {
 		t.Fatalf("uninstalled: %s", got)
+	}
+}
+
+// TestSetupInAThrowawayLeavesTheUsersHomeAlone: scripts/throwaway run
+// --real-home gives a throwaway the user's own home, here a made-up one.
+func TestSetupInAThrowawayLeavesTheUsersHomeAlone(t *testing.T) {
+	before := settingsBefore + floattermHooks + settingsAfter
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, claudewire.ThrowawayMark), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"--uninstall"}, {"--undo-emoji-font"}} {
+		s := newClaudeSetup(t, &before)
+		t.Setenv("HOME", s.env("HOME"))
+		t.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "s"))
+		var out, errOut bytes.Buffer
+		if code := Setup(args, &out, &errOut, s.env); code != 1 || !strings.Contains(errOut.String(), "throwaway InOut") {
+			t.Errorf("%q: exit %d, %q %q", args, code, out.String(), errOut.String())
+		}
+		if s.read(t) != before {
+			t.Errorf("%q changed the settings", args)
+		}
+		if calls := s.calls(); calls[0] != "" {
+			t.Errorf("%q ran claude %q", args, calls)
+		}
 	}
 }
