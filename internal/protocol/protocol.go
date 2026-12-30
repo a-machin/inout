@@ -78,8 +78,8 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
-	// TypeStopPrograms ends what Tab's command has started, while the tab has a
-	// warning up (see TabInfo.Programs). The window hears how it went as an info
+	// TypeStopPrograms ends the command in Tab that Text names, as the Stop of
+	// the tab's Runaway does, and what it started. The window hears how it went as an info
 	// or an error.
 	TypeStopPrograms = "stop-programs"
 	// TypeDesktop has the window ask its terminal to show Text as a desktop
@@ -1042,9 +1042,9 @@ type TabInfo struct {
 	StageAt  int64  `json:"stageAt,omitempty"`
 	// Waits is what the tab's session waits for with inout wait, oldest first.
 	Waits []Wait `json:"waits,omitempty"`
-	// Programs is how many programs run in the tab while it has too many, which
-	// the window warns of, and 0 the rest of the time.
-	Programs int `json:"programs,omitempty"`
+	// Runaway is set while the tab has, or may have, far too many programs,
+	// which the window warns of.
+	Runaway *Runaway `json:"runaway,omitempty"`
 	// Ran is the last command of a shell that marks where each starts and
 	// ends, nil when it has run none or doesn't.
 	Ran *ShellRun `json:"ran,omitempty"`
@@ -1456,6 +1456,18 @@ type Decoration struct {
 	Style  string `json:"style"`
 	// Command is the plugin command a click on a "topbar" item runs, if any.
 	Command string `json:"command,omitempty"`
+}
+
+// Runaway is a command starting programs without end, or so it looks.
+type Runaway struct {
+	Programs int `json:"programs"`
+	// Command is what it was started as, "" when that can't be told, and Stop
+	// names it to TypeStopPrograms, "" when it can't be stopped from here.
+	Command string `json:"command,omitempty"`
+	Stop    string `json:"stop,omitempty"`
+	// Folder is set when all that's known is the folder they run in. Each tab
+	// they could be from has the same one.
+	Folder string `json:"folder,omitempty"`
 }
 
 // Attention is one source's call for A on a tab, with a line saying why.

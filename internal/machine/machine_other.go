@@ -72,31 +72,44 @@ func Processes() ([]Process, error) {
 	}
 	var list []Process
 	for _, d := range dirs {
-		pid, err := strconv.Atoi(d.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-		if err != nil {
-			continue // it has gone
-		}
-		// pid (name) state parent: the name can have anything in it.
-		s := string(b)
-		open, shut := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
-		if open < 0 || shut < open {
-			continue
-		}
-		if f := strings.Fields(s[shut+1:]); len(f) > 1 {
-			parent, _ := strconv.Atoi(f[1])
-			p := Process{PID: pid, Parent: parent, Name: s[open+1 : shut]}
-			if len(f) > 19 {
-				p.Group, _ = strconv.Atoi(f[2])
-				p.Began, _ = strconv.ParseInt(f[19], 10, 64)
+		if pid, err := strconv.Atoi(d.Name()); err == nil {
+			if p, ok := process(pid); ok {
+				list = append(list, p)
 			}
-			list = append(list, p)
 		}
 	}
 	return list, nil
+}
+
+// process is program pid, and false when it has gone.
+func process(pid int) (Process, bool) {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return Process{}, false
+	}
+	// pid (name) state parent group: the name can have anything in it.
+	s := string(b)
+	open, shut := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if open < 0 || shut < open {
+		return Process{}, false
+	}
+	f := strings.Fields(s[shut+1:])
+	if len(f) < 2 {
+		return Process{}, false
+	}
+	p := Process{PID: pid, Name: s[open+1 : shut]}
+	p.Parent, _ = strconv.Atoi(f[1])
+	if len(f) > 19 {
+		p.Group, _ = strconv.Atoi(f[2])
+		p.Began, _ = strconv.ParseInt(f[19], 10, 64)
+	}
+	return p, true
+}
+
+// Began is pid's Process.Began now, 0 when it has gone.
+func Began(pid int) int64 {
+	p, _ := process(pid)
+	return p.Began
 }
 
 // Count is how many programs run.

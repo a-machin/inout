@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,16 +42,17 @@ func pids(list []machine.Process) (out []int) {
 
 func noSession(int) int { return 0 }
 
-func noFolder(int) string { return "" }
-
 // A command whose first program ends at once leaves programs with nothing to
-// say where they're from but the folder they're in. Only a crowd is asked about.
-func TestACrowdNobodyOwnsIsPutDownToItsFolder(t *testing.T) {
-	asked := 0
-	in, groups := programsIn(append(someTabs(), many(1000, 300, 1, 999)...), map[int]string{10: "a"}, nil, nil, noSession,
-		func(int) string { asked++; return "a" })
-	if len(in["a"]) != 305 || asked != 1 || groups[999] != "a" {
-		t.Errorf("a has %d, asked %d times", len(in["a"]), asked)
+// say whose they are, so they're put down to no tab, now or at the next look.
+func TestACrowdNobodyOwnsIsInNoTab(t *testing.T) {
+	list := append(someTabs(), many(1000, 300, 1, 999)...)
+	in, groups, crowds := programsIn(list, map[int]string{10: "a"}, nil, nil, noSession)
+	if len(in["a"]) != 5 || groups[999] != "" || !slices.Equal(crowds, []crowd{{1000, 300}}) {
+		t.Errorf("a has %d, crowds %v", len(in["a"]), crowds)
+	}
+	// A build in another app's window comes under that app.
+	if _, _, crowds = programsIn(append(someTabs(), many(1000, 300, 90, 999)...), map[int]string{10: "a"}, nil, nil, noSession); crowds != nil {
+		t.Errorf("another app's build is a crowd: %v", crowds)
 	}
 }
 
@@ -69,17 +71,32 @@ func TestTheAgentNearestAFolder(t *testing.T) {
 	for _, c := range []struct {
 		list []*Tab
 		dir  string
+		want []string
+	}{
+		{[]*Tab{top, a, shell}, in, []string{"a"}},
+		{[]*Tab{top, a, b}, in, []string{"b", "a"}}, // working first, but a's may be in the background
+		{[]*Tab{top, a}, root + "/tills", []string{"top"}},
+		{[]*Tab{a, b}, "/", nil},
+	} {
+		if got := agentsNear(c.dir, c.list); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.dir, got, c.want)
+		}
+	}
+}
+
+func TestACommandIsNamedAsItWasGiven(t *testing.T) {
+	wrap := "source /made/up/.claude/shell-snapshots/snapshot-zsh-abc.sh 2>/dev/null || true && { \\builtin unalias -- 'which'; } && eval "
+	for _, c := range []struct {
+		args []string
 		want string
 	}{
-		{[]*Tab{top, a, shell}, in, "a"},
-		{[]*Tab{top, a, b}, in, "b"},
-		{[]*Tab{top, a, a}, in, ""},
-		{[]*Tab{top, b, b}, in, ""},
-		{[]*Tab{top, a}, root + "/tills", "top"},
-		{[]*Tab{a, b}, "/", ""},
+		{[]string{"/bin/sh", "/made/up/loop.sh", "560"}, "sh loop.sh 560"},
+		{[]string{"/bin/zsh", "-c", wrap + "'sh loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh loop.sh 560"},
+		{[]string{"/bin/zsh", "-c", wrap + `'echo '"'"'a b'"'"' && ./loop' \< /dev/null && pwd -P >| /tmp/claude-1-cwd`}, "echo 'a b' && ./loop"},
+		{nil, ""},
 	} {
-		if got := nearestAgent(c.dir, c.list); got != c.want {
-			t.Errorf("%s: %q, want %q", c.dir, got, c.want)
+		if got := commandWords(c.args); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
 		}
 	}
 }
@@ -97,7 +114,7 @@ func TestTheAgentBehindItsLauncher(t *testing.T) {
 
 func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 	tops := map[int]string{10: "a", 30: "b"}
-	in, groups := programsIn(someTabs(), tops, tops, nil, noSession, noFolder)
+	in, groups, _ := programsIn(someTabs(), tops, tops, nil, noSession)
 	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 20, 21}) {
 		t.Errorf("a has %v", got)
 	}
@@ -107,7 +124,7 @@ func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 	// 20 ends and leaves 21, which starts 22: known by the group they had.
 	left := append(slices.DeleteFunc(someTabs(), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 }),
 		machine.Process{PID: 21, Parent: 1, Group: 20}, machine.Process{PID: 22, Parent: 21, Group: 22})
-	in, groups = programsIn(left, tops, tops, groups, noSession, noFolder)
+	in, groups, _ = programsIn(left, tops, tops, groups, noSession)
 	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 21, 22}) {
 		t.Errorf("a has %v once its command has gone", got)
 	}
@@ -115,8 +132,8 @@ func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 		t.Errorf("groups %v", groups)
 	}
 	// Never seen before, but in the terminal session of the tab's program.
-	in, _ = programsIn(append(someTabs(), machine.Process{PID: 40, Parent: 1, Group: 40}), tops, tops, nil,
-		func(pid int) int { return map[int]int{40: 30}[pid] }, noFolder)
+	in, _, _ = programsIn(append(someTabs(), machine.Process{PID: 40, Parent: 1, Group: 40}), tops, tops, nil,
+		func(pid int) int { return map[int]int{40: 30}[pid] })
 	if got := pids(in["b"]); !slices.Equal(got, []int{30, 31, 40}) {
 		t.Errorf("b has %v", got)
 	}
@@ -138,20 +155,20 @@ func TestOnlyWhatTheCommandStartedIsToStop(t *testing.T) {
 	a = append(a, machine.Process{PID: 14, Parent: 1, Group: 11})  // a tool server's
 	got, root := commandPrograms(a, 11, command{})
 	ids := pids(got)
-	if root != (command{20, 20}) || len(ids) != 502 || slices.ContainsFunc(ids, func(p int) bool { return p < 20 }) {
+	if root != (command{pid: 20, group: 20}) || len(ids) != 502 || slices.ContainsFunc(ids, func(p int) bool { return p < 20 }) {
 		t.Errorf("%d to stop from %v, first %v", len(ids), root, ids[:min(8, len(ids))])
 	}
 	// The same command again, though another has more by now.
-	if _, root := commandPrograms(append(a, many(5000, 900, 13, 13)...), 11, root); root != (command{20, 20}) {
+	if _, root := commandPrograms(append(a, many(5000, 900, 13, 13)...), 11, root); root != (command{pid: 20, group: 20}) {
 		t.Errorf("went on to another command, %v", root)
 	}
 	// One whose first program has gone is known by its group.
 	gone := slices.DeleteFunc(slices.Clone(a), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 || p.Parent == 21 })
-	if got, root := commandPrograms(gone, 11, command{}); root != (command{0, 20}) || len(got) != 200 {
+	if got, root := commandPrograms(gone, 11, command{}); root != (command{group: 20}) || len(got) != 200 {
 		t.Errorf("%d to stop from %v", len(got), root)
 	}
 	// It went between two looks: what it left is still that command's.
-	if got, _ := commandPrograms(gone, 11, command{20, 20}); len(got) != 200 {
+	if got, _ := commandPrograms(gone, 11, command{pid: 20, group: 20}); len(got) != 200 {
 		t.Errorf("%d to stop once its first program has gone", len(got))
 	}
 	// Most of them are from no one command, so a build beside them isn't it.
@@ -221,7 +238,9 @@ func (w *programsTest) has(n, looks int) {
 func (w *programsTest) shown() int {
 	for _, tab := range w.srv.tabsMessage(w.srv.tabs.List()).Tabs {
 		if tab.ID == w.id {
-			return tab.Programs
+			if tab.Runaway != nil {
+				return tab.Runaway.Programs
+			}
 		}
 	}
 	return 0
@@ -344,7 +363,7 @@ func TestStoppingWhatACommandStarted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in, _ := programsIn(list, map[int]string{keeper.Process.Pid: "x"}, nil, nil, noSession, noFolder)
+		in, _, _ := programsIn(list, map[int]string{keeper.Process.Pid: "x"}, nil, nil, noSession)
 		return in["x"]
 	}
 	eventually(t, 20*time.Second, "sixty programs", func() bool { return len(under()) > 60 })
@@ -370,12 +389,65 @@ func TestStoppingWhatACommandStarted(t *testing.T) {
 	}
 }
 
-// A window that only shows can't stop anything, and a tab with no warning up
-// has nothing to stop.
-func TestNothingIsStoppedWithoutAWarning(t *testing.T) {
+// The yes is for the command the question named, and nothing else is stopped
+// for it: not another one there by now, nor with no warning up.
+func TestOnlyTheCommandAskedAboutIsStopped(t *testing.T) {
 	w := watchPrograms(t)
 	w.has(100, 2)
-	if _, err := w.srv.stopRunaway(w.id); err == nil {
+	if _, err := w.srv.stopRunaway(w.id, "1.2.3.4"); err == nil {
 		t.Error("stopped programs of a session with no warning")
+	}
+	started := func(root, n int) {
+		w.has(0, 0)
+		w.list = append(w.list, machine.Process{PID: root, Parent: w.pid, Group: root, Began: int64(root)})
+		w.list = append(w.list, many(root+1, n, root, root)...)
+	}
+	started(3000000, 700)
+	w.srv.lookAtPrograms()
+	w.srv.lookAtPrograms()
+	first := w.srv.programs.of(w.id)
+	if first == nil || first.Stop == "" {
+		t.Fatalf("no command to stop: %+v", first)
+	}
+	started(4000000, 900) // it ended, and another took its place before the yes
+	if n, err := w.srv.stopRunaway(w.id, first.Stop); err == nil {
+		t.Errorf("stopped %d of another command", n)
+	}
+	w.srv.lookAtPrograms()
+	if now := w.srv.programs.of(w.id); now == nil || now.Stop == first.Stop {
+		t.Errorf("the warning is still of the first: %+v", now)
+	}
+	if n, err := w.srv.stopRunaway(w.id, first.Stop); err == nil {
+		t.Errorf("stopped %d for an answer about the first", n)
+	}
+}
+
+// Programs that could be from either of two sessions are said to be, to the
+// user and the main agent, and can't be stopped.
+func TestACrowdThatCouldBeEitherIsWarnedOf(t *testing.T) {
+	w := watchPrograms(t)
+	c := exec.Command("/bin/sleep", "60") // stands for the first of the crowd: a real folder, and no terminal
+	c.Dir = w.srv.tabs.Get(w.id).Record.Cwd
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	w.has(3, 1)
+	w.list = append(w.list, machine.Process{PID: c.Process.Pid, Parent: 1, Group: 5000000})
+	w.list = append(w.list, many(5000000, 700, 1, 5000000)...)
+	for range 4 {
+		w.srv.lookAtPrograms()
+	}
+	up := w.srv.programs.of(w.id)
+	if up == nil || up.Folder == "" || up.Programs != 701 || up.Stop != "" {
+		t.Fatalf("the warning is %+v", up)
+	}
+	said := strings.Join(w.n.take(), "\n")
+	if strings.Count(said, "701 programs running") != 1 || !strings.Contains(said, " 1B1 or ") || !strings.Contains(said, " main:") || !strings.Contains(said, up.Folder) {
+		t.Errorf("it says %q", said)
+	}
+	if n, err := w.srv.stopRunaway(w.id, ""); err == nil {
+		t.Errorf("stopped %d of them", n)
 	}
 }

@@ -2,10 +2,11 @@ package app
 
 // This file is the bottom bar's red line for a session with a command that's
 // starting programs without end, its keys, and stopping what it started. The
-// server does the counting (TabInfo.Programs), and nothing here starts a
+// server does the counting (TabInfo.Runaway), and nothing here starts a
 // program: by then the computer may not be able to.
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -17,74 +18,117 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// runaway is the tab with too many programs, the one with the most of several.
+// runaway is what to warn of: the tabs the programs are in, or may be in.
+type runaway struct {
+	protocol.Runaway
+	tabs []protocol.TabInfo
+}
+
+// runaway is the warning that's up, the one with the most programs of several.
 // It's looked for in every project, with focus mode on too, as it can stop all
 // of them from starting anything.
-func (m *Model) runaway() (protocol.TabInfo, bool) {
-	var most protocol.TabInfo
+func (m *Model) runaway() (runaway, bool) {
+	var most runaway
 	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
 		for _, t := range list {
-			if t.Programs > most.Programs {
-				most = t
+			switch r := t.Runaway; {
+			case r == nil:
+			case r.Folder != "" && r.Folder == most.Folder:
+				most.tabs = append(most.tabs, t)
+			case r.Programs > most.Programs:
+				most = runaway{*r, []protocol.TabInfo{t}}
 			}
 		}
 	}
-	return most, most.Programs > 0
+	return most, len(most.tabs) > 0
 }
 
-// runawayTab is the tab the user goes to for t: a plugin's panel is beside its
-// tab, not a place of its own.
-func runawayTab(t *protocol.TabInfo) string {
-	if t.PanelOf != "" {
-		return ""
+// next is the tab the key goes to: the first of its tabs that the user isn't
+// on, "" for none. A plugin's panel is beside its tab, not a place of its own.
+func (r runaway) next(here string) string {
+	for _, t := range r.tabs {
+		if t.PanelOf == "" && standsFor(&t) != here {
+			return standsFor(&t)
+		}
 	}
-	return standsFor(t)
+	return ""
+}
+
+// names is its tabs, for a line: both of two, and how many more there are.
+func (r runaway) names(m *Model) string {
+	name := func(i, width int) string {
+		return ansi.Truncate(cleanWhole(sessionName(m.projects, r.tabs[i])), width, "…")
+	}
+	switch n := len(r.tabs); n {
+	case 1:
+		return name(0, 32)
+	case 2:
+		return name(0, 20) + " or " + name(1, 20)
+	default:
+		return name(0, 20) + ", " + name(1, 20) + " or " + strconv.Itoa(n-2) + " more"
+	}
 }
 
 // runawayLine is the red line, "" for none.
 func (m *Model) runawayLine() string {
-	t, ok := m.runaway()
+	r, ok := m.runaway()
 	if !ok {
 		return ""
 	}
-	name := ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 32, "…")
-	// The name last, as that's what goes when there's little room.
-	return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render("✗ " + strconv.Itoa(t.Programs) + " programs running in " + name)
+	// The names last, as that's what goes when there's little room.
+	text := "✗ " + strconv.Itoa(r.Programs) + " programs running in "
+	if r.Folder != "" {
+		text += filepath.Base(cleanWhole(r.Folder)) + ", maybe from "
+	}
+	return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render(text + r.names(m))
 }
 
 // runawayHints are the red line's keys: to go there, unless the user is, and
-// to stop them.
+// to stop them when it's known which command they're from.
 func (m *Model) runawayHints() []Hint {
-	t, ok := m.runaway()
+	r, ok := m.runaway()
 	if !ok {
 		return nil
 	}
 	var hs []Hint
-	if k := m.rowKey(keys.GoToNeedsYou); k != "" && runawayTab(&t) != "" && m.here() != runawayTab(&t) {
+	if k := m.rowKey(keys.GoToNeedsYou); k != "" && r.next(m.here()) != "" {
 		hs = append(hs, Hint{Key: k, Label: "go there", Action: keys.GoToNeedsYou})
 	}
-	if k := m.rowKey(keys.StopPrograms); k != "" {
+	if k := m.rowKey(keys.StopPrograms); k != "" && r.Stop != "" {
 		hs = append(hs, Hint{Key: k, Label: "stop them", Action: keys.StopPrograms})
 	}
 	return hs
 }
 
-// askStopPrograms asks whether to stop what the runaway's command started.
+// askStopPrograms asks whether to stop the runaway's command, by its name. The
+// yes is for that one: the server stops no other for it.
 func (m *Model) askStopPrograms() {
-	t, ok := m.runaway()
-	if !ok {
+	r, ok := m.runaway()
+	switch {
+	case !ok:
 		m.notice = "No session has too many programs running"
 		return
+	case r.Folder != "":
+		m.notice = "InOut can't tell which session they're from, so it can't stop them"
+		return
+	case r.Stop == "":
+		m.notice = "InOut can't tell which command they're from. Go there and press ctrl+c"
+		return
 	}
-	stays := "Everything started in its shell ends, as with ctrl+c. The shell carries on."
+	t := r.tabs[0]
+	what := "The command"
+	if c := cleanWhole(r.Command); c != "" {
+		what = "\"" + c + "\""
+	}
+	stays := "The shell"
 	if hasClaude(t) {
-		stays = "The command ends with everything it started. Its Claude carries on."
+		stays = "Its Claude"
 	} else if startedAgent(t) {
-		stays = "The command ends with everything it started. Its agent carries on."
+		stays = "Its agent"
 	}
 	name := cleanWhole(sessionName(m.projects, t))
-	m.ask("Stop what "+name+" is running?", "It has "+strconv.Itoa(t.Programs)+" programs running. "+stays, "stop them", "not now", func() tea.Cmd {
-		m.send(protocol.Message{Type: protocol.TypeStopPrograms, Tab: t.ID})
+	m.ask("Stop what "+name+" is running?", what+" ends, with everything it started. "+strconv.Itoa(r.Programs)+" programs are running there. "+stays+" carries on.", "stop them", "not now", func() tea.Cmd {
+		m.send(protocol.Message{Type: protocol.TypeStopPrograms, Tab: t.ID, Text: r.Stop})
 		return nil
 	})
 }

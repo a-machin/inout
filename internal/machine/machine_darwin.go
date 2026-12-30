@@ -72,6 +72,15 @@ func Processes() ([]Process, error) {
 	return list, nil
 }
 
+// Began is pid's Process.Began now, 0 when it has gone.
+func Began(pid int) int64 {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || int(k.Proc.P_pid) != pid {
+		return 0
+	}
+	return k.Proc.P_starttime.Nano()
+}
+
 // Count is about how many programs run, give or take a few: the room the system
 // says the list of them needs, which takes it a fifth of the time the list does.
 func Count() (int, error) {

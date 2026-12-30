@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
@@ -68,7 +71,7 @@ type programWatch struct {
 	failed bool           // the system won't say, which is logged once
 	groups map[int]string // the tab each process group was in
 	over   map[string]bool
-	warned map[string]int       // the tabs with a warning up, and how many each has
+	warned map[string]warning   // by tab, or by folder for a crowd
 	told   map[string]time.Time // when the user was last notified about each
 	ending map[string]bool      // the tabs whose programs are being stopped
 }
@@ -78,11 +81,48 @@ func newProgramWatch() *programWatch {
 		told: map[string]time.Time{}, ending: map[string]bool{}}
 }
 
-// of is how many programs tab id has while a warning is up for it, else 0.
-func (w *programWatch) of(id string) int {
+// warning is one that's up: n programs, all in one tab, or in a crowd that may
+// be from any of several.
+type warning struct {
+	n    int
+	tabs []string
+	// folder is where a crowd runs, which is all there is to say whose it is.
+	// Nothing in one is ever stopped.
+	folder string
+	// is is the command that started most of a tab's programs, name what it's
+	// called and agent the process that ran it. None, when it can't be told.
+	is    command
+	name  string
+	agent int
+}
+
+// id names the one command that the user is asked about, "" for none. The
+// window gives it back with the yes, so no other can be stopped for it.
+func (w warning) id() string {
+	if w.folder != "" || w.is == (command{}) {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d.%d.%d", w.agent, w.is.pid, w.is.group, w.is.began)
+}
+
+func (w warning) same(o warning) bool {
+	return w.n == o.n && w.id() == o.id() && slices.Equal(w.tabs, o.tabs)
+}
+
+// of is the warning up for tab id, for its row, or nil.
+func (w *programWatch) of(id string) *protocol.Runaway {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.warned[id]
+	up, ok := w.warned[id]
+	for _, o := range w.warned {
+		if !ok && o.folder != "" && slices.Contains(o.tabs, id) {
+			up, ok = o, true
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return &protocol.Runaway{Programs: up.n, Command: up.name, Stop: up.id(), Folder: up.folder}
 }
 
 // due is whether to look at every program now, given how many there are.
@@ -123,40 +163,117 @@ func (s *Server) lookAtPrograms() {
 		log.Printf("server: listing what's running: %v", err)
 		return
 	}
-	in := s.programsByTab(list)
+	found := s.warningsIn(list)
 
 	var fresh []string
 	changed, number := false, tooMany(w.limit)
 	w.mu.Lock()
-	over, warned := map[string]bool{}, map[string]int{}
-	for id, has := range in {
-		n, was := len(has), w.warned[id]
+	over, warned := map[string]bool{}, map[string]warning{}
+	for key, now := range found {
+		was, up := w.warned[key]
 		switch {
-		case was > 0 && n >= number/2, n >= 2*number, n >= number && w.over[id]:
-			warned[id] = n
-			changed = changed || n != was
-			if was == 0 && time.Since(w.told[id]) >= sayAgain {
-				w.told[id] = time.Now()
-				fresh = append(fresh, id)
+		case up && now.n >= number/2, now.n >= 2*number, now.n >= number && w.over[key]:
+			warned[key] = now
+			changed = changed || !now.same(was)
+			if !up && time.Since(w.told[key]) >= sayAgain {
+				w.told[key] = time.Now()
+				fresh = append(fresh, key)
 			}
-		case n >= number:
-			over[id] = true
+		case now.n >= number:
+			over[key] = true
 		}
 	}
 	changed = changed || len(warned) != len(w.warned)
 	w.over, w.warned = over, warned
 	w.mu.Unlock()
 
-	for _, id := range fresh {
-		s.warnOfPrograms(id, warned[id], total)
+	for _, key := range fresh {
+		s.warnOfPrograms(warned[key], total)
 	}
 	if changed {
 		s.resendTabs()
 	}
 }
 
-// programsByTab is what runs in each tab, by its id.
-func (s *Server) programsByTab(list []machine.Process) map[string][]machine.Process {
+// warningsIn is what there would be to warn of in list, however few they are:
+// by tab, and by folder for what may be from any of several tabs.
+func (s *Server) warningsIn(list []machine.Process) map[string]warning {
+	in, crowds := s.programsByTab(list)
+	out := map[string]warning{}
+	for id, has := range in {
+		now := warning{n: len(has), tabs: []string{id}}
+		if now.n >= aCommand {
+			s.programs.mu.Lock()
+			was := s.programs.warned[id]
+			s.programs.mu.Unlock()
+			if now.agent = s.agentOf(id, has); now.agent == was.agent && was.is != (command{}) {
+				// The same command as long as there is anything much of it, so
+				// the question isn't about another by the time it's answered.
+				if left, _ := commandPrograms(has, now.agent, was.is); len(left) >= aCommand {
+					now.is, now.name = was.is, was.name
+				}
+			}
+			if now.is == (command{}) {
+				if _, now.is = commandPrograms(has, now.agent, command{}); now.is.pid != 0 {
+					now.name = commandName(now.is.pid)
+				}
+			}
+		}
+		out[id] = now
+	}
+	for _, c := range crowds {
+		dir, err := holder.ProcessCwd(c.first)
+		if err != nil || proc.Front(c.first) != 0 {
+			continue // an agent's commands have no terminal, and another app's shell does
+		}
+		now := out["in "+dir]
+		if now.folder == "" {
+			if now.tabs = agentsNear(dir, s.tabs.List()); len(now.tabs) == 0 {
+				continue
+			}
+			now.folder = dir
+		}
+		now.n += c.n
+		out["in "+dir] = now
+	}
+	return out
+}
+
+// commandName is what process pid was started as, short enough for a line.
+func commandName(pid int) string {
+	return ansi.Truncate(claude.OneLine(commandWords(proc.Args(pid))), 40, "…")
+}
+
+// commandWords is args as the user would know the command. Claude Code runs
+// each in a shell that sets itself up first and then evals it, quoted: only
+// what it evals says anything.
+func commandWords(args []string) string {
+	if len(args) == 3 && args[1] == "-c" && strings.Contains(args[2], "/shell-snapshots/") {
+		if _, rest, ok := strings.Cut(args[2], " && eval '"); ok {
+			const quote = `'"'"'`
+			var b strings.Builder
+			for {
+				part, after, _ := strings.Cut(rest, "'")
+				b.WriteString(part)
+				if !strings.HasPrefix("'"+after, quote) {
+					return b.String()
+				}
+				b.WriteByte('\'')
+				rest = after[len(quote)-1:]
+			}
+		}
+	}
+	words := slices.Clone(args)
+	for i, a := range words {
+		if filepath.IsAbs(a) {
+			words[i] = filepath.Base(a)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// programsByTab is what runs in each tab, by its id, and the crowds in none.
+func (s *Server) programsByTab(list []machine.Process) (map[string][]machine.Process, []crowd) {
 	parent, tops, programs := parents(list), map[int]string{}, map[int]string{}
 	for _, t := range s.tabs.List() {
 		if t.Term == nil {
@@ -170,27 +287,17 @@ func (s *Server) programsByTab(list []machine.Process) map[string][]machine.Proc
 	w.mu.Lock()
 	known := w.groups
 	w.mu.Unlock()
-	in, groups := programsIn(list, tops, programs, known, proc.Session, s.agentIn)
+	in, groups, crowds := programsIn(list, tops, programs, known, proc.Session)
 	w.mu.Lock()
 	w.groups = groups
 	w.mu.Unlock()
-	return in
+	return in, crowds
 }
 
-// agentIn is the tab with the agent working in the folder that process pid is
-// in, or in the nearest one above it: of several there, the only one with a
-// turn going. "" when that isn't one tab, or when pid has a terminal: an
-// agent's commands have none, and another app's shell does.
-func (s *Server) agentIn(pid int) string {
-	dir, err := holder.ProcessCwd(pid)
-	if err != nil || proc.Front(pid) != 0 {
-		return ""
-	}
-	return nearestAgent(dir, s.tabs.List())
-}
-
-func nearestAgent(dir string, list []*Tab) string {
-	var there, busy []string
+// agentsNear is the tabs with an agent working in dir, or in the nearest folder
+// above it that has any, those with a turn going first.
+func agentsNear(dir string, list []*Tab) []string {
+	var busy, rest []string
 	near := 0
 	for _, t := range list {
 		r := t.Record
@@ -202,30 +309,29 @@ func nearestAgent(dir string, list []*Tab) string {
 			continue
 		}
 		if len(at) > near {
-			there, busy, near = nil, nil, len(at)
+			busy, rest, near = nil, nil, len(at)
 		}
-		there = append(there, r.ID)
 		if c := doing(r); c != nil && c.State == claude.Working {
 			busy = append(busy, r.ID)
+		} else {
+			rest = append(rest, r.ID)
 		}
 	}
-	if len(there) > 1 {
-		there = busy
-	}
-	if len(there) != 1 {
-		return ""
-	}
-	return there[0]
+	return append(busy, rest...)
 }
+
+// crowd is n programs in one process group that no tab can be told to have
+// started, whose first has lost its parent.
+type crowd struct{ first, n int }
 
 // programsIn is what runs in each tab: all that comes under its top process,
 // the nearest one when there are several. One whose parent has gone comes
 // under nothing, so it's known by its process group, now or at the last look
 // (groups), or by its terminal session, which a tab's program leads. An agent
-// gives each command a session of its own, so a crowd that none of those
-// places is asked of stray, once for the group. It gives the groups to pass
-// next time.
-func programsIn(list []machine.Process, tops, programs map[int]string, groups map[int]string, session func(int) int, stray func(int) string) (map[string][]machine.Process, map[int]string) {
+// gives each command a session of its own, so what's left of one that ended at
+// once may be in none of those, and is given as a crowd. It gives the groups
+// to pass next time too.
+func programsIn(list []machine.Process, tops, programs map[int]string, groups map[int]string, session func(int) int) (in map[string][]machine.Process, now map[int]string, crowds []crowd) {
 	parent := parents(list)
 	// Each one's tab, or the first process above it that has no parent left.
 	type place struct {
@@ -249,7 +355,7 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 		places[pid] = p
 		return p
 	}
-	now := map[int]string{}
+	now = map[int]string{}
 	for _, p := range list {
 		if tab := find(p.PID, 0).tab; tab != "" && p.Group > 1 {
 			now[p.Group] = tab
@@ -271,7 +377,7 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 			left[p.PID] = tab
 		}
 	}
-	lost := map[int][]int{} // by group, the first processes of those still in no tab
+	first := map[int]int{} // by group, a process of it with no parent and no tab
 	size := map[int]int{}
 	for _, p := range list {
 		at := places[p.PID]
@@ -279,21 +385,16 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 			continue
 		}
 		size[p.Group]++
-		if at.top == p.PID {
-			lost[p.Group] = append(lost[p.Group], p.PID)
+		if at.top == p.PID && (first[p.Group] == 0 || p.PID < first[p.Group]) {
+			first[p.Group] = p.PID
 		}
 	}
-	for group, tops := range lost {
-		if size[group] < aCommand {
-			continue
-		}
-		if tab := stray(tops[0]); tab != "" {
-			for _, pid := range tops {
-				left[pid] = tab
-			}
+	for group, pid := range first {
+		if size[group] >= aCommand {
+			crowds = append(crowds, crowd{pid, size[group]})
 		}
 	}
-	in := map[string][]machine.Process{}
+	in = map[string][]machine.Process{}
 	for _, p := range list {
 		at := places[p.PID]
 		if at.tab == "" {
@@ -307,22 +408,44 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 			now[p.Group] = at.tab
 		}
 	}
-	return in, now
+	return in, now, crowds
 }
 
-// warnOfPrograms tells the user, and the main agent of the tab's project, that
-// tab id has n programs, with total on the whole computer. The window's red
-// line comes with the tabs.
-func (s *Server) warnOfPrograms(id string, n, total int) {
-	r, ok := s.tabs.listedRecord(id)
-	if !ok {
+// warnOfPrograms tells the user of now, and the main agents of its tabs'
+// projects, with total programs on the whole computer. The window's red line
+// comes with the tabs.
+func (s *Server) warnOfPrograms(now warning, total int) {
+	var records []store.TabRecord
+	for _, id := range now.tabs {
+		if r, ok := s.tabs.listedRecord(id); ok {
+			records = append(records, r)
+		}
+	}
+	if len(records) == 0 {
 		return
 	}
 	set, windows := s.tabs.cfg(), s.usersWindows()
-	log.Printf("server: tab %s has %d programs running, of %d on the computer", id, n, total)
-	text := fmt.Sprintf("%s has %d programs running", newsWho(r, set.TabIcons != "off"), n)
-	s.record(protocol.NotifyInOut, id, fmt.Sprintf("%d programs running. Its command may be starting them without end", n), "InOut")
-	text += " and may be starting more without end. InOut can stop them."
+	icons := set.TabIcons != "off"
+	log.Printf("server: %d programs running for tabs %v, of %d on the computer", now.n, now.tabs, total)
+	text, tab := "", records[0].ID
+	if now.folder == "" {
+		text = fmt.Sprintf("%s has %d programs running and may be starting more without end. ", newsWho(records[0], icons), now.n)
+		if now.id() != "" {
+			text += "InOut can stop them."
+		} else {
+			text += "Go there and press ctrl+c."
+		}
+	} else {
+		var names []string
+		for _, r := range records {
+			names = append(names, newsWho(r, icons))
+		}
+		text = fmt.Sprintf("%d programs running in %s, and there may be more without end. They could be from %s: InOut can't tell, so it can't stop them.", now.n, now.folder, orList(names))
+		if len(records) > 1 {
+			tab = ""
+		}
+	}
+	s.record(protocol.NotifyInOut, tab, text, "InOut")
 	if limit := s.programs.limit; limit > 0 && total >= limit*9/10 && len(windows) > 0 {
 		// There may be no room for the program that shows a notification, so
 		// a window asks its terminal to. One is enough.
@@ -332,30 +455,56 @@ func (s *Server) warnOfPrograms(id string, n, total int) {
 	} else {
 		s.tellDesktop("", text)
 	}
-	s.tellMainOfPrograms(r, n)
+	s.tellMainOfPrograms(now, records)
 }
 
-// tellMainOfPrograms posts to the main agent of r's project that it has n
-// programs, unless r is that agent.
-func (s *Server) tellMainOfPrograms(r store.TabRecord, n int) {
-	main := s.mainOf(r.ProjectID)
-	if r.ProjectID == "" || main == "" || main == r.ID {
-		return
+// orList is names as "a", "a or b", or "a, b or 3 more".
+func orList(names []string) string {
+	switch n := len(names); {
+	case n > 3:
+		return fmt.Sprintf("%s, %s or %d more", names[0], names[1], n-2)
+	case n > 1:
+		return strings.Join(names[:n-1], ", ") + " or " + names[n-1]
 	}
-	text := fmt.Sprintf("%s has %d programs running, and its command may be starting them without end. "+
-		"The user has been told and can stop them in InOut's window; InOut stops nothing by itself. A message won't reach that session until its command ends, "+
-		"so look with read_tab and tell the user what the command is. Don't stop its programs yourself.", claude.OneLine(tabTitle(r)), n)
-	if text = s.spend.Text(spend.ManyPrograms, text, ""); text == "" {
-		return
+	return strings.Join(names, "")
+}
+
+// tellMainOfPrograms posts to the main agent of each project that records are
+// in about now, but for one that's among them.
+func (s *Server) tellMainOfPrograms(now warning, records []store.TabRecord) {
+	var names, told []string
+	for _, r := range records {
+		names = append(names, claude.OneLine(tabTitle(r)))
 	}
-	if _, err := s.postToForum(r.ProjectID, work.Post{From: inoutFrom, Kind: "status", Text: text, Affects: []string{"main"}}); err != nil {
-		log.Printf("server: couldn't say in %s that tab %s has too many programs: %v", r.ProjectID, r.ID, err)
+	text := fmt.Sprintf("%s has %d programs running, and its command may be starting them without end. ", names[0], now.n)
+	if now.folder != "" {
+		text = fmt.Sprintf("%d programs are running in %s, and there may be more without end. They could be from %s: InOut can't tell which, so it can't stop them. ", now.n, now.folder, orList(names))
+	}
+	text += "The user has been told, and InOut stops nothing by itself. A message won't reach a session until its command ends, " +
+		"so look with read_tab and tell the user what the command is. Don't stop its programs yourself."
+	for _, r := range records {
+		main := s.mainOf(r.ProjectID)
+		if r.ProjectID == "" || main == "" || slices.Contains(now.tabs, main) || slices.Contains(told, r.ProjectID) {
+			continue
+		}
+		told = append(told, r.ProjectID)
+		say := s.spend.Text(spend.ManyPrograms, text, "")
+		if say == "" {
+			return
+		}
+		if _, err := s.postToForum(r.ProjectID, work.Post{From: inoutFrom, Kind: "status", Text: say, Affects: []string{"main"}}); err != nil {
+			log.Printf("server: couldn't say in %s that tab %s has too many programs: %v", r.ProjectID, r.ID, err)
+		}
 	}
 }
 
-// command is one an agent ran, by the first process of it, 0 when that has
-// gone, and the process group of that, 0 when it's the agent's own.
-type command struct{ pid, group int }
+// command is one an agent or a shell ran, by the first process of it, 0 when
+// that has gone, when that began, and the process group of it, 0 when it's the
+// agent's own.
+type command struct {
+	pid, group int
+	began      int64
+}
 
 // commandPrograms is the programs of one command that the agent with process
 // id agent started, out of has, all its tab's. It's what the command's first
@@ -365,9 +514,9 @@ type command struct{ pid, group int }
 // all there are, as which to stop would be a guess, or when the agent isn't
 // one of them.
 func commandPrograms(has []machine.Process, agent int, is command) ([]machine.Process, command) {
-	parent, group := parents(has), map[int]int{}
+	parent, group, began := parents(has), map[int]int{}, map[int]int64{}
 	for _, p := range has {
-		group[p.PID] = p.Group
+		group[p.PID], began[p.PID] = p.Group, p.Began
 	}
 	if _, there := group[agent]; !there {
 		return nil, is
@@ -429,7 +578,7 @@ func commandPrograms(has []machine.Process, agent int, is command) ([]machine.Pr
 			}
 			if most = len(list); at < 0 {
 				is = command{group: -at}
-			} else if is = (command{pid: at, group: group[at]}); group[at] == group[agent] {
+			} else if is = (command{pid: at, group: group[at], began: began[at]}); group[at] == group[agent] {
 				is.group = 0
 			}
 		}
@@ -437,7 +586,10 @@ func commandPrograms(has []machine.Process, agent int, is command) ([]machine.Pr
 			return nil, command{}
 		}
 	}
-	list := of[is.pid]
+	var list []machine.Process
+	if is.pid != 0 && began[is.pid] == is.began { // else another has its id by now
+		list = of[is.pid]
+	}
 	if is.group != 0 {
 		list = append(slices.Clip(list), of[-is.group]...)
 	}
@@ -478,7 +630,7 @@ func stopPrograms(find func() []machine.Process) int {
 			if p.PID <= 1 || p.PID == os.Getpid() || held[p.PID] == p.Began && p.Began != 0 {
 				continue
 			}
-			if syscall.Kill(p.PID, syscall.SIGSTOP) == nil {
+			if machine.Began(p.PID) == p.Began && syscall.Kill(p.PID, syscall.SIGSTOP) == nil {
 				held[p.PID], quiet = p.Began, 0
 			}
 		}
@@ -505,18 +657,35 @@ func stopPrograms(find func() []machine.Process) int {
 	return n
 }
 
-// stopRunaway stops what tab id's command started, and is how many programs
-// that was. An agent in the tab carries on, as does a shell, which is
-// interrupted as ctrl+c would. Only a tab with a warning up has it done.
-func (s *Server) stopRunaway(id string) (int, error) {
+// agentOf is the process in tab id that commands are started by, out of has,
+// all that runs in it: its Claude or other agent, or else its shell. 0 when
+// the tab has gone.
+func (s *Server) agentOf(id string, has []machine.Process) int {
 	t := s.tabs.Get(id)
-	if t == nil || t.Term == nil || s.programs.of(id) == 0 {
-		return 0, errors.New("That session has no more programs than usual now, so nothing was stopped")
+	if t == nil || t.Term == nil {
+		return 0
 	}
+	program := t.Term.ProgramPID()
+	if c := t.Record.Claude; c != nil && c.PID > 0 && slices.ContainsFunc(has, func(p machine.Process) bool { return p.PID == c.PID }) {
+		return c.PID
+	}
+	if t.Record.Kind == "claude" || t.Record.Kind == agentKind {
+		return behindLauncher(has, program)
+	}
+	return program
+}
+
+// stopRunaway stops the command that the user was asked about in tab id, as
+// its warning's id had it, and is how many programs that was. The agent or
+// shell that ran it carries on, with whatever else it started. Nothing is
+// stopped when it isn't still that command, run by the same agent.
+func (s *Server) stopRunaway(id, asked string) (int, error) {
 	w := s.programs
 	w.mu.Lock()
-	ending := w.ending[id]
-	w.ending[id] = true
+	up, ending := w.warned[id], w.ending[id]
+	if !ending {
+		w.ending[id] = true
+	}
 	w.mu.Unlock()
 	if ending {
 		return 0, errors.New("Its programs are already being stopped")
@@ -526,47 +695,41 @@ func (s *Server) stopRunaway(id string) (int, error) {
 		defer w.mu.Unlock()
 		delete(w.ending, id)
 	}()
-	has := func() ([]machine.Process, map[int]int) {
+	if asked == "" || up.id() != asked {
+		return 0, errNotThatCommand
+	}
+	n, began := 0, false
+	n = stopPrograms(func() []machine.Process {
 		list, err := w.all()
 		if err != nil {
 			log.Printf("server: listing what's running: %v", err)
-			return nil, nil
+			return nil
 		}
-		return s.programsByTab(list)[id], parents(list)
-	}
-	program, agent := t.Term.ProgramPID(), 0
-	if t.Record.Kind == "claude" || t.Record.Kind == agentKind {
-		now, _ := has()
-		agent = behindLauncher(now, program)
-	}
-	if c := t.Record.Claude; c != nil && c.PID > 0 && s.tabOf(c.PID) == id {
-		agent = c.PID
-	}
-	if agent == 0 {
-		syscall.Kill(program, syscall.SIGINT)
-	}
-	var is command
-	n := stopPrograms(func() []machine.Process {
-		now, parent := has()
-		top := topProcess(t, parent)
-		if agent != 0 {
-			now, is = commandPrograms(now, agent, is)
+		in, _ := s.programsByTab(list)
+		has := in[id]
+		if s.agentOf(id, has) != up.agent || up.agent <= 1 {
+			return nil
 		}
-		return slices.DeleteFunc(slices.Clone(now), func(p machine.Process) bool {
-			return p.PID == program || p.PID == top || p.PID == agent
-		})
+		set, _ := commandPrograms(has, up.agent, up.is)
+		if !began && len(set) < aCommand {
+			return nil
+		}
+		began = true
+		return set
 	})
 	log.Printf("server: the user stopped %d programs in tab %s", n, id)
 	if n == 0 {
-		return 0, errors.New("Nothing was stopped: InOut can't tell which of its commands started them")
+		return 0, errNotThatCommand
 	}
 	s.lookAtPrograms()
 	return n, nil
 }
 
-// stopPrograms is the user asking for what tab's command started to be stopped.
-func (c *client) stopPrograms(tab string) {
-	n, err := c.srv.stopRunaway(tab)
+var errNotThatCommand = errors.New("That command isn't running any more, so nothing was stopped")
+
+// stopPrograms is the user saying yes to stopping command in tab.
+func (c *client) stopPrograms(tab, command string) {
+	n, err := c.srv.stopRunaway(tab, command)
 	if err != nil {
 		c.fail("", err.Error())
 		return
