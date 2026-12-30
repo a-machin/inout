@@ -273,6 +273,35 @@ func TestAShellInAGosFolder(t *testing.T) {
 	}
 }
 
+// At every height a card's buttons can be clicked only where they're drawn, and
+// each card's command counts as shown only when all of it is, highlighted or not.
+func TestLowCards(t *testing.T) {
+	h := goesWindow(t)
+	h.m.goSets[0].Goes[1].Run = strings.Repeat("b", 150) + "END"
+	some, none := false, false
+	for height := 12; height < 40; height++ {
+		h.update(tea.WindowSizeMsg{Width: 200, Height: height})
+		out := h.plain()
+		p := h.m.goesUp()
+		button := false
+		for _, s := range p.spots {
+			button = button || s.do == "shell"
+		}
+		if drawn := strings.Contains(out, "Shell "); button != drawn {
+			t.Errorf("%d high: buttons drawn %v, clickable %v", height, drawn, button)
+		}
+		for i, end := range []string{"--demo", "END"} {
+			if drawn, whole := strings.Contains(out, end), p.whole[i] != ""; drawn != whole {
+				t.Errorf("%d high: all of command %d drawn %v, taken as %v", height, i+1, drawn, whole)
+			}
+		}
+		some, none = some || p.whole[1] != "", none || p.whole[1] == ""
+	}
+	if !some || !none {
+		t.Error("no height had it cut, or none had it whole")
+	}
+}
+
 // When the server couldn't type the command, the next s says it isn't there.
 func TestASecondShellSaysTheCommandWasntTyped(t *testing.T) {
 	h := goesWindow(t)

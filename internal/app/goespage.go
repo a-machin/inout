@@ -29,8 +29,8 @@ type goesPage struct {
 	scroll int // of the highlighted one's text
 	end    int // the furthest that goes
 	states string
-	spots  []goesSpot   // what can be clicked, as last drawn
-	whole  map[int]bool // the goes whose cards had room for all of their command
+	spots  []goesSpot     // what can be clicked, as last drawn
+	whole  map[int]string // each go's command, when its card had room for all of it
 }
 
 // goesSpot is a button, or a card, n being its go.
@@ -289,7 +289,7 @@ func (p *goesPage) shell(m *Model, i int) tea.Cmd {
 		}
 		return cmd
 	}
-	if run != "" && !p.whole[i] {
+	if run != "" && p.whole[i] != run {
 		run, m.notice = "", "Its command wasn't typed, as its card hasn't shown all of it. A taller window has room"
 	}
 	// Beside its session or, with that closed, another of the set's, so it's in
@@ -548,7 +548,7 @@ func (p *goesPage) HoverAt(m *Model, x, y int) hoverSpot {
 }
 
 func (p *goesPage) View(m *Model, w, h int) string {
-	p.spots, p.whole = nil, map[int]bool{}
+	p.spots, p.whole = nil, map[int]string{}
 	inner, room := max(w-2, 1), max(h-2, 1)
 	muted, text := lipgloss.NewStyle().Foreground(m.theme.Muted), lipgloss.NewStyle().Foreground(m.theme.Text)
 	frame := func(body []string) string {
@@ -712,6 +712,9 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		most = max(most, len(runs(one)))
 	}
 	run := runs(g)
+	if len(head)+len(run)+2 <= h { // with the frame
+		p.whole[i] = goRun(g)
+	}
 	for j := range most {
 		line := ""
 		if j < len(run) {
@@ -719,9 +722,8 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		}
 		add(text.Render(line))
 	}
-	fits := len(head)+3 <= h // with the frame and the buttons
-	p.whole[i] = fits
 	head = append(head, "")
+	fits := len(head)+3 <= h // with the frame and the buttons
 
 	room := max(h-2-len(head)-1, 0) // the buttons are the last line
 	var lines []string

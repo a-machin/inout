@@ -571,7 +571,7 @@ func TestAGosCommandThatCouldRunIsntTyped(t *testing.T) {
 	for _, text := range []string{"touch made\r", "touch made\n", "touch made\x1b[201~\r", "touch\u200b made", "touch made\x0f"} {
 		tab := open(text)
 		c.next("why not", func(m protocol.Message) bool {
-			return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "wasn't typed")
+			return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "wasn't typed")
 		})
 		eventually(t, busy, "the prompt", func() bool { return strings.Contains(lastLines(ts.Get(tab.Record.ID).Term, 24), "ready>") })
 		if got := lastLines(ts.Get(tab.Record.ID).Term, 24); strings.Contains(got, "touch") || there(filepath.Join(dir, "made")) {
@@ -603,7 +603,9 @@ func TestAGosCommandWaitsForThePrompt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, ts, w, _, open := goShell(t, c.rc)
 			tab := open("yes please")
-			w.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeInfo && strings.Contains(m.Text, c.why) })
+			w.next("why not", func(m protocol.Message) bool {
+				return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, c.why)
+			})
 			if got := lastLines(ts.Get(tab.Record.ID).Term, 24); strings.Contains(got, "yes") {
 				t.Errorf("it was typed:\n%s", got)
 			}

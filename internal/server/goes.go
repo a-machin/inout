@@ -736,7 +736,9 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 				not("the shell started in another folder")
 			} else if !s.input(tab, "text from Claude", func(in *tabInput) {
 				// The keys come this way too, and some may have come since.
-				if t := s.tabs.Get(tab); t == nil || theirs(t) || !shellReady(t) {
+				if t := s.tabs.Get(tab); t == nil {
+					return // it has closed
+				} else if theirs(t) || !shellReady(t) {
 					not("the shell was in use by then")
 				} else if _, err := in.typeText(s, command, false); err != nil {
 					not("it " + err.Error())
