@@ -1134,6 +1134,7 @@ Only you can answer those questions, so what counts as your window goes by where
 | Outside InOut: any terminal, tmux, or over ssh | Your window, which does everything |
 | In a shell tab you opened and typed in | A window that only shows things. It can go between tabs and read them. It can't type in one, answer a question, close a tab or change a setting, as InOut can't tell it from something an agent left running there. Use the window that tab is in |
 | In a session's tab, a shell a session opened or last typed in, or a plugin's page or panel | Nothing. It says why |
+| From something a tab left running after it closed | Nothing, whoever opened the tab |
 
 A terminal app started from one of InOut's tabs can count as being in that tab. `inout restart` and `inout update` work from any of them once you've said yes.
 

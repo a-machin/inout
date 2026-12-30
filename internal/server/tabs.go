@@ -1056,9 +1056,8 @@ func (ts *Tabs) started(e *entry) {
 	c := e.tab.Record.Claude // a hook may already be writing it
 	running := c != nil && c.PID != 0 || e.tab.Record.Kind == "claude"
 	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
-	rec := e.tab.Record
 	ts.mu.Unlock()
-	ts.programs.note(rec, tm)
+	ts.programs.note(tm)
 	if tm != nil {
 		tm.AnswerSignal(!claudes)
 	}
@@ -2086,7 +2085,7 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	if e == nil {
 		return
 	}
-	ts.programs.noteEnded(e.tab.Record, termPID(e.tab.Term))
+	ts.programs.noteEnded(termPID(e.tab.Term))
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
@@ -2260,16 +2259,13 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			e.resumedLocked(rec)
 		}
-		rec = *r
 	}
 	ts.mu.Unlock()
-	if e != nil {
-		ts.programs.note(rec, tm)
-	}
 	if e == nil {
 		tm.Close()
 		return false
 	}
+	ts.programs.note(tm)
 	tm.AnswerSignal(!claudes)
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()

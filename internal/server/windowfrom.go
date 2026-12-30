@@ -50,14 +50,10 @@ func (s *Server) windowFrom(pid int) (windowMay, error) {
 		// starting, isn't outside them.
 		held := heldTab(pid)
 		if held == "" {
-			left, ok := s.leftBy(pid)
-			switch {
-			case !ok:
-				return mayAll, nil
-			case left.Own:
-				return mayShow, nil
+			if s.leftBy(pid) { // its tab has closed since notAWindow looked
+				return 0, noWindow{errLeft}
 			}
-			return 0, noWindow{errLeft} // its tab has closed since notAWindow looked
+			return mayAll, nil
 		}
 		for until := time.Now().Add(hookReturnWait); id == "" && time.Now().Before(until); id = s.tabOf(pid) {
 			time.Sleep(10 * time.Millisecond)
@@ -112,13 +108,13 @@ func (s *Server) notOutside(pid int) error {
 	if startedByInOut(pid) {
 		return errors.New("InOut itself started this program, for a session or for something of its own, so it isn't taken for the user's and nothing was done")
 	}
-	if left, ok := s.leftBy(pid); ok && !left.Own {
+	if s.leftBy(pid) {
 		return errLeft
 	}
 	return nil
 }
 
-var errLeft = errors.New("this program was left running by a tab that has closed, or by InOut before it restarted, where an agent or a plugin could run things, so it isn't taken for the user's and nothing was done")
+var errLeft = errors.New("this program was left running by a tab that has closed, or by InOut before it restarted, and nothing says who started it, so it isn't taken for the user's and nothing was done")
 
 func argAfter(args []string, flag string) string {
 	if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {

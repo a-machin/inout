@@ -299,8 +299,7 @@ func TestWhatInOutStartsIsntTheUsers(t *testing.T) {
 	}
 }
 
-// What a tab leaves running as it closes isn't outside the tabs: it's what it was
-// in the tab, after a restart too.
+// What a tab leaves running as it closes isn't outside the tabs, after a restart too.
 func TestWhatATabLeavesRunningIsntOutsideIt(t *testing.T) {
 	srv, ts, ids, dial, win := askServer(t)
 	win.greetAsking()
@@ -328,8 +327,9 @@ func TestWhatATabLeavesRunningIsntOutsideIt(t *testing.T) {
 		if srv.usersOwn(sessions, "", nil) {
 			t.Errorf("%s, a session's is taken for the user's own", when)
 		}
-		if _, m := windowAs(t, dial, users); m.Type != protocol.TypeWelcome || m.ShowsOnly == "" {
-			t.Errorf("%s, the user's: answered %s %q", when, m.Type, m.ShowsOnly)
+		// Nothing says a session didn't run it there, and it has no terminal now.
+		if _, m := windowAs(t, dial, users); m.Type != protocol.TypeError || !m.NoWindow {
+			t.Errorf("%s, one in the user's shell: answered %s %q", when, m.Type, m.ShowsOnly)
 		}
 		ts.programs = loadPrograms()
 	}
@@ -410,11 +410,10 @@ func TestWhatAServerUnderATabStartsIsntInTheTab(t *testing.T) {
 // A tab's program can have ended before InOut writes it down. What it left
 // running is still that tab's.
 func TestWhatAnEndedProgramLeftIsKnown(t *testing.T) {
-	srv, ts, ids, dial, win := askServer(t)
+	srv, ts, _, dial, win := askServer(t)
 	win.greetAsking()
 	left := aProgramApart(t)
-	aSessions(ts, ids["agent"])
-	ts.programs.noteEnded(ts.Get(ids["agent"]).Record, proc.Session(left))
+	ts.programs.noteEnded(proc.Session(left))
 	for _, when := range []string{"as it is", "after a restart"} {
 		if _, m := windowAs(t, dial, left); m.Type != protocol.TypeError || !m.NoWindow {
 			t.Errorf("%s: answered %s %q", when, m.Type, m.Text)
@@ -516,14 +515,14 @@ func TestAProgramStartedForATabThatClosedIsKnown(t *testing.T) {
 // With too many to remember, one that still runs is kept, however old, and none
 // is from before the computer started.
 func TestWhichProgramsAreRemembered(t *testing.T) {
-	_, ts, _, _, _ := askServer(t)
+	askServer(t)
 	runs := aProgramApart(t)
 	p := &tabPrograms{kept: map[int]tabProgram{runs: {PID: runs, Started: startedAt(runs), Noted: time.Now().Unix() - 1000}}}
 	const none = 10_000_000 // above any pid
 	for i := range programsKept {
 		p.kept[none+i] = tabProgram{PID: none + i, Noted: time.Now().Unix() - 500 + int64(i%2)}
 	}
-	p.keep(none-1, 0, false)
+	p.keep(none-1, 0)
 	if len(p.kept) != programsKept {
 		t.Errorf("%d are kept", len(p.kept))
 	}
@@ -532,10 +531,14 @@ func TestWhichProgramsAreRemembered(t *testing.T) {
 			t.Errorf("%d isn't", pid)
 		}
 	}
-	must(t, os.WriteFile(programsFile(), []byte(`[{"pid": 10000001, "noted": 1}, {"pid": 10000002, "noted": 99999999999}]`), 0o600))
-	ts.programs = loadPrograms()
-	if _, before := ts.programs.kept[none+1]; before || len(ts.programs.kept) != 1 {
-		t.Errorf("read %v", ts.programs.kept)
+	for boot, want := range map[string]int{proc.Boot(): 1, "another": 0} {
+		must(t, os.WriteFile(programsFile(), []byte(`{"boot": "`+boot+`", "programs": [{"pid": 10000001}]}`), 0o600))
+		if got := loadPrograms().kept; len(got) != want {
+			t.Errorf("from boot %q it reads %v", boot, got)
+		}
+	}
+	if proc.Boot() == "" {
+		t.Error("nothing says which boot this is")
 	}
 }
 

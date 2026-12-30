@@ -313,7 +313,7 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 		if heldTab(pid) != "" {
 			return false // in a tab that's opening, closing or coming back, so nothing says whose
 		}
-		if _, left := s.leftBy(pid); left {
+		if s.leftBy(pid) {
 			return false // of a closed tab, where a session may have typed since it was opened
 		}
 	}

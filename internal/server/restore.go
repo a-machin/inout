@@ -78,7 +78,7 @@ func (ts *Tabs) exitOf(rec store.TabRecord) error {
 		PID int `json:"pid"` // none from an older holder, or when it couldn't be run
 	}
 	if b, err := os.ReadFile(paths.HolderExit(rec.ID)); err == nil && json.Unmarshal(b, &got) == nil {
-		ts.programs.noteEnded(rec, got.PID)
+		ts.programs.noteEnded(got.PID)
 	}
 	return readExit(paths.HolderExit(rec.ID))
 }
@@ -1032,7 +1032,7 @@ func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, e
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
 			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true)
-			ts.programs.note(rec, tm) // now, as its tab may close before it's listed
+			ts.programs.note(tm) // now, as its tab may close before it's listed
 			return tm, nil
 		}
 	}
