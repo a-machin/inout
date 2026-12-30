@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -128,6 +129,39 @@ func TestWhatChangesSomething(t *testing.T) {
 		e, err := ParseEvent(strings.NewReader(in))
 		if err != nil || e.Changed != want {
 			t.Errorf("%s: %v, %v", in, e.Changed, err)
+		}
+	}
+}
+
+// The counts are made up. Only the asking turn's are added, each message's
+// once, and nothing is said when the turn can't all be read.
+func TestCostOf(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 12, 30, 15, m, 0, 0, time.UTC) }
+	row := func(m int, kind, id, model, stop string, read, hour, five, out int) string {
+		return fmt.Sprintf(`{"type":%q,"timestamp":%q,"message":{"id":%q,"model":%q,"stop_reason":%q,"usage":{"input_tokens":2,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"output_tokens":%d,"cache_creation":{"ephemeral_1h_input_tokens":%d,"ephemeral_5m_input_tokens":%d}}}}`+"\n",
+			kind, at(m).Format(time.RFC3339Nano), id, model, stop, read, hour+five, out, hour, five)
+	}
+	const opus = "claude-opus-5-6"
+	before := row(1, "assistant", "a", opus, "end_turn", 1000, 50000, 0, 900)
+	turn := row(41, "assistant", "b", opus, "", 60000, 100, 0, 1) + row(41, "assistant", "b", opus, "end_turn", 60000, 100, 0, 200)
+	after := row(50, "assistant", "c", opus, "end_turn", 70000, 0, 0, 5000)
+	side := strings.Replace(row(41, "assistant", "s", opus, "end_turn", 9000, 0, 0, 9), `{"type"`, `{"isSidechain":true,"type"`, 1)
+	whole := ClosingCost{Read: 60000, Write: 100, Output: 200, About: 4202} // 2 + 3000 + 200 + 1000
+	for name, tt := range map[string]struct {
+		in   string
+		want ClosingCost
+		ok   bool
+	}{
+		"the turn alone":                    {before + side + turn + after + "\n{half a li", whole, true},
+		"another model":                     {before + strings.ReplaceAll(turn, opus, "claude-other-9"), ClosingCost{Read: 60000, Write: 100, Output: 200}, true},
+		"the five-minute one":               {row(41, "assistant", "b", opus, "end_turn", 0, 0, 1000, 0), ClosingCost{Write: 1000, About: 1252}, true},
+		"not written yet":                   {before, ClosingCost{}, false},
+		"not all written yet":               {before + row(41, "assistant", "b", opus, "tool_use", 60000, 100, 0, 1), ClosingCost{}, false},
+		"no counts":                         {before + `{"type":"assistant","timestamp":"2026-12-30T15:41:00Z","message":{"id":"b","stop_reason":"end_turn"}}`, ClosingCost{}, false},
+		"starts before the end that's read": {strings.Repeat(" ", cacheTail) + "\n" + turn, ClosingCost{}, false},
+	} {
+		if got, ok := CostOf(strings.NewReader(tt.in), int64(len(tt.in)), at(40), at(42)); got != tt.want || ok != tt.ok {
+			t.Errorf("%s: %+v, %v, want %+v, %v", name, got, ok, tt.want, tt.ok)
 		}
 	}
 }

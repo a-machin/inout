@@ -119,8 +119,9 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
-	Closing     bool // it was a quiet part of the turn that answers the closing questions
-	Answered    bool // it ended that turn, quiet or not
+	Closing     bool      // it was a quiet part of the turn that answers the closing questions
+	Answered    bool      // it ended that turn, quiet or not
+	Asked       time.Time // when that turn began
 }
 
 // applyClosing is Apply for the turn that answers the closing questions. It
@@ -152,11 +153,12 @@ func applyClosing(s *Session, e Event, now time.Time) (Session, Effect, bool) {
 		if e.AgentID != "" {
 			break
 		}
+		asked := s.Closing
 		s.Closing = time.Time{}
 		if quiet && e.Running == 0 {
-			return *s, Effect{Closing: true, Answered: e.Name == "Stop"}, true
+			return *s, Effect{Closing: true, Answered: e.Name == "Stop", Asked: asked}, true
 		}
-		return *s, Effect{Answered: e.Name == "Stop"}, false
+		return *s, Effect{Answered: e.Name == "Stop", Asked: asked}, false
 	case "SessionStart", "SessionEnd":
 		if e.Source != "compact" {
 			s.Closing = time.Time{}

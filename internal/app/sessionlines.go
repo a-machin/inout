@@ -684,7 +684,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return out
 	}
 	closing := closingLines(f, w, muted, text)
+	var cost []styledLine
+	if len(closing) > 0 && len(closingAnswers(t)) > 0 && !t.Closing.Asking && !t.Closing.Ends {
+		cost = closingCostLine(f, w, muted)
+	}
 	if h < closingRoom {
+		cost = nil
 		closing = closingRow(closing, muted)
 	}
 	stepCount := 0 // rows of steps build puts under the plan's bar
@@ -703,6 +708,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			mid = append(mid, countRow()...)
 		}
 		mid = append(mid, closing...)
+		mid = append(mid, cost...)
 		if body >= 0 && body < len(mid) {
 			mid = mid[:body]
 		}
@@ -711,7 +717,11 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	// With room for everything the notes show whole. The plan's steps give way
 	// first, from the ends; then the closing answers go down to one row, and each
 	// note is cut to noteTextRows.
-	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
+	stepCount = max(a.PlanTotal, len(steps))
+	if len(build(summaryRows, len(doing), len(notes), false, -1)) > h {
+		cost = nil // the first thing to go
+	}
+	for ; stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}

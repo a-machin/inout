@@ -11,6 +11,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 const (
@@ -26,14 +27,16 @@ const (
 // closingHold is a tab that closes once the sessions in it and in a float over
 // it have answered.
 type closingHold struct {
-	sessions  []string
-	why       string
-	from      *client // the window that asked, nil for none
-	sure      bool    // it closes even if it has gone on to other work
-	drafts    bool    // something was half typed when it was asked
-	then      func()  // done as it closes, nil for nothing
-	now, kept func()  // closes at once, and says the answers are kept
-	cut, done chan struct{}
+	sessions []string
+	why      string
+	from     *client // the window that asked, nil for none
+	sure     bool    // it closes even if it has gone on to other work
+	// busy and drafts are the tabs that were at work, or had something half
+	// typed, when it was asked: closing them was asked for all the same.
+	busy, drafts map[string]bool
+	then         func() // done as it closes, nil for nothing
+	now, kept    func() // closes at once, and says the answers are kept
+	cut, done    chan struct{}
 }
 
 // answeringIn is the tabs whose sessions are answering, of id and a float over
@@ -47,29 +50,29 @@ func (s *Server) answeringIn(id string) (out []string) {
 	return out
 }
 
-// wentOn is why the tabs of h aren't to close after all, to follow the name of
-// the one it's about, "" for no reason: the user has given one something else
-// to do since, or begun to.
-func (s *Server) wentOn(h *closingHold) (name, why string) {
-	for _, id := range h.sessions {
-		t := s.tabs.Get(id)
-		if t == nil || t.Record.Claude == nil {
+// wentOn is why tab id isn't to close after all, to follow the name of the
+// session it's about, "" for no reason: the user has given it, or one in a float
+// over it, something else to do since h was asked, or begun to.
+func (s *Server) wentOn(id string, h *closingHold) (name, why string) {
+	for _, t := range s.tabs.List() {
+		r := t.Record
+		if r.ID != id && r.FloatOf != id {
 			continue
 		}
-		name = claude.OneLine(t.Record.Name)
-		if c := t.Record.Claude; !s.answering(t.Record) && (c.State == claude.Working || c.State == claude.NeedsYou) {
-			return name, " is on something else now"
+		if !h.busy[r.ID] && s.atWork(r) {
+			return claude.OneLine(r.Name), " is on something else now"
 		}
-		if !h.drafts && halfTyped(t) {
-			return name, " has something typed and not sent"
+		if !h.drafts[r.ID] && halfTyped(t) {
+			return claude.OneLine(r.Name), " has something typed and not sent"
 		}
 	}
 	return "", ""
 }
 
-// drafted reports whether something is half typed in any of tabs.
-func (s *Server) drafted(tabs []string) bool {
-	return slices.ContainsFunc(tabs, func(id string) bool { t := s.tabs.Get(id); return t != nil && halfTyped(t) })
+// atWork reports whether r's Claude is working, or waits on the user, on
+// anything but its closing questions.
+func (s *Server) atWork(r store.TabRecord) bool {
+	return r.Claude != nil && !s.answering(r) && (r.Claude.State == claude.Working || r.Claude.State == claude.NeedsYou)
 }
 
 // closeSoon closes tab id, with why for the tab history: now, or once its
@@ -79,7 +82,14 @@ func (s *Server) drafted(tabs []string) bool {
 // done as it closes.
 func (s *Server) closeSoon(id, why string, from *client, sure bool, then func()) (waits bool) {
 	sessions := s.answeringIn(id)
-	drafts := s.drafted(sessions)
+	busy, drafts := map[string]bool{}, map[string]bool{}
+	if len(sessions) > 0 {
+		for _, t := range s.tabs.List() {
+			if r := t.Record; r.ID == id || r.FloatOf == id {
+				busy[r.ID], drafts[r.ID] = s.atWork(r), halfTyped(t)
+			}
+		}
+	}
 	s.holdMu.Lock()
 	h := s.holds[id]
 	switch {
@@ -98,7 +108,7 @@ func (s *Server) closeSoon(id, why string, from *client, sure bool, then func())
 		s.tabs.CloseFor(id, why)
 		return false
 	}
-	h = &closingHold{sessions: sessions, why: why, from: from, sure: sure, drafts: drafts, then: then, cut: make(chan struct{}), done: make(chan struct{})}
+	h = &closingHold{sessions: sessions, why: why, from: from, sure: sure, busy: busy, drafts: drafts, then: then, cut: make(chan struct{}), done: make(chan struct{})}
 	h.now = sync.OnceFunc(func() { close(h.cut) })
 	h.kept = sync.OnceFunc(func() { close(h.done) })
 	if s.holds == nil {
@@ -134,7 +144,7 @@ func (s *Server) closeHeldBack(id string, h *closingHold, most time.Duration) {
 	default:
 	}
 	s.sayHolds(h.from)
-	if name, why := s.wentOn(h); why != "" && !sure {
+	if name, why := s.wentOn(id, h); why != "" && !sure {
 		s.tabs.events.push(Event{EventChanged, id})
 		if h.from != nil {
 			h.from.send(protocol.Message{Type: protocol.TypeInfo, Text: "Not closed: " + name + why})

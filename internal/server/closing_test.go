@@ -185,3 +185,80 @@ func TestClosingQuestionsArentRepeated(t *testing.T) {
 		t.Error("nothing can be typed in once it's over")
 	}
 }
+
+// What the asking turn used is kept with its answers, with a closed tab too, and
+// nothing when it can't be read or the turn went on to other work.
+func TestClosingAnswersKeepTheirCost(t *testing.T) {
+	line := func(at time.Time) string {
+		return `{"type":"assistant","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `","message":{"id":"m","model":"claude-opus-5-6","stop_reason":"end_turn","usage":{"cache_read_input_tokens":60000,"cache_creation_input_tokens":100,"output_tokens":200,"cache_creation":{"ephemeral_1h_input_tokens":100}}}}` + "\n"
+	}
+	for name, tt := range map[string]struct{ written, worked, closes bool }{
+		"read": {written: true}, "read as it closes": {written: true, closes: true}, "not there": {}, "other work too": {written: true, worked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, id, transcript := quietOne(t)
+			if got := srv.askQuiet(time.Now()); len(got) != 1 {
+				t.Fatalf("asked %v", got)
+			}
+			c := ts.Get(id).Record.Claude
+			hook := func(e claude.Event) { e.SessionID = c.ID; ts.Hook(id, c.PID, e) }
+			hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+			if tt.closes {
+				srv.closeSoon(id, whyWindow, nil, false, nil)
+			}
+			if tt.worked {
+				hook(claude.Event{Name: "PreToolUse", ToolName: "Edit"})
+			}
+			if tt.written {
+				if err := os.WriteFile(transcript, []byte(hourLine+line(time.Now())), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
+			kept := func() *store.ClosingAnswers {
+				if tab := ts.Get(id); tab != nil {
+					return tab.Record.ClosingAnswers
+				}
+				for _, c := range ts.ClosedTabs() {
+					if c.Record.ID == id {
+						return c.Record.ClosingAnswers
+					}
+				}
+				return nil
+			}
+			want := claude.ClosingCost{Read: 60000, Write: 100, Output: 200, About: 4200}
+			if tt.written && !tt.worked {
+				eventually(t, 5*time.Second, "the cost to be kept", func() bool {
+					k := kept()
+					return k != nil && k.Cost != nil && k.Cost.ClosingCost == want && k.Cost.At > 0
+				})
+			} else {
+				time.Sleep(closingCostLooks*closingCostWait + 200*time.Millisecond)
+				if k := kept(); k == nil || k.Cost != nil {
+					t.Errorf("kept %+v", k)
+				}
+			}
+			if tt.closes {
+				eventually(t, 5*time.Second, "it to close", func() bool { return ts.Get(id) == nil })
+				if k := kept(); k == nil || k.Cost == nil {
+					t.Errorf("Closed tabs has %+v", k)
+				}
+			}
+		})
+	}
+}
+
+// A turn that ends with nothing said leaves the answers before it, and what they
+// cost, alone.
+func TestAnEmptyAnswerKeepsTheOldCost(t *testing.T) {
+	srv, ts, id, _ := quietOne(t)
+	old := &store.ClosingAnswers{Session: currentSession(ts.Get(id).Record), Answers: []string{"The refund", "", ""}, At: 5}
+	ts.update(id, func(r *store.TabRecord) bool { r.ClosingAnswers = old; return true })
+	if at := srv.closingAnswered(id, claude.Event{Closing: true}); at != 0 {
+		t.Errorf("kept nothing at %d", at)
+	}
+	srv.closingCost(id, 0, claude.Event{Closing: true, Asked: time.Now()}, ts.Get(id).Record)
+	if got := ts.Get(id).Record.ClosingAnswers; got.Cost != nil || got.At != 5 {
+		t.Errorf("%+v", got)
+	}
+}

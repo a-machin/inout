@@ -210,8 +210,11 @@ type claudeHookParams struct {
 // with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	if e.Answered {
-		s.closingAnswered(tab, e)
-		s.answersKept(tab)
+		at := s.closingAnswered(tab, e)
+		go func() {
+			s.closingCost(tab, at, e, rec)
+			s.answersKept(tab)
+		}()
 	}
 	if e.Closing && e.Name != "UserPromptSubmit" {
 		go s.stopped(tab) // what was held meanwhile, as its state doesn't change

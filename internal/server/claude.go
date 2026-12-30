@@ -243,7 +243,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if e.Name == "SessionStart" {
 			ts.claudeUp(tabID)
 		}
-		e.Closing, e.Answered = effect.Closing, effect.Answered
+		e.Closing, e.Answered, e.Asked = effect.Closing, effect.Answered, effect.Asked
 		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:

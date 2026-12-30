@@ -191,8 +191,7 @@ func TestAClosingSessionIsntAsked(t *testing.T) {
 	}
 }
 
-// Two that answer in one project: the line is gone once both are over, however
-// they end, and nothing typed in one meanwhile is lost to a close by hand.
+// Two that answer in one window: the line is gone once both are over.
 func TestTwoThatAnswer(t *testing.T) {
 	srv, ts, id, _ := answeringOne(t)
 	other, _ := sessionTab(t, ts, t.TempDir(), "1B2", claude.Done)
@@ -247,5 +246,94 @@ func TestClosingLeavesOneHalfTypedIn(t *testing.T) {
 	})
 	if ts.Get(id) == nil {
 		t.Error("closed over it")
+	}
+}
+
+// floatOver is a Claude in a float over tab id, finished and quiet.
+func floatOver(t *testing.T, ts *Tabs, id string) string {
+	t.Helper()
+	float, _ := sessionTab(t, ts, t.TempDir(), "float", claude.Done)
+	ts.update(float, func(r *store.TabRecord) bool {
+		r.FloatOf, r.ProjectID, r.Key = id, "", ""
+		return true
+	})
+	return float
+}
+
+// A tab closes with the float over it, so both have to have answered, and one
+// that's used meanwhile keeps both open.
+func TestClosingWithAFloat(t *testing.T) {
+	srv, ts, id, hook := answeringOne(t)
+	float := floatOver(t, ts, id)
+	changeClaude(ts, float, func(c *claude.Session) { c.Closing = time.Now() })
+	srv.closeSoon(id, whyWindow, nil, false, nil)
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+	hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
+	time.Sleep(closingKept + closingNext + 500*time.Millisecond)
+	if ts.Get(id) == nil {
+		t.Fatal("closed while the float was still answering")
+	}
+	changeClaude(ts, float, func(c *claude.Session) { c.Closing = time.Time{} })
+	eventually(t, 5*time.Second, "both to close", func() bool { return ts.Get(id) == nil && ts.Get(float) == nil })
+
+	for name, use := range map[string]func(*Server, *Tabs, string){
+		"on something else now": func(_ *Server, ts *Tabs, float string) {
+			changeClaude(ts, float, func(c *claude.Session) { c.State = claude.Working })
+		},
+		"has something typed and not sent": func(srv *Server, _ *Tabs, float string) {
+			paint(t, srv, float, strings.Replace(idleBox, "❯ ", "❯ half a line", 1))
+		},
+	} {
+		srv, ts, id, hook := answeringOne(t)
+		float := floatOver(t, ts, id)
+		c := aWindow()
+		srv.closeSoon(id, whyWindow, c, false, nil)
+		use(srv, ts, float)
+		hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+		hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
+		eventually(t, 5*time.Second, "the window to hear why not", func() bool {
+			got := holdLines(c)
+			return strings.HasSuffix(got[len(got)-1], name)
+		})
+		if ts.Get(id) == nil || ts.Get(float) == nil {
+			t.Errorf("%s: closed", name)
+		}
+	}
+}
+
+// The main agent's tab goes last, however long the others take to answer, and
+// what's done in a float meanwhile doesn't bring the project back.
+func TestTheMainAgentClosesLastAfterTheAnswers(t *testing.T) {
+	srv, ts, id, hook := answeringOne(t)
+	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	project := ts.Get(id).Record.ProjectID
+	main, _ := sessionTab(t, ts, t.TempDir(), "main", claude.Done)
+	if err := srv.work.SetMain(project, main); err != nil {
+		t.Fatal(err)
+	}
+	float := floatOver(t, ts, id)
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+	if err := srv.archiveProject(project, nil); err != nil {
+		t.Fatal(err)
+	}
+	c := ts.Get(float).Record.Claude
+	ts.Hook(float, c.PID, claude.Event{Name: "UserPromptSubmit", SessionID: c.ID, Prompt: "One more thing"})
+	time.Sleep(closeWait + time.Second)
+	if ts.Get(main) == nil || ts.Get(id) == nil {
+		t.Fatalf("closed before it answered: main %v, session %v", ts.Get(main) == nil, ts.Get(id) == nil)
+	}
+	hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
+	eventually(t, 10*time.Second, "the session to close", func() bool {
+		if ts.Get(main) == nil && ts.Get(id) != nil {
+			t.Fatal("the main agent went first")
+		}
+		return ts.Get(id) == nil
+	})
+	eventually(t, 10*time.Second, "the main agent to close", closed(ts, main))
+	heardAll(t, srv)
+	if p, _ := srv.work.Get(project); !p.Archived {
+		t.Error("the project came back")
 	}
 }

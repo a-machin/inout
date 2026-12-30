@@ -362,7 +362,7 @@ Closing a session that's answering, or archiving its project, waits for the answ
 | Asked once the cache has gone | about 480,000 |
 | Asking all the sessions that did real work, once each | 0.3% to 0.5% of what all main sessions used |
 
-It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. In the one try with a real Claude the answer was 185 tokens, against the 600 assumed here. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](#settings-and-state) on `low` nobody is asked, and the block says so.
+It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. The cheap case hasn't been seen for real yet: the one real run cost about 60,000 after an exit and resume, and a conversation that size is reckoned at about 4,000 when it's all cached. So InOut keeps what each one used. The Session block says it under the answers ("asked at 15:40 · about 4,000 tokens"), the record has the counts, and neither says anything when they can't be read. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](#settings-and-state) on `low` nobody is asked, and the block says so.
 
 ## Finish up and stop
 

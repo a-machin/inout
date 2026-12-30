@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -82,6 +84,16 @@ func TestClosingHeld(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeClosingHold})
 	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	h.m.Update(tea.PasteMsg{Content: "half a line"})
+	h.press("esc") // the esc is for what was pasted into
+	h.srv.none(t, protocol.TypeClosingHold)
+	h.server(protocol.Message{Type: protocol.TypeClosingHold})
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
+	h.m.Update(tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
+	h.press("esc")
+	h.srv.none(t, protocol.TypeClosingHold)
+	h.server(protocol.Message{Type: protocol.TypeClosingHold})
+	h.server(protocol.Message{Type: protocol.TypeClosingHold, Text: line})
 	h.m.do(keys.Help)
 	h.press("esc") // the esc is the help's
 	h.srv.none(t, protocol.TypeClosingHold)
@@ -105,5 +117,61 @@ func TestTheBlockSaysItCloses(t *testing.T) {
 	})}
 	if got := strings.Join(lineTexts(f, 60), "\n"); !strings.Contains(got, "Closes once it has answered") {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestWhatAnsweringCostShows(t *testing.T) {
+	facts := func(cost *protocol.ClosingCost) sessionFacts {
+		return sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) {
+			t.State, t.Closing = "done", &protocol.Closing{Answers: []string{"The refund", "", ""}, At: ago(3 * time.Minute), Cost: cost}
+		})}
+	}
+	priced := facts(&protocol.ClosingCost{Read: 60000, Write: 100, Output: 200, About: 4202, At: ago(4 * time.Minute)})
+	if got := strings.Join(lineTexts(priced, 60), "\n"); !strings.Contains(got, "asked at "+clockTime(ago(4*time.Minute), sessionNow)+" · about 4,200 tokens") {
+		t.Errorf("%q", got)
+	}
+	if got := closingCostText(priced.Tab); got != "60,000 tokens read from the cache, 100 written to it and 200 in the reply. By price that's about 4,200 tokens of new input." {
+		t.Errorf("the record says %q", got)
+	}
+	other := facts(&protocol.ClosingCost{Read: 60000, Write: 100, Output: 200})
+	for _, f := range []sessionFacts{other, facts(nil)} {
+		if got := strings.Join(lineTexts(f, 60), "\n"); strings.Contains(got, "asked at") {
+			t.Errorf("it guesses: %q", got)
+		}
+	}
+	if got := closingCostText(other.Tab); !strings.HasSuffix(got, "in the reply.") {
+		t.Errorf("the record guesses: %q", got)
+	}
+	if got := closingCostText(facts(nil).Tab); got != "" {
+		t.Errorf("the record says %q", got)
+	}
+}
+
+// It's the first thing a short block drops, and never costs an answer its row.
+func TestTheCostGivesWayFirst(t *testing.T) {
+	f := sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.State, t.Closing = "done", &protocol.Closing{Answers: []string{"The refund", "", ""},
+			Cost: &protocol.ClosingCost{Read: 60000, Output: 200, About: 4000, At: ago(4 * time.Minute)}}
+	})}
+	bare := f
+	bare.Tab.Closing = &protocol.Closing{Answers: f.Tab.Closing.Answers}
+	rows := func(f sessionFacts, h int) []string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), f, 40, h) {
+			out = append(out, l.text())
+		}
+		return out
+	}
+	shown := false
+	for h := 3; h <= 40; h++ {
+		with, without := rows(f, h), rows(bare, h)
+		left := slices.DeleteFunc(slices.Clone(with), func(l string) bool { return strings.HasPrefix(l, "asked at") })
+		shown = shown || len(left) < len(with)
+		if !slices.Equal(left, without) {
+			t.Errorf("at %d rows it changes the rest:\n%s\nwithout it:\n%s", h, strings.Join(with, "\n"), strings.Join(without, "\n"))
+		}
+	}
+	if !shown {
+		t.Error("it never shows")
 	}
 }

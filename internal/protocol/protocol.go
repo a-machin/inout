@@ -761,6 +761,19 @@ type Closing struct {
 	Asking  bool     `json:"asking,omitempty"`
 	Worked  bool     `json:"worked,omitempty"`
 	Ends    bool     `json:"ends,omitempty"` // it closes once it has answered
+	// Cost is what answering used, nil when that isn't known.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is the tokens answering used: read from the cache, written to it
+// and in the reply, and what they come to in tokens of new input, 0 for a model
+// whose prices InOut doesn't know. At is when it was asked.
+type ClosingCost struct {
+	Read   int   `json:"read,omitempty"`
+	Write  int   `json:"write,omitempty"`
+	Output int   `json:"output,omitempty"`
+	About  int   `json:"about,omitempty"`
+	At     int64 `json:"at,omitempty"`
 }
 
 // TabInfo is one tab record in a tabs message.

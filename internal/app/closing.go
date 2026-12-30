@@ -8,6 +8,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // askClosing asks tab's session its closing questions. The server says how that
@@ -45,12 +46,23 @@ func (m *Model) heldLine() string {
 	return m.holding
 }
 
+// movedOn is that the user has typed, pasted or clicked something, so esc is no
+// longer for what waits to close.
+func (m *Model) movedOn() {
+	if m.holdEsc {
+		said := m.notice == m.heldLine()
+		if m.holdEsc = false; said {
+			m.notice = m.heldLine()
+		}
+	}
+}
+
 // closeHeldNow takes key k, and reports whether it closed at once what waits:
 // esc does when it's the next key, with nothing open that esc is for. After any
 // other the user has moved on, and esc is their program's again.
 func (m *Model) closeHeldNow(k string) bool {
 	now := m.holdEsc && k == "esc" && m.mode == modeTab && m.shell.float == nil
-	m.holdEsc = false
+	m.movedOn()
 	if now {
 		m.holding, m.notice = "", ""
 		m.send(protocol.Message{Type: protocol.TypeClosingHold})
@@ -85,6 +97,29 @@ func closingRow(rows []styledLine, muted lipgloss.Style) []styledLine {
 		return rows
 	}
 	return []styledLine{{{text: plural(len(rows), "closing answer"), style: muted, act: actRecord}}}
+}
+
+// closingCostLine is the row under them, w cells wide, that says what
+// answering used, nil for nothing to say.
+func closingCostLine(f sessionFacts, w int, muted lipgloss.Style) []styledLine {
+	c := f.Tab.Closing
+	if c == nil || c.Cost == nil || c.Cost.About == 0 {
+		return nil
+	}
+	return []styledLine{styledLine{{text: "asked at " + clockTime(c.Cost.At, f.Now) + " · about " + roughly(c.Cost.About) + " tokens", style: muted, act: actRecord}}.fit(w)}
+}
+
+// closingCostText is what the record says answering used, "" for not known.
+func closingCostText(t protocol.TabInfo) string {
+	if t.Closing == nil || t.Closing.Cost == nil {
+		return ""
+	}
+	c := t.Closing.Cost
+	text := settings.Thousands(c.Read) + " tokens read from the cache, " + settings.Thousands(c.Write) + " written to it and " + settings.Thousands(c.Output) + " in the reply."
+	if c.About > 0 {
+		text += " By price that's about " + roughly(c.About) + " tokens of new input."
+	}
+	return text
 }
 
 // closingLines is the block's rows for them, w cells wide: a row for each

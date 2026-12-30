@@ -6,6 +6,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Event is one Claude Code hook event, cut down to what InOut uses. Running
@@ -41,6 +42,8 @@ type Event struct {
 	// Closing and Answered are what Effect says of it. The server sets them.
 	Closing  bool `json:"-"`
 	Answered bool `json:"-"`
+	// Asked is when an Answered turn began.
+	Asked time.Time `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string

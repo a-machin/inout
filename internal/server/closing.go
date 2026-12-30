@@ -186,16 +186,16 @@ func hourCache(transcript string) bool {
 
 // closingAnswered keeps the reply of e, the end of the turn that answered, in
 // tab. From a turn that went on to other work only answers by number are kept,
-// as the rest may be about that.
-func (s *Server) closingAnswered(tab string, e claude.Event) {
+// as the rest may be about that. at is when they were kept, 0 for nothing kept.
+func (s *Server) closingAnswered(tab string, e claude.Event) (at int64) {
 	answers := claude.ClosingAnswers(cleanSecrets(e.Reply))
 	if len(answers) == 0 || !e.Closing && len(answers) != len(claude.ClosingLabels) {
-		return
+		return 0
 	}
 	for i, a := range answers {
 		answers[i] = ansi.Truncate(claude.Lines(ansi.Strip(a), closingLength), closingLength, "…")
 	}
-	at := s.now().Unix()
+	at = s.now().Unix()
 	s.tabs.update(tab, func(r *store.TabRecord) bool {
 		next := store.ClosingAnswers{Session: currentSession(*r), Answers: answers, At: at}
 		if r.ClosingAnswers != nil {
@@ -204,6 +204,61 @@ func (s *Server) closingAnswered(tab string, e claude.Event) {
 		r.ClosingAnswers = &next
 		return true
 	})
+	return at
+}
+
+// closingCostWait is how long the end of a turn has to reach the transcript,
+// which is looked at closingCostLooks times.
+const (
+	closingCostWait  = 300 * time.Millisecond
+	closingCostLooks = 3
+)
+
+// closingCost keeps what e's turn, which gave the answers tab kept at at, used. One that
+// went on to other work isn't counted, as that's in it too. It reads r's
+// transcript, so never on a window's reader.
+func (s *Server) closingCost(tab string, at int64, e claude.Event, r store.TabRecord) {
+	if at == 0 || !e.Closing || e.Asked.IsZero() || r.Claude == nil {
+		return
+	}
+	to := s.now()
+	for i := range closingCostLooks {
+		if i > 0 {
+			select {
+			case <-s.done:
+				return
+			case <-time.After(closingCostWait):
+			}
+		}
+		cost, ok := costOf(r.Claude.Transcript, e.Asked, to)
+		if !ok {
+			continue
+		}
+		s.tabs.update(tab, func(now *store.TabRecord) bool {
+			if now.ClosingAnswers == nil || now.ClosingAnswers.At != at || now.ClosingAnswers.Session != currentSession(r) {
+				return false
+			}
+			next := *now.ClosingAnswers
+			next.Cost = &store.ClosingCost{ClosingCost: cost, At: e.Asked.Unix()}
+			now.ClosingAnswers = &next
+			return true
+		})
+		return
+	}
+}
+
+// costOf is claude.CostOf for the file transcript.
+func costOf(transcript string, from, to time.Time) (claude.ClosingCost, bool) {
+	f, err := os.Open(transcript)
+	if err != nil {
+		return claude.ClosingCost{}, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return claude.ClosingCost{}, false
+	}
+	return claude.CostOf(f, info.Size(), from, to)
 }
 
 // answering reports whether r's Claude is answering them.
@@ -217,6 +272,9 @@ func (s *Server) closingOf(r store.TabRecord) *protocol.Closing {
 	out := protocol.Closing{Asking: s.answering(r), Worked: r.Kind == "claude" && closingWorked(r), Ends: s.closesAfter(r.ID)}
 	if c := r.ClosingAnswers; c != nil && len(c.Answers) > 0 && (c.Session == "" || c.Session == currentSession(r)) {
 		out.Answers, out.At = slices.Clone(c.Answers), c.At
+		if c.Cost != nil {
+			out.Cost = &protocol.ClosingCost{Read: c.Cost.Read, Write: c.Cost.Write, Output: c.Cost.Output, About: c.Cost.About, At: c.Cost.At}
+		}
 	}
 	if !out.Asking && !out.Worked && !out.Ends && out.Answers == nil {
 		return nil

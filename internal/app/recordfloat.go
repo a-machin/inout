@@ -399,6 +399,9 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	for i, answer := range closingAnswers(t) {
 		section(strings.ToUpper(closingLabel(t, i)), answer)
 	}
+	if cost := closingCostText(t); cost != "" {
+		section("CLOSING QUESTIONS, ASKED AT "+clockTime(t.Closing.Cost.At, facts.Now), cost)
+	}
 	if a.Old {
 		section("AT "+clockTime(a.At, facts.Now), a.Now)
 	} else {

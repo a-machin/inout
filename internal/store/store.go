@@ -200,6 +200,14 @@ type ClosingAnswers struct {
 	Answers []string `json:"answers,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Asked   int      `json:"asked,omitempty"`
+	// Cost is what that turn used, nil when it couldn't be read.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is what the turn asked at At used.
+type ClosingCost struct {
+	claude.ClosingCost
+	At int64 `json:"at,omitempty"`
 }
 
 // Said is what an agent other than Claude says it's doing: with the signal it

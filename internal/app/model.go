@@ -652,6 +652,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		if _, click := msg.(tea.MouseClickMsg); click {
+			m.movedOn()
+		}
 		at := msg.(tea.MouseMsg).Mouse()
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
@@ -663,6 +666,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
+		m.movedOn()
 		switch {
 		case m.link == linkReconnecting && m.keepForAgents(msg):
 		case m.link != linkUp:
