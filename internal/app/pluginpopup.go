@@ -371,10 +371,14 @@ func (m *Model) confirmBox() string {
 		rows = []string{""}
 	}
 	gap := len(rows) - 1
+	keyLook, words := keyStyle.Background(t.KeyCap), text.Background(t.Button)
+	if m.askPausing() { // no key gives one yet
+		keyLook, words = muted.Background(t.KeyCap), muted.Background(t.Button)
+	}
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
-			parts = append(parts, keyStyle.Background(t.KeyCap).Render(a.shown)+text.Background(t.Button).Render(" "+a.label))
+			parts = append(parts, keyLook.Render(a.shown)+words.Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
 	}

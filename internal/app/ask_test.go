@@ -295,3 +295,27 @@ func TestADoubleClickAsAnAskOpensDoesntAnswerIt(t *testing.T) {
 		t.Errorf("a click after it sent %+v", a)
 	}
 }
+
+// Its answers look faded until a key can give one, and nothing else changes.
+func TestAnAsksAnswersAreFadedUntilTheyWork(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askMsg("q1", true))
+	row := func() string {
+		t.Helper()
+		lines := strings.Split(h.m.confirmBox(), "\n")
+		return lines[len(lines)-2]
+	}
+	waiting := row()
+	*now = now.Add(typingPause)
+	ready := row()
+	if ansi.Strip(waiting) != ansi.Strip(ready) {
+		t.Fatalf("the words changed: %q, %q", ansi.Strip(waiting), ansi.Strip(ready))
+	}
+	if waiting == ready {
+		t.Error("the answers look the same before they work")
+	}
+	h.press("e")
+	if row() != waiting {
+		t.Error("a key that starts the wait again doesn't fade them")
+	}
+}
