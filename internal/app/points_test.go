@@ -138,7 +138,7 @@ func TestPointsGiveWay(t *testing.T) {
 		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true, Points: []protocol.Point{
 			{Text: "the map", State: "done"}, {Text: "colours", State: "disagreed"}, {Text: "search"}, {Text: "footer", State: "doing"}}}}
 	})
-	if got := draw(9, listed); !strings.Contains(got, "You said 4 things") || strings.Contains(got, "3 search") || strings.Contains(got, "·\n") {
+	if got := draw(9, listed); !strings.Contains(got, "\nYou said 4 things · 1 no answer\n") || strings.Contains(got, "3 search") {
 		t.Errorf("in 9 rows:\n%s", got)
 	}
 	const long = "Drop the old box, or keep it beside the new one until everybody has moved over to it?"
