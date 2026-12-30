@@ -128,7 +128,7 @@ var actionWords = map[Action]words{
 	FocusProject:  {"Turns focus mode on: other projects' sessions, counts and notifications are hidden until you leave it. Their sessions carry on working.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Turns focus mode off, so every project shows again, and lists the sessions in other projects that asked for you meanwhile.", "quiet unmute focus off"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed or its usage limit was reached.", "login resume restart"},
-	CarryOnAt:     {"Asks for a time, or offers when your Claude usage resets, and starts this project's stopped sessions again then.", "later schedule timer resume start usage limit"},
+	CarryOnAt:     {"Asks for a time, or offers when your Claude usage resets, and starts this project's stopped sessions again then. From the top level it's every project's.", "later schedule timer resume start usage limit"},
 	UsageBudget:   {"Asks for a percentage, and stops this project's sessions once that much of your weekly Claude usage is gone. It counts your whole account's usage, not only this project's.", "limit cap percent weekly tokens cost stop"},
 	FinishUp:      {"Asks every working session, in every project, to finish the step it is on, commit it and stop, and shows which have. It checks with you first.", "wind down end day usage limit pause commit"},
 	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},

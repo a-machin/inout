@@ -82,7 +82,7 @@ func TestOldNamesFindInThePalette(t *testing.T) {
 	h.press("esc", "esc")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
 	for was, now := range map[string]string{"Toggle motion": "Animation on or off", "Go to column 2": "Go to the sessions list", "Improvements": "Weekly suggestions", "Notes picker": "All notes in this project", "Reload all tabs": "Update all tabs to the newest InOut",
-		"Carry on at...": "Carry on stopped sessions later", "Set a usage budget": "Stop project at a % of weekly usage",
+		"Carry on at...": "Carry on stopped sessions later", "Set a usage budget": "Stop project at % of account usage",
 		"Ask its closing questions": "Ask this session closing questions", "End this session's wait": "Tell this session to stop waiting", "Who is waiting for whom": "What sessions are waiting for"} {
 		h.m.openPalette(false)
 		typeText(h, was)

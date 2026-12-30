@@ -98,11 +98,11 @@ var projectOnly = []Setting{
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
 		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project a repo gets when you add a main agent to it, the repo's heading is coloured instead.",
 		Find:  "mark label tag"},
-	{Name: "weekBudget", Label: "Stop project at a % of weekly usage", Kind: Number, Max: 100, Step: 5, Unit: "%", Zero: "no budget", Applies: Now, def: 0,
+	{Name: "weekBudget", Label: "Stop project at % of account usage", Kind: Number, Max: 100, Step: 5, Unit: "%", Zero: "never", Applies: Now, def: 0,
 		About: "This project's usage budget: once this much of your weekly Claude usage is gone, its sessions stop. It counts your whole account's usage, not only this project's.",
 		Find:  "usage budget limit share of the week weekly tokens cost spend cap"},
-	{Name: "weekBudgetStop", Label: "How the usage budget stops sessions", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
-		About: "What happens to this project's sessions when weekly usage reaches the % set above, its usage budget. Finish up first: each finishes its step, commits and leaves a file a new one can carry on from, starting 2% before. At once: each is paused where it is, with nothing committed.",
+	{Name: "weekBudgetStop", Label: "How sessions stop at that usage", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
+		About: "What happens to this project's sessions when your account's weekly usage reaches the % set above, the project's usage budget. Finish up first: each finishes its step, commits and leaves a file a new one can carry on from, starting 2% before. At once: each is paused where it is, with nothing committed.",
 		Find:  "how it stops usage budget graceful pause wrap up"},
 }
 

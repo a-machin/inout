@@ -403,11 +403,11 @@ Two sessions in one folder both show what isn't committed there, and so do chang
 
 ## A usage budget
 
-"Stop project at a % of weekly usage" in the palette asks for the share, for the project you're in. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
+"Stop project at % of account usage" in the palette asks for the share, for the project you're in. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
 
 The figure is for your whole account, so other projects use it up too. The Session block says "The week is at 85%. Stopped by your budget."
 
-There are two ways to stop, under "How the usage budget stops sessions" in the project's settings. "Finish up first" asks this project's sessions alone to finish up and stop, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
+There are two ways to stop, under "How sessions stop at that usage" in the project's settings. "Finish up first" asks this project's sessions alone to finish up and stop, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
 
 `c` on the page of sessions asked to finish up and stop lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
 
@@ -1468,8 +1468,8 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
-| Stop project at a % of weekly usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is no budget (see [A usage budget](#a-usage-budget)) | No budget |
-| How the usage budget stops sessions (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
+| Stop project at % of account usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is never, so no budget (see [A usage budget](#a-usage-budget)) | Never |
+| How sessions stop at that usage (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and a click on "In this project's settings.json" at the foot of one opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

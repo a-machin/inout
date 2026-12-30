@@ -303,7 +303,7 @@ var labels = map[Action]string{
 	LeaveFocus:       "Leave focus mode, show every project",
 	CarryOnAt:        "Carry on stopped sessions later",
 	FinishUp:         "Have all sessions finish up and stop",
-	UsageBudget:      "Stop project at a % of weekly usage",
+	UsageBudget:      "Stop project at % of account usage",
 	ClosingQuestions: "Ask this session closing questions",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",

@@ -15,7 +15,7 @@
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs you                                                                         ^⇧g │         │
 │         │ Carry on stopped sessions later                                                                  │         │
-│         │ Stop project at a % of weekly usage                                                              │         │
+│         │ Stop project at % of account usage                                                               │         │
 │         │ Back from what needs you                                                                    ^b G │         │
 │         │ Decisions this session waits on                                                             ^b i │         │
 │         │ Animation on or off                                                                              │         │
