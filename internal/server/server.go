@@ -1753,14 +1753,14 @@ func (s *Server) roleLabel(name string) roleLabel {
 	return l
 }
 
-// fit sizes tab id as its last user shows it, or failing that, as any
-// client shows it.
+// fit sizes tab id as its last user shows it, or failing that, as any window
+// of the user's shows it.
 func (s *Server) fit(id string) {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		return
 	}
-	clients := s.clientsNow()
+	clients := s.usersWindows()
 	for _, c := range clients {
 		if c.name == tab.LastUser {
 			if cols, rows, ok := c.shownSize(id); ok {

@@ -34,7 +34,7 @@ const (
 
 // onlyShows is what a window that mayShow is told, on hello and for whatever else
 // it asks.
-const onlyShows = "This window only shows things, as it's in one of InOut's own tabs. Use the window that tab is in."
+const onlyShows = "This window only shows things, as it's in one of InOut's own tabs. Use a window outside them."
 
 // noWindow is why a program gets no window, for good.
 type noWindow struct{ error }

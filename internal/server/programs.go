@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
@@ -28,7 +29,8 @@ const programsKept = 2000
 // which has its pid, for as long as any of that runs.
 type tabProgram struct {
 	PID     int   `json:"pid"`
-	Started int64 `json:"started"` // so another program with the same pid isn't it
+	Started int64 `json:"started"` // so another program with the same pid isn't it, 0 for one that had ended already
+	Noted   int64 `json:"noted"`
 	// Own is that it was a shell the user opened, as whose a window only shows things.
 	Own bool `json:"own,omitempty"`
 }
@@ -74,13 +76,13 @@ func (p *tabPrograms) noteServer() {
 }
 
 func (p *tabPrograms) keep(pid int, own bool) {
-	one := tabProgram{PID: pid, Started: startedAt(pid), Own: own}
-	if one.PID <= 1 || one.Started == 0 {
+	if pid <= 1 {
 		return
 	}
+	one := tabProgram{PID: pid, Started: startedAt(pid), Own: own, Noted: time.Now().Unix()}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.kept[one.PID] == one {
+	if was, ok := p.kept[pid]; ok && was.Started == one.Started && was.Own == own {
 		return
 	}
 	p.kept[one.PID] = one
@@ -88,7 +90,7 @@ func (p *tabPrograms) keep(pid int, own bool) {
 	for _, k := range p.kept {
 		list = append(list, k)
 	}
-	slices.SortFunc(list, func(a, b tabProgram) int { return cmp.Compare(b.Started, a.Started) })
+	slices.SortFunc(list, func(a, b tabProgram) int { return cmp.Compare(b.Noted, a.Noted) })
 	for _, old := range list[min(len(list), programsKept):] {
 		delete(p.kept, old.PID)
 	}

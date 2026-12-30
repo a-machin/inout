@@ -811,7 +811,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if c, ok := msg.srv.(interface{ Light() bool }); ok {
 			light = c.Light()
 		}
-		m.showsOnly = showsOnly(msg.srv)
+		m.takeShowsOnly(msg.srv)
 		if turned && light != want && m.set.Theme.Pair() {
 			m.light = light
 			m.toggleTheme()

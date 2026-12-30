@@ -915,7 +915,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	c.nowPlaced()
-	c.srv.stoppedShowing(left, baseWas)
+	c.stoppedShowing(left, baseWas)
 	c.srv.letGo(let)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
@@ -955,14 +955,14 @@ func (c *client) showEarly(want map[string]protocol.ShownTab, focused, base stri
 		v = c.startView(focused)
 		c.early = v
 	} else if !up || focused == on || v.cols == st.Cols && v.rows == st.Rows {
-		return func() { c.srv.stoppedShowing(left, on) }
+		return func() { c.stoppedShowing(left, on) }
 	}
 	v.cols, v.rows, v.full = st.Cols, st.Rows, true
 	if c.mayDo != mayAll {
 		return v.redraw
 	}
 	return func() {
-		c.srv.stoppedShowing(left, on)
+		c.stoppedShowing(left, on)
 		if c.srv.tabs.Get(focused) != nil {
 			c.srv.tabs.SetLastUser(focused, c.name)
 		}
@@ -1257,10 +1257,20 @@ func liveCwd(tab *Tab) string {
 // longer than Info itself waits for an answer.
 const infoWait = 1500 * time.Millisecond
 
+// stoppedShowing is the server's, for a window that counts as showing anything.
+func (c *client) stoppedShowing(ids []string, base string) {
+	if c.may() == mayAll {
+		c.srv.stoppedShowing(ids, base)
+	}
+}
+
 // cameBack is the tab A is on, with the window's focus on focused, having
 // been brought back since the window said so: it does what that show
 // couldn't.
 func (c *client) cameBack(focused string) {
+	if c.may() != mayAll {
+		return
+	}
 	c.srv.tabs.SetLastUser(focused, c.name)
 	f := &c.srv.focus
 	f.mu.Lock()
@@ -1484,7 +1494,7 @@ func (c *client) leaveTab(project string) {
 	}
 	c.srv.moveStrip(c, "")
 	if len(left) > 0 {
-		c.srv.stoppedShowing(left, base)
+		c.stoppedShowing(left, base)
 	}
 }
 
@@ -2233,5 +2243,5 @@ func (c *client) drop() {
 	c.srv.moveFocus(c, "")
 	c.srv.moveStrip(c, "")
 	c.srv.remove(c)
-	c.srv.stoppedShowing(left, base)
+	c.stoppedShowing(left, base)
 }

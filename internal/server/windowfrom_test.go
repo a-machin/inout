@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -361,6 +362,17 @@ func TestAWindowThatOnlyShowsLeavesTheTabAsItWas(t *testing.T) {
 	if n := len(r.Term.View().Lines); n != rows || n == 7 {
 		t.Errorf("it's %d rows high, not %d", n, rows)
 	}
+	// Nor does a change to the tab, or its coming back after a restart, size it
+	// for that window or take what it asked as seen.
+	ts.Rename(id, "other")
+	ts.events.push(Event{EventAdded, id})
+	inner.next("its new name", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.Name == "other" })
+	})
+	time.Sleep(300 * time.Millisecond) // for what would come of it
+	if r := ts.Get(id); len(r.Term.View().Lines) != rows || r.Record.Claude.Look == "" || r.LastUser != "" {
+		t.Errorf("after a change it's %d rows high, asks %q and was last used by %q", len(r.Term.View().Lines), r.Record.Claude.Look, r.LastUser)
+	}
 	if len(srv.windowsOn(id)) > 0 || srv.heldByWindow(id) || srv.shownInWindow(id) {
 		t.Error("it counts as on screen")
 	}
@@ -390,5 +402,48 @@ func TestWhatAServerUnderATabStartsIsntInTheTab(t *testing.T) {
 	// The tab's own program as the server. A real one has a session to itself.
 	if got := heldAbove(pid, tab.Term.ProgramPID()); got != "" {
 		t.Errorf("started by the server it's in %q", got)
+	}
+}
+
+// A tab's program can have ended before InOut writes it down. What it left
+// running is still that tab's.
+func TestWhatAnEndedProgramLeftIsKnown(t *testing.T) {
+	srv, ts, _, dial, win := askServer(t)
+	win.greetAsking()
+	left := aProgramApart(t)
+	ts.programs.keep(proc.Session(left), false)
+	for _, when := range []string{"as it is", "after a restart"} {
+		if _, m := windowAs(t, dial, left); m.Type != protocol.TypeError || !m.NoWindow {
+			t.Errorf("%s: answered %s %q", when, m.Type, m.Text)
+		}
+		if srv.usersOwn(left, "", nil) {
+			t.Errorf("%s: it's taken for the user's own", when)
+		}
+		ts.programs = loadPrograms()
+	}
+}
+
+// What a session typed in the user's shell and left there isn't the user's own
+// once the tab has closed, as it wasn't before.
+func TestWhatASessionLeftInTheUsersShellIsAskedAbout(t *testing.T) {
+	srv, ts, _, _, _ := askServer(t)
+	at := filepath.Join(t.TempDir(), "pid")
+	shell, err := ts.Open("", Opening{Kind: "command", Cwd: t.TempDir(), Argv: []string{"sh"}})
+	must(t, err)
+	must(t, srv.typeInto(shell.Record.ID, "nohup sleep 60 >/dev/null 2>&1 & echo $! >"+at, true))
+	pid := 0
+	eventually(t, busy, "what it leaves", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0 && proc.Name(pid) == "sleep"
+	})
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	if srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own while the tab is open")
+	}
+	ts.Close(shell.Record.ID)
+	eventually(t, busy, "the tab to go", func() bool { return ts.Get(shell.Record.ID) == nil && heldTab(pid) == "" })
+	if srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own once the tab has closed")
 	}
 }

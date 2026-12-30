@@ -308,7 +308,11 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if s.notOutside(pid) != nil {
 		return false
 	}
-	id := cmp.Or(s.tabOf(pid), claimed)
+	in := s.tabOf(pid)
+	if _, left := s.leftBy(pid); in == "" && left {
+		return false // of a closed tab, where a session may have typed since it was opened
+	}
+	id := cmp.Or(in, claimed)
 	if id == "" {
 		return true
 	}

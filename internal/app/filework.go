@@ -128,6 +128,16 @@ func showsOnly(srv Server) string {
 	return ""
 }
 
+// takeShowsOnly notes whether the window on srv only shows things. One that does
+// saves nothing of what it was already waiting to.
+func (m *Model) takeShowsOnly(srv Server) {
+	if m.showsOnly = showsOnly(srv); m.showsOnly != "" {
+		m.saver.mu.Lock()
+		m.saver.want = nil
+		m.saver.mu.Unlock()
+	}
+}
+
 // next does the first thing waiting, if there is one, and reads the files
 // after it.
 func (f *fileWorker) next(read func() files) (msg fileWorkMsg, ok bool) {

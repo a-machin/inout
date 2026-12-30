@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,6 +30,13 @@ func TestAWindowThatOnlyShowsSavesNothing(t *testing.T) {
 	}
 	if !strings.Contains(w.m.notice, "it only shows things") {
 		t.Errorf("it says %q", w.m.notice)
+	}
+	state := filepath.Join(t.TempDir(), "app.json")
+	w.m.appStatePath, w.m.saver.path = state, state
+	w.m.saveRecent()
+	w.settle()
+	if _, err := os.Stat(state); err == nil {
+		t.Error("what it remembers is saved as the user's")
 	}
 	if w.m.set.Layout != layout {
 		t.Error("the window has it changed all the same")
