@@ -534,7 +534,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	held := m.paletteHeld(msg)
 	grabbed := m.grab != nil
 	cmd := m.update(msg)
-	m.past = pastNo // what's sent from here on was held from before
+	m.past = pastNo    // what's sent from here on was held from before
 	m.syncGrab()       // before anything asks what has the keys
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {

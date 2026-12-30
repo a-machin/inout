@@ -276,17 +276,26 @@ func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {
 }
 
 // Keys kept while the agents to pick from were on their way are done all at
-// once when they come, rewinding and leaving it among them.
+// once when they come. Rewinding can't start among them, as the picked one's tab
+// is on its way.
 func TestNoKeptKeyForAPastScreenReachesAProgram(t *testing.T) {
 	p := startPastTable(t)
 	p.input(key("ctrl+b"), key("C"))
 	if !p.m.agentsComing() {
 		t.Fatal("no agents are on their way")
 	}
-	for _, k := range []string{"q", "ctrl+b", "]", "left", "q", "q"} {
+	for _, k := range []string{"enter", "ctrl+b", "]", "left", "up", "enter", "q"} {
 		p.input(key(k))
 	}
 	answerAgents(t, p.harness, someAgents)
+	p.take()
+	if p.m.pastEnded.IsZero() {
+		t.Fatal("it wasn't asked to rewind")
+	}
+	p.settled()
+	came := append(pastTabs(), protocol.TabInfo{ID: "n", Name: "goose", Kind: "shell", Cwd: "/home/me/one", Order: 3})
+	p.server(protocol.Message{Type: protocol.TypeTabs, Tabs: came})
+	p.server(protocol.Message{Type: protocol.TypeScreen, Tab: "n", Focused: "n", Rows: 40, Full: true, Lines: map[int]string{0: "n"}, Cursor: &protocol.Cursor{}})
 	p.settled()
 	if len(p.got) != 0 {
 		t.Errorf("programs were given %v", p.got)
