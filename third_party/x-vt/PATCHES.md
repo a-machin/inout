@@ -183,3 +183,24 @@ cell the new one starts at, so the old one's second half was left with no
 character, and the rest of the row was drawn a column too far left.
 
 Covered by `wide_test.go` in this directory.
+
+## Only the screen on show has its cells
+
+Files: `hidden.go` (new), and what calls it: `NewEmulator` and `Resize` in
+`emulator.go`, `setAltScreenMode` in `csi_mode.go` and `fullReset` in `esc.go`.
+`screen.go` has the `hidden` field. To take it out, delete `hidden.go` and
+`hidden_test.go`, and put those four back to calling `NewScreen`, `Resize` and
+`Reset` for both screens.
+
+Why: upstream keeps the main and the alternate screen in full, about 1.35 MB
+each at 200x60. With 90 tabs open, the hidden ones were 136 MB of the 336 MB
+InOut's server had in use. Now there is one lot of cells, which goes to the
+other screen on a switch. The main screen's rows are packed as the
+scrollback's are while the alternate one is on show. Nothing is kept of a
+hidden alternate screen, as it's always cleared before it's shown.
+
+A switch there and back takes about 0.09 ms at 200x60, where it took 0.03.
+Resizing under a full-screen program takes 0.4 ms, where it took 0.09, as the
+main screen is unpacked for it. Writing takes as long as before.
+
+Covered by `hidden_test.go` in this directory.

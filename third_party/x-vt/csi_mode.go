@@ -42,12 +42,17 @@ func (e *Emulator) setAltScreenMode(on bool) {
 	}
 	if on {
 		e.scr = &e.scrs[1]
+		// InOut patch, see hidden.go. Clear writes over what's in the cells.
+		e.scr.buf.Lines = e.scrs[0].hide()
+		e.scr.markAllUsed()
 		e.scrs[1].cur = e.scrs[0].cur
 		e.scr.Clear()
 		e.scr.ClearTouched()
 		e.setCursor(0, 0)
 	} else {
 		e.scr = &e.scrs[0]
+		e.scr.show(e.scrs[1].buf.Lines) // InOut patch, see hidden.go
+		e.scrs[1].buf.Lines = nil
 	}
 	if e.cb.AltScreen != nil {
 		e.cb.AltScreen(on)
