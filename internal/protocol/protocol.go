@@ -1313,6 +1313,9 @@ type ProjectInfo struct {
 	Waiting  int  `json:"waiting,omitempty"`
 	// Servers are its dev servers, in its list's order.
 	Servers []ServerInfo `json:"servers,omitempty"`
+	// ServersUsedBy names the sessions in other projects that use the dev
+	// servers archiving it would stop.
+	ServersUsedBy []string `json:"serversUsedBy,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last

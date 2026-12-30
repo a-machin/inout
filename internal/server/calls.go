@@ -396,13 +396,19 @@ func (s *Server) registerMCPCalls() {
 	s.calls["space-open"] = s.spaceOpen
 	s.calls["esc-unused"] = s.escUnused
 	s.calls["esc-used"] = s.escUsed
-	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["send-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
 			Text  string `json:"text"`
 			Enter bool   `json:"enter"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
+			return nil, err
+		}
+		if err := s.noDevCopyTyped(caller, pid, a.ID, a.Text, a.Enter); err != nil {
 			return nil, err
 		}
 		noEnter, err := s.sendFor(caller, a.ID, a.Text, a.Enter)

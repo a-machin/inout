@@ -908,13 +908,16 @@ func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error
 
 // registerTabCalls adds the ops that open tabs and move windows to them.
 func (s *Server) registerTabCalls() {
-	s.calls["new-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["new-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a newTabArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
 		if caller == "" {
 			return nil, errors.New("a new tab has to come from an InOut tab")
+		}
+		if err := s.noDevCopyOpened(caller, pid, a.Argv, a.Cwd); err != nil {
+			return nil, err
 		}
 		choice, err := s.newTabChoice(caller, a)
 		if err != nil {
@@ -1614,10 +1617,12 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
+	all := s.tabs.allRecords()
 	for i := range facts {
 		facts[i].Budget = s.budgetSays(facts[i].ID)
 		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
 		facts[i].Servers = s.serverInfos(facts[i].ID)
+		facts[i].ServersUsedBy = s.devUsedOutside(all, facts[i].ID, "", false)
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }

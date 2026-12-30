@@ -499,9 +499,11 @@ A yes isn't to what the files in the folder say: `npm run dev` runs whatever tha
 
 It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
 
+A session that types the command of a server that's running, or opens or types it in a tab, doesn't get a second copy. InOut stops the command before any of it runs and says where the running one is, from which folder and commit, and how to move it to the session's own checkout. A port or a host after the command makes no difference. A session that has to run both at once puts `env INOUT_OWN_COPY=1` before the command. What InOut can't tell is the same server, it lets run: another way of writing the command, a script that starts it, other settings such as `DB_HOST=` or a `.env` file read in first, or a folder it can't work out. It can't see a variable set earlier in the same shell tab. While none is running the command runs as ever, and what you type yourself is never stopped. `stopServerCopies` turns this off. Agents other than Claude don't tell InOut before they run a command, so only what they do in InOut's tabs is seen.
+
 The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. A click on the server goes there. Closing that tab stops it. They carry on while InOut restarts.
 
-A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
+A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so. One stopped from starting a second copy is told in at most 150 tokens, or 50 on `low`, which leaves out the folder and commit.
 
 The list is `servers.json` in the project's folder. What you've agreed to and what's running are in `dev-servers.json` in the state folder.
 
@@ -1373,6 +1375,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `improvements.excerpts` | Weekly suggestions read your typing | `false` | now |
 | `autoUpdate` | Install updates automatically | `true` | now |
 | `stopPkill` | Stop agents using pkill | `true` | now |
+| `stopServerCopies` | Stop second copies of dev servers | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
 | `plugins` | Extra plugin settings | `{}` | now |
 
@@ -1575,7 +1578,7 @@ Each change is written to `settings.json` straight away and applied in every win
 
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
-These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
 "Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
 
