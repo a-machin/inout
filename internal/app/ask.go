@@ -272,7 +272,9 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 		}
 		m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: protocol.AskAside})
 		for i := range m.askAside { // it's read first
-			m.askAside[i].wanted = m.askAside[i].wanted && m.askAside[i].q.Tab != c.goes
+			if m.askAside[i].q.Tab == c.goes {
+				m.askAside[i].wanted, m.askAside[i].left = false, false
+			}
 		}
 		m.askAside = append(m.askAside, asideAsk{q: *c.from, since: m.now()})
 		return cmd

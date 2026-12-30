@@ -207,6 +207,7 @@ func TestGoingThereForASecondQuestionLeavesTheFirstWaiting(t *testing.T) {
 	*now = now.Add(time.Second)
 	h.press("g")
 	*now = now.Add(asideAlone + time.Second)
+	h.m.askAside[0].left = true // she has been to another session since
 	other := askFrom("q2", "a")
 	other.Name = "Remove Tally?"
 	h.server(other)
