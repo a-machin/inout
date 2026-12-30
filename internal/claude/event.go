@@ -45,12 +45,18 @@ type Event struct {
 	// of a message (points.go), which keeps what was said of each. The whole of
 	// it is kept nowhere else.
 	Reply string `json:",omitempty"`
+	// InChat is what that reply asks the user, nil when it asks nothing. It's
+	// worked out from the whole reply, as the question is often its last line.
+	InChat *InChat `json:",omitempty"`
 	// Changed is that the tool a PostToolUse is about changed a file or made a
 	// commit.
 	Changed bool `json:",omitempty"`
 	// Closing and Answered are what Effect says of it. The server sets them.
 	Closing  bool `json:"-"`
 	Answered bool `json:"-"`
+	// Own is that a prompt is one InOut typed by itself, which answers nothing.
+	// The server sets it.
+	Own bool `json:"-"`
 	// Asked is when an Answered turn began.
 	Asked time.Time `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
@@ -121,6 +127,7 @@ type payload struct {
 	Source           text            `json:"source"`
 	Error            text            `json:"error"`
 	LastMessage      text            `json:"last_assistant_message"`
+	PromptID         text            `json:"prompt_id"`
 	AgentID          text            `json:"agent_id"`
 }
 
@@ -207,6 +214,9 @@ func ParseEvent(r io.Reader) (Event, error) {
 	}
 	if e.Name == "Stop" {
 		e.Reply = cutWords(string(p.LastMessage), replyLength)
+		if e.AgentID == "" {
+			e.InChat = inChat(string(p.LastMessage), string(p.PromptID))
+		}
 	}
 	e.Running = running(p.BackgroundTasks)
 	return e, nil

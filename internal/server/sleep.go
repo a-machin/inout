@@ -195,7 +195,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 		return false
 	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false
-	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || r.Draft:
+	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || c.InChat() != "" || c.Pending != "" || r.Draft:
 		return false
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell

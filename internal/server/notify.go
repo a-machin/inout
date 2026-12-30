@@ -278,6 +278,8 @@ func (s *Server) waitOver(id, by string) {
 		own, told := tab.Record.Claude.Flags()
 		if line := left[agentFlag]; line != "" && (line == own || line == told) {
 			s.waitsNews(id, agentFlag, line)
+		} else if line := left[chatAsk]; line != "" && line == tab.Record.Claude.InChat() {
+			s.waitsNews(id, chatAsk, line)
 		}
 	}
 }
@@ -308,7 +310,14 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	}
 	if news == newsGoesOn {
 		s.told.goesOn(about)
+		if rec.Claude == nil || rec.Claude.InChat() == "" {
+			s.waitOver(about, chatAsk)
+		}
 		s.waitOver(about, agentFlag)
+		return
+	}
+	if news == newsDone && rec.Claude != nil && rec.Claude.InChat() != "" {
+		s.askedNews(id, rec)
 		return
 	}
 	if news == newsDone && s.waits.any(id) {
@@ -379,7 +388,7 @@ func (ts *Tabs) listen(f func(id string, news claudeNews, rec store.TabRecord)) 
 // waitsOnA reports whether c needs A: it asked something, stopped on an error
 // or lit the tab up.
 func waitsOnA(c *claude.Session) bool {
-	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "")
+	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "" || c.InChat() != "")
 }
 
 // waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
@@ -426,13 +435,16 @@ func (ts *Tabs) waitingOrder() []string {
 // waitingSince is when c started waiting on A: when it asked or stopped, or when it
 // lit the tab up, whichever came first.
 func waitingSince(c *claude.Session) time.Time {
-	switch {
-	case c.State != claude.NeedsYou && c.State != claude.Error:
-		return c.LookAt
-	case c.Look != "" && c.LookAt.Before(c.Since):
-		return c.LookAt
+	var first time.Time
+	for _, w := range []struct {
+		waits bool
+		since time.Time
+	}{{c.State == claude.NeedsYou || c.State == claude.Error, c.Since}, {c.Look != "", c.LookAt}, {c.InChat() != "", c.AskedAt}} {
+		if w.waits && (first.IsZero() || w.since.Before(first)) {
+			first = w.since
+		}
 	}
-	return c.Since
+	return first
 }
 
 // needsYou is the tab waiting longest on A, or "", leaving out those of a

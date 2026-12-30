@@ -135,7 +135,7 @@ func harnessBusy(r store.TabRecord) bool {
 	case claude.Working, claude.NeedsYou, claude.Error, claude.Paused:
 		return true
 	}
-	return false
+	return r.Claude != nil && (r.Claude.InChat() != "" || r.Claude.Pending != "")
 }
 
 func later(a, b time.Time) time.Time {

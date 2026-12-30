@@ -613,6 +613,7 @@ func (s *Server) pluginGone(id string) {
 // of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
 	s.told.forget(id)
+	s.stopSaid.forget(id)
 	s.plugMu.Lock()
 	delete(s.decorations, id)
 	delete(s.attention, id)

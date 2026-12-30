@@ -141,6 +141,8 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		holds = append(holds, "it's waiting on something it left running")
 	case c != nil && c.State == claude.Working:
 		holds = append(holds, "it's working")
+	case c != nil && (c.Pending != "" || !c.SentBack.IsZero()):
+		holds = append(holds, "it's working") // or it isn't known yet that it isn't
 	case c != nil && (c.State == claude.Error || c.State == claude.Paused):
 		holds = append(holds, "it stopped part way through")
 	case c == nil && !r.Asleep:
@@ -148,7 +150,7 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 	}
 	hold(s.answering(r), "it's giving its closing answers")
 	hold(s.waits.any(id), "it's waiting for something, which InOut wakes it for")
-	hold(s.calledFor()[id] || r.Claude != nil && (r.Claude.Look != "" || r.Claude.LookFlagged) || asking(t), "it's waiting on the user")
+	hold(s.calledFor()[id] || r.Claude != nil && (r.Claude.Look != "" || r.Claude.LookFlagged || r.Claude.InChat() != "") || asking(t), "it's waiting on the user")
 	typed := halfTyped(t)
 	hold(typed, "something is half typed in it")
 	if len(holds) == 0 && !r.Asleep && !atRest(s.screen(id)) {

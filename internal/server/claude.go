@@ -87,10 +87,14 @@ func (s *Server) registerClaudeCalls() {
 		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
 			time.Sleep(10 * time.Millisecond)
 		}
+		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
 		ans := s.handOver(caller, a.Event)
+		if a.Event.InChat != nil {
+			go s.askedInChat(caller, a.Event)
+		}
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
@@ -231,6 +235,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		session := en.tab.Record.ClaudeSession
 		if e.Name == "UserPromptSubmit" {
 			en.promptedAt = now
+			e.Own = en.ownLocked(e.Prompt)
 		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {
@@ -277,6 +282,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
+		case effect.Became == claude.Done && after.Claude.Pending != "":
+			// Whether it has finished or needs A isn't known yet (see askedInChat).
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
 		case effect.Became == claude.Error:
@@ -708,12 +715,13 @@ const (
 var errFlagNotOwn = errors.New("a main agent raised this flag, so only a main agent can clear it: tell it if it's settled")
 
 // clearFlag puts out tab id's flag for the session in tab caller, as it is
-// settled: its own, or any for a main agent. A question the tab has up, or
+// settled: its own, or any for a main agent, and what it asked in chat. A question the tab has up, or
 // what a plugin calls for A about, stays.
 func (s *Server) clearFlag(caller, id string) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
+	asked := s.clearInChat(id) // kept with the session itself, in a float too
 	if !s.isShell(id) {
 		id = s.lookTab(id) // where look put it
 	}
@@ -750,6 +758,12 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		r.Claude = &next
 		return true
 	})
+	if asked && refused {
+		return flagLeft, nil
+	}
+	if asked && said == noFlag {
+		return flagCleared, nil
+	}
 	if refused {
 		return "", errFlagNotOwn
 	}

@@ -52,6 +52,7 @@ func TestPostWakesWithWorkInTheBackground(t *testing.T) {
 	hook(claude.Event{Name: "Stop", Running: 1})
 	want := wakeText(first) + "\n"
 	eventually(t, busy, "the post that waited", func() bool { return typed(out) == want })
+	knownAsInOuts(t, ts, id, wakeText(first))
 	if got := claudeState(ts.Get(id).Record); got != claude.Working {
 		t.Fatalf("it says %q with work still running", got)
 	}

@@ -26,6 +26,7 @@ type fakeTab struct {
 	Session string   `json:"session"`
 	Note    string   `json:"note"`
 	Look    string   `json:"look"`
+	Asked   string   `json:"asked"`
 	Spaces  []string `json:"spaces"`
 	Kind    string   `json:"kind"`
 	Number  int      `json:"number"`

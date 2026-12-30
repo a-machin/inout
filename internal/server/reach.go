@@ -333,7 +333,7 @@ func (s *Server) closeHeld(id string, opened bool) error {
 			if claudeState(r) == claude.Working && asking(tab) {
 				return errHeldAsking
 			}
-		case asking(tab), r.Claude != nil && r.Claude.Look != "":
+		case asking(tab), r.Claude != nil && (r.Claude.Look != "" || r.Claude.InChat() != "" || r.Claude.Pending != ""):
 			return errHeldAsking
 		}
 	}

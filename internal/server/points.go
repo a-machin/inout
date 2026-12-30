@@ -271,6 +271,30 @@ func (ts *Tabs) typedFor(id, text string) {
 	}
 }
 
+// typedByInOut is typedFor for what InOut types by itself: a post or a wait to
+// look at, say, which answers nothing the session asked.
+func (ts *Tabs) typedByInOut(id, text string) {
+	ts.typedFor(id, text)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.byInOut = append(e.byInOut, oneSpace(text))
+		e.byInOut = e.byInOut[max(len(e.byInOut)-notHisKept, 0):]
+	}
+}
+
+// ownLocked reports whether prompt, just sent to e's Claude, is what InOut
+// typed and nothing more: with something of the user's in it, it's his.
+func (e *entry) ownLocked(prompt string) bool {
+	text := oneSpace(prompt)
+	i := slices.Index(e.byInOut, text)
+	if i < 0 || text == "" {
+		return false
+	}
+	e.byInOut = slices.Delete(e.byInOut, i, i+1)
+	return true
+}
+
 // isHis reports whether prompt, just sent to tab id's Claude, is something the
 // user wrote: not what an agent or InOut typed, the brief an agent started the
 // session with, a command, or Claude Code's own notices.
