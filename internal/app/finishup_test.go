@@ -228,4 +228,12 @@ func TestASessionThatAskedInChatIsntAtWork(t *testing.T) {
 	if got := h.m.toFinish(); got != before-1 {
 		t.Errorf("%d to finish, want %d", got, before-1)
 	}
+	// In a turn it started by itself it's at work, whatever it still asks.
+	for i := range tabs {
+		tabs[i].InTurn = tabs[i].InChat
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: overviewProjects})
+	if got := h.m.toFinish(); got != before {
+		t.Errorf("%d to finish with it in a turn, want %d", got, before)
+	}
 }

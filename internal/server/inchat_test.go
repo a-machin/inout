@@ -449,3 +449,109 @@ func TestAQuestionInAFloatIsClearedThere(t *testing.T) {
 	}
 	c.becomes("needs_you", "Which port?")
 }
+
+// What InOut types there by itself, such as that a wait has ended or a post has
+// come, answers nothing. What another session types is as good as a message.
+func TestAQuestionInChatOutlastsWhatInOutTypes(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.says("Which port?")
+	c.becomes("needs_you", "Which port?")
+	c.told("needs you: Which port?")
+	for _, text := range []string{"InOut: a wait you set\nhas ended.", claude.ClosingAsk, carryOnText} {
+		c.srv.tabs.typedByInOut(c.id, text)
+		c.prompt(text)
+		c.says("Read it.")
+		c.becomes("needs_you", "Which port?")
+		c.told()
+	}
+	c.srv.tabs.typedByInOut(c.id, "a post has come")
+	c.prompt("8080\na post has come") // sent with what he had typed
+	c.becomes("working", "")
+
+	c.says("Which host?")
+	c.becomes("needs_you", "Which host?")
+	c.srv.tabs.typedFor(c.id, "The test one, he says.")
+	c.prompt("The test one, he says.")
+	c.becomes("working", "")
+}
+
+// A post that was waiting for the turn to end can be typed before it's known
+// whether the question is a plugin's.
+func TestAQuestionIsShownThoughInOutTypesWhileItIsChecked(t *testing.T) {
+	setup(t)
+	installFake(t, "pane", []string{"claude.events"}, []string{"startup"}, map[string]any{"answers": map[string]any{"claude/question": nil}})
+	c := chatServer(t)
+	waitPlugin(t, c.srv, "pane", plugin.StateRunning)
+	c.says("Which port?")
+	c.srv.tabs.typedByInOut(c.id, "a post has come")
+	c.prompt("a post has come")
+	c.becomes("needs_you", "Which port?")
+	c.told("needs you: Which port?")
+}
+
+// Work it does by itself with a question up is still work to finish up.
+func TestARowSaysItWorksWithAQuestionUp(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.says("Which port?")
+	c.becomes("needs_you", "Which port?")
+	if r := c.row(); r.InTurn || r.AskedAt == 0 {
+		t.Errorf("at its prompt: in a turn %v, asked at %d", r.InTurn, r.AskedAt)
+	}
+	at := c.row().AskedAt
+	c.prompt("<task-notification>")
+	if r := c.row(); r.State != "needs_you" || !r.InTurn {
+		t.Errorf("working by itself it says %s, in a turn %v", r.State, r.InTurn)
+	}
+	c.hook(claude.Event{Name: "Notification", Message: "Allow it?"})
+	if r := c.row(); r.InChat || r.AskedAt != at {
+		t.Errorf("with a dialog up: in chat %v, asked at %d, want %d", r.InChat, r.AskedAt, at)
+	}
+}
+
+// Nothing is closed over a question InOut hasn't finished looking into.
+func TestATabIsNotClosedWhileItsQuestionIsChecked(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "pane", []string{"claude.hooks"}, []string{"startup"}, map[string]any{}, stopHook)
+	c := chatServer(t)
+	c.says("Which port?")
+	r := c.srv.tabs.Get(c.id).Record
+	if r.Claude.Pending == "" {
+		t.Fatal("it isn't being checked")
+	}
+	if c.srv.closeHeld(c.id, false) == nil {
+		t.Error("a main agent could close it")
+	}
+	if got := sessionBusy(r); got != " is working" {
+		t.Errorf("closing its project says %q", got)
+	}
+	if holds, _ := c.srv.leftInTab(c.srv.tabs.Get(c.id)); !slices.Contains(holds, "it's working") {
+		t.Errorf("it's left open for %q", holds)
+	}
+}
+
+// One found as InOut stopped is told once it's back, and only then.
+func TestAQuestionNobodyWasToldOfIsToldAfterARestart(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.srv.tabs.changeClaude(c.id, func(s *claude.Session) bool {
+		s.State, s.Asked, s.AskedAt = claude.Done, "Which port?", time.Now()
+		return true
+	})
+	c.srv.untoldQuestions()
+	c.told("needs you: Which port?")
+	c.srv.untoldQuestions()
+	c.told()
+}
+
+// knownAsInOuts checks that the server would know a prompt starting with text,
+// which it has just typed in tab id, as its own.
+func knownAsInOuts(t *testing.T, ts *Tabs, id, text string) {
+	t.Helper()
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if !slices.ContainsFunc(ts.tabs[id].byInOut, func(s string) bool { return strings.HasPrefix(s, oneSpace(text)) }) {
+		t.Errorf("a prompt of %q would be taken for an answer", text)
+	}
+}

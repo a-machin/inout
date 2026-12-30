@@ -212,6 +212,11 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		switch {
 		case t.Look != "" && t.Look != before.Look:
 			kind = toastFlagged
+		case t.State == "needs_you" && t.InChat:
+			if t.AskedAt == before.AskedAt {
+				continue // told already, before a permission prompt, say
+			}
+			kind = toastNeedsYou
 		case t.State == "needs_you" && (before.State != "needs_you" || before.NeedsYou != t.NeedsYou):
 			kind = toastNeedsYou
 		case t.State == "done" && before.State != "done":

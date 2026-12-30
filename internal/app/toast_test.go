@@ -756,3 +756,27 @@ func TestToastHintFollowsTheKey(t *testing.T) {
 		t.Errorf("with no key the hint is %q", got)
 	}
 }
+
+// A permission prompt that comes and goes over a question asked in chat doesn't
+// make the question new.
+func TestAQuestionInChatIsToastedOnce(t *testing.T) {
+	h, _ := toastHarness(t)
+	asks := func(line string, inChat bool, at int64) func(*protocol.TabInfo) {
+		return func(tab *protocol.TabInfo) {
+			tab.State, tab.NeedsYou, tab.InChat, tab.AskedAt = "needs_you", line, inChat, at
+		}
+	}
+	tabs := change(h, waitTabs(), "b", asks("Which port?", true, 1))
+	tabs = change(h, tabs, "b", asks("Allow it?", false, 1))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Allow it?") {
+		t.Fatalf("the dialog's toast says %q", rows)
+	}
+	tabs = change(h, tabs, "b", asks("Which port?", true, 1))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Allow it?") {
+		t.Fatalf("the question is told again: %q", rows)
+	}
+	change(h, tabs, "b", asks("Which port?", true, 2))
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Which port?") {
+		t.Fatalf("asked again it isn't told: %q", rows)
+	}
+}

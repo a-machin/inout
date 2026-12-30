@@ -54,6 +54,9 @@ type Event struct {
 	// Closing and Answered are what Effect says of it. The server sets them.
 	Closing  bool `json:"-"`
 	Answered bool `json:"-"`
+	// Own is that a prompt is one InOut typed by itself, which answers nothing.
+	// The server sets it.
+	Own bool `json:"-"`
 	// Asked is when an Answered turn began.
 	Asked time.Time `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.

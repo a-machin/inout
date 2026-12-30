@@ -235,6 +235,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		session := en.tab.Record.ClaudeSession
 		if e.Name == "UserPromptSubmit" {
 			en.promptedAt = now
+			e.Own = en.ownLocked(e.Prompt)
 		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {

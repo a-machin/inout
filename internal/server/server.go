@@ -117,6 +117,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.budgets.ready.Store(true)
 			srv.checkBudgets()
 			srv.startCarry()
+			srv.untoldQuestions()
 		}
 	}()
 	srv.spend.Log = paths.TokenUse()
@@ -1555,6 +1556,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			state, asks := c.Shows()
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(state), asks, c.LastAction, c.Tool
 			info.InChat = c.InChat() != ""
+			info.InTurn = info.InChat && c.State == claude.Working
+			if c.Asked != "" {
+				info.AskedAt = c.AskedAt.UnixMilli()
+			}
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
 			}

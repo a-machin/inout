@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -263,15 +264,22 @@ func TestPluginHookSaysHowAQuestionWasTaken(t *testing.T) {
 		was := call
 		t.Cleanup(func() { call = was })
 		var said []map[string]any
-		call = func(_ context.Context, op, _ string, args, _ any) error {
+		goesOn, took := false, error(nil)
+		call = func(ctx context.Context, op, _ string, args, _ any) error {
 			if op == "stop-took" {
 				said = append(said, args.(map[string]any))
+				time.Sleep(forumWait + 50*time.Millisecond) // the server is slow
 			}
-			return nil
+			goesOn = goesOn || op == "goes-on"
+			took = cmp.Or(took, ctx.Err())
+			return ctx.Err()
 		}
 		runPluginHook(t, ask, hookTab)
 		if len(said) != 1 || said[0]["kept"] != kept || said[0]["key"] == "" {
 			t.Errorf("with %s the server is told %v", body, said)
+		}
+		if goesOn != kept || took != nil {
+			t.Errorf("with %s it's told Claude goes on: %v, and the first call ended with %v", body, goesOn, took)
 		}
 	}
 }

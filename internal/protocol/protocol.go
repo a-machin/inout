@@ -907,7 +907,12 @@ type TabInfo struct {
 	// InChat is that NeedsYou was asked in a reply, not in a dialog: what's
 	// typed there is a message, whether it's at its prompt or in a turn Claude
 	// started itself.
-	InChat  bool   `json:"inChat,omitempty"`
+	InChat bool `json:"inChat,omitempty"`
+	// AskedAt is when it asked in chat (unix milliseconds), whatever State is
+	// now, 0 with nothing asked. InTurn is that Claude is working though State
+	// says it needs the user for that.
+	AskedAt int64  `json:"askedAt,omitempty"`
+	InTurn  bool   `json:"inTurn,omitempty"`
 	Stopped string `json:"stopped,omitempty"`
 	// Lifts is when the usage limit it stopped at does (unix seconds), 0 when
 	// it isn't that or Claude didn't say.

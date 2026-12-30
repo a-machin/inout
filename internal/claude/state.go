@@ -302,7 +302,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
 		s.LookFlagged, s.SentBack = false, time.Time{}
-		if !ownPrompt(e.Prompt) {
+		if !e.Own && !ownPrompt(e.Prompt) {
 			s.ClearInChat()
 			s.AskedKey = ""
 		}

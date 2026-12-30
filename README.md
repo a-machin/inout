@@ -867,7 +867,7 @@ A Claude session that ends its turn by asking you something in its reply needs y
 - two or more items of a list do, with no more than a sentence after them
 - a sentence anywhere in it is a question that starts "Should I", "Do you want", "Want me to", "Can I", "Would you prefer" or "Which would you prefer"
 
-An offer to carry on ("Shall I continue?") or to start something ("What do you want to work on?") doesn't count, and nor does anything in code. "Shall I go ahead and delete it?" does. It stops needing you once the session gets a message, from you or another session, or the session clears it, or a plugin says it's settled. Going to the tab doesn't clear it, and nor does a turn Claude starts by itself, such as when something it left running ends. You're told once for each question. When a plugin such as Decisions sends Claude back to ask in its own pane, or says the question is already there, the reply isn't counted as well.
+An offer to carry on ("Shall I continue?") or to start something ("What do you want to work on?") doesn't count, and nor does anything in code. "Shall I go ahead and delete it?" does. It stops needing you once the session gets a message, from you or another session, or the session clears it, or a plugin says it's settled. Going to the tab doesn't clear it. Nor does a turn Claude starts by itself, such as when something it left running ends, or what InOut types there by itself, such as that a wait has ended or a forum post has come. You're told once for each question. When a plugin such as Decisions sends Claude back to ask in its own pane, or says the question is already there, the reply isn't counted as well.
 
 InOut works this out from the text of the reply, on `low` as on `high`, and asks no model.
 
@@ -1181,7 +1181,7 @@ InOut knows a main agent by its own record of the tab, and checks that the call 
 | `tabs.input` | Type into a tab, only while answering a Claude's tool call and only into a tab that Claude could type into itself |
 | `tabs.type` | Ask to type into any tab. You're taken to the tab and say yes or no first |
 | `tabs.decorate` | Write text on a session's row in column 2, in the Session block and in the bottom bar |
-| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
+| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included), and say that a question a session asked in chat is settled, or is one of the plugin's own |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which gets it at its next hook |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work |

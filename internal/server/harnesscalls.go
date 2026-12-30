@@ -1310,12 +1310,14 @@ const waitingOnUser = " is waiting on the user"
 func sessionBusy(r store.TabRecord) string {
 	var state claude.State
 	if c := doing(r); c != nil {
-		state = c.State
+		if state = c.State; state != claude.Working {
+			state, _ = c.Shows()
+		}
 	}
 	switch {
 	case state == claude.Working:
 		return " is working"
-	case state == claude.NeedsYou, r.Claude != nil && r.Claude.InChat() != "":
+	case state == claude.NeedsYou:
 		return waitingOnUser
 	case state == claude.Error, state == claude.Paused:
 		return " has stopped part way through"

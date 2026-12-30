@@ -141,6 +141,8 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 		holds = append(holds, "it's waiting on something it left running")
 	case c != nil && c.State == claude.Working:
 		holds = append(holds, "it's working")
+	case c != nil && (c.Pending != "" || !c.SentBack.IsZero()):
+		holds = append(holds, "it's working") // or it isn't known yet that it isn't
 	case c != nil && (c.State == claude.Error || c.State == claude.Paused):
 		holds = append(holds, "it stopped part way through")
 	case c == nil && !r.Asleep:

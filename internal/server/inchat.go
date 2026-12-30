@@ -292,6 +292,16 @@ func (s *Server) askedNews(id string, r store.TabRecord) {
 	}
 }
 
+// untoldQuestions tells the user of what was asked as InOut stopped, before it
+// could.
+func (s *Server) untoldQuestions() {
+	for _, t := range s.tabs.List() {
+		if c := t.Record.Claude; c != nil && c.InChat() != "" && !c.AskedTold {
+			s.askedNews(t.Record.ID, t.Record)
+		}
+	}
+}
+
 // inChatSettled takes down what the session with that id asked in chat, in tab
 // or a float of it, as it has been settled elsewhere.
 func (s *Server) inChatSettled(tab, session string) {

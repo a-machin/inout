@@ -23,6 +23,10 @@ import (
 // timeout, for anything it started to let go of its output.
 const hookKillWait = 200 * time.Millisecond
 
+// tookWait is how long a busy server has to take in how the hooks took a reply
+// that asks something: without it, one sent back is flagged as well.
+const tookWait = 2 * time.Second
+
 // hookReply is the part of a plugin hook's output InOut reads.
 type hookReply struct {
 	HookSpecificOutput struct {
@@ -79,12 +83,14 @@ func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int 
 	writePluginHookOutput(stdout, ev.Name, replies)
 	if ev.Name == "Stop" && ev.AgentID == "" {
 		kept := slices.ContainsFunc(replies, func(r *hookReply) bool { return r != nil && r.Decision == "block" })
-		ctx, cancel := context.WithTimeout(context.Background(), forumWait)
-		defer cancel()
 		if ev.InChat != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), tookWait)
+			defer cancel()
 			call(ctx, "stop-took", tab, map[string]any{"key": ev.InChat.Key, "kept": kept}, nil)
 		}
 		if kept {
+			ctx, cancel := context.WithTimeout(context.Background(), forumWait)
+			defer cancel()
 			call(ctx, "goes-on", tab, nil, nil)
 		}
 	}

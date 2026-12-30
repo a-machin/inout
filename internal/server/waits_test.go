@@ -53,6 +53,7 @@ func isToldAfter(t *testing.T, srv *Server, tab, out, want string, later time.Du
 		srv.lookAtWaits(time.Now().Add(later))
 		return strings.HasSuffix(typed(out), "\n")
 	})
+	knownAsInOuts(t, srv.tabs, tab, "InOut: a wait you set at ")
 	// The prompt's hook says it got there, and doesn't give it as well.
 	if ans := srv.handOver(tab, claude.Event{Name: "UserPromptSubmit"}); strings.Contains(ans.Context, "a wait you set") {
 		t.Fatalf("the prompt's hook gives it again: %q", ans.Context)

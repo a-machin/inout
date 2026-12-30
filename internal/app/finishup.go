@@ -43,7 +43,7 @@ func (m *Model) toFinish() int {
 	n := 0
 	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {
 		for _, t := range list {
-			if (t.State == "working" || t.State == "needs_you" && !t.InChat) && t.OtherAgent == "" && !startedAgent(t) && t.PanelOf == "" && !asked[t.ID] {
+			if (t.State == "working" || t.State == "needs_you" && (!t.InChat || t.InTurn)) && t.OtherAgent == "" && !startedAgent(t) && t.PanelOf == "" && !asked[t.ID] {
 				n++
 			}
 		}

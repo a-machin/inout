@@ -277,7 +277,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `tabs.input` | Type into a tab, under the rule below |
 | `tabs.type` | Ask to type into any tab with `tab/send` without `call`: the person is taken to the tab and says yes or no first |
 | `tabs.decorate` | Write text on a session's row, in the Session block and in the bottom bar, in the slots its manifest declares |
-| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
+| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included), and say that a question a session asked in chat is settled, or is one of the plugin's own |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work (see Claude Code hooks) |

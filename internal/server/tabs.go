@@ -166,6 +166,7 @@ type entry struct {
 	readingContext bool                  // a read of it is going
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
+	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
 	restLook       restLook              // what findClaudes last saw of it
 	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
