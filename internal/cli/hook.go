@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/shellcmd"
 	"github.com/AaronMachin/inout/internal/work"
@@ -133,7 +134,8 @@ type hookAnswer struct {
 // plugins have queued for Claude, or a reason to keep going on a Stop. On
 // SessionStart it also prints the note telling Claude how to flag the tab,
 // and, when InOut started its program again, that it did; the note goes out
-// even when the server can't be reached. A command that stops programs by
+// even when the server can't be reached. Before an edit what comes back can be
+// that another session has changed the same place, which never stops the edit. A command that stops programs by
 // matching their names is refused before it runs (see refusal). It always
 // returns 0, gives up on the server after a second, never starts one, and
 // prints nothing else: anything on stdout changes what Claude does.
@@ -162,6 +164,7 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if ev.Name == "SessionStart" && ev.Source == "resume" {
 		restarted = env("INOUT_RESTARTED")
 	}
+	ev.Edit = editOf(ev.Input)
 	var answer hookAnswer
 	if err := call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, &answer); err != nil {
 		answer = hookAnswer{}
@@ -188,6 +191,38 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}{given}, nil)
 	}
 	return 0
+}
+
+// mostRead is the biggest file an edit's lines are looked up in.
+const mostRead = 4 << 20
+
+// editOf is where in its file an edit is, nil when there's none, it changes
+// nothing, or the file can't be read.
+func editOf(in *claude.EditInput) *claude.Edit {
+	if in == nil || !filepath.IsAbs(in.File) {
+		return nil
+	}
+	info, err := os.Stat(in.File)
+	if os.IsNotExist(err) && in.Content != nil {
+		return &claude.Edit{File: in.File} // a new file
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > mostRead {
+		return nil
+	}
+	data, err := os.ReadFile(in.File)
+	if err != nil {
+		return nil
+	}
+	var spans []sameplace.Span
+	if in.Content != nil {
+		spans = sameplace.Rewritten(in.File, string(data), *in.Content)
+	} else {
+		spans = sameplace.Replaced(in.File, string(data), in.Old, in.New, in.All)
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	return &claude.Edit{File: in.File, Spans: spans}
 }
 
 // refusal is why Claude may not run the command in ev, "" when it may. The
@@ -256,7 +291,7 @@ func forumText(tab string) (string, []string) {
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note
-// followed by any queued text, queued text for a PostToolUse or
+// followed by any queued text, text for a PreToolUse, PostToolUse or
 // UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
@@ -268,7 +303,7 @@ func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 			text += "\n\n" + a.Context
 		}
 		out = specificOutput(event, text)
-	case (event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
+	case (event == "PreToolUse" || event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
 		out = specificOutput(event, a.Context)
 	case event == "Stop" && a.Block != "":
 		out = struct {

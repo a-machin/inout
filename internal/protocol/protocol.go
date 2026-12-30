@@ -743,6 +743,15 @@ type ShownTab struct {
 	Pane bool `json:"pane,omitempty"`
 }
 
+// SamePlace is another session that has changed the same place as a tab's:
+// the same function, or lines near each other.
+type SamePlace struct {
+	Tab  string `json:"tab"`            // the other session's tab
+	File string `json:"file"`           // the first file they share, from the repo's root
+	Func string `json:"func,omitempty"` // the function both change, "" when it's only lines near each other
+	More int    `json:"more,omitempty"` // how many more files
+}
+
 // TabInfo is one tab record in a tabs message.
 type TabInfo struct {
 	ID      string `json:"id"`
@@ -813,6 +822,12 @@ type TabInfo struct {
 	// flag as "agent", and each plugin by its id. The tab needs attention
 	// while any is set (NeedsAttention).
 	Attention []Attention `json:"attention,omitempty"`
+	// SamePlace is the other sessions with unmerged changes in the same place
+	// as this one's, by their order.
+	SamePlace []SamePlace `json:"samePlace,omitempty"`
+	// SameUntold is set with SamePlace while token use is low, when no session
+	// is told of it as it edits.
+	SameUntold bool `json:"sameUntold,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
 	// LookCleared is when a session last put the tab's flag out, as it was

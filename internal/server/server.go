@@ -437,6 +437,7 @@ type Server struct {
 	host *plugin.Host
 	// spend is asked before anything of the server's own spends tokens.
 	spend         *spend.Gate
+	same          *samePlaces // which sessions have changed the same place
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -702,6 +703,16 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		Changed:  s.pluginsChanged,
 		Say:      s.say,
 		Gone:     s.pluginGone,
+	})
+	s.same = newSamePlaces(s)
+	// The windows show whether sessions are told, so they hear of a change.
+	s.spend.Changed(func(spend.Level) {
+		if s.begin() {
+			go func() {
+				defer s.wg.Done()
+				s.resendTabs()
+			}()
+		}
 	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
@@ -1376,6 +1387,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	labels := map[string]roleLabel{}
 	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
+	same := s.same.all(list)
 	for i, tab := range list {
 		r := tab.Record
 		// A shell is running when a command has the pty; any other kind's
@@ -1392,6 +1404,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
+			info.SamePlace = same[r.ID]
+			info.SameUntold = len(info.SamePlace) > 0 && s.same.low()
 		}
 		if r.Role != "" {
 			if _, ok := labels[r.Role]; !ok {

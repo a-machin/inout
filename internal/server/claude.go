@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -76,7 +77,11 @@ func (s *Server) registerClaudeCalls() {
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
-		return s.handOver(caller, a.Event), nil
+		ans := s.handOver(caller, a.Event)
+		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
+			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
+		return ans, nil
 	}
 	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a lookArgs
