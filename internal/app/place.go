@@ -86,6 +86,10 @@ type placeStrip interface {
 // a small window, once it has been gone into.
 type placeFills interface{ Fills() bool }
 
+// placeNeeds is an editor that's no use in less than so many lines, once it has
+// been gone into: what's said over it is shortened to leave it them.
+type placeNeeds interface{ Needs() int }
+
 // placeAdds is an editor whose rows can go from the file while their form is
 // being typed in. Add is asked before they do, and what it gives puts what's
 // typed in the form that adds another.

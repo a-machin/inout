@@ -151,7 +151,7 @@ func (m *Model) settingsRows() []settingRow {
 	}
 	if p.broken != nil {
 		rows = append([]settingRow{{key: brokenKey, label: "Open settings.json", kind: rowOpens, value: "", empty: "›", entry: settings.Entry{Name: brokenKey, Label: "Open settings.json"},
-			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
+			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right. Each time InOut starts with it like this, sessions don't share its tools, which takes about 9 MB more for each."}}, rows...)
 	}
 	for i := range rows {
 		if key := rows[i].wrongKey(); key != "" {

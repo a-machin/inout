@@ -169,6 +169,54 @@ func TestEnterThatCantSaveKeepsThePopUp(t *testing.T) {
 	}
 }
 
+// What's said over the list gives way to it: wherever it fits with nothing
+// wrong it still does with a file that can't be read, and that's still said.
+func TestWhatIsWrongLeavesTheThemesTheirRoom(t *testing.T) {
+	over := func(h *harness) string {
+		d := h.m.placeDetail(h.m.placeLayout())
+		said := ""
+		for _, l := range d.lines {
+			said += strings.TrimSpace(ansi.Strip(l.text)) + " "
+		}
+		return said
+	}
+	for _, width := range []int{200, 120, 80} {
+		well, _ := themesHarness(t, `{}`, nil)
+		h, path := themesHarness(t, `{}`, nil)
+		writeSettings(t, path, `{`)
+		h.m.reloadSettings(false)
+		tight := 0
+		for rows := 50; rows >= 14; rows-- {
+			well.resize(width, rows)
+			h.m.settingsPage.said = ""
+			h.resize(width, rows)
+			if h.m.settingsPage.broken == nil {
+				t.Fatal("the page doesn't know the file can't be read")
+			}
+			if !well.m.themes.fits {
+				continue // nor would it with nothing wrong
+			}
+			if !h.m.themes.fits {
+				t.Errorf("%dx%d: the list doesn't fit under %s", width, rows, over(h))
+				continue
+			}
+			tight = rows
+			if said := over(h); !strings.Contains(said, "it stops before its end.") {
+				t.Errorf("%dx%d: it doesn't say what's wrong: %s", width, rows, said)
+			}
+			// The same with why a save failed under it, however long that is.
+			h.m.settingsPage.said = "Couldn't save settings.json: " + strings.Repeat("a long reason ", 30)
+			h.resize(width, rows)
+			if said := over(h); !h.m.themes.fits || !strings.Contains(said, "Couldn't save settings.json") {
+				t.Errorf("%dx%d: after a save that failed the list fits: %v, over it: %s", width, rows, h.m.themes.fits, said)
+			}
+		}
+		if tight == 0 || tight == 50 {
+			t.Errorf("%d wide: the smallest the list fitted was %d", width, tight)
+		}
+	}
+}
+
 // A held arrow through every theme draws only when the last drawing's time
 // has passed, and works no theme out.
 func TestHoldingAnArrowQueuesNothing(t *testing.T) {
