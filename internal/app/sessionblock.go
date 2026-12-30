@@ -337,6 +337,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actPoints:
 		m.unpress()
 		return m.openPoints(b.tab)
+	case actTour:
+		m.unpress()
+		return m.toggleTour(b.tab)
 	case actLoose:
 		m.unpress()
 		return m.toggleLoose(b.tab)

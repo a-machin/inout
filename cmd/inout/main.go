@@ -98,6 +98,8 @@ func main() {
 		os.Exit(cli.Dev(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "goes":
 		os.Exit(cli.Goes(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "tour":
+		os.Exit(cli.Tour(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":
 		os.Exit(cli.Offer(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "tab":

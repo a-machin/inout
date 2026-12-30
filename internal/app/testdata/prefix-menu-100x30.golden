@@ -17,7 +17,7 @@
 │ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
 │                           R Y  record, timeline   ; { }   back, swap panes │                     │
 │ PROJECT                   i P  decisions, pins    Z       arrange panes    │                     │
-│ S       project harness   &    its loose ends                              │                     │
+│ S       project harness   & *  loose ends, tour                            │                     │
 │ e       notes             W    improve prompt                              │                     │
 │ f       forum             l    links                                       │                     │
 │ B V     board, changes    E    add a note                                  │                     │

@@ -80,6 +80,7 @@ const (
 	actRecord   // the session's record, which has all of the closing answers
 	actWaits    // opens what sessions are waiting for
 	actLoose    // opens its loose ends
+	actTour     // opens the tour of its change
 	actTokenUse // opens Settings on the token use setting
 )
 
@@ -630,11 +631,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		if short {
 			loose = nil // the state line has the count
 		}
+		var see []seeWord
+		if hasTour(t) {
+			see = append(see, seeWord{"tour", actTour})
+		}
 		same := sameLines(th, f.Same, t.SameUntold)
 		if f.CarryAt != 0 {
 			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
 		}
-		return [][]styledLine{stageLines(th, f, w, stageRows), loose, tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
+		return [][]styledLine{stageLines(th, f, w, stageRows), loose, seeLine(see, muted, text), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)

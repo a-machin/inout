@@ -243,6 +243,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
 | `P` | Pins: the list of this tab's pinned text |
 | `&` | What this session left undone, its [loose ends](#loose-ends): sends it back to finish them |
+| `*` | [A tour of what this session changed](#a-tour-of-a-change), or asks it to write one |
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
@@ -382,6 +383,16 @@ The prefix then `&`, or a click on them in the Session block, opens the list. `f
 It relies on the agent noticing, so a plain tick still only means it said nothing. The answer to "what didn't you test?" in the [closing questions](#closing-questions) counts as one too, until the session is given something else to do.
 
 **What it costs.** Each session is told about it as it starts, in about 45 tokens, and a session with nothing left spends nothing more. Recording some is one tool call: about 100 tokens in a step with another call, or one more read of the conversation by itself. Closing questions, off as InOut comes, cost a turn for every session they ask, whether or not it left anything. On low token use sessions aren't told, so few will record any.
+
+## A tour of a change
+
+The prefix then `*` asks the session you're on for a tour of what it changed, once it has finished: up to six stops, in the order that makes sense, each with what changed, why, and what to check. A question says what it costs first, and nothing asks for one by itself. When it's written the bottom bar says so, and the Session block has "See: tour".
+
+The tour opens over the session with the code of each stop in it. `n` and `p` go from stop to stop, `enter` gives the code the whole pop-up, `r` puts "About stop 2 (overlay.go:88): " in the session's prompt for you to go on from, and `w` asks for a new one.
+
+Each stop points at a real line. InOut looks it up in the file as the session gives it, and refuses the tour if it isn't there. It looks again each time you open the tour, so a line that has moved shows where it is now, and one that has changed or gone says so. It checks where a stop points and not what it says.
+
+**What it costs.** One turn: about 20,000 tokens in a typical long session, by price as new input. After an hour's quiet Claude's cache of the conversation has gone, and it's more like twice the conversation's length. The question works it out for the session you're asking. Opening a tour again costs nothing.
 
 ## Closing questions
 
@@ -1194,6 +1205,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
+| `inout tour set '<stops as JSON>'` | How a session gives you [a tour of its change](#a-tour-of-a-change) when you've asked for one. InOut refuses one with a line that isn't in its file |
 | `inout goes start --name <name> --way <way> --way <way> --size small\|large "<the job>"` | Starts two to four sessions on one job, each going about it differently, once you've said yes (see [Several goes at one job](#several-goes-at-one-job)). `inout goes list` says how they're getting on and which you picked |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
 | `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
@@ -1529,7 +1541,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `loose-ends`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `loose-ends`, `tour`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 

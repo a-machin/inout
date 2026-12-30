@@ -1,0 +1,178 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/tour"
+)
+
+func tourTabs(of *protocol.Tour) []protocol.TabInfo {
+	tabs := sessionTabs()
+	tabs[4].Tour, tabs[4].ContextUsed, tabs[4].ContextWindow = of, 100_000, 200_000
+	return tabs
+}
+
+func tourViews() []tour.View {
+	return []tour.View{
+		{Stop: tour.Stop{Title: "Esc closes the overlay first", Why: "Before, a half-typed answer was lost.", Check: "Does esc still clear an answer?", File: "overlay.go", Line: 88},
+			State: tour.Moved, Was: 81, From: 86, Lines: []string{"func (o *overlay) key() {", "    switch k {", "    case \"esc\":"}},
+		{Stop: tour.Stop{Title: "The bar says so", Why: "Nobody knew.", File: "bar.go", Line: 12, Code: "hint(\"esc\")"}, State: tour.Changed},
+		{Stop: tour.Stop{Title: "A page went", Why: "Unused.", File: "old.go", Line: 1, Code: "package old"}, State: tour.Gone},
+	}
+}
+
+// openTour is a window with f's tour open and its stops come.
+func openTour(t *testing.T) *harness {
+	t.Helper()
+	h := sessionWindow(t, "f", tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 3}))
+	h.press("ctrl+b", "*")
+	f, ok := h.m.shell.float.(*tourFloat)
+	if !ok {
+		t.Fatal("the key didn't open it")
+	}
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: f.ask, Tab: "f", Tour: tourViews()})
+	return h
+}
+
+func tourHas(t *testing.T, h *harness, when string, want ...string) {
+	t.Helper()
+	got := h.plain()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s: no %q in\n%s", when, w, got)
+		}
+	}
+}
+
+func TestTourStops(t *testing.T) {
+	h := openTour(t)
+	tourHas(t, h, "the first", "1 of 3", "Esc closes the overlay first", "Before, a half-typed answer was lost.", "overlay.go:88", "moved from 81", "› 88", "case \"esc\":", "Check: Does esc", "not what it says")
+	h.press("n")
+	tourHas(t, h, "the second", "2 of 3", "bar.go:12", "has changed since the tour was written", "hint(\"esc\")")
+	h.press("n", "n")
+	tourHas(t, h, "the last", "3 of 3", "old.go has gone")
+	h.press("p", "p", "enter")
+	if got := h.plain(); !strings.Contains(got, "› 88") || strings.Contains(got, "half-typed answer was lost") {
+		t.Errorf("enter doesn't give the code the pop-up:\n%s", got)
+	}
+	h.press("n")
+	tourHas(t, h, "on to one with no code", "has changed since the tour was written")
+	h.press("p")
+	tourHas(t, h, "back", "half-typed answer was lost")
+}
+
+func TestTourReplyIsLeftUnsent(t *testing.T) {
+	h := openTour(t)
+	h.srv.take()
+	h.press("r")
+	var pasted []string
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypePaste {
+			pasted = append(pasted, m.Text)
+		}
+		if m.Type == protocol.TypeKey {
+			t.Error("pressed a key in it")
+		}
+	}
+	if len(pasted) != 1 || pasted[0] != "About stop 1 (overlay.go:88): " || h.m.shell.float != nil {
+		t.Errorf("typed %q", pasted)
+	}
+}
+
+// All of a stop can be read in a small window, by scrolling.
+func TestTourScrollsInASmallWindow(t *testing.T) {
+	h := sessionWindowSize(t, 80, 24, "f", tourTabs(&protocol.Tour{At: ago(time.Minute), Stops: 1}))
+	h.press("ctrl+b", "*")
+	v := tourViews()[0]
+	v.Why = strings.Repeat("why it changed at all ", 60)
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: h.m.shell.float.(*tourFloat).ask, Tab: "f", Tour: []tour.View{v}})
+	if strings.Contains(h.plain(), "Check: Does") {
+		t.Fatal("it all fits, so this tries nothing")
+	}
+	h.press("pgdown", "pgdown")
+	tourHas(t, h, "scrolled", "Check: Does", "overlay.go:88")
+}
+
+// After /clear the old conversation's stops go, and nothing is typed about them.
+func TestTourGoesWithItsConversation(t *testing.T) {
+	h := openTour(t)
+	h.server(sessionMsg(tourTabs(nil)))
+	f := h.m.shell.float.(*tourFloat)
+	h.server(protocol.Message{Type: protocol.TypeTour, ID: f.ask, Tab: "f"})
+	tourHas(t, h, "cleared", "has gone")
+	h.srv.take()
+	h.press("r")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypePaste {
+			t.Errorf("typed %q", m.Text)
+		}
+	}
+}
+
+func TestTourIsAskedForWithItsCost(t *testing.T) {
+	asked := func(h *harness) int {
+		n := 0
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeTour && m.Name == protocol.TourAsk && m.Tab == "f" {
+				n++
+			}
+		}
+		return n
+	}
+	h := sessionWindow(t, "f", tourTabs(nil))
+	h.press("ctrl+b", "*")
+	tourHas(t, h, "just finished", "Ask for a tour", "18,000 tokens")
+	if asked(h) != 0 {
+		t.Fatal("asked before a yes")
+	}
+	h.m.now = func() time.Time { return sessionNow.Add(offerArm) }
+	h.press("y")
+	if asked(h) != 1 {
+		t.Fatal("yes didn't ask")
+	}
+	// Then it's written, and the bar says so once.
+	h.server(sessionMsg(tourTabs(&protocol.Tour{Writing: true})))
+	h.press("ctrl+b", "*")
+	if h.m.notice != tourWriting {
+		t.Errorf("while it's written: %q", h.m.notice)
+	}
+	h.server(sessionMsg(tourTabs(&protocol.Tour{At: sessionNow.Unix(), Stops: 4})))
+	if !strings.Contains(h.m.notice, "tour is ready") || h.m.shell.float != nil {
+		t.Errorf("written: %q", h.m.notice)
+	}
+
+	tabs := tourTabs(nil)
+	tabs[4].Since = ago(3 * time.Hour)
+	h = sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	tourHas(t, h, "hours later", "210,000 tokens", "whole conversation")
+
+	tabs = tourTabs(nil)
+	tabs[4].Since = ago(20 * time.Minute)
+	h = sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	tourHas(t, h, "20 minutes later", "18,000 tokens", "210,000")
+
+	tabs = tourTabs(nil)
+	tabs[4].State = "working"
+	h = sessionWindow(t, "f", tabs)
+	h.press("ctrl+b", "*")
+	if h.m.notice != tourNotYet || h.m.confirm != nil {
+		t.Errorf("while it works: %q", h.m.notice)
+	}
+}
+
+func TestBlockSaysThereIsATour(t *testing.T) {
+	tab := tourTabs(&protocol.Tour{At: 1, Stops: 3})[4]
+	text := func() string { return strings.Join(lineTexts(sessionFacts{Tab: tab, Now: sessionNow}, 60), "\n") }
+	if !strings.Contains(text(), "See: tour") {
+		t.Errorf("%s", text())
+	}
+	tab.State = "working"
+	if strings.Contains(text(), "See:") {
+		t.Errorf("while it works:\n%s", text())
+	}
+}

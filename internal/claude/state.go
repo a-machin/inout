@@ -304,7 +304,11 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
 		effect.FirstPrompt = s.LastPrompt == ""
-		if s.WorkFrom.IsZero() {
+		ours := IsTourAsk(e.Prompt) // it's no work, and not the user's words
+		switch {
+		case ours && !s.WorkFrom.IsZero() && !s.Since.IsZero():
+			s.WorkFrom = s.WorkFrom.Add(now.Sub(s.Since)) // the quiet before it isn't work either
+		case !ours && s.WorkFrom.IsZero():
 			s.WorkFrom = now
 		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
@@ -316,7 +320,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		// A turn Claude starts itself (a background agent reporting back) has
 		// no prompt of A's: the last one stays.
-		if line := firstLine(e.Prompt); line != "" {
+		if line := firstLine(e.Prompt); line != "" && !ours {
 			s.LastPrompt = line
 			s.PromptAt = now
 		}

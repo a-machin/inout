@@ -146,6 +146,7 @@ var whyNot = map[string]string{
 	"save-setup":    needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
+	"tour":              "it costs a turn, so only the user asks for one",
 	"loose-ends":        "it's the user's list to answer; project_status has what each session left, and send_to_tab can ask for it",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 	"group-by-stage":    "it's how the user likes the sessions list, so it's theirs to turn on from the palette",

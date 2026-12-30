@@ -477,6 +477,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.askCarry()
 	case keys.UsageBudget:
 		m.askBudget()
+	case keys.Tour:
+		return m.toggleTour(m.aboutTab())
 	case keys.LooseEnds:
 		return m.toggleLoose(m.aboutTab())
 	case keys.ClosingQuestions:

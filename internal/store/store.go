@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/stage"
+	"github.com/AaronMachin/inout/internal/tour"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -86,6 +87,7 @@ type TabRecord struct {
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
 	LooseEnds     *LooseEnds      `json:"looseEnds,omitempty"`
+	Tour          *Tour           `json:"tour,omitempty"`
 	// ClosingAnswers isn't about Closing, the tab closing.
 	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
@@ -244,6 +246,17 @@ type LooseEnds struct {
 	At      int64    `json:"at,omitempty"`
 	Fine    []string `json:"fine,omitempty"`
 	FineAt  int64    `json:"fineAt,omitempty"`
+}
+
+// Tour is a session's tour of the change it made: the conversation it's from,
+// when it was written and when one was last asked for and isn't written yet (unix
+// seconds), and the checkout its files are in. It is replaced, never changed.
+type Tour struct {
+	Session string      `json:"session,omitempty"`
+	At      int64       `json:"at,omitempty"`
+	Asked   int64       `json:"asked,omitempty"`
+	Root    string      `json:"root,omitempty"`
+	Stops   []tour.Stop `json:"stops,omitempty"`
 }
 
 // ClosingAnswers is a session's answers to its closing questions, the conversation

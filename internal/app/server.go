@@ -171,6 +171,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.programHintsChanged(hints)
 		m.recordTabs()
 		m.pointsTabs()
+		m.tourTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -293,6 +294,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypeTour:
+		m.tourArrived(msg)
 	case protocol.TypePoints:
 		m.pointsArrived(msg)
 	case protocol.TypeToast:

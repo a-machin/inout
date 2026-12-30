@@ -31,6 +31,7 @@ const (
 	LooseEnds     Use = "loose-ends"
 
 	FinishLooseEnds Use = "finish-loose-ends"
+	Tour            Use = "tour"
 )
 
 // OnLow is what low does to a Use.
@@ -92,6 +93,8 @@ var list = []Entry{
 		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
 	{LooseEnds, "Each session is told as it starts, in about 45 tokens, to record what it leaves undone in work it finishes, and does so with a tool call", Stops,
 		"No session is told. The tool is still there for one that's asked to use it."},
+	{Tour, "A session is asked for a tour of the change it made, in one turn", Stops,
+		"It's only ever asked for, so it always goes ahead, and the question says what it costs."},
 	{FinishLooseEnds, "A session is sent back to finish the loose ends it recorded", Stops,
 		"It's only ever asked for, so it always goes ahead."},
 }
