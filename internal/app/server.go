@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -82,6 +83,44 @@ func (m *Model) reconnect() tea.Cmd {
 			}
 			log.Printf("app: reconnecting: %v", err)
 			lastErr = err
+		}
+	}
+}
+
+// Once it can't be reached for reconnectFor, the window says so and goes on
+// trying: every keepTryingEvery it looks for one that answers, and it starts
+// one itself after startAgain, then twice as long each time up to
+// startAgainMax, so one that can't start isn't started over and over.
+const (
+	keepTryingEvery           = 3 * time.Second
+	startAgain, startAgainMax = 5 * time.Second, time.Minute
+)
+
+// keepTrying is reconnect once that has given up. It ends when a server
+// answers.
+func (m *Model) keepTrying() tea.Cmd {
+	connect, every, wait := m.connect, m.keepTryingEvery, m.reconnectFor
+	if connect == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		gap, last := startAgain, ""
+		for next := time.Now().Add(gap); ; {
+			time.Sleep(every)
+			ctx, cancel := context.WithTimeout(context.Background(), wait)
+			srv, err := connect(client.Sparing(ctx, !time.Now().Before(next)))
+			cancel()
+			if err == nil {
+				return reconnectedMsg{srv}
+			}
+			if !errors.Is(err, client.ErrNotStarted) {
+				gap = min(gap*2, startAgainMax)
+				next = time.Now().Add(gap)
+			}
+			if said := err.Error(); said != last {
+				log.Printf("app: still reconnecting: %v", err) // once, not each time
+				last = said
+			}
 		}
 	}
 }
@@ -229,6 +268,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
+	case protocol.TypeFinished:
+		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
@@ -266,6 +307,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
+		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
@@ -377,6 +419,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)
+	m.openedChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
 	m.followScopes()

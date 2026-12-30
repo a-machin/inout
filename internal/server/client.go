@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/starting"
@@ -265,7 +266,12 @@ func (c *client) answer(m protocol.Message) {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	if err := c.srv.notItsTab(m, c.conn); err != nil {
 		reply.Error = err.Error()
+	} else if m.Op == improveRunOwn {
+		reply.Error = "only InOut says whose a call is"
 	} else {
+		if m.Op == improveRunOp && c.srv.usersOwn(proc.Peer(c.conn), m.Caller, nil) {
+			m.Op = improveRunOwn
+		}
 		reply = c.srv.call(m)
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
@@ -300,6 +306,10 @@ func (c *client) handle(m protocol.Message) bool {
 			c.callSettings(m)
 			return true
 		}
+		if yesFirst[m.Op] != nil {
+			c.callAsking(m)
+			return true
+		}
 		if m.Op == "ask" {
 			c.askUser(m)
 			return true
@@ -322,7 +332,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
@@ -416,6 +426,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeClosedTabs:
 		c.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: m.ID, Closed: c.srv.tabs.closedInfo()})
+	case protocol.TypeFinished:
+		if len(m.Finished) > 0 {
+			c.srv.used(c)
+		}
+		go c.finished(m) // it runs git and ps
 	case protocol.TypeReopen:
 		c.srv.used(c) // A asked here
 		// Starting the tab's program takes a moment: never on the reader.

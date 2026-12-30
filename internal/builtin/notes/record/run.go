@@ -1,7 +1,6 @@
 package record
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/oneshot"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // Kind is which record a run writes: a tab's dossier or an Ask's answer card.
@@ -34,6 +34,18 @@ type Job struct {
 	Cwd        string
 	Model      string
 	Claude     string
+	// Asked is that the user asked for it, so it goes ahead on low token use.
+	Asked bool
+	// Permit is leave to spend the tokens, which Run needs.
+	Permit *spend.Permit
+}
+
+// Use is what the job is on the list of what spends tokens.
+func (j Job) Use() spend.Use {
+	if j.Kind == KindAsk {
+		return spend.AskCards
+	}
+	return spend.Records
 }
 
 // Timeout is how long claude has before it's killed, as the floatterm's limit.
@@ -47,8 +59,8 @@ var ErrNoTurn = errors.New("no turn in the transcript")
 // floatterm did: the current record and the turn on stdin, redacted, and the
 // reply in the dossier's or the Ask's schema. It returns a *Dossier or an
 // *AskCard, normalised, and writes nothing. claude is killed at Timeout, or when
-// ctx ends.
-func Run(ctx context.Context, j Job) (any, error) {
+// the job's Permit ends.
+func Run(j Job) (any, error) {
 	began := time.Now()
 	turn, ok, err := ReadTurn(j.Reader, j.Transcript)
 	if err != nil {
@@ -70,7 +82,7 @@ func Run(ctx context.Context, j Job) (any, error) {
 	}
 	input := Redact(head + record + "\n\nLatest turn:\n" + turn)
 
-	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, From: oneshot.NotesSetting, Model: j.Model, Prompt: prompt, System: instructions,
+	data, err := oneshot.Run(oneshot.Ask{Permit: j.Permit, Claude: j.Claude, From: oneshot.NotesSetting, Model: j.Model, Prompt: prompt, System: instructions,
 		Schema: schema, Input: input, Cwd: j.Cwd, Timeout: Timeout})
 	var failed *oneshot.Failed
 	if errors.As(err, &failed) && failed.Reason != "" {

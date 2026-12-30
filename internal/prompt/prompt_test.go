@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // fake is a job whose claude answers with brief, and the folder it logs what
@@ -24,7 +26,12 @@ func fake(t *testing.T, draft, brief string) (Job, string) {
 	for k, v := range map[string]string{"FAKE_DIR": logs, "FAKE_REPLY": string(data), "FAKE_EXIT": "", "FAKE_SLEEP": "", "FAKE_STDERR": ""} {
 		t.Setenv(k, v)
 	}
-	return Job{Draft: draft, Claude: script, Cwd: logs}, logs
+	p, err := spend.New(spend.High).Asked(context.Background(), spend.ImprovePrompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Done)
+	return Job{Draft: draft, Claude: script, Cwd: logs, Permit: p}, logs
 }
 
 func given(t *testing.T, logs string) string {
@@ -40,7 +47,7 @@ func TestImproveGivesTheDraftAndWhatTheSessionShows(t *testing.T) {
 	j, logs := fake(t, "fix the flaky login test", "Fix the flaky login test. (Question: which test?)")
 	j.Shown = Shown{Project: "Console", Repo: "saas", Branch: "main", Title: "Login", Summary: "Sign-in work", Recent: "Ash: token ghp_abcdefghijklmnopqrstuvwxyz0123456789"}
 	j.Style = "UK English"
-	got, err := Improve(context.Background(), j)
+	got, err := Improve(j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +67,7 @@ func TestImproveGivesTheDraftAndWhatTheSessionShows(t *testing.T) {
 
 func TestImproveKeepsACommandFirst(t *testing.T) {
 	j, logs := fake(t, "/loop 5m check the deploy", "5m check the deploy and say when it's done")
-	got, err := Improve(context.Background(), j)
+	got, err := Improve(j)
 	if err != nil || got.Text != "/loop 5m check the deploy and say when it's done" {
 		t.Fatalf("got %q, %v", got.Text, err)
 	}
@@ -69,7 +76,7 @@ func TestImproveKeepsACommandFirst(t *testing.T) {
 	}
 	for _, draft := range []string{"", " \n ", "/compact", "/compact "} {
 		j.Draft = draft
-		if _, err := Improve(context.Background(), j); err != ErrNothing {
+		if _, err := Improve(j); err != ErrNothing {
 			t.Errorf("%q: %v, want ErrNothing", draft, err)
 		}
 	}
@@ -82,7 +89,7 @@ func TestImproveFillsInKeptLines(t *testing.T) {
 	}
 	draft := strings.Join(lines, "\n")
 	j, logs := fake(t, draft, "Find out why this fails:\n\n[[lines 2-41]]\n\nDon't fix it yet.")
-	got, err := Improve(context.Background(), j)
+	got, err := Improve(j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +101,7 @@ func TestImproveFillsInKeptLines(t *testing.T) {
 	}
 	for _, bad := range []string{"[[lines 2-99]]", "[[lines 0-3]]", "[[lines 9-3]]", "see [[lines 2-4]] there", "[[lines all]]"} {
 		j, _ := fake(t, draft, bad)
-		if got, err := Improve(context.Background(), j); err == nil {
+		if got, err := Improve(j); err == nil {
 			t.Errorf("%s gave %q", bad, got.Text)
 		}
 	}
@@ -103,11 +110,11 @@ func TestImproveFillsInKeptLines(t *testing.T) {
 func TestImproveRefusesToLoseAnImageOrFile(t *testing.T) {
 	for _, draft := range []string{"make it like [Image #1] please", "tidy @internal/app/view.go"} {
 		j, _ := fake(t, draft, "Make it nice.")
-		if _, err := Improve(context.Background(), j); err == nil || !strings.Contains(err.Error(), "left out") {
+		if _, err := Improve(j); err == nil || !strings.Contains(err.Error(), "left out") {
 			t.Errorf("%q: %v", draft, err)
 		}
 		j, _ = fake(t, draft, "Better: "+draft)
-		if _, err := Improve(context.Background(), j); err != nil {
+		if _, err := Improve(j); err != nil {
 			t.Errorf("%q kept: %v", draft, err)
 		}
 	}
@@ -115,14 +122,14 @@ func TestImproveRefusesToLoseAnImageOrFile(t *testing.T) {
 
 func TestImproveDropsWhatCannotBeSeen(t *testing.T) {
 	j, _ := fake(t, "do it", "Do\x1b[201~ it\r\n\tnow\x07\u200d.")
-	if got, err := Improve(context.Background(), j); err != nil || got.Text != "Do it\n\tnow\u200d." {
+	if got, err := Improve(j); err != nil || got.Text != "Do it\n\tnow\u200d." {
 		t.Fatalf("%q, %v", got.Text, err)
 	}
 }
 
 func TestImproveFailsCleanly(t *testing.T) {
 	j, _ := fake(t, "do it", "")
-	if _, err := Improve(context.Background(), j); err == nil {
+	if _, err := Improve(j); err == nil {
 		t.Error("an empty brief was taken")
 	}
 	j, _ = fake(t, "do it", "x")
@@ -131,7 +138,7 @@ func TestImproveFailsCleanly(t *testing.T) {
 	Timeout = 200 * time.Millisecond
 	defer func() { Timeout = old }()
 	began := time.Now()
-	if _, err := Improve(context.Background(), j); err == nil || !strings.Contains(err.Error(), "took longer") {
+	if _, err := Improve(j); err == nil || !strings.Contains(err.Error(), "took longer") {
 		t.Errorf("slow: %v", err)
 	}
 	if time.Since(began) > 10*time.Second {

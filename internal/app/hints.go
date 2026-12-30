@@ -49,6 +49,9 @@ func (m *Model) escTwice(hs []Hint) []Hint {
 	if field == nil || m.placeShowing() || !field.escStays() {
 		return hs
 	}
+	if m.paletteUp() && m.palette.choosing != nil && field.Value() == "" {
+		return hs // one goes back from a setting's choices, with nothing typed
+	}
 	hs = slices.Clone(hs)
 	for i, h := range hs {
 		if h.Press == "esc" && h.Tab == "" {
@@ -191,6 +194,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pinsHints(), true
 	case modeTabHistory:
 		return m.dropHints("reopen", len(m.closed)), true
+	case modeOpened:
+		return m.dropHints("go there", len(m.opened.rows)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
 	case modeArrange:
@@ -203,8 +208,6 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pluginListHints(), true
 	case modePluginInput:
 		return fieldHints("ok"), true
-	case modeThemes:
-		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -399,6 +402,7 @@ func (m *Model) barPress(x int) tea.Cmd {
 	if h, ok := m.hintAt(x); ok {
 		before, was, _ := m.barParts()
 		cmd := m.runHint(h)
+		m.pressed.keyed = false // its key is this click's own
 		if lead, hints, _ := m.barParts(); lead != before || !slices.Equal(hints, was) {
 			m.barChanged = m.now()
 		}
@@ -414,6 +418,10 @@ func (m *Model) barPress(x int) tea.Cmd {
 			if sp.jump {
 				m.barChanged = m.now()
 				return m.goToNeedsYou()
+			}
+			if sp.opened {
+				m.barChanged = m.now()
+				return m.awayFromHere(m.goToOpened)
 			}
 			if sp.cmd != "" {
 				m.runPlugin(sp.cmd)
@@ -496,9 +504,13 @@ func (m *Model) pressHint(name string) tea.Cmd {
 		}
 		return cmd
 	}
+	if name == escTwice { // Settings' own, which knows when it takes two
+		return tea.Batch(m.key(keyPress("esc")), m.key(keyPress("esc")))
+	}
 	field := m.openField()
+	stops := m.escStops(field) // else what's still there has said why
 	cmd := m.key(keyPress(name))
-	if name == "esc" && field != nil && m.openField() == field {
+	if name == "esc" && stops && m.openField() == field {
 		cmd = tea.Batch(cmd, m.key(keyPress(name)))
 	}
 	return cmd
@@ -514,8 +526,6 @@ func (m *Model) openField() *Input {
 		return m.copy.search
 	case m.mode == modePluginInput:
 		return m.plugInput.input
-	case m.mode == modeThemes:
-		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():
@@ -523,6 +533,9 @@ func (m *Model) openField() *Input {
 	case m.helpUp():
 		return m.help.search
 	case m.placeShowing():
+		if in := m.themesField(); in != nil {
+			return in
+		}
 		return m.settingsPage.field()
 	}
 	return nil

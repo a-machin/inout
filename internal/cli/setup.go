@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setups"
 	"github.com/AaronMachin/inout/internal/update"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -342,12 +343,7 @@ func appendLine(path, line string) error {
 }
 
 // tilde is path with home at its start written as ~.
-func tilde(path, home string) string {
-	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
-		return "~" + strings.TrimPrefix(path, home)
-	}
-	return path
-}
+func tilde(path, home string) string { return setups.Tilde(path, home) }
 
 // cloneOrigin is the URL of origin in the git clone at dir, or "" when it
 // can't be found.

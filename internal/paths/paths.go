@@ -128,6 +128,20 @@ func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.
 // a line, for undoing them.
 func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes.jsonl") }
 
+// TokenUse is the count of what InOut's own model calls used: numbers alone.
+func TokenUse() string { return filepath.Join(StateDir(), "token-use.jsonl") }
+
+// TokenUseFrom is TokenUse for a built-in plugin's program, which isn't told
+// INOUT_STATE_DIR, from the data folder it's given. It's "" for a folder that
+// isn't a plugin's.
+func TokenUseFrom(pluginData string) string {
+	all := filepath.Dir(pluginData)
+	if filepath.Base(all) != "plugin-data" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(all), "token-use.jsonl")
+}
+
 // TabCopies is the folder with the dated copies of tabs.json.
 func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 
@@ -144,6 +158,9 @@ func UpdateLog() string   { return filepath.Join(StateDir(), "update.log") }
 
 // AppState is what the app window remembers between runs, such as what is folded.
 func AppState() string { return filepath.Join(StateDir(), "app.json") }
+
+// Zsh is the folder a zsh InOut starts reads its .zshenv from.
+func Zsh() string { return filepath.Join(StateDir(), "zsh") }
 
 func holders() string { return filepath.Join(StateDir(), "holders") }
 

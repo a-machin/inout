@@ -310,6 +310,7 @@ func (e *keyEditor) undo(m *Model) {
 	if !m.saving() {
 		e.done = nil
 	}
+	e.at = 0 // Undo's line goes, and another enter mustn't be for the one that's last then
 	m.placeUndo(id)
 }
 
@@ -785,9 +786,10 @@ func (m *Model) keyMove(from, to json.RawMessage) (label, before, after, item st
 func (m *Model) placeGoToItem(name, item string) {
 	for _, r := range m.settingsPage.rows {
 		if r.key == name && r.project == "" && (r.item == item || item == "") {
-			m.placeGroup(groupOf(r))
-			m.placeSelect(r.id())
-			m.placeScroll()
+			if m.placeGroup(groupOf(r)) {
+				m.placeSelect(r.id())
+				m.placeScroll()
+			}
 			return
 		}
 	}

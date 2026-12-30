@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -35,6 +36,8 @@ type fakeServer struct {
 	old, silent bool
 	// finds is a server that finds old sessions, which a test answers for.
 	finds bool
+	// finishes is a server that says which sessions are finished.
+	finishes bool
 	// splits is a server that keeps splits.
 	splits bool
 }
@@ -42,6 +45,8 @@ type fakeServer struct {
 func (f *fakeServer) TakesSplits() bool { return f.splits }
 
 func (f *fakeServer) TakesFind() bool { return f.finds }
+
+func (f *fakeServer) TakesFinished() bool { return f.finishes }
 
 func (f *fakeServer) AnswersNew() bool { return !f.old }
 
@@ -250,10 +255,12 @@ func (h *harness) answerMoves() {
 	}
 }
 
+// press presses keys one after the other, with time to read in between.
 func (h *harness) press(names ...string) tea.Cmd {
 	h.t.Helper()
 	var cmd tea.Cmd
 	for _, n := range names {
+		h.m.entered = lastEnter{}
 		cmd = h.update(key(n))
 	}
 	return cmd
@@ -720,7 +727,7 @@ func TestReconnectGivesUp(t *testing.T) {
 	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
 	cmd := h.update(serverGoneMsg{gen: h.m.gen})
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "Can't reach InOut's server. q closes this window, then run inout again.") {
+	if !strings.Contains(h.plain(), "Can't reach InOut's server. Still trying. q closes this window.") {
 		t.Fatalf("strip:\n%s", h.plain())
 	}
 	if quits(h.press("j")) {
@@ -729,6 +736,30 @@ func TestReconnectGivesUp(t *testing.T) {
 	step(typingPause)
 	if !quits(h.press("q")) {
 		t.Fatal("q should quit")
+	}
+}
+
+// A window that has said it can't reach the server goes on looking for one, and
+// carries on with the one that answers.
+func TestReconnectKeepsTrying(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.m.reconnectFor, h.m.keepTryingEvery = 30*time.Millisecond, time.Millisecond
+	tries := 0
+	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
+	gone := h.update(serverGoneMsg{gen: h.m.gen})()
+	h.m.connect = func(context.Context) (Server, error) {
+		if tries++; tries < 20 {
+			return nil, client.ErrNotStarted
+		}
+		return h.m.srv, nil
+	}
+	again := h.update(gone)
+	if again == nil || h.m.link != linkUnreachable {
+		t.Fatalf("it gave up: link %v", h.m.link)
+	}
+	h.update(again())
+	if tries != 20 || h.m.link != linkUp || strings.Contains(h.plain(), "Can't reach") {
+		t.Fatalf("after %d tries the link is %v:\n%s", tries, h.m.link, h.plain())
 	}
 }
 

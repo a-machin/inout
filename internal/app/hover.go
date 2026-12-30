@@ -198,7 +198,7 @@ func (m *Model) barHover(x int) hoverSpot {
 	}
 	_, spans := m.barRow()
 	for _, sp := range spans {
-		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.cmd != "") {
+		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.opened || sp.cmd != "") {
 			return rowSpot(from, bar.Y, sp.w)
 		}
 	}
@@ -226,6 +226,9 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 	case modeTabHistory:
 		box, bx, by := m.tabHistoryBox()
 		return dropped(box, bx, by, m.tabHist.top, len(m.closed))
+	case modeOpened:
+		box, bx, by := m.openedBox()
+		return dropped(box, bx, by, m.opened.list.top, len(m.opened.rows))
 	case modeAgentPicker:
 		box, bx, by := m.agentPickerBox()
 		return dropped(box, bx, by, m.agents.list.top, len(m.agents.rows))
@@ -239,8 +242,6 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 		box, bx, by := m.pinsBox()
 		n := len(m.pinRows())
 		return rows(box, bx, by+1, min(m.pinsShown(n), n-m.pins.top))
-	case modeThemes:
-		return m.themesHover(x, y)
 	case modePluginPopup:
 		box := m.pluginPopupBox()
 		bx, by := m.centred(box)

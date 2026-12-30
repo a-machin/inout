@@ -274,3 +274,33 @@ func TestATabClosedWhileItWaitsStaysClosed(t *testing.T) {
 		t.Fatalf("%v in the tab history, and started %v", got, starts())
 	}
 }
+
+// It starts nothing from when it's told to stop, though it has its plugins to
+// see out first, and a tab closed after that isn't kept.
+func TestAServerToldToStopStartsNothing(t *testing.T) {
+	dir := setup(t)
+	ts, _ := claudesAndAShell(t, dir)
+	starts := holderStarts(t)
+	ts.leaving()
+	for _, id := range []string{"c1", "s1"} {
+		syscall.Kill(holderPID(t, id), syscall.SIGKILL)
+	}
+	left := func(id string) bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.tabs[id].nextServers
+	}
+	eventually(t, busy, "both to be left", func() bool { return left("c1") && left("s1") })
+	ts.Close("s1")
+	within(t, "the stop", ts.DetachAll)
+	if len(starts()) != 0 {
+		t.Errorf("started %v", starts())
+	}
+	next := newTabs(t)
+	next.claudeHome = ts.claudeHome
+	Start(next, saved(t))
+	eventually(t, busy, "the closed one to go", func() bool { return next.Get("s1") == nil })
+	if got := openIDs(next); !slices.Equal(got, []string{"c1", "c2", "c3"}) || !slices.Equal(closedIDs(next), []string{"s1"}) {
+		t.Errorf("the next server has %v, with %v in the tab history", got, closedIDs(next))
+	}
+}

@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -335,6 +336,8 @@ func TestWholeAndBlocked(t *testing.T) {
 func TestStates(t *testing.T) {
 	running := Run{ID: week, State: "analysing", Started: "2026-12-22T09:03:00Z", Session: Session{Tab: "t9"}}
 	failed := Run{ID: week, State: "failed", Started: "2026-12-22T09:03:00Z", Error: "no transcripts could be read"}
+	stopped := failed
+	stopped.Error = improve.StoppedByLow
 	for name, c := range map[string]struct {
 		runs  []Run
 		want  []string
@@ -343,6 +346,7 @@ func TestStates(t *testing.T) {
 		"none":            {nil, []string{"No weekly review yet."}, ""},
 		"running":         {[]Run{running}, []string{"A new run started 22 Dec 09:03, 1 change so far"}, "s go to the session"},
 		"failed":          {[]Run{failed}, []string{"The run that started 22 Dec 09:03 failed: no transcripts could be read"}, ""},
+		"stopped by low":  {[]Run{stopped}, []string{"The run that started 22 Dec 09:03 stopped: token use was set to low"}, ""},
 		"running and one": {[]Run{running, readyRun("2026-W51", "2026-12-15T09:03:00Z")}, []string{"2026-W51", "A new run started 22 Dec 09:03, 1 change so far", "@@ -12,2"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

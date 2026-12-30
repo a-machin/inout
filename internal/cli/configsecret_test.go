@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/setups"
 )
 
 // kept is a settings file with a made-up password in each place one could be.
@@ -50,7 +51,7 @@ func TestConfigNeverSaysAPasswordThatsHere(t *testing.T) {
 			file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "settings": `+setup+`}`)
 			_, out := r.run(nil, "save")
 			noneSaid(t, "save", out)
-			saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setupName))
+			saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setups.Name))
 			noneSaid(t, "the saved file", string(saved))
 			_, out = r.run(nil, "load", file)
 			noneSaid(t, "load with nobody to ask", out)
