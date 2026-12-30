@@ -640,7 +640,7 @@ What comes back:
 - **A Claude tab** resumes its conversation, under its name if it had one. So does a project's main agent you left with `/exit`. If that conversation is already open in another tab, the window goes there instead.
 - **Any other tab** is a fresh shell in its folder, with nothing run again. It says what last ran in it until something else does (`zsh · ran npm run dev`), as a shell does after a Mac restart. Only the program and up to two plain words are kept, never flags or anything that could be a password, so `mysql -u root -phunter2` is `mysql …`.
 - **Where it goes:** after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on. The window moves to it.
-- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder.
+- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. A sleeping session wakes there without asking, and InOut says so. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder.
 
 Less common:
 

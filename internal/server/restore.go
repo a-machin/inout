@@ -1115,11 +1115,16 @@ func pruneHolderFiles(keep map[string]bool) {
 	}
 }
 
-// inUsableDir is rec in a folder that exists. One moved to $HOME, as its own
-// has gone, is no longer known to be in a repo.
+// inUsableDir is rec in a folder that exists: its repo's main one when its own
+// has gone (see insteadOf). One moved to $HOME is no longer known to be in a
+// repo.
 func inUsableDir(rec store.TabRecord) store.TabRecord {
-	if dir := usableDir(rec.Cwd); dir != rec.Cwd {
-		rec.Cwd, rec.Repo = dir, ""
+	dir, gone := insteadOf(rec)
+	switch {
+	case gone && dir == rec.Repo:
+		rec.Cwd = dir
+	case gone || dir == "":
+		rec.Cwd, rec.Repo = usableDir(dir), ""
 	}
 	return rec
 }

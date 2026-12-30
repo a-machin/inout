@@ -993,6 +993,25 @@ func dropWhileEnding(t *testing.T, ts *Tabs, id string) {
 	t.Cleanup(func() { nc.Close() })
 }
 
+// One asleep whose worktree has gone wakes in the repo's main folder, and says
+// so: it can wake for a forum post, with nobody there to ask.
+func TestWakingInTheMainFolder(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; exec cat")
+	srv.sleepIdle(later2h())
+	repo, gone := goneWorktree(t, t.TempDir())
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
+	c := pipeClient(t, srv)
+	c.hello()
+	srv.wakeAsleep(id)
+	c.next("where it woke", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeToast && strings.HasSuffix(m.Text, "kiln-fix has gone, so it woke in "+tildePath(repo, os.Getenv("HOME")))
+	})
+	if r := ts.Get(id).Record; r.Cwd != repo || r.Repo != repo {
+		t.Errorf("it woke in %q of %q, want %q", r.Cwd, r.Repo, repo)
+	}
+}
+
 // A holder's connection that drops while its Claude is ending doesn't leave
 // the sleep, or a reload, waiting for ever.
 func TestADroppedConnectionWhileGoingToSleep(t *testing.T) {

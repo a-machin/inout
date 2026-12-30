@@ -261,10 +261,14 @@ func (s *Server) wakeAsleep(id string) {
 		defer s.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
 		var err error
 		for range 90 { // a reload of the tab may be under way
-			if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
+			t := s.tabs.Get(id)
+			if t == nil || !t.Record.Asleep {
 				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
+				if dir, gone := insteadOf(t.Record); gone {
+					s.toast(s.whichTab(t.Record) + ": " + tildePath(t.Record.Cwd, os.Getenv("HOME")) + " has gone, so it woke in " + inFolder(dir))
+				}
 				s.watchWaking(id)
 				return
 			}
