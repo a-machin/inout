@@ -208,6 +208,15 @@ test('refused, as when InOut asks the user which tab it is in, it tries again an
   expect(f.kinds()).toEqual(['stream', 'stream', 'stream'])
 })
 
+test('a refusal does not count as a stream that worked, so the process runs as soon as the next is silent', async () => {
+  const f = fake()
+  await settle()
+  await f.say(f.last(), { end: 'refused', why: 'its tab is not back yet' })
+  await f.pass(2_000)
+  await f.pass(FIRST_LINE_MS)
+  expect(f.kinds()).toEqual(['stream', 'stream', 'process'])
+})
+
 test('with no stream to be had it runs the process, and tries a stream again when that ends', async () => {
   for (const how of ['cannot connect', 'an older InOut', 'silent', 'no streams in this Claude'] as const) {
     const f = fake({ noStreams: how === 'no streams in this Claude' })

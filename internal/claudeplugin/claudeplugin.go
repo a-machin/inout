@@ -88,7 +88,8 @@ func Current(dir string) bool {
 
 // Install makes dir hold exactly the shipped mod: files that differ are
 // rewritten, and anything else in dir is removed. A dir that has it whole is left
-// as it is, with what Claude Code has put there.
+// as it is, with what Claude Code has put there. Several may be at it at once: the
+// server, and each tab that starts.
 func Install(dir string) error {
 	if Current(dir) {
 		return nil
@@ -122,13 +123,16 @@ func Install(dir string) error {
 	var stale []string
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // another has put it in place, or removed it
+			}
 			return err
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
-		if !want[rel] {
+		if !want[rel] && !strings.HasPrefix(rel, newFile) { // one may be another Install's
 			stale = append(stale, p)
 		}
 		return nil
@@ -137,17 +141,19 @@ func Install(dir string) error {
 		return err
 	}
 	for _, p := range stale {
-		if err := os.Remove(p); err != nil {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 	return removeEmptyDirs(dir)
 }
 
-// replace puts data at dst whole or not at all, by way of a file in dir, which the
-// next Install removes if this one is killed.
+// newFile starts the name of a file replace hasn't put in place yet.
+const newFile = ".new-"
+
+// replace puts data at dst whole or not at all, by way of a file in dir.
 func replace(dir, dst string, data []byte) error {
-	f, err := os.CreateTemp(dir, ".new-")
+	f, err := os.CreateTemp(dir, newFile)
 	if err != nil {
 		return err
 	}

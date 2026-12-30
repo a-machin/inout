@@ -26,7 +26,15 @@ var testRun *testprocs.Run
 
 func TestMain(m *testing.M) {
 	testRun = testprocs.Guard()
-	testRun.Exit(m.Run())
+	// Where a holder looks for Claude's mod, and puts it if it isn't there.
+	state, err := os.MkdirTemp("", "io")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_STATE_DIR", state)
+	code := m.Run()
+	os.RemoveAll(state)
+	testRun.Exit(code)
 }
 
 // shortDir returns a temp dir short enough for a Unix socket path on macOS.
@@ -274,6 +282,13 @@ func TestHelloSaysDrafts(t *testing.T) {
 	if c := dial(t, start(t, "", "sleep", "5").opts.Socket); c.Hello().Drafts {
 		t.Error("sleep has drafts")
 	}
+}
+
+// The server that started it may be another build, which has written another mod.
+func TestAProgramFindsTheModItIsPointedAt(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", shortDir(t))
+	c := dial(t, start(t, "", "sh", "-c", `[ -f "$CLAUDE_CODE_PLUGIN_DIRS/hooks/watch.ts" ] && echo there || echo missing; sleep 5`).opts.Socket)
+	readUntil(t, c, "there")
 }
 
 func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {

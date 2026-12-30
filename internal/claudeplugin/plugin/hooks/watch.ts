@@ -240,8 +240,8 @@ async function give($: Engine, session: string, held: Held, turn: Turn, signal: 
 /** How a watcher ended: `failed` is a stream that never began. One InOut refuses is `other`: it would refuse the process too. */
 type End = 'renew' | 'replaced' | 'failed' | 'other'
 
-/** What a watcher ended with, whether it gave a delivery, and whether it's a stream given up on as it said nothing. */
-type Run = { end: End; delivered: boolean; late?: boolean }
+/** What a watcher ended with, whether it gave a delivery, and, of a stream, whether InOut said it's watching and whether it was given up on as it said nothing. */
+type Run = { end: End; delivered: boolean; began?: boolean; late?: boolean }
 
 /**
  * Listens for this session's deliveries and gives Claude each, once `turn` says no turn runs. It
@@ -271,8 +271,10 @@ export async function watchLoop($: Engine, session: string, turn: Turn, signal: 
       const startedAt = await $.clock.now()
       let run: Run = where ? await streamOnce($, where, session, turn, signal, held) : { end: 'failed', delivered: false }
       gaveUp ||= run.late === true
-      if (run.end !== 'failed') {
+      if (run.began) {
         tries = STREAM_TRIES
+      } else if (run.end !== 'failed') {
+        // InOut wouldn't give one yet, so there's no telling whether one would work.
       } else if (tries > 0) {
         tries--
       } else {
@@ -358,6 +360,7 @@ async function streamOnce($: Engine, where: Where, session: string, turn: Turn, 
         const said = parseSaid(line)
         if (said.watching) {
           run.end = 'other'
+          run.began = true
           waited.abort()
         }
         if (said.end !== undefined) {

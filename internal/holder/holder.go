@@ -153,6 +153,10 @@ func Run(o Options) error {
 	defer os.Remove(o.Socket)
 	defer ln.Close()
 
+	// The server has put it there, unless that's another build with another mod.
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		fmt.Fprintf(os.Stderr, "inout hold: couldn't write InOut's Claude mod to %s: %v\n", claudeplugin.Dir(), err)
+	}
 	cmd := exec.Command(o.Argv[0], o.Argv[1:]...)
 	cmd.Dir = o.Cwd
 	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, o.Inout)

@@ -74,6 +74,23 @@ func TestInstallRemovesStaleFiles(t *testing.T) {
 	}
 }
 
+// The server and each tab that starts may all put it there at once.
+func TestInstallsAtOnce(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mod")
+	errs := make(chan error)
+	for range 16 {
+		go func() { errs <- Install(dir) }()
+	}
+	for range 16 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if !Current(dir) {
+		t.Error("it isn't there whole")
+	}
+}
+
 // What Claude Code adds to the folder isn't taken away under it.
 func TestInstallLeavesAWholeOneAlone(t *testing.T) {
 	dir := t.TempDir()
