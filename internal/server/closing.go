@@ -70,7 +70,7 @@ func closingWorked(r store.TabRecord) bool {
 // record says.
 func (s *Server) closingDue(t *Tab, now time.Time) bool {
 	r := t.Record
-	if !closingWorked(r) || s.answering(r) || r.ClosingAnswers != nil && r.ClosingAnswers.Asked >= closingMost {
+	if !s.tabs.cfg().AskClosingQuestions || !closingWorked(r) || s.answering(r) || r.ClosingAnswers != nil && r.ClosingAnswers.Asked >= closingMost {
 		return false
 	}
 	quiet := sinceDone(r, now)
