@@ -95,7 +95,14 @@ func (c Computer) Plan(f File) (Plan, error) {
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
 		inFile, kept := p, false
 		if f.promptLeft(p) {
-			if p, kept = keepPrompt(p, here); kept {
+			mine, err := settings.RawValue(c.settingsFile(), "standingProjects")
+			if err != nil {
+				return Plan{}, err
+			}
+			if p, kept = keepPrompt(p, mine); p.Wrong != "" {
+				plan.Left = append(plan.Left, Left{label(inFile), "the one here has a prompt InOut can't read, which this would write over"})
+				continue
+			} else if kept {
 				plan.Kept = append(plan.Kept, Change{What: promptOf(p), Now: "the file doesn't have it, as it may have a password in it"})
 			} else {
 				plan.Left = append(plan.Left, Left{promptOf(p), "the file doesn't have it, as it may have a password in it, and there is none here to keep. Write one in Settings here"})

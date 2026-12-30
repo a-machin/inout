@@ -102,3 +102,42 @@ func TestASetupWithEveryPromptIsStillVersionOne(t *testing.T) {
 		t.Errorf("%s", data)
 	}
 }
+
+// Of two projects here with one name, InOut starts the first, whose prompt stays.
+func TestLoadingKeepsThePromptOfTheFirstOfTwo(t *testing.T) {
+	c := computer(t, "linux")
+	c.has(t, "settings.json", `{"standingProjects": [{"name": "Garden", "prompt": "the password is Madeup-1"}, {"name": "Garden", "prompt": "the password is Madeup-2"}]}`)
+	load(t, c, []byte(`{"inoutSetup": 2, "promptsLeftOut": ["Garden"], "settings": {"standingProjects": [{"name": "Garden", "cwd": "~"}]}}`))
+	if text := c.text("settings.json"); strings.Count(text, "Madeup-1") != 1 || strings.Count(text, "Madeup-2") != 1 {
+		t.Errorf("loaded as %s", text)
+	}
+}
+
+// What may be a prompt written wrong was left out like one, so it's kept too.
+func TestLoadingKeepsAMisspeltPrompt(t *testing.T) {
+	for _, prompt := range []string{`"promt": "use token Madeup-5 there"`, `"prompt": ["use token Madeup-5 there"]`} {
+		c := computer(t, "linux")
+		c.has(t, "settings.json", `{"standingProjects": [{"name": "Garden", `+prompt+`}]}`)
+		p := load(t, c, []byte(`{"inoutSetup": 2, "promptsLeftOut": ["Garden"], "settings": {"standingProjects": [{"name": "Garden", "cwd": "~"}]}}`))
+		if text := c.text("settings.json"); !strings.Contains(text, "Madeup-5") {
+			t.Errorf("%s\nloaded as %s", prompt, text)
+		}
+		if said := fmt.Sprintf("%+v %+v %+v %+v", p.Settings, p.Runs, p.Left, p.Kept); strings.Contains(said, "Madeup") {
+			t.Errorf("said %s", said)
+		}
+	}
+}
+
+// Undoing that load doesn't say the prompt it kept.
+func TestUndoingALoadDoesntSayTheKeptPrompt(t *testing.T) {
+	c := computer(t, "linux")
+	c.has(t, "settings.json", `{"standingProjects": [{"name": "Garden", "prompt": "the creds are sam / Madeup-5"}]}`)
+	load(t, c, []byte(`{"inoutSetup": 2, "promptsLeftOut": ["Garden"], "settings": {"standingProjects": [{"name": "Garden", "cwd": "~"}]}}`))
+	back, err := c.Back()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said := fmt.Sprintf("%+v", back); strings.Contains(fmt.Sprintf("%+v %+v", back.Settings, back.Runs), "Madeup") {
+		t.Errorf("said %s", said)
+	}
+}

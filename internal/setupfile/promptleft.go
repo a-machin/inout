@@ -25,7 +25,7 @@ func withoutPrompts(parts []settings.Part) (out, left []settings.Part) {
 		cut := false
 		for key, v := range fields {
 			// One that's misspelt may be a prompt too.
-			if !slices.Contains([]string{"name", "role", "cwd", "home"}, strings.ToLower(key)) && (secretWord().MatchString(text(v)) || LooksSecret("", v)) {
+			if !ownField(key) && (secretWord().MatchString(text(v)) || LooksSecret("", v)) {
 				delete(fields, key)
 				cut = true
 			}
@@ -44,24 +44,43 @@ func withoutPrompts(parts []settings.Part) (out, left []settings.Part) {
 }
 
 // keepPrompt is p, an always-there project from a setup that left its prompt
-// out, with the prompt it has here, and whether it has one.
-func keepPrompt(p settings.Part, here []settings.Part) (settings.Part, bool) {
+// out, with the prompt it has in here, the setting on this computer, and whether
+// it has one. What's under a name InOut doesn't know is kept too, as it may be
+// a prompt misspelt. Of two projects with the name, the first is the one InOut
+// starts, and the one that's written over.
+func keepPrompt(p settings.Part, here json.RawMessage) (settings.Part, bool) {
 	fields, ok := standingFields(p)
-	i := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
-	if !ok || i < 0 {
+	var list []json.RawMessage
+	if !ok || json.Unmarshal(here, &list) != nil {
 		return p, false
 	}
-	var mine settings.StandingProject
-	_ = json.Unmarshal(here[i].Raw, &mine) // it reads the prompt even when something else is the wrong kind
-	if mine.Prompt == "" {
+	for _, item := range list {
+		var it settings.StandingProject
+		_ = json.Unmarshal(item, &it) // one with a value of the wrong kind has its name
+		if !strings.EqualFold(strings.TrimSpace(it.Name), p.Entry[0]) {
+			continue
+		}
+		var mine map[string]json.RawMessage
+		kept := false
+		if json.Unmarshal(item, &mine) == nil {
+			for key, v := range mine {
+				if !ownField(key) && string(v) != `""` && string(v) != "null" {
+					fields[key], kept = v, true
+				}
+			}
+		}
+		if with, ok := standingPart(fields); ok && kept {
+			return with, true
+		}
 		return p, false
 	}
-	fields["prompt"], _ = json.Marshal(mine.Prompt)
-	with, ok := standingPart(fields)
-	if !ok {
-		return p, false
-	}
-	return with, true
+	return p, false
+}
+
+// ownField is whether key is a field of an always-there project that isn't its
+// prompt.
+func ownField(key string) bool {
+	return slices.Contains([]string{"name", "role", "cwd", "home"}, strings.ToLower(key))
 }
 
 // promptLeft is whether f says p's prompt was left out, and nobody has written
