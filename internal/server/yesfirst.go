@@ -154,7 +154,7 @@ func (s *Server) tabWords(r store.TabRecord) string {
 	if r.ProjectID != "" {
 		where = "in " + s.projectWords(r.ProjectID)
 	}
-	return fmt.Sprintf("%s, tab \x00%s\x00 %s", tabTitle(r), r.ID, where)
+	return fmt.Sprintf("%s\x00%s\x00 %s", tabTitle(r), r.ID, where)
 }
 
 // numbered is q as it's shown: with each tab's number, for tabWords, and how
@@ -162,7 +162,7 @@ func (s *Server) tabWords(r store.TabRecord) string {
 func (s *Server) numbered(q questionArgs) questionArgs {
 	parts := strings.Split(q.Body, "\x00")
 	for i := 1; i < len(parts); i += 2 {
-		parts[i] = s.numberOf(parts[i])
+		parts[i] = s.andNumber(parts[i])
 	}
 	q.Body = strings.Join(parts, "")
 	if q.now != "" {
@@ -171,7 +171,11 @@ func (s *Server) numbered(q questionArgs) questionArgs {
 	return q
 }
 
-func tabTitle(r store.TabRecord) string { return claude.OneLine(cmp.Or(r.Name, r.ID)) }
+// tabTitle is tab r's name, or its folder when it has none, as a shell may not.
+func tabTitle(r store.TabRecord) string {
+	home, _ := os.UserHomeDir()
+	return cmp.Or(claude.OneLine(r.Name), claude.OneLine(tildePath(r.Cwd, home)), "with no name")
+}
 
 func (s *Server) projectWords(id string) string {
 	if p, err := s.project(id); err == nil && p.Name != "" {
@@ -374,7 +378,7 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	where := "a new project called " + cmp.Or(name, filepath.Base(repo))
 	if found {
 		if main := s.tabs.mainID(p.ID); main != "" && p.Home == repo {
-			return q, fmt.Errorf("%s has a main agent already, in tab %s of %s", repo, main, p.ID)
+			return q, fmt.Errorf("%s has a main agent already, in %s of %s", repo, s.calledTab(main), s.projectWords(p.ID))
 		}
 		where = "the project " + claude.OneLine(p.Name)
 	}
@@ -465,7 +469,7 @@ func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	}
 	var does []string
 	if a.Name != nil {
-		does = append(does, "Name: "+tabTitle(r)+" → "+claude.OneLine(*a.Name))
+		does = append(does, "Name: "+cmp.Or(claude.OneLine(r.Name), "none")+" → "+claude.OneLine(*a.Name))
 	}
 	if a.Group != nil {
 		does = append(does, "Group: "+cmp.Or(claude.OneLine(r.Group), "none")+" → "+cmp.Or(claude.OneLine(*a.Group), "none"))
@@ -552,7 +556,7 @@ func (s *Server) mayTouchNow(op string, from, target store.TabRecord) error {
 	if err == nil || errors.Is(err, errNotOpenedHere) && s.hasYes(op, from.ID) {
 		return nil
 	}
-	said := fmt.Errorf("tab %s %w", s.numberOf(target.ID), err)
+	said := fmt.Errorf("%s %w", s.calledTab(target.ID), err)
 	if errors.Is(err, errNotOpenedHere) && yesFirst[op] != nil {
 		return needsYes{error: said}
 	}

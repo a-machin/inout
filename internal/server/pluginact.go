@@ -211,7 +211,7 @@ func (s *Server) stillThere(caller, tab string, p *plugin.Plugin, cmd plugin.Com
 // sayAct tells the user in the window they last used what from's session did.
 func (s *Server) sayAct(from store.TabRecord, did string) {
 	if w := s.lastUsed(); w != nil {
-		w.send(protocol.Message{Type: protocol.TypeInfo, Text: claude.OneLine(from.Name) + ": " + did})
+		w.send(protocol.Message{Type: protocol.TypeInfo, Text: tabTitle(from) + ": " + did})
 	}
 }
 

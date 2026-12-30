@@ -10,7 +10,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -277,7 +276,7 @@ func (s *Server) whoAsks(pid int) string {
 	if !ok {
 		return "a program outside InOut's tabs"
 	}
-	return fmt.Sprintf("%s, tab %s", claude.OneLine(r.Name), s.numberOf(id))
+	return tabTitle(r) + s.andNumber(id)
 }
 
 // usersOwn is whether the command process pid runs is the user's own doing: one
