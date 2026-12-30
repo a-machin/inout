@@ -49,6 +49,7 @@ func TestTyped(t *testing.T) {
 		{Name: "shop", Command: []string{"cargo", "run", "-p", "shop"}, Port: 4100, Repo: git, Folder: ".", Running: true},
 		{Name: "mock", Command: []string{"env", "MOCK=1", "yarn", "dev"}, Repo: git, Folder: ".", Running: true},
 		{Name: "jobs", Command: []string{"node", "worker.js"}, Port: 4200, Repo: git, Folder: ".", Running: true},
+		{Name: "lint", Command: []string{"env", "-C", "../garden", "make", "lint"}, Repo: git, Folder: "site", Running: true},
 		{Name: "builds", Command: []string{"watch", "-n", "5", "make", "build"}, Repo: git, Folder: ".", Running: true},
 	}
 	site, tagSite := filepath.Join(repo, "site"), filepath.Join(tags, "site")
@@ -71,7 +72,7 @@ func TestTyped(t *testing.T) {
 
 		{repo, "cargo run -p shop", "shop"},
 		{repo, "MOCK=1 PORT=4001 yarn dev -p 4001", "mock"},
-		{repo, "node worker.js --host box.local", "jobs"},
+		{repo, "node worker.js --host 127.0.0.1 -b :4300", "jobs"},
 		{site, ". ~/.nvm/nvm.sh && npm run dev", "web"},
 
 		{repo, "cargo run -p api", ""},
@@ -80,7 +81,14 @@ func TestTyped(t *testing.T) {
 		{repo, "yarn dev", ""},
 		{repo, "node worker.js 2024", ""},
 		{repo, "node worker.js -b main", ""},
+		{repo, "node worker.js -b 500", ""},
+		{repo, "node worker.js --host staging", ""},
+		{site, "export $(cat .env.staging | xargs) && npm run dev", ""},
+		{repo, "mailbox", ""},
+		{site, "../serve", ""},
 		{repo, "make build", ""},
+		{site, `eval "export APP=garden"; npm run dev`, ""},
+		{site, "make lint", ""},
 		{site, "DB_HOST=staging npm run dev", ""},
 		{site, ". ./.env.staging && npm run dev", ""},
 		{site, "set -a; source .env; set +a; npm run dev", ""},

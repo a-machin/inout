@@ -64,7 +64,7 @@ func which(r shellcmd.Run, list []Known) *Known {
 	for i := range list {
 		k := &list[i]
 		own := shellcmd.RunsWords(k.Command, r.Dir)
-		if len(own) == 0 || !sameProgram(own[0].Words[0], r.Words[0]) || !alike(own[0].Set, r.Set) {
+		if len(own) == 0 || own[0].Dir == "" || !sameProgram(own[0].Words[0], r.Words[0]) || !alike(own[0].Set, r.Set) {
 			continue
 		}
 		its, typed := own[0].Words[1:], r.Words[1:]
@@ -108,9 +108,10 @@ func sameProgram(a, b string) bool {
 	return a == b || filepath.Base(a) == filepath.Base(b) && (!filepath.IsAbs(a) || !filepath.IsAbs(b))
 }
 
-// setsPlace are the variables that change only where a server answers, or
-// whether it opens a browser. One like DB_HOST is another service's.
-var setsPlace = []string{"PORT", "HOST", "HOSTNAME", "BROWSER"}
+// setsPlace are the variables that change only where a server answers, whether
+// it opens a browser, or where its tools are found. One like DB_HOST is another
+// service's.
+var setsPlace = []string{"PORT", "HOST", "HOSTNAME", "BROWSER", "PATH"}
 
 // alike is whether a program with the variables typed is the server that has
 // its: any other difference could make it another site.
@@ -126,14 +127,13 @@ func alike(its, typed []string) bool {
 
 var (
 	portOptions = []string{"--port", "-p"}
-	// hostOptions take any name, and addressOptions, which mean other things to
-	// other programs, only what is plainly an address.
-	hostOptions    = []string{"--host", "--hostname", "--bind", "--addr", "--address"}
-	addressOptions = []string{"-H", "-b"}
-	bareOptions    = []string{"--", "--host", "--open", "--no-open", "--strictPort"}
+	// hostOptions count only with an address of this computer's, as they can
+	// mean other things, or name what a program connects to.
+	hostOptions = []string{"--host", "--hostname", "--bind", "--addr", "--address", "-H", "-b"}
+	bareOptions = []string{"--", "--host", "--open", "--no-open", "--strictPort"}
 
 	port     = regexp.MustCompile(`^(\d{2,5}|\$\{?\w*(?i:port)\w*\}?)$`)
-	address  = regexp.MustCompile(`^(localhost|[\d.]+|\[?::1?\]?)?(:\d{2,5})?$`)
+	address  = regexp.MustCompile(`^(localhost|\d+(\.\d+){3}|\[?::1?\]?)?(:\d{2,5})?$`)
 	barePort = regexp.MustCompile(`^((?:localhost|[\d.]+)?:)?(\d{4,5})$`)
 )
 
@@ -152,10 +152,8 @@ func saysWhere(option, value string) bool {
 		return false
 	case slices.Contains(portOptions, option):
 		return port.MatchString(value)
-	case slices.Contains(addressOptions, option):
-		return address.MatchString(value)
 	}
-	return slices.Contains(hostOptions, option)
+	return slices.Contains(hostOptions, option) && address.MatchString(value)
 }
 
 // noPort is args less what ends them by saying only where to answer. bare is

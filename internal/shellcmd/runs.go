@@ -73,15 +73,19 @@ func runsIn(src, dir string, set []string, depth int) []Run {
 			here.dir = ""
 		case "export":
 			for _, arg := range args {
-				if assignment.MatchString(arg) {
+				i := slices.IndexFunc(here.own, func(v string) bool { return strings.HasPrefix(v, arg+"=") })
+				switch {
+				case assignment.MatchString(arg):
 					pass(arg)
-				}
-				for _, v := range here.own {
-					if strings.HasPrefix(v, arg+"=") {
-						pass(v)
-					}
+				case i >= 0:
+					pass(here.own[i])
+				default: // set who knows where, or what $(cat .env) says
+					pass(Unknown)
 				}
 			}
+		case "eval":
+			out = append(out, runsOf(c.words, here.dir, here.set, depth)...)
+			pass(Unknown)
 		case ".", "source":
 			if len(args) == 0 || !leavesSite(args[0]) {
 				pass(Unknown)
@@ -108,13 +112,23 @@ func runsOf(words []string, dir string, set []string, depth int) []Run {
 		return nil
 	}
 	set = append(slices.Clone(set), own...)
+	starter := ""
 	for i, w := range all[:len(all)-len(words)] {
-		switch opt, _, _ := strings.Cut(w, "="); {
-		case w == "watch" || w == "xargs": // which run it again and again
-			return []Run{{Words: all[i:], Set: set, Dir: dir}}
-		case opt == "--chdir" || opt == "-C" || opt == "-D": // env's and sudo's
+		if _, starts := starters[filepath.Base(w)]; starts {
+			starter = filepath.Base(w)
+		}
+		opt, _, _ := strings.Cut(w, "=")
+		letters := ""
+		if strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") {
+			letters = w
+		}
+		switch {
+		case starter == "watch" || starter == "xargs": // which run it again and again
+			return []Run{{Words: append([]string{starter}, all[i+1:]...), Set: set, Dir: dir}}
+		case opt == "--chdir", starter == "env" && strings.Contains(letters, "C"), starter == "sudo" && strings.Contains(letters, "D"):
 			dir = ""
-		case w == "-i" || w == "-" || opt == "-u" || opt == "--unset" || opt == "--ignore-environment":
+		}
+		if starter == "env" && (strings.ContainsAny(letters, "iuS") || w == "-" || opt == "--unset" || opt == "--ignore-environment" || opt == "--split-string") {
 			set = append(set, Unknown)
 		}
 	}

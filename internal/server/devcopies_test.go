@@ -184,9 +184,15 @@ func TestACopyIsLetThroughOnceTheServerHasStopped(t *testing.T) {
 
 // What the spend list says of its length holds for the longest there can be.
 func TestWhatASessionIsToldOfACopyIsShort(t *testing.T) {
-	long := strings.Repeat("recipe-photos/", 20)
+	for _, long := range []string{strings.Repeat("recipe-photos/", 20), strings.Repeat("é", 70), strings.Repeat("🥨", 70), "it's " + strings.Repeat("a b", 40)} {
+		copyTextIsShort(t, long)
+	}
+}
+
+func copyTextIsShort(t *testing.T, long string) {
+	t.Helper()
 	for _, state := range []string{devUp, devStarting, devSilent} {
-		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 40), from: long, branch: long, commit: "1a2b3c4", elsewhere: true, others: 12}
+		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: true, others: 12}
 		if n := len(c.full()); n > 600 {
 			t.Errorf("%s: %d characters, over 150 tokens: %s", state, n, c.full())
 		}

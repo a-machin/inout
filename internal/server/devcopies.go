@@ -109,7 +109,7 @@ func (s *Server) devCopy(a devAsk) string {
 		elsewhere: root != "" && r.Root != "" && root != r.Root, others: len(s.devOthers(r, a.caller, a.user))}
 	if c.at == "" {
 		c.at = "tab " + cmp.Or(s.numberOf(r.Tab), r.Tab)
-	} else if len(c.at) > 40 {
+	} else if len(c.at) > 36 {
 		c.at = fmt.Sprintf("port %d", r.Entry.Port)
 	}
 	return s.spend.Text(spend.DevServerCopy, c.full(), c.short())
@@ -134,9 +134,9 @@ func (c devCopyText) is() string {
 }
 
 func (c devCopyText) full() string {
-	text := fmt.Sprintf("InOut stopped this before any of it ran: %s %s, from %s", c.name, c.is(), devservers.Quote([]string{endOf(c.from, 60)}))
+	text := fmt.Sprintf("InOut stopped this before any of it ran: %s %s, from %s", c.name, c.is(), endOf(devservers.Quote([]string{c.from}), 60))
 	if c.branch != "" {
-		text += " (branch " + endOf(c.branch, 30)
+		text += " (branch " + endOf(devservers.Quote([]string{c.branch}), 30)
 		if c.commit != "" {
 			text += ", started at " + c.commit
 		}
@@ -160,8 +160,12 @@ func (c devCopyText) full() string {
 }
 
 func (c devCopyText) short() string {
-	return fmt.Sprintf("Not run: %s %s. `inout dev restart %s` runs yours. For both: `%s <command>`.",
-		c.name, strings.NewReplacer(" already", "", "doesn't answer", "silent").Replace(c.is()), c.name, ownCopy)
+	then := "Use that one"
+	if c.elsewhere || c.state == devSilent {
+		then = "`inout dev restart " + c.name + "` runs yours"
+	}
+	return fmt.Sprintf("Not run: %s %s. %s. For both: `%s <command>`.",
+		c.name, strings.NewReplacer(" already", "", "doesn't answer", "silent").Replace(c.is()), then, ownCopy)
 }
 
 // endOf is text, or the end of it when it's longer than most.
