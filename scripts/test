@@ -347,7 +347,7 @@ done
 GOFLAGS="${GOFLAGS:-} -buildvcs=false -trimpath"
 export GOFLAGS
 # Run from a tab, the tests would find the InOut the tab is in.
-bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
+bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_STATE_DIR -u INOUT_CONFIG_DIR -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
 
 # keeper starts scripts/testkeep with its arguments. It's built once, and again
 # when its source changes, as go run takes a second or two each time on a busy

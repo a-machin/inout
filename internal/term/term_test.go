@@ -28,6 +28,7 @@ func startHolder(t *testing.T, cols, rows int, argv ...string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state")) // the holder looks there for what it gives Claude
 	o := holder.Options{
 		ID: "t1", Argv: argv, Cwd: dir, Cols: cols, Rows: rows,
 		Env:    []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, "PS1=$ "},
