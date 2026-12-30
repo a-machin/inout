@@ -129,3 +129,23 @@ func TestNoChangeOfToolsIsToldOfWithNoneMissing(t *testing.T) {
 		t.Errorf("with no tools to add, told %d times and asked %d", told.Load(), asked(f))
 	}
 }
+
+// A session set up for another InOut than its tab's is refused each time, and
+// what it's refused for can't change while it runs, so it asks no more.
+func TestPluginToolsArentAskedForAgainOnceRefused(t *testing.T) {
+	startFake(t)
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	s := &server{tab: "tab1", rulesMissing: true, toolsMissing: true}
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		defer close(done)
+		s.addToolsLater(ctx, sdk.NewServer(&sdk.Implementation{Name: "inout"}, nil))
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it's still asking")
+	}
+}

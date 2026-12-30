@@ -39,7 +39,7 @@ func TestStuckNotesHoldUpNoOtherProject(t *testing.T) {
 	first := ask("alpha")
 	select {
 	case <-stuck:
-	case <-time.After(10 * time.Second):
+	case <-time.After(busy):
 		t.Fatal("alpha's notes never started")
 	}
 	second := ask("alpha")
@@ -48,7 +48,7 @@ func TestStuckNotesHoldUpNoOtherProject(t *testing.T) {
 		if beta.err != nil || ts.Get(beta.id) == nil {
 			t.Fatalf("beta's notes: %+v", beta)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(busy):
 		t.Fatal("beta's notes waited for alpha's")
 	}
 	select {

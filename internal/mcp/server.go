@@ -523,7 +523,8 @@ var firstRetry, longestRetry = time.Second, time.Minute
 
 // addToolsLater asks for the plugins' tools until the server answers, and has it
 // give their instructions with a hook, as this server's own went out without
-// them and can't be sent again.
+// them and can't be sent again. It stops when it's refused for pointing at two
+// InOuts, as this process's environment stays as it is.
 func (s *server) addToolsLater(ctx context.Context, m *sdk.Server) {
 	for wait := firstRetry; ; wait = min(2*wait, longestRetry) {
 		select {
@@ -532,15 +533,17 @@ func (s *server) addToolsLater(ctx context.Context, m *sdk.Server) {
 		case <-time.After(wait):
 		}
 		try, cancel := context.WithTimeout(ctx, toolsWait)
+		var rules, tools error
 		if s.rulesMissing {
-			_, err := s.pluginInstructions(try, true)
-			s.rulesMissing = err != nil
+			_, rules = s.pluginInstructions(try, true)
+			s.rulesMissing = rules != nil
 		}
 		if s.toolsMissing {
-			s.toolsMissing = s.addPluginTools(try, m) != nil
+			tools = s.addPluginTools(try, m)
+			s.toolsMissing = tools != nil
 		}
 		cancel()
-		if !s.rulesMissing && !s.toolsMissing {
+		if !s.rulesMissing && !s.toolsMissing || errors.Is(rules, client.ErrTwoInOuts) || errors.Is(tools, client.ErrTwoInOuts) {
 			return
 		}
 	}

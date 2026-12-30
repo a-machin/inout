@@ -80,11 +80,17 @@ func StartedFrom(dir string) ([]Proc, error) {
 }
 
 // tooBroad is whether programs that aren't a test's or a throwaway's could
-// have s in their command line: it isn't a holder's with an id, nor a folder
-// inside a temporary one, as when the variable it's made from was empty.
+// have s in their command line. It's only safe when it's a folder inside a
+// temporary one, with the / after it, or a holder's id with the space after it:
+// an empty variable gives neither, and without its end one name is the start of
+// others.
 func tooBroad(s string) bool {
-	if id, isHolder := strings.CutPrefix(s, "hold --id"); isHolder {
-		return strings.TrimSpace(id) == ""
+	if id, isHolder := strings.CutPrefix(s, "hold --id "); isHolder {
+		id, ended := strings.CutSuffix(id, " ")
+		return !ended || id == "" || strings.Contains(id, " ")
+	}
+	if !strings.HasSuffix(s, "/") {
+		return true
 	}
 	for _, temp := range []string{"/tmp", "/private/tmp", os.TempDir()} {
 		if in, err := filepath.Rel(temp, s); err == nil && in != "." && in != ".." && !strings.HasPrefix(in, "../") {
@@ -94,29 +100,42 @@ func tooBroad(s string) bool {
 	return true
 }
 
+// containing is the processes of all whose command line contains s, and those
+// they started that don't, or an error when s could be in anyone's.
+func containing(s string, all []Proc) (matched, started []int, err error) {
+	if tooBroad(s) {
+		return nil, nil, fmt.Errorf("%q could be in the command line of a program that isn't the test's", s)
+	}
+	is := map[int]bool{}
+	for _, p := range all {
+		if strings.Contains(p.Command, s) {
+			is[p.PID] = true
+			matched = append(matched, p.PID)
+		}
+	}
+	for _, p := range all {
+		if is[p.PPID] && !is[p.PID] {
+			started = append(started, p.PID)
+		}
+	}
+	return matched, started, nil
+}
+
 // KillContaining sends SIGKILL to every process whose command line contains
 // s, which should be a test's own temp folder so nothing else matches, and
 // first to the process group of each process they started (a holder's
 // program leads its own group). It panics when s could be in anyone's: with an
 // empty folder that was every program of whoever ran the tests.
 func KillContaining(s string) {
-	if tooBroad(s) {
-		panic(fmt.Sprintf("KillContaining(%q) would end programs that aren't the test's", s))
+	matched, started, err := containing(s, List())
+	if err != nil {
+		panic(err)
 	}
-	all := List()
-	matched := map[int]bool{}
-	for _, p := range all {
-		if strings.Contains(p.Command, s) {
-			matched[p.PID] = true
-		}
+	for _, pid := range started {
+		syscall.Kill(-pid, syscall.SIGKILL)
+		syscall.Kill(pid, syscall.SIGKILL)
 	}
-	for _, p := range all {
-		if matched[p.PPID] && !matched[p.PID] {
-			syscall.Kill(-p.PID, syscall.SIGKILL)
-			syscall.Kill(p.PID, syscall.SIGKILL)
-		}
-	}
-	for pid := range matched {
+	for _, pid := range matched {
 		syscall.Kill(pid, syscall.SIGKILL)
 	}
 }
