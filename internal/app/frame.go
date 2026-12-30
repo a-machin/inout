@@ -64,6 +64,8 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 			right = "arranging"
 		} else if m.stepping() {
 			right = "rewinding"
+		} else if m.mode == modeCopy {
+			right = "copy mode"
 		} else if m.mode == modeGrab {
 			right = "pick a letter"
 		}
