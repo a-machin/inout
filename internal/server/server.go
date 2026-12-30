@@ -102,6 +102,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	records = prepareStart(tabs, records)
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
+	srv.away.load() // before a window can say hello
 	srv.watchersBack = time.Now().Add(watcherWait)
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
@@ -109,6 +110,14 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		defer close(restored)
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
+	}()
+	go func() {
+		<-restored // so a budget reached meanwhile finds its sessions
+		if !tabs.isClosed() {
+			srv.budgets.ready.Store(true)
+			srv.checkBudgets()
+			srv.startCarry()
+		}
 	}()
 	srv.spend.Log = paths.TokenUse()
 	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
@@ -145,12 +154,17 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		log.Printf("server: can't start the projects' activity clocks: %v", err)
 	}
 	srv.wg.Add(1)
+	go srv.watchAway()
+	srv.wg.Add(1)
 	go srv.runAutoArchive()
 	srv.wg.Add(1)
 	go srv.runSleep()
 	srv.wg.Add(1)
+	go srv.runStages()
+	srv.wg.Add(1)
 	go srv.watchMemory()
 	go srv.watchForums()
+	go srv.watchWaits()
 	go srv.renewOldViews()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -183,6 +197,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
 	srv.closeMains()
+	srv.waits.stop()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -418,6 +433,8 @@ type Server struct {
 	// click; zero when none has since the server started.
 	lastInput time.Time
 
+	away awayState // when a window was last used, kept over restarts (away.go); it has its own lock
+
 	// clock is time.Now unless a test says otherwise; upd is the updater,
 	// nil when this build doesn't update itself.
 	clock func() time.Time
@@ -431,6 +448,7 @@ type Server struct {
 	windowLeft  chan struct{}
 
 	sides    sides    // the side view of each tab that has one
+	stages   stages   // how far along each session is (stages.go)
 	splits   splits   // the tabs that share the session panel
 	lastTabs lastTabs // each project's last tab, still to be saved
 
@@ -440,8 +458,9 @@ type Server struct {
 
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
-	notify func(title, text, sound string)
-	told   toldTabs
+	notify   func(title, text, sound string)
+	told     toldTabs
+	quietBut focusMode // focusmode.go
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -455,6 +474,7 @@ type Server struct {
 	host *plugin.Host
 	// spend is asked before anything of the server's own spends tokens.
 	spend         *spend.Gate
+	same          *samePlaces // which sessions have changed the same place
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -551,12 +571,24 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// waits is what sessions wait for (waits.go).
+	waits waitList
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
 	// signOut and limit are Claude's sign-in having failed and a usage limit
 	// (see stopsall.go).
 	signOut, limit stopsAll
+	// finish is the sessions asked to finish up and stop (see finishup.go).
+	finish finishing
+	// finishLeft is the files being written of where those got to.
+	finishLeft sync.WaitGroup
+	// usage is how much of the week is gone (see usage.go).
+	usage usageKept
+	// budgets is what each project may use of the week (see budget.go).
+	budgets budgets
+	// carry is when stopped sessions carry on (see carryat.go).
+	carry carrying
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// looking is held by whoever is finding out what is left to do in
@@ -574,7 +606,13 @@ type Server struct {
 	// closing is the tabs being closed with their archived project,
 	// until their removal is noted; under closingMu.
 	closingMu sync.Mutex
-	closing   map[string]closingTab
+	// holds is the tabs that close once their session has answered its closing
+	// questions, and holdMost how long that may take, 0 for closingHoldMost;
+	// under holdMu.
+	holdMu   sync.Mutex
+	holds    map[string]*closingHold
+	holdMost time.Duration
+	closing  map[string]closingTab
 	// mainMu is held by project-grow, project-create carrying on in a
 	// project, project-close, move-tab and ensureMain (which also opens a
 	// session while holding it) from checking who is a project's main
@@ -723,6 +761,16 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		Say:      s.say,
 		Gone:     s.pluginGone,
 	})
+	s.same = newSamePlaces(s)
+	// The windows show whether sessions are told, so they hear of a change.
+	s.spend.Changed(func(spend.Level) {
+		if s.begin() {
+			go func() {
+				defer s.wg.Done()
+				s.resendTabs()
+			}()
+		}
+	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onSaid(s.saidMoved)
@@ -739,8 +787,14 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	})
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
+	s.loadFinish()
+	s.loadUsage()
+	s.loadCarry()
 	s.registerClaudeCalls()
 	s.registerReport()
+	s.registerTests()
+	s.registerWaits()
+	s.waits.load()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()
@@ -749,6 +803,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.callsBy["act"] = s.act
 	s.registerAlwaysAsked()
 	s.calls["themes"] = s.themesCall
+	s.calls["usage"] = s.usageGiven
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
@@ -917,9 +972,19 @@ func (s *Server) pickedIn(ask string) (*client, string) {
 // for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
+	s.mu.Unlock()
+}
+
+// usedByHand is a key, a click or a paste in window c. Only that ends a time
+// away: a window also asks for things by itself, such as the main harness it
+// opens on.
+func (s *Server) usedByHand(c *client) {
+	s.used(c)
+	if s.away.used(s.now().Unix()) {
+		s.cameBack()
+	}
 }
 
 // greeted puts window c, which has just said hello, last in the order of
@@ -1060,6 +1125,7 @@ func (s *Server) stop(how int) {
 // goroutines.
 func (s *Server) close() {
 	s.host.Stop()
+	s.waits.stop()
 	s.mu.Lock()
 	close(s.done)
 	clients := s.clientList()
@@ -1068,6 +1134,7 @@ func (s *Server) close() {
 		c.drop()
 	}
 	s.wg.Wait()
+	s.finishLeft.Wait()
 	s.history.close()
 	s.tabs.closedTabs.close()
 }
@@ -1404,6 +1471,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	labels := map[string]roleLabel{}
 	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
+	same := s.same.all(list)
 	for i, tab := range list {
 		r := tab.Record
 		// A shell is running when a command has the pty; any other kind's
@@ -1413,13 +1481,17 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID)}
+		st := s.stages.of(r.ID)
+		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
+			info.SamePlace = same[r.ID]
+			info.SameUntold = len(info.SamePlace) > 0 && s.same.low()
 		}
 		if r.Role != "" {
 			if _, ok := labels[r.Role]; !ok {
@@ -1432,6 +1504,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Closing = s.closingOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it
@@ -1484,7 +1557,11 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
+	for i := range facts {
+		facts[i].Budget = s.budgetSays(facts[i].ID)
+		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
+	}
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }
 
 // countPluginFlags adds to each project's counts the tabs only a plugin has

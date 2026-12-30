@@ -149,7 +149,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 	// A project's tab goes as the project is archived; the global one stays.
 	all, _ = c.askTab("q5", "", "fake.all")
 	here, _ = c.askTab("q6", "ab-700", "fake.here")
-	if err := srv.archiveProject("ab-700"); err != nil {
+	if err := srv.archiveProject("ab-700", nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 5*time.Second, "the archived project's tab to close", func() bool { return ts.Get(here) == nil })

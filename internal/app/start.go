@@ -90,4 +90,5 @@ func (m *Model) startOnHarness() {
 	} else if m.scopeFits() {
 		m.goToShell(shell)
 	}
+	m.startedOn = m.shell.float
 }

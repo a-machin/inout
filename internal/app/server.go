@@ -165,9 +165,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.noteMoved(msg.Projects)
 		m.project, m.projects = msg.Project, msg.Projects
+		m.focusTold(msg.FocusMode) // first: it says whose news the list has
 		m.applyTabs(msg.Tabs, was)
 		m.programHintsChanged(hints)
 		m.recordTabs()
+		m.pointsTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -288,6 +290,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypePoints:
+		m.pointsArrived(msg)
 	case protocol.TypeToast:
 		if msg.Name == "InOut" && m.reopenTab == "" && !strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.reopenAsked = "" // how the server says there's nothing to open again
@@ -303,6 +307,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.popupArrived(msg)
 	case protocol.TypeAsk:
 		m.askArrived(msg)
+	case protocol.TypeFinishUp:
+		m.finish = msg.Finish
+	case protocol.TypeCarryAt:
+		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
@@ -315,10 +323,14 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.harnessArrived(msg)
 	case protocol.TypeSpaceTab:
 		m.scopeArrived(msg.ID, msg.Tab)
+	case protocol.TypeAway:
+		m.awayCame(msg.Away)
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+	case protocol.TypeClosingHold:
+		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
@@ -406,7 +418,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			added = append(added, t.ID)
 		}
 	}
-	if m.mode == modeRename && !has(m.tabs, m.renaming) {
+	if m.mode == modeRename && m.budgeting == "" && m.carrying == nil && !has(m.tabs, m.renaming) {
 		m.mode, m.input = modeTab, nil
 	}
 	start, on := m.startTab(), m.focused

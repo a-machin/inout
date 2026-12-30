@@ -100,7 +100,7 @@ func TestWhyAnArchivedProjectsTabsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.update(ids["a"], func(r *store.TabRecord) bool { r.ProjectID = p.ID; return true })
-	if err := srv.archiveProject(p.ID); err != nil {
+	if err := srv.archiveProject(p.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the tab in the history", func() bool { return len(ts.ClosedTabs()) == 1 })

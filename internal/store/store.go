@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -77,6 +78,8 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
+	// ClosingAnswers isn't about Closing, the tab closing.
+	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
 	// were then. It is never changed. nil is a tab no agent was started in, or
 	// a Claude from before it was kept. One that came back as a shell keeps
@@ -147,6 +150,12 @@ type TabRecord struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing. It is replaced, never changed.
 	Acted *protocol.Acted `json:"acted,omitempty"`
+	// Points is what the user said to the tab's Claude in messages that had
+	// several things in them, oldest first, less anything that looks like a
+	// secret. It is replaced, never changed.
+	Points []protocol.PointList `json:"points,omitempty"`
+	// PointsMade is how many there have been, which the next one's Tag goes by.
+	PointsMade int `json:"pointsMade,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`
@@ -157,6 +166,13 @@ type TabRecord struct {
 	// lost, until something runs in the shell it came back as.
 	LastRan   string `json:"lastRan,omitempty"`
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Tests is what's known of the failures in the last run of scripts/test in
+	// the tab, "" with none, and TestsAt when that ended (unix seconds).
+	Tests   string `json:"tests,omitempty"`
+	TestsAt int64  `json:"testsAt,omitempty"`
+	// TestRun is the last run of scripts/test in the tab that says how its
+	// files did, nil for none. It is replaced, never changed.
+	TestRun *stage.Run `json:"testRun,omitempty"`
 	// Ran is the shell's last command and how it went, nil for a shell that
 	// doesn't mark them. It is replaced, never changed.
 	Ran *protocol.ShellRun `json:"ran,omitempty"`
@@ -195,6 +211,24 @@ type AgentNotes struct {
 	Notes   []string `json:"notes,omitempty"`
 	At      int64    `json:"at,omitempty"`
 	Cleared []string `json:"cleared,omitempty"`
+}
+
+// ClosingAnswers is a session's answers to its closing questions, the conversation
+// they're from and when it gave them, and how often InOut has asked by itself.
+// It is replaced, never changed.
+type ClosingAnswers struct {
+	Session string   `json:"session,omitempty"`
+	Answers []string `json:"answers,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Asked   int      `json:"asked,omitempty"`
+	// Cost is what that turn used, nil when it couldn't be read.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is what the turn asked at At used.
+type ClosingCost struct {
+	claude.ClosingCost
+	At int64 `json:"at,omitempty"`
 }
 
 // Said is what an agent other than Claude says it's doing: with the signal it

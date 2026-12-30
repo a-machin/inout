@@ -5,6 +5,7 @@ package app
 // actions, fuzzy matched on the query.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // tabNumberScore ranks a tab found by its number above any name match.
@@ -327,10 +329,19 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
+		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
+			continue
+		}
 		stopped := 0
 		if a == keys.CarryOn {
 			if stopped = m.toCarryOn(); stopped == 0 {
 				continue
+			}
+		}
+		finish := ""
+		if a == keys.FinishUp {
+			if finish = m.finishLabel(a.Label()); finish == "" {
+				continue // nothing is working, and nobody has been asked
 			}
 		}
 		score := fuzzy(q, a.Label())
@@ -338,10 +349,18 @@ func (m *Model) paletteResults() []palItem {
 			score = max(score, fuzzy(q, was))
 		}
 		if score >= 0 {
-			label := a.Label()
+			label := cmp.Or(finish, a.Label())
 			if a == keys.ReloadAllTabs {
 				if n := m.olderTabs(); n > 0 {
 					label += " · " + strconv.Itoa(n) + " on an older build"
+				}
+			}
+			if a == keys.LeaveFocus {
+				label += m.focusCount()
+			}
+			if a == keys.CarryOnAt {
+				if at := m.carryFor(m.viewed()); at != 0 {
+					label = "Carry on at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
 				}
 			}
 			if stopped > 0 {

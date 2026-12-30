@@ -144,6 +144,9 @@ func (p *catchupPage) HoverAt(m *Model, x, y int) hoverSpot {
 	if y == 0 {
 		return m.pageCloseHover(p, x, y)
 	}
+	if y == catchupTop {
+		return rowSpot(1, y, m.slotRect(p).W-2)
+	}
 	i := p.rowAt(m, y)
 	if i < 0 {
 		return hoverSpot{}

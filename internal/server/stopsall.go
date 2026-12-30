@@ -301,19 +301,57 @@ func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 	}
 }
 
-// toCarryOn is the sessions carryOnStopped starts again.
-func (s *Server) toCarryOn() []*Tab {
-	now := s.now()
-	return s.tabsWhere(func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, now) })
-}
-
 // carryOnStopped starts again every session that the sign-in failing stopped,
 // and those left stopped at a limit that has lifted, and says how that went. A
 // asked for it, so it goes into one a window is on too.
 func (s *Server) carryOnStopped() string {
-	tabs := s.toCarryOn()
+	tabs, errs := s.carryOnLeft(func(store.TabRecord) bool { return true })
 	if len(tabs) == 0 {
 		return "No session is waiting to be carried on"
+	}
+	return s.saidCarriedOn(tabs, errs)
+}
+
+// carryOnForAgent is carryOnStopped once the user has said yes to an agent. It
+// leaves out what mayCarryOn does.
+func (s *Server) carryOnForAgent() string {
+	tabs, errs := s.carryOnLeft(s.mayCarryOn)
+	if len(tabs) == 0 {
+		return "None carried on: " + s.noneToCarryOn()
+	}
+	return s.saidCarriedOn(tabs, errs)
+}
+
+// mayCarryOn reports whether an agent may have r carried on, which it can't in
+// a project that the user or a budget has asked to stop.
+func (s *Server) mayCarryOn(r store.TabRecord) bool { return !s.stopsNow(s.carryProject(r)) }
+
+// toCarryOn is the sessions carryOnForAgent starts again.
+func (s *Server) toCarryOn() []*Tab {
+	return s.tabsWhere(func(r store.TabRecord) bool { return s.leftStopped(r) && s.mayCarryOn(r) })
+}
+
+// noneToCarryOn is why toCarryOn has none.
+func (s *Server) noneToCarryOn() string {
+	if len(s.tabsWhere(s.leftStopped)) > 0 {
+		return "the sessions that stopped are in projects the user or a budget has asked to stop. The user can start them, with \"Carry on stopped sessions\" in the palette"
+	}
+	return "no session is waiting to be carried on"
+}
+
+// leftStopped reports whether r's Claude stopped as its sign-in failed, or is
+// still stopped at a limit that has lifted.
+func (s *Server) leftStopped(r store.TabRecord) bool {
+	return signedOut(r) || leftAtLimit(r, s.now())
+}
+
+// carryOnLeft is carryOnStopped for the sessions that in is true of: those it
+// typed into, and why not for each.
+func (s *Server) carryOnLeft(in func(store.TabRecord) bool) ([]*Tab, []error) {
+	left := func(r store.TabRecord) bool { return s.leftStopped(r) && in(r) }
+	tabs := s.tabsWhere(left)
+	if len(tabs) == 0 {
+		return nil, nil
 	}
 	// If A hasn't signed in they all stop again, and A is told so again.
 	s.signOut.mu.Lock()
@@ -325,9 +363,19 @@ func (s *Server) carryOnStopped() string {
 	errs := make([]error, len(tabs))
 	var all sync.WaitGroup
 	for i, t := range tabs {
-		all.Go(func() { errs[i] = s.typeCarryOn(t) })
+		all.Go(func() {
+			errs[i] = s.typeCarryOn(t, left)
+			if r, ok := s.tabs.listedRecord(t.Record.ID); errs[i] != nil && ok && !in(r) {
+				errs[i] = errors.New("is in a project that has just been asked to stop")
+			}
+		})
 	}
 	all.Wait()
+	return tabs, errs
+}
+
+// saidCarriedOn says how starting tabs again went, errs being why not for each.
+func (s *Server) saidCarriedOn(tabs []*Tab, errs []error) string {
 	started, not := 0, []string{}
 	for i, err := range errs {
 		if err == nil {
@@ -369,17 +417,24 @@ func (s *Server) whichTab(r store.TabRecord) string {
 	return name + " in " + claude.OneLine(cmp.Or(s.projectName(r.ProjectID), r.ProjectID))
 }
 
-// typeCarryOn types carryOnText into tab and presses Enter, if its Claude is
-// at an empty prompt box. It's looked at on the tab's input goroutine, right
-// before typing. An error is why not, to follow "it".
-func (s *Server) typeCarryOn(tab *Tab) error {
+// typeCarryOn types carryOnText into tab, if stopped is still true of it. An
+// error is why not, to follow "it".
+func (s *Server) typeCarryOn(tab *Tab, stopped func(store.TabRecord) bool) error {
+	return s.typeResting(tab, carryOnText, stopped)
+}
+
+// typeResting types text into tab and presses Enter, if its Claude is at an
+// empty prompt box and rests is still true of it. It's looked at on the tab's
+// input goroutine, right before typing. An error is why not, to follow "it".
+// Whoever calls it has leave to spend what that turn costs.
+func (s *Server) typeResting(tab *Tab, text string, rests func(store.TabRecord) bool) error {
 	id := tab.Record.ID
 	// A may have just signed in there.
 	time.Sleep(time.Until(tab.Keyed.Add(drawWait)))
 	try := func(in *tabInput) error {
 		tab := s.tabs.Get(id)
 		switch {
-		case tab == nil || !signedOut(tab.Record) && !leftAtLimit(tab.Record, s.now()):
+		case tab == nil || !rests(tab.Record):
 			return errors.New("isn't stopped any more")
 		case !s.up(id) || !claudeAtPrompt(tab):
 			return errNoPrompt
@@ -392,15 +447,16 @@ func (s *Server) typeCarryOn(tab *Tab) error {
 		if boxHeld(tab) || !s.claimStart(id) {
 			return errors.New("was just typed in")
 		}
+		s.tabs.typedFor(id, text)
 		in.withTerm(s, func(tm *term.Term) {
-			tm.Paste(carryOnText)
+			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
 		return nil
 	}
 	var taken atomic.Bool // by the typing, or by giving up on it
 	done := make(chan error, 1)
-	queued := s.input(id, carryOnText, func(in *tabInput) {
+	queued := s.input(id, text, func(in *tabInput) {
 		if taken.CompareAndSwap(false, true) {
 			done <- try(in)
 		}

@@ -97,7 +97,7 @@ func TestCarryOnAfterALimit(t *testing.T) {
 		outs[key] = out
 		return id
 	}
-	stop("1B1", time.Hour)
+	first := stop("1B1", time.Hour)
 	stop("1C1", time.Minute) // it may be about to
 	stop("1D1", -time.Hour)
 	unknown := stop("1E1", 0)
@@ -111,6 +111,9 @@ func TestCarryOnAfterALimit(t *testing.T) {
 		t.Fatalf("it says %q", got)
 	}
 	eventually(t, busy, "carry on", func() bool { return typed(outs["1B1"]) == "carry on\n" })
+	if ts.isHis(first, "carry on") {
+		t.Error("it's taken for a message of the user's")
+	}
 	if s := typed(outs["1C1"]) + typed(outs["1D1"]) + typed(outs["1E1"]); s != "" {
 		t.Errorf("typed %q into the others", s)
 	}

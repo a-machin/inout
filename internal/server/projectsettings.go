@@ -50,6 +50,7 @@ func (s *Server) projectSettings(id string) settings.Project {
 	defer s.projectSetMu.Unlock()
 	if s.readProjectSettings(id) {
 		s.tellProjectSettings(s.windows()) // the ticker won't see a change now
+		go s.checkBudgets()
 	}
 	return s.projectSet[id].set
 }
@@ -109,6 +110,7 @@ func (s *Server) checkProjectSettings() {
 	}
 	if changed {
 		s.tellProjectSettings(s.windows())
+		go s.checkBudgets()
 	}
 }
 
@@ -413,5 +415,6 @@ func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmp
 func (s *Server) projectSettingsMoved(id string) {
 	if s.readProjectSettings(id) {
 		s.tellProjectSettings(s.windows())
+		go s.checkBudgets()
 	}
 }

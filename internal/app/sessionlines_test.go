@@ -562,3 +562,165 @@ func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
 		t.Errorf("a shell's block %q", got)
 	}
 }
+
+// everythingOn is a session with every line the block can have under its state
+// line, and its points.
+func everythingOn() sessionFacts {
+	return sessionFacts{Now: sessionNow, CarryAt: sessionNow.Add(time.Hour).Unix(), Projects: []protocol.ProjectInfo{{ID: "p", Name: "Recipe app", Budget: "The week is at 85%. Stopped by your budget."}}, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) {
+		tab.State, tab.Tool, tab.ProjectID = "idle", "", "p"
+		tab.Waits = []protocol.Wait{{ID: "w", What: "offline-mode to reach main", Since: ago(5 * time.Minute), Until: sessionNow.Add(time.Hour).Unix()}}
+		tab.Closing = &protocol.Closing{Answers: []string{"the login page on a phone", "the cache is only cleared at midnight", ""}, At: ago(time.Minute)}
+		tab.Stage, tab.StageWhy = "build", "3 files not committed, changed since its last tests"
+		tab.Tests, tab.TestsAt = "TestSave and TestLoad failed before this session changed anything, and still do, TestOpen fails since", ago(time.Minute)
+		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true,
+			Points: []protocol.Point{{Text: "the map", State: "done"}, {Text: "colours", State: "disagreed"}, {Text: "search"}}}}
+	}), Same: []samePlace{{"2 Photo upload", protocol.SamePlace{File: "src/keys.go", Func: "handleKey"}}, {"3 Login page", protocol.SamePlace{File: "src/save.go"}}}}
+}
+
+// With everything on at once, in a block of any height, nothing the block has
+// without those lines and matters more is pushed out: what the session asks
+// and how full its context is, and unless it's short what it's doing.
+func TestTheBlockWithEverythingOn(t *testing.T) {
+	const ask = "Drop the old box, or keep it beside the new one until everybody has moved over?"
+	draw := func(f sessionFacts, h int) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), f, 40, h) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	for name, change := range map[string]func(*protocol.TabInfo){
+		"nothing asked": func(*protocol.TabInfo) {},
+		"asks, with no summary on low": func(tab *protocol.TabInfo) {
+			tab.State, tab.NeedsYou, tab.Record, tab.LastPrompt = "needs_you", ask+" Nobody has asked for it.", nil, ""
+		},
+		"asks":    func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", ask },
+		"flagged": func(tab *protocol.TabInfo) { tab.Look = ask },
+	} {
+		all := everythingOn()
+		all.Tab = withTab(all.Tab, change)
+		bare := sessionFacts{Now: all.Now, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.Tool = "idle", "" })}
+		bare.Tab = withTab(bare.Tab, change)
+		all.SummariesOff = strings.Contains(name, "low")
+		bare.SummariesOff = all.SummariesOff
+		for h := 5; h <= 40; h++ {
+			got, without := draw(all, h), draw(bare, h)
+			// What's cut to a row says so, or ends on something whole.
+			if strings.Contains(got, "You said") && !strings.Contains(got, "1 done") && !strings.Contains(got, "\nYou said 3 things · 1 no answer\n") ||
+				strings.Contains(got, "Waiting for") && !strings.Contains(got, "until") && !strings.Contains(got, "…") ||
+				strings.Contains(got, "The week is") && !strings.Contains(got, "budget.") && !strings.Contains(got, "…") {
+				t.Errorf("%s, in %d rows, a line is cut without saying so:\n%s", name, h, got)
+			}
+			if n := strings.Count(got, "\n") + 1; n > h {
+				t.Errorf("%s, %d rows in %d:\n%s", name, n, h, got)
+			}
+			keeps := []string{"Context 38%"}
+			if name != "nothing asked" {
+				keeps = append(keeps, strings.Fields(all.Tab.NeedsYou+" "+all.Tab.Look)...)
+			} else if h >= sameRoom+3 { // with room for a row of each
+				keeps = append(keeps, "Now:")
+			}
+			for _, word := range keeps {
+				if strings.Contains(without, word) && !strings.Contains(got, word) {
+					t.Errorf("%s, in %d rows, lost %q:\n%s\n-- without:\n%s", name, h, word, got, without)
+					break
+				}
+			}
+		}
+		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "Waiting for offline-mode") || name == "nothing asked" && !strings.Contains(got, "Not tested:") || !strings.Contains(got, "Carrying on at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
+			t.Errorf("%s, with room for all of it:\n%s", name, got)
+		}
+	}
+}
+
+// The points and the closing answers each have a row from the height where
+// there's one for everything, and at every height above it: the lines under the
+// state line take their second rows after that.
+func TestThePointsAndClosingAnswersKeepARow(t *testing.T) {
+	notes := func(tab *protocol.TabInfo) { tab.AgentNotes = []string{"Try it on a phone"} }
+	for name, c := range map[string]struct {
+		change          func(*protocol.TabInfo)
+		points, closing int // the first height with each
+	}{
+		"no notes": {func(*protocol.TabInfo) {}, 11, 15},
+		"a note":   {notes, 11, 17},
+	} {
+		f := everythingOn()
+		f.Tab = withTab(f.Tab, c.change)
+		for h := 5; h <= 45; h++ {
+			var out []string
+			for _, l := range blockLines(theme.Default(), f, 40, h) {
+				out = append(out, l.text())
+			}
+			got := strings.Join(out, "\n")
+			if has := strings.Contains(got, "You said 3 things"); has != (h >= c.points) {
+				t.Errorf("%s, in %d rows, the points show: %v\n%s", name, h, has, got)
+			}
+			if has := strings.Contains(got, "2 closing answers") || strings.Contains(got, "Not tested:"); has != (h >= c.closing) {
+				t.Errorf("%s, in %d rows, the closing answers show: %v\n%s", name, h, has, got)
+			}
+		}
+	}
+}
+
+func stagedTab() protocol.TabInfo {
+	return withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.Stage, t.StageWhy, t.StageAt = "passed", "the 12 tests it ran passed on what's committed", ago(58*time.Minute)
+	})
+}
+
+func TestTheBlockSaysHowFarAlong(t *testing.T) {
+	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 80); got[2] != "Passed at 10:02: the 12 tests it ran passed on what's committed" {
+		t.Errorf("%q", got[2])
+	}
+	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 33); got[2] != "Passed at 10:02: the 12 tests it" || got[3] != "ran passed on what's committed" {
+		t.Errorf("33 wide: %q", got[2:4])
+	}
+	for _, stage := range []string{"", "a later InOut's"} {
+		tab := withTab(stagedTab(), func(t *protocol.TabInfo) { t.Stage = stage })
+		if got := strings.Join(lineTexts(sessionFacts{Tab: tab, Now: sessionNow}, 80), "\n"); strings.Contains(got, "12 tests") {
+			t.Errorf("stage %q:\n%s", stage, got)
+		}
+	}
+}
+
+// A session's question isn't pushed out by how far along it is.
+func TestStageGivesWayToAQuestion(t *testing.T) {
+	for _, ask := range []func(*protocol.TabInfo){
+		func(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "Which colour?" },
+		func(t *protocol.TabInfo) { t.Look = "Which colour?" },
+	} {
+		for h, want := range map[int]bool{5: false, 9: false, 10: true} {
+			var out []string
+			for _, l := range blockLines(theme.Default(), sessionFacts{Tab: withTab(stagedTab(), ask), Now: sessionNow}, 60, h) {
+				out = append(out, l.text())
+			}
+			got := strings.Join(out, "\n")
+			if !strings.Contains(got, "Which colour?") || strings.Contains(got, "Passed at ") != want {
+				t.Errorf("%d rows:\n%s", h, got)
+			}
+		}
+	}
+}
+
+// The row has the word only where the whole name fits beside it, and what's
+// clicked at the right doesn't move for it.
+func TestTheRowSaysHowFarAlong(t *testing.T) {
+	h := sessionWindow(t, "k", sessionTabs())
+	row := func(w int) string {
+		r := listRow{Kind: lrSession, Group: "sessions", Num: 2, Left: "5K1 Text box", Right: "◌2m 38%", Stage: "build"}
+		return ansi.Strip(h.m.drawListRow(r, w, true, false, false))
+	}
+	if got := row(35); got != " 2 5K1 Text box       build ◌2m 38%" {
+		t.Errorf("%q", got)
+	}
+	for w := 20; w < 45; w++ {
+		got := row(w)
+		if ansi.StringWidth(got) != w || !strings.HasSuffix(got, "◌2m 38%") {
+			t.Errorf("%d wide: %q", w, got)
+		}
+		if strings.Contains(got, "build") && !strings.Contains(got, "5K1 Text box ") {
+			t.Errorf("%d wide, the name is cut for it: %q", w, got)
+		}
+	}
+}

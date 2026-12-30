@@ -50,14 +50,15 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 // do more, sends more to a model, or could leave the user without their keys.
 var (
 	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "standingProjects", "plugins",
-		"tokenUse"}
+		"tokenUse", "askClosingQuestions"}
 	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
 		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
 		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice",
 		"model", "reopenTabs", "scrollback", "sleepAfterHours", "archiveAfterHours", "harness.freshAfterMinutes", "contextWindows",
 		"improvements.day", "improvements.time"}
 	// Nothing in a project's own settings asks, so a new one has to be fit for that.
-	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours"}
+	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours",
+		"weekBudget", "weekBudgetStop"} // raising or clearing weekBudget asks, by what it was (the server's budget.go)
 )
 
 func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {

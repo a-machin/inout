@@ -60,6 +60,7 @@ func (s *Server) runSleep() {
 		case <-s.done:
 			return
 		case <-tick.C:
+			s.askQuiet(s.now()) // before one sleeps, which would lose what's cached
 			s.sleepIdle(s.now())
 		}
 	}
