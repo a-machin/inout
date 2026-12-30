@@ -348,8 +348,8 @@ func (s *Server) leftStopped(r store.TabRecord) bool {
 // carryOnLeft is carryOnStopped for the sessions that in is true of: those it
 // typed into, and why not for each.
 func (s *Server) carryOnLeft(in func(store.TabRecord) bool) ([]*Tab, []error) {
-	left := s.leftStopped
-	tabs := s.tabsWhere(func(r store.TabRecord) bool { return left(r) && in(r) })
+	left := func(r store.TabRecord) bool { return s.leftStopped(r) && in(r) }
+	tabs := s.tabsWhere(left)
 	if len(tabs) == 0 {
 		return nil, nil
 	}
@@ -363,7 +363,12 @@ func (s *Server) carryOnLeft(in func(store.TabRecord) bool) ([]*Tab, []error) {
 	errs := make([]error, len(tabs))
 	var all sync.WaitGroup
 	for i, t := range tabs {
-		all.Go(func() { errs[i] = s.typeCarryOn(t, left) })
+		all.Go(func() {
+			errs[i] = s.typeCarryOn(t, left)
+			if r, ok := s.tabs.listedRecord(t.Record.ID); errs[i] != nil && ok && !in(r) {
+				errs[i] = errors.New("is in a project that has just been asked to stop")
+			}
+		})
 	}
 	all.Wait()
 	return tabs, errs

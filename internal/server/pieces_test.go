@@ -3,6 +3,7 @@ package server
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,4 +115,17 @@ func TestAnAgentsCarryOnLeavesAStoppedProject(t *testing.T) {
 	}
 	srv.carryOnStopped()
 	eventually(t, busy, "the user's own to start it", func() bool { return typed(out) == "carry on\n" })
+}
+
+// One whose project is asked to stop after it was picked isn't typed into.
+func TestCarryOnLooksAgainBeforeItTypes(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Working)
+	signOut(t, srv, ts, id)
+	var stopped atomic.Bool
+	tabs, errs := srv.carryOnLeft(func(store.TabRecord) bool { return !stopped.Swap(true) })
+	if len(tabs) != 1 || errs[0] == nil || !strings.Contains(errs[0].Error(), "just been asked to stop") {
+		t.Errorf("picked %d, and said %v", len(tabs), errs)
+	}
+	leftAlone(t, srv, id, out, "asked to stop meanwhile")
 }
