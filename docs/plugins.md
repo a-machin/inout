@@ -6,7 +6,7 @@ This document is for anyone writing a plugin for InOut. It covers what a plugin 
 
 A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on a session's row, in the Session block and in the bottom bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change. Below, "in the bar" means a tab in its own right, which column 2 lists, and not a float, a panel or a space tab. "The strip" is the bottom bar. Both names are from before the window had columns, and are still the ones the API uses.
 
-Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab. If it finds InOut's socket another way, it can ask for the projects (`projects-list`, with `tabs.read`), and any other call it makes as a tab is refused with a reason. The same goes for what it starts.
+Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab. If it finds InOut's socket another way, it can ask for the projects (`projects-list`, with `tabs.read`). It's in no tab, so a call that gives a tab as its `caller` and does or reads anything as that tab is refused, with a reason. The same goes for what it starts, unless that runs apart from it, as in tmux.
 
 A key the person using InOut presses for a plugin goes from the app (which looks the key up) to the server (a `command` message) to the plugin (a `command/run` notification). A Claude tool call goes from Claude to `inout mcp` to the server to the plugin (an `mcp/call` request) and back the same way.
 
@@ -271,7 +271,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 
 | Permission | Lets a plugin |
 | --- | --- |
-| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes |
+| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes. Also ask for every project, archived ones too: its name, ticket, what it's about and the repo it's the home of |
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule below |

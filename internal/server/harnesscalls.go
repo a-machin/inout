@@ -217,10 +217,12 @@ const (
 func (s *Server) registerHarnessCalls() {
 	s.callsBy["projects-list"] = func(caller string, pid int, _ json.RawMessage) (any, error) {
 		// Any session may list projects, and a plugin's program; it only reads.
-		if _, ok := s.pluginProgram(pid); !ok {
-			if _, err := s.callerRecord("projects-list", caller); err != nil {
+		if of, ok := s.pluginProgram(pid); ok {
+			if err := notForPlugin(of, "projects-list"); err != nil { // it may have named no tab
 				return nil, err
 			}
+		} else if _, err := s.callerRecord("projects-list", caller); err != nil {
+			return nil, err
 		}
 		return s.projectsList(), nil
 	}

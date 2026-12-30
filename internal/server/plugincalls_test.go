@@ -82,6 +82,7 @@ func TestAPluginsProgramReadsTheProjectsAndNothingElse(t *testing.T) {
 				"settings":       map[string]any{"set": map[string]any{"vim": true}},
 				"forum-read":     nil,
 				"whoami":         nil,
+				"ask":            questionArgs{Title: "Install Tally?", Yes: "install it", Own: true},
 				"hook":           hookArgs{PID: pid, Event: claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}},
 			} {
 				m := call(op, ids["harness"], args)
@@ -118,5 +119,9 @@ func TestAPluginThatMayntReadTabsIsRefusedTheProjects(t *testing.T) {
 	callsFrom(t, pids["own"])
 	if err := srv.notItsTab(protocol.Message{Op: "projects-list", Caller: ids["harness"]}, nil); err == nil || !strings.Contains(err.Error(), "tabs.read") {
 		t.Errorf("got %v", err)
+	}
+	// One that names no tab isn't looked at there.
+	if _, err := srv.run(protocol.Message{Op: "projects-list", PID: pids["own"]}); err == nil || !strings.Contains(err.Error(), "tabs.read") {
+		t.Errorf("naming no tab: %v", err)
 	}
 }

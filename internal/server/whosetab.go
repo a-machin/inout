@@ -171,7 +171,7 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	}
 	pid := peerPID(conn)
 	if of, ok := s.pluginProgram(pid); ok {
-		return notForPlugin(of, m)
+		return notForPlugin(of, m.Op)
 	}
 	// After a restart its program can call before its tab is back.
 	for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(m.Caller) && time.Now().Before(until); {
