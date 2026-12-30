@@ -115,7 +115,7 @@ func (f *goesForm) answered(m *Model, g *protocol.Goes) {
 		case g.Why != "":
 			m.notice = upperFirst(g.Why)
 		case !up:
-			m.notice = "The goes have started. \"Compare the ways a job was tried\" in the palette shows them"
+			m.notice = "The sessions have started. \"Compare the ways a job was tried\" in the palette shows them"
 		}
 		if up {
 			m.openGoes(g.Set)
