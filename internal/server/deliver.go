@@ -539,9 +539,7 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	}
 	// Not as a session starts: that starts no turn, so it would sit with it.
 	if e.Name != "SessionStart" {
-		if ended, ids := s.takeEnded(caller, false); ended != "" {
-			texts, ans.Waits = append(texts, ended), ids
-		}
+		texts, ans.Waits = s.withEnded(texts, caller)
 	}
 	for _, x := range now {
 		texts = append(texts, x.Text)

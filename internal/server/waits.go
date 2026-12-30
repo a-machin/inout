@@ -1040,6 +1040,16 @@ func (s *Server) takeEnded(tab string, typed bool) (text string, ids []string) {
 	return strings.Join(texts, " "), ids
 }
 
+// withEnded is texts with what came of tab's ended waits, for a hook to give,
+// and which waits those are.
+func (s *Server) withEnded(texts []string, tab string) ([]string, []string) {
+	ended, ids := s.takeEnded(tab, false)
+	if ended = s.spend.Text(spend.WaitEnded, ended, ended); ended != "" {
+		texts = append(texts, ended)
+	}
+	return texts, ids
+}
+
 // typedGiven forgets the ended waits that were typed into tab before at, when
 // it started a turn or ended one.
 func (s *Server) typedGiven(tab string, at time.Time) {
