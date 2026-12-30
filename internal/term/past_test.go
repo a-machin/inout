@@ -200,6 +200,7 @@ func TestClearLetsGoOfPastScreens(t *testing.T) {
 	}{
 		"clear": {"clear", true}, "reset": {"reset", true}, "with a flag": {"clear -x", true},
 		"command clear": {"command clear", true}, "its path": {"/usr/bin/clear", true}, "a semicolon": {"clear;", true}, "what clear is": {"command -v clear", false},
+		"a script of the same name": {"./reset", false}, "one in a folder": {"scripts/reset --hard", false}, "more than the mark has room for": {"command clear -x ;", false},
 		"clear before something else": {"clear && claude", false}, "claude": {"claude", false}, "a name like it": {"clear-cache", false},
 	} {
 		t.Run(name, func(t *testing.T) {

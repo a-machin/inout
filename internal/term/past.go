@@ -1,7 +1,6 @@
 package term
 
 import (
-	"path"
 	"strings"
 	"time"
 
@@ -84,14 +83,20 @@ func (t *Term) Past(from, by int, ago time.Duration) (past.Screen, bool) {
 // for what it showed before as well. One that something else follows ("clear &&
 // claude") ends too late to tell what came before it.
 func clears(run shellmarks.Run) bool {
-	words := strings.Fields(strings.TrimRight(run.Words, "; \t"))
+	words := strings.Fields(run.Words)
+	if len(words) > 3 {
+		return false // the marks give no more than four, so there may be others
+	}
+	words = strings.Fields(strings.TrimRight(run.Words, "; \t"))
 	if len(words) > 1 && words[0] == "command" {
 		words = words[1:]
 	}
 	if !run.Ended || len(words) == 0 {
 		return false
 	}
-	if name := path.Base(words[0]); name != "clear" && name != "reset" {
+	switch words[0] { // not any path: ./reset is a script of Ash's
+	case "clear", "reset", "/usr/bin/clear", "/usr/bin/reset":
+	default:
 		return false
 	}
 	for _, w := range words[1:] {

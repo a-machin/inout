@@ -66,7 +66,9 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 func (m *Model) leavingStill(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
-		m.leftPast.clicked = m.termID()
+		// A command's question that waited for rewinding to end has just opened
+		// under the pointer, and takes a click at once at any other time.
+		return m.mode == modeConfirm && m.confirm.asked != "" && m.now().Sub(m.leftPast.out) < typingPause
 	case tea.MouseWheelMsg:
 		if m.now().Sub(m.leftPast.wheel) >= wheelOn || !m.overSessions(msg.X, msg.Y) {
 			return false
@@ -79,15 +81,11 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 			return false
 		}
 		m.leftPast.key = ""
-		held := m.now().Sub(left.at) <= heldOn
-		if !held && left.clicked != "" && left.clicked != m.termID() {
-			return false // Ash has gone to another session: it's for that one
-		}
 		key := msg.String()
 		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) >= enterHeld {
 			return false
 		}
-		if !held {
+		if m.now().Sub(left.at) > heldOn {
 			m.notice = "Pause before pressing " + shortKey(key) + " again" // pressed, not held: say why nothing comes of it
 		}
 		m.leftPast.key, m.leftPast.at = key, m.now()
@@ -216,6 +214,7 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 // elsewhere: a click on the screen's edge or a pane let go ends it too, by
 // changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
+	defer func() { m.leftPast.out = m.now() }()
 	stop := func(why string) {
 		if m.notice != "" && m.notice != notice {
 			why = m.notice
@@ -317,10 +316,10 @@ func (s pastSent) opened(m *Model) bool {
 
 // leftPast is the key Ash left rewinding with.
 type leftPast struct {
-	key     string
-	at      time.Time // when it was last pressed
-	wheel   time.Time // when they left, or the wheel last ran on
-	clicked string    // the terminal there was at the last click since
+	key   string
+	at    time.Time // when it was last pressed
+	wheel time.Time // when they left, or the wheel last ran on
+	out   time.Time // when rewinding ended, however it did
 }
 
 const (

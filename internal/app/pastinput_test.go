@@ -818,7 +818,9 @@ func TestAPluginsKeyAfterThePrefixFromAPastScreen(t *testing.T) {
 // was for the past screen or rewinding's bar isn't its answer, or any pop-up's.
 func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 	for name, end := range map[string]func(p *pastTable){
-		"copied": func(p *pastTable) { p.input(key("v"), key("y")) },
+		"left by esc":             func(p *pastTable) { p.input(key("esc"), key("esc")) },
+		"copied, then the prefix": func(p *pastTable) { p.input(key("v"), key("y"), key("ctrl+b")) },
+		"copied":                  func(p *pastTable) { p.input(key("v"), key("y")) },
 		"by itself": func(p *pastTable) {
 			p.update(tea.WindowSizeMsg{Width: 150, Height: 45})
 			p.take()
@@ -834,8 +836,8 @@ func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 				}
 				end(p)
 				p.server(askMsg("q1", true))
-				if p.m.mode != modeConfirm || p.m.pastEnded.IsZero() {
-					t.Fatalf("mode %v, ended %v", p.m.mode, p.m.pastEnded)
+				if p.m.mode != modeConfirm {
+					t.Fatalf("mode %v", p.m.mode)
 				}
 				sweep := func() {
 					lines := strings.Split(p.plain(), "\n")
@@ -858,41 +860,6 @@ func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 					t.Error("no click answers it after a pause")
 				}
 			})
-		}
-	}
-}
-
-// esc that left a past screen isn't the esc pressed at another session Ash has
-// clicked since, unless it's still held down.
-func TestTheKeyThatLeavesIsForgottenAtAnotherSession(t *testing.T) {
-	for _, c := range []struct {
-		after time.Duration
-		goes  bool
-	}{{50 * time.Millisecond, false}, {300 * time.Millisecond, true}} {
-		p := startPastTable(t)
-		p.update(tea.WindowSizeMsg{Width: 170, Height: 45})
-		p.take()
-		p.rewind(false)
-		p.input(key("esc"))
-		x, y := -1, -1 // the second session's row
-		for i, line := range strings.Split(p.plain(), "\n") {
-			if at := strings.Index(line, "logs"); i > 0 && at >= 0 && y < 0 {
-				x, y = ansi.StringWidth(line[:at])+1, i
-			}
-		}
-		p.update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		p.update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-		p.take()
-		p.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 40, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}})
-		if p.m.termID() != "b" {
-			t.Fatalf("at %q", p.m.termID())
-		}
-		p.got = nil
-		p.now = p.now.Add(c.after)
-		p.update(key("esc"))
-		p.take()
-		if got := len(p.got) != 0; got != c.goes {
-			t.Errorf("%v after: given %v", c.after, p.got)
 		}
 	}
 }
