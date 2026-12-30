@@ -534,7 +534,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	if err := json.NewDecoder(nc).Decode(&reply); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.Error, "can't tell whether this program is running in tab") {
+	if !strings.Contains(reply.Error, "can't tell whether this program is running in the tab main,") {
 		t.Fatalf("answered %+v", reply)
 	}
 	if ts.Get(id) == nil {

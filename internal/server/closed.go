@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -517,7 +516,7 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.reopened(got)
 	if r := got.Tab.Record; r.FloatShell {
 		// No tab comes for the window to wait for.
-		c.fail(m.ID, "That conversation is open in the shell "+claude.OneLine(r.Name))
+		c.fail(m.ID, "That conversation is open in the shell "+tabTitle(r))
 		c.showShell(r)
 		return
 	}

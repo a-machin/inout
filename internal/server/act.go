@@ -88,7 +88,7 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 	if what.On == acts.Nothing && a.On != "" {
 		return nil, fmt.Errorf("%s is about no tab or project, so leave out %q", what.Name, a.On)
 	}
-	ask := protocol.Act{Name: what.Name, By: claude.OneLine(from.Name), Side: a.Side}
+	ask := protocol.Act{Name: what.Name, By: tabTitle(from), Side: a.Side}
 	switch what.On {
 	case acts.Tab:
 		if ask.Tab = from.ID; a.On == "" && what.Name == acts.RenameTab {
@@ -124,7 +124,8 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 		}
 		if got, err = s.actHere(from, pid, &ask, a); err == nil {
 			if w := s.lastUsed(); w != nil {
-				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + got.Said})
+				said := strings.Replace(got.Said, ", as tab "+ask.Tab, "", 1) // the id is for the agent
+				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + said})
 			}
 		}
 	} else {
@@ -268,7 +269,7 @@ func (s *Server) actProject(from store.TabRecord, named string) (string, error) 
 // have for it.
 func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a actRequest) (protocol.Act, error) {
 	was, _ := s.tabs.listedRecord(ask.Tab)
-	name := claude.OneLine(was.Name)
+	name := tabTitle(was)
 	var got protocol.Act
 	switch ask.Name {
 	case acts.RenameTab:
@@ -279,7 +280,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if _, err := s.asCall("update-tab", from.ID, map[string]string{"id": ask.Tab, "name": to}); err != nil {
 			return got, err
 		}
-		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(name))}
+		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(claude.OneLine(was.Name)))}
 	case acts.MoveTab:
 		to, err := s.actProject(store.TabRecord{}, a.Project)
 		if err != nil {
@@ -355,7 +356,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		}
 		ask.Tab = b["id"].(string)
 		r, _ := s.tabs.listedRecord(ask.Tab)
-		if name = claude.OneLine(r.Name); b["existing"] == true {
+		if name = tabTitle(r); b["existing"] == true {
 			return protocol.Act{Said: name + " is open already, as tab " + ask.Tab}, nil
 		}
 		got = protocol.Act{Said: name + " is open again, as tab " + ask.Tab}

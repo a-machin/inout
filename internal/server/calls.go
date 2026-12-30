@@ -815,13 +815,33 @@ func mainIn(list []*Tab, project string) string {
 }
 
 // numberOf is tab id's number in its list on screen (a float's is its
-// tab's), or its id when it isn't in one.
+// tab's), "" when it isn't in one, as a main agent isn't.
 func (s *Server) numberOf(id string) string {
 	id = s.lookTab(id)
 	if n := s.numbering()(id); n > 0 {
 		return fmt.Sprint(n)
 	}
-	return id
+	return ""
+}
+
+// calledTab is tab id in a refusal: "tab 3", or "the tab kitchen" for one with
+// no number.
+func (s *Server) calledTab(id string) string {
+	if n := s.numberOf(id); n != "" {
+		return "tab " + n
+	}
+	if r, ok := s.tabs.listedRecord(id); ok {
+		return "the tab " + tabTitle(r)
+	}
+	return "tab " + id
+}
+
+// andNumber is ", tab 3" to follow tab id's name, "" for one with no number.
+func (s *Server) andNumber(id string) string {
+	if n := s.numberOf(id); n != "" {
+		return ", tab " + n
+	}
+	return ""
 }
 
 // numbering is a tab's number as the window's list shows it: its place in

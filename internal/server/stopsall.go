@@ -355,13 +355,13 @@ const namedAtMost = 3
 // whichTab is r's name, with its project when other tabs have that name, and
 // its number there too when that's the same.
 func (s *Server) whichTab(r store.TabRecord) string {
-	name := claude.OneLine(r.Name)
-	same := s.tabsWhere(func(o store.TabRecord) bool { return o.ID != r.ID && claude.OneLine(o.Name) == name })
+	name := tabTitle(r)
+	same := s.tabsWhere(func(o store.TabRecord) bool { return o.ID != r.ID && tabTitle(o) == name })
 	if len(same) == 0 {
 		return name
 	}
 	if slices.ContainsFunc(same, func(t *Tab) bool { return t.Record.ProjectID == r.ProjectID }) {
-		name += ", tab " + s.numberOf(r.ID)
+		name += s.andNumber(r.ID)
 	}
 	if r.ProjectID == "" {
 		return name + " at the top level"

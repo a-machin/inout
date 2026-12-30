@@ -111,8 +111,8 @@ func serveSocket(t *testing.T, answers map[string]any) (string, *socketServer) {
 	return socket, s
 }
 
-// A main agent's call comes from its own tab, as the server checks that it
-// does: the fake there makes it and hands the answer back.
+// A tab's call comes from that tab, as the server checks that it does: the
+// fake there makes it and hands the answer back.
 func TestCallFromATab(t *testing.T) {
 	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]any{"project": "garden", "tab": "t8"}})
 	state := t.TempDir()
@@ -124,9 +124,12 @@ func TestCallFromATab(t *testing.T) {
 	if err := callFrom("t7", "project-create", map[string]any{"name": "Garden\nplot"}, &made); err != nil {
 		t.Fatal(err)
 	}
+	if err := callFrom("t7", "session-notes", map[string]any{"notes": []string{"x"}}, nil); err != nil {
+		t.Errorf("a call whose answer isn't wanted: %v", err)
+	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	if made.Tab != "t8" || len(srv.calls) != 1 || srv.calls[0].Caller != "t7" || string(srv.calls[0].Args) != `{"name":"Garden\nplot"}` {
+	if made.Tab != "t8" || len(srv.calls) != 2 || srv.calls[0].Caller != "t7" || string(srv.calls[0].Args) != `{"name":"Garden\nplot"}` {
 		t.Fatalf("got %+v, the server %+v", made, srv.calls)
 	}
 }

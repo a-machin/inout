@@ -246,10 +246,10 @@ func (s *Server) registerHarnessCalls() {
 			if a.ID == "" || errors.Is(err, errNotMain) {
 				return nil, needsYes{error: errors.New("only the harness or a main agent can move a tab")}
 			}
-			return nil, fmt.Errorf("tab %s %w", s.numberOf(a.ID), err)
+			return nil, fmt.Errorf("%s %w", s.calledTab(a.ID), err)
 		}
 		if a.ID != caller && family(tabRecords(s.tabs.Listed()), a.ID)[caller] {
-			return nil, fmt.Errorf("tab %s has this session's own tab under it, which would move too", s.numberOf(a.ID))
+			return nil, fmt.Errorf("%s has this session's own tab under it, which would move too", s.calledTab(a.ID))
 		}
 		said, err := s.moveTab(a.ID, a.Project)
 		if err == nil {
@@ -1255,7 +1255,7 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 		if r.ProjectID != project || r.Closing || r.PanelOf != "" || r.FloatOf != "" {
 			continue
 		}
-		name := cmp.Or(r.Name, r.ID)
+		name := tabTitle(r)
 		switch {
 		case listed[r.ID]:
 		case s.tabs.isHeldAside(r.ID):
