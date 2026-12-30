@@ -274,6 +274,10 @@ func TestADoubleClickInSettingsIsOneClick(t *testing.T) {
 			toKeys(t, h, keys.Forum)
 			h.press("right", "t")
 		}, "Use it for", "keys", `{"forum":"prefixt"}`},
+		"a swap of two keys": {`{"vim":false}`, func(t *testing.T, h *harness) {
+			toKeys(t, h, keys.Forum)
+			h.press("right", "t")
+		}, "Swap them", "keys", `{"forum":"prefixt","new-tab":"prefixf"}`},
 		"the usual key, which costs another its own": {`{"keys":{"new-tab":"ctrl+p","zoom":"ctrl+t"}}`, func(t *testing.T, h *harness) {
 			toKeys(t, h, keys.NewTab)
 			h.press("enter", "esc")
@@ -489,5 +493,24 @@ func TestACountOfWhatsFurtherOnIsntItsWords(t *testing.T) {
 		if got := withoutCount(says); got != want {
 			t.Errorf("%q is %q, want %q", says, got, want)
 		}
+	}
+}
+
+// A press reads what's on screen, and the window is only drawn for it when
+// something has come since.
+func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	h.m.placeGroup("Look")
+	x, y := wordCell(t, h, "Projects column") // which draws it
+	c := *h.m.canvas.CellAt(x, y)
+	c.Content = "#"
+	h.m.canvas.SetCell(x, y, &c)
+	if says := h.m.saysAt(x, y); !strings.Contains(says, "#") {
+		t.Errorf("it was drawn again, to say %q", says)
+	}
+	h.press("down")
+	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects column") {
+		t.Errorf("after a key it's still what was on screen before: %q", says)
 	}
 }

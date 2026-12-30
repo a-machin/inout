@@ -178,7 +178,9 @@ func (m *Model) saysAt(x, y int) string {
 	if s.W == 0 || s.frame {
 		return "" // a card is clicked again to open it
 	}
-	m.View() // what's on screen can be older than what a click acts on
+	if m.undrawn {
+		m.View() // what's on screen is older than what a click acts on
+	}
 	var out strings.Builder
 	for y := s.Y; y < s.Y+s.H; y++ {
 		for x := s.X; x < s.X+s.W; x++ {
