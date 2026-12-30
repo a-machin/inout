@@ -179,7 +179,7 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 	case settings.FromMain:
 		r.from, r.source = fromMain, "From the main settings. A change here is for this project only."
 	default:
-		if !bare {
+		if !bare && !settings.OnlyAProjects(set.Name) {
 			r.from, r.source = fromDefault, "Neither this project nor the main settings have set it."
 		}
 	}

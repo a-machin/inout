@@ -106,6 +106,11 @@ var projectOnly = []Setting{
 		Find:  "how it stops usage budget graceful pause wrap up"},
 }
 
+// OnlyAProjects reports whether only a project has the setting called name.
+func OnlyAProjects(name string) bool {
+	return slices.ContainsFunc(projectOnly, func(s Setting) bool { return s.Name == name }) && !slices.ContainsFunc(List(), func(s Setting) bool { return s.Name == name })
+}
+
 // ProjectList is every setting a project can have, in the order its page
 // shows them: those only a project has, and those of the main ones it can
 // have its own of.

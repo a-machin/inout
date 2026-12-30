@@ -482,3 +482,13 @@ func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
 		}
 	}
 }
+
+// What only a project can have isn't said to come from the main settings.
+func TestAProjectsBudgetIsItsOwn(t *testing.T) {
+	h := projectPage(t)
+	for _, r := range h.m.settingsPage.rows {
+		if r.project != "" && strings.HasPrefix(r.key, "weekBudget") && (ownFirst(r) != 0 || strings.Contains(r.source, "main settings")) {
+			t.Errorf("%s is under %q, and says %q", r.label, headMain, r.source)
+		}
+	}
+}
