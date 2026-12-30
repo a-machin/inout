@@ -38,16 +38,20 @@ const treesKept = 50
 // failing is what runs in a worktree left failing on one tree: tests, and
 // packages and runs that ended without a test failing.
 type failing struct {
-	Tree  string   `json:"tree"`
-	Tests []string `json:"tests,omitempty"` // each with the flags it failed with
-	Broke []string `json:"broke,omitempty"`
+	Tree string `json:"tree"`
+	// Each is with the flags it failed with, and when that was known (unix
+	// nanoseconds).
+	Tests map[string]int64 `json:"tests,omitempty"`
+	Broke map[string]int64 `json:"broke,omitempty"`
 }
 
 // outcomes is what one run says of its tree.
 type outcomes struct {
 	packages     map[string]result
 	ended, broke map[string]bool
+	dir          string // the folder it ran in, "" for the top
 	args         []string
+	started      time.Time
 	failed       bool // go's exit code said so
 	stopped      bool // from outside, so what didn't end isn't known
 	cut          bool // stopped or killed, so there's no line to give for it
@@ -62,74 +66,79 @@ func failuresFile(store, root string) string {
 // tree and takes off what passed with the same flags. So a run of one test that
 // passes doesn't hide another that failed, or the same one with -race. With
 // add it only adds: the files changed as it ran.
-func stillFailing(path, tree string, o outcomes, add bool) failing {
+func stillFailing(path, tree string, o outcomes, add bool, now time.Time) failing {
 	var kept []failing
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &kept)
 	}
-	tests, broke := map[string]bool{}, map[string]bool{}
+	tests, broke := map[string]int64{}, map[string]int64{}
 	if i := slices.IndexFunc(kept, func(f failing) bool { return f.Tree == tree }); i >= 0 {
-		for _, t := range kept[i].Tests {
-			tests[t] = true
-		}
-		for _, t := range kept[i].Broke {
-			broke[t] = true
-		}
+		maps.Copy(tests, kept[i].Tests)
+		maps.Copy(broke, kept[i].Broke)
 		kept = slices.Delete(kept, i, i+1)
 	}
 	flags, picked := flagsOf(o.args)
-	all := strings.Join(o.args, " ")
+	all := "run: " + o.dir + " " + strings.Join(o.args, " ")
+	// One that failed in another run after this one started stays: this one may
+	// have passed it before.
+	clear := func(from map[string]int64, what string) {
+		if from[what] < o.started.UnixNano() {
+			delete(from, what)
+		}
+	}
 	name := func(pkg, what string) string { return pkg + " " + what + "\t" + flags }
 	if !add {
 		for pkg, r := range o.packages {
 			for _, t := range r.Pass {
 				if !strings.Contains(picked, "/") { // else only part of it may have run
-					delete(tests, name(pkg, t))
+					clear(tests, name(pkg, t))
 				}
 			}
 		}
 		for pkg, passed := range o.ended {
 			if passed {
-				delete(broke, name(pkg, picked))
+				clear(broke, name(pkg, picked))
 				if picked == "" {
-					maps.DeleteFunc(broke, func(b string, _ bool) bool {
-						return strings.HasPrefix(b, pkg+" ") && strings.HasSuffix(b, "\t"+flags)
-					})
+					for b := range broke {
+						if strings.HasPrefix(b, pkg+" ") && strings.HasSuffix(b, "\t"+flags) {
+							clear(broke, b)
+						}
+					}
 				}
 			}
 		}
 		if !o.failed && !o.stopped {
-			delete(broke, "run: "+all)
+			clear(broke, all)
 		}
 	}
 	some := false
 	for pkg, r := range o.packages {
 		for t := range r.Fail {
-			tests[name(pkg, t)], some = true, true
+			tests[name(pkg, t)], some = now.UnixNano(), true
 		}
 	}
 	if !o.stopped {
 		for pkg := range o.broke {
-			broke[name(pkg, picked)], some = true, true
+			broke[name(pkg, picked)], some = now.UnixNano(), true
 		}
 		if o.failed && !some {
-			broke["run: "+all] = true
+			broke[all] = now.UnixNano()
 		}
 	}
-	now := failing{Tree: tree, Tests: slices.Sorted(maps.Keys(tests)), Broke: slices.Sorted(maps.Keys(broke))}
-	if len(now.Tests)+len(now.Broke) > 0 {
-		kept = append([]failing{now}, kept...)
+	left := failing{Tree: tree, Tests: tests, Broke: broke}
+	if len(tests)+len(broke) > 0 {
+		kept = append([]failing{left}, kept...)
 	}
 	if b, err := json.Marshal(kept[:min(len(kept), treesKept)]); err == nil {
 		put(path, string(b))
 	}
-	return now
+	return left
 }
 
 // count is how many tests are failing, one that fails with different flags once.
 func (f failing) count() int {
 	names := map[string]bool{}
-	for _, t := range f.Tests {
+	for t := range f.Tests {
 		name, _, _ := strings.Cut(t, "\t")
 		names[name] = true
 	}
@@ -159,10 +168,15 @@ func flagsOf(args []string) (flags, picked string) {
 		switch {
 		case name == "run" || name == "skip":
 			picks = append(picks, name+"="+value)
-		case takes, name == "v", name == "json", name == "failfast":
+		case name == "timeout", name == "v", name == "json", name == "failfast", name == "count" && value == "1":
+		case takes:
+			does = append(does, "-"+name+"="+value)
 		default:
 			does = append(does, a)
 		}
+	}
+	if env := os.Getenv("GOFLAGS"); env != "" {
+		does = append(does, "GOFLAGS="+env)
 	}
 	slices.Sort(does)
 	return strings.Join(does, " "), strings.Join(picks, " ")
@@ -172,25 +186,36 @@ func flagsOf(args []string) (flags, picked string) {
 // after are the tree when the run started and when it ended.
 func (r runner) told(store, root, before, after string, o outcomes, line string, s *summary) {
 	path := failuresFile(store, root)
-	if before == "" || after == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+	if before == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		s.Changed = true
 		o.tell(line, nil)
 		return
 	}
 	// One run at a time from here until InOut has it, so that a pass which
 	// didn't know of a failure can't arrive after it.
-	if lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err == nil {
 		defer lock.Close()
-		syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		for range 50 { // one that was suspended would hold it for ever
+			if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	if err != nil {
+		s.Changed = true // so it's never said to have passed
 	}
 	for _, p := range o.packages {
 		s.Ran += len(p.Pass) + len(p.Fail)
 	}
-	left := stillFailing(path, before, o, before != after)
-	if before != after { // which of the two failed isn't known
-		stillFailing(path, after, o, true)
+	now := time.Now()
+	left := stillFailing(path, before, o, before != after || o.cut, now)
+	if before != after && after != "" { // which of the two failed isn't known
+		stillFailing(path, after, o, true, now)
 	}
-	run := s.run(before, after, left, time.Now())
+	s.Changed = s.Changed || o.cut
+	run := s.run(before, after, left, now)
 	if run != nil {
 		run.Root = root
 	}
@@ -207,8 +232,16 @@ func (o outcomes) tell(line string, run *stage.Run) {
 	if run != nil {
 		args["run"] = run
 	}
-	if len(args) > 0 {
-		tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), args)
+	if len(args) == 0 {
+		return
+	}
+	// A failure is worth another try while InOut restarts, as until it's told the
+	// pass before it stands.
+	for range 3 {
+		if tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), args) || run == nil || run.Failing == 0 && !run.Broke {
+			return
+		}
+		time.Sleep(time.Second)
 	}
 }
 

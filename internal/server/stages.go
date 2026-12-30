@@ -158,8 +158,12 @@ func (s *Server) lookAtStages(now time.Time, window bool) bool {
 			g.looked[r.ID] = now
 		}
 		g.mu.Unlock()
-		if due {
-			set(r.ID, s.stageOf(r, root))
+		if !due {
+			continue
+		}
+		// As it is now: a run may have come in while the others were looked at.
+		if t := s.tabs.Get(r.ID); t != nil {
+			set(r.ID, s.stageOf(t.Record, root))
 		}
 	}
 	return changed

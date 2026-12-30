@@ -13,7 +13,7 @@ import (
 )
 
 func aRun(args string, pass, fail string) outcomes {
-	o := outcomes{packages: map[string]result{}, ended: map[string]bool{app: fail == ""}, broke: map[string]bool{}, args: strings.Fields("go test " + args), failed: fail != ""}
+	o := outcomes{packages: map[string]result{}, ended: map[string]bool{app: fail == ""}, broke: map[string]bool{}, args: strings.Fields("go test " + args), failed: fail != "", started: time.Now()}
 	r := result{Pass: strings.Fields(pass)}
 	for _, t := range strings.Fields(fail) {
 		r.fail(t, nil)
@@ -62,7 +62,7 @@ func TestWhatIsStillFailing(t *testing.T) {
 		{"stopped after a failure", "c", stopped, false, 1, 0},
 		{"passed as the files changed", "c", aRun("./app", "TestMap", ""), true, 1, 0},
 	} {
-		got := stillFailing(path, c.tree, c.o, c.add)
+		got := stillFailing(path, c.tree, func() outcomes { c.o.started = time.Now(); return c.o }(), c.add, time.Now())
 		if got.count() != c.tests || len(got.Broke) != c.broke {
 			t.Errorf("%s: %+v, want %d and %d broke", c.what, got, c.tests, c.broke)
 		}
@@ -94,7 +94,7 @@ func TestNoFailureIsForgotten(t *testing.T) {
 					delete(failing[tree], flags+name)
 				}
 			}
-			got := stillFailing(path, tree, aRun(flags+"-run ^("+strings.Join(tests, "|")+")$ ./app", strings.Join(pass, " "), strings.Join(fail, " ")), false)
+			got := stillFailing(path, tree, aRun(flags+"-run ^("+strings.Join(tests, "|")+")$ ./app", strings.Join(pass, " "), strings.Join(fail, " ")), false, time.Now())
 			all++
 			switch bad := len(failing[tree]) > 0; {
 			case bad && len(got.Tests)+len(got.Broke) == 0:
@@ -108,15 +108,16 @@ func TestNoFailureIsForgotten(t *testing.T) {
 }
 
 func TestFlagsThatCount(t *testing.T) {
-	flags, picked := flagsOf(strings.Fields("env -u X nice go test -timeout 90m -race -tags inouttest ./app -run TestSave -count=1 -v ./map/"))
-	if flags != "-race -tags inouttest" || picked != "run=TestSave" {
+	t.Setenv("GOFLAGS", "")
+	flags, picked := flagsOf(strings.Fields("env -u X nice go test -timeout 90m -race -tags inouttest ./app -run TestSave -count=1 -parallel 2 -v ./map/"))
+	if flags != "-parallel=2 -race -tags inouttest" || picked != "run=TestSave" {
 		t.Errorf("%q, %q", flags, picked)
 	}
 }
 
 func TestWhatInOutIsToldOfARun(t *testing.T) {
 	now := time.Unix(9, 0)
-	two := failing{Tests: []string{"x TestA\t", "x TestA\t-race", "x TestB\t"}}
+	two := failing{Tests: map[string]int64{"x TestA\t": 1, "x TestA\t-race": 1, "x TestB\t": 1}}
 	for _, c := range []struct {
 		name          string
 		before, after string
@@ -127,7 +128,7 @@ func TestWhatInOutIsToldOfARun(t *testing.T) {
 	}{
 		{"passed", "a", "a", summary{Ran: 3}, failing{}, "", &stage.Run{Tree: "a", At: 9, Tests: 3}},
 		{"failed", "a", "a", summary{Ran: 3}, two, "", &stage.Run{Tree: "a", At: 9, Tests: 3, Failing: 2}},
-		{"didn't build", "a", "a", summary{}, failing{Broke: []string{"x"}}, "", &stage.Run{Tree: "a", At: 9, Broke: true}},
+		{"didn't build", "a", "a", summary{}, failing{Broke: map[string]int64{"x": 1}}, "", &stage.Run{Tree: "a", At: 9, Broke: true}},
 		{"the files changed", "a", "b", summary{Ran: 3}, failing{}, "", nil},
 		{"failed as the files changed", "a", "b", summary{Ran: 3}, two, "", &stage.Run{Tree: "a", At: 9, Tests: 3, Failing: 2}},
 		{"no test ran", "a", "a", summary{}, failing{}, "", nil},
@@ -159,5 +160,53 @@ func TestWhichPackagesBroke(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"list", "map"}) || rel.ended[app] {
 		t.Errorf("%v broke, ended %v:\n%s", got, rel.ended, out.text.String())
+	}
+}
+
+// A run that was cut off never ends in a pass, and what had failed by then counts.
+func TestACutOffRunIsNoPass(t *testing.T) {
+	var out screen
+	rel := newRelay(&out, &out, false)
+	for _, l := range []string{
+		`{"Action":"run","Package":"a","Test":"TestMap"}`, `{"Action":"pass","Package":"a","Test":"TestMap"}`, `{"Action":"pass","Package":"a"}`,
+		`{"Action":"run","Package":"b","Test":"TestSave"}`, `{"Action":"fail","Package":"b","Test":"TestSave"}`, `{"Action":"run","Package":"b","Test":"TestList"}`,
+	} {
+		rel.line([]byte(l + "\n"))
+	}
+	rel.end()
+	if len(rel.results["b"].Fail) != 1 || rel.results["b"].Fail["TestList"] != nil {
+		t.Errorf("%+v", rel.results)
+	}
+	t.Setenv("INOUT_SOCKET", "")
+	store := t.TempDir()
+	r := runner{}
+	for _, c := range []struct {
+		name string
+		o    outcomes
+		want int
+	}{
+		{"stopped", outcomes{packages: rel.results, ended: rel.ended, broke: rel.broke, args: []string{"go", "test", "./..."}, failed: true, stopped: true, cut: true}, 1},
+		{"killed", outcomes{args: []string{"go", "test", "./..."}, failed: true, cut: true}, 2},
+		{"the same in another folder passes", outcomes{dir: "plugins/tally", args: []string{"go", "test", "./..."}, started: time.Now().Add(time.Hour)}, 2},
+	} {
+		var s summary
+		r.told(store, "/recipes", "a", "a", c.o, "", &s)
+		left := stillFailing(failuresFile(store, "/recipes"), "a", outcomes{args: []string{"go", "test", "./none"}}, true, time.Now())
+		if got := len(left.Tests) + len(left.Broke); got != c.want {
+			t.Errorf("%s: %+v, want %d", c.name, left, c.want)
+		}
+		if c.o.cut && !s.Changed {
+			t.Errorf("%s: it could still be said to have passed", c.name)
+		}
+	}
+}
+
+// A long run that passed a test before another run saw it fail doesn't clear it.
+func TestAnEarlierPassClearsNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "me.json")
+	slow := aRun("./app", "TestSave", "")
+	stillFailing(path, "a", aRun("./app", "", "TestSave"), false, slow.started.Add(time.Second))
+	if left := stillFailing(path, "a", slow, false, slow.started.Add(time.Minute)); left.count() != 1 {
+		t.Errorf("%+v", left)
 	}
 }

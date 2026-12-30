@@ -21,7 +21,7 @@ type relay struct {
 	verbose     bool
 	going       map[string]*pkg
 	results     map[string]result // by package, for those that have ended
-	// ended is whether each package passed, one go had the answer for too, and
+	// ended is whether each package that ran passed, and
 	// broke those that failed with tests not run: it didn't build, or stopped.
 	ended, broke map[string]bool
 }
@@ -85,7 +85,7 @@ func (r *relay) line(line []byte) {
 		if !p.cached && !res.empty() {
 			r.results[e.Package] = res
 		}
-		if e.Action != "skip" {
+		if e.Action != "skip" && !p.cached { // go's answer may be from before it broke
 			r.ended[e.Package] = e.Action == "pass"
 		}
 		if e.Action == "fail" && (len(res.Fail) == 0 || p.hung || p.unfinished()) {
@@ -98,7 +98,13 @@ func (r *relay) line(line []byte) {
 // end prints what there is of packages that never ended, as when go was stopped.
 func (r *relay) end() {
 	for _, name := range slices.Sorted(maps.Keys(r.going)) {
-		r.print(r.going[name], true)
+		p := r.going[name]
+		r.print(p, true)
+		// What was going isn't known, and what had ended is.
+		if res := p.result(false); !res.empty() {
+			r.results[name] = res
+		}
+		r.broke[name] = true
 	}
 	clear(r.going)
 }

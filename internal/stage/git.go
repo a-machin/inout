@@ -44,7 +44,7 @@ func Worktree(dir string) string {
 }
 
 func command(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "--no-optional-locks"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "--no-optional-locks", "-c", "core.splitIndex=false"}, args...)...)
 	cmd.Env = append(append(os.Environ(), "LC_ALL=C"), env...)
 	cmd.WaitDelay = time.Second // a program git started may keep its output open
 	return cmd
@@ -227,9 +227,6 @@ func (f *Facts) committed(ctx context.Context, root string, since time.Time, mad
 	if err != nil {
 		return err
 	}
-	if made.elsewhere {
-		own = nil
-	}
 	if len(own) > 0 || f.Files > 0 {
 		f.Made = len(own) > 0
 		names, err := changedBy(ctx, root, own)
@@ -238,7 +235,7 @@ func (f *Facts) committed(ctx context.Context, root string, since time.Time, mad
 	}
 	// Nothing is going, so its last work is merged, if this session did it and
 	// has begun nothing since: another branch, or its files put back.
-	if made.elsewhere || made.back || made.last < since.Unix() {
+	if made.back || made.last < since.Unix() {
 		return nil
 	}
 	if own, err = on(); err != nil || len(own) == 0 {
@@ -307,30 +304,30 @@ func holds(ctx context.Context, root string, into []string) (string, error) {
 // first.
 const ownMost = 200
 
-// log is what a worktree's reflog says was made there: its commits, oldest
-// first, when the first and last were made (unix seconds), whether none was made
-// on the branch it's on now, and whether its files were put back since the last,
-// as git stash does.
+// log is what a worktree's reflog says was made there on the branch it's on now:
+// its commits, oldest first, when the first and last were made (unix seconds),
+// and whether its files were put back since the last, as git stash does.
 type log struct {
 	commits      []string
 	oldest, last int64
-	elsewhere    bool
 	back         bool
 }
 
 // readLog reads the reflog of the worktree with git folder gitDir. Commits that
-// came with a merge, or were there when it was made, aren't among its commits.
+// came with a merge, or were there when it was made, aren't among its commits,
+// and nor are those made on another branch, which this one may be on top of.
 func readLog(gitDir string) (log, error) {
-	var l log
 	data, err := os.ReadFile(filepath.Join(gitDir, "logs", "HEAD"))
 	if errors.Is(err, os.ErrNotExist) {
-		return l, nil
+		return log{}, nil
 	}
 	if err != nil {
-		return l, err
+		return log{}, err
 	}
-	subjects := map[string]bool{} // of the commits made here
-	branch, made := "", map[string]bool{}
+	branch := "" // where it began, which is only named when it leaves
+	logs := map[string]*log{"": {}}
+	subjects := map[string]string{} // of the commits made here: the branch each was made on
+	tips := map[string]string{}     // the commit each branch was left on
 	for line := range bytes.Lines(data) {
 		who, what, _ := strings.Cut(strings.TrimSpace(string(line)), "\t")
 		fields := strings.Fields(who)
@@ -341,44 +338,60 @@ func readLog(gitDir string) (log, error) {
 		if err != nil {
 			continue
 		}
+		on := branch
 		how, subject, _ := strings.Cut(what, ": ")
 		switch how {
 		case "commit", "commit (initial)", "commit (amend)", "commit (cherry-pick)", "cherry-pick":
-			subjects[subject] = true
+			subjects[subject] = branch
 		case "rebase (pick)", "rebase (continue)":
-			// Its own commits again on another base. A branch cut from another
-			// has that one's put there too, which aren't its own.
-			if !subjects[subject] {
+			// Commits made here again, on another base. A branch on top of another
+			// has that one's put there too, which stay that one's.
+			made, ok := subjects[subject]
+			if !ok {
 				continue
 			}
+			on = made
 		case "checkout": // "moving from login-page to next-page"
 			from, to, _ := strings.Cut(strings.TrimPrefix(subject, "moving from "), " to ")
-			if branch == "" { // where it began, which is only named now
-				made[from] = made[""]
+			if branch == "" && logs[from] == nil {
+				logs[from] = logs[""]
+				for s, b := range subjects {
+					if b == "" {
+						subjects[s] = from
+					}
+				}
+			}
+			tips[from] = fields[0]
+			// One that isn't where it was left was made again, or moved.
+			if tip, ok := tips[to]; logs[to] == nil || ok && tip != fields[1] {
+				logs[to] = &log{}
 			}
 			branch = to
 			continue
+		case "branch": // "Reset to main": made again, as git switch -C does
+			logs[branch] = &log{}
+			continue
 		case "reset":
-			l.back = true
+			logs[branch].back = true
 			continue
 		default:
+			continue
+		}
+		l := logs[on]
+		if l == nil {
 			continue
 		}
 		if len(l.commits) == 0 {
 			l.oldest = at
 		}
 		l.commits, l.last, l.back = append(l.commits, fields[1]), at, false
-		// Put on another base, a branch on top of the last piece still has nothing
-		// done on it.
-		made[branch] = made[branch] || !strings.HasPrefix(how, "rebase")
 	}
-	l.elsewhere = !made[branch]
-	return l, nil
+	return *logs[branch], nil
 }
 
 // mid is whether a merge, a rebase or the like isn't finished.
 func mid(gitDir string) bool {
-	return slices.ContainsFunc([]string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"}, func(f string) bool {
+	return slices.ContainsFunc([]string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"}, func(f string) bool {
 		_, err := os.Stat(filepath.Join(gitDir, f))
 		return err == nil
 	})

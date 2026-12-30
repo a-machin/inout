@@ -212,6 +212,9 @@ func TestTheNextPieceStartsAgain(t *testing.T) {
 	r.commit(r.main, "map")
 	r.git(r.tree, "rebase", "-q", "main")
 	r.want(Plan, run, "which is then rebased")
+	r.write(r.tree, "docs/stacked.md", "spec")
+	r.commit(r.tree, "a spec")
+	r.want(Plan, run, "and has a spec committed")
 	r.git(r.tree, "switch", "-q", "login-page")
 	r.want(Passed, run, "back on the last")
 	r.git(r.main, "merge", "-q", "--no-ff", "-m", "login", "login-page")
@@ -224,6 +227,10 @@ func TestTheNextPieceStartsAgain(t *testing.T) {
 	r.want(Plan, run, "a spec for the next piece")
 	r.commit(r.tree, "the next spec")
 	r.want(Plan, run, "which is committed")
+	r.git(r.main, "merge", "-q", "--no-ff", "-m", "the spec", "login-page")
+	r.want(In, run, "and merged")
+	r.git(r.tree, "switch", "-q", "-C", "login-page", "main")
+	r.want(Plan, run, "the same branch made again")
 	r.git(r.tree, "switch", "-q", "-c", "next-page", "main")
 	r.want(Plan, run, "a new branch")
 	r.git(r.tree, "tag", "main") // which makes the branch's short name heads/main
@@ -318,7 +325,7 @@ type history struct {
 	steps                []string
 }
 
-// place is a branch: its commits, those the session made that it still has, each
+// place is a branch: its commits, those the session made on it that it still has, each
 // with whether it changed code, and its files.
 type place struct {
 	branch string
@@ -466,15 +473,10 @@ func (h *history) step(rnd *rand.Rand) {
 		name, from := fmt.Sprint("piece-", h.n), "HEAD"
 		if do == "new branch" {
 			from = "main"
-			own := map[int]bool{}
-			for id, code := range h.at.own {
-				if h.main[id] {
-					own[id] = code
-				}
-			}
-			h.at = place{has: maps.Clone(h.main), own: own, files: maps.Clone(h.mainFiles)}
+			h.at = place{has: maps.Clone(h.main), files: maps.Clone(h.mainFiles)}
 		}
 		r.git(r.tree, "switch", "-q", "-c", name, from)
+		h.at.own = map[int]bool{} // what was made on the branch below is that one's
 		h.at.branch, h.at.worked, h.files = name, false, maps.Clone(h.at.files)
 	case "another branch":
 		if !clean || len(h.places) == 0 {

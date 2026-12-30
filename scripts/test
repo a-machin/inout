@@ -410,12 +410,13 @@ if [ $# -gt 0 ]; then
 	exit $ended
 fi
 fail=0
-# Until the last part InOut isn't told that tests passed, only that some failed.
+# Until the last part, or once one has failed, InOut isn't told that tests
+# passed, only that some failed.
 INOUT_TEST_MORE=1
 export INOUT_TEST_MORE
 tests "" -race ./... || fail=1
 tests "" -race -tags inouttest ./internal/server/ -run BuiltinRuns || fail=1
-unset INOUT_TEST_MORE
+[ $fail != 0 ] || unset INOUT_TEST_MORE
 tests plugins/tally -race ./... || fail=1
 notes
 exit $fail

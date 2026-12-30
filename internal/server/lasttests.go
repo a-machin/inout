@@ -26,6 +26,9 @@ func (s *Server) registerTests() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
+		if a.Run != nil && caller != "" { // it's of the worktree, so also when its tab has closed
+			s.keepRun(*a.Run)
+		}
 		if s.tabs.Get(caller) == nil {
 			return nil, errors.New("the results of tests have to come from an InOut tab")
 		}
@@ -39,9 +42,6 @@ func (s *Server) registerTests() {
 				r.Tests, r.TestsAt = line, at
 				return changed
 			})
-		}
-		if a.Run != nil {
-			s.keepRun(*a.Run)
 		}
 		return "kept", nil
 	}

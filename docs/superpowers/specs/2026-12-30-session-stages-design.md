@@ -27,11 +27,11 @@ It goes backwards by itself, as nothing is remembered but the last test run: eac
 
 **That the tests were of these files.** `scripts/testkeep` works out a git tree (git's own fingerprint of every file) before and after the run, and sends it to InOut with how many tests ran and failed. After a commit, the commit's own tree has to be that one. So an edit made any way at all, by a tool, `sed`, an editor or a merge, stops the pass from counting. When the files changed during the run, nothing is sent.
 
-**That nothing is still failing.** A run of one test can pass while another still fails on the same files. testkeep keeps what fails for each worktree, tree and set of flags, for the last 50 trees. A test comes off that list only by passing with the flags it failed with, so a pass without `-race` doesn't hide a race. A package that didn't build, or stopped outside a test, is kept the same way. A run that was stopped still counts what had failed by then. In a full run, which is three runs of go test, a pass is only said at the end.
+**That nothing is still failing.** A run of one test can pass while another still fails on the same files. testkeep keeps what fails for each worktree, tree and set of flags, for the last 50 trees. A test comes off that list only by passing with the flags it failed with (all but `-run`, `-timeout`, `-v` and the like), in a run that began after it failed. So a pass without `-race` doesn't hide a race. A package that didn't build, or stopped outside a test, is kept the same way. A run that was stopped or killed still counts what had failed by then, and is never a pass. In a full run, which is three runs of go test, a pass is only said at the end.
 
 **Whose run it was.** Every session in the worktree gets the result, so a failure a reviewer sees there counts too.
 
-**That a session did something.** Its worktree has changes, or git's log of that worktree (the reflog) has a commit made there. Commits that came with a merge, with the branch it was cut from or with a rebase of that branch don't count.
+**That a session did something.** Its worktree has changes, or git's log of that worktree (the reflog) has a commit made there. Commits that came with a merge, with the branch it was cut from with a rebase of that branch, or made on another branch don't count.
 
 **Which piece of work.** Once its commits are in a batch or main, only newer work counts. So a spec for the next piece is `plan` again, and so is a new branch with nothing done on it.
 
@@ -45,7 +45,7 @@ In the main checkout there's none: what's changed there may be Ash's or another 
 
 ## When it looks
 
-In the background in the server, never while a window draws or takes a key: within 7 seconds of an edit, a shell command, a turn ending or a test run in that tab (a check every 2 seconds, and 5 between two looks at a tab), one tab at a time. While a window is open each tab is also looked at every minute, for edits and merges made elsewhere.
+In the background in the server, never while a window draws or takes a key: within 7 seconds of an edit, a shell command that worked, a turn ending or a test run in that tab (a check every 2 seconds, and 5 between two looks at a tab), one tab at a time. While a window is open each tab is also looked at every minute, for edits and merges made elsewhere.
 
 Limits: under 150 ms a look in this repo, and under 2% of one processor with 20 sessions that are doing nothing. A test run may take 0.5 s longer in all, broken-before's limit, for the tree before it and after it.
 
@@ -63,7 +63,7 @@ Limits: under 150 ms a look in this repo, and under 2% of one processor with 20 
 - Edits and merges made outside the session show at the next look, up to a minute later.
 - `in` and `batch` say its commits are in that branch. If the merge is reverted there, they still say so.
 - An edit made and undone again while tests run isn't seen. Nor is work that's in a stash.
-- Tests run without InOut around them, or with `go test` itself, aren't known of.
+- Tests run without InOut around them, with `go test` itself, with `INOUT_TEST_KEEP=off`, or with flags whose results can't be read (`-json`, `-bench`, `-exec`, `-fuzz`), aren't known of.
 - A squash merge isn't seen: the session stays at `passed` or `build`. So is a merge made on a git host until it's fetched.
 - A session started in the main checkout that moves to a worktree itself has no stage, as InOut knows the folder it started in.
 - `passed` doesn't say the right tests were run, only that those that ran passed.

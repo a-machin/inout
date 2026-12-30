@@ -327,18 +327,20 @@ func (s summary) line() string {
 const tellWait = 2 * time.Second
 
 // tell gives InOut what a run in tab did. One from before it took any answers
-// with an error, and that's all right.
-func tell(socket, tab string, args map[string]any) {
+// with an error, and that's all right. It reports whether InOut answered.
+func tell(socket, tab string, args map[string]any) bool {
 	if socket == "" || tab == "" {
-		return
+		return true
 	}
 	conn, err := net.DialTimeout("unix", socket, tellWait)
 	if err != nil {
-		return
+		return false
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(tellWait))
-	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) == nil {
-		conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
+	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) != nil {
+		return false
 	}
+	_, err = conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
+	return err == nil
 }

@@ -83,7 +83,8 @@ func (r runner) run() int {
 	}
 	state := make(chan gitState, 1)
 	go func() { state <- readState("") }() // now, as files may change while it runs
-	tree := treeOf("")                     // before it starts, so it's of what is tested
+	started := time.Now()
+	tree := treeOf("") // before it starts, so it's of what is tested
 	rel := newRelay(r.out, r.errOut, how == verbose)
 	code := r.start(args, r.dir, rel)
 	st := <-state
@@ -92,7 +93,7 @@ func (r runner) run() int {
 	if st.common == "" {
 		return code
 	}
-	says := outcomes{packages: rel.results, ended: rel.ended, broke: rel.broke, args: r.command, failed: code != 0, stopped: r.toldToStop()}
+	says := outcomes{packages: rel.results, ended: rel.ended, broke: rel.broke, dir: r.dir, args: r.command, started: started, failed: code != 0, stopped: r.toldToStop()}
 	if code > 128 || says.stopped {
 		// What had failed by then still counts against the files.
 		if len(says.packages) > 0 || !says.stopped {
