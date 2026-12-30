@@ -94,6 +94,16 @@ func TestAwayOpensOverTheHarnessAWindowStartsOn(t *testing.T) {
 	awayShown(h)
 }
 
+func TestAwayDoesntTakeTheFloatSomethingElseOpened(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.m.touched = false
+	h.m.OpenScope(GlobalFloat, "harness")
+	h.server(awayOffered())
+	if h.m.awayUp() != nil || h.m.beenAway() == "" {
+		t.Fatal("the page took the place of a float the window didn't start on")
+	}
+}
+
 // awayRowOf is the key of the row that says text.
 func awayRowOf(t *testing.T, p *awayPage, text string) string {
 	t.Helper()

@@ -355,6 +355,7 @@ type Model struct {
 
 	starting     bool   // no tabs have come yet (start.go)
 	startHarness bool   // the window opens on the main harness, once it has a size
+	startedOn    Float  // the float it opened on by itself, nil for none
 	startShell   string // or on this shell or pin, in its float
 
 	readReduce    func() bool // reads macOS Reduce motion

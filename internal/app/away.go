@@ -118,7 +118,7 @@ func (m *Model) awayTouched() {
 // me up button.
 //
 // FOCUS MODE: once it's in, a window that's on one project says so on the
-// button too, as this page names every project. Add "nobody is focused" to the
+// button too, as this page names every project. Add m.focusOn == nil to the
 // condition that opens the page below. Opened by Ash, it shows them all.
 func (m *Model) awayCame(a *protocol.Away) {
 	page := m.awayUp()
@@ -138,8 +138,7 @@ func (m *Model) awayCame(a *protocol.Away) {
 		return
 	}
 	m.awayOffer = a
-	_, started := m.shell.float.(*scopeFloat)
-	if !m.touched && (m.shell.float == nil || started) && m.mode == modeTab {
+	if !m.touched && (m.shell.float == nil || m.shell.float == m.startedOn) && m.mode == modeTab {
 		m.awayOffer = nil
 		m.peekAway(a)
 		m.OpenFloat(&awayPage{open: map[string]bool{}, alone: true})

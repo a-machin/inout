@@ -307,8 +307,8 @@ func (c Commit) from(branch, tip string) bool {
 		return false
 	}
 	name := strings.TrimPrefix(m[2], "origin/")
-	if strings.HasPrefix(m[1], "pull request") {
-		_, name, _ = strings.Cut(m[2], "/") // whose it is comes first
+	if m[1] != "" && m[1] != "branch " {
+		_, name, _ = strings.Cut(m[2], "/") // the remote, or whose it is, comes first
 	}
 	return name == branch
 }

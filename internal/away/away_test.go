@@ -378,6 +378,7 @@ func TestTheBranchAMergeNames(t *testing.T) {
 		"Merge branch 'login'":                         true,
 		"Merge branch 'login' into main":               true,
 		"Merge remote-tracking branch 'origin/login'":  true,
+		"Merge remote-tracking branch 'github/login'":  true,
 		"Merge pull request #7 from sam/login":         true,
 		"Merge login: people can sign in":              true,
 		"Merge branch 'feature/login'":                 false,
