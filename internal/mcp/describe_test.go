@@ -9,7 +9,14 @@ import (
 	"testing"
 )
 
-// Every parameter of every tool says what it is.
+// saysItself is the parameters whose name is all there is to say.
+var saysItself = map[string]bool{
+	"board_update.title": true, "forum_post.text": true, "harness_history.query": true, "new_tab.name": true, "offer_file.path": true,
+	"open_side_view.path": true, "open_side_view.text": true, "open_side_view.title": true, "project_create.ticket": true,
+	"send_to_tab.text": true, "start_session.prompt": true,
+}
+
+// Every parameter of every tool says what it is, or has a name that does.
 func TestEveryParameterIsDescribed(t *testing.T) {
 	res, err := connect(t, "tab1").ListTools(context.Background(), nil)
 	if err != nil {
@@ -31,8 +38,8 @@ func TestEveryParameterIsDescribed(t *testing.T) {
 		}
 		for name, p := range schema.Properties {
 			seen++
-			if strings.TrimSpace(p.Description) == "" {
-				t.Errorf("%s doesn't say what %s is", tool.Name, name)
+			if (strings.TrimSpace(p.Description) == "") != saysItself[tool.Name+"."+name] {
+				t.Errorf("%s says %q of %s: is saysItself right?", tool.Name, p.Description, name)
 			}
 		}
 	}

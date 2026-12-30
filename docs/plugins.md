@@ -413,7 +413,7 @@ When `inout mcp` starts it asks the server for the plugins' tools and lists them
 
 ### Instructions for Claude
 
-A plugin's `instructions` file is read when its manifest loads, and its text is given to Claude under a heading with the plugin's name (`## Tally`), plugins in install order. It goes two ways: in the server instructions `inout mcp` sends when it starts (it asks the server through `plugin-instructions`), and at the start of the context `inout hook` adds on SessionStart, ahead of any delivered text. A manifest whose file is missing, outside the plugin's folder or over 8 KiB is refused.
+A plugin's `instructions` file is read when its manifest loads, and its text is given to Claude under a heading with the plugin's name (`## Tally`), plugins in install order. It goes one of two ways, so that a session isn't sent it twice. A Claude that InOut started gets it at the start of the context `inout hook` adds on SessionStart, ahead of any delivered text. Any other agent, and a Claude without that hook, gets it in the server instructions `inout mcp` sends when it starts (it asks the server through `plugin-instructions`), where Claude Code can cut it short. A manifest whose file is missing, outside the plugin's folder or over 8 KiB is refused.
 
 ### Delivering text to Claude
 

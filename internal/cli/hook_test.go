@@ -15,8 +15,8 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 )
 
-// openingSentence is how the note (and the MCP instructions) begin.
-const openingSentence = `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself.`
+// openingSentence is how the note begins.
+const openingSentence = `You're in a tab of InOut, the user's terminal app.`
 
 const (
 	reloadParagraph = "InOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
@@ -120,7 +120,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple with that line; clear it (look --clear) once it's settled. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. ` + neverPkill + ` To open a tab, use the inout MCP server's new_tab tool, or run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
+	note := openingSentence + ` The inout MCP server's instructions say how to work in one. If its tools aren't there, /opt/x/inout look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and /opt/x/inout help lists the rest.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -155,38 +155,21 @@ func TestHookSendsTheEvent(t *testing.T) {
 	}
 }
 
-// The note tells Claude how to open a tab and where the other commands are
-// listed, naming inout by the same path.
-func TestHookNoteSaysHowToOpenATab(t *testing.T) {
+// The note points at the MCP server's instructions, which have the rules, and
+// says how to flag the tab without its tools. Every session pays for it.
+func TestHookNote(t *testing.T) {
 	got := sessionStartNote("/opt/x/inout", "")
 	for _, want := range []string{
-		"the inout MCP server's new_tab tool",
-		`/opt/x/inout tab new --under --claude "<prompt>" --label "<name>"`,
-		"leave out --claude for a shell",
+		"The inout MCP server's instructions say how to work in one.",
+		`/opt/x/inout look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled)`,
 		"/opt/x/inout help lists the rest.",
-		"clear it (look --clear) once it's settled",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("note lacks %q:\n%s", want, got)
 		}
 	}
-}
-
-// A command that needs the user is typed into a shell tab this session
-// opens, not left for them to type, and typed without Enter until they OK it.
-// The MCP server's instructions say the same (internal/mcp/server_test.go).
-func TestHookNoteSaysToTypeCommandsForTheUser(t *testing.T) {
-	got := sessionStartNote("/opt/x/inout", "")
-	for _, want := range []string{
-		"send_to_tab, which only works on a tab this session opened",
-		"Never give the user a command to type or paste, not even \"run this in any terminal\".",
-		"Send it with enter, so all they do is answer the prompt.",
-		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
-		"tell them the tab's number and project",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("note lacks %q:\n%s", want, got)
-		}
+	if len(got) > 400 {
+		t.Errorf("the note takes %d characters", len(got))
 	}
 }
 
@@ -195,9 +178,9 @@ func TestHookNoteSaysToTypeCommandsForTheUser(t *testing.T) {
 // on its PATH.
 func TestHookNoteNamesInoutByPath(t *testing.T) {
 	for path, want := range map[string]string{
-		"/Users/a/.local/share/inout/inout": `run /Users/a/.local/share/inout/inout look "<one`,
-		"/Users/a/My Apps/inout":            `run '/Users/a/My Apps/inout' look "<one`,
-		"/Users/a/it's/inout":               `run '/Users/a/it'\''s/inout' look "<one`,
+		"/Users/a/.local/share/inout/inout": ` /Users/a/.local/share/inout/inout look "<one`,
+		"/Users/a/My Apps/inout":            ` '/Users/a/My Apps/inout' look "<one`,
+		"/Users/a/it's/inout":               ` '/Users/a/it'\''s/inout' look "<one`,
 	} {
 		if got := sessionStartNote(path, ""); !strings.Contains(got, want) {
 			t.Errorf("note for %q:\n%s\nwant it to contain %s", path, got, want)
@@ -238,7 +221,7 @@ func TestHookNoteSaysWhenInOutRestartedTheSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			note := got.HookSpecificOutput.AdditionalContext
-			if !strings.HasPrefix(note, openingSentence+" They have several tabs") {
+			if !strings.HasPrefix(note, openingSentence) {
 				t.Fatalf("note starts %q", note)
 			}
 			want := sessionStartNote("/opt/x/inout", "")
@@ -519,12 +502,3 @@ func TestHookRefusesPkill(t *testing.T) {
 		t.Error("with a settings file that can't be read, it ran")
 	}
 }
-
-// The MCP server's instructions say the same (internal/mcp/server_test.go).
-func TestHookNoteSaysNeverPkill(t *testing.T) {
-	if got := sessionStartNote("/opt/x/inout", ""); !strings.Contains(got, neverPkill) {
-		t.Errorf("note lacks it:\n%s", got)
-	}
-}
-
-const neverPkill = "Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id."
