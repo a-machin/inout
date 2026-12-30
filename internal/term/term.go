@@ -841,6 +841,7 @@ func (t *Term) Reexec(within time.Duration) error {
 		}
 		t.reexecMu.Unlock()
 	}()
+	t.inputSent() // the holder drops what comes during the swap
 	if err := t.conn.Send(holder.Reexec, nil); err != nil {
 		return err
 	}
