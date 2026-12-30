@@ -28,14 +28,14 @@ BenchmarkTyping with two loud tabs showing, 60 keys a sample, on an 11-core Mac 
 
 `scripts/test` limits the runs that didn't queue before, those of other packages or narrowed with `-run`:
 
-- Three at once, beside one full run and one internal/server run. Two while memory is short (macOS says "warning", or Linux has under a tenth left), and one while it is nearly out.
+- Two at once, beside one full run and one internal/server run, also while memory is short (macOS says "warning", or Linux has under a tenth left). One while it is nearly out.
 - They go in the order they asked. If the one at the front has waited five minutes there it goes as one more, and only one goes beyond the slots at a time. A run says what is ahead of it, and when memory is why there are fewer.
 - Every run waits up to five minutes while memory is nearly out ("critical", or under a twentieth).
 - The system frees a lock when its holder dies, so a run that is killed doesn't block the next.
 
 It was two at once, one while memory was short, in no order, and any run went anyway after ten minutes. On 24 December that left about 20 waiting, half of all runs waited over 12 minutes, and then up to ten went at once.
 
-Three comes from typing in a throwaway beside 2, 3 and 4 runs on 30 December, load 27 to 55. The median key was 16 to 17 ms beside each, but at four the slowest 5% took over 45 ms in two rounds of four, which no round at two did. Two while memory is short is a choice, not a measured figure: a run takes 1.0 to 1.4 GB at its most.
+Two comes from typing in a throwaway beside 2, 3 and 4 runs on 30 December, load 27 to 55. At four the slowest 5% of keys took over 45 ms in two rounds of four, which no round at two did. At three one round of three had a slower median key than any at two, and a third run would save about 3 s of the median wait. While memory is short two is a choice: typing hasn't been measured then, and `2 1 1` in `scripts/test` is the way back. A run takes 1.0 to 1.4 GB at its most.
 
 ## What isn't
 
