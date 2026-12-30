@@ -504,7 +504,11 @@ func TestADescriptionIsSavedByAClick(t *testing.T) {
 	}
 	typeText(h, "Panes for all")
 	clickOn(t, h, " Save ", 2)
-	wantSet(t, h, "about", "Panes for all", false)
+	set := wantSet(t, h, "about", "Panes for all", false)
+	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: set.ID})
+	if strings.Contains(h.m.notice, "closed") {
+		t.Errorf("it says %q", h.m.notice)
+	}
 }
 
 // agentsAre answers the page's question of which agents a session in the

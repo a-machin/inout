@@ -580,7 +580,11 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 			add(text.Render(one))
 		}
 		gap()
-		b, hit := button(0, "Save", func(m *Model) tea.Cmd { m.projectTyped(r, strings.TrimSpace(p.box.Value())); return nil })
+		b, hit := button(0, "Save", func(m *Model) tea.Cmd {
+			m.projectTyped(r, strings.TrimSpace(p.box.Value()))
+			m.typedAway() // the box went as they asked
+			return nil
+		})
 		add(b, hit)
 		if m.tabPutsBack(r) {
 			wrapped("With nothing typed, enter leaves it empty, and tab takes it off, so that an agent can write one.", muted)
