@@ -327,7 +327,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 	went.going -= len(went.asks)
 	said := "None carried on"
 	switch {
-	case len(went.tabs) > 0 || went.going > 0:
+	case len(went.tabs) > 0 || went.going > 0 || went.soon > 0:
 		said = s.saidStarted(went)
 	case went.back == 0 && len(went.asks)+len(limited) == 0:
 		said = "No session was stopped, so none was started"

@@ -1134,11 +1134,12 @@ func (s *Server) mayGive(t *Tab) bool {
 
 // wakeable is r with its Claude's turn over when it's one that a wait's end
 // may be typed into though it doesn't say so: started again, by a reload or
-// after a restart of the Mac, it says nothing until its next prompt, and one
+// after a restart of the Mac, it says nothing until its next prompt (once it's
+// known to be at rest, see findClaudes), and one
 // that stopped on an error may as well go on. One A paused isn't: what it
 // waited for goes with their next prompt there.
 func wakeable(r store.TabRecord) store.TabRecord {
-	if c := r.Claude; r.Kind == "claude" && c != nil && (c.State == "" || c.State == claude.Error && !time.Now().Before(c.Lifts)) {
+	if c := r.Claude; r.Kind == "claude" && c != nil && (c.State == "" && !mayBeBusy(r) || c.State == claude.Error && !time.Now().Before(c.Lifts)) {
 		over := *c
 		over.State = claude.Done
 		r.Claude = &over

@@ -558,6 +558,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	c, err := holder.Dial(socket)
 	if err == nil {
 		forgetPrompts(&rec)
+		if c := rec.Claude; c != nil && !c.Rested.IsZero() && !rec.Asleep {
+			again := *c
+			again.Rested = time.Time{} // it may have been given a prompt no server heard of
+			rec.Claude = &again
+		}
 		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false), rec, false, false, nil
 	}
 	if answers(socket) {
@@ -864,7 +869,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	}
 	c := *r.Claude
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
-	c.NeedsYou, c.Stopped, c.Lifts, c.Background = "", "", time.Time{}, 0
+	c.NeedsYou, c.Stopped, c.Lifts, c.Background, c.Rested = "", "", time.Time{}, 0, time.Time{}
 	r.Claude = &c
 }
 

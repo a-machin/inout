@@ -184,6 +184,22 @@ func TestWhatHasNoAnswerIsntSlow(t *testing.T) {
 	}
 }
 
+// What a program draws of its own minutes after a key it ignored isn't that
+// key's answer. A machine too busy to answer for a few seconds still is slow.
+func TestAKeyAProgramIgnoredIsntSlow(t *testing.T) {
+	for after, want := range map[time.Duration]int{8 * time.Second: 1, 12 * time.Minute: 0} {
+		r := timedWindowRun(t, 5*time.Millisecond)
+		r.send(key("a"))
+		r.wait(after)
+		r.rows(r.open(), "a")
+		r.written(time.Millisecond)
+		r.wait(time.Second)
+		if list := r.slow(); len(list) != want {
+			t.Errorf("after %s: %+v", after, list)
+		}
+	}
+}
+
 func protocolNews(r *timedRun) tea.Msg {
 	return serverMsg{gen: r.p.window.model().gen, msg: protocol.Message{Type: protocol.TypeInfo, Text: "news"}}
 }

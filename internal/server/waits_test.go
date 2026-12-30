@@ -447,7 +447,8 @@ func TestAWaitThatDidNotArriveIsGivenAgain(t *testing.T) {
 	})
 }
 
-// A Claude that was started again says nothing until its next prompt.
+// A Claude that was started again says nothing until its next prompt. It's
+// given what it waited for once InOut has found it at rest, and not before.
 func TestAWaitWakesAReloadedSession(t *testing.T) {
 	for name, state := range map[string]claude.State{"started again": "", "stopped on an error": claude.Error} {
 		t.Run(name, func(t *testing.T) {
@@ -455,8 +456,17 @@ func TestAWaitWakesAReloadedSession(t *testing.T) {
 			a, out := sessionTab(t, ts, dir, "1A1", claude.Done)
 			b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 			mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
-			setState(ts, a, state)
+			if state == "" {
+				backFromARestart(t, srv, ts, a, "1A1")
+			} else {
+				setState(ts, a, state)
+			}
 			setState(ts, b, claude.Done)
+			if state == "" {
+				srv.lookAtWaits(time.Now())
+				nothingTyped(t, out)
+				looks(ts)
+			}
 			isTold(t, srv, a, out, "1B1 has finished.")
 		})
 	}

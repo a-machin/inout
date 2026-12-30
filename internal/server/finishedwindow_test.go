@@ -112,3 +112,12 @@ func TestTheListWaitsForSessionsStillComingBack(t *testing.T) {
 		t.Errorf("offered %+v", m.Finished)
 	}
 }
+
+// What closing them freed is said as the button said it, not as 0.0 GB.
+func TestClosedSessionsSayWhatTheyHeld(t *testing.T) {
+	for freed, want := range map[uint64]string{26e6: "Closed 2 sessions, which held 26 MB", 1300e6: "Closed 2 sessions, which held 1.3 GB"} {
+		if got := closedWords(2, freed, 0, ""); got != want {
+			t.Errorf("%d bytes gave %q, want %q", freed, got, want)
+		}
+	}
+}

@@ -59,7 +59,7 @@ func TestForumPostToAnotherProject(t *testing.T) {
 	if len(posts) != 2 {
 		t.Fatalf("redesign forum has %+v", posts)
 	}
-	want := work.From{Tab: ids["builder"], Key: "1B1", Title: "Bar width", Home: "InOut"}
+	want := work.From{Tab: ids["builder"], Key: "1B1", Title: "Bar width", Home: "InOut", HomeID: "inout"}
 	if posts[0].From != want {
 		t.Fatalf("post from %+v, want %+v", posts[0].From, want)
 	}
@@ -107,7 +107,7 @@ func TestForumFromTheTopLevel(t *testing.T) {
 	}
 	var posts []work.Post
 	opAnswer(t, srv, "forum-read", ids["loose"], map[string]any{"project": redesign.ID}, &posts)
-	if len(posts) != 1 || posts[0].From.Home != "no project" || posts[0].From.Name() != "someone (from no project)" {
+	if len(posts) != 1 || posts[0].From.Home != "no project" || posts[0].From.HomeID != "" || posts[0].From.Name() != "someone (from no project)" {
 		// The tab has no key or title, so it reads as someone.
 		t.Fatalf("posts %+v name %q", posts, posts[0].From.Name())
 	}

@@ -27,6 +27,9 @@ type From struct {
 	// project's forum ("no project" for a tab at the top level). Empty for a
 	// post from inside the project.
 	Home string `json:"home,omitempty"`
+	// HomeID is that project's id, to answer them by: two can share a name.
+	// Empty for a tab at the top level, and on a post from before it was kept.
+	HomeID string `json:"homeId,omitempty"`
 }
 
 // Name is who wrote a post as the forum, the hook and a wake prompt say
@@ -114,7 +117,7 @@ func OpenForum(projectDir string) (*Forum, error) {
 // kind is refused and nothing is written.
 func (f *Forum) Post(p Post, now time.Time) (Post, error) {
 	if !postKinds[p.Kind] {
-		return Post{}, fmt.Errorf("unknown post kind %q", p.Kind)
+		return Post{}, fmt.Errorf("unknown post kind %q: it's decision, contract, status, question, challenge or note", p.Kind)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

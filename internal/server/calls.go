@@ -336,7 +336,7 @@ func (s *Server) registerMCPCalls() {
 			if r.Kind == "forum" {
 				return nil, errors.New("the forum tab only posts to its own project's forum")
 			}
-			from.Home = s.homeName(r.ProjectID)
+			from.Home, from.HomeID = s.homeName(r.ProjectID), r.ProjectID
 			// From outside, a post is for the project's main agent and no
 			// one else (it wakes it, and it decides what to do): affects is
 			// main, whether given or not.

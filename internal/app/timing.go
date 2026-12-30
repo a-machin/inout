@@ -26,6 +26,9 @@ const (
 	// inARow is the longest gap between two keys with which the second is
 	// still part of the wait for an answer to the first.
 	inARow = time.Second
+	// noAnswer is how long after a key what a program draws isn't its answer:
+	// the program ignored the key, and has now drawn something of its own.
+	noAnswer = 30 * time.Second
 )
 
 // timing is what is being timed in a Paced. The terminal is written to in a
@@ -129,6 +132,10 @@ func (t *timing) updated(m *Model, msg tea.Msg, from perflog.Mark, was string, h
 	if !ok {
 		s, ok := msg.(serverMsg)
 		if f := t.felt; ok && f != nil && f.tab != "" && s.has(func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == f.tab }) {
+			if f.program && now.Sub(f.last) > noAnswer {
+				t.felt = nil
+				return
+			}
 			f.parts.Answer, f.tab = f.next(now), ""
 		}
 		return
