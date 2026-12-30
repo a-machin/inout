@@ -689,6 +689,7 @@ type tabInput struct {
 // clients in welcome and to plugins in initialize.
 // A withNotify option replaces macNotify.
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
+	tabs.programs.noteServer()
 	s := &Server{
 		tabs:           tabs,
 		build:          build,

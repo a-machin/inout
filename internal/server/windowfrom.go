@@ -11,6 +11,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,7 +34,7 @@ const (
 
 // onlyShows is what a window that mayShow is told, on hello and for whatever else
 // it asks.
-const onlyShows = "This window is in one of InOut's own tabs, so it can only show things. Do that in the window the tab is in."
+const onlyShows = "This window only shows things, as it's in one of InOut's own tabs. Use the window that tab is in."
 
 // noWindow is why a program gets no window, for good.
 type noWindow struct{ error }
@@ -71,16 +72,22 @@ func (s *Server) windowFrom(pid int) (windowMay, error) {
 
 // heldTab is the tab of this InOut whose holder process pid runs under, by the
 // holder's own arguments, "" for none. Unlike tabOf it knows one that isn't up.
-func heldTab(pid int) string {
-	for _, p := range []int{pid, proc.Session(pid)} {
-		for ; p > 1; p = proc.Parent(p) {
-			args := proc.Args(p)
-			if !isHolder(args) {
-				continue
-			}
-			if id := argAfter(args, "--id"); id != "" && argAfter(args, "--server-socket") == paths.Socket() {
-				return id
-			}
+func heldTab(pid int) string { return heldUnder(pid, os.Getpid()) }
+
+// heldUnder is heldTab with server as this server's process: what it starts isn't
+// in a tab, though the server may be, as a window in one can have started it.
+func heldUnder(pid, server int) string {
+	if id := heldAbove(pid, server); id != "" {
+		return id
+	}
+	return heldAbove(proc.Session(pid), server) // what started it may have gone
+}
+
+// heldAbove looks up from pid as far as server.
+func heldAbove(pid, server int) string {
+	for ; pid > 1 && pid != server; pid = proc.Parent(pid) {
+		if args := proc.Args(pid); isHolder(args) && argAfter(args, "--server-socket") == paths.Socket() {
+			return argAfter(args, "--id")
 		}
 	}
 	return ""
@@ -101,7 +108,7 @@ func (s *Server) notOutside(pid int) error {
 		return errors.New("InOut itself started this program, for a session or for something of its own, so it isn't taken for the user's and nothing was done")
 	}
 	if left, ok := s.leftBy(pid); ok && !left.Own {
-		return errors.New("this program was left running by a tab that has closed, where an agent or a plugin could run things, so it isn't taken for the user's and nothing was done")
+		return errors.New("this program was left running by a tab that has closed, or by InOut before it restarted, where an agent or a plugin could run things, so it isn't taken for the user's and nothing was done")
 	}
 	return nil
 }

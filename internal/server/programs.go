@@ -33,7 +33,7 @@ type tabProgram struct {
 	Own bool `json:"own,omitempty"`
 }
 
-// tabPrograms is those of every tab, open or not, by pid.
+// tabPrograms is those of every tab, open or not, and each server, by pid.
 type tabPrograms struct {
 	mu   sync.Mutex
 	kept map[int]tabProgram
@@ -62,11 +62,22 @@ func (p *tabPrograms) note(r store.TabRecord, tm *term.Term) {
 	if tm == nil {
 		return
 	}
-	one := tabProgram{PID: tm.ProgramPID()}
-	if one.Started = startedAt(one.PID); one.PID <= 1 || one.Started == 0 {
+	p.keep(tm.ProgramPID(), (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !r.Sent && !r.PluginsOwn())
+}
+
+// noteServer remembers this server, for what it starts that outlives it. One
+// started by hand shares its terminal session with the user's programs, so it isn't.
+func (p *tabPrograms) noteServer() {
+	if self := os.Getpid(); proc.Session(self) == self {
+		p.keep(self, false)
+	}
+}
+
+func (p *tabPrograms) keep(pid int, own bool) {
+	one := tabProgram{PID: pid, Started: startedAt(pid), Own: own}
+	if one.PID <= 1 || one.Started == 0 {
 		return
 	}
-	one.Own = (r.Kind == "shell" || r.Kind == "command") && r.OpenedBy == nil && !r.Sent && !r.PluginsOwn()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.kept[one.PID] == one {
@@ -106,8 +117,8 @@ func (p *tabPrograms) session(pid int) (tabProgram, bool) {
 	return one, now == 0 || now == one.Started
 }
 
-// leftBy is the closed tab's program that left process pid running, for one that
-// is in no tab.
+// leftBy is the closed tab's program, or the earlier server, that left process pid
+// running, for one that is in no tab.
 func (s *Server) leftBy(pid int) (tabProgram, bool) {
 	for p := pid; !apartFrom(p); p = proc.Parent(p) {
 		if one, ok := s.tabs.programs.session(p); ok {

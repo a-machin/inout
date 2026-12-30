@@ -151,7 +151,7 @@ func TestAWindowInTheUsersOwnShellOnlyShows(t *testing.T) {
 		m.ID = "no-" + m.Type
 		inner.send(m)
 		got := inner.next("an answer to "+m.Type, func(a protocol.Message) bool { return a.Type == protocol.TypeError })
-		if got.ID != m.ID || !strings.Contains(got.Text, "only show") {
+		if got.ID != m.ID || !strings.Contains(got.Text, "only shows") {
 			t.Errorf("%s: answered %q %q", m.Type, got.ID, got.Text)
 		}
 	}
@@ -368,5 +368,27 @@ func TestAWindowThatOnlyShowsLeavesTheTabAsItWas(t *testing.T) {
 	defer srv.mu.Unlock()
 	if !srv.lastInput.Equal(used) {
 		t.Error("InOut counts as in use")
+	}
+}
+
+// A window in a tab can have started the server, which is then under that tab,
+// and so is all it starts. None of that is in the tab.
+func TestWhatAServerUnderATabStartsIsntInTheTab(t *testing.T) {
+	_, ts, _, _, _ := askServer(t)
+	at := filepath.Join(t.TempDir(), "pid")
+	tab, err := ts.Open("", Opening{Kind: "command", Cwd: t.TempDir(), Argv: []string{"sh", "-c", "sleep 60 & echo $! >" + at + "; wait"}})
+	must(t, err)
+	pid := 0
+	eventually(t, busy, "its program", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0
+	})
+	if got := heldUnder(pid, os.Getpid()); got != tab.Record.ID {
+		t.Errorf("in the tab it's in %q", got)
+	}
+	// The tab's own program as the server. A real one has a session to itself.
+	if got := heldAbove(pid, tab.Term.ProgramPID()); got != "" {
+		t.Errorf("started by the server it's in %q", got)
 	}
 }
