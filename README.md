@@ -393,7 +393,9 @@ Each session is told after the tool call it's on, or as it's about to stop. One 
 
 A page in the session panel ticks them off, going by git and not by what the session says: "all committed", "3 files not committed", "in the middle of a merge", or how long it has been finishing. After 15 minutes a row says it wasn't finished in time. Pick the command again to go back to the page.
 
-`enter` or a click goes to a session. `c` lets them all carry on, days later if you like: it types "carry on" into those that stopped, and tells those still going. `a` asks any that have started working since, without a y or n. `esc` closes the page.
+`enter` or a click goes to a session. `c` lets them all carry on, days later if you like. It asks first, saying how many start and whether a budget is lifted. Then it types "carry on" into those that stopped, and tells those still going. `a` asks any that have started working since, without a y or n. `esc` closes the page.
+
+Until then, a forum post doesn't wake a session that stopped, or one in the same project that was idle then, unless the post is yours. It comes once they carry on, or when you prompt the session yourself.
 
 What each says as it stops is kept as a file a new agent can carry on from: what's done, what isn't and what comes next. Sessions are told to put no passwords or keys in it, and InOut takes out what looks like one, though it could miss one. They're in `handovers/` in the project's folder, or in InOut's state folder for a session at the top level, so "carry on from the Login page handover in this project" is enough for a new session. Each session has one, replaced the next time it's asked. One that an error stopped leaves none.
 

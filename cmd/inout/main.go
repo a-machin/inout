@@ -78,7 +78,7 @@ func main() {
 	case "hook":
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
 	case "usage":
-		os.Exit(cli.Usage(os.Stdin))
+		os.Exit(cli.Usage(os.Stdin, os.Getenv))
 	case "edit-draft":
 		os.Exit(cli.EditDraft(os.Args[2:], os.Stderr, os.Getenv))
 	case "plugin-hook":

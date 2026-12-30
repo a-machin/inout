@@ -1251,6 +1251,8 @@ type ProjectInfo struct {
 	// Budget is what the project's usage budget has done, in words, "" for
 	// nothing.
 	Budget string `json:"budget,omitempty"`
+	// BudgetStops says the budget has the project stopped now.
+	BudgetStops bool `json:"budgetStops,omitempty"`
 }
 
 // ProjectSettings is a project's settings: each one a project can have, with

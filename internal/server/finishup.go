@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 const (
@@ -57,11 +58,22 @@ type finishing struct {
 	mu   sync.Mutex
 	rows []*finishRow
 	on   map[string]string // by tab, the session to tell
+	// giving is what a hook in each tab has been handed and hasn't said it
+	// printed: one that gave up on the server never does.
+	giving map[string]*finishGiving
 	// free is the projects let carry on by themselves since the user asked
 	// every session to stop: the others' rows don't hold them ("" is the top level).
 	free map[string]bool
 
 	sending, saving sync.Mutex
+}
+
+// finishGiving is one thing a hook was handed: to finish up, for row, or with
+// row nil that the session of can carry on. atStop says it answered a Stop.
+type finishGiving struct {
+	row    *finishRow
+	of     string
+	atStop bool
 }
 
 // finishRow is a session that was asked. Quiet is a main agent that wasn't
@@ -237,7 +249,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
 			ask(r, true)
 		}
 	}
@@ -259,12 +271,90 @@ func (f *finishing) sweep(now time.Time) {
 }
 
 // withFinish is texts, for the answer to hook event, and what finishTell adds.
-func (s *Server) withFinish(texts []string, tab, session, event string) []string {
+// told says it added something, which the hook is to say it printed.
+func (s *Server) withFinish(texts []string, tab, session, event string) (with []string, told bool) {
 	text := s.finishTell(tab, session, event)
 	if text = s.spend.Text(spend.FinishUp, text, ""); text != "" {
-		return append(texts, text)
+		return append(texts, text), true
 	}
-	return texts
+	return texts, false
+}
+
+// finishGive notes that a hook in tab is on its way with g, and takes it back
+// if the hook doesn't say it got there. f.mu must be held.
+func (s *Server) finishGive(tab string, g *finishGiving) {
+	f := &s.finish
+	if f.giving == nil {
+		f.giving = map[string]*finishGiving{}
+	}
+	f.giving[tab] = g
+	wait := time.NewTimer(hookGives)
+	go func() {
+		defer wait.Stop()
+		select {
+		case <-s.done:
+		case <-wait.C:
+			s.finishLost(tab, g)
+		}
+	}()
+}
+
+// finishGiven is told by tab's hook that it has printed what it was handed.
+func (s *Server) finishGiven(tab string) {
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.giving, tab)
+}
+
+// finishTakeBack has what g was still be told, and reports whether there's
+// anyone to tell. f.mu must be held.
+func (s *Server) finishTakeBack(tab string, g *finishGiving) bool {
+	f := &s.finish
+	r := f.row(tab)
+	switch {
+	case g.row == nil && r == nil:
+		if f.on == nil {
+			f.on = map[string]string{}
+		}
+		f.on[tab] = g.of
+	case g.row != nil && r == g.row:
+		r.Told = time.Time{}
+	default:
+		return false
+	}
+	return true
+}
+
+// finishLost takes back g, which tab's hook never said it printed, so the next
+// one is handed it again.
+func (s *Server) finishLost(tab string, g *finishGiving) {
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	if f.giving[tab] != g {
+		f.mu.Unlock()
+		return
+	}
+	delete(f.giving, tab)
+	look := false
+	if s.finishTakeBack(tab, g) && g.row != nil {
+		r := g.row
+		if g.atStop {
+			r.Held = false // nothing kept it going, so it has stopped
+			if rec, ok := s.tabs.listedRecord(tab); ok {
+				_, look = r.goes(finishDoes(rec, false), now)
+			}
+		}
+		if (g.atStop || !r.Stopped.IsZero()) && !r.Quiet {
+			r.CutOff = true // so what the user asks next isn't answered with it
+		}
+	}
+	f.mu.Unlock()
+	if look {
+		go s.finishLook(tab)
+	}
+	s.finishNews()
 }
 
 // finishTell is what the session in tab is to be told in the answer to hook
@@ -277,10 +367,17 @@ func (s *Server) finishTell(tab, session, event string) string {
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Claude waits for a turn's hooks before the one for its stop, so what one
+	// of them hasn't said it printed is lost, and this is the last chance.
+	if g := f.giving[tab]; g != nil && event == "Stop" {
+		delete(f.giving, tab)
+		s.finishTakeBack(tab, g)
+	}
 	if of, ok := f.on[tab]; ok {
 		delete(f.on, tab)
 		s.finishSave()
 		if of == "" || of == session {
+			s.finishGive(tab, &finishGiving{of: of, atStop: event == "Stop"})
 			return finishUndoText
 		}
 	}
@@ -293,6 +390,7 @@ func (s *Server) finishTell(tab, session, event string) string {
 		return ""
 	}
 	r.Told = now
+	s.finishGive(tab, &finishGiving{row: r, atStop: event == "Stop"})
 	switch {
 	case r.Quiet:
 		return finishQuietText
@@ -320,6 +418,9 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	}
 	if e.Cwd != "" {
 		r.Cwd = e.Cwd
+	}
+	if g := f.giving[tab]; g != nil && g.atStop && (e.Name == "PreToolUse" || e.Name == "PostToolUse") {
+		delete(f.giving, tab) // it went on after its stop, so it did get there
 	}
 	if e.Name == "Stop" {
 		r.Held = kept
@@ -466,6 +567,39 @@ func (s *Server) stopsNow(project string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.free[project] && slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
+}
+
+// stopHolds reports whether p mustn't wake r, as r or its project was asked to
+// stop: a report to a main agent would start a turn there, and then the next
+// piece of work. The user's own post does wake it, and r's next prompt brings
+// the others. It's narrower than stopsNow, as posts are how sessions work
+// together: one stopped session that's never started again mustn't keep them
+// from every other. pf.mu may be held, and f.mu not.
+func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
+	if r.ProjectID == "" || r.Kind == agentKind || p.From.Tab == "" && p.From.Key == "A" {
+		return false
+	}
+	stoppedAt, budget := s.budgetStoppedAt(r.ProjectID)
+	now := s.now()
+	ended := finishedAt(r, s.wakeFactsOf(r.ID))
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if row := f.row(r.ID); row != nil && !row.Quiet && !row.His {
+		return budget || !f.free[r.ProjectID] && row.holds(r.ProjectID, now)
+	}
+	// One that wasn't working when its project was asked, as a main agent often
+	// isn't, waits until a turn has ended there since: the user started it, as
+	// no post does.
+	if budget && !ended.After(stoppedAt) {
+		return true
+	}
+	if f.free[r.ProjectID] {
+		return false
+	}
+	return slices.ContainsFunc(f.rows, func(o *finishRow) bool {
+		return o.Project == r.ProjectID && o.holds(r.ProjectID, now) && !ended.After(o.Asked)
+	})
 }
 
 // holds is stopsNow for one row. Asked by hand, it's every project that stops,

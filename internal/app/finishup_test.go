@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,7 +129,26 @@ func TestFinishUpKeys(t *testing.T) {
 	}
 
 	h = finishWindow(t)
+	now := col1Now
+	h.m.now = func() time.Time { return now }
+	h.srv.take()
 	h.press("c")
+	h.srv.none(t, protocol.TypeFinishUndo)
+	if out := h.plain(); !strings.Contains(out, "Start 2 stopped sessions again?") || strings.Contains(out, "budget") {
+		t.Errorf("it doesn't ask first:\n%s", out)
+	}
+	now = now.Add(offerArm)
+	h.press("n")
+	h.srv.none(t, protocol.TypeFinishUndo)
+	projects := slices.Clone(overviewProjects)
+	projects[0].BudgetStops = true
+	h.tabs(projects, finishTabs(), "o")
+	h.press("c")
+	if out := strings.Join(strings.Fields(h.plain()), " "); !strings.Contains(out, "budget") {
+		t.Errorf("it doesn't say a budget is lifted:\n%s", h.plain())
+	}
+	now = now.Add(offerArm)
+	h.press("y")
 	h.srv.last(t, protocol.TypeFinishUndo)
 	if h.m.shell.float != nil {
 		t.Error("the page stays up once they carry on")

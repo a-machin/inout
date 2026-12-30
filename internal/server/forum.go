@@ -48,6 +48,38 @@ type projectForum struct {
 	// now. heldReads is how often it has looked, for tests.
 	heldNext  time.Time
 	heldReads int
+
+	// stopHeld is the tabs with a post that didn't wake them as they were asked
+	// to stop (see stopHolds).
+	stopHeld map[string]bool
+}
+
+// holdForStop reports whether p waits as r was asked to stop, and notes it for
+// wakeAfterStop. pf.mu must be held.
+func (s *Server) holdForStop(pf *projectForum, r store.TabRecord, p work.Post) bool {
+	if !s.stopHolds(r, p) {
+		return false
+	}
+	if pf.stopHeld == nil {
+		pf.stopHeld = map[string]bool{}
+	}
+	pf.stopHeld[r.ID] = true
+	return true
+}
+
+// wakeAfterStop wakes the sessions in project that a post has waited for, once
+// they're no longer asked to stop. It's asked every few seconds, as nothing is
+// said when a budget's week ends, and reads no file until then.
+func (s *Server) wakeAfterStop(pf *projectForum) {
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	for tab := range pf.stopHeld {
+		if r, ok := s.tabs.listedRecord(tab); ok && s.stopHolds(r, work.Post{}) {
+			continue
+		}
+		delete(pf.stopHeld, tab)
+		go s.wakeWaiting(tab)
+	}
 }
 
 // tabMarks is the posts one tab has been given, by id, and those held for it,
@@ -268,6 +300,9 @@ func (s *Server) wakeWaiting(tab string) {
 			}
 			continue
 		}
+		if s.holdForStop(pf, r, p) {
+			continue // one from the user may come after it
+		}
 		claimed := s.claimWake(pf, r, p)
 		pf.mu.Unlock()
 		if claimed {
@@ -287,7 +322,7 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	facts := s.wakeFactsOf(r.ID)
 	facts.Held = s.heldByWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if facts.Sleeping || r.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
+	if facts.Sleeping || r.Waking || mayWake(r, p, r.ProjectID, facts) != nil || s.holdForStop(pf, r, p) {
 		return false
 	}
 	if r.Asleep {

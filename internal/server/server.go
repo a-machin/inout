@@ -1553,6 +1553,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	countPluginFlags(facts, infos)
 	for i := range facts {
 		facts[i].Budget = s.budgetSays(facts[i].ID)
+		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }

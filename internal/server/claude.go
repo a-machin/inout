@@ -57,6 +57,9 @@ type hookAnswer struct {
 	// Waits is the waits whose ends are in there: the hook says once it has
 	// printed them, with the waits-given op.
 	Waits []string `json:"waits,omitempty"`
+	// Finish says Finish up and stop is in there, to finish or to carry on: the
+	// hook says once it has printed it, with the finish-given op.
+	Finish bool `json:"finish,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back
@@ -66,6 +69,10 @@ const hookReturnWait = 800 * time.Millisecond
 
 // registerClaudeCalls adds the ops Claude's hooks use.
 func (s *Server) registerClaudeCalls() {
+	s.calls["finish-given"] = func(caller string, _ json.RawMessage) (any, error) {
+		s.finishGiven(caller)
+		return "ok", nil
+	}
 	s.calls["hook"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a hookArgs
 		if err := json.Unmarshal(raw, &a); err != nil {

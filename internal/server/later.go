@@ -79,6 +79,7 @@ func (s *Server) wakeForHeld(project string) {
 	if err != nil {
 		return
 	}
+	s.wakeAfterStop(pf)
 	now := s.now()
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
