@@ -28,7 +28,7 @@ func TestMoveToAnotherBoard(t *testing.T) {
 	add(t, from, Card{Title: "stays"}, t0)
 	c := add(t, from, Card{Title: "goes", Notes: "why", Column: Doing, On: "1B1", By: From{Tab: "x", Key: "1B1", Title: "wire"}}, t0)
 	t1 := t0.Add(time.Hour)
-	got, err := from.MoveTo(to, c.ID, "one", "", nil, t1)
+	got, err := from.MoveTo(to, c.ID, "one", "", "", nil, t1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestMoveToKeepsTheUserOnIt(t *testing.T) {
 	from, _ := open(t)
 	to, _ := open(t)
 	c := add(t, from, Card{Title: "mine", On: "A", By: From{Key: "A"}}, t0)
-	got, err := from.MoveTo(to, c.ID, "one", Done, nil, t0)
+	got, err := from.MoveTo(to, c.ID, "one", Done, "", nil, t0)
 	if err != nil || got.On != "A" || got.By.Key != "A" || got.Column != Done {
 		t.Fatalf("%+v, %v", got, err)
 	}
@@ -65,7 +65,7 @@ func TestMoveToTodoTakesTheUserOff(t *testing.T) {
 	from, _ := open(t)
 	to, _ := open(t)
 	c := add(t, from, Card{Title: "mine", Column: Doing, On: "A"}, t0)
-	if got, err := from.MoveTo(to, c.ID, "one", Todo, nil, t0); err != nil || got.On != "" {
+	if got, err := from.MoveTo(to, c.ID, "one", Todo, "", nil, t0); err != nil || got.On != "" {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }
@@ -74,19 +74,19 @@ func TestMoveToRefused(t *testing.T) {
 	from, fromDir := open(t)
 	to, toDir := open(t)
 	c := add(t, from, Card{Title: "stays"}, t0)
-	if _, err := from.MoveTo(to, "b9", "one", "", nil, t0); !errors.Is(err, ErrNoCard) {
+	if _, err := from.MoveTo(to, "b9", "one", "", "", nil, t0); !errors.Is(err, ErrNoCard) {
 		t.Fatalf("no such card: %v", err)
 	}
-	if _, err := from.MoveTo(to, c.ID, "one", "later", nil, t0); err == nil {
+	if _, err := from.MoveTo(to, c.ID, "one", "later", "", nil, t0); err == nil {
 		t.Fatal("an unknown column accepted")
 	}
-	if _, err := from.MoveTo(from, c.ID, "one", "", nil, t0); err == nil {
+	if _, err := from.MoveTo(from, c.ID, "one", "", "", nil, t0); err == nil {
 		t.Fatal("a move to its own board accepted")
 	}
 	if err := os.WriteFile(filepath.Join(toDir, "board.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := from.MoveTo(to, c.ID, "one", "", nil, t0); err == nil || !strings.HasPrefix(err.Error(), Unreadable) {
+	if _, err := from.MoveTo(to, c.ID, "one", "", "", nil, t0); err == nil || !strings.HasPrefix(err.Error(), Unreadable) {
 		t.Fatalf("to a board that can't be read: %v", err)
 	}
 	if left := cardsOf(t, from); len(left) != 1 || left[0] != c {
@@ -100,7 +100,7 @@ func TestMoveToRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(fromDir, 0o700) })
-	if _, err := from.MoveTo(to, c.ID, "one", "", nil, t0); err == nil {
+	if _, err := from.MoveTo(to, c.ID, "one", "", "", nil, t0); err == nil {
 		t.Fatal("a move that couldn't be written gave no error")
 	}
 	if there := cardsOf(t, to); len(there) != 0 {
@@ -126,7 +126,7 @@ func TestMoveToBothWaysAtOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := range n {
-				if _, err := x[0].MoveTo(x[1], "b"+string(rune('1'+i%9)), "p", "", nil, t0); err != nil && !errors.Is(err, ErrNoCard) {
+				if _, err := x[0].MoveTo(x[1], "b"+string(rune('1'+i%9)), "p", "", "", nil, t0); err != nil && !errors.Is(err, ErrNoCard) {
 					t.Error(err)
 				}
 			}
