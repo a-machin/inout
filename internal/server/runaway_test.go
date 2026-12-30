@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // someTabs is two tabs: tab a is a holder (10) with a Claude (11), which has a tool
@@ -49,6 +51,36 @@ func TestACrowdNobodyOwnsIsPutDownToItsFolder(t *testing.T) {
 		func(int) string { asked++; return "a" })
 	if len(in["a"]) != 305 || asked != 1 || groups[999] != "a" {
 		t.Errorf("a has %d, asked %d times", len(in["a"]), asked)
+	}
+}
+
+func TestTheAgentNearestAFolder(t *testing.T) {
+	root, err := holder.RealPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(root, "till")
+	os.Mkdir(in, 0o700)
+	tab := func(id, dir string, state claude.State) *Tab {
+		return &Tab{Record: store.TabRecord{ID: id, Kind: "claude", Cwd: dir, Claude: &claude.Session{PID: 1, State: state}}}
+	}
+	top, a, b := tab("top", root, claude.Working), tab("a", in, claude.Done), tab("b", in, claude.Working)
+	shell := &Tab{Record: store.TabRecord{ID: "sh", Kind: "shell", Cwd: in}}
+	for _, c := range []struct {
+		list []*Tab
+		dir  string
+		want string
+	}{
+		{[]*Tab{top, a, shell}, in, "a"},
+		{[]*Tab{top, a, b}, in, "b"},
+		{[]*Tab{top, a, a}, in, ""},
+		{[]*Tab{top, b, b}, in, ""},
+		{[]*Tab{top, a}, root + "/tills", "top"},
+		{[]*Tab{a, b}, "/", ""},
+	} {
+		if got := nearestAgent(c.dir, c.list); got != c.want {
+			t.Errorf("%s: %q, want %q", c.dir, got, c.want)
+		}
 	}
 }
 

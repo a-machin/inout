@@ -177,30 +177,45 @@ func (s *Server) programsByTab(list []machine.Process) map[string][]machine.Proc
 	return in
 }
 
-// agentIn is the tab with the one agent working in the folder that process pid
-// is in, or in one above it. "" when there are two as near, or when pid has a
-// terminal: an agent's commands have none, and another app's shell does.
+// agentIn is the tab with the agent working in the folder that process pid is
+// in, or in the nearest one above it: of several there, the only one with a
+// turn going. "" when that isn't one tab, or when pid has a terminal: an
+// agent's commands have none, and another app's shell does.
 func (s *Server) agentIn(pid int) string {
 	dir, err := holder.ProcessCwd(pid)
 	if err != nil || proc.Front(pid) != 0 {
 		return ""
 	}
-	tab, near := "", 0
-	for _, t := range s.tabs.List() {
-		if r := t.Record; r.Kind != "claude" && r.Kind != agentKind && (r.Claude == nil || r.Claude.PID == 0) {
+	return nearestAgent(dir, s.tabs.List())
+}
+
+func nearestAgent(dir string, list []*Tab) string {
+	var there, busy []string
+	near := 0
+	for _, t := range list {
+		r := t.Record
+		if r.Kind != "claude" && r.Kind != agentKind && (r.Claude == nil || r.Claude.PID == 0) {
 			continue
 		}
-		at, err := holder.RealPath(t.Record.Cwd)
-		if err != nil || dir != at && !strings.HasPrefix(dir, at+"/") {
+		at, err := holder.RealPath(r.Cwd)
+		if err != nil || dir != at && !strings.HasPrefix(dir, at+"/") || len(at) < near {
 			continue
 		}
-		if len(at) == near {
-			tab = ""
-		} else if len(at) > near {
-			tab, near = t.Record.ID, len(at)
+		if len(at) > near {
+			there, busy, near = nil, nil, len(at)
+		}
+		there = append(there, r.ID)
+		if c := doing(r); c != nil && c.State == claude.Working {
+			busy = append(busy, r.ID)
 		}
 	}
-	return tab
+	if len(there) > 1 {
+		there = busy
+	}
+	if len(there) != 1 {
+		return ""
+	}
+	return there[0]
 }
 
 // programsIn is what runs in each tab: all that comes under its top process,
