@@ -54,7 +54,7 @@ type devWorld struct {
 	starts  string
 	port    int
 	a, b    string // two sessions
-	pid     int    // the process that makes the calls, 0 for one that isn't known
+	pid     int    // the process that makes the calls, 0 for the calling tab's own
 }
 
 // devWorldWith is a project in a repo with two sessions and a site called web,
@@ -115,8 +115,12 @@ func (w *devWorld) do(op, from, answer string, a devArgs) (devReply, *questionAr
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	pid := w.pid
+	if tab := w.ts.Get(from); pid == 0 && tab != nil && tab.Term != nil {
+		pid = tab.Term.ProgramPID()
+	}
 	var asked *questionArgs
-	out, err := w.srv.callOrAsk(protocol.Message{Op: op, Caller: from, Args: raw, PID: w.pid}, func(q questionArgs) (string, error) {
+	out, err := w.srv.callOrAsk(protocol.Message{Op: op, Caller: from, Args: raw, PID: pid}, func(q questionArgs) (string, error) {
 		asked = &q
 		return answer, nil
 	})

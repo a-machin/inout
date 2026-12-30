@@ -558,7 +558,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	if err != nil {
 		return a, err
 	}
-	a.user = s.usersOwn(pid, caller, nil)
+	a.user = s.usersOwn(pid, caller, nil) && s.cantKnow(pid) == nil // looked at after, as it may go meanwhile
 	if of := s.tabs.Get(r.FloatOf); r.FloatOf != "" && of != nil {
 		r = of.Record
 	}

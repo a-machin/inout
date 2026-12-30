@@ -538,3 +538,19 @@ func TestAStopThatLeavesThePort(t *testing.T) {
 		t.Errorf("told %q", r.Text)
 	}
 }
+
+// A program that has gone could have been anyone's, so it isn't the user.
+func TestACallFromAProgramThatHasGone(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	shell := w.usersShell()
+	w.must("dev-start", shell, devArgs{Name: "web"})
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	w.pid = cmd.Process.Pid
+	if _, q, err := w.do("dev-stop", shell, askNo, devArgs{Name: "web"}); err == nil || q == nil {
+		t.Errorf("asked %+v, %v", q, err)
+	}
+}
