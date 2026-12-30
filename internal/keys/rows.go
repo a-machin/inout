@@ -127,6 +127,7 @@ var actionWords = map[Action]words{
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
 	FocusProject:  {"Hides other projects' rows, counts, toasts and notifications until you leave focus mode.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Shows every project again, and lists what waited meanwhile.", "quiet unmute focus off"},
+	GroupByStage:  {"Lists each project's sessions under how far their work has got: planning, building, testing, passed, in main. Again lists them by parent.", "progress bays kanban columns sort order status"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed or its usage limit was reached.", "login resume restart"},
 	CarryOnAt:     {"Starts this project's stopped sessions at a time you pick, or when your usage resets.", "later schedule timer resume start usage limit"},
 	UsageBudget:   {"Stops this project's sessions once a share of your week's usage is gone.", "limit cap percent weekly tokens cost stop"},
