@@ -162,6 +162,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, projects []work.Project, wasInBa
 		s.tabEvent(Event{EventChanged, ownerChanged}, list, projects, false, "")
 	}
 	if e.Kind == EventRemoved {
+		s.finishClosed(e.Tab)
 		s.undeliver(e.Tab, append(s.unwatchClosed(e.Tab), s.drop(e.Tab)...), "closed")
 		if wasInBar {
 			s.host.Event("tab/closed", map[string]any{"id": e.Tab})
@@ -214,6 +215,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	s.claudeCleared(tab, e, rec)
 	s.sideSessionEnded(tab, e)
 	s.worksAgain(e, rec)
+	if e.Name == "" { // else once the hook is answered (see handOver)
+		s.finishMoved(tab, e, false)
+	}
 	// Signed out, the main agent is too, and A starts them all again at once.
 	if stateChanged && claudeState(rec) == claude.Error && !signedOut(rec) && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
 		go s.sayStopped(rec)

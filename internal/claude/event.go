@@ -38,9 +38,10 @@ type Event struct {
 	// LastMessage what Claude said last, which then says what went wrong.
 	Error       string
 	LastMessage string
-	// Reply is Claude's last reply as its turn ends on a Stop. It's only for
-	// the file a session asked to finish up leaves (the server's
-	// finishleft.go), and is kept nowhere else.
+	// Reply is Claude's last reply as its turn ends on a Stop. It's for the file
+	// a session asked to finish up leaves (the server's finishleft.go), and for
+	// ticking off the points of a message (points.go), which keeps what was said
+	// of each. It's kept nowhere else.
 	Reply string `json:",omitempty"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.

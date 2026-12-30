@@ -548,6 +548,10 @@ type Server struct {
 	// signOut and limit are Claude's sign-in having failed and a usage limit
 	// (see stopsall.go).
 	signOut, limit stopsAll
+	// finish is the sessions asked to finish up and stop (see finishup.go).
+	finish finishing
+	// finishLeft is the files being written of where those got to.
+	finishLeft sync.WaitGroup
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// looking is held by whoever is finding out what is left to do in
@@ -739,6 +743,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	})
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
+	s.loadFinish()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerTests()
@@ -1071,6 +1076,7 @@ func (s *Server) close() {
 		c.drop()
 	}
 	s.wg.Wait()
+	s.finishLeft.Wait()
 	s.history.close()
 	s.tabs.closedTabs.close()
 }

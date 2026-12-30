@@ -431,6 +431,9 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 		}
 		s.tabs.entered(tab)
 	}
+	if enter {
+		s.finishEnter(tab)
+	}
 	if enter || stop || k.Text != "" {
 		if t := s.tabs.Get(tab); t != nil && doing(t.Record) != nil && doing(t.Record).State == claude.NeedsYou {
 			return

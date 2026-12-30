@@ -110,6 +110,7 @@ var actionWords = map[Action]words{
 	FocusProject:  {"Hides other projects' rows, counts, toasts and notifications until you leave focus mode.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Shows every project again, and lists what waited meanwhile.", "quiet unmute focus off"},
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
+	FinishUp:      {"Asks every working session to finish its step, commit and stop, and ticks them off.", "wind down end day usage limit pause commit"},
 	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
 	Palette:       {"Opens the palette, which finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in column 1, such as the next project.", "step project down"},

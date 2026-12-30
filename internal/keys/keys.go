@@ -49,9 +49,12 @@ const (
 	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
-	CopyMode     Action = "copy-mode"
-	Palette      Action = "palette"
-	Zoom         Action = "zoom"
+	// FinishUp asks every working session to finish its step, commit and stop,
+	// or shows how that is going. It's in the palette only.
+	FinishUp Action = "finish-up"
+	CopyMode Action = "copy-mode"
+	Palette  Action = "palette"
+	Zoom     Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -277,6 +280,7 @@ var labels = map[Action]string{
 	CarryOn:          "Carry on stopped sessions",
 	FocusProject:     "Focus on this project",
 	LeaveFocus:       "Leave focus mode",
+	FinishUp:         "Finish up and stop",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show the columns",
@@ -370,7 +374,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FinishUp, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

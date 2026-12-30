@@ -19,6 +19,7 @@ const (
 	Stopped       Use = "stopped-part-way"
 	SamePlace     Use = "same-place"
 	PointsNote    Use = "points-note"
+	FinishUp      Use = "finish-up"
 )
 
 // OnLow is what low does to a Use.
@@ -60,6 +61,8 @@ var list = []Entry{
 		"No session is told. The rows are still marked, as that comes from git."},
 	{PointsNote, "A session is asked to answer each point of a message that has several, by its number", Stops,
 		"The points are still listed, and ticked off when the session happens to answer by number."},
+	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
+		"Only the user asks for it, and stopping is what saves tokens."},
 }
 
 // List is everything that spends tokens.

@@ -1,0 +1,630 @@
+package server
+
+// This file is "Finish up and stop": every working session is asked to finish
+// the step it's on, commit it, say where it got to and stop. Each is told in the
+// answer to its next hook, so in the middle of a turn, and nothing is typed.
+// Whether its work is committed is git's word, not the session's. Nothing is
+// ever closed or stopped by InOut.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/gitstate"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const (
+	// finishTime is how long a session is given.
+	finishTime = 15 * time.Minute
+	// finishReach is how long after it was asked a session can still be told:
+	// one that has a question up is told when A answers, but not days later.
+	finishReach = 2 * time.Hour
+)
+
+// What a session is told: one that's working, a main agent as well, and a main
+// agent that wasn't, if something wakes it meanwhile.
+const (
+	finishText = `The user has asked every working session, through InOut, to finish up and stop. Finish the step you're on and don't start another. If it won't be done in about 15 minutes, stop at the nearest point that makes sense. Then, in this order:
+1. Stop anything you left running in the background.
+2. Commit your own changes on the branch you're on, the way this repo does it. This is the user asking for the commit, and one that says it's unfinished is fine. Leave changes that aren't yours, and don't push.
+3. Say where you got to and what comes next in one line with session_notes, and in your record if you keep one.
+4. End your turn with a short message a new agent who has seen none of this could carry on from: what the work is for, what's done and how it was checked, what isn't, what comes next, the branch, and what the user has decided. InOut keeps it as a file, so put no password, key or token in it. Don't ask the user anything unless you can't stop without the answer.
+InOut checks with git whether it's committed. The user will say when to carry on.`
+
+	finishMainText = `You're a main agent, and the sessions under you have been asked too. When one reports, take note of it and stop again. Start no session, card or new piece of work until the user says to carry on. Each session's last message is kept, for a new one to carry on from, in `
+
+	finishQuietText = `The user has asked every working session, through InOut, to finish up and stop. If this prompt is the user asking you for something, do that. If it's a session's report or a forum post, take note of it and stop again: start no session, card or new piece of work until the user says to carry on.`
+
+	finishUndoText = `The user says to carry on: the request to finish up and stop no longer applies, so go on with your work as you were.`
+)
+
+// finishing is the sessions that were asked, and those still to be told that
+// they can carry on.
+type finishing struct {
+	mu   sync.Mutex
+	rows []*finishRow
+	on   map[string]string // by tab, the session to tell
+
+	sending, saving sync.Mutex
+}
+
+// finishRow is a session that was asked. Quiet is a main agent that wasn't
+// working: it's only told, and only shows, if something wakes it. Held says it
+// was about to stop and was kept going, so it hasn't stopped though its Claude
+// says it's done. CutOff says it stopped before it could be told, by A's esc or
+// an error: what starts it again is A, with something else for it to do. Left
+// says its last message has been kept. Cwd is where its last hook came from.
+type finishRow struct {
+	Tab, Session, Name, Project, Cwd string
+	Main, Quiet, Held, CutOff, Left  bool
+	His                              bool // A has started it again himself since it stopped
+	Asked, Told, Stopped             time.Time
+	Enter                            time.Time // when A last pressed it there
+	Does, Git, Mid                   string
+	Files                            int
+
+	sent protocol.FinishRow // what the windows were last sent
+}
+
+// waiting reports whether r is a note that nothing has given yet.
+func (r *finishRow) waiting() bool { return r.Quiet && r.Told.IsZero() }
+
+func (r *finishRow) info() protocol.FinishRow {
+	unix := func(t time.Time) int64 {
+		if t.IsZero() {
+			return 0
+		}
+		return t.Unix()
+	}
+	return protocol.FinishRow{Tab: r.Tab, Name: r.Name, Project: r.Project, Asked: unix(r.Asked), Until: r.Asked.Add(finishTime).Unix(),
+		Told: unix(r.Told), Stopped: unix(r.Stopped), Does: r.Does, Git: r.Git, Files: r.Files, Mid: r.Mid}
+}
+
+// goes sets what r is doing, at now, and reports whether that's news and
+// whether git is to be looked at, as it has just stopped.
+func (r *finishRow) goes(does string, now time.Time) (news, look bool) {
+	if does == r.Does {
+		return false, false
+	}
+	r.Does = does
+	if !r.info().Over() {
+		return true, false
+	}
+	r.Stopped, r.Git, r.Files, r.Mid = now, "", 0, ""
+	if r.Told.IsZero() && (does == protocol.FinishPaused || does == protocol.FinishError) {
+		r.CutOff = true
+	}
+	return true, true
+}
+
+// row is the row of tab, nil for none. f.mu must be held.
+func (f *finishing) row(tab string) *finishRow {
+	if i := slices.IndexFunc(f.rows, func(r *finishRow) bool { return r.Tab == tab }); i >= 0 {
+		return f.rows[i]
+	}
+	return nil
+}
+
+// drop takes the rows that is is true of away. f.mu must be held.
+func (f *finishing) drop(is func(*finishRow) bool) { f.rows = slices.DeleteFunc(f.rows, is) }
+
+// about reports whether anything is known of tab.
+func (f *finishing) about(tab string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, on := f.on[tab]
+	return on || f.row(tab) != nil
+}
+
+// finishDoes is what the Claude of r is doing, as a row has it. held is
+// finishRow.Held.
+func finishDoes(r store.TabRecord, held bool) string {
+	c := r.Claude
+	switch {
+	case c == nil:
+		return protocol.FinishStopped
+	case c.State == claude.NeedsYou:
+		return protocol.FinishNeedsYou
+	case c.State == claude.Error:
+		return protocol.FinishError
+	case c.State == claude.Paused:
+		return protocol.FinishPaused
+	case held || c.State == claude.Working && !c.TurnOver():
+		return protocol.FinishWorking
+	case c.State == claude.Working && c.Background > 0:
+		return protocol.FinishBackground
+	}
+	return protocol.FinishStopped
+}
+
+// finishBusy reports whether r is a Claude session to ask: one part way
+// through a turn, whether or not it waits for A, or with work of its own in the
+// background.
+func finishBusy(r store.TabRecord) bool {
+	if r.Claude == nil || r.PanelOf != "" || r.Kind == agentKind {
+		return false
+	}
+	switch finishDoes(r, false) {
+	case protocol.FinishWorking, protocol.FinishNeedsYou, protocol.FinishBackground:
+		return true
+	}
+	return false
+}
+
+// toFinish is the sessions that would be asked now: those at work that haven't
+// been today, or that had stopped and were started again. f.mu must be held.
+func (s *Server) toFinish(now time.Time) []*Tab {
+	return s.tabsWhere(func(r store.TabRecord) bool {
+		row := s.finish.row(r.ID)
+		return finishBusy(r) && (row == nil || row.waiting() || !row.Stopped.IsZero() || row.info().Old(now))
+	})
+}
+
+// finishUp asks every working session to finish up and stop, and says how many
+// that was. Those asked already keep the time they were given.
+func (s *Server) finishUp() int {
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	f.sweep(now)
+	tabs := s.toFinish(now)
+	if len(tabs) == 0 {
+		f.mu.Unlock()
+		return 0
+	}
+	// One from another day stays while its tab does, so it can still be let
+	// carry on.
+	f.drop(func(r *finishRow) bool { return r.info().Old(now) && r.Does == protocol.FinishClosed })
+	ask := func(r store.TabRecord, quiet bool) {
+		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
+		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Asked: now, Does: finishDoes(r, false)})
+		delete(f.on, r.ID)
+	}
+	for _, t := range tabs {
+		ask(t.Record, false)
+	}
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
+			ask(r, true)
+		}
+	}
+	f.mu.Unlock()
+	s.finishNews()
+	return len(tabs)
+}
+
+// sweep takes away what can no longer be told. f.mu must be held.
+func (f *finishing) sweep(now time.Time) {
+	f.drop(func(r *finishRow) bool {
+		late := now.Sub(r.Asked)
+		return r.Told.IsZero() && !r.CutOff && (late > finishReach || r.Quiet && late > finishTime)
+	})
+}
+
+// withFinish is texts, for the answer to hook event, and what finishTell adds.
+func (s *Server) withFinish(texts []string, tab, session, event string) []string {
+	text := s.finishTell(tab, session, event)
+	if text = s.spend.Text(spend.FinishUp, text, ""); text != "" {
+		return append(texts, text)
+	}
+	return texts
+}
+
+// finishTell is what the session in tab is to be told in the answer to hook
+// event, "" for nothing. It's told once.
+func (s *Server) finishTell(tab, session, event string) string {
+	if event == "SessionStart" || !s.finish.about(tab) {
+		return ""
+	}
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if of, ok := f.on[tab]; ok {
+		delete(f.on, tab)
+		s.finishSave()
+		if of == "" || of == session {
+			return finishUndoText
+		}
+	}
+	r := f.row(tab)
+	if r == nil || !r.Told.IsZero() || r.Session != "" && r.Session != session || r.CutOff {
+		return ""
+	}
+	late := now.Sub(r.Asked)
+	if late > finishReach || r.Quiet && (event != "UserPromptSubmit" || late > finishTime) {
+		return ""
+	}
+	r.Told = now
+	switch {
+	case r.Quiet:
+		return finishQuietText
+	case r.Main:
+		return finishText + "\n\n" + finishMainText + leftDir(r.Project)
+	}
+	return finishText
+}
+
+// finishMoved is told of each hook the Claude in tab sends, once it's
+// answered, and of each change of its state with no hook (e.Name ""). kept says
+// the answer to its Stop keeps it going.
+func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
+	if e.AgentID != "" || !s.finish.about(tab) {
+		return
+	}
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	r := f.row(tab)
+	rec, ok := s.tabs.listedRecord(tab) // with f.mu held, so an older state never lands last
+	if r == nil || !ok || r.waiting() {
+		f.mu.Unlock()
+		return
+	}
+	if e.Cwd != "" {
+		r.Cwd = e.Cwd
+	}
+	if e.Name == "Stop" {
+		r.Held = kept
+	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {
+		r.Held = false
+	}
+	if e.Name == "Stop" && !kept && e.Reply != "" && !r.Told.IsZero() && !r.Quiet && !r.Left && now.Sub(r.Asked) <= finishReach {
+		r.Left = true
+		cwd := r.Cwd
+		s.finishLeft.Go(func() { keepLeft(rec, cwd, e.Reply, now) })
+	}
+	if e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && r.Enter.After(r.Stopped) {
+		r.His = true // and not a prompt InOut typed, as for a session's report
+	}
+	news, look := r.goes(finishDoes(rec, r.Held), now)
+	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || r.CutOff && !r.info().Over() {
+		f.drop(func(o *finishRow) bool { return o == r })
+		news, look = true, false
+	}
+	news = news || r.sent != r.info() // it was told, say
+	f.mu.Unlock()
+	if look {
+		go s.finishLook(tab)
+	}
+	if news {
+		s.finishNews()
+	}
+}
+
+// finishEnter is told that A pressed enter in tab.
+func (s *Server) finishEnter(tab string) {
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.row(tab); r != nil {
+		r.Enter = time.Now()
+	}
+}
+
+// finishClosed is told that tab has closed.
+func (s *Server) finishClosed(tab string) {
+	if !s.finish.about(tab) {
+		return
+	}
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	r := f.row(tab)
+	if r == nil {
+		f.mu.Unlock()
+		return
+	}
+	if r.waiting() {
+		f.drop(func(o *finishRow) bool { return o == r })
+		f.mu.Unlock()
+		return
+	}
+	_, look := r.goes(protocol.FinishClosed, now)
+	f.mu.Unlock()
+	if look {
+		go s.finishLook(tab)
+	}
+	s.finishNews()
+}
+
+// finishGits is how many gits look at once.
+var finishGits = make(chan struct{}, 4)
+
+// finishLook has git say whether the work of tab's session is committed.
+func (s *Server) finishLook(tab string) {
+	f := &s.finish
+	f.mu.Lock()
+	r := f.row(tab)
+	if r == nil {
+		f.mu.Unlock()
+		return
+	}
+	dir, at := r.Cwd, r.Stopped
+	f.mu.Unlock()
+	finishGits <- struct{}{}
+	home, _ := os.UserHomeDir()
+	st, err := gitstate.Of(context.Background(), dir, home)
+	<-finishGits
+	f.mu.Lock()
+	if f.row(tab) != r || !r.Stopped.Equal(at) || !r.info().Over() {
+		f.mu.Unlock()
+		return // it has moved on, and is looked at when it next stops
+	}
+	was := r.info()
+	r.Git, r.Files, r.Mid = protocol.GitDirty, st.Files, st.Mid
+	switch {
+	case err != nil:
+		r.Git = protocol.GitUnknown
+	case !st.Repo:
+		r.Git = protocol.GitNone
+	case st.Clean():
+		r.Git = protocol.GitClean
+	}
+	news := r.info() != was
+	f.mu.Unlock()
+	if news {
+		s.finishNews()
+	}
+}
+
+// finishAgain brings every row up to date, for the page that has opened: what
+// was missed while InOut was down, and what git says now.
+func (s *Server) finishAgain() {
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	f.sweep(now)
+	var look []string
+	for _, r := range f.rows {
+		if r.waiting() {
+			continue
+		}
+		does := protocol.FinishClosed
+		if rec, ok := s.tabs.listedRecord(r.Tab); ok {
+			does = finishDoes(rec, r.Held)
+			r.Name, r.Project = claude.OneLine(rec.Name), rec.ProjectID
+		}
+		r.goes(does, now)
+		if r.info().Over() {
+			look = append(look, r.Tab)
+		}
+	}
+	f.mu.Unlock()
+	for _, tab := range look {
+		go s.finishLook(tab)
+	}
+	s.finishNews()
+}
+
+// stopsNow reports whether the user has asked project's sessions to stop and
+// they haven't been let carry on, so nothing should wake one by itself. It reads
+// no file, and takes f.mu.
+func (s *Server) stopsNow(project string) bool {
+	now := s.now()
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
+}
+
+// holds is stopsNow for one row. Asked by hand, it's every project that stops.
+// One that has closed, that A started again himself, or that was never told and
+// now won't be, no longer holds the others.
+func (r *finishRow) holds(_ string, now time.Time) bool {
+	return !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
+}
+
+// finishUndo lets every session that was asked carry on, and says how that
+// went. One that has stopped is typed into, and the rest are told by their next
+// hook. One that was never told isn't now.
+func (s *Server) finishUndo() string {
+	f := &s.finish
+	f.mu.Lock()
+	rows := f.rows
+	f.rows = nil
+	if f.on == nil {
+		f.on = map[string]string{}
+	}
+	for tab := range f.on {
+		if _, ok := s.tabs.listedRecord(tab); !ok {
+			delete(f.on, tab)
+		}
+	}
+	var stopped []*Tab
+	going, back := 0, 0
+	for _, r := range rows {
+		rec, ok := s.tabs.listedRecord(r.Tab)
+		if r.Told.IsZero() || !ok || r.Session != "" && currentSession(rec) != r.Session {
+			continue
+		}
+		t := s.tabs.Get(r.Tab)
+		if t == nil { // InOut has just started, and is still opening it
+			f.on[r.Tab] = r.Session
+			back++
+			continue
+		}
+		if !r.Quiet && !r.Held && finishRests(rec) {
+			stopped = append(stopped, t)
+			continue
+		}
+		f.on[r.Tab] = r.Session
+		if !r.Quiet {
+			going++
+		}
+	}
+	f.mu.Unlock()
+	errs := make([]error, len(stopped))
+	var all sync.WaitGroup
+	for i, t := range stopped {
+		all.Go(func() { errs[i] = s.carryOnFinished(t) })
+	}
+	all.Wait()
+	f.mu.Lock()
+	for i, t := range stopped {
+		if errs[i] != nil { // then with whatever A sends it next
+			f.on[t.Record.ID] = currentSession(t.Record)
+		}
+	}
+	f.mu.Unlock()
+	s.finishNews()
+	switch {
+	case len(rows) == 0:
+		return "No session has been asked to finish up"
+	case len(stopped) == 0 && going == 0 && back > 0:
+		return plural(back, "session") + " still opening, and told to carry on with your next prompt there"
+	case len(stopped) == 0 && going == 0:
+		return "None had been told to stop yet, so they go on as they were"
+	case len(stopped) == 0:
+		return plural(going, "session") + " still working, and told to carry on"
+	}
+	said := s.saidCarriedOn(stopped, errs)
+	if going > 0 {
+		said += fmt.Sprintf(". %d still working, and told to carry on", going)
+	}
+	return said
+}
+
+// finishRests reports whether r's Claude does nothing until it's typed into:
+// it finished its turn, A pressed esc, or an error stopped it.
+func finishRests(r store.TabRecord) bool {
+	if r.Claude == nil {
+		return false
+	}
+	switch finishDoes(r, false) {
+	case protocol.FinishStopped, protocol.FinishBackground, protocol.FinishError, protocol.FinishPaused:
+		return true
+	}
+	return false
+}
+
+// carryOnFinished starts t again, waking it first if it's asleep.
+func (s *Server) carryOnFinished(t *Tab) error {
+	if !t.Record.Asleep {
+		return s.typeCarryOn(t, finishRests)
+	}
+	id := t.Record.ID
+	_, _, err := s.queueDelivery(id, delivery{Plugin: "inout", ID: newID(), Text: carryOnText, Session: currentSession(t.Record), Visible: true, At: time.Now()})
+	if err == nil {
+		s.feed(id)
+		s.wakeAsleep(id)
+	}
+	return err
+}
+
+// finishMessage is what the windows are sent, with no Finish when there's
+// nobody to show.
+func (s *Server) finishMessage() protocol.Message {
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := protocol.Message{Type: protocol.TypeFinishUp}
+	for _, r := range f.rows {
+		if r.waiting() {
+			continue
+		}
+		if m.Finish == nil {
+			m.Finish = &protocol.Finish{}
+		}
+		r.sent = r.info()
+		m.Finish.Rows = append(m.Finish.Rows, r.sent)
+	}
+	return m
+}
+
+// finishNews sends every window how it's going, and saves it.
+func (s *Server) finishNews() {
+	s.finish.sending.Lock()
+	m := s.finishMessage()
+	for _, w := range s.windows() {
+		w.send(m)
+	}
+	s.finish.sending.Unlock()
+	s.finishSave()
+}
+
+// sendFinishTo sends window c, which has just connected, how it's going: with
+// no rows too, as it may have some from before.
+func (s *Server) sendFinishTo(c *client) {
+	s.finish.sending.Lock() // so nothing newer goes first
+	defer s.finish.sending.Unlock()
+	c.send(s.finishMessage())
+}
+
+// savedFinishing is finishing in its file.
+type savedFinishing struct {
+	Rows []*finishRow      `json:"rows,omitempty"`
+	On   map[string]string `json:"on,omitempty"`
+}
+
+func finishFile() string { return filepath.Join(paths.StateDir(), "finishing.json") }
+
+// finishSave brings the file up to date, away from the caller's goroutine.
+// There's none with nothing to keep.
+func (s *Server) finishSave() {
+	go func() {
+		f := &s.finish
+		f.saving.Lock()
+		defer f.saving.Unlock()
+		f.mu.Lock()
+		empty := len(f.rows) == 0 && len(f.on) == 0
+		b, err := json.Marshal(savedFinishing{f.rows, f.on})
+		f.mu.Unlock()
+		if empty {
+			if err = os.Remove(finishFile()); errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		} else if err == nil {
+			err = store.WriteFile(finishFile(), b)
+		}
+		if err != nil {
+			log.Printf("server: can't save who was asked to finish up: %v", err)
+		}
+	}()
+}
+
+// loadFinish reads what the last server kept.
+func (s *Server) loadFinish() {
+	b, err := os.ReadFile(finishFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var saved savedFinishing
+	if err == nil {
+		err = json.Unmarshal(b, &saved)
+	}
+	if err != nil {
+		log.Printf("server: who was asked to finish up can't be read, so nobody was: %v", err)
+		return
+	}
+	saved.Rows = slices.DeleteFunc(saved.Rows, func(r *finishRow) bool { return r == nil })
+	s.finish.mu.Lock()
+	s.finish.rows, s.finish.on = saved.Rows, saved.On
+	s.finish.mu.Unlock()
+}
+
+// finishUp does it for a window. The page says how it goes.
+func (c *client) finishUp() {
+	if c.srv.finishUp() == 0 {
+		c.send(protocol.Message{Type: protocol.TypeInfo, Text: "No session is working that hasn't been asked"})
+	}
+}
+
+// finishUndo does it for a window and tells it how that went.
+func (c *client) finishUndo() {
+	c.send(protocol.Message{Type: protocol.TypeInfo, Text: c.srv.finishUndo()})
+}

@@ -5,6 +5,7 @@ package app
 // actions, fuzzy matched on the query.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -336,12 +337,18 @@ func (m *Model) paletteResults() []palItem {
 				continue
 			}
 		}
+		finish := ""
+		if a == keys.FinishUp {
+			if finish = m.finishLabel(a.Label()); finish == "" {
+				continue // nothing is working, and nobody has been asked
+			}
+		}
 		score := fuzzy(q, a.Label())
 		if was := oldLabels[a]; was != "" {
 			score = max(score, fuzzy(q, was))
 		}
 		if score >= 0 {
-			label := a.Label()
+			label := cmp.Or(finish, a.Label())
 			if a == keys.ReloadAllTabs {
 				if n := m.olderTabs(); n > 0 {
 					label += " · " + strconv.Itoa(n) + " on an older build"
