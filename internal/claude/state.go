@@ -193,6 +193,10 @@ var endedByUser = map[string]bool{
 	"resume":            true, // /resume: A switched to another session
 }
 
+// Left reports whether a SessionEnd's reason is the user leaving the
+// conversation. Signing out isn't: they come back to it.
+func Left(reason string) bool { return endedByUser[reason] && reason != "logout" }
+
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	// Every event but PostToolUse says which session it's from, as the

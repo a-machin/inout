@@ -60,6 +60,9 @@ func (m *Model) catchupRows() []catchupRow {
 		case ok && listed[id] && t.State == "working":
 			above++
 		case !ok || listed[id]:
+		case waitsNow(t):
+			w, _ := openWait(t)
+			working = append(working, catchupRow{id: id, mark: waitMark, since: w.Since, tab: t})
 		case t.State == "done" && t.Role == "harness": // it finishes each time it is talked to
 		case t.State == "done" && t.Since*1000 > m.reads.Visited[id]:
 			finished = append(finished, catchupRow{id: id, mark: "✓", since: t.Since, tab: t})
@@ -93,7 +96,7 @@ func (m *Model) catchupRows() []catchupRow {
 
 // catchupDoes is what opening a session with each mark is for, as its row's
 // button says.
-var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →", "✗": "Look →", "‖": "Open →"}
+var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →", waitMark: "Open →", "✗": "Look →", "‖": "Open →"}
 
 // lines is the page's rows as they're drawn: two lines for each session, the
 // second what it says, while they all fit, else one.
@@ -241,6 +244,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	if s := waitingFor(t); s != "" {
 		return s
 	}
+	if w, ok := openWait(t); ok && waitsNow(t) {
+		return "Waiting for " + cleanWhole(w.What)
+	}
 	a := accountOf(t)
 	switch {
 	case a.Now != "" && a.Old:
@@ -269,7 +275,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		"●": lipgloss.NewStyle().Foreground(m.theme.NeedsYou), "✦": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
-		"✗": lipgloss.NewStyle().Foreground(m.theme.Red), "‖": muted,
+		"✗": lipgloss.NewStyle().Foreground(m.theme.Red), "‖": muted, waitMark: muted,
 	}
 	rows, sel := p.lines(m), p.selected(m)
 	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })

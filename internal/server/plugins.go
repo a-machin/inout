@@ -223,6 +223,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	s.stages.hook(tab, e)
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
+	if e.Name == "SessionEnd" && e.AgentID == "" && claude.Left(e.Reason) && !s.tabs.restarting(tab) {
+		s.setWakeFact(tab, func(f *wakeFacts) { f.Left = time.Now() })
+	}
 	s.sideSessionEnded(tab, e)
 	s.worksAgain(e, rec)
 	if e.Name == "" { // else once the hook is answered (see handOver)

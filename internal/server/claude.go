@@ -54,6 +54,9 @@ type hookAnswer struct {
 	Taken   bool   `json:"taken"`
 	Context string `json:"context,omitempty"`
 	Block   string `json:"block,omitempty"`
+	// Waits is the waits whose ends are in there: the hook says once it has
+	// printed them, with the waits-given op.
+	Waits []string `json:"waits,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back

@@ -337,7 +337,7 @@ func (m *Model) symbolColour(s string, other color.Color) color.Color {
 	for _, c := range []struct {
 		symbols string
 		colour  color.Color
-	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}, {sameMark + pointsMark, m.theme.Running}} {
+	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}, {sameMark + pointsMark, m.theme.Running}, {waitMark, m.theme.Muted}} {
 		if s != "" && strings.ContainsRune(c.symbols, []rune(s)[0]) {
 			return c.colour
 		}

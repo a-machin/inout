@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,9 +240,16 @@ func TestPluginHookFirstBlockWins(t *testing.T) {
 		hookPlugin{id: "one", hooks: hook, scripts: out(`{}`)},
 		hookPlugin{id: "two", hooks: hook, scripts: out(`{"decision":"block","reason":"answer d4 first"}`)},
 		hookPlugin{id: "three", hooks: hook, scripts: out(`{"decision":"block","reason":"answer d9 first"}`)})
+	was := call
+	t.Cleanup(func() { call = was })
+	var said []string
+	call = func(_ context.Context, op, tab string, _, _ any) error { said = append(said, op+" "+tab); return nil }
 	h := parseHookOutput(t, runPluginHook(t, stopEvent, hookTab))
 	if h.Decision != "block" || h.Reason != "answer d4 first" {
 		t.Errorf("output %+v", h)
+	}
+	if !slices.Equal(said, []string{"goes-on " + hookTab["INOUT_TAB_ID"]}) { // so nobody is told it has finished
+		t.Errorf("the server is told %q", said)
 	}
 }
 

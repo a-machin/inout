@@ -528,6 +528,8 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypePointsDismiss:
 		c.srv.used(c)
 		c.srv.tabs.dismissPoint(m.Tab, m.Name, m.Index)
+	case protocol.TypeEndWaits:
+		go c.srv.endedByUser(m.Tab, m.ID) // it writes a file
 	case protocol.TypeImprove:
 		c.improve(m)
 	case protocol.TypeRecord:

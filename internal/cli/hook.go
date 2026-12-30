@@ -123,9 +123,10 @@ type hookArgs struct {
 // to Claude's context; Block, on a Stop, keeps Claude going with that as the
 // reason.
 type hookAnswer struct {
-	Taken   bool   `json:"taken"`
-	Context string `json:"context,omitempty"`
-	Block   string `json:"block,omitempty"`
+	Taken   bool     `json:"taken"`
+	Context string   `json:"context,omitempty"`
+	Block   string   `json:"block,omitempty"`
+	Waits   []string `json:"waits,omitempty"` // the waits whose ends are in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -181,6 +182,14 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
+	if len(answer.Waits) > 0 {
+		// Only now has the session been told: without this it's told again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "waits-given", tab, struct {
+			IDs []string `json:"ids"`
+		}{answer.Waits}, nil)
+	}
 	if len(given) > 0 {
 		// Only now are the posts the tab's: a failure here leaves them on
 		// offer for the next hook.

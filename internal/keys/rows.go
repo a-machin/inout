@@ -141,6 +141,8 @@ var actionWords = map[Action]words{
 	CloseTab:         {"Closes the tab you're in.", "end kill stop"},
 	RenameTab:        {"Gives the tab you're in another name.", "title"},
 	ClearAgentNotes:  {"Clears the notes Claude has put in this session's summary.", "remove"},
+	EndWait:          {"Ends what this session is waiting for, and tells it.", "stop waiting wake"},
+	WhoWaits:         {"Shows which session is waiting for which, and what frees the most, full screen.", "blocked chain holding up waits"},
 	MoveTab:          {"Moves the tab you're in to another project.", ""},
 	MoveTabEarlier:   {"Moves the tab you're in up the list.", "order"},
 	MoveTabLater:     {"Moves the tab you're in down the list.", "order"},

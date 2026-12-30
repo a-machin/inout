@@ -568,6 +568,8 @@ func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
 func everythingOn() sessionFacts {
 	return sessionFacts{Now: sessionNow, CarryAt: sessionNow.Add(time.Hour).Unix(), Projects: []protocol.ProjectInfo{{ID: "p", Name: "Recipe app", Budget: "The week is at 85%. Stopped by your budget."}}, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) {
 		tab.State, tab.Tool, tab.ProjectID = "idle", "", "p"
+		tab.Waits = []protocol.Wait{{ID: "w", What: "offline-mode to reach main", Since: ago(5 * time.Minute), Until: sessionNow.Add(time.Hour).Unix()}}
+		tab.Closing = &protocol.Closing{Answers: []string{"the login page on a phone", "the cache is only cleared at midnight", ""}, At: ago(time.Minute)}
 		tab.Stage, tab.StageWhy = "build", "3 files not committed, changed since its last tests"
 		tab.Tests, tab.TestsAt = "TestSave and TestLoad failed before this session changed anything, and still do, TestOpen fails since", ago(time.Minute)
 		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true,
@@ -604,7 +606,7 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 			keeps := []string{"Context 38%"}
 			if name != "nothing asked" {
 				keeps = append(keeps, strings.Fields(ask)...)
-			} else if h >= sameRoom {
+			} else if h >= sameRoom+3 { // with room for a row of each
 				keeps = append(keeps, "Now:")
 			}
 			for _, word := range keeps {
@@ -614,7 +616,7 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 				}
 			}
 		}
-		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "Carrying on at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
+		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "Waiting for offline-mode") || !strings.Contains(got, "Not tested:") || !strings.Contains(got, "Carrying on at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
 			t.Errorf("%s, with room for all of it:\n%s", name, got)
 		}
 	}

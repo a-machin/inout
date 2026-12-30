@@ -22,6 +22,7 @@ const (
 	FinishUp      Use = "finish-up"
 	CarryOnAt     Use = "carry-on-at"
 	Closing       Use = "closing-questions"
+	WaitEnded     Use = "wait-ended"
 )
 
 // OnLow is what low does to a Use.
@@ -69,6 +70,8 @@ var list = []Entry{
 		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
 	{Closing, "A session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
 		"Nothing is sent. The user can ask a session by hand."},
+	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
+		"The session asked for it, and would otherwise use more by looking again and again."},
 }
 
 // List is everything that spends tokens.

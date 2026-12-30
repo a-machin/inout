@@ -75,6 +75,7 @@ const (
 	actKeep
 	actPoints   // opens the user's points
 	actRecord   // the session's record, which has all of the closing answers
+	actWaits    // opens who is waiting for whom
 	actTokenUse // opens Settings on the token use setting
 )
 
@@ -222,6 +223,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 			s += " · " + tool
 		}
 		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Working))}
+	case waitsNow(t):
+		w, _ := openWait(t)
+		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
 	case t.State == "done":
 		at := ""
 		if t.Since != 0 {
@@ -412,6 +416,7 @@ const (
 	questionRows = 3
 	noteTextRows = 2
 	testRows     = 3
+	waitRows     = 2
 )
 
 // actedName is the fewest cells of whose main agent it was worth showing.
@@ -599,6 +604,20 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			rows = 1
 		}
 		under = append(under, plain(b, rows, text))
+	}
+	if lines := waitLines(t, f.Now); len(lines) > 0 && !(asks && h < sameRoom) {
+		rows := waitRows
+		if h < sameRoom {
+			lines, rows = lines[:1], 1
+		}
+		var waits []styledLine
+		for _, line := range lines {
+			for _, l := range plain(line, rows, text) {
+				l[0].act = actWaits
+				waits = append(waits, l)
+			}
+		}
+		under = append(under, waits)
 	}
 	same := sameLines(th, f.Same, t.SameUntold)
 	if h < sameRoom && len(same) > 0 {

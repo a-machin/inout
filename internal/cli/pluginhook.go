@@ -45,7 +45,8 @@ type hookReply struct {
 // reason. What isn't one JSON object is dropped, and what the event can't use
 // is left out: a Stop takes a block, a SessionStart takes context, a
 // PreToolUse takes context and a deny. It reads plugins.json and the
-// manifests from disk and never calls the server. It always returns 0 and
+// manifests from disk. It calls the server only after a block, to say that the
+// session goes on: whoever waits for it would be told it has finished. It always returns 0 and
 // prints nothing else: anything on stdout changes what Claude does.
 func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	tab := env("INOUT_TAB_ID")
@@ -75,6 +76,11 @@ func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int 
 	}
 	wg.Wait()
 	writePluginHookOutput(stdout, ev.Name, replies)
+	if ev.Name == "Stop" && ev.AgentID == "" && slices.ContainsFunc(replies, func(r *hookReply) bool { return r != nil && r.Decision == "block" }) {
+		ctx, cancel := context.WithTimeout(context.Background(), forumWait)
+		defer cancel()
+		call(ctx, "goes-on", tab, nil, nil)
+	}
 	return 0
 }
 

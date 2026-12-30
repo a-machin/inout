@@ -122,6 +122,9 @@ const (
 	TypeUnpin = "unpin"
 	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
 	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeEndWaits ends what tab Tab's session waits for: the wait with ID, or
+	// all of them without one. The session is told.
+	TypeEndWaits = "end-waits"
 	// TypeRecord asks for the long parts of tab Tab's record, which the
 	// tabs list leaves out: Message{ID, Tab}. The server answers the window
 	// that asked, and no other, with the same ID and Tab and the Detail
@@ -950,6 +953,8 @@ type TabInfo struct {
 	Stage    string `json:"stage,omitempty"`
 	StageWhy string `json:"stageWhy,omitempty"`
 	StageAt  int64  `json:"stageAt,omitempty"`
+	// Waits is what the tab's session waits for with inout wait, oldest first.
+	Waits []Wait `json:"waits,omitempty"`
 	// Ran is the last command of a shell that marks where each starts and
 	// ends, nil when it has run none or doesn't.
 	Ran *ShellRun `json:"ran,omitempty"`
@@ -1389,6 +1394,21 @@ type Notification struct {
 type Focus struct {
 	Project string `json:"project"`
 	Since   int64  `json:"since"`
+}
+
+// Wait is one thing a session waits for: What ("offline-mode to reach main"),
+// and the tab On or the Branch that's about, when it's about one. Since and
+// Until are unix seconds. Ended is that it's over and the session is still to be
+// told, and Held that this waits until A lets its project carry on.
+type Wait struct {
+	ID     string `json:"id"`
+	What   string `json:"what"`
+	On     string `json:"on,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Since  int64  `json:"since"`
+	Until  int64  `json:"until"`
+	Ended  bool   `json:"ended,omitempty"`
+	Held   bool   `json:"held,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

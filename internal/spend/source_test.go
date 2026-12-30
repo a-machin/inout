@@ -60,6 +60,7 @@ var reviewed = map[string]spot{
 	"internal/plugin/process.go Start":                     {1, "a plugin's program: plugins are told the setting"},
 	"internal/roles/roles.go claudePlugins":                {1, "claude plugin list, which calls no model"},
 	"internal/server/update.go binaryProtocol":             {1, "inout version"},
+	"internal/server/waits.go wait.askGH":                  {1, "gh, reading only, for a wait the session set: it calls no model"},
 	"internal/starting/starting.go Detached":               {1, "InOut's own server"},
 	"internal/tabprog/swap.go NewSwap":                     {1, "becomes the inout installed now"},
 	"internal/tabprog/swap.go installedBuild":              {1, "inout version"},

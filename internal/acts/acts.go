@@ -86,6 +86,7 @@ var all = []Act{
 	{Name: "notifications", Goes: true, What: "opens the notifications"},
 	{Name: "overview", Goes: true, What: "opens the page of every session"},
 	{Name: "catch-up", Goes: true, What: "opens the page of what waits, finished and is in progress"},
+	{Name: "who-waits", Goes: true, What: "opens the page of which session is waiting for which"},
 	{Name: "settings", Goes: true, What: "opens the settings"},
 	{Name: "help", Goes: true, What: "opens the help"},
 	{Name: FocusProject, On: Project, Must: true, Goes: true, What: "turns focus mode on: other projects' rows, toasts and notifications are hidden, with a count of those that need the user"},
@@ -115,6 +116,7 @@ var whyNot = map[string]string{
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
+	"end-wait":          "inout wait end does that for your own, and another session's is the user's to end",
 
 	"toggle-motion": aSetting, "toggle-theme": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,
 
