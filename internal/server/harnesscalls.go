@@ -215,10 +215,12 @@ const (
 // registerHarnessCalls adds the ops only the harness (and, for some, a
 // project's main agent or its one session) may use.
 func (s *Server) registerHarnessCalls() {
-	s.calls["projects-list"] = func(caller string, _ json.RawMessage) (any, error) {
-		// Any session may list projects; it only reads.
-		if _, err := s.callerRecord("projects-list", caller); err != nil {
-			return nil, err
+	s.callsBy["projects-list"] = func(caller string, pid int, _ json.RawMessage) (any, error) {
+		// Any session may list projects, and a plugin's program; it only reads.
+		if _, ok := s.pluginProgram(pid); !ok {
+			if _, err := s.callerRecord("projects-list", caller); err != nil {
+				return nil, err
+			}
 		}
 		return s.projectsList(), nil
 	}
