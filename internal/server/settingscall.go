@@ -1190,6 +1190,11 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 			if !settings.SameValue(now, m.To) {
 				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
 			}
+			if m.Name == "theme" && m.From != nil {
+				if err := s.themesThere(m.From); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if err := s.askSettings(ask, back, false); err != nil {
 			return nil, err
