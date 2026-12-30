@@ -84,7 +84,8 @@ type settingRow struct {
 	from, source string
 	back         bool
 
-	idle bool // for the one that puts them all back: there's none it can
+	costs bool // turning it on spends the user's plan
+	idle  bool // for the one that puts them all back: there's none it can
 }
 
 // picks reports whether r's values are in the row to choose from.
@@ -120,7 +121,7 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 // inoutRow is the row of InOut's own setting set.
 func inoutRow(set settings.Setting) settingRow {
 	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About + " " + set.How), group: set.Group, kind: rowKinds[set.Kind],
-		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset, when: whenApplies[set.Applies], entry: set.Entry()}
+		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset, when: whenApplies[set.Applies], costs: set.Costs, entry: set.Entry()}
 	switch set.Kind {
 	case settings.Key:
 		r.about = set.About + " The new one needs ctrl or alt in it."

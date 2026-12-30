@@ -25,6 +25,9 @@ Nothing is stopped, answered or lost. Other projects' sessions carry on.
 - **It's on for every window**, as the server holds it: that's also why it survives a window reloading. A server restart turns it off.
 - **What he opens on purpose still has every project:** the palette, Find, Overview, Catch me up. Hiding them there would leave no way to go anywhere else.
 - **Going to another project doesn't leave it.** That project's row shows while he's in it.
+- **A new window opens in the focused project** (30 December, after a try by hand found one opening on a flagged session elsewhere, which put its flag out): on that project's session that has waited longest, else the one he was last on there, else its first, else with nothing open. The main harness doesn't open over it, as it's elsewhere too.
+- **Closing a tab never moves him onto a session elsewhere that's waiting.** In a project he went to himself, the window goes to the next tab there that isn't waiting. With none, it goes to the focused project, and with nothing there it has nothing open. It stays that way when focus mode goes off, until he goes somewhere or that project gets a session. A pane he put beside it in a split still takes the keys, as it's already on screen, and that puts its flag out.
+- **Focus mode turned on from another window or by an agent takes down a toast about a session elsewhere,** as the key for what needs him goes to whatever a toast is about.
 - **The top level and the main harness are other projects**, so their rows and news go too.
 - **A session stopped by an error elsewhere is held back**, and is on the leaving list.
 - **A failed sign-in, a usage limit, or InOut asking him something still show**, as they're about every session.

@@ -376,8 +376,23 @@ func (m *Model) placeAct(r settingRow) {
 	}
 }
 
-// placePick gives r its choice i.
+// What's said when one that spends the user's plan isn't turned on, as what it
+// costs isn't all in view.
+const (
+	costUnread = "Not turned on: make the window bigger to read what it costs first"
+	costFirst  = "Not turned on: press ⏎ to read what it costs first"
+)
+
+// placePick gives r its choice i. One that spends the user's plan is only turned
+// on with what it costs in view.
 func (m *Model) placePick(r settingRow, i int) {
+	if r.costs && i < len(r.choices) && r.choices[i].value == true && !m.costShown() {
+		m.notice = costUnread
+		if !m.settingsPage.inside {
+			m.notice = costFirst
+		}
+		return
+	}
 	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
 		soundChosen(r, r.choices[i].value)
@@ -653,13 +668,18 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 
 // placeValueClick is a click on a setting's value in the list. One of two turns
 // over. Any other is gone into, where every choice shows, so that nobody
-// clicks through them to find one.
+// clicks through them to find one. So is one that spends the user's plan, until
+// what it costs shows.
 func (m *Model) placeValueClick(id string) tea.Cmd {
 	p := m.settingsPage
+	read := id == p.sel && m.costShown()
 	if id == p.sel && p.typing() || !m.placeSelect(id) {
 		return nil
 	}
 	r := m.rowNow()
+	if r.costs && !read {
+		return m.placeEnter()
+	}
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
