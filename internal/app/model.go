@@ -391,6 +391,8 @@ type Model struct {
 
 	budgeting string // the project whose budget modeRename asks for, "" for a tab's name
 
+	refused refusal // why what's typed for either of them can't be taken
+
 	// carrying is that modeRename asks when stopped sessions carry on, and
 	// carrySet when they do by project, unix seconds (see carryat.go).
 	carrying *carryAsk

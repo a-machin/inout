@@ -104,7 +104,7 @@ func TestFinishUpPage(t *testing.T) {
 	h := finishWindow(t)
 	out := h.plain()
 	for _, want := range []string{
-		"3 of 6 have stopped. 2 have work that isn't committed.",
+		"3 of 6 stopped. 2 have work that isn't committed.",
 		"all committed", "The import works, the photos are next",
 		"3 files not committed", "Half way through the sync test",
 		"finishing its step · 4m", "waiting for you · 9m", "not finished in time · 22m",

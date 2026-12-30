@@ -147,7 +147,11 @@ func (s *Server) checkBudgets() {
 				b.stops[p.ID] = st
 			}
 			b.mu.Unlock()
-			s.toast(p.Name + ": " + s.budgetSays(p.ID))
+			does := "has stopped"
+			if finish {
+				does = "is stopping" // they've been asked, and finish the step they're on
+			}
+			s.toast(fmt.Sprintf("%s %s: the week is at %d%%, and its budget is %d%%", p.Name, does, int(u.Week), n))
 		}
 	}
 	if changed {

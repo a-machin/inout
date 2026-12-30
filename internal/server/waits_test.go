@@ -396,7 +396,7 @@ func TestAWaitGoesWithItsSession(t *testing.T) {
 	})
 	said := false
 	for _, n := range srv.history.list() {
-		said = said || n.Kind == protocol.NotifyInOut && strings.Contains(n.Text, "No longer waiting for 1B1 to finish")
+		said = said || n.Kind == protocol.NotifyInOut && n.Text == "1A1 has closed, so it's no longer waiting for 1B1 to finish"
 	}
 	if !said {
 		t.Fatal("nothing says the wait was dropped")
@@ -911,5 +911,22 @@ func TestAWaitReadBackRunsOnlyWhatReads(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("it was run")
+	}
+}
+
+// A wait for a time says it once: the time is all there is to it.
+func TestAWaitForATimeSaysItOnce(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Done)
+	at := time.Now().Add(time.Hour).Unix()
+	clock := srv.clockText(at)
+	if said := mustWait(t, srv, a, waitArgs{Do: "time", At: at}); !strings.HasPrefix(said, "Waiting for "+clock+" (w1). ") {
+		t.Errorf("setting it says %q", said)
+	}
+	if list := srv.listWaits(a); list != "w1  "+clock {
+		t.Errorf("the list is %q", list)
+	}
+	if shown := srv.waitsShown(a); len(shown) != 1 || !shown[0].Time {
+		t.Errorf("a window is told %+v", shown)
 	}
 }

@@ -44,3 +44,17 @@ func TestSoon(t *testing.T) {
 		}
 	}
 }
+
+func TestNext(t *testing.T) {
+	now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+	for text, want := range map[string]string{"18:00": "30 18:00", "6pm": "30 18:00", "at 6:30 PM": "30 18:30", "18.15": "30 18:15",
+		"9:00": "31 09:00", "14:00": "31 14:00", "6": "", "soup": "", "25:00": "", "": ""} {
+		got := ""
+		if at, ok := Next(text, now); ok {
+			got = at.Format("2 15:04")
+		}
+		if got != want {
+			t.Errorf("%q is %q, want %q", text, got, want)
+		}
+	}
+}

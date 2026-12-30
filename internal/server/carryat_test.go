@@ -45,20 +45,6 @@ func wantTyped(t *testing.T, out string) {
 	eventually(t, busy, "carry on to be typed", func() bool { return typed(out) == "carry on\n" })
 }
 
-func TestCarryTime(t *testing.T) {
-	now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
-	for text, want := range map[string]string{"18:00": "30 18:00", "6pm": "30 18:00", "at 6:30 PM": "30 18:30", "18.15": "30 18:15",
-		"9:00": "31 09:00", "14:00": "31 14:00", "6": "", "soup": "", "25:00": "", "": ""} {
-		got := ""
-		if at, ok := carryTime(text, now); ok {
-			got = at.Format("2 15:04")
-		}
-		if got != want {
-			t.Errorf("%q is %q, want %q", text, got, want)
-		}
-	}
-}
-
 // Sessions that finished up start at the time, once, and another project's stay.
 func TestCarryOnAtStartsThoseThatFinishedUp(t *testing.T) {
 	srv, ts, project, one, out, noon := carryServer(t)
@@ -193,7 +179,10 @@ func TestCarryOnAtAndABudget(t *testing.T) {
 	setBudget(t, srv, project, budgetName, "85")
 	week(t, srv, 86, resets)
 	hasFinished(t, srv, ts, one, "1B1")
-	carrySays(t, srv, project, "18:00", "its budget has it stopped until")
+	carrySays(t, srv, project, "18:00", "Carrying on at 18:00, but its budget has it stopped until ")
+	if got := srv.setCarry(project, "18:00"); strings.Contains(got, "none to start yet") {
+		t.Errorf("it says some start and that none does: %q", got)
+	}
 	setTime(srv, noon.Add(6*time.Hour))
 	in := srv.carryScope(project, nil)
 	if got := srv.runCarry(project, noon.Add(6*time.Hour).Unix(), srv.now(), in); !strings.Contains(got, "nothing was started at 18:00") {

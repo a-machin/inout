@@ -250,7 +250,7 @@ func (s *Server) waitsShown(tab string) []protocol.Wait {
 	held := s.waitsHeld(tab)
 	for _, w := range waits {
 		out = append(out, protocol.Wait{ID: w.ID, What: w.What, On: w.On, Branch: strings.TrimPrefix(w.Ref, "refs/heads/"),
-			Since: w.Since, Until: w.Until, Ended: w.Answer != "", Held: w.Answer != "" && held})
+			Since: w.Since, Until: w.Until, Ended: w.Answer != "", Held: w.Answer != "" && held, Time: w.Kind == waitTime})
 	}
 	return out
 }
@@ -309,7 +309,11 @@ func (s *Server) registerWaits() {
 func (s *Server) listWaits(tab string) string {
 	var b strings.Builder
 	for _, w := range s.waits.of(tab) {
-		fmt.Fprintf(&b, "%s  %s, until %s\n", w.ID, w.What, s.clockText(w.Until))
+		fmt.Fprintf(&b, "%s  %s", w.ID, w.What)
+		if w.Kind != waitTime {
+			b.WriteString(", until " + s.clockText(w.Until))
+		}
+		b.WriteByte('\n')
 	}
 	return cmp.Or(strings.TrimSuffix(b.String(), "\n"), "This session isn't waiting for anything.")
 }
@@ -417,8 +421,12 @@ func (s *Server) setWait(r store.TabRecord, a waitArgs) (string, error) {
 		return "", errWaitsBack
 	}
 	s.resendTabs()
-	return fmt.Sprintf("Waiting for %s, until %s at the latest (%s). Finish what else you have, then end your turn: InOut wakes you with the answer. Don't sleep or look yourself.",
-		w.What, s.clockText(w.Until), w.ID), nil
+	limit := ""
+	if w.Kind != waitTime {
+		limit = ", until " + s.clockText(w.Until) + " at the latest"
+	}
+	return fmt.Sprintf("Waiting for %s%s (%s). Finish what else you have, then end your turn: InOut wakes you with the answer. Don't sleep or look yourself.",
+		w.What, limit, w.ID), nil
 }
 
 // clockText is when at is: "15:04", with the day when it isn't today.
@@ -854,7 +862,7 @@ func (s *Server) lookAtWaits(now time.Time) {
 	for _, w := range list {
 		if why := s.waiterGone(w); why != "" {
 			if s.dropWaits(func(x *wait) bool { return x.ID == w.ID }) > 0 {
-				s.recordIn("", protocol.NotifyInOut, "", "No longer waiting for "+w.What+": the session that was "+why, "")
+				s.recordIn("", protocol.NotifyInOut, "", s.waiterName(w.Tab)+" "+why+", so it's no longer waiting for "+w.What, "")
 			}
 			continue
 		}
@@ -893,6 +901,20 @@ func (s *Server) waiterGone(w wait) string {
 		return "was closed, or left for another"
 	}
 	return ""
+}
+
+// waiterName is what the session in tab is called, or was if it has closed.
+func (s *Server) waiterName(tab string) string {
+	r, ok := s.tabs.listedRecord(tab)
+	if !ok {
+		for _, c := range s.tabs.ClosedTabs() {
+			if c.Record.ID == tab {
+				r = c.Record
+				break
+			}
+		}
+	}
+	return cmp.Or(claude.OneLine(r.Name), "A session")
 }
 
 func timeUp(w wait) string {

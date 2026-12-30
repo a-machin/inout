@@ -821,3 +821,36 @@ func TestFocusLeavesWithLastSession(t *testing.T) {
 		}
 	}
 }
+
+// One that waits for something isn't finished: closing it loses the wait, and
+// ends those of the sessions that wait for it.
+func TestAskCloseWaiting(t *testing.T) {
+	tabs := waitingTabs()
+	h := sessionWindow(t, "m", tabs)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if n := closes(h.srv.take(), "m"); n != 0 {
+		t.Fatal("it closed without asking")
+	}
+	got := strings.Join(strings.Fields(sessionText(h)), " ")
+	if !strings.Contains(got, "It's waiting for Photo upload to finish. 1 session is waiting for it.") {
+		t.Errorf("it asks %q", got)
+	}
+	// Finished, and waited for by another: that one's wait would end too.
+	tabs[2].Waits = nil
+	h = sessionWindow(t, "m", tabs)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if n := closes(h.srv.take(), "m"); n != 0 {
+		t.Error("one that another waits for closed without asking")
+	}
+	h.press("n")
+	h.m.do(keys.CloseTab)
+	if out := strings.Join(strings.Fields(h.plain()), " "); !strings.Contains(out, "1 session is waiting for it.") {
+		t.Errorf("the prefix then x asks:\n%s", h.plain())
+	}
+	shell := protocol.TabInfo{ID: "z", Kind: "shell", Name: "zsh", Running: true}
+	if got := closeBody(sessionFacts{Tab: shell, WaitedFor: 2}); got != "2 sessions are waiting for it. Its program stops." {
+		t.Errorf("a shell: %q", got)
+	}
+}

@@ -30,6 +30,7 @@ type awayRow struct {
 	indent int
 	bold   bool
 	folds  bool // space opens it and folds it
+	cont   bool // it goes on from the row above, and is part of it
 	// item and project are what enter goes to.
 	item    *protocol.AwayItem
 	project string
@@ -39,6 +40,7 @@ type awayRow struct {
 type awayPage struct {
 	what *protocol.Away // nil until the server has answered
 	open map[string]bool
+	wide int // how wide it was last drawn, 0 before that
 	// alone is that it opened, or took in a newer time away, with nobody
 	// known to be here. The first key or click is what says Ash is back.
 	alone bool
@@ -146,8 +148,37 @@ func (m *Model) awayCame(a *protocol.Away) {
 	m.notice = m.beenAway() + ". " + keys.CatchUp.Label() + " says what happened"
 }
 
-// rows is the page's lines under its headline.
+// rows is the page's lines under its headline, with the notes and the counts
+// over as many as they take.
 func (p *awayPage) rows() []awayRow {
+	all := p.whole()
+	if p.wide == 0 {
+		return all
+	}
+	var out []awayRow
+	for _, r := range all {
+		room := p.wide - r.indent - 3 - ansi.StringWidth(r.right)
+		if r.mark != "" {
+			room -= 2
+		}
+		if r.item != nil || r.bold || room < 10 {
+			out = append(out, r)
+			continue
+		}
+		for i, l := range strings.Split(ansi.Wrap(cleanWhole(r.text), room, ""), "\n") {
+			if r.text = l; i == 1 {
+				if r.mark != "" {
+					r.indent += 2
+				}
+				r.mark, r.right, r.cont = "", "", true
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (p *awayPage) whole() []awayRow {
 	if p.what == nil {
 		return []awayRow{{text: "Reading what happened…", indent: 1}}
 	}
@@ -327,7 +358,7 @@ func (p *awayPage) move(by int) {
 		step, by = -1, -by
 	}
 	for j := i + step; j >= 0 && j < len(rows) && by > 0; j += step {
-		if rows[j].key != "" {
+		if rows[j].key != "" && !rows[j].cont {
 			i, by = j, by-1
 		}
 	}
@@ -509,7 +540,15 @@ func (p *awayPage) room(m *Model) int { return max(m.slotRect(p).H-2-catchupTop,
 // scroll is the first row drawn, with the highlight in view when it has moved.
 func (p *awayPage) scroll(rows []awayRow, room int) int {
 	if at := p.at(rows); p.moved && at >= 0 {
-		p.top = max(min(p.top, at), at-room+1)
+		// With it, the rest of what it says, and the notes after the last one.
+		end := at
+		for end+1 < len(rows) && rows[end+1].cont {
+			end++
+		}
+		if !slices.ContainsFunc(rows[end+1:], func(r awayRow) bool { return r.key != "" }) {
+			end = len(rows) - 1
+		}
+		p.top = min(max(p.top, end-room+1), at)
 		p.moved = false
 	}
 	p.top = max(min(p.top, len(rows)-room), 0)
@@ -519,12 +558,15 @@ func (p *awayPage) scroll(rows []awayRow, room int) int {
 func (p *awayPage) View(m *Model, w, h int) string {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	inner := max(w-2, 1)
+	if p.wide != inner {
+		p.wide, p.moved = inner, p.moved || p.wide != 0 // its rows aren't where they were
+	}
 	rows, room := p.rows(), p.room(m)
 	at, top := p.at(rows), p.scroll(rows, room)
 	body := []string{" " + text.Bold(true).Render(ansi.Truncate(p.headline(), inner-1, "…")), ""}
 	for i, r := range rows[top:min(top+room, len(rows))] {
 		base := lipgloss.NewStyle()
-		if top+i == at {
+		if top+i == at || at >= 0 && r.cont && r.key != "" && r.key == rows[at].key {
 			base = base.Background(m.theme.Selected)
 		}
 		muted := base.Foreground(m.theme.Muted)

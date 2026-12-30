@@ -63,3 +63,21 @@ func Pad(s string) string {
 	}
 	return strings.Repeat(" ", max(w-len(s), 0)) + s
 }
+
+// Next is the next time that text names after now: 18:00, 6pm, 6:30pm.
+func Next(text string, now time.Time) (time.Time, bool) {
+	text = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(text)), "at ")
+	text = strings.ReplaceAll(text, " ", "")
+	for _, form := range []string{"15:04", "15.04", "3pm", "3:04pm", "3.04pm"} {
+		t, err := time.Parse(form, text)
+		if err != nil {
+			continue
+		}
+		at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		if !at.After(now) {
+			at = time.Date(now.Year(), now.Month(), now.Day()+1, t.Hour(), t.Minute(), 0, 0, now.Location())
+		}
+		return at, true
+	}
+	return time.Time{}, false
+}
