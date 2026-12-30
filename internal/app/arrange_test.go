@@ -652,3 +652,21 @@ func TestHiddenPanesShowBesideALongTitle(t *testing.T) {
 		t.Fatalf("scrolled back, want %q: %q", want, top())
 	}
 }
+
+// Where the title only just leaves room for the note of where the keys go, the
+// note is left out: run straight on from the title it reads as part of it.
+func TestTheFocusNoteNeverRunsIntoTheTitle(t *testing.T) {
+	h := start(t, testSettings(t), 200, 40, lookTabs)
+	h.m.Focus(BlockTerminal)
+	title, _, _ := h.m.frameEdge(150)
+	least := ansi.StringWidth(title) + ansi.StringWidth(termFocusNote)
+	for spare, want := range map[int]string{2: "", 4: "", 5: termFocusNote} {
+		if _, _, got := h.m.frameEdge(least + spare); got != want {
+			t.Errorf("with %d cells to spare it's %q", spare, got)
+		}
+	}
+	h.m.mode = modeArrange
+	if _, _, got := h.m.frameEdge(least); got != "arranging" {
+		t.Errorf("arranging says %q", got)
+	}
+}

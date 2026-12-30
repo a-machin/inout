@@ -70,6 +70,13 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 			right = "pick a letter"
 		}
 		if hidden == "" {
+			spaces := 5 // edgeTitle's, without which it runs right on from the title
+			if mark != "" {
+				spaces++
+			}
+			if right == termFocusNote && ansi.StringWidth(title+mark+right)+spaces > w {
+				right = "" // the lit border says it too
+			}
 			return title, mark, right
 		}
 		both := hidden + " · " + right
