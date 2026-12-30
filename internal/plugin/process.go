@@ -77,6 +77,9 @@ type Launch struct {
 	Env      []string
 	Init     InitParams
 	Handlers Handlers
+	// Began and Ended, when set, are told its process id: once it has started,
+	// and once it and its process group have gone.
+	Began, Ended func(pid int)
 }
 
 // Process is one running plugin process and the peer that talks to it.
@@ -86,6 +89,7 @@ type Process struct {
 	stdin  *os.File
 	stdout *os.File
 	limit  int
+	ended  func(pid int) // Launch.Ended
 
 	initID     atomic.Int64  // the initialize call's id, once sent
 	ready      chan struct{} // closed once Start has accepted initialize's answer
@@ -154,12 +158,16 @@ func Start(l Launch) (*Process, InitResult, error) {
 		outR.Close()
 		return nil, InitResult{}, fmt.Errorf("start %s: %w", argv[0], err)
 	}
+	if l.Began != nil {
+		l.Began(cmd.Process.Pid)
+	}
 
 	p := &Process{
 		cmd:        cmd,
 		stdin:      inW,
 		stdout:     outR,
 		limit:      QueueLimit,
+		ended:      l.Ended,
 		ready:      make(chan struct{}),
 		initFailed: make(chan struct{}),
 		reaped:     make(chan struct{}),
@@ -476,6 +484,9 @@ func (p *Process) wait(readDone <-chan struct{}) {
 	// Anything it started goes with it. While its group has members the
 	// group's id can't be reused, so this can't reach a stranger.
 	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	if p.ended != nil {
+		p.ended(p.cmd.Process.Pid)
+	}
 	// Let the reader take what it wrote before going, so an answer it sent
 	// just before exiting still counts; then stop reading regardless.
 	select {
