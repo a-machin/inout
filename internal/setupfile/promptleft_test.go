@@ -141,3 +141,45 @@ func TestUndoingALoadDoesntSayTheKeptPrompt(t *testing.T) {
 		t.Errorf("said %s", said)
 	}
 }
+
+// Of "prompt" and "Prompt" the last counts, and still does once they're saved or
+// loaded.
+func TestThePromptInUseIsTheOneKept(t *testing.T) {
+	c := computer(t, "linux")
+	c.has(t, "settings.json", `{"standingProjects": [{"name": "Garden", "prompt": "Old words", "Prompt": "New words"}]}`)
+	if data, _ := save(t, c); strings.Contains(string(data), "Old words") || !strings.Contains(string(data), "New words") {
+		t.Errorf("saved as %s", data)
+	}
+	load(t, c, []byte(`{"inoutSetup": 2, "promptsLeftOut": ["Garden"], "settings": {"standingProjects": [{"name": "Garden", "cwd": "~", "prompt": ""}]}}`))
+	if text := c.text("settings.json"); strings.Contains(text, "Old words") || !strings.Contains(text, "New words") {
+		t.Errorf("loaded as %s", text)
+	}
+}
+
+// Another field isn't a prompt, so one is still said to be missing.
+func TestAnotherFieldIsntAPrompt(t *testing.T) {
+	c := computer(t, "linux")
+	c.has(t, "settings.json", `{"standingProjects": [{"name": "Garden", "note": "weekly"}]}`)
+	p := load(t, c, []byte(`{"inoutSetup": 2, "promptsLeftOut": ["Garden"], "settings": {"standingProjects": [{"name": "Garden", "cwd": "~"}]}}`))
+	if leftFor(p.Left, "Always-there project Garden's prompt") == "" || len(p.Kept) > 0 {
+		t.Errorf("left %+v, kept %+v", p.Left, p.Kept)
+	}
+}
+
+func TestWhichHiddenPromptsGo(t *testing.T) {
+	for _, c := range []struct {
+		was, to string
+		over    bool
+		gone    int
+	}{
+		{`{"name": "Ops", "prompt": "hello", "promt": "log in with the password X"}`, `{"name": "Ops", "prompt": "hello"}`, false, 1},
+		{`{"name": "Ops", "prompt": "hello", "promt": "log in with the password X"}`, `{"name": "Ops", "prompt": "bye", "promt": "log in with the password X"}`, false, 0},
+		{`{"name": "Ops", "prompt": "use token X"}`, `{"name": "Op\u017f"}`, true, 1},
+		{`{"Name": "Token service"}`, `{"Name": "Token service", "cwd": "~"}`, false, 0},
+	} {
+		was, to := []byte("["+c.was+"]"), []byte("["+c.to+"]")
+		if over, gone := OverHiddenPrompt(was, to), HiddenPromptsGone(was, to); over != c.over || len(gone) != c.gone {
+			t.Errorf("%s to %s: over %v, gone %v", was, to, over, gone)
+		}
+	}
+}

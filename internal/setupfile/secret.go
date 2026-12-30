@@ -74,7 +74,7 @@ func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
 	for _, e := range list {
 		for key, v := range e {
 			// A key that's misspelt, or there twice, may be a prompt too.
-			if slices.Contains([]string{"name", "role", "cwd", "home"}, key) {
+			if ownField(key) {
 				continue
 			}
 			if mayHaveSecret(key) {
@@ -96,11 +96,13 @@ func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
 // standingEntry is an always-there project as its settings are written, read as
 // InOut reads them: names in any case, and spaces round its own.
 type standingEntry struct {
-	name   string // lower case
-	said   string // as it's written
-	prompt string
-	hidden bool // StandingSaid doesn't show all of it
+	name, prompt string
+	// other is what else in it StandingSaid doesn't show, as a misspelt prompt,
+	// each with the name it's under.
+	other []string
 }
+
+func (e standingEntry) hidden() bool { return mayHaveSecret(e.prompt) || len(e.other) > 0 }
 
 func standingEntries(raw json.RawMessage) (out []standingEntry) {
 	var list []json.RawMessage
@@ -110,10 +112,15 @@ func standingEntries(raw json.RawMessage) (out []standingEntry) {
 	for _, item := range list {
 		var p settings.StandingProject
 		_ = json.Unmarshal(item, &p) // one with a value of the wrong kind has the rest
-		one, _ := json.Marshal([]json.RawMessage{item})
-		_, hidden := StandingSaid(one)
-		said := strings.TrimSpace(p.Name)
-		out = append(out, standingEntry{strings.ToLower(said), said, p.Prompt, hidden})
+		e := standingEntry{name: strings.TrimSpace(p.Name), prompt: p.Prompt}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(item, &fields)
+		for key, v := range fields {
+			if !ownField(key) && !(isPrompt(key) && p.Prompt != "") && mayHaveSecret(plainJSON(v)) {
+				e.other = append(e.other, key+": "+plainJSON(v))
+			}
+		}
+		out = append(out, e)
 	}
 	return out
 }
@@ -127,7 +134,9 @@ func OverHiddenPrompt(was, to json.RawMessage) bool {
 	}
 	old := standingEntries(was)
 	return slices.ContainsFunc(standingEntries(to), func(e standingEntry) bool {
-		return strings.TrimSpace(e.prompt) == "" && slices.ContainsFunc(old, func(o standingEntry) bool { return o.hidden && o.name == e.name })
+		return strings.TrimSpace(e.prompt) == "" && slices.ContainsFunc(old, func(o standingEntry) bool {
+			return o.hidden() && strings.EqualFold(o.name, e.name)
+		})
 	})
 }
 
@@ -137,8 +146,11 @@ func OverHiddenPrompt(was, to json.RawMessage) bool {
 func HiddenPromptsGone(was, to json.RawMessage) (names []string) {
 	now := standingEntries(to)
 	for _, o := range standingEntries(was) {
-		if o.hidden && !slices.ContainsFunc(now, func(e standingEntry) bool { return e.name == o.name && e.prompt == o.prompt }) {
-			names = append(names, Said(clean(o.said)))
+		if o.hidden() && !slices.ContainsFunc(now, func(e standingEntry) bool {
+			return strings.EqualFold(e.name, o.name) && (e.prompt == o.prompt || !mayHaveSecret(o.prompt)) &&
+				!slices.ContainsFunc(o.other, func(v string) bool { return !slices.Contains(e.other, v) })
+		}) {
+			names = append(names, Said(clean(o.name)))
 		}
 	}
 	return names

@@ -2,6 +2,7 @@ package setupfile
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,8 +46,8 @@ func withoutPrompts(parts []settings.Part) (out, left []settings.Part) {
 
 // keepPrompt is p, an always-there project from a setup that left its prompt
 // out, with the prompt it has in here, the setting on this computer, and whether
-// it has one. What's under a name InOut doesn't know is kept too, as it may be
-// a prompt misspelt. Of two projects with the name, the first is the one InOut
+// it has one. What may have a password in it under a name InOut
+// doesn't know is kept too, as it may be a prompt misspelt. Of two projects with the name, the first is the one InOut
 // starts, and the one that's written over.
 func keepPrompt(p settings.Part, here json.RawMessage) (settings.Part, bool) {
 	fields, ok := standingFields(p)
@@ -61,12 +62,15 @@ func keepPrompt(p settings.Part, here json.RawMessage) (settings.Part, bool) {
 			continue
 		}
 		var mine map[string]json.RawMessage
+		_ = json.Unmarshal(item, &mine)
 		kept := false
-		if json.Unmarshal(item, &mine) == nil {
-			for key, v := range mine {
-				if !ownField(key) && string(v) != `""` && string(v) != "null" {
-					fields[key], kept = v, true
-				}
+		if it.Prompt != "" {
+			setPrompt(fields, it.Prompt)
+			kept = true
+		}
+		for key, v := range mine {
+			if !ownField(key) && !(isPrompt(key) && it.Prompt != "") && mayHaveSecret(plainJSON(v)) {
+				fields[key], kept = v, true
 			}
 		}
 		if with, ok := standingPart(fields); ok && kept {
@@ -97,8 +101,25 @@ func standingFields(p settings.Part) (fields map[string]json.RawMessage, ok bool
 	if p.Setting.Name != "standingProjects" || p.Entry == nil || p.Wrong != "" {
 		return nil, false
 	}
-	return fields, json.Unmarshal(p.Raw, &fields) == nil && fields != nil
+	if json.Unmarshal(p.Raw, &fields) != nil || fields == nil {
+		return nil, false
+	}
+	var e settings.StandingProject
+	if json.Unmarshal(p.Raw, &e) == nil && e.Prompt != "" {
+		setPrompt(fields, e.Prompt)
+	}
+	return fields, true
 }
+
+// setPrompt gives fields one prompt. With "Prompt" beside "prompt" the last
+// counts, and written again they could change places.
+func setPrompt(fields map[string]json.RawMessage, prompt string) {
+	maps.DeleteFunc(fields, func(key string, _ json.RawMessage) bool { return isPrompt(key) })
+	fields["prompt"], _ = json.Marshal(prompt)
+}
+
+// isPrompt is whether InOut reads key as an always-there project's prompt.
+func isPrompt(key string) bool { return strings.EqualFold(key, "prompt") }
 
 // standingPart is the always-there project with fields.
 func standingPart(fields map[string]json.RawMessage) (settings.Part, bool) {
