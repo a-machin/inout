@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -187,6 +188,12 @@ func TestARestoredPinGoesBackInItsPlace(t *testing.T) {
 	do("restore", "C")
 	do("restore", "B")
 	order("ABC")
+	// Even one made in the same moment as the one that was removed.
+	ts.update(me, func(r *store.TabRecord) bool {
+		r.Pins = slices.Clone(r.Pins)
+		r.Pins[2].At = time.Now().Add(time.Minute).UnixMilli()
+		return true
+	})
 	do("remove", "C")
 	do("add", "D")
 	do("restore", "C")

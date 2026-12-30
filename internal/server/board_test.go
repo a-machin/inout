@@ -160,7 +160,7 @@ func TestDeletingAndBringingBack(t *testing.T) {
 		Deleted board.Card
 		Undo    string
 	}
-	if fail := call("board-delete", session, "b1", &gone); fail != "" || gone.Deleted.Title != "Its own" || !strings.Contains(gone.Undo, "board_restore") {
+	if fail := call("board-delete", session, "b1", &gone); fail != "" || gone.Deleted.Title != "Its own" || !strings.Contains(gone.Undo, "do restore") {
 		t.Fatalf("deleted %+v, %q", gone, fail)
 	}
 	if fail := call("board-delete", tab, "b2", nil); fail != "" {
