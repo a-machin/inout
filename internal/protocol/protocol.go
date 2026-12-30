@@ -20,6 +20,21 @@ import (
 // Version is the protocol version sent in hello and welcome.
 const Version = 1
 
+// Rewind is a move through what a tab's screen showed, and the past screen it
+// comes to. Screens are numbered as they came.
+type Rewind struct {
+	Step int   `json:"step,omitempty"` // the screen to move from, 0 for what shows now
+	By   int   `json:"by,omitempty"`   // that many screens on, less than 0 for back
+	Ms   int64 `json:"ms,omitempty"`   // and that much time on from there
+
+	// In the answer Step is the screen come to. Oldest is 0 when there are none.
+	Oldest int      `json:"oldest,omitempty"`
+	Newest int      `json:"newest,omitempty"`
+	At     int64    `json:"at,omitempty"` // when it was drawn, in Unix milliseconds
+	Cols   int      `json:"cols,omitempty"`
+	Rows   []string `json:"rows,omitempty"`
+}
+
 // MaxLine is the longest line a Decoder accepts.
 const MaxLine = 16 << 20
 
@@ -35,6 +50,9 @@ const (
 	TypeWheel   = "wheel"
 	TypeMouse   = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
 	TypeHistory = "history" // also server to client
+	// TypeRewind asks for what tab Tab's screen showed earlier: ID and Rewind,
+	// answered with the same. Only a window that shows the tab is answered.
+	TypeRewind = "rewind"
 	// TypeNew asks for a new tab, with ID naming the ask. The server answers
 	// the window that asked, and no other, with {Type: new, ID: the ask's,
 	// Tab: the new tab's id}, after the list that has the tab. A tab that
@@ -602,6 +620,9 @@ type Message struct {
 	From  int  `json:"from,omitempty"`
 	Count int  `json:"count,omitempty"`
 	Plain bool `json:"plain,omitempty"`
+
+	// rewind, and its answer
+	Rewind *Rewind `json:"rewind,omitempty"`
 
 	// new
 	Kind string   `json:"kind,omitempty"`

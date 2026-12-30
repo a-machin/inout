@@ -352,9 +352,17 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
-	awayOffer     *protocol.Away      // a time away to say so of, nil for none (away.go)
-	touched       bool                // A has pressed, clicked or pasted something in this window
-	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
+	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
+	touched       bool           // A has pressed, clicked or pasted something in this window
+	lastTyped     lastTyped      // A's last key when it was typing (typing.go)
+	past          pastInput      // what the message in hand is to rewinding (pastinput.go)
+	pastEnded     time.Time      // when rewinding ended by itself or didn't start, or what came since was dropped
+	pastMouse     pastMouse      // what the mouse message in hand came to with a past screen up
+	leftWith      leftWith
+	pastSent      pastSent
+	pastPrefix    bool                // the prefix was pressed at a past screen, or just after one
+	termThen      string              // the terminal there was before the message in hand
+	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
@@ -546,14 +554,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
+	if m.past = m.forPast(msg); m.past == pastOver {
+		return m, m.stopTick() // what it says goes once Ash pauses
+	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
 	defer m.changedBy(msg)()
 	was, place := m.keysNow(), m.scroll
+	if was.past {
+		place.on = false // the lines of a past screen aren't a place in the history
+	}
 	held := m.paletteHeld(msg)
 	grabbed := m.grab != nil
 	cmd := m.update(msg)
+	m.past = pastNo // what's sent from here on was held from before
+	m.prefixDone(msg)
 	m.syncGrab()       // before anything asks what has the keys
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
@@ -589,6 +605,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if grabbed {
 		m.grabGone(msg)
 	}
+	pastGone := func() bool { return was.past && (m.copy == nil || m.copy.past == nil) }
+	ended := pastGone()
+	if ended {
+		m.rewindGone(was.notice, msg)
+	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
 	m.syncOffer()
@@ -597,6 +618,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginFloat()
 	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
+	if !ended && pastGone() {
+		m.rewindGone(was.notice, msg) // a side view that closed did it
+		typed = tea.Batch(typed, m.stopTick())
+	}
 	format := m.formatSide()
 	m.sideGone(was)
 	m.columnMoved()
@@ -742,7 +767,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return cmd // the float's tab's or page's, or nowhere under a float
 			}
 			if m.dockKeys() {
-				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.toProgram(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 				m.nowTyping("")
 				break
 			}
@@ -761,7 +786,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.toLive()
 			m.nowTyping("")
 			if !m.keysNowhere() { // nothing open: never another project's session
-				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 			}
 		}
 	case serverMsg:

@@ -53,6 +53,10 @@ func (m *Model) move(move keys.Move, count int) {
 		}
 		return
 	case keys.Cancel:
+		if c.past != nil {
+			c.stepOn()
+			return
+		}
 		m.leaveCopy()
 		return
 	default:

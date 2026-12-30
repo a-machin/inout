@@ -221,7 +221,7 @@ func (m *Model) typeGrabbed(text string) {
 		m.Focus(BlockTerminal)
 		m.dockLeave()
 	}
-	m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+	m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: text})
 	if m.openTabFloat() != nil {
 		m.drafts(tea.PasteMsg{Content: text}) // the float stays while it's unsent
 	}

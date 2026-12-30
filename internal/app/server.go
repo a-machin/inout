@@ -281,6 +281,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeRewind:
+		m.rewound(msg)
 	case protocol.TypeImprove:
 		m.improveArrived(msg)
 	case protocol.TypeFind:
@@ -344,6 +346,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return
 		}
 		if m.agentsRefused(msg.ID) {
+			return
+		}
+		if m.rewindRefused(msg.ID) {
 			return
 		}
 		m.historyFailed(msg.ID)

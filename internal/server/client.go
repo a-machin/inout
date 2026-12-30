@@ -458,6 +458,8 @@ func (c *client) handle(m protocol.Message) bool {
 		// every screen, so asking isn't a sign A is there. What A does to
 		// scroll (a key, click or wheel notch) already counts.
 		c.history(m)
+	case protocol.TypeRewind:
+		c.rewind(m)
 	case protocol.TypeActive:
 		// The window A is scrolling or searching in is the one in use.
 		c.srv.usedByHand(c)
@@ -2201,6 +2203,33 @@ func (c *client) history(m protocol.Message) {
 	if !queued {
 		c.fail(m.ID, "the tab isn't answering")
 	}
+}
+
+// rewind answers with what a tab's screen showed earlier. That can be more
+// than its history holds, passwords included, so only a window with the tab on
+// screen gets it.
+func (c *client) rewind(m protocol.Message) {
+	c.mu.Lock()
+	shown := c.views[m.Tab] != nil
+	c.mu.Unlock()
+	if !shown || m.Rewind == nil {
+		c.fail(m.ID, "the tab isn't on this window's screen")
+		return
+	}
+	queued := c.srv.input(m.Tab, "a step back in time", func(in *tabInput) {
+		in.withTerm(c.srv, func(tm *term.Term) { c.send(rewindReply(tm, m)) })
+	})
+	if !queued {
+		c.fail(m.ID, "the tab isn't answering")
+	}
+}
+
+func rewindReply(tm *term.Term, m protocol.Message) protocol.Message {
+	reply := protocol.Message{Type: protocol.TypeRewind, ID: m.ID, Tab: m.Tab, Rewind: &protocol.Rewind{}}
+	if s, ok := tm.Past(m.Rewind.Step, m.Rewind.By, time.Duration(m.Rewind.Ms)*time.Millisecond); ok {
+		reply.Rewind = &protocol.Rewind{Step: s.Step, Oldest: s.Oldest, Newest: s.Newest, At: s.At.UnixMilli(), Cols: s.Cols, Rows: s.Rows}
+	}
+	return reply
 }
 
 func historyReply(tm *term.Term, m protocol.Message) protocol.Message {

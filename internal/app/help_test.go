@@ -357,7 +357,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "arrows", What: "go to an area"},
 			{Keys: "[ h", What: "copy, by letter"},
 			{Keys: "z", What: "hide the lists"},
-			{Keys: "v", What: "side view"},
+			{Keys: "v ]", What: "side view, past"},
 		},
 		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
 	}

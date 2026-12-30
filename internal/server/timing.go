@@ -13,7 +13,7 @@ import (
 // are to input. The rest wait on purpose, as text typed for a Claude does.
 var timedInput = map[string]string{
 	"a key": "key", "a paste": "paste", "a wheel notch": "wheel", "a mouse event": "mouse",
-	"the pointer": "pointer", "a resize": "resize", "a history request": "history",
+	"the pointer": "pointer", "a resize": "resize", "a history request": "history", "a step back in time": "rewind",
 }
 
 // fromWindows are the types of message a window sends. The log has any other
@@ -23,7 +23,7 @@ var fromWindows = map[string]bool{}
 func init() {
 	for _, t := range []string{
 		protocol.TypeHello, protocol.TypeShow, protocol.TypeKey, protocol.TypePaste, protocol.TypeWheel, protocol.TypeMouse,
-		protocol.TypeHistory, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
+		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,
 		protocol.TypeCommand, protocol.TypePanel, protocol.TypeDock, protocol.TypeNotifications, protocol.TypePin, protocol.TypeUnpin,
 		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen,

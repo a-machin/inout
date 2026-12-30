@@ -75,11 +75,11 @@ func (m *Model) findPage(job *findJob) {
 	base := m.copy.base
 	from, to := job.next, min(job.next+page, base)
 	if job.back {
-		if job.next <= m.oldest() {
+		if job.next <= m.floor() {
 			m.notice = "No match for " + job.query
 			return
 		}
-		from, to = max(job.next-page, m.oldest()), job.next
+		from, to = max(job.next-page, m.floor()), job.next
 	} else if from >= base {
 		m.findOnScreen(job.query, base)
 		return

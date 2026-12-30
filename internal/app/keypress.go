@@ -250,7 +250,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 
 // startPrefix goes into prefix mode, with the key popup after its delay.
 func (m *Model) startPrefix() tea.Cmd {
-	m.mode = modePrefix
+	m.mode, m.pastPrefix = modePrefix, m.past == pastOn
 	m.prefixSeq++
 	if m.set.KeyPopup.DelayMs <= 0 {
 		m.popupShown = true
@@ -299,16 +299,7 @@ func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
 	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
-	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
-}
-
-// sendTo sends a key or paste to tab id, "" for the focused terminal.
-func (m *Model) sendTo(id string, msg protocol.Message) {
-	if id == "" {
-		m.toTerm(msg)
-		return
-	}
-	m.toTab(id, msg)
+	m.toProgram(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both
@@ -359,6 +350,10 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if a == keys.Rewind {
+		notice := m.notice
+		defer func() { m.rewindStarted(notice) }()
+	}
 	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}
@@ -386,7 +381,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		case a == keys.CloseTab:
 			return m.CloseFloat()
-		case (a == keys.CopyMode || a == keys.Grab) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case (a == keys.CopyMode || a == keys.Grab || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
@@ -527,6 +522,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			})
 	case keys.CopyMode:
 		m.startCopy()
+	case keys.Rewind:
+		m.startRewind()
 	case keys.Grab:
 		m.startGrab()
 	case keys.Palette:

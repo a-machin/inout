@@ -201,6 +201,7 @@ var actionWords = map[Action]words{
 	FocusRight:   {"Moves to the pane or list on the right, so what you type goes there.", "pane column move"},
 	CopyMode:     {"Freezes the tab, to move through what it printed and copy from it.", "scroll select text"},
 	Grab:         {"Puts a letter on each link, file, branch, commit and command on screen. Press its letter to copy one, or the capital to type it into the session.", "hints pick url path hash branch labels"},
+	Rewind:       {"Freezes the tab and steps back through what its screen showed in the last ten minutes, also what has been drawn over since.", "rewind past history undo replay time"},
 	Zoom:         {"Hides the lists of projects and sessions so the session fills the window, or brings them back.", "full screen maximise"},
 	ArrangePanes: {"Resizes, swaps or takes out the panes of a split with one key each, until you press esc.", "size move"},
 	ToggleMotion: {"Whether things slide and spin in the window. It's Animation in Settings.", "motion moving"},

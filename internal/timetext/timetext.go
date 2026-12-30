@@ -26,6 +26,14 @@ func Time(t time.Time) string {
 	return t.Format("15:04")
 }
 
+// Seconds is Time with its seconds: 15:04:05 or 3:04:05pm.
+func Seconds(t time.Time) string {
+	if twelve.Load() {
+		return t.Format("3:04:05pm")
+	}
+	return t.Format("15:04:05")
+}
+
 // Day is t's day and month: 2 Jan.
 func Day(t time.Time) string { return t.Format("2 Jan") }
 

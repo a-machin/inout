@@ -7,7 +7,7 @@
 │ |       global float      tab  back to last one   arrows  go to an area    │                     │
 │ N       notifications     1-9  go to session      [ h     copy, by letter  │                     │
 │ w       overview          t    new shell          z       hide the lists   │                     │
-│ y       catch me up       c    new Claude         v       side view        │                     │
+│ y       catch me up       c    new Claude         v ]     side view, past  │                     │
 │ g G     needs you, back   C    new, pick agent                             │                     │
 │ : /     palette           x r  close, rename      SPLIT                    │                     │
 │ J K     step projects     X    clear its notes    s       split with a tab │                     │

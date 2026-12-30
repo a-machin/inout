@@ -90,10 +90,14 @@ func (m *Model) gutterRows(tabH int) string {
 	if s := m.screens[m.termID()]; s != nil {
 		cursor += s.cursor.Y
 	}
+	prompts := m.promptsOf(m.termID())
 	if m.copy != nil {
 		cursor = m.copy.cur.row
+		if m.copy.past != nil {
+			prompts = nil // they're where they are now
+		}
 	}
-	return m.gutterLines(cursor, m.floor(), m.viewTop(), m.gutter, tabH, m.promptsOf(m.termID()))
+	return m.gutterLines(cursor, m.floor(), m.viewTop(), m.gutter, tabH, prompts)
 }
 
 // paneGutter is the gutter's width in a pane without the keys, w by h: as it

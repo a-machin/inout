@@ -257,6 +257,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `h` | Put a letter on each link, file, branch, commit and command on screen, to copy it or type it in |
 | `z` | Hide or show both lists |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
+| `]` | See what the tab's screen showed earlier |
 
 #### Split
 
@@ -734,6 +735,43 @@ The prefix then `h` puts a letter on every link, file, branch, commit and comman
 | `esc` or `q` | Leave |
 
 The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
+
+### Rewinding the screen
+
+Scrolling back has what scrolled off the top, but not what was drawn over, and Claude draws over its screen all the time. The prefix then `]`, or "See what this tab showed earlier" in the palette, freezes the tab and steps back through what its screen showed in the last ten minutes. The bar says when each one is from ("40 s ago, 14:03:22").
+
+| Key | Action |
+| --- | --- |
+| `left` / `right`, or the wheel | A screen back or forward |
+| `up` / `down` | 10 seconds back or forward |
+| `pgup` / `pgdn` | A minute back or forward |
+| `home` / `end` | The earliest kept, the newest |
+| Enter | Copy mode's cursor, on the screen shown. A mouse drag copies from it too |
+| `esc` | Back to now, or from copy mode's cursor back to stepping |
+
+Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
+
+Only `esc` goes back to now, and no letter does, so typing at a past screen by mistake doesn't send the rest of the word to the program. Copying goes back to now too, and then typing pauses for a moment, as the next Enter may still have been for the past screen: what you type or paste in the first second goes nowhere, and the bar says so.
+
+A few things to know about leaving:
+
+- `esc` again within 750 ms of the last one is ignored, as it's probably held down or pressed twice. To send the program an `esc`, wait a moment first. That goes for another session you click straight after too.
+- If the window stalls for 750 ms while you hold `esc` down, one repeat of it can still reach the program.
+- The prefix goes back to now at once. If what you press after it leaves you at the same session or the strip under it, typing pauses for a second, as you may think the past screen is still up. So going into the strip this way and answering straight away loses the first keys.
+- The prefix pressed twice goes back to now and sends the prefix to the program, as it does at any other time. Typing pauses after that too, so in tmux, say, wait a second before the next key.
+
+How far back it goes depends on how much was drawn:
+
+| | Goes back |
+| --- | --- |
+| A quiet tab | Ten minutes |
+| One Claude at work | About nine and a half minutes |
+| 50 tabs all at work at once | Nearly eight minutes, as they share the room |
+| A program that changes every row many times a second | Half a minute or so |
+
+At the earliest screen the bar says how long ago it was, and "the end: earlier ones have gone" when there were others before it.
+
+Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when you run `clear` or `reset` on its own in a zsh that InOut started, when the tab closes, when its program ends, when you update the tab to the newest InOut and when InOut restarts. Clearing the screen another way (`ctrl+l`, `clear && something`, an alias of your own, over SSH or in another shell) leaves them for their ten minutes. So after clearing a password away, rewind to check it has gone. A window that's showing a past screen when `clear` runs in another window keeps that one up until you step or leave. If the computer's clock is put back by more than a few seconds, they all go.
 
 ## What a shell ran
 
@@ -1380,7 +1418,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
