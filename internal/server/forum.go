@@ -291,7 +291,7 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
+		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) || s.pastFor(r, p, newest) {
 			continue
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
@@ -565,11 +565,11 @@ func (s *Server) drafting(tab string, on bool) {
 // already claimed that stop. A Claude whose turn is now over is given what
 // waited for it (stopped), away from the hook's goroutine. One with work in
 // the background stays working through every turn, so its Stop says that, or
-// no hook at all (see checkTurns).
+// no hook at all (see checkTurns), as does one found at rest (findClaudes).
 func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) {
 	stateChanged := was != now
 	t := s.tabs.Get(tab)
-	idle := now == claude.Working && t != nil && t.Record.Claude != nil && t.Record.Claude.TurnOver()
+	idle := now != claude.Done && t != nil && t.Record.Claude != nil && t.Record.Claude.TurnOver()
 	ended := idle && (stateChanged || e.Name == "Stop" || e.Name == "")
 	if e.Name != "UserPromptSubmit" && !stateChanged && !ended {
 		return

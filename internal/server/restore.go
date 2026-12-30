@@ -864,7 +864,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	}
 	c := *r.Claude
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
-	c.NeedsYou, c.Stopped, c.Lifts, c.Background = "", "", time.Time{}, 0
+	c.NeedsYou, c.Stopped, c.Lifts, c.Background, c.Rested = "", "", time.Time{}, 0, time.Time{}
 	r.Claude = &c
 }
 

@@ -1,0 +1,321 @@
+package server
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// said is a line of a transcript, at.
+func transcriptLine(kind string, at time.Time) string {
+	kind, sub, _ := strings.Cut(kind, "/")
+	return fmt.Sprintf(`{"type":%q,"subtype":%q,"timestamp":%q}`, kind, sub, at.UTC().Format(time.RFC3339Nano)) + "\n"
+}
+
+// unheard is a session brought back while no server was there to hear its
+// hooks: its Claude runs and is at its empty box, and InOut knows neither its
+// process nor what it's doing. Its conversation ended an hour ago.
+func unheard(t *testing.T) (srv *Server, ts *Tabs, id, out, transcript string) {
+	t.Helper()
+	was := hookLimit
+	hookLimit = 0
+	t.Cleanup(func() { hookLimit = was })
+	srv, ts, dir := forumServer(t)
+	id, out = sessionTab(t, ts, dir, "1B1", "")
+	transcript = filepath.Join(dir, "s-1B1.jsonl")
+	ago := time.Now().Add(-time.Hour)
+	says(t, transcript, transcriptLine("user", ago), transcriptLine("assistant", ago), transcriptLine("system/turn_duration", ago))
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s-1B1", Transcript: transcript}
+		r.ClaudeSession, r.Argv = "s-1B1", []string{"claude", "--resume", "s-1B1"}
+		return true
+	})
+	return srv, ts, id, out, transcript
+}
+
+func says(t *testing.T, transcript string, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(transcript, []byte(strings.Join(lines, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// looks has InOut look for such sessions as often as finding one takes.
+func looks(ts *Tabs) {
+	for range 3 {
+		ts.findClaudes()
+	}
+}
+
+func postTo1B(t *testing.T, srv *Server, text string) work.Post {
+	t.Helper()
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "note", Text: text, Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestASessionInOutHeardNothingFromIsFound(t *testing.T) {
+	srv, ts, id, out, _ := unheard(t)
+	waiting := postTo1B(t, srv, "It returns 409.")
+	time.Sleep(200 * time.Millisecond)
+	if typed(out) != "" || claudeAtPrompt(ts.Get(id)) {
+		t.Fatalf("known before InOut looked: typed %q", typed(out))
+	}
+	looks(ts)
+	tab := ts.Get(id)
+	if c := tab.Record.Claude; c.PID != tab.Term.ProgramPID() || c.State != "" || !c.TurnOver() || !claudeAtPrompt(tab) {
+		t.Fatalf("not found: %+v", c)
+	}
+	eventually(t, 5*time.Second, "the post that waited", func() bool { return strings.Contains(typed(out), wakeText(waiting)) })
+	looks(ts)
+	srv.stopped(id)
+	time.Sleep(300 * time.Millisecond)
+	if n := strings.Count(typed(out), wakeText(waiting)); n != 1 {
+		t.Fatalf("typed %d times", n)
+	}
+}
+
+// One whose hooks were heard, and has had no turn since, is given posts too.
+func TestASessionBackFromARestartIsWokenForAPost(t *testing.T) {
+	srv, ts, id, out, _ := unheard(t)
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	looks(ts)
+	p := postTo1B(t, srv, "It returns 409.")
+	eventually(t, 5*time.Second, "the post", func() bool { return strings.Contains(typed(out), wakeText(p)) })
+}
+
+// A record with nothing of its Claude is given one.
+func TestASessionWithNoClaudeInItsRecordIsFound(t *testing.T) {
+	srv, ts, id, _, transcript := unheard(t)
+	projects := filepath.Join(ts.homeOfClaude(), ".claude", "projects", "x")
+	if err := os.MkdirAll(projects, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(transcript)
+	says(t, filepath.Join(projects, "s-1B1.jsonl"), string(b))
+	ts.update(id, func(r *store.TabRecord) bool { r.Claude = nil; return true })
+	looks(ts)
+	c := ts.Get(id).Record.Claude
+	if c == nil || c.ID != "s-1B1" || c.PID == 0 || !c.TurnOver() || c.Transcript != filepath.Join(projects, "s-1B1.jsonl") {
+		t.Fatalf("got %+v", c)
+	}
+	_ = srv
+}
+
+// Nothing is typed into one that may be doing something, asks something or
+// has something typed in it, and what InOut can't tell it leaves.
+func TestWhatIsntTakenAsAtRest(t *testing.T) {
+	now := time.Now().Add(time.Minute) // after its Claude started
+	ago := now.Add(-time.Hour)
+	gone := strings.Repeat("\n", 80) // the box has scrolled away
+	for name, c := range map[string]struct {
+		screen string
+		lines  []string
+		record func(r *store.TabRecord)
+		pid    bool // its process is known all the same
+	}{
+		"part way through a turn since": {lines: []string{transcriptLine("system/turn_duration", ago), transcriptLine("user", now)}, pid: true},
+		"a line half written":           {lines: []string{transcriptLine("system/turn_duration", ago), `{"type":"us`}, pid: true},
+		"no transcript":                 {record: func(r *store.TabRecord) { r.Claude.Transcript += "x" }, pid: true},
+		"half typed":                    {screen: strings.Replace(idleBox, "❯ ", "❯ half a thou", 1), pid: true},
+		"working":                       {screen: strings.Replace(idleBox, "auto mode on", "auto mode on · esc to interrupt", 1), pid: true},
+		"work in the background":        {screen: strings.Replace(idleBox, "auto mode on", "auto mode on · 1 shell", 1), pid: true},
+		"a question":                    {screen: gone + "Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\nEsc to cancel\n"},
+		"asking to trust the folder":    {screen: gone + "Do you trust the files in this folder?\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n"},
+		"asking to sign in":             {screen: gone + "Select login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n"},
+		"at a usage limit":              {screen: idleBox + "What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Upgrade your plan\n\n Enter to confirm · Esc to cancel\n"},
+		"asking how to resume":          {screen: gone + "This session is 5d old.\n\n ❯ 1. Resume from summary\n   2. Resume full session as-is\n"},
+		"picking what to resume":        {screen: gone + "Resume Session\n╭────────────────────────────────────╮\n│ ⌕ Search…                          │\n╰────────────────────────────────────╯\n❯ Work on the parser\n  2 days ago\n"},
+		"cleared":                       {record: func(r *store.TabRecord) { r.Claude.ID = "another" }, pid: true},
+		"stopped on an error":           {record: func(r *store.TabRecord) { r.Claude.State = claude.Error }, pid: true},
+		"not started as Claude":         {record: func(r *store.TabRecord) { r.Argv = []string{"/bin/sh"} }},
+		"waking":                        {record: func(r *store.TabRecord) { r.Waking = true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, id, out, transcript := unheard(t)
+			if c.lines != nil {
+				says(t, transcript, c.lines...)
+			}
+			if c.record != nil {
+				ts.update(id, func(r *store.TabRecord) bool {
+					s := *r.Claude
+					r.Claude = &s
+					c.record(r)
+					return true
+				})
+			}
+			if c.screen != "" {
+				paint(t, srv, id, c.screen)
+			}
+			before := typed(out)
+			looks(ts)
+			postTo1B(t, srv, "It returns 409.")
+			time.Sleep(300 * time.Millisecond)
+			got := ts.Get(id).Record.Claude
+			if got.TurnOver() || (got.PID != 0) != c.pid {
+				t.Errorf("taken as %+v", got)
+			}
+			if typed(out) != before {
+				t.Errorf("typed %q", strings.TrimPrefix(typed(out), before))
+			}
+		})
+	}
+}
+
+// One that had a turn while no server listened, and finished it, is at rest.
+func TestATurnNobodyHeardIsOver(t *testing.T) {
+	_, ts, id, _, transcript := unheard(t)
+	now := time.Now().Add(time.Minute)
+	says(t, transcript, transcriptLine("user", now), transcriptLine("assistant", now), transcriptLine("system/turn_duration", now))
+	looks(ts)
+	if c := ts.Get(id).Record.Claude; !c.TurnOver() {
+		t.Fatalf("got %+v", c)
+	}
+}
+
+// One killed part way through a turn has nothing going once it's back.
+func TestATurnCutOffBeforeItCameBackIsOver(t *testing.T) {
+	_, ts, id, _, transcript := unheard(t)
+	says(t, transcript, transcriptLine("user", time.Now().Add(-time.Hour)))
+	looks(ts)
+	if c := ts.Get(id).Record.Claude; !c.TurnOver() {
+		t.Fatalf("got %+v", c)
+	}
+}
+
+// Its first hook may only be late: taken for a second one, it would say the
+// session had moved to another conversation.
+func TestAHookThatMayStillComeIsWaitedFor(t *testing.T) {
+	_, ts, id, _, _ := unheard(t)
+	hookLimit = time.Hour
+	looks(ts)
+	if c := ts.Get(id).Record.Claude; c.PID != 0 || c.TurnOver() {
+		t.Fatalf("got %+v", c)
+	}
+}
+
+// A post too old to matter, or to everyone, waits for its next prompt.
+func TestOldPostsDontWakeOneJustFound(t *testing.T) {
+	srv, ts, id, out, _ := unheard(t)
+	ts.update(id, func(r *store.TabRecord) bool { r.Created = 1; return true })
+	pf, err := srv.forumFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []struct {
+		to string
+		at time.Time
+	}{{"1B", time.Now().Add(-25 * time.Hour)}, {"all", time.Now().Add(-time.Minute)}} {
+		if _, err := pf.forum.Post(work.Post{From: work.From{Key: "1C1"}, Kind: "note", Text: "Hello", Affects: []string{p.to}}, p.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks(ts)
+	srv.stopped(id)
+	time.Sleep(300 * time.Millisecond)
+	if !ts.Get(id).Record.Claude.TurnOver() || typed(out) != "" {
+		t.Fatalf("typed %q", typed(out))
+	}
+	if n, again := len(srv.pendingPosts(id)), len(srv.pendingPosts(id)); n != 2 || again != 0 {
+		t.Errorf("its next prompt brings %d posts and the one after %d, want both and none", n, again)
+	}
+	p := postTo1B(t, srv, "New.")
+	eventually(t, 5*time.Second, "a new post", func() bool { return strings.Contains(typed(out), wakeText(p)) })
+}
+
+// One that never settles is looked at less and less often, and one that's
+// known no more.
+func TestTheLooksGetFewer(t *testing.T) {
+	srv, ts, id, _, _ := unheard(t)
+	paint(t, srv, id, strings.Replace(idleBox, "❯ ", "❯ half a thou", 1))
+	look := func() restLook {
+		ts.mu.Lock()
+		ts.tabs[id].restLook.next = time.Time{}
+		ts.mu.Unlock()
+		ts.findClaudes()
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.tabs[id].restLook
+	}
+	last := time.Duration(0)
+	for range 10 {
+		got := look().wait
+		if got < last || got == last && got != longestRest {
+			t.Fatalf("waits %s after %s", got, last)
+		}
+		last = got
+	}
+	if last != longestRest {
+		t.Errorf("waits %s at most", last)
+	}
+	paint(t, srv, id, idleBox)
+	look()
+	look()
+	if r := ts.Get(id).Record; notHeard(r) {
+		t.Errorf("still looked at: %+v", r.Claude)
+	}
+}
+
+// Many found at once are taken one a look, so what waited for them doesn't
+// start all their turns together.
+func TestSessionsAreFoundOneALook(t *testing.T) {
+	_, ts, id, _, transcript := unheard(t)
+	dir := filepath.Dir(transcript)
+	ids := []string{id}
+	for _, key := range []string{"1C1", "1D1"} {
+		other, _ := sessionTab(t, ts, dir, key, "")
+		ts.update(other, func(r *store.TabRecord) bool {
+			r.Claude = &claude.Session{ID: "s-" + key, Transcript: transcript}
+			r.ClaudeSession, r.Argv = "s-"+key, []string{"claude", "--resume", "s-" + key}
+			return true
+		})
+		ids = append(ids, other)
+	}
+	over := func() (known, n int) {
+		for _, id := range ids {
+			if c := ts.Get(id).Record.Claude; c.TurnOver() {
+				n++
+			}
+			if ts.Get(id).Record.Claude.PID != 0 {
+				known++
+			}
+		}
+		return known, n
+	}
+	for i, want := range []int{0, 1, 2, 3, 3} {
+		ts.findClaudes()
+		if known, n := over(); n != want || known != 3 {
+			t.Fatalf("after %d looks %d at rest and %d known, want %d and 3", i+1, n, known, want)
+		}
+	}
+}
+
+// One put to sleep before it had a turn is woken for a post as well.
+func TestASleepingSessionWithNoStateIsWokenForAPost(t *testing.T) {
+	srv, ts, id, transcript := sleeper(t)
+	says(t, transcript, transcriptLine("user", time.Now().Add(-time.Hour)))
+	wakesInto(t, drawBox+"; "+wokenCat())
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.State, c.Since = "", time.Time{}
+		r.Claude = &c
+		return true
+	})
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	looks(ts)
+	p := postTo1B(t, srv, "It returns 409.")
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking && atEmptyPrompt(srv.screen(id)) })
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	waitWoken(t, wakeText(p))
+}
