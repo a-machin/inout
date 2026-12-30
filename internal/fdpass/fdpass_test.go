@@ -168,17 +168,19 @@ func TestAProgramStartedHasNoneOfThem(t *testing.T) {
 }
 
 // Connections there's no room for are lost, and those after them aren't: the two
-// programs can go on.
+// programs can go on. A Mac gives one error under a small limit and another under a
+// larger, so there are both.
 func TestNoRoomForOne(t *testing.T) {
 	a, b := pair(t)
 	x, y := pair(t)
 	var was syscall.Rlimit
 	must(t, syscall.Getrlimit(syscall.RLIMIT_NOFILE, &was))
 	defer syscall.Setrlimit(syscall.RLIMIT_NOFILE, &was)
-	few := was
-	few.Cur = uint64(open(t) + 40)
-	must(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &few))
-	for room := range 3 { // that many files can be opened, and it needs 3
+	for more := 4; more < 100; more++ {
+		room := more % 3 // that many files can be opened, and it needs 3
+		few := was
+		few.Cur = uint64(open(t) + more)
+		must(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &few))
 		must(t, Send(a, x, y))
 		var full []int
 		for {
@@ -196,8 +198,9 @@ func TestNoRoomForOne(t *testing.T) {
 		for _, fd := range full[room:] {
 			unix.Close(fd)
 		}
-		if err == nil || !errors.Is(err, ErrLost) {
-			t.Fatalf("with room for %d it got %d, %v", room, len(got), err)
+		must(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &was))
+		if !errors.Is(err, ErrLost) {
+			t.Fatalf("limit %d, with room for %d: it got %d, %v", few.Cur, room, len(got), err)
 		}
 		must(t, Send(a, x))
 		for got = nil; len(got) == 0; { // one that was lost can leave its byte, as if none was sent

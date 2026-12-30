@@ -103,7 +103,7 @@ func Receive(over *net.UnixConn, most int) ([]net.Conn, error) {
 		switch inner {
 		case nil:
 			fds, inner = filesIn(rights[:size])
-		case unix.EMFILE, unix.ENFILE, unix.ENOMEM, unix.ENOBUFS:
+		case unix.EMFILE, unix.EMSGSIZE, unix.ENFILE, unix.ENOMEM, unix.ENOBUFS: // a Mac says either of the first two
 			inner = fmt.Errorf("%w: %w", ErrLost, inner)
 		}
 		return true
