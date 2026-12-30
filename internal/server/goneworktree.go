@@ -508,7 +508,7 @@ func (st treeState) refill() error {
 // another way not.
 func (st treeState) told() ([]string, error) {
 	in := func(how string) (map[string]string, error) {
-		out, err := gitSays(context.Background(), filepath.Dir(st.record), "--git-dir="+st.record, "--work-tree=.", "diff", "--cached", "--name-status", "--no-renames", "-z", how)
+		out, err := gitSays(context.Background(), filepath.Dir(st.record), "--git-dir="+st.record, "--work-tree=.", "diff", "--cached", "--name-status", "--no-renames", "-O/dev/null", "-z", how)
 		did := map[string]string{}
 		for words := strings.Split(out, "\x00"); len(words) > 1; words = words[2:] {
 			did[words[1]] = words[0]
@@ -523,6 +523,11 @@ func (st treeState) told() ([]string, error) {
 	var names []string
 	for name, did := range with {
 		if without[name] != did {
+			names = append(names, name)
+		}
+	}
+	for name := range without {
+		if _, listed := with[name]; !listed { // empty at the last commit, as it looks now
 			names = append(names, name)
 		}
 	}

@@ -838,10 +838,14 @@ func TestAFillGoesByTheRecordOnly(t *testing.T) {
 	repo, tree := kilnTree(t)
 	must(t, os.WriteFile(filepath.Join(tree, "sketch"), []byte("a plan\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(tree, "vent"), []byte("open\n"), 0o600))
-	gitIn(t, tree, "add", "vent")
+	must(t, os.WriteFile(filepath.Join(tree, "log"), nil, 0o600)) // empty there, and not since
+	must(t, os.WriteFile(filepath.Join(tree, "keep"), nil, 0o600))
+	gitIn(t, tree, "add", "vent", "log", "keep")
 	gitIn(t, tree, "commit", "-q", "-m", "The vent")
-	gitIn(t, tree, "rm", "-q", "--cached", "vent")
-	gitIn(t, tree, "add", "-N", "sketch", "vent")
+	gitIn(t, tree, "rm", "-q", "--cached", "vent", "log")
+	must(t, os.WriteFile(filepath.Join(tree, "log"), []byte("fired\n"), 0o600))
+	gitIn(t, tree, "add", "-N", "sketch", "vent", "log")
+	gitIn(t, repo, "config", "diff.orderFile", "no/such/file")
 	must(t, os.RemoveAll(tree))
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "other"))
 	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo}
@@ -853,10 +857,13 @@ func TestAFillGoesByTheRecordOnly(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(tree, "glaze")); string(b) != "blue\n" {
 		t.Errorf("the glaze is %q", b)
 	}
-	for _, name := range []string{"sketch", "vent"} {
+	for _, name := range []string{"sketch", "vent", "log"} {
 		if _, err := os.Lstat(filepath.Join(tree, name)); err == nil {
 			t.Errorf("the %s came back empty", name)
 		}
+	}
+	if _, err := os.Lstat(filepath.Join(tree, "keep")); err != nil {
+		t.Errorf("an empty file git has didn't come back: %v", err)
 	}
 	record := gitOut(t, tree, "rev-parse", "--absolute-git-dir")
 	must(t, os.WriteFile(filepath.Join(record, "locked"), []byte("wird initialisiert"), 0o600))
