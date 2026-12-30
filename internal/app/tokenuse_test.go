@@ -185,3 +185,25 @@ func TestNothingOutOfDateLooksCurrentOnLow(t *testing.T) {
 		}
 	}
 }
+
+// Claude's record has InOut's own plan and details beside what the session's
+// agent wrote, and says on low that they're not updated.
+func TestTheRecordMarksWhatInOutWroteBesideTheAgents(t *testing.T) {
+	tabs := autoTab()
+	tabs[3].Record = &protocol.SessionRecord{Summary: "The agent's own words"}
+	h := sessionWindow(t, "k", tabs)
+	f := &recordFloat{tab: tabs[3].ID, detail: autoDetail}
+	said := func() string {
+		var out []string
+		for _, r := range f.rows(h.m, 90) {
+			out = append(out, r.line.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := said(); !strings.Contains(got, "The agent's own words") || !strings.Contains(got, "DECIDED") || strings.Contains(got, "Not updated") {
+		t.Fatalf("on high:\n%s", got)
+	}
+	if onLow(h); !strings.Contains(said(), "Not updated: token use is low") {
+		t.Errorf("on low:\n%s", said())
+	}
+}

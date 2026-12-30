@@ -380,6 +380,9 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	facts, d := m.factsOf(t), f.detailOf(t)
 	a := accountOf(t)
 	off := summaryOff(facts)
+	if off == "" && d != nil && t.Auto.UpdatedAt > 0 && m.summariesOff { // its agent wrote the summary, and the rest is InOut's
+		off = "What InOut wrote is from " + clockTime(t.Auto.UpdatedAt, facts.Now) + ". Not updated: token use is low"
+	}
 	if off != "" {
 		for _, l := range wrapSegs([]lineSeg{{text: off + ". r summarises it once.", style: muted}}, max(w, 1)) {
 			for i := range l {
@@ -396,7 +399,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("PURPOSE", a.Summary)
 	}
-	if off == "" && notUpdated(t, a.Now, m.summariesOff, facts.Now) != "" {
+	if summaryOff(facts) == "" && notUpdated(t, a.Now, m.summariesOff, facts.Now) != "" {
 		section(clockTime(a.At, facts.Now)+", NOT UPDATED", a.Now)
 	} else if a.Old {
 		section("AT "+clockTime(a.At, facts.Now), a.Now)

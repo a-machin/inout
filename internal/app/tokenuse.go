@@ -47,7 +47,7 @@ func summaryOff(f sessionFacts) string {
 	switch {
 	case !f.SummariesOff, t.Record != nil && cleanWhole(t.Record.Summary) != "":
 		return ""
-	case t.Auto != nil && cleanWhole(t.Auto.Summary) != "" && t.Auto.UpdatedAt > 0:
+	case t.Auto != nil && cleanWhole(t.Auto.Summary+t.Auto.Now) != "" && t.Auto.UpdatedAt > 0:
 		return "From " + clockTime(t.Auto.UpdatedAt, f.Now) + ". Not updated: token use is low"
 	case f.Main && t.LastPrompt == "" && t.PromptAt == 0:
 		return spend.Off + ", so it waits for your first message"
