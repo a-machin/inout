@@ -81,6 +81,7 @@ const (
 	modePluginPopup               // a plugin's popup shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
+	modeOpened                    // the list of what agents have just opened shows (opened.go)
 	modePluginList                // a plugin's list shows
 	modePluginInput               // a plugin's text field shows
 	modeProjectPicker             // the project picker shows
@@ -214,6 +215,9 @@ type Model struct {
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
+	pressed    lastPress // the mouse's last press (changedUnder)
+	entered    lastEnter // the last enter (answersUnread)
+	undrawn    bool      // something has come since the canvas was drawn
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
 
@@ -303,6 +307,7 @@ type Model struct {
 	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows
 	tabHist        *dropList                     // the tab history, while it shows
+	opened         justOpened                    // what agents have just opened
 	plist          *pluginList                   // a plugin's list, while it shows
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title
@@ -340,6 +345,7 @@ type Model struct {
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
+	pauseTicking  bool                // pauseOverMsg is on its way (ask.go)
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
 	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
@@ -406,8 +412,9 @@ type confirmation struct {
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
+	opened            time.Time // when a command's opened, whatever has been typed at it since
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
-	shown             time.Time // when it showed, for the dead time on its keys
+	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
 }
 
 // Messages the model sends itself.
@@ -486,6 +493,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Whatever the message was (a key, a click, the server), tell the
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
+		m.undrawn = true
 		m.selectionMoved()
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
@@ -547,7 +555,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := tea.Batch(m.typingTick(), m.stopTick())
+	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -625,7 +633,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -676,10 +684,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
-			// Only an answer takes it away.
+			m.askTyped() // only an answer takes it away, and a paste isn't one
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -732,6 +740,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.shell.list.forumTabs(m)
 			m.shell.list.pickersTabs(m)
 		}
+		if m.opened.tick {
+			cmds = append(cmds, m.openedTick())
+		}
 		if m.toastNew {
 			m.toastNew = false
 			if m.toast != nil {
@@ -779,6 +790,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
+		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
@@ -842,6 +854,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.linkOpened(msg)
 	case toastGoneMsg:
 		return m.toastGone(msg.seq)
+	case openedGoneMsg:
+		m.openedGone(msg.seq)
 	case toastFadeMsg:
 		return m.toastFade(msg.seq)
 	case motionTickMsg:
@@ -863,6 +877,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case pauseOverMsg:
+		m.pauseTicking = false // drawing again is all it's for
 	case stopOverMsg:
 		m.stopOver()
 	case searchFollowMsg:
@@ -1199,10 +1215,11 @@ func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.p
 // the time it has been at it goes up.
 type workingTickMsg struct{}
 
-// anyWorking reports whether some tab's Claude is working.
+// anyWorking reports whether some tab's Claude is working, or a command in a
+// shell that says for how long.
 func (m *Model) anyWorking() bool {
 	for _, tab := range m.allTabs {
-		if tab.State == "working" {
+		if tab.State == "working" || shellRunning(tab) {
 			return true
 		}
 	}

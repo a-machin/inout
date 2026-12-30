@@ -20,10 +20,25 @@ func secretName(name string) bool {
 		strings.Contains(name, "passwd") ||
 		strings.Contains(name, "secret") ||
 		strings.HasSuffix(name, "token") ||
-		apiKeyName.MatchString(name)
+		apiKeyName().MatchString(name)
 }
 
-var apiKeyName = regexp.MustCompile(`api[_-]?key$`)
+var apiKeyName = onUse(`api[ _-]?key$`)
+
+// likelyName is a name that mostly has a secret, but not when its value is a
+// variable or a path: DB_PASS="$X". PASS and PWD on their own are a test's
+// result and the folder a shell is in, first-pass is a heading, and only in
+// capitals is _KEY more a secret than a column. plainName is those that aren't.
+var (
+	likelyName = onUse(`(?i:passphrase|passcode|(?:access|private|signing|encryption)[ _-]?key|_pass|_pwd)$|^pwd$|PGPASS$|^(?:db|user|admin)Pass$|[A-Z0-9]_KEY$`)
+	plainName  = onUse(`(?:SORT|CACHE|PRIMARY|FOREIGN|PARTITION|PUBLIC)_KEY$|(?i:first|second|two|single|render)_pass$`)
+)
+
+// hasSecret says whether value, given to name, is a secret.
+func hasSecret(name, value string) bool {
+	return secretName(name) || likelyName().MatchString(name) && !plainName().MatchString(name) &&
+		(value == "" || strings.IndexByte("$~/.", value[0]) < 0) && !strings.HasPrefix(value, "--")
+}
 
 func entropy(s string) float64 {
 	counts := map[byte]int{}
@@ -41,7 +56,6 @@ func entropy(s string) float64 {
 func isUpper(c byte) bool { return 'A' <= c && c <= 'Z' }
 func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
-func isAlnum(c byte) bool { return isUpper(c) || isLower(c) || isDigit(c) }
 
 // mixed says whether s has upper case, lower case and digits.
 func mixed(s string) bool {
@@ -74,13 +88,22 @@ func looksRandom(run string) bool {
 }
 
 var (
-	// `name=value`, `name: value`, `"name":"value"` (escaped quotes too, as in a
-	// tool's JSON input), up to where the value starts.
-	nameAndSeparator = regexp.MustCompile(`([A-Za-z0-9_-]+)[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*([\\"']*)`)
+	// `name=value`, `name: value`, `name := value`, `"name":"value"` (escaped quotes
+	// too, as in a tool's JSON input), `**Name:** value` and `name (which): value`,
+	// up to where the value starts.
+	nameAndSeparator = onUse("((?i:api|access|private|secret|signing|encryption) (?i:key)|[A-Za-z0-9_-]+)[\\\\\"'*`]*(?: \\([A-Za-z0-9 ]{1,20}\\))?[\t\n\v\f\r ]*(?::\\*\\*|[:=]=?)[\t\n\v\f\r ]*([\\\\\"']*)")
 	// A quoted value can hold spaces, so it runs to the closing quote.
-	quotedValue   = regexp.MustCompile(`^[^\\"'\n]+`)
-	unquotedValue = regexp.MustCompile(`^[^\t\n\v\f\r \\"'&;,]+`)
-	flagAndValue  = regexp.MustCompile(`(--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+)([^\t\n\v\f\r -][^\t\n\v\f\r ]*)`)
+	quotedValue   = onUse(`^[^\\"'\n]+`)
+	unquotedValue = onUse(`^[^\t\n\v\f\r \\"'&;,]+`)
+	// So can a password written out after a colon, up to the end of the sentence.
+	passwordName = onUse(`(?i)pass(?:word|wd|phrase|code)|^pwd$`)
+	restOfLine   = onUse(`^(?:[^\n\\"'&;,.:=]|\.[^\s\\"'&;,:=])+`)
+	givesNext    = onUse(`^[\\"']*[ \t]*[:=]`)
+	leadsOn      = onUse(`\b(?:is|was|to|now) *$`)
+	flagName     = onUse(`--([A-Za-z0-9_-]+)[\t\n\v\f\r ]+`)
+	flagValue    = onUse(`^(?:"[^"\n]*"|'[^'\n]*'|[^\t\n\v\f\r -])[^\t\n\v\f\r ]*`)
+	// A flag that only sounds like one: --ask-pass, --no-db-pass.
+	plainFlag = onUse(`^(?:no|ask)-|-ask-`)
 )
 
 // redactValues redacts the values of secret names, and of `--name value` for a
@@ -90,31 +113,66 @@ func redactValues(text string) string {
 	var out strings.Builder
 	from := 0
 	for {
-		m := nameAndSeparator.FindStringSubmatchIndex(text[from:])
+		m := nameAndSeparator().FindStringSubmatchIndex(text[from:])
 		if m == nil {
 			break
 		}
-		name := text[from+m[2] : from+m[3]]
-		quote := m[5] > m[4]
+		name, separator := text[from+m[2]:from+m[3]], text[from+m[3]:from+m[4]]
+		quote := text[from+m[4] : from+m[5]]
 		end := from + m[1]
 		out.WriteString(text[from:end])
 		from = end
-		value := unquotedValue
-		if quote {
-			value = quotedValue
+		// The name first: a value can run to the end of the text, so measuring one
+		// after every name in "key=key=key=..." reads the rest again each time.
+		if !hasSecret(name, text[from:]) || (quote == `""` || quote == "''") && (from == len(text) || strings.IndexByte(" \t\r\n,;)}]&|", text[from]) >= 0) {
+			continue // or it's given nothing: password = ""
 		}
-		if v := value.FindStringIndex(text[from:]); v != nil && secretName(name) {
+		if strings.Contains(separator, "(optional") || strings.Contains(separator, "(required") {
+			continue // what kind it is: token (optional): string
+		}
+		value := unquotedValue
+		if quote != "" {
+			value = quotedValue
+		} else if strings.Contains(separator, ":") && !strings.ContainsAny(separator, "\n=") && passwordName().MatchString(name) {
+			// Not when it runs into what another is: password: abc token: "def",
+			// or when it's been taken out already.
+			rest := restOfLine().FindString(text[from:])
+			another := givesNext().MatchString(text[from+len(rest):]) || leadsOn().MatchString(rest) || strings.Contains(rest, " --")
+			if !another && !strings.HasPrefix(rest, redacted) && len(rest) > len(unquotedValue().FindString(text[from:])) {
+				value = restOfLine
+			}
+		}
+		if v := value().FindStringIndex(text[from:]); v != nil {
 			out.WriteString(redacted)
 			from += v[1]
 		}
 	}
 	out.WriteString(text[from:])
-	return replaceSubmatch(flagAndValue, out.String(), func(m []string) (string, bool) {
-		if secretName(m[2]) {
-			return m[1] + redacted, true
+	return redactFlags(out.String())
+}
+
+// redactFlags redacts what follows `--name ` for a secret name. As above, only
+// the name is stepped over: --command "run --token abc".
+func redactFlags(text string) string {
+	var out strings.Builder
+	from := 0
+	for _, m := range flagName().FindAllStringSubmatchIndex(text, -1) {
+		name, end := text[m[2]:m[3]], m[1]
+		if m[0] < from {
+			continue
 		}
-		return "", false
-	})
+		bare := strings.TrimLeft(text[end:min(end+2, len(text))], `"'`)
+		if !secretName(name) && (plainFlag().MatchString(name) || !hasSecret(strings.ReplaceAll(name, "-", "_"), bare)) {
+			continue
+		}
+		if v := flagValue().FindStringIndex(text[end:]); v != nil {
+			out.WriteString(text[from:end])
+			out.WriteString(redacted)
+			from = end + v[1]
+		}
+	}
+	out.WriteString(text[from:])
+	return out.String()
 }
 
 // replaceSubmatch is regexp's ReplaceAllStringFunc with the submatches, where
@@ -139,39 +197,35 @@ func replaceSubmatch(re *regexp.Regexp, s string, f func(m []string) (string, bo
 	return out.String()
 }
 
-// replaceFramed replaces each match of re with [redacted] where the byte before it
-// isn't in the class `before` (Lua's %f frontier at the start) and, when `alnumAfter`
-// is set, the byte after it isn't a letter or digit (a frontier at the end).
-func replaceFramed(re *regexp.Regexp, s string, before func(byte) bool, alnumAfter bool) string {
-	var out strings.Builder
-	last, from := 0, 0
-	for from <= len(s) {
-		loc := re.FindStringIndex(s[from:])
-		if loc == nil {
-			break
-		}
-		start, end := from+loc[0], from+loc[1]
-		if (start > 0 && before(s[start-1])) || (alnumAfter && end < len(s) && isAlnum(s[end])) {
-			from = start + 1
-			continue
-		}
-		out.WriteString(s[last:start])
-		out.WriteString(redacted)
-		last, from = end, end
-	}
-	out.WriteString(s[last:])
-	return out.String()
-}
-
 // Query (or fragment) parameters whose values are secrets, by a word in their name.
 var secretParams = []string{"token", "key", "secret", "password", "passwd", "signature"}
 
-var urlParam = regexp.MustCompile(`([?&;#])([^=&;#]+)=([^&;#]*)`)
+var urlParam = onUse(`([?&;#])([^=&;#]+)=([^&;#]*)`)
 
-// redactURL keeps a link whole but for the values of its secret parameters (?token=,
-// a signed URL's signature), as a document's or design's id looks like a random key.
+var (
+	// Who signs in, in a link: https://sam:secret@example.com, or a token alone,
+	// which is longer than a name or has a number in it.
+	linkLogin = onUse(`^(https?://)([^/?#]*)@`)
+	// Links that let in anyone who has them.
+	openLink = onUse(`(?i)^(https?://(?:hooks\.[a-z0-9.-]+|hc-ping\.com|api\.telegram\.org|(?:[a-z]+\.)?discord(?:app)?\.com/api/webhooks)/).+`)
+)
+
+// redactURL keeps a link whole but for its login, the values of its secret
+// parameters (?token=, a signed URL's signature) and the path of a webhook, as a
+// document's or design's id looks like a random key.
 func redactURL(url string) string {
-	return replaceSubmatch(urlParam, url, func(m []string) (string, bool) {
+	url = replaceSubmatch(linkLogin(), url, func(m []string) (string, bool) {
+		_, secret, both := strings.Cut(m[2], ":")
+		if !both {
+			secret = m[2]
+		}
+		if !both && len(secret) < 20 && !strings.ContainsAny(secret, "0123456789") {
+			return "", false
+		}
+		return m[1] + redacted + "@", secret != "" && secret[0] != '$'
+	})
+	url = openLink().ReplaceAllString(url, "${1}"+redacted)
+	url = replaceSubmatch(urlParam(), url, func(m []string) (string, bool) {
 		lower := strings.ToLower(m[2])
 		for _, word := range secretParams {
 			if m[3] != "" && strings.Contains(lower, word) {
@@ -180,58 +234,125 @@ func redactURL(url string) string {
 		}
 		return "", false
 	})
+	return redactKeys(jwt().ReplaceAllString(url, "${1}"+redacted))
 }
 
 var (
-	link          = regexp.MustCompile("https?://[^\t\n\v\f\r \"'<>\\\\`]+")
-	linkHeld      = regexp.MustCompile("\x01([0-9]+)\x02")
-	privateKey    = regexp.MustCompile(`(?s)-----BEGIN[A-Z ]*PRIVATE KEY-----.*?-----END[A-Z ]*PRIVATE KEY-----`)
-	privateKeyCut = regexp.MustCompile(`-----BEGIN[A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
-	authorization = regexp.MustCompile(`([Aa]uthorization[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*[\\"']*)[^\n"'\\]+`)
-	bearer        = regexp.MustCompile(`([Bb]earer[\t\n\v\f\r ]+)([A-Za-z0-9\-._~+/]+=*)`)
-	awsKeyID      = regexp.MustCompile(`A[KS]IA[A-Z0-9]{16}`)
-	githubToken   = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]+`)
-	githubPAT     = regexp.MustCompile(`github_pat_[A-Za-z0-9_]+`)
-	slackToken    = regexp.MustCompile(`xox[abposr]-[A-Za-z0-9-]+`)
-	jwt           = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
-	keyRun        = regexp.MustCompile(`[A-Za-z0-9+/=_-]+`)
+	link          = onUse("https?://[^\t\n\v\f\r \"'<>\\\\`]+")
+	linkHeld      = onUse("\x01([0-9]+)\x02")
+	privateKey    = onUse(`(?s)-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END[A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
+	privateKeyCut = onUse(`-----BEGIN[A-Z ]*PRIVATE KEY(?: BLOCK)?-----\s*(?:[A-Za-z-]+: [^\n\\]{0,200}(?:\n|\\n))*[A-Za-z0-9+/=\t\n\v\f\r \\]*`)
+	authorization = onUse(`([Aa]uthorization[\\"']*[\t\n\v\f\r ]*[:=][\t\n\v\f\r ]*[\\"']*)[^\n"'\\]+`)
+	cookie        = onUse(`(\b(?:[Ss]et-)?[Cc]ookie: ?)[^\n"'= ]+=[^\n"']+`)
+	bearer        = onUse(`([Bb]earer[\t\n\v\f\r ]+)([A-Za-z0-9\-._~+/]+=*)`)
+	// \n in a tool's JSON input is no part of the word after it.
+	alnumRun = onUse(`\\[nrtbf]|\\u[0-9a-fA-F]{4}|[A-Za-z0-9]+`)
+	jwt      = onUse(`(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
+	awsKeyID = onUse(`^A[KS]IA[A-Z0-9]{16}$`)
+	keyRun   = onUse(`[A-Za-z0-9+/=_-]+`)
+	// postgres://sam:secret@db. A web link's is redactURL's.
+	login = onUse(`(://[^/\s:@"'<>]*:)[^/\s"'<>$][^/\s"'<>]*@`)
+	// A hex string is a commit or a checksum unless it's called a key.
+	hexKey = onUse("(?i)(\\b(?:key|token|secret|password|passphrase)[\\s:=`\"'*]+(?:is\\s+)?[`\"'*]*)[0-9a-f]{32,}\\b")
 )
 
-func isWordOrDash(c byte) bool { return isAlnum(c) || c == '_' || c == '-' }
+// inPrograms are passwords given to programs that have their own way to take
+// one, and in XML and SQL. Each program has its own: in one pattern, Go would
+// read the rest of the line for one program at every match of another.
+var inPrograms = []func() *regexp.Regexp{
+	onUse(`(\bcurl\b(?:[^\n|;&]|\\\n)*?\s(?:-u|--user|-U|--proxy-user)[ =]*["']?[^\s:"'@]+:)[^\s"'$][^\s"']*`),
+	onUse(`(\bsshpass[ \t]+-p[ \t]*["']?)[^\s"'$:-][^\s"']*`),
+	onUse(`(\bmysql\w*\b[^\n|;&]*?[ \t]-p["']?)[^\s"'$:-][^\s"']*`),
+	onUse(`(\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+["']?)[^\s"'$:-][^\s"']*`),
+	onUse(`(\bdocker[ \t]+login\b[^\n|;&]*?[ \t]-p[ \t]+["']?)[^\s"'$:-][^\s"']*`),
+	onUse(`(<\w*(?i:password|secret|token)>)[^<\n]+(</)`),
+	onUse(`((?i:\bidentified by) ["'])[^"'\n]+`),
+}
+
+// beforeKey is what can be before a key: nothing, a line break or the like as
+// JSON writes it, or anything but a letter or digit, as one in the middle of a
+// longer word isn't a key. It's in the pattern, as checking it afterwards would
+// mean looking again from the next character: slow on a long run of them.
+const beforeKey = `(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9])`
+
+// keyStarts are keys known by how they start.
+var keyStarts = []func() *regexp.Regexp{
+	onUse(beforeKey + `gh[pousr]_[A-Za-z0-9]+`),
+	onUse(beforeKey + `github_pat_[A-Za-z0-9_]+`),
+	onUse(beforeKey + `(?:xox[a-z]-|xapp-[0-9])[A-Za-z0-9-]+`),                                               // Slack
+	onUse(beforeKey + `sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{12,}`),                                          // Anthropic, OpenAI
+	onUse(beforeKey + `(?:sk-|sk-(?:admin|or(?:-v1)?)-|[sr]k_(?:live|test)_)[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`), // and OpenRouter, Stripe
+	onUse(beforeKey + `(?:gl(?:pat|dt|rt|ptt|cbt|soat)-|whsec_)[A-Za-z0-9_-]{8,}`),
+	onUse(beforeKey + `(?:AIza|GOCSPX-)[A-Za-z0-9_-]{8,}`), // Google
+	onUse(beforeKey + `ya29\.[A-Za-z0-9._-]{8,}`),
+	onUse(beforeKey + `SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`), // SendGrid
+	// The start of these can be a name's too: npm_config_cache, pypi-publish.
+	onUse(beforeKey + `(?:npm_|hf_|PMAK-|shp(?:at|ss|ca)_|dop_v1_|AGE-SECRET-KEY-1|gsk_|xai-|lin_api_|pypi-|tskey-[a-z]+-|pplx-|r8_)[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`),
+	onUse(beforeKey + `(?:ATATT3|hvs\.|figd_|dckr_pat_|nvapi-)[A-Za-z0-9_-]{20,}`),
+	onUse(beforeKey + `[0-9]{8,10}:[A-Za-z0-9_-]{30,}`), // a Telegram bot's
+}
+
+// skKey is any other key that starts as Stripe's and OpenAI's do. It has a number
+// in it, or it's more likely a name: sk-loading-spinner.
+var skKey = onUse(`(^|\\[nrtbf]|\\u[0-9a-fA-F]{4}|[^A-Za-z0-9_-])([srp]k[_-][A-Za-z0-9_-]{8,})`)
+
+// redactKeys redacts the keys in text that are known by how they start.
+func redactKeys(text string) string {
+	for _, key := range keyStarts {
+		text = key().ReplaceAllString(text, "${1}"+redacted)
+	}
+	return replaceSubmatch(skKey(), text, func(m []string) (string, bool) {
+		start := len(m[2]) < 16 && strings.HasSuffix(m[2], "-") // only how one starts: sk-ant-api03-
+		return m[1] + redacted, !start && strings.ContainsAny(m[2], "0123456789")
+	})
+}
 
 // Redact replaces anything that looks like a secret with [redacted]: private keys,
 // authorisation headers and bearer tokens, password, secret, token and API key
-// values, AWS, GitHub and Slack keys, JWTs and long random strings. Links are set
-// aside first and put back after, whole but for secret parameters.
+// values, passwords given in a sentence or a table, logins in links, keys known by
+// how they start, and long random strings. Links are set aside before the rest and
+// put back after, whole but for what redactURL takes out. It goes by patterns, so
+// it can miss one: nothing should count on it to make a text safe to publish.
 func Redact(text string) string {
 	var urls []string
-	text = link.ReplaceAllStringFunc(text, func(url string) string {
+	text = link().ReplaceAllStringFunc(text, func(url string) string {
 		urls = append(urls, redactURL(url))
 		return "\x01" + strconv.Itoa(len(urls)) + "\x02"
 	})
-	text = privateKey.ReplaceAllLiteralString(text, redacted)
+	text = privateKey().ReplaceAllLiteralString(text, redacted)
 	// One cut off before its end.
-	text = privateKeyCut.ReplaceAllLiteralString(text, redacted)
-	text = authorization.ReplaceAllString(text, "${1}"+redacted)
-	text = replaceSubmatch(bearer, text, func(m []string) (string, bool) {
+	text = privateKeyCut().ReplaceAllLiteralString(text, redacted)
+	text = authorization().ReplaceAllString(text, "${1}"+redacted)
+	text = cookie().ReplaceAllString(text, "${1}"+redacted)
+	text = replaceSubmatch(bearer(), text, func(m []string) (string, bool) {
 		if len(m[2]) >= 8 {
 			return m[1] + redacted, true
 		}
 		return "", false
 	})
-	text = redactValues(text)
-	text = replaceFramed(awsKeyID, text, isAlnum, true)
-	text = replaceFramed(githubToken, text, isAlnum, false)
-	text = replaceFramed(githubPAT, text, isAlnum, false)
-	text = replaceFramed(slackToken, text, isAlnum, false)
-	text = replaceFramed(jwt, text, isWordOrDash, false)
-	text = keyRun.ReplaceAllStringFunc(text, func(run string) string {
+	text = login().ReplaceAllString(text, "${1}"+redacted+"@")
+	for _, password := range inPrograms {
+		text = password().ReplaceAllString(text, "${1}"+redacted+"${2}")
+	}
+	text = hexKey().ReplaceAllString(text, "${1}"+redacted)
+	text = redactSaid(redactValues(text))
+	text = alnumRun().ReplaceAllStringFunc(text, func(run string) string {
+		if len(run) == 20 && awsKeyID().MatchString(run) {
+			return redacted
+		}
+		return run
+	})
+	// A JWT is whole here, and a long random string before its start is looked
+	// at, as each has characters in it the next would stop at.
+	text = jwt().ReplaceAllString(text, "${1}"+redacted)
+	text = keyRun().ReplaceAllStringFunc(text, func(run string) string {
 		if looksRandom(run) {
 			return redacted
 		}
 		return run
 	})
-	return linkHeld.ReplaceAllStringFunc(text, func(held string) string {
+	text = redactKeys(text)
+	return linkHeld().ReplaceAllStringFunc(text, func(held string) string {
 		n, _ := strconv.Atoi(held[1 : len(held)-1])
 		if n < 1 || n > len(urls) {
 			return held

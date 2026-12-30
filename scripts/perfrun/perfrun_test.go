@@ -19,6 +19,7 @@ func TestPartOf(t *testing.T) {
 		"/tmp/io1/w0/b/inout":                                      "window",
 		"/private/tmp/io1/w0/b/inout server":                       "server",
 		"/tmp/io1/w0/b/inout hold --id ab --cwd /x -- claude":      "holders",
+		"/tmp/io1/w0/s/bin/inout-hold-0a1b hold --id ab -- claude": "holders",
 		"/tmp/io1/w0/b/inout builtin notes":                        "plugin notes",
 		"/tmp/io1/w0/b/claude --session-id q -- perf:1":            "stand-ins",
 		"/Users/x/.local/bin/inout server":                         "",

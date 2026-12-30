@@ -4,7 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -250,8 +249,7 @@ func TestPuttingBackWithItsBoxOpen(t *testing.T) {
 		t.Fatal("one click lost what was typed")
 	}
 	wantSaid(t, "under it", foot(t, h), "isn't saved")
-	h.m.settingsPage.askedAt = time.Time{} // not a double click
-	h.clicked(x, y)                        // the same place
+	h.clicked(x, y) // the same place
 	wantSet(t, h, "about", "", true)
 }
 

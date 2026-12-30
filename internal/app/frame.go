@@ -24,11 +24,13 @@ func (m *Model) frame() string {
 	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
-	title, mark, right := m.frameEdge(w)
+	button := m.unsplitDrawn(m.focused, w)
+	room := w - ansi.StringWidth(button)
+	title, mark, right := m.frameEdge(room)
 	if mark != "" {
 		title += " " + mark
 	}
-	return m.frameRound(m.edgeTitle(title, right, w, line), w, h, m.frameColour())
+	return m.frameRound(m.edgeTitle(title, right, room, line)+m.unsplitStyled(button), w, h, m.frameColour())
 }
 
 // frameRound is a border in colour round w by h empty cells, with top between
@@ -48,15 +50,15 @@ func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
 }
 
 // frameEdge is what the terminal block's top edge says, w cells between its
-// corners: the session's title, its hidden side view's after a space, and at
+// corners, less the button of a pane (unsplit.go): the session's title, its hidden side view's after a space, and at
 // the right where the keys go or, when that isn't here, how far back the
 // session is scrolled, after how many panes of its split it hides. Nothing else
 // on screen says the last two, so the titles are cut to leave room for them.
 func (m *Model) frameEdge(w int) (title, mark, right string) {
-	whole, hidden := m.frameTitle(), m.hiddenPanes()
+	hidden := m.hiddenPanes()
 	var notes []string // the most that fits is shown
 	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
-		title, mark = m.sideTitle(whole, w-2)
+		title, mark = m.sideTitle(w - 2)
 		right = termFocusNote
 		if m.mode == modeArrange {
 			right = "arranging"
@@ -68,8 +70,8 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		if ansi.StringWidth(title+mark+both)+6 <= w { // edgeTitle's spaces, and mark's
 			return title, mark, both
 		}
-	} else if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
-		if back := m.linesBack(); hidden != "" {
+	} else if back := m.frameBack(); back != "" {
+		if hidden != "" {
 			notes = append(notes, hidden+" · "+back, back)
 		} else {
 			notes = append(notes, back)
@@ -79,20 +81,30 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		notes = append(notes, hidden)
 	}
 	for _, note := range notes {
-		if title, mark, ok := m.titleBeside(whole, note, w); ok {
+		if title, mark, ok := m.titleBeside(note, w); ok {
 			return title, mark, note
 		}
 	}
-	title, mark = m.sideTitle(whole, w-2)
+	title, mark = m.sideTitle(w - 2)
 	return title, mark, ""
+}
+
+// frameBack is how far back the session is scrolled, "" when it isn't or the
+// edge says where the keys go instead.
+func (m *Model) frameBack() string {
+	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() ||
+		!m.scrolledBack() || m.scroll.tab != m.focused || m.termID() != m.focused {
+		return ""
+	}
+	return m.linesBack()
 }
 
 // titleBeside is the session's title and its hidden side view's, cut to leave
 // room for note at the right of an edge w cells wide, and whether there is any.
-func (m *Model) titleBeside(whole, note string, w int) (title, mark string, ok bool) {
+func (m *Model) titleBeside(note string, w int) (title, mark string, ok bool) {
 	const least = 4                        // of the title
 	room := w - 5 - ansi.StringWidth(note) // edgeTitle's spaces and one cell of edge
-	title, mark = m.sideTitle(whole, room)
+	title, mark = m.sideTitle(room)
 	if mark == "" {
 		title = ansi.Truncate(title, max(room, least), "…")
 	}

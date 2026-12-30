@@ -764,8 +764,8 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 	if tab == nil {
 		return nil, fmt.Errorf("no tab has the id %s", id)
 	}
-	if err := mayTouch(op, from, tab.Record, s.mainOf); err != nil {
-		return nil, fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	if err := s.mayTouchNow(op, from, tab.Record); err != nil {
+		return nil, err
 	}
 	return tab, nil
 }
@@ -784,8 +784,8 @@ func (s *Server) touchListed(op, caller, id string) error {
 	if !listed {
 		return fmt.Errorf("no tab has the id %s", id)
 	}
-	if err := mayTouch(op, from, r, s.mainOf); err != nil {
-		return fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	if err := s.mayTouchNow(op, from, r); err != nil {
+		return err
 	}
 	return nil
 }

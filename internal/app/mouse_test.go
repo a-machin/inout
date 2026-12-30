@@ -18,7 +18,15 @@ func release(x, y int) tea.MouseReleaseMsg {
 }
 
 // clicked is a press and release at x, y.
+// Clicks one after the other have time to read in between: clickedAgain is the
+// second of a double click.
 func (h *harness) clicked(x, y int) {
+	h.t.Helper()
+	h.m.pressed = lastPress{}
+	h.clickedAgain(x, y)
+}
+
+func (h *harness) clickedAgain(x, y int) {
 	h.t.Helper()
 	h.update(click(x, y))
 	h.update(release(x, y))

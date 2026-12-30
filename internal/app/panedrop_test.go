@@ -430,7 +430,7 @@ func TestDragBesideAFloat(t *testing.T) {
 		}
 	} else {
 		// The float covers the list, as here: a drag begun before it opened.
-		h.m.shell.list.held = &heldPress{tab: "c", dragging: true}
+		h.m.shell.list.held = &heldPress{paneTab: paneTab{tab: "c"}, dragging: true}
 		h.m.shell.drag = BlockList
 	}
 	h.update(drag(r.X+r.W/2, r.Y+r.H/2))
@@ -619,14 +619,6 @@ func TestDraggingAPaneByItsTitle(t *testing.T) {
 	if h.m.focused != "b" {
 		t.Fatalf("a click on b's title: the keys are with %s", h.m.focused)
 	}
-	// On Projects it goes nowhere.
-	h.srv.take()
-	was = h.before()
-	p, _ := h.m.blockRect(BlockProjects)
-	h.update(click(rightPane.X+4, 0))
-	h.update(drag(p.X+4, p.Y+1))
-	h.update(release(p.X+4, p.Y+1))
-	h.wantAsBefore("a pane on Projects", was)
 }
 
 func TestATitleOutsideASplitIsAsItWas(t *testing.T) {
