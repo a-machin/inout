@@ -429,12 +429,17 @@ func (s *Server) registerPluginCalls() {
 		// hook can give them now, whatever the tab.
 		var in struct {
 			Late bool `json:"late"`
+			// Again is that this Claude has been answered before, by tools that
+			// ran before these, so it's owed nothing.
+			Again bool `json:"again"`
 		}
 		if err := pluginParams(raw, &in); err != nil {
 			return nil, err
 		}
 		if in.Late || s.toldAtStart(caller) {
-			s.rulesOwed(caller)
+			if !in.Again {
+				s.rulesOwed(caller)
+			}
 		} else {
 			a.Text = s.pluginInstructions()
 		}

@@ -320,12 +320,8 @@ func newServer(s *server) *sdk.Server {
 	// server that doesn't answer costs a start toolsWait, not twice that.
 	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
 	defer cancel()
-	var rules string
-	if s.env(toolrelay.AgainEnv) == "" {
-		var err error
-		rules, err = s.pluginInstructions(ctx, false)
-		s.rulesMissing = err != nil
-	}
+	rules, err := s.pluginInstructions(ctx, false)
+	s.rulesMissing = err != nil
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
 		&sdk.ServerOptions{Instructions: Instructions + rules, SchemaCache: schemas})
 	m.AddReceivingMiddleware(shortSchemas)
@@ -490,7 +486,8 @@ type pluginToolArgs struct {
 
 // pluginInstructions asks the server for what the plugins tell Claude, to go
 // after InOut's own instructions. Outside an InOut tab, or with no server,
-// there is none. late is that this server started without an answer.
+// there is none. late is that this server started without an answer. A Claude that was
+// told them before has them in none of its messages again (see toolrelay.AgainEnv).
 func (s *server) pluginInstructions(ctx context.Context, late bool) (string, error) {
 	if s.tab == "" {
 		return "", nil
@@ -499,8 +496,9 @@ func (s *server) pluginInstructions(ctx context.Context, late bool) (string, err
 		Text string `json:"text"`
 	}
 	err := s.via.Call(ctx, "plugin-instructions", s.tab, struct {
-		Late bool `json:"late,omitempty"`
-	}{late}, &a)
+		Late  bool `json:"late,omitempty"`
+		Again bool `json:"again,omitempty"`
+	}{late, s.env(toolrelay.AgainEnv) != ""}, &a)
 	return a.Text, err
 }
 

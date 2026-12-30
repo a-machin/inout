@@ -89,7 +89,7 @@ func keyed(next sdk.MethodHandler) sdk.MethodHandler {
 			says := text(err.Error())
 			says.IsError = true
 			res, err = says, nil
-		case err != nil || method != "initialize" && method != "tools/list" && method != "tools/call":
+		case err != nil || !toolrelay.NeedsKey(method):
 			return res, err
 		}
 		meta := maps.Clone(res.GetMeta())

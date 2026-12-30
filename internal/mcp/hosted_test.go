@@ -461,8 +461,8 @@ func TestAPluginsToolThatCantBeAdded(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // for a try under way
 }
 
-// Tools for a Claude that has had its opening answer don't ask for what goes in it,
-// which InOut would have the session given again.
+// Tools for a Claude that has been told what they are say so when they ask for the
+// plugins' instructions, which InOut would have the session given again.
 func TestToolsForAClaudeThatHasStarted(t *testing.T) {
 	for _, again := range []bool{false, true} {
 		f := startFake(t)
@@ -472,12 +472,17 @@ func TestToolsForAClaudeThatHasStarted(t *testing.T) {
 		cs, _ := hosted(t, usual("/"))
 		connect(t, "t1") // a program of its own
 		toolNames(t, cs)
-		asked := map[string]int{}
+		asked := 0
 		for _, m := range f.all() {
-			asked[m.Op]++
+			if m.Op == "plugin-instructions" {
+				asked++
+				if says := strings.Contains(string(m.Args), `"again":true`); says != again {
+					t.Errorf("again %v: it asked with %s", again, m.Args)
+				}
+			}
 		}
-		if want := map[bool]int{false: 2, true: 0}[again]; asked["plugin-instructions"] != want || asked["plugin-tools"] != 2 {
-			t.Errorf("again %v: they asked %v", again, asked)
+		if asked != 2 {
+			t.Errorf("they asked %d times", asked)
 		}
 	}
 }

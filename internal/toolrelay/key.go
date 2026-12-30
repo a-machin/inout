@@ -36,10 +36,10 @@ func keyOf(c io.ReadWriteCloser) string {
 	return ""
 }
 
-// needsKey are the requests whose answers are checked: every one with something of the
+// NeedsKey are the requests whose answers are checked: every one with something of the
 // session's in it.
-func needsKey(method string) bool {
-	return method == "initialize" || method == "tools/list" || method == "tools/call"
+func NeedsKey(method string) bool {
+	return method == "initialize" || method == "server/discover" || method == "tools/list" || method == "tools/call"
 }
 
 // WithKey is line, with key in it when it's a request. One that isn't as a request

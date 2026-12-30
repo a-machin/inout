@@ -246,8 +246,13 @@ func shared(how string) error {
 func crosses(a, b net.Conn) (net.Conn, net.Conn) {
 	aTools, aTheirs, _ := fdpass.Pair()
 	bTools, bTheirs, _ := fdpass.Pair()
+	end := func() { // both at once, as they're taken in pairs
+		for _, c := range []net.Conn{a, b, aTools, bTools} {
+			c.Close()
+		}
+	}
 	answers := func(from, own, other net.Conn) {
-		defer own.Close()
+		defer end()
 		r := bufio.NewReader(from)
 		for {
 			line, err := r.ReadBytes('\n')
@@ -263,7 +268,7 @@ func crosses(a, b net.Conn) (net.Conn, net.Conn) {
 		}
 	}
 	for _, c := range [][3]net.Conn{{aTools, a, b}, {bTools, b, a}} {
-		go func() { defer c[0].Close(); io.Copy(c[0], c[1]) }()
+		go func() { defer end(); io.Copy(c[0], c[1]) }()
 		go answers(c[0], c[1], c[2])
 	}
 	return aTheirs, bTheirs
@@ -350,9 +355,14 @@ func swapsLater(a, b net.Conn) (net.Conn, net.Conn) {
 	aTools, aTheirs, _ := fdpass.Pair()
 	bTools, bTheirs, _ := fdpass.Pair()
 	var mu sync.Mutex
+	end := func() {
+		for _, c := range []net.Conn{a, b, aTools, bTools} {
+			c.Close()
+		}
+	}
 	for _, c := range [][3]net.Conn{{a, aTools, bTools}, {b, bTools, aTools}} {
 		go func() {
-			defer c[1].Close()
+			defer end()
 			r := bufio.NewReader(c[0])
 			for n := 0; ; n++ {
 				line, err := r.ReadBytes('\n')
@@ -369,7 +379,7 @@ func swapsLater(a, b net.Conn) (net.Conn, net.Conn) {
 				mu.Unlock()
 			}
 		}()
-		go func() { defer c[0].Close(); io.Copy(c[0], c[1]) }()
+		go func() { defer end(); io.Copy(c[0], c[1]) }()
 	}
 	return aTheirs, bTheirs
 }

@@ -32,9 +32,9 @@ import (
 // WholeEnv, set, has `inout mcp` run the tools itself.
 const WholeEnv = "INOUT_TOOLS_WHOLE"
 
-// AgainEnv, set, is that the session's Claude has had its opening answer, from tools
-// that ran before these. So they don't ask for what goes in it, the plugins'
-// instructions: InOut would have them given to the session a second time.
+// AgainEnv, set, is that the session's Claude has been told what its tools are, by ones
+// that ran before these. So these say so when they ask for the plugins' instructions, or
+// InOut would have the session given them a second time.
 const AgainEnv = "INOUT_TOOLS_AGAIN"
 
 const (
@@ -124,6 +124,9 @@ type message struct {
 	Method string          `json:"method"`
 	Params struct {
 		RequestID json.RawMessage `json:"requestId"`
+		Meta      struct {
+			Listens json.RawMessage `json:"io.modelcontextprotocol/subscriptionId"`
+		} `json:"_meta"`
 	} `json:"params"`
 }
 
@@ -131,8 +134,17 @@ type message struct {
 type pending struct {
 	id    json.RawMessage
 	call  bool   // a tool's, which may do something, so is never sent twice
+	says  bool   // its answer tells Claude what these tools are
 	keyed bool   // its answer has this session's key (key.go)
 	again []byte // one to send on the next connection, nil for the others
+	open  bool   // it's left open to be told of changes, so it's waiting for nothing
+	heard bool   // Claude has been told that it's open
+}
+
+// changesNothing is whether a request can be sent again after a cut. Told that it had
+// failed, a session would have no tools, or would ask for the list of them again.
+func changesNothing(method string) bool {
+	return method == "tools/list" || method == "server/discover" || method == "subscriptions/listen"
 }
 
 type relay struct {
@@ -149,6 +161,7 @@ type relay struct {
 	openRaw json.RawMessage     // the initialize's id
 	openID  string              // the initialize's idKey
 	opened  bool                // Claude has had its answer
+	told    bool                // Claude has been told what these tools are, by that or server/discover
 	waiting map[string]*pending // by idKey
 	again   bool                // something is trying to connect again
 	run     string              // which run of InOut's the last connection was to
@@ -255,9 +268,10 @@ func (r *relay) fromClaude(line []byte) {
 	r.mu.Lock()
 	to, why := r.server, r.refused
 	if request {
-		p := &pending{id: m.ID, call: m.Method == "tools/call", keyed: needsKey(m.Method)}
-		if m.Method == "tools/list" {
-			p.again = line // told no, the session would have no tools
+		p := &pending{id: m.ID, call: m.Method == "tools/call", keyed: NeedsKey(m.Method)}
+		p.open, p.says = m.Method == "subscriptions/listen", m.Method == "server/discover" || m.Method == "initialize"
+		if changesNothing(m.Method) {
+			p.again = line
 		}
 		r.waiting[idKey(m.ID)] = p
 	}
@@ -275,7 +289,7 @@ func (r *relay) fromClaude(line []byte) {
 	if m.Method == "notifications/cancelled" {
 		delete(r.waiting, idKey(m.Params.RequestID)) // it gets no answer
 	}
-	held := r.again && (opening || m.Method == "tools/list") // for the next connection
+	held := r.again && (opening || changesNothing(m.Method)) // for the next connection
 	if to == nil && request && !held {
 		delete(r.waiting, idKey(m.ID))
 	}
@@ -348,10 +362,23 @@ func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
 		if waits {
 			delete(r.waiting, id)
 			r.opened = r.opened || id == r.openID
+			r.told = r.told || p.says
 			r.wholes = 0
 		}
 		r.mu.Unlock()
 		if !waits {
+			return
+		}
+	}
+	if m.Method == "notifications/subscriptions/acknowledged" {
+		r.mu.Lock()
+		p := r.waiting[idKey(m.Params.Meta.Listens)]
+		heard := p != nil && p.heard // on a connection before this one
+		if p != nil {
+			p.heard = true
+		}
+		r.mu.Unlock()
+		if heard {
 			return
 		}
 	}
@@ -375,9 +402,10 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 		return
 	}
 	r.server, r.refused = nil, ""
-	r.midway = len(r.waiting) > 0
+	r.midway = false
 	var say [][]byte
 	for id, p := range r.waiting {
+		r.midway = r.midway || !p.open
 		if p.again != nil || id == r.openID && !r.opened {
 			continue // the next connection answers it
 		}
@@ -503,7 +531,7 @@ func (r *relay) connect() {
 		if !opened {
 			r.mu.Lock()
 			delete(r.waiting, r.openID)
-			r.opened = true
+			r.opened, r.told = true, true
 			r.mu.Unlock()
 			r.say(answer)
 		}
@@ -514,7 +542,7 @@ func (r *relay) connect() {
 // where that's what it needs.
 func (r *relay) dial() (io.ReadWriteCloser, error) {
 	r.mu.Lock()
-	own, again := r.crashed >= crashes, r.opened
+	own, again := r.crashed >= crashes, r.told
 	r.mu.Unlock()
 	if own {
 		return r.whole()
@@ -543,7 +571,7 @@ func (r *relay) dial() (io.ReadWriteCloser, error) {
 func (r *relay) whole() (io.ReadWriteCloser, error) {
 	r.mu.Lock()
 	r.wholes++
-	again := r.opened
+	again := r.told
 	r.mu.Unlock()
 	return r.o.Whole(again)
 }

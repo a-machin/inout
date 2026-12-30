@@ -821,3 +821,52 @@ func TestAListOfCallsIsRefused(t *testing.T) {
 		t.Errorf("the server was sent %s", got)
 	}
 }
+
+const (
+	discover   = `{"jsonrpc":"2.0","id":"probe","method":"server/discover","params":{}}`
+	discovered = `{"jsonrpc":"2.0","id":"probe","result":{"instructions":"x"}}`
+	listen     = `{"jsonrpc":"2.0","id":"listen:0","method":"subscriptions/listen","params":{}}`
+	listening  = `{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":"listen:0"}}}`
+)
+
+// The protocol of 2026 has no opening message. Claude asks what the server is, and
+// leaves a request open for as long as it runs, to be told of changes. A cut doesn't
+// show: told that request had failed, Claude asks for the list of tools again, and one
+// that has changed since costs the session's whole prompt.
+func TestTheProtocolWithNoOpeningMessage(t *testing.T) {
+	w, l := start(t)
+	w.claude.say(discover)
+	l.hears(discover)
+	l.w.Close() // before it's answered
+	l = w.inout(yes)
+	if w.again {
+		t.Error("the connection that tells Claude what it is says that has been done")
+	}
+	l.hears(discover) // it changes nothing, so it's asked again
+	l.say(discovered)
+	w.claude.hears(discovered)
+	w.claude.say(listen)
+	l.hears(listen)
+	l.say(listening)
+	w.claude.hears(listening)
+	for range crashes + 1 { // a request that's only open isn't what ended the program
+		l.w.Close()
+		l = w.inout(yes)
+		if !w.again {
+			t.Error("a later connection doesn't say so")
+		}
+		l.hears(listen)
+		l.say(listening)
+		w.claude.say(post)
+		l.hears(post)
+		l.say(posted)
+		w.claude.hears(posted) // and nothing before it
+	}
+	const cancel = `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"listen:0"}}`
+	w.claude.say(cancel)
+	l.hears(cancel)
+	l.w.Close()
+	l = w.inout(yes)
+	w.claude.say(read)
+	l.hears(read)
+}
