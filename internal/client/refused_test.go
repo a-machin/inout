@@ -1,9 +1,11 @@
 package client
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,5 +100,64 @@ func TestConnectGivesUpOnARefusingServer(t *testing.T) {
 	}
 	if d := time.Since(start); d < 300*time.Millisecond || d > 3*time.Second {
 		t.Errorf("gave up after %v", d)
+	}
+}
+
+// answering answers every hello on the socket with m, and counts them.
+func answering(t *testing.T, m protocol.Message) (hellos *atomic.Int32) {
+	t.Helper()
+	ln, err := net.Listen("unix", paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	hellos = &atomic.Int32{}
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer nc.Close()
+				dec := protocol.NewDecoder(nc)
+				if _, err := dec.Next(); err != nil {
+					return
+				}
+				hellos.Add(1)
+				protocol.NewEncoder(nc).Send(m)
+				dec.Next() // until the window goes
+			}()
+		}
+	}()
+	return hellos
+}
+
+// A program that's given no window is told why at once: it isn't an old server
+// to wait for.
+func TestNoWindowIsSaidAtOnce(t *testing.T) {
+	setup(t)
+	hellos := answering(t, protocol.Message{Type: protocol.TypeError, NoWindow: true, Text: "only the user has a window"})
+	_, err := Connect(ctx(t))
+	if !errors.As(err, new(ErrNoWindow)) || err.Error() != "only the user has a window" {
+		t.Errorf("got %v", err)
+	}
+	if n := hellos.Load(); n != 1 {
+		t.Errorf("it said hello %d times", n)
+	}
+}
+
+// One that only shows things can't have the server swapped for its own build, so
+// it uses the one there is.
+func TestAWindowThatOnlyShowsKeepsTheServer(t *testing.T) {
+	setup(t)
+	answering(t, protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: "another", ShowsOnly: "it only shows"})
+	c, err := Connect(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if c.ShowsOnly() != "it only shows" {
+		t.Errorf("it says %q", c.ShowsOnly())
 	}
 }

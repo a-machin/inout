@@ -12,7 +12,7 @@
     },
     "archiveAfterHours": {
       "default": 24,
-      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. The project a repo gets when you add a main agent to it never moves.",
+      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. A repo's own project, and those that are always there, never move.",
       "maximum": 720,
       "minimum": 0,
       "title": "Archive projects",
@@ -394,7 +394,7 @@
     },
     "tokenUse": {
       "default": "high",
-      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
+      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or quick questions' answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
       "enum": [
         "low",
         "high"

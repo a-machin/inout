@@ -313,7 +313,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 			}
 		}
 		hints = append(hints, act)
-		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && ok && kindOf(t, false) != kindShell {
+		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && !r.Float && ok && kindOf(t, false) != kindShell {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
 		if r.Kind == lrSession && !r.Float {

@@ -510,7 +510,7 @@ func folderGone(dir string) bool {
 // onPurpose reports whether a tab closed for reason was closed by Ash or by an
 // agent, or with its project, rather than its program ending or being lost.
 func onPurpose(reason string) bool {
-	return reason == whyWindow || reason == whyArchived || reason == whyFinished || reason == "close_tab" || strings.HasPrefix(reason, "close_tab, ")
+	return reason == whyWindow || reason == whyArchived || reason == whyFinished || reason == whyGo || reason == "close_tab" || strings.HasPrefix(reason, "close_tab, ")
 }
 
 // awayDecision is the shape of one of the decisions plugin's records; only

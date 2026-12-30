@@ -279,7 +279,7 @@ func TestAnotherCallDoesntUseTheYes(t *testing.T) {
 	}
 	done := make(chan bool, 2)
 	run := func(raw, op string) {
-		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op, json.RawMessage(raw))
+		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op, json.RawMessage(raw), nil)
 		done <- true
 	}
 	go run(`"agreed"`, "role-write")

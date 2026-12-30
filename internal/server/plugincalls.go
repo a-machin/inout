@@ -24,8 +24,7 @@ var pluginReads = map[string]string{"projects-list": "tabs.read", "plugin-status
 // started by. One whose own parent has gone is still in the plugin's process
 // group. One that has left that group too, as a daemon does, can't be told from
 // any other program. A program in one of a plugin's tabs or panels isn't one of these: it's
-// in that tab, as any other is, and can open a window, as the user can type inout in
-// a tab a plugin opened.
+// in that tab, as any other is.
 func (s *Server) pluginProgram(pid int) (plugin.Program, bool) {
 	if s.host == nil {
 		return plugin.Program{}, false
@@ -76,7 +75,7 @@ func (s *Server) notAWindow(pid int) error {
 func (s *Server) cantKnow(pid int) error {
 	if pid > 0 {
 		if _, err := unix.Getpgid(pid); err == nil {
-			return nil
+			return s.notOutside(pid)
 		}
 	}
 	return errors.New("InOut can't see which program this came from, as it has gone, so nothing was done")

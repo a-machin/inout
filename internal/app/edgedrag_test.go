@@ -433,3 +433,42 @@ func TestDoubleClickingTheEdgeOfThePaneWithoutTheKeys(t *testing.T) {
 	}
 	h.wantWide("a double click", 65, 66)
 }
+
+// A drag with a pane showing its past: the first size ends rewinding, as any
+// change of size does. The drag goes on, esc straight after puts the edge back
+// as at any other time, and no program gets any of it.
+func TestDraggingTheEdgeOfAPaneShowingItsPast(t *testing.T) {
+	for _, reading := range []bool{false, true} {
+		for _, end := range []string{"let go", "esc"} {
+			p := startPastTable(t)
+			p.server(protocol.Message{Type: protocol.TypeSplits, Splits: []layout.Panes{beside("a", "b")}})
+			p.screens()
+			p.view()
+			p.rewind(reading)
+			p.view()
+			a := p.m.paneRect("a")
+			x := a.X + a.W - 1
+			p.input(click(x, 5))
+			if p.m.heldEdge() == nil {
+				t.Fatal("the edge wasn't taken")
+			}
+			p.input(drag(x+4, 5), drag(x+8, 5))
+			if p.m.copy != nil {
+				t.Error("it's still rewound at another size")
+			}
+			want := a.W + 8
+			if end == "esc" {
+				p.input(key("esc"), drag(x+12, 5), release(x+12, 5))
+				want = a.W
+			} else {
+				p.input(release(x+8, 5))
+			}
+			if got := p.m.paneRect("a").W; got != want || p.m.heldEdge() != nil {
+				t.Errorf("reading %v, %s: a is %d wide, want %d", reading, end, got, want)
+			}
+			if p.settled(); len(p.got) != 0 {
+				t.Errorf("a program was given %v", p.got)
+			}
+		}
+	}
+}

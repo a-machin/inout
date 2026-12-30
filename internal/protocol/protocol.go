@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,21 @@ import (
 
 // Version is the protocol version sent in hello and welcome.
 const Version = 1
+
+// Rewind is a move through what a tab's screen showed, and the past screen it
+// comes to. Screens are numbered as they came.
+type Rewind struct {
+	Step int   `json:"step,omitempty"` // the screen to move from, 0 for what shows now
+	By   int   `json:"by,omitempty"`   // that many screens on, less than 0 for back
+	Ms   int64 `json:"ms,omitempty"`   // and that much time on from there
+
+	// In the answer Step is the screen come to. Oldest is 0 when there are none.
+	Oldest int      `json:"oldest,omitempty"`
+	Newest int      `json:"newest,omitempty"`
+	At     int64    `json:"at,omitempty"` // when it was drawn, in Unix milliseconds
+	Cols   int      `json:"cols,omitempty"`
+	Rows   []string `json:"rows,omitempty"`
+}
 
 // MaxLine is the longest line a Decoder accepts.
 const MaxLine = 16 << 20
@@ -34,6 +50,9 @@ const (
 	TypeWheel   = "wheel"
 	TypeMouse   = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
 	TypeHistory = "history" // also server to client
+	// TypeRewind asks for what tab Tab's screen showed earlier: ID and Rewind,
+	// answered with the same. Only a window that shows the tab is answered.
+	TypeRewind = "rewind"
 	// TypeNew asks for a new tab, with ID naming the ask. The server answers
 	// the window that asked, and no other, with {Type: new, ID: the ask's,
 	// Tab: the new tab's id}, after the list that has the tab. A tab that
@@ -82,6 +101,11 @@ const (
 	TypeFinishUp   = "finish-up"
 	TypeFinishLook = "finish-look"
 	TypeFinishUndo = "finish-undo"
+	// TypeGoes is about several sessions on one job, in Goes. From a window it
+	// asks for what Goes.Do says, with the Tab or Project a new set is for.
+	// From the server it's every set, when that changes, or with an ID the
+	// answer to what the window asked.
+	TypeGoes = "goes"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -150,7 +174,7 @@ const (
 	TypeActive = "active"
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
-	// moves the window to it, or says in a toast that there is none.
+	// moves the window to it, or answers with an error that there is none.
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.
@@ -409,6 +433,17 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// What inout restart and inout update ask first. A yes to one lets the program
+// that asked restart the server, so InOut keeps knowing what older ones ask.
+const (
+	AskRestart = "Restart InOut?"
+	AskUpdate  = "Update InOut?"
+	AskPutBack = "Put the previous InOut back?"
+)
+
+// RestartQuestions is those.
+var RestartQuestions = []string{AskRestart, AskUpdate, AskPutBack}
+
 // Theme is InOut's colours as a program is told them: #rrggbb by the names a
 // plugin knows them by (accent, needs_you), and whether they're dark words on
 // a light background.
@@ -510,6 +545,12 @@ type Message struct {
 	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// ShowsOnly, in welcome, is why the window can only show things, for one
+	// opened in a shell in one of InOut's own tabs, "" when it can do them all.
+	ShowsOnly string `json:"showsOnly,omitempty"`
+	// NoWindow, in the error that answers hello, says the program won't be given
+	// a window however often it asks.
+	NoWindow bool `json:"noWindow,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
@@ -527,6 +568,8 @@ type Message struct {
 
 	// finish-up, from the server.
 	Finish *Finish `json:"finish,omitempty"`
+	// Goes goes with a goes message.
+	Goes *Goes `json:"goes,omitempty"`
 	// carry-at, from the server.
 	Carry *Carry `json:"carry,omitempty"`
 
@@ -591,6 +634,9 @@ type Message struct {
 	From  int  `json:"from,omitempty"`
 	Count int  `json:"count,omitempty"`
 	Plain bool `json:"plain,omitempty"`
+
+	// rewind, and its answer
+	Rewind *Rewind `json:"rewind,omitempty"`
 
 	// new
 	Kind string   `json:"kind,omitempty"`
@@ -1212,6 +1258,20 @@ type SessionLink struct {
 	State string `json:"state,omitempty"`
 }
 
+// ServerInfo is one of a project's dev servers. State is off, starting, up,
+// silent (it runs and its port doesn't answer) or stopped (it ended by itself,
+// and Why says how). Where is the branch or folder it runs from and Commit what
+// that was at as By started it.
+type ServerInfo struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Port   int    `json:"port,omitempty"`
+	Where  string `json:"where,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	By     string `json:"by,omitempty"`
+	Why    string `json:"why,omitempty"`
+}
+
 // ProjectInfo is one project in a tabs message: Main is its main agent's
 // tab ("" when it has none), and Waiting how many of its tabs have a
 // Claude that needs A or has flagged A (purple).
@@ -1226,6 +1286,8 @@ type ProjectInfo struct {
 
 	Archived bool `json:"archived,omitempty"`
 	Waiting  int  `json:"waiting,omitempty"`
+	// Servers are its dev servers, in its list's order.
+	Servers []ServerInfo `json:"servers,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last
@@ -1420,6 +1482,7 @@ type Wait struct {
 	Until  int64  `json:"until"`
 	Ended  bool   `json:"ended,omitempty"`
 	Held   bool   `json:"held,omitempty"`
+	Time   bool   `json:"time,omitempty"` // it's for a time, which What and Until both are
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
@@ -1762,6 +1825,24 @@ type CarryOffer struct {
 	Start   int    `json:"start,omitempty"`
 }
 
+// What CarryWord gives.
+const (
+	CarryOff   = "off"
+	CarryUsage = "usage" // when usage comes back
+)
+
+// CarryWord is what text asks of a CarryAt where it's a word and not a time,
+// "" where it isn't one.
+func CarryWord(text string) string {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "off", "none", "no", "never", "0":
+		return CarryOff
+	case "usage", "reset", "when my usage comes back":
+		return CarryUsage
+	}
+	return ""
+}
+
 // What a CarryOffer's What can be.
 const (
 	CarryFive  = "five"
@@ -1810,3 +1891,63 @@ const finishOld = 12 * time.Hour
 // Old reports whether the session was asked on another day, so it's asked
 // again when it's working.
 func (r FinishRow) Old(now time.Time) bool { return now.Sub(time.Unix(r.Asked, 0)) > finishOld }
+
+// What Goes.Do asks.
+const (
+	GoesCheck = "check" // what starting Name, Job and Ways would do, answered with Title, Body and Yes
+	GoesStart = "start" // starts them, once the user has said yes to that. The answer has the Set
+	GoesLook  = "look"  // git and the last replies are read again for Set
+	GoesPick  = "pick"  // go N of Set is the one to keep, 0 for none
+	GoesClose = "close" // Tabs, sessions of Set that weren't picked, are closed
+)
+
+// Goes is what a window asks about goes at a job, or is told. Why is why the
+// server didn't do it.
+type Goes struct {
+	Do    string   `json:"do,omitempty"`
+	Name  string   `json:"name,omitempty"`
+	Job   string   `json:"job,omitempty"`
+	Ways  []string `json:"ways,omitempty"`
+	Set   string   `json:"set,omitempty"`
+	N     int      `json:"n,omitempty"`
+	Tabs  []string `json:"tabs,omitempty"`
+	Title string   `json:"title,omitempty"`
+	Body  string   `json:"body,omitempty"`
+	Yes   string   `json:"yes,omitempty"`
+	Plan  string   `json:"plan,omitempty"` // what a check showed, which a start gives back
+	Why   string   `json:"why,omitempty"`
+	Sets  []GoSet  `json:"sets,omitempty"`
+}
+
+// GoSet is two to four sessions on one job, each going about it differently.
+// Picked is the go the user is keeping, counted from 1, 0 for none yet.
+type GoSet struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Job     string `json:"job"`
+	Project string `json:"project,omitempty"`
+	Made    int64  `json:"made"` // unix seconds
+	Picked  int    `json:"picked,omitempty"`
+	Goes    []Go   `json:"goes"`
+}
+
+// Go is one of them. The rest is only there once it's been Looked at: Known is
+// that git answered, about what has changed since it started, New is files
+// git doesn't have yet, and Gone that its folder has been taken away. Picture is
+// the code block its last reply had, and Reply the rest of that.
+type Go struct {
+	Tab     string   `json:"tab,omitempty"`
+	Way     string   `json:"way"`
+	Branch  string   `json:"branch"`
+	Dir     string   `json:"dir"`
+	Looked  bool     `json:"looked,omitempty"`
+	Gone    bool     `json:"gone,omitempty"`
+	Known   bool     `json:"known,omitempty"`
+	Commits int      `json:"commits,omitempty"`
+	Files   int      `json:"files,omitempty"`
+	New     int      `json:"new,omitempty"`
+	Add     int      `json:"add,omitempty"`
+	Del     int      `json:"del,omitempty"`
+	Picture []string `json:"picture,omitempty"`
+	Reply   string   `json:"reply,omitempty"`
+}

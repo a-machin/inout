@@ -24,7 +24,7 @@ import (
 // leaves.
 const grabLetters = "asdfghjklwertyuiopzxcvbnm"
 
-const nothingToGrab = "Nothing here to grab"
+const nothingToGrab = "Nothing here to copy by letter"
 
 // grabbing is the letters while they're up.
 type grabbing struct {
@@ -221,7 +221,7 @@ func (m *Model) typeGrabbed(text string) {
 		m.Focus(BlockTerminal)
 		m.dockLeave()
 	}
-	m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+	m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: text})
 	if m.openTabFloat() != nil {
 		m.drafts(tea.PasteMsg{Content: text}) // the float stays while it's unsent
 	}
@@ -293,9 +293,9 @@ func (m *Model) grabLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // letter.
 func (m *Model) grabSays() string {
 	if n := len(m.grab.texts); n < m.grab.of {
-		return "Grab · " + strconv.Itoa(n) + " of " + strconv.Itoa(m.grab.of) + ", the lowest"
+		return "Copy by letter · " + strconv.Itoa(n) + " of " + strconv.Itoa(m.grab.of) + ", the lowest"
 	}
-	return "Grab"
+	return "Copy by letter"
 }
 
 func grabHints() []Hint {

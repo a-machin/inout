@@ -41,6 +41,12 @@ Built since, and not in any stage below:
 - An agent doing things in InOut by name when asked, such as splitting two tabs or folding a repo (`inout act`, and the `run_action` tool).
 - Moving your settings, themes, agents and roles to another computer as one file (`inout config`).
 - A log of InOut's slow moments, and what they're put down to (`inout perf`).
+- Focus mode, which shows one project alone.
+- Finishing up and stopping every session, carrying on at a set time, and a usage budget for a project.
+- Closing questions, and `inout wait` for a session that needs something to happen first.
+- Copying a link, file or command by letter (prefix then `h`).
+- Sessions grouped by how far their work has got.
+- Themes, and one setting for what InOut may use of your Claude plan.
 - Claude sessions going to sleep once they have been idle for the hours you set, and waking when you go back to them. It is off until you set it.
 - InOut asks in its own window before a plugin is installed or the weekly suggestions are applied, so an agent can't say yes for you.
 
@@ -50,7 +56,7 @@ Still to do:
 - The palette finding actions by other words ("kill" for Close tab), and listing only the actions that apply.
 - Putting a session under another by hand. Today a session goes under the one that started it.
 - A session's role and its whole running command. The tab popup had them, and the columns that replaced it don't.
-- An Ask offering a closed session to go to. It can take you to an open tab.
+- A quick question offering a closed session to go to. It can take you to an open tab.
 - An InOut skill for Claude in place of the floatterm one.
 - From the floatterm: the tab bar along the top of the window, and a size setting for the floats.
 
@@ -86,15 +92,15 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 - *(new)* Motion, kept small: the tab bar slides into rail mode, popups ease in, a tab that just finished brightens once. Off when reduce motion is set.
 - *(new)* Help as a pop-up (`Ctrl+b` then `?`, or Help in the palette). `d` docks it down the right of the screen, and InOut remembers that across restarts.
 - *(new)* Mouse: click a tab to go to it, drag tabs to reorder them, click rows in popups. Dragging a tab onto a group heading comes in stage 3, and dragging onto the screen to split stays with split panes after the switch over.
-- Dimming behind popups that need an answer (the palette, offer, confirmations, later Asks). Never behind the key popup or toasts.
+- Dimming behind popups that need an answer (the palette, offer, confirmations, later quick questions). Never behind the key popup or toasts.
 
 ## Plugins (between stages 2 and 3)
 
 Done, on main on 4 December. Plan: `docs/superpowers/plans/2026-12-04-plugins.md`. Plugin authors read `docs/plugins.md`.
 
-A decided on 3 December that the plugin system comes before stage 3, so decisions, notes and Asks are built as plugins once rather than moved out later. It starts with research into how VS Code, Zed, WezTerm and Neovim do plugins.
+A decided on 3 December that the plugin system comes before stage 3, so decisions, notes and quick questions are built as plugins once rather than moved out later. It starts with research into how VS Code, Zed, WezTerm and Neovim do plugins.
 
-- *(new)* InOut Term is highly pluggable: plugins can add their own panes, tab-bar rows, palette entries, keys, popups and Claude tools (through `inout mcp`), and react to tab and Claude events, without changing InOut itself. Built-in features that could be plugins (Asks, notes, the message board) are written against the same plugin interface where it's ready. Each plugin is described by a manifest file (its name, version, the InOut versions it works with, what it adds and what it needs access to), and the plugin system follows common practice from editors and terminals that already do this well (VS Code, Zed, WezTerm, Neovim): plugins run in their own process, ask for what they need up front, and a broken plugin can't take InOut down.
+- *(new)* InOut Term is highly pluggable: plugins can add their own panes, tab-bar rows, palette entries, keys, popups and Claude tools (through `inout mcp`), and react to tab and Claude events, without changing InOut itself. Built-in features that could be plugins (quick questions, notes, the message board) are written against the same plugin interface where it's ready. Each plugin is described by a manifest file (its name, version, the InOut versions it works with, what it adds and what it needs access to), and the plugin system follows common practice from editors and terminals that already do this well (VS Code, Zed, WezTerm, Neovim): plugins run in their own process, ask for what they need up front, and a broken plugin can't take InOut down.
 - Added on 4 December, built with the plugin system's toasts and popups:
   - Toasts sit at the top centre of the screen and don't interrupt: no key to press, they just go after a few seconds.
   - A notification centre: prefix then `N` drops a list down from the top centre with every toast, flag and "needs you" from any tab, newest first. Scroll through it, press Enter to go to the tab one was about, and see older ones further down.
@@ -151,9 +157,10 @@ Second version, with the decisions plugin (A, 4 December, d40). Built, apart fro
 
 After that:
 
+- *(new, spec `docs/superpowers/specs/2026-12-30-three-goes-design.md`)* Several goes at one job: two to four sessions do the same job in different ways, each in its own worktree, and you compare them on one page, pick one and close the others. Built, not merged yet. An agent's set always asks you first. Later: one message to the agent when all have finished or you've picked, and starting each go's program from its card.
 - *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
-- *(new)* "While you were away". Tested, not merged yet: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
+- *(new)* "While you were away". Built: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
 
 ## Stage 3: Finding your way around
 
@@ -174,14 +181,14 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 - The palette gains closed sessions with search through transcripts: done on 23 December (spec `docs/superpowers/specs/2026-12-23-find-sessions-design.md`). Decisions in the palette are still to come, as a plugin can't add rows for what's typed yet. Decisions counts show on sessions in column 2, and decisions have their own tab in the global float.
 - *(new)* Peek. Built as `space` on a session in the columns, the overview and Catch me up: what it says and the last lines of its screen, without going there. Not in the palette or on hover.
 
-## Stage 4: Notes and Asks
+## Stage 4: Notes and quick questions
 
-Done on 8 December. Spec: `docs/superpowers/specs/2026-12-05-notes-and-asks-design.md`. Plan: `docs/superpowers/plans/2026-12-05-notes-and-asks.md`. The README's Notes, Claude's record and Asks section says how to use it.
+Done on 8 December. Spec: `docs/superpowers/specs/2026-12-05-notes-and-asks-design.md`. Plan: `docs/superpowers/plans/2026-12-05-notes-and-asks.md`. The README's Notes, Claude's record and quick questions section says how to use it.
 
 - Built as one plugin that comes with InOut (A, 4 December), so the plugin interface grew until it could look and behave like InOut's own features: space tabs, dropped lists, a text box, a key in copy mode, key groups, a tab label, settings rows and a few more, all at API level 1 (`docs/plugins.md`).
 - The notes per tab, as a tab in that tab's floating space, in the floatterm's files. Adding a line, adding a selection from copy mode, and the notes picker.
 - Claude's record of each session, written by a small Claude after each turn, in its own tab in the floating space with the Workstreams section, and a label on the tab (done, review, blocked, parked).
-- Asks with their answer cards, follow-ups and closing after a set time. An Ask opens in the same project as the tab it was asked from, first among its tabs. The Asks list counts new answers in its title, and the floatterm's earlier Asks are read in once.
+- Quick questions with their answer cards, follow-ups and closing after a set time. A quick question opens in the same project as the tab it was asked from, first among its tabs. The list of quick questions counts new answers in its title, and the floatterm's earlier questions are read in once.
 - The record follows the tab's current note, and floatterm records are read as they are.
 
 Not in this stage:
@@ -189,8 +196,8 @@ Not in this stage:
 - Collecting every link in a tab. Claude's record keeps the floatterm's links section (tickets and pull requests), and the stage 3 links plugin does the rest.
 - `ctrl+enter` typing a line of the notes into the prompt. Built on 23 December (see stage 5).
 - The notes pane down the side and the floatterm's box under the tab bar for Claude's summary. Notes live in the floating space.
-- An Ask offering a closed session as a pop-up. An Ask can take you to an open tab, and the Asks list reopens earlier Asks.
-- The Asks group as a heading folded unless you're in it. It's a label on each Ask.
+- A quick question offering a closed session as a pop-up. A quick question can take you to an open tab, and the list of quick questions reopens earlier questions.
+- The Quick questions group as a heading folded unless you're in it. It's a label on each one.
 - Claude's record in the stage 3 tab popup. The Session block shows it now.
 
 ## Stage 5: Parity
@@ -206,7 +213,7 @@ Done on 4 December:
 Not here:
 
 - The overview of every Claude tab is built as part of the Projects home page (agreed with that session on 4 December). It adds the PR key and the worktree folder per row from the floatterm's overview.
-- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks. Notes and Asks are on main, so nothing is in its way now. Not started.
+- An InOut skill for Claude to replace the floatterm skill, covering notes and quick questions. Both are on main, so nothing is in its way now. Not started.
 
 Built on 23 December (spec `docs/superpowers/specs/2026-12-23-floatterm-leftovers-design.md`):
 
@@ -221,7 +228,7 @@ Still missing from the floatterm, for later:
 
 - The tab bar along the top of the window (the floatterm's `tabbar = "top"`).
 - A size setting for the floats (the floatterm's docked sizes).
-- From Asks: an Ask offering a closed session to go to.
+- From quick questions: one offering a closed session to go to.
 
 The switch over:
 
@@ -229,5 +236,5 @@ The switch over:
 
 ## After switching over
 
-- *(new)* Built (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in Asks are along the bottom of the Overview, done on 23 December. The most used keys were left out.
+- *(new)* Built (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then `Z` starts it, `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
+- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in quick questions are along the bottom of the Overview, done on 23 December. The most used keys were left out.

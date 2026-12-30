@@ -26,8 +26,8 @@ const (
 	newTabEnded   = "The new tab didn't stay open: its program ended at once"
 	reopenedLate  = "The closed tab didn't open again"
 	reopenedEnded = "The closed tab didn't stay open: its program ended at once"
-	askLate       = "The Ask didn't open"
-	askEnded      = "The Ask didn't stay open: its program ended at once"
+	askLate       = "The quick question didn't open"
+	askEnded      = "The quick question didn't stay open: its program ended at once"
 )
 
 // tabAsk is a new tab asked for with message id. The rest is what its record
@@ -210,7 +210,7 @@ func (m *Model) forTab() bool {
 // keepForTab keeps msg, a key or a paste, for the tab that's coming, and
 // reports whether it did. With a project being made, n first names another.
 func (m *Model) keepForTab(msg tea.Msg) bool {
-	if !m.forTab() {
+	if !m.forTab() || m.past != pastNo {
 		return false
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && m.shell.focus != BlockTerminal && len(m.tabTyped) == 0 {
@@ -524,7 +524,7 @@ func (m *Model) lateTick() tea.Cmd {
 // aboutOpenTab reports whether action a is about the session that's open.
 func aboutOpenTab(a keys.Action) bool {
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.Grab, keys.ClearAgentNotes, keys.EndWait, keys.Pins, keys.SplitPane, keys.ArrangePanes,
+	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.Grab, keys.Rewind, keys.ClearAgentNotes, keys.EndWait, keys.Pins, keys.SplitPane, keys.ArrangePanes,
 		keys.SplitLast, keys.SplitMain, keys.ShellRight, keys.ShellBelow, keys.ClaudeBeside:
 		return true
 	}

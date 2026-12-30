@@ -23,6 +23,8 @@ const (
 	CarryOnAt     Use = "carry-on-at"
 	Closing       Use = "closing-questions"
 	WaitEnded     Use = "wait-ended"
+	DevServers    Use = "dev-servers"
+	Goes          Use = "goes"
 )
 
 // OnLow is what low does to a Use.
@@ -46,8 +48,8 @@ type Entry struct {
 var list = []Entry{
 	{Records, "A small Claude writes what each session is about, after each of its turns", Stops,
 		"The last one stays, with when it was written. The user can ask for one."},
-	{AskCards, "A small Claude writes up the answer to an Ask, after each of its turns", Stops,
-		"The answer is in the Ask's own tab. The user can ask for a card."},
+	{AskCards, "A small Claude writes up the answer to a quick question, after each of its turns", Stops,
+		"The answer is in the question's own tab. The user can ask for a card."},
 	{ImprovePrompt, "A Claude rewrites what the user has typed as a clearer request", Stops,
 		"It's only ever asked for, so it always goes ahead."},
 	{Weekly, "A Claude session looks back at the week and suggests changes to the user's instruction files", Stops,
@@ -72,6 +74,10 @@ var list = []Entry{
 		"Nothing is sent. The user can ask a session by hand."},
 	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
 		"The session asked for it, and would otherwise use more by looking again and again."},
+	{DevServers, "A session starting in a project with dev servers is told their names and how to get the one that's running, in at most 60 tokens", Stops,
+		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
+	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
+		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 }
 
 // List is everything that spends tokens.

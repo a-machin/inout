@@ -1017,6 +1017,8 @@ func (s *Server) moveRefused(id, project string) error {
 		return errors.New("a board tab stays with its project")
 	case r.Kind == "notes":
 		return errors.New("a notes tab stays where it is")
+	case r.Server != "":
+		return errors.New("a dev server's tab stays with its project")
 	}
 	if project != "" {
 		p, err := s.project(project)

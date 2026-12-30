@@ -90,7 +90,7 @@ func isChanges(f Float) bool {
 // isPage reports whether f is a page rather than a float.
 func isPage(f Float) bool {
 	switch f.(type) {
-	case *changesFloat, *overviewPage, *catchupPage, *awayPage, *finishPage, *whoPage:
+	case *changesFloat, *overviewPage, *catchupPage, *awayPage, *finishPage, *whoPage, *goesPage, *goesForm:
 		return true
 	}
 	return false
@@ -593,7 +593,7 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	}
 	if m.openTabFloat() != nil {
 		m.toLive()
-		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+		m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: text})
 		m.drafts(tea.PasteMsg{Content: text})
 	}
 	return true, nil

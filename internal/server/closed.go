@@ -40,7 +40,7 @@ type closedTab struct {
 }
 
 // errNoClosed is a reopen with no closed tabs to reopen. Its text is what
-// the window's toast says.
+// the window says.
 var errNoClosed = errors.New("No closed tabs")
 
 // ClosedTabs is the closed tabs, newest first.
@@ -495,8 +495,9 @@ func (s *Server) closedTabsChanged() {
 }
 
 // reopen reopens the closed tab m names (by its old id in Tab, else by
-// Index), or opens the conversation in Session, for window c, and moves c to it. Nothing to reopen, or a folder
-// that had gone, is said in a toast.
+// Index), or opens the conversation in Session, for window c, and moves c to it. With
+// nothing to reopen it answers the ask with that, and a folder that had gone is
+// said in a toast.
 func (c *client) reopen(m protocol.Message) {
 	var got Reopened
 	var err error
@@ -507,7 +508,7 @@ func (c *client) reopen(m protocol.Message) {
 	}
 	switch {
 	case errors.Is(err, errNoClosed):
-		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
+		c.fail(m.ID, err.Error())
 		return
 	case err != nil:
 		c.failFor(m.ID, "Can't reopen that tab: ", err)

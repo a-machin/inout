@@ -101,7 +101,7 @@ func (m *Model) addCard() {
 	l := m.laneAt()
 	if l == nil || l.Err != "" { // there's nothing to say whose the card would be
 		if m.dropped = m.now(); m.failed == "" { // what's typed next is for the card
-			m.status = "A card can't be added until the board has been read."
+			m.status = notReadYet
 		}
 		return
 	}

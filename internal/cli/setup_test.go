@@ -267,7 +267,7 @@ func TestRunSetupSymbolsSkipsEmoji(t *testing.T) {
 func TestRunSetupNoEmojiFontHintMentionsSymbols(t *testing.T) {
 	r := newSetupRig(t)
 	out, _ := r.run(t)
-	if !strings.Contains(out, `Or set "tabIcons": "symbols"`) {
+	if !strings.Contains(out, `Or pick shapes for icons in Settings`) {
 		t.Errorf("no symbols hint:\n%s", out)
 	}
 }

@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Session › Goes at a job ───────────────────────────────────────────────────────────────────────────────────────────────── esc × ╮
+│ All projects            ◌3 ●1││ Plugins                           ││ Recipe filter · Let people filter the recipe list by time and type. See docs/filter.md                                          │
+│ ● Photo upload · Release   1m││ No description yet. ^b . adds one ││╭ 1 ──────────────────────────────────────╮╭ 2 ──────────────────────────────────────╮╭ 3 ──────────────────────────────────────╮│
+╰──────────────────────────────╯│ No main agent running.            │││ A float over the list                   ││ A row on top                            ││ A page of its own                       ││
+╭ PROJECTS ────────────────────╮│                                   │││ ✓ finished 20:58                        ││ ◌ working 2m                            ││ closed · its branch is kept             ││
+│ 1 ✳ Main harness      ^⇧space││ PROJECT                           │││ +84 -3 in 4 files · 2 commits           ││ 1 file not in git yet                   ││ +212 -40 in 9 files · 1 commit          ││
+│ ⌂ Top level                  ││ ✳ Project harness              ^⇧s│││ ✓ tests passed                          ││ ✗ 2 failed                              ││ no test result                          ││
+│ ▾ No repo                    ││ ✎ Notes                        ^⇧e│││ recipe-filter-go-1                      ││ recipe-filter-go-2                      ││ recipe-filter-go-3                      ││
+│▎  2 Plugins                  ││ # Forum                       ^b f│││                                         ││                                         ││                                         ││
+│   3 Release                  ││ ☐ Board                       ^b B│││ ╭ Filter ────────╮                      ││ ● Edit(list.go)                         ││ A page with every filter there is.      ││
+│                              ││                                   │││ │ ● quick        │                      ││                                         ││                                         ││
+│                              ││ SESSIONS 5                 ^t +new│││ │ ○ veg          │                      ││ ✻ Working… (2m 4s)                      ││                                         ││
+│                              ││ 1 Recipe filter 2 · A row on … ◌2m│││ ╰────────────────╯                      ││                                         ││                                         ││
+│                              ││▎2 open one                       ✓│││   Tomato pasta 20m                      ││                                         ││                                         ││
+│                              ││ 3 Import recipes                 ✓│││                                         ││                                         ││                                         ││
+│                              ││ 4 Offline mode                   ✓│││ The filter is a float on f.             ││                                         ││                                         ││
+│                              ││ 5 Recipe filter 1 · A float ove… ✓│││                                         ││                                         ││                                         ││
+│                              ││                                   │││ Good: nothing moves. Bad: it covers the ││                                         ││                                         ││
+│                              ││                                   │││ first few recipes while it's open.      ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              │╰───────────────────────────────────╯││                                         ││                                         ││                                         ││
+│                              │╭ SESSION ──────────────────────────╮││                                         ││                                         ││                                         ││
+│                              ││ open one                          │││                                         ││                                         ││                                         ││
+│                              ││ ✓ finished 20:59                  │││                                         ││                                         ││                                         ││
+│                              ││ No summary yet                    │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││                                         ││                                         ││                                         ││
+│                              ││                                   │││  Pick   Open                            ││  Pick   Open                            ││  Pick                                   ││
+│                              ││                                   ││╰─────────────────────────────────────────╯╰─────────────────────────────────────────╯╰─────────────────────────────────────────╯│
+╰──────────────────────────────╯│                                   ││ Pick the one to keep. Nothing is merged.                                                                                        │
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+p pick it · ⏎ open · ←→ move · ↑↓ scroll · r look again · esc close                                                                                                           ● 1 needs you ^⇧g go to it

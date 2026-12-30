@@ -320,7 +320,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "tab / shift+tab", What: "links, once Claude's record is open"},
 		},
 		"SESSIONS": {
-			{Keys: "ctrl+shift+n / p", What: "next / previous session in the list"},
+			{Keys: "ctrl+shift+n / p", What: "next / previous in the sessions list"},
 			{Keys: "cmd+ctrl+shift+n / p", What: "next / previous in the projects list"},
 			{Keys: "ctrl+shift+g", What: "go to what needs you"},
 			{Keys: "ctrl+t", What: "new shell in this project"},
@@ -338,10 +338,10 @@ func TestHelpGroups(t *testing.T) {
 		"FLOATS (WHAT OPENS OVER THE REST)": {
 			{Keys: "ctrl+shift+d", What: "this session's decisions"},
 			{Keys: "ctrl+b D", What: "all decisions"},
-			{Keys: `ctrl+\`, What: "project float, its pop-up shells"},
-			{Keys: "ctrl+|", What: "global float, shells for no project"},
+			{Keys: `ctrl+\`, What: "project float: its harness, notes, forum and shells"},
+			{Keys: "ctrl+|", What: "global float: main harness, notifications, Settings and shells"},
 			{Keys: "ctrl+shift+o", What: "Claude's record"},
-			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
+			{Keys: "ctrl+alt+p / cmd+k", What: "palette, which has every action"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
 		"PLUGIN KEYS": {{Keys: "ctrl+b q", What: "reset"}},
@@ -358,7 +358,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "arrows", What: "go to an area"},
 			{Keys: "[ h", What: "copy, by letter"},
 			{Keys: "z", What: "hide the lists"},
-			{Keys: "v", What: "side view"},
+			{Keys: "v ]", What: "side view, past"},
 		},
 		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
 	}
@@ -393,7 +393,7 @@ func TestHelpRemapped(t *testing.T) {
 	s.Keys = map[string]string{"palette": "ctrl+alt+o", "notes": ""}
 	km, cmds := decisionsHelpKeymap(t, s)
 	_, by := helpGroups(helpKeyLines(km, cmds, true))
-	if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: "ctrl+alt+o", What: "palette"}) {
+	if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: "ctrl+alt+o", What: "palette, which has every action"}) {
 		t.Errorf("palette isn't on ctrl+alt+o: %+v", by["FLOATS (WHAT OPENS OVER THE REST)"])
 	}
 	if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: "ctrl+shift+o", What: "Claude's record"}) {

@@ -204,7 +204,7 @@ func TestPromptListsTabs(t *testing.T) {
 	want := strings.Join([]string{
 		"You're running in a tab of InOut, A's terminal app. A opened you to help them find their way around their Claude sessions and their work: which session did what, where something is, whether something got done. Their question is your first prompt.",
 		"A asked from tab 1 (deploy\nwork), in ~/w/deploy, which is the folder you're running in.",
-		"The tabs open now, one per line: its number (Asks like you are A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript.\n" +
+		"The tabs open now, one per line: its number (one like yours is A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript.\n" +
 			"1 | id: a1 | name: deploy work | folder: ~/w/deploy | title: Fix the deploy | summary: Deploys fail | transcript: /t/s1.jsonl\n" +
 			"2 | id: a2 | name: shell | folder: /srv\n" +
 			"A1 | id: a3 | name: Where's the spec? | folder: ~/w | title: Spec\n" +

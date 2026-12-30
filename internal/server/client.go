@@ -80,8 +80,9 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
-	takesAsks    bool // its hello said it shows InOut's own questions
-	takesActs    bool // and that it does what an agent asks of it (act.go)
+	takesAsks    bool      // its hello said it shows InOut's own questions
+	takesActs    bool      // and that it does what an agent asks of it (act.go)
+	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
 	focused      string
@@ -322,7 +323,7 @@ func (c *client) handle(m protocol.Message) bool {
 				return true
 			}
 		}
-		if yesFirst[m.Op] != nil {
+		if takesYes(m.Op) {
 			c.callAsking(m)
 			return true
 		}
@@ -333,7 +334,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.answer(m)
 		return false
 	}
-	if !greeted && m.Type != protocol.TypeHello {
+	if c.refusedAsWindow(m) {
+		return true
+	}
+	if !greeted && m.Type != protocol.TypeHello && c.may() != mayRestart {
 		c.fail(m.ID, "say hello first")
 		return true
 	}
@@ -347,14 +351,27 @@ func (c *client) handle(m protocol.Message) bool {
 				Text: fmt.Sprintf("this server speaks protocol version %d, not %d", protocol.Version, m.Version)})
 			return false
 		}
-		if err := c.srv.notAWindow(peerPID(c.conn)); err != nil {
-			c.conn.SetWriteDeadline(time.Now().Add(time.Second))
-			c.enc.Send(protocol.Message{Type: protocol.TypeError, ID: m.ID, Text: err.Error()})
+		may, err := c.srv.windowFrom(peerPID(c.conn))
+		if err != nil {
+			c.refuseHello(m.ID, err)
 			return false
 		}
-		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(c.srv.outOfFocus), Light: c.srv.lightSide()})
+		if may == mayRestart {
+			c.mu.Lock()
+			c.mayDo = may
+			c.mu.Unlock()
+			c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build})
+			return true // it's no window, so it's sent nothing else
+		}
+		welcome := protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(c.srv.outOfFocus), Light: c.srv.lightSide()}
+		if may == mayShow {
+			welcome.TakesSplits, welcome.ShowsOnly = false, onlyShows
+			m.TakesAsks, m.TakesActs = false, false // they go to a window that can answer
+		}
+		c.send(welcome)
 		c.mu.Lock()
+		c.mayDo = may
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs
@@ -368,6 +385,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendAsksTo(c)
 		c.srv.sendAwayTo(c)
 		c.srv.sendFinishTo(c)
+		c.srv.sendGoesTo(c)
 		c.srv.sendCarryTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
@@ -379,7 +397,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
-		c.srv.moveStrip(c, m.Strip)
+		if c.may() == mayAll {
+			c.srv.moveStrip(c, m.Strip)
+		}
 		if m.Input {
 			c.listTaken()
 			c.srv.used(c) // A clicked a tab here
@@ -446,6 +466,8 @@ func (c *client) handle(m protocol.Message) bool {
 		// every screen, so asking isn't a sign A is there. What A does to
 		// scroll (a key, click or wheel notch) already counts.
 		c.history(m)
+	case protocol.TypeRewind:
+		c.rewind(m)
 	case protocol.TypeActive:
 		// The window A is scrolling or searching in is the one in use.
 		c.srv.usedByHand(c)
@@ -760,6 +782,17 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.srv.finishAgain()
 	case protocol.TypeFinishUndo:
 		go c.finishUndo()
+	case protocol.TypeGoes:
+		if m.Goes == nil || m.Goes.Do != protocol.GoesLook { // a page looks by itself
+			c.srv.used(c)
+		}
+		if !c.srv.begin() {
+			return true
+		}
+		go func() { // git and the worktrees take a while: never on the reader
+			defer c.srv.wg.Done()
+			c.goes(m)
+		}()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:
@@ -873,6 +906,16 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	c.covered, c.hidden = covered, hidden
 	let := without(held, append(c.heldLocked(), left...))
 	c.mu.Unlock()
+	if c.may() != mayAll {
+		// It's sent the screens as they are, and nothing else comes of it: the
+		// tab keeps its size and its flag, and doesn't count as seen.
+		c.follow(focused)
+		c.nowPlaced()
+		for _, v := range changed {
+			v.redraw()
+		}
+		return
+	}
 	c.srv.tabs.onScreen(shownOrder(shown, focused)...)
 	if covered {
 		c.srv.moveFocus(c, "")
@@ -893,7 +936,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	c.nowPlaced()
-	c.srv.stoppedShowing(left, baseWas)
+	c.stoppedShowing(left, baseWas)
 	c.srv.letGo(let)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
@@ -933,11 +976,14 @@ func (c *client) showEarly(want map[string]protocol.ShownTab, focused, base stri
 		v = c.startView(focused)
 		c.early = v
 	} else if !up || focused == on || v.cols == st.Cols && v.rows == st.Rows {
-		return func() { c.srv.stoppedShowing(left, on) }
+		return func() { c.stoppedShowing(left, on) }
 	}
 	v.cols, v.rows, v.full = st.Cols, st.Rows, true
+	if c.mayDo != mayAll {
+		return v.redraw
+	}
 	return func() {
-		c.srv.stoppedShowing(left, on)
+		c.stoppedShowing(left, on)
 		if c.srv.tabs.Get(focused) != nil {
 			c.srv.tabs.SetLastUser(focused, c.name)
 		}
@@ -1232,10 +1278,20 @@ func liveCwd(tab *Tab) string {
 // longer than Info itself waits for an answer.
 const infoWait = 1500 * time.Millisecond
 
+// stoppedShowing is the server's, for a window that counts as showing anything.
+func (c *client) stoppedShowing(ids []string, base string) {
+	if c.may() == mayAll {
+		c.srv.stoppedShowing(ids, base)
+	}
+}
+
 // cameBack is the tab A is on, with the window's focus on focused, having
 // been brought back since the window said so: it does what that show
 // couldn't.
 func (c *client) cameBack(focused string) {
+	if c.may() != mayAll {
+		return
+	}
 	c.srv.tabs.SetLastUser(focused, c.name)
 	f := &c.srv.focus
 	f.mu.Lock()
@@ -1375,11 +1431,16 @@ func (c *client) goTo(id string) {
 	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
-	c.srv.tabs.onScreen(id)
-	c.srv.focusMoved(c, id)
+	users := c.may() == mayAll
+	if users {
+		c.srv.tabs.onScreen(id)
+		c.srv.focusMoved(c, id)
+	}
 	c.follow(id)
 	c.backTo(id, m)
-	c.srv.letGo(let)
+	if users {
+		c.srv.letGo(let)
+	}
 	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
@@ -1460,7 +1521,7 @@ func (c *client) leaveTab(project string) {
 	}
 	c.srv.moveStrip(c, "")
 	if len(left) > 0 {
-		c.srv.stoppedShowing(left, base)
+		c.stoppedShowing(left, base)
 	}
 }
 
@@ -1582,7 +1643,10 @@ func (c *client) follow(id string) {
 // a project.
 func (c *client) followTo(r store.TabRecord, still func() bool) {
 	project := r.ProjectID
-	c.srv.bringBackKept(project) // A went to a tab of one that archived itself
+	users := c.may() == mayAll
+	if users {
+		c.srv.bringBackKept(project) // A went to a tab of one that archived itself
+	}
 	c.mu.Lock()
 	if !still() {
 		c.mu.Unlock()
@@ -1592,7 +1656,9 @@ func (c *client) followTo(r store.TabRecord, still func() bool) {
 	changed := c.project != project
 	c.project, c.placed = project, c.took
 	c.mu.Unlock()
-	c.remember(r)
+	if users {
+		c.remember(r)
+	}
 	if changed {
 		c.srv.sendTabsTo([]*client{c})
 	}
@@ -1990,6 +2056,9 @@ func (c *client) runView(v *view) {
 // without a show, and waits for the tab to be sized as v shows it. It
 // reports false when v or the client has stopped meanwhile.
 func (c *client) claim(v *view) bool {
+	if c.may() != mayAll {
+		return true
+	}
 	c.mu.Lock()
 	cols, rows := v.cols, v.rows
 	c.mu.Unlock()
@@ -2161,6 +2230,33 @@ func (c *client) history(m protocol.Message) {
 	}
 }
 
+// rewind answers with what a tab's screen showed earlier. That can be more
+// than its history holds, passwords included, so only a window with the tab on
+// screen gets it.
+func (c *client) rewind(m protocol.Message) {
+	c.mu.Lock()
+	shown := c.views[m.Tab] != nil
+	c.mu.Unlock()
+	if !shown || m.Rewind == nil {
+		c.fail(m.ID, "the tab isn't on this window's screen")
+		return
+	}
+	queued := c.srv.input(m.Tab, "a step back in time", func(in *tabInput) {
+		in.withTerm(c.srv, func(tm *term.Term) { c.send(rewindReply(tm, m)) })
+	})
+	if !queued {
+		c.fail(m.ID, "the tab isn't answering")
+	}
+}
+
+func rewindReply(tm *term.Term, m protocol.Message) protocol.Message {
+	reply := protocol.Message{Type: protocol.TypeRewind, ID: m.ID, Tab: m.Tab, Rewind: &protocol.Rewind{}}
+	if s, ok := tm.Past(m.Rewind.Step, m.Rewind.By, time.Duration(m.Rewind.Ms)*time.Millisecond); ok {
+		reply.Rewind = &protocol.Rewind{Step: s.Step, Oldest: s.Oldest, Newest: s.Newest, At: s.At.UnixMilli(), Cols: s.Cols, Rows: s.Rows}
+	}
+	return reply
+}
+
 func historyReply(tm *term.Term, m protocol.Message) protocol.Message {
 	reply := protocol.Message{Type: protocol.TypeHistory, ID: m.ID, Tab: m.Tab}
 	p := tm.HistoryPage(m.From, m.Count, m.Plain)
@@ -2201,5 +2297,5 @@ func (c *client) drop() {
 	c.srv.moveFocus(c, "")
 	c.srv.moveStrip(c, "")
 	c.srv.remove(c)
-	c.srv.stoppedShowing(left, base)
+	c.stoppedShowing(left, base)
 }

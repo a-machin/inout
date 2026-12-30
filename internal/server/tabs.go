@@ -200,6 +200,7 @@ type Tabs struct {
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	apart     *apart                     // the programs that say they're in a tab and run apart from it
+	programs  *tabPrograms               // those the tabs ran, for what outlives its tab
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -269,8 +270,10 @@ type Tabs struct {
 	onSay func(tab string, rec store.TabRecord, was *store.Said)
 	// onEnd is told of each tab that has ended (see ended), with mu
 	// released; under mu.
-	onEnd    func(id string)
-	finished chan struct{} // closed once DetachAll or CloseAll begins
+	onEnd func(id string)
+	// onServerEnd is told of each dev server's tab that ends.
+	onServerEnd func(tab, how, last string, closed bool)
+	finished    chan struct{} // closed once DetachAll or CloseAll begins
 
 	// closedTabs are the tabs that closed recently, for reopening.
 	// closedChanged says they changed since onClosed was last told; both
@@ -336,6 +339,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
 		apart:       loadApart(),
+		programs:    loadPrograms(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
@@ -464,6 +468,8 @@ type Opening struct {
 	// ClaudeArgs go on a Claude tab's command line after its session and
 	// before its prompt (a plugin's appendSystemPrompt, addDirs and model).
 	ClaudeArgs []string
+	// Server is the dev server a command tab runs, its devKey (Open only).
+	Server string
 	// First puts the tab first among its project's tabs (OpenFor only).
 	First bool
 	// Choice, when set, is the agent and model to start, whatever Kind says:
@@ -503,8 +509,11 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Server != "" && rec.Cwd != cwd {
+		return nil, errServerFolder(cwd) // and not in the home folder, as others are
+	}
 	rec.Key, rec.Title = o.Key, o.Title
-	rec.Group = o.Group
+	rec.Group, rec.Server = o.Group, o.Server
 	if place == nil {
 		rec.ProjectID = o.Project
 		return ts.addFirst(rec, first, "", false)
@@ -1055,6 +1064,7 @@ func (ts *Tabs) started(e *entry) {
 	running := c != nil && c.PID != 0 || e.tab.Record.Kind == "claude"
 	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
 	ts.mu.Unlock()
+	ts.programs.note(tm)
 	if tm != nil {
 		tm.AnswerSignal(!claudes)
 	}
@@ -1461,6 +1471,18 @@ func (ts *Tabs) isReturning(id string) bool {
 	return ts.comingLocked(id)
 }
 
+// someReturning reports whether any tab is still to be brought back.
+func (ts *Tabs) someReturning() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id := range ts.returning {
+		if ts.comingLocked(id) {
+			return true
+		}
+	}
+	return false
+}
+
 // List returns copies of every tab, by Order.
 func (ts *Tabs) List() []*Tab {
 	ts.mu.Lock()
@@ -1720,6 +1742,7 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			tm = next
 		case <-tick.C:
+			tm.ForgetPast()
 			if ticks++; infoDue(ticks, time.Since(changed) >= ts.quietAfter) {
 				ts.looks.Add(1)
 				ts.refreshInfo(id, tm)
@@ -2055,6 +2078,13 @@ func (ts *Tabs) exited(id, how string) { ts.drop(id, false, how) }
 func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	if e != nil && e.tab.Record.Server != "" && !e.nextServers {
+		// Before it's unlisted, or for a moment nobody would know why it went.
+		ts.mu.Unlock()
+		ts.tellServerEnded(e, how)
+		ts.mu.Lock()
+		e = ts.tabs[id]
+	}
 	var closed closedTab
 	failed, again := false, false // its resume did, and it was the second try
 	if e != nil && e.nextServers {
@@ -2082,6 +2112,7 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	if e == nil {
 		return
 	}
+	ts.programs.noteEnded(termPID(e.tab.Term))
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
@@ -2105,6 +2136,38 @@ func (ts *Tabs) onEnded(f func(id string)) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.onEnd = f
+}
+
+// onServerEnded has f told of each dev server's tab that ends: how, the last it
+// wrote, and whether InOut closed it.
+func (ts *Tabs) onServerEnded(f func(tab, how, last string, closed bool)) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onServerEnd = f
+}
+
+// closingDown is whether tab id has been closed and its program hasn't ended yet.
+func (ts *Tabs) closingDown(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.hungUp
+}
+
+// tellServerEnded tells onServerEnd that e, a dev server's tab, has ended. ts.mu
+// must not be held.
+func (ts *Tabs) tellServerEnded(e *entry, how string) {
+	ts.mu.Lock()
+	f, tm, closed := ts.onServerEnd, e.tab.Term, e.hungUp
+	ts.mu.Unlock()
+	if f == nil {
+		return
+	}
+	last := ""
+	if tm != nil && !closed {
+		last = lastLines(tm, devLastLines)
+	}
+	f(e.tab.Record.ID, how, last, closed)
 }
 
 // tellEnded tells onEnd that tab id has ended. ts.mu must not be held.
@@ -2261,6 +2324,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		tm.Close()
 		return false
 	}
+	ts.programs.note(tm)
 	tm.AnswerSignal(!claudes)
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()

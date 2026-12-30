@@ -495,7 +495,7 @@ func TestEverythingListRows(t *testing.T) {
 	h := colWindow(t, tabs, projects, "p1")
 	h.m.SelectEverything()
 	rows := colRows(h)
-	if rows[0].Left != "Everything" || !rows[0].Bold {
+	if rows[0].Left != "All projects" || !rows[0].Bold {
 		t.Errorf("first %+v", rows[0])
 	}
 	if rows[1].Left != "3 projects in 2 repos." {
@@ -628,7 +628,7 @@ func TestNoProjects(t *testing.T) {
 	h := colWindow(t, nil, nil, "")
 	h.m.SelectEverything()
 	rows := colRows(h)
-	if len(rows) < 3 || rows[0].Left != "Everything" || rows[1].Left != "No projects yet." {
+	if len(rows) < 3 || rows[0].Left != "All projects" || rows[1].Left != "No projects yet." {
 		t.Fatalf("rows %q", colLefts(rows))
 	}
 	var note []string
@@ -656,7 +656,7 @@ func TestNoProjectsListsTopLevel(t *testing.T) {
 			{ID: "d", Name: "ready", Kind: "claude", State: "done", Since: ago(4)},
 		}, projects, "")
 		h.m.SelectEverything()
-		want := []string{"Everything", "No projects yet.", "◌1 ●1", "Overview", "Catch me up", "NEEDS YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
+		want := []string{"All projects", "No projects yet.", "◌1 ●1", "Overview", "Catch me up", "NEEDS YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
 		if got := colLefts(colRows(h)); !slices.Equal(got, want) {
 			t.Errorf("with %d archived: rows %q, want %q", len(projects), got, want)
 		}

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -89,6 +90,10 @@ func main() {
 		os.Exit(cli.Report(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "wait":
 		os.Exit(cli.Wait(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "dev":
+		os.Exit(cli.Dev(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "goes":
+		os.Exit(cli.Goes(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":
 		os.Exit(cli.Offer(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "tab":
@@ -184,6 +189,9 @@ func runApp() error {
 	m.Left()
 	if m.Err() != nil {
 		log.Printf("app: connecting: %v", m.Err())
+		if errors.As(m.Err(), new(client.ErrNoWindow)) {
+			return m.Err()
+		}
 		return fmt.Errorf("couldn't reach the InOut server: %w", m.Err())
 	}
 	return err

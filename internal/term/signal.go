@@ -72,6 +72,9 @@ func (t *Term) registerSignalHandlers(emu *vt.Emulator) {
 		if run, ok := shellmarks.Parse(data); ok {
 			t.signal.run = t.signal.run.Then(run)
 			t.signal.runSeq++
+			if clears(t.signal.run) {
+				t.past.Clear()
+			}
 		}
 		return false
 	})

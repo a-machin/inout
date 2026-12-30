@@ -329,3 +329,19 @@ func TestAgoText(t *testing.T) {
 		}
 	}
 }
+
+// A merge from elsewhere fires no hook, so the marked ones are read again now
+// and then.
+func TestSamePlaceGoesOnceMergedFromElsewhere(t *testing.T) {
+	p, login, photo, _ := twoSessions(t)
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	changeKeys(t, p, "login", login, "b := 2", "b := 20")
+	marksBecome(t, p, login, photo, "login", []protocol.SamePlace{{Tab: "photo", File: "keys.go", Func: "handleKey"}})
+	now := time.Now()
+	p.again(now)
+	gitIn(t, photo, "commit", "-q", "-am", "photo")
+	gitIn(t, photo, "update-ref", "refs/heads/main", "refs/heads/photo-upload")
+	p.again(now.Add(stageAgain))
+	marksBecome(t, p, login, photo, "login", nil)
+}

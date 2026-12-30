@@ -27,7 +27,7 @@ var improveRunFlags = []flagDoc{
 
 var improveRunUsage = usage{
 	what: "Has the running InOut start this week's suggestions run now, and prints its id: it reads the week's Claude transcripts and starts a session " +
-		"that proposes changes to your instruction files. InOut does this by itself once a week (improvements.day and improvements.time in settings.json).",
+		"that proposes changes to your instruction files. InOut does this by itself once a week (its day and time are in Settings, under Setup).",
 	forms:    []string{"inout improve run " + synopsis(improveRunFlags)},
 	flags:    improveRunFlags,
 	examples: []string{"inout improve run --force", "inout improve run"},

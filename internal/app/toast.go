@@ -417,8 +417,15 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 			return m.goToWaitingTab(id)
 		}
 	}
-	if m.openedKeyed() {
+	if m.openedKeyed() && len(m.openedNow()) > 0 {
 		return m.goToOpened()
+	}
+	m.notice = "Nothing needs you"
+	if len(order) > 0 {
+		m.notice = "Nothing else needs you"
+	}
+	if m.focusOn != nil {
+		m.notice += " in this project" // the bar has the others
 	}
 	return nil
 }
