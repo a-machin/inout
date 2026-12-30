@@ -100,10 +100,15 @@ func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.wake = time.Time{}
-		if p.due.IsZero() {
-			return p, nil // drawn meanwhile
+		if at := p.window.model().edgeDue(); !at.IsZero() && !p.now().Before(at) {
+			_, cmd := p.window.Update(edgeDueMsg{})
+			return p, tea.Batch(cmd, p.drawBy(p.now()))
 		}
-		return p, p.drawBy(p.due)
+		edge := p.wakeForEdge()
+		if p.due.IsZero() {
+			return p, edge // drawn meanwhile
+		}
+		return p, tea.Batch(edge, p.drawBy(p.due))
 	}
 	m := p.window.model()
 	sent, was, had, from := m.inputs, m.termID(), m.sentShown, p.timing.begin()
@@ -113,7 +118,7 @@ func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !p.due.IsZero() && p.due.Before(by) {
 		by = p.due
 	}
-	return p, tea.Batch(cmd, p.drawBy(by))
+	return p, tea.Batch(cmd, p.drawBy(by), p.wakeForEdge())
 }
 
 // drawFor is when what msg changed is to be drawn. passed says that it was
@@ -166,11 +171,26 @@ func (p *Paced) drawBy(at time.Time) tea.Cmd {
 		return nil
 	}
 	p.due = at
+	return p.wakeBy(at)
+}
+
+// wakeForEdge sees that a tick comes when the panes are next to follow an edge
+// being dragged, as the pointer may have stopped by then.
+func (p *Paced) wakeForEdge() tea.Cmd {
+	at := p.window.model().edgeDue()
+	if at.IsZero() {
+		return nil
+	}
+	return p.wakeBy(at)
+}
+
+// wakeBy sees that a tick comes by at.
+func (p *Paced) wakeBy(at time.Time) tea.Cmd {
 	if !p.wake.IsZero() && !at.Before(p.wake) {
 		return nil // one comes by then
 	}
 	p.wake = at
-	return p.tick(wait, func(time.Time) tea.Msg { return paceTickMsg{at} })
+	return p.tick(at.Sub(p.now()), func(time.Time) tea.Msg { return paceTickMsg{at} })
 }
 
 // View is the window, or the last drawing of it when the next isn't due.

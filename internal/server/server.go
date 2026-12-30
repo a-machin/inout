@@ -1222,7 +1222,10 @@ func (s *Server) handle(e Event) {
 		return
 	}
 	if e.Kind == EventClosing {
-		s.resendTabs()
+		// They leave their split as they leave the list, and are back in both.
+		s.tabsMu.Lock()
+		s.sendListAndSplitsLocked()
+		s.tabsMu.Unlock()
 		return
 	}
 	if e.Kind == EventPanelGone {

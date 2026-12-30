@@ -22,6 +22,7 @@ import (
 type hoverSpot struct {
 	Rect
 	frame bool
+	edge  bool // the edge between two panes, which edgeLayers lights
 }
 
 // hoverer is a block, float, page or overlay with things to click. HoverAt is
@@ -120,6 +121,9 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	}
 	if s := m.unsplitHover(x, y); s.W > 0 {
 		return s
+	}
+	if r, ok := m.litEdge(x, y); ok {
+		return hoverSpot{Rect: r, frame: true, edge: true}
 	}
 	if m.popupMode() {
 		return m.popupHover(x, y)
@@ -266,6 +270,9 @@ func (m *Model) hoverLit() {
 	}
 	s := m.hoverAt(m.hover.x, m.hover.y)
 	m.hover.spot = s
+	if s.edge {
+		return
+	}
 	for y := s.Y; y < s.Y+s.H; y++ {
 		for x := s.X; x < s.X+s.W; x++ {
 			c := m.canvas.CellAt(x, y)

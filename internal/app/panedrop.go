@@ -19,14 +19,15 @@ import (
 // heldPress is a press that waits for its release.
 type heldPress struct {
 	click    tea.MouseClickMsg
-	paneTab          // what it would drag
-	why      string  // why that can't be a pane, "" when it can
-	block    BlockID // what the press was in
-	row      string  // the row it's on (RowKey), "" for a pane's title
-	session  bool    // Projects takes it too
-	float    Float   // what was open then
-	dragging bool    // the pointer has left the row or title
-	unsplit  bool    // it's on the button that takes tab out of its split
+	paneTab            // what it would drag
+	why      string    // why that can't be a pane, "" when it can
+	block    BlockID   // what the press was in
+	row      string    // the row it's on (RowKey), "" for a pane's title
+	session  bool      // Projects takes it too
+	float    Float     // what was open then
+	dragging bool      // the pointer has left the row or title
+	unsplit  bool      // it's on the button that takes tab out of its split
+	edge     *edgeDrag // it's on the edge between two panes, nil for any other
 }
 
 // holdPress keeps press c when it's on a tab that can be dragged, and reports
@@ -122,6 +123,9 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 		m.endDrag()
 		return nil
 	}
+	if held.edge != nil {
+		return m.edgeTo(held, msg)
+	}
 	if held.unsplit {
 		if released {
 			m.endDrag()
@@ -197,16 +201,22 @@ func (m *Model) letGo(held *heldPress, release tea.MouseMsg) tea.Cmd {
 }
 
 // endDrag forgets the press the mouse is on and what it drags, and reports
-// whether there was one that had been kept. There's nothing to put back.
+// whether there was one that had been kept. There's nothing to put back, and an
+// edge stays where it was dragged to.
 func (m *Model) endDrag() bool {
-	held := m.shell.list.held != nil
+	held, edge := m.shell.list.held != nil, m.heldEdge()
+	m.showEdge()
 	m.shell.drag, m.shell.dragged, m.shell.list.held = BlockNone, nil, nil
+	if edge != nil && edge.moved {
+		m.changeSplits(m.splits)
+	}
 	return held
 }
 
 // escDrag is esc while a press is kept: it ends that and nothing else, and what
 // the mouse does until the button is up counts for nothing.
 func (m *Model) escDrag() bool {
+	m.edgeBack()
 	if !m.endDrag() {
 		return false
 	}
@@ -331,6 +341,9 @@ func (m *Model) litDrop(r Rect, words string) *lipgloss.Layer {
 // isn't or Projects has its own words for it.
 func (m *Model) dropWords() string {
 	held := m.shell.list.held
+	if held != nil && held.edge != nil && held.edge.moved {
+		return m.edgeWords()
+	}
 	if held == nil || !held.dragging {
 		return ""
 	}

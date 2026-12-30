@@ -513,6 +513,8 @@ Whatever a click would act on lights up under the pointer.
 | Drag a session onto a project in the projects list | Move it there |
 | Drag a row of the sessions list, or the Main harness, onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
 | Drag a pane by its title | Move it to another side of a pane, or onto the sessions list or Projects to take it out of the split |
+| Drag the edge between two panes | Resize them as you drag. The edge goes heavy under the pointer, with a handle in its middle, and `esc` puts it back |
+| Double-click the edge between two panes | Make those two the same size |
 | Click `▯ ▯` at the right of a pane's title | Take it out of the split. Its tab stays open |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
@@ -588,6 +590,8 @@ In the sessions list, `◧` marks a tab that's in a split. Going to one shows it
 
 ### Arranging the panes
 
+With the mouse, drag the edge between two panes to resize them. For one pane above another that's the line along the bottom of the upper one, as the line under it is the lower one's title. What's in them redraws at the new size while you drag, up to 30 times a second. A pane stops at 42 columns by 8 rows. `esc` before you let go puts the edge back, and a double-click on it makes the two panes the same size. The sizes are kept over a restart, as they are with the keys.
+
 The quick keys do most of this. To change several things in a row, press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
 
 | Key | Action |
@@ -599,7 +603,7 @@ The quick keys do most of this. To change several things in a row, press `ctrl+b
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in the sessions list, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in the sessions list, and so does adding one. If the tab that fills the panel closes, you go to another pane of its split and see the rest again. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
