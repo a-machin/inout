@@ -558,8 +558,8 @@ func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
 	p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
 	p.rewind(true)
 	p.input(key("v"), key("Y"))
-	if p.m.copy != nil || !p.m.pastSent.on {
-		t.Fatalf("still rewound %v, sent %v", p.m.copy != nil, p.m.pastSent.on)
+	if p.m.copy != nil || p.m.pastSent.plugin == "" {
+		t.Fatalf("still rewound %v, sent %q", p.m.copy != nil, p.m.pastSent.plugin)
 	}
 	p.input(key("x"))
 	if len(p.got) != 0 {
@@ -609,8 +609,8 @@ func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
 			plugin(p)
 			h := p.m.dock.in
 			p.rewind(true)
-			if press(p, "v", "Y"); !h || !p.m.pastSent.on {
-				t.Fatalf("in the strip %v, sent %v", h, p.m.pastSent.on)
+			if press(p, "v", "Y"); !h || p.m.pastSent.plugin == "" {
+				t.Fatalf("in the strip %v, sent %q", h, p.m.pastSent.plugin)
 			}
 			return p
 		},
@@ -641,6 +641,53 @@ func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
 			p := startPastTable(t)
 			p.rewind(false)
 			press(p, "ctrl+b", "f12")
+			return p
+		},
+		"the prefix, and a move to a pane there isn't": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b", "up")
+			return p
+		},
+		"the prefix, and an action with nothing to do": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b", "=")
+			return p
+		},
+		"the prefix, and a paste": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b")
+			p.input(tea.PasteMsg{Content: "rm -r recipes"})
+			return p
+		},
+		"the prefix, and the mouse": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b")
+			p.now = p.now.Add(300 * time.Millisecond)
+			p.input(p.inputs()["wheel up"]...)
+			p.input(p.inputs()["a click"]...)
+			press(p, "esc")
+			return p
+		},
+		"the prefix, from the strip": func(t *testing.T) *pastTable {
+			p := strip(t)
+			p.rewind(false)
+			press(p, "ctrl+b", "esc")
+			return p
+		},
+		"sent to a plugin, and another's float opens": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			plugin(p)
+			p.rewind(true)
+			press(p, "v", "Y")
+			p.m.shell.float = &spaceFloat{owner: "a", tab: "b"}
+			if p.m.pastSent.opened(p.m) {
+				t.Error("it counts as the plugin's own")
+			}
+			p.m.shell.float = nil
 			return p
 		},
 		"the prefix, let go just after a copy": func(t *testing.T) *pastTable {
@@ -675,6 +722,29 @@ func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
 			p.settled()
 			if len(p.got) != 0 {
 				t.Errorf("programs were given %v", p.got)
+			}
+		})
+	}
+}
+
+// The prefix from a past screen still does what it does: what it opens or goes to
+// has the keys at once.
+func TestThePrefixFromAPastScreenStillWorks(t *testing.T) {
+	for name, c := range map[string]struct {
+		key string
+		ok  func(m *Model) bool
+	}{
+		"the palette":  {":", func(m *Model) bool { return m.paletteUp() }},
+		"another tab":  {"2", func(m *Model) bool { return m.focused == "b" }},
+		"a new tab":    {"c", func(m *Model) bool { return m.forTab() }},
+		"rewind again": {"]", func(m *Model) bool { return m.stepping() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := startPastTable(t)
+			p.rewind(false)
+			p.input(key("ctrl+b"), key(c.key))
+			if !c.ok(p.m) || !p.m.stoppedAt.IsZero() {
+				t.Errorf("done %v, typing stopped %v: %q", c.ok(p.m), !p.m.stoppedAt.IsZero(), p.m.notice)
 			}
 		})
 	}

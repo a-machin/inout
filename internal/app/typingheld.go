@@ -185,8 +185,6 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			m.mode, m.popupShown = modeTab, false
 			if a, _ := m.keymap.AfterPrefix(k.String()); a == keys.Rewind {
 				m.stopForPast(cantRewind)
-			} else if m.pastPrefix {
-				m.stopForPast(backToNow)
 			}
 			return
 		}
@@ -212,7 +210,8 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			return // a step through what's past, never the program's
 		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
-			m.mode, m.popupShown, m.pastPrefix = modePrefix, true, m.past == pastOn // it may be a while
+			m.prefixFromPast()
+			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return
 		}
 		if a, ok := m.direct(k.String()); ok {

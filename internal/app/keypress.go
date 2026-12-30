@@ -150,9 +150,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			if k != "esc" { // esc is how you let go of the prefix
 				m.notice = shortKey(m.keymap.Prefix()) + " " + shortKey(k) + " does nothing. " + m.keyOr(keys.Help) + " shows every key"
 			}
-			if m.pastPrefix {
-				m.stopForPast(cmp.Or(m.notice, backToNow))
-			}
 			return nil
 		}
 		if m.stripKeyLeaves(a) {
@@ -248,7 +245,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 
 // startPrefix goes into prefix mode, with the key popup after its delay.
 func (m *Model) startPrefix() tea.Cmd {
-	m.mode, m.pastPrefix = modePrefix, m.past == pastOn
+	m.prefixFromPast()
+	m.mode = modePrefix
 	m.prefixSeq++
 	if m.set.KeyPopup.DelayMs <= 0 {
 		m.popupShown = true

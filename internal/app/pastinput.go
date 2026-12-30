@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -49,6 +50,9 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 	}
 	if m.leavingStill(msg) {
 		return pastOver
+	}
+	if _, paste := msg.(tea.PasteMsg); m.mode == modePrefix && m.pastPrefix != "" && (paste || isMouse && m.overSessions(mouse.Mouse().X, mouse.Mouse().Y)) {
+		return pastOn // the prefix has left rewinding, and nothing shows it yet
 	}
 	return m.endedStill(msg)
 }
@@ -135,7 +139,7 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 // with nothing of InOut's over them.
 func (m *Model) overSessions(x, y int) bool {
 	f := m.shell.float
-	return m.mode == modeTab && !m.overToast(x, y) && (within(m.shellLayout().Term, x, y) || f != nil && within(m.slotRect(f), x, y))
+	return (m.mode == modeTab || m.mode == modePrefix) && !m.overToast(x, y) && (within(m.shellLayout().Term, x, y) || f != nil && within(m.slotRect(f), x, y))
 }
 
 // toProgram gives tab id's program, "" for the focused terminal's, a key, a
@@ -186,6 +190,7 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 	was, notice := m.copy != nil && m.copy.past != nil, m.notice
 	cmd := m.update(msg)
 	m.past = pastNo
+	m.prefixDone()
 	if was && (m.copy == nil || m.copy.past == nil) {
 		m.rewindGone(notice, msg)
 	}
@@ -210,7 +215,7 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 	const redrawn = "Rewinding stopped: the session has redrawn"
 	if m.leftWith.took {
 		stop(backToNow)
-		m.pastSent = pastSent{on: m.leftWith.sent, over: m.shell.float}
+		m.pastSent = pastSent{plugin: m.leftWith.sent, over: m.shell.float}
 		return
 	}
 	switch msg := msg.(type) {
@@ -238,6 +243,28 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 // says so.
 const backToNow = "Back to now"
 
+// prefixFromPast notes, as the prefix is pressed, where the keys are if that was
+// at a past screen or just after one.
+func (m *Model) prefixFromPast() {
+	m.pastPrefix = ""
+	if m.past == pastOn {
+		m.pastPrefix = m.keysTab()
+	}
+}
+
+// prefixDone follows the prefix from a past screen with what came of it. When
+// it's let go, or does something that leaves the keys with the same program,
+// typing stops: Ash may think the past screen is still up.
+func (m *Model) prefixDone() {
+	if m.pastPrefix == "" || m.mode == modePrefix {
+		return
+	}
+	if m.keysTab() == m.pastPrefix && !m.onTheWay() && !m.scopeComing() {
+		m.stopForPast(cmp.Or(m.notice, backToNow))
+	}
+	m.pastPrefix = ""
+}
+
 // stopForPast stops Ash's typing, saying why, with nothing held for a program:
 // what they press next is for a past screen.
 func (m *Model) stopForPast(why string) {
@@ -255,21 +282,22 @@ type pastMouse struct {
 
 // leftWith is what the message in hand took from a past screen, which ends it.
 type leftWith struct {
-	took bool // it copied, pinned or sent some of it
-	sent bool // to a plugin
+	took bool   // it copied, pinned or sent some of it
+	sent string // the plugin it was sent to
 }
 
-// pastSent is that some of a past screen has just gone to a plugin, which may
+// pastSent is the plugin that some of a past screen has just gone to, which may
 // open something for Ash to type in. over is the float there was then.
 type pastSent struct {
-	on   bool
-	over Float
+	plugin string
+	over   Float
 }
 
 // opened reports whether it has. Where the keys are otherwise says nothing: they
-// may have been elsewhere before, or an agent has moved the window.
+// may have been elsewhere before, an agent may have moved the window, and
+// another plugin's float may have been waiting to open.
 func (s pastSent) opened(m *Model) bool {
-	return s.on && (m.shell.float != nil && m.shell.float != s.over || m.typing())
+	return s.plugin != "" && (m.shell.float != s.over && m.pluginUp() == s.plugin || m.typing())
 }
 
 // leftPast is the key Ash left rewinding with.
