@@ -681,8 +681,7 @@ const notTakingInput = "the tab isn't taking input"
 // the tab isn't taking input, or is asleep, which wakes it.
 func (s *Server) typeInto(id, text string, enter bool) error {
 	if !s.up(id) {
-		s.wakeAsleep(id)
-		return errAsleep
+		return s.whyAsleep(id)
 	}
 	if t := s.tabs.Get(id); t != nil {
 		if why := untypable(t, text); why != nil {

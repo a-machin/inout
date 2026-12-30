@@ -415,7 +415,11 @@ func (c *client) handle(m protocol.Message) bool {
 		k := m.Key.UV()
 		if t := c.srv.tabs.Get(m.Tab); t != nil && t.Record.Asleep && k.Mod&uv.ModCtrl != 0 {
 			// Kept for its Claude, a ctrl+c would end it as it starts.
-			c.srv.wakeAsleep(m.Tab)
+			if c.srv.asksWhere(m.Tab) {
+				go c.srv.askWhere(m.Tab, c)
+			} else {
+				c.srv.wakeAsleep(m.Tab)
+			}
 			return true
 		}
 		if endsProgram(k) {
@@ -487,6 +491,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c) // A asked here
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
+	case protocol.TypeOpenWhere:
+		go c.openWhere(m)
 	case protocol.TypeNew:
 		if m.FloatShell {
 			// In the project's folder, or the one open's for a global shell.
@@ -868,10 +874,12 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	changed := map[string]*view{}
+	came := map[string]bool{} // those it wasn't showing
 	for id, st := range want {
 		v := c.views[id]
 		if v == nil {
 			v = c.startView(id)
+			came[id] = true
 		} else if v.cols == st.Cols && v.rows == st.Rows {
 			continue
 		}
@@ -899,6 +907,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 			left = append(left, st.Tab) // as with covered, for these alone
 		}
 	}
+	uncovered := c.covered && !covered
 	first := !c.shown
 	c.shown = true
 	focusedWas := c.focused
@@ -952,7 +961,14 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 				v.redraw()
 			}
 		})
-		c.srv.wakeIfShown(id)
+		if came[id] || !c.srv.asksWhere(id) { // one they left asleep isn't asked about for a resize
+			c.srv.wakeIfIn(id, c)
+		}
+	}
+	if uncovered { // it couldn't be asked about, nor woken, under the page
+		for id := range want {
+			c.srv.wakeIfIn(id, c)
+		}
 	}
 }
 
@@ -1116,6 +1132,12 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
 	c.srv.used(c)
+	if c.srv.asksWhere(id) {
+		if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
+			go c.srv.askWhere(id, c) // again, for one they left asleep
+		}
+		return ""
+	}
 	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
 		if !in.untilStarted(c.srv, typed) {

@@ -207,6 +207,9 @@ func notYet(t *Tab, err error) error {
 // error is why it wasn't sent.
 func (s *Server) typeToAgent(id, text string, may func(*Tab) error) error {
 	if !s.up(id) {
+		if s.asksWhere(id) {
+			return s.whyAsleep(id)
+		}
 		return errAsleep
 	}
 	if t := s.tabs.Get(id); t != nil { // the last key may still be being drawn

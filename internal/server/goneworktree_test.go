@@ -1,0 +1,478 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// kilnTree is a repo on branch oven with a worktree on kiln-fix beside it,
+// which has a commit of its own.
+func kilnTree(t *testing.T) (repo, tree string) {
+	t.Helper()
+	repo = gitRepo(t, "oven")
+	tree = repo + "-kiln-fix"
+	gitIn(t, repo, "worktree", "add", "-q", tree, "-b", "kiln-fix")
+	must(t, os.WriteFile(filepath.Join(tree, "glaze"), []byte("blue\n"), 0o600))
+	gitIn(t, tree, "add", "glaze")
+	gitIn(t, tree, "commit", "-q", "-m", "The glaze")
+	t.Cleanup(func() { os.RemoveAll(tree) })
+	return repo, tree
+}
+
+// sleeperIn is sleeper, asleep, whose folder is a worktree that has gone since.
+func sleeperIn(t *testing.T, script string) (srv *Server, ts *Tabs, id, repo, tree string) {
+	t.Helper()
+	srv, ts, id, _ = sleeper(t)
+	wakesInto(t, strings.Replace(script, "WOKEN", wokenCat(), 1)) // now, as it goes by the folder sleeper made
+	repo, tree = kilnTree(t)
+	srv.sleepIdle(later2h())
+	if !asleep(ts, id) {
+		t.Fatal("it isn't asleep")
+	}
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = tree, repo; return true })
+	ts.refreshFacts(id, false)
+	gitIn(t, repo, "worktree", "remove", tree)
+	time.Sleep(2 * glance) // for what going to sleep looks at
+	return srv, ts, id, repo, tree
+}
+
+// A sleeping session whose worktree has gone isn't woken by a forum post: it
+// would carry on in the main checkout, on another branch, not knowing. It
+// stays asleep, says why, and the post is still to come.
+func TestNothingWakesASessionWhoseWorktreeHasGone(t *testing.T) {
+	srv, ts, id, _, tree := sleeperIn(t, drawBox+"; WOKEN")
+	_, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
+	must(t, err)
+	eventually(t, busy, "it to need the user", func() bool {
+		c := ts.Get(id).Record.Claude
+		return strings.Contains(c.Look, "worktree has gone") || !asleep(ts, id)
+	})
+	time.Sleep(time.Second)
+	if r := ts.Get(id).Record; !r.Asleep || r.Cwd != tree {
+		t.Fatalf("asleep %v in %s", r.Asleep, r.Cwd)
+	}
+	if n := notes(t); len(n) != 0 {
+		t.Fatalf("typed %v", n)
+	}
+}
+
+// One that was running when the Mac stopped comes back asleep, not started in
+// the main checkout, and needs the user. One that was asleep already comes
+// back as it was.
+func TestComingBackWithTheWorktreeGone(t *testing.T) {
+	const session = "11111111-2222-4333-8444-555555555555"
+	for name, rec := range map[string]store.TabRecord{
+		"running":    {Kind: "claude", ClaudeSession: session, Claude: &claude.Session{ID: session, State: claude.Working, PID: 4242}},
+		"asleep":     {Kind: "claude", ClaudeSession: session, Asleep: true, Claude: &claude.Session{ID: session, State: claude.Done}},
+		"in a shell": {Kind: "shell", Resume: session},
+	} {
+		dir := setup(t)
+		fakeClaude(t, dir)
+		ts := newTabs(t)
+		ts.claudeHome = dir
+		talk(t, dir, session)
+		repo, tree := goneWorktree(t, dir)
+		rec.ID, rec.Name, rec.Cwd, rec.Repo = "was", "Fix the kiln", tree, repo
+		back, _ := ts.restored(rec)
+		if !back.Asleep || back.Cwd != tree || back.Repo != repo || back.Kind != "claude" || back.Claude == nil || back.Claude.ID != session || back.Claude.PID != 0 {
+			t.Errorf("%s came back as %+v", name, back)
+			continue
+		}
+		if flagged := back.Claude.Look != ""; flagged != (name != "asleep") {
+			t.Errorf("%s: flagged %v", name, flagged)
+		}
+		if name == "running" && back.Claude.State != "" {
+			t.Errorf("it's asleep and %s", back.Claude.State)
+		}
+		if again := restartRecord(rec); name != "asleep" && (!again.Asleep || again.Cwd != tree) {
+			t.Errorf("%s, reloaded, is %+v", name, again)
+		}
+		// Its folder wasn't a worktree: it carries on in the main folder.
+		rec.Cwd = filepath.Join(repo, "docs")
+		if back, _ := ts.restored(rec); back.Cwd != repo || back.Asleep != (name == "asleep") {
+			t.Errorf("%s in a folder of the repo came back in %s, asleep %v", name, back.Cwd, back.Asleep)
+		}
+	}
+}
+
+// talk writes a conversation Claude Code kept in home.
+func talk(t *testing.T, home, session string) {
+	t.Helper()
+	talks := filepath.Join(home, ".claude", "projects", "-src-kiln-fix")
+	must(t, os.MkdirAll(talks, 0o700))
+	must(t, os.WriteFile(filepath.Join(talks, session+".jsonl"), []byte("{}\n"), 0o600))
+}
+
+// An agent, or inout tab reopen, can't open one whose worktree has gone: it
+// stays closed and they're told whose it is to say where.
+func TestReopeningByACommandWithTheWorktreeGone(t *testing.T) {
+	const session = "11111111-2222-4333-8444-555555555555"
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	ts.claudeHome = dir
+	talk(t, dir, session)
+	repo, tree := goneWorktree(t, dir)
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "was", Name: "Fix the kiln", Kind: "claude", ClaudeSession: session, Cwd: tree, Repo: repo}, At: time.Now().Unix()})
+	_, err := ts.Reopen("was", 0, "")
+	if err == nil || !strings.Contains(err.Error(), "worktree") || !slices.Equal(closedIDs(ts), []string{"was"}) {
+		t.Fatalf("it gave %v, closed %v", err, closedIDs(ts))
+	}
+}
+
+// goTo has window c go to tab id, and gives the question it's asked.
+func goTo(t *testing.T, c *testClient, id string) protocol.Message {
+	t.Helper()
+	c.show(id, 80, 24, id)
+	return c.next("the question", func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone && m.Open })
+}
+
+func choices(m protocol.Message) string {
+	var keys []string
+	for _, c := range m.Choices {
+		keys = append(keys, c.Key)
+	}
+	return strings.Join(keys, " ")
+}
+
+// Going to it asks where it opens. The worktree made again has its branch and
+// what was committed, and the post that waited reaches the session there.
+func TestMakingTheWorktreeAgain(t *testing.T) {
+	for _, how := range []string{"removed with git", "deleted by hand"} {
+		t.Run(how, func(t *testing.T) {
+			srv, ts, id, repo, tree := sleeperIn(t, drawBox+"; WOKEN")
+			if how == "deleted by hand" { // git still has it down as there
+				gitIn(t, repo, "worktree", "add", "-q", tree, "kiln-fix")
+				must(t, os.RemoveAll(tree))
+			}
+			p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
+			must(t, err)
+			other := mustNew(t, ts, "shell", repo, "")
+			c := pipeClient(t, srv)
+			c.hello()
+			ask := goTo(t, c, id)
+			if choices(ask) != "worktree main" || !strings.Contains(ask.Text, "branch kiln-fix is still there") || !strings.Contains(ask.Text, "which is on oven") {
+				t.Fatalf("asked %+v", ask)
+			}
+			if !asleep(ts, id) {
+				t.Fatal("it woke before the answer")
+			}
+			c.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: id, Choice: protocol.OpenInWorktree})
+			eventually(t, busy, "it to wake", func() bool { return ts.Get(id).Record.Waking && atEmptyPrompt(srv.screen(id)) })
+			if got := branchOf(tree); got != "kiln-fix" {
+				t.Errorf("the worktree is on %q", got)
+			}
+			if b, _ := os.ReadFile(filepath.Join(tree, "glaze")); string(b) != "blue\n" {
+				t.Errorf("its file has %q", b)
+			}
+			r := ts.Get(id).Record
+			if r.Cwd != tree || r.Repo != repo || !strings.Contains(r.StartNote, "made it again on its branch kiln-fix") {
+				t.Errorf("it's in %s, told %q", r.Cwd, r.StartNote)
+			}
+			c.pick(other, 80, 24, other) // away from it, so the post may be typed
+			hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+			waitWoken(t, wakeText(p))
+			if got := ts.Get(id).Record.StartNote; got != "" {
+				t.Errorf("it would be told again: %q", got)
+			}
+		})
+	}
+}
+
+// In the main folder instead, the session is told, as nothing in its
+// conversation says so.
+func TestOpeningInTheMainFolderTellsTheSession(t *testing.T) {
+	srv, ts, id, repo, tree := sleeperIn(t, `printf '%s' "$INOUT_START_NOTE" > "$INOUT_STATE_DIR/told"; `+drawBox+"; exec cat")
+	c := pipeClient(t, srv)
+	c.hello()
+	goTo(t, c, id)
+	c.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: id, Choice: protocol.OpenInMain})
+	told := ""
+	eventually(t, busy, "it to be told", func() bool {
+		b, _ := os.ReadFile(filepath.Join(os.Getenv("INOUT_STATE_DIR"), "told"))
+		told = string(b)
+		return told != ""
+	})
+	for _, want := range []string{tree + " (branch kiln-fix) has gone", "opened it in " + repo, "on oven, which isn't the branch you were on", "Don't edit or commit"} {
+		if !strings.Contains(told, want) {
+			t.Errorf("it's told %q, without %q", told, want)
+		}
+	}
+	if r := ts.Get(id).Record; r.Cwd != repo || r.Worktree != nil {
+		t.Errorf("it's in %s of %+v", r.Cwd, r.Worktree)
+	}
+	if isFolder(tree) {
+		t.Error("the worktree was made too")
+	}
+}
+
+// Left asleep, it stays so with nothing said for each thing that comes, isn't
+// asked about for a resize, and is when a key is typed at it.
+func TestLeavingItAsleep(t *testing.T) {
+	srv, ts, id, repo, _ := sleeperIn(t, drawBox+"; WOKEN")
+	other := mustNew(t, ts, "shell", repo, "")
+	c := pipeClient(t, srv)
+	c.hello()
+	goTo(t, c, id)
+	c.show(id, 90, 30, id)
+	c.none("a question for a resize", 2*glance, func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone })
+	c.typeText(id, "h")
+	c.next("the question again", func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone && m.Open })
+	c.none("a third question", 2*glance, func(m protocol.Message) bool { return m.Type == protocol.TypeFolderGone })
+	if !asleep(ts, id) || len(notes(t)) != 0 {
+		t.Fatal("it was woken")
+	}
+	c.pick(other, 80, 24, other)
+	eventually(t, busy, "the window to have left", func() bool { return !srv.shownInWindow(id) })
+	flags := 0
+	for range 3 {
+		srv.wakeAsleep(id)
+		time.Sleep(200 * time.Millisecond)
+		if srv.tabs.takeLook(id) != "" {
+			flags++
+		}
+	}
+	if flags != 1 {
+		t.Errorf("flagged %d times", flags)
+	}
+	if err := srv.typeInto(id, "hello", true); err != errTreeGone {
+		t.Errorf("an agent typing into it is told %v", err)
+	}
+}
+
+// Without its branch, or with that checked out somewhere else, the worktree
+// can't be made again, and the question says why.
+func TestAWorktreeThatCantBeMadeAgain(t *testing.T) {
+	repo, tree := kilnTree(t)
+	rec := store.TabRecord{ID: "was", Name: "Fix the kiln", Kind: "claude", Cwd: tree, Repo: repo}
+	ts := newTabs(t)
+	ask := func() (protocol.Message, error) {
+		q := ts.whereGone(rec, repo).question()
+		_, err := ts.remakeTree(rec, nil)
+		return q, err
+	}
+	must(t, os.RemoveAll(tree))
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "worktree main" || !strings.Contains(q.Text, "kiln-fix is still there") {
+		t.Errorf("with only git knowing its branch, asked %+v", q)
+	}
+	gitIn(t, repo, "worktree", "prune")
+	if q, err := ask(); choices(q) != "main" || !strings.Contains(q.Text, "doesn't know which branch") || err == nil {
+		t.Errorf("with its branch not known, asked %+v, %v", q, err)
+	}
+	rec.Worktree = &store.Worktree{Dir: tree, Branch: "kiln-fix"}
+	gitIn(t, repo, "checkout", "-q", "kiln-fix")
+	if q, err := ask(); choices(q) != "main" || !strings.Contains(q.Text, "kiln-fix is checked out in") || err == nil {
+		t.Errorf("with its branch in use, asked %+v, %v", q, err)
+	}
+	gitIn(t, repo, "checkout", "-q", "oven")
+	gitIn(t, repo, "branch", "-q", "-D", "kiln-fix")
+	if q, err := ask(); choices(q) != "main" || !strings.Contains(q.Text, "kiln-fix has gone too") || err == nil {
+		t.Errorf("with its branch gone, asked %+v, %v", q, err)
+	}
+	if isFolder(tree) {
+		t.Error("it was made all the same")
+	}
+}
+
+// What a tab's record keeps of its worktree, which outlives it: also one inside
+// the repo's main folder, and while git is part way through taking it away.
+func TestATabKeepsItsWorktree(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	repo := gitRepo(t, "oven")
+	tree := filepath.Join(repo, "trees", "kiln-fix")
+	gitIn(t, repo, "worktree", "add", "-q", tree, "-b", "kiln-fix")
+	sub := filepath.Join(tree, "docs")
+	must(t, os.Mkdir(sub, 0o700))
+	id := mustNew(t, ts, "shell", dir, "")
+	in := func(cwd string) *store.Worktree {
+		ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = cwd, repo; return true })
+		ts.keepTree(id, cwd)
+		return ts.Get(id).Record.Worktree
+	}
+	if w := in(sub); w == nil || w.Dir != tree || w.Branch != "kiln-fix" {
+		t.Fatalf("it keeps %+v", w)
+	}
+	git := filepath.Join(tree, ".git")
+	must(t, os.Rename(git, git+"-was"))
+	if w := in(sub); w == nil {
+		t.Fatal("it was forgotten as its files went")
+	}
+	must(t, os.Rename(git+"-was", git))
+	r := ts.Get(id).Record
+	must(t, os.Remove(sub))
+	r.Cwd = sub
+	if dir, gone := insteadOf(r); !gone || dir != tree {
+		t.Errorf("with the worktree there it opens in %s", dir)
+	}
+	if _, gone := goneTree(r); gone {
+		t.Error("the worktree is said to have gone")
+	}
+	must(t, os.RemoveAll(tree))
+	if w, gone := goneTree(r); !gone || w.Dir != tree {
+		t.Errorf("the worktree has gone: %v, %+v", gone, w)
+	}
+	if w := in(repo); w != nil {
+		t.Errorf("in the main folder it keeps %+v", w)
+	}
+}
+
+// Another agent comes back asleep too, and its first message says where it is,
+// as it has no hook to be told by.
+func TestAnotherAgentWithItsWorktreeGone(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id := codexTab(t, ts, dir, "1B1", true)
+	repo, tree := kilnTree(t)
+	must(t, os.RemoveAll(tree))
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo, r.AgentSession = tree, repo, "c-1"; return true })
+	back, _ := ts.restored(ts.Get(id).Record)
+	if !back.Asleep || back.Kind != agentKind || back.Cwd != tree || back.AgentSession != "c-1" {
+		t.Fatalf("it came back as %+v", back)
+	}
+	must(t, ts.Renew(id, restartRecord))
+	if r := ts.Get(id).Record; !r.Asleep || r.Kind != agentKind {
+		t.Fatalf("reloaded, it's %+v", r)
+	}
+	if err := srv.typeToAgent(id, "hello", nil); err != errTreeGone {
+		t.Errorf("typing into it gives %v", err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	goTo(t, c, id)
+	c.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: id, Choice: protocol.OpenInMain})
+	eventually(t, busy, "it to be started", func() bool { return !asleep(ts, id) })
+	r := ts.Get(id).Record
+	if line := strings.Join(r.Argv, " "); r.Waking || r.Kind != agentKind || r.Cwd != repo || !strings.Contains(line, "c-1") || !strings.Contains(line, "has gone") || r.StartNote != "" {
+		t.Errorf("it runs %q in %s, waking %v, to be told %q", r.Argv, r.Cwd, r.Waking, r.StartNote)
+	}
+}
+
+// A build or a dev server can leave a folder where the worktree was. That isn't
+// the worktree: with it inside the repo, git there would mean the main checkout.
+func TestAFolderLeftWhereTheWorktreeWas(t *testing.T) {
+	repo, tree := kilnTree(t)
+	ts := newTabs(t)
+	rec := store.TabRecord{ID: "was", Name: "Fix the kiln", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}
+	if _, gone := goneTree(rec); gone {
+		t.Fatal("it's there")
+	}
+	gitIn(t, repo, "worktree", "remove", tree)
+	must(t, os.Mkdir(tree, 0o700))
+	if _, gone := goneTree(rec); !gone {
+		t.Fatal("an empty folder is taken for it")
+	}
+	cache := filepath.Join(tree, "cache")
+	must(t, os.WriteFile(cache, nil, 0o600))
+	if q := ts.whereGone(rec, repo).question(); choices(q) != "main" || !strings.Contains(q.Text, "other files in it") {
+		t.Errorf("asked %+v", q)
+	}
+	if _, err := ts.remakeTree(rec, nil); err == nil {
+		t.Error("it was made over them")
+	}
+	must(t, os.Remove(cache))
+	if made, err := ts.remakeTree(rec, nil); err != nil || branchOf(tree) != "kiln-fix" || made.StartNote == "" {
+		t.Errorf("in an empty folder: %+v, %v", made, err)
+	}
+}
+
+// Git's own record of a worktree is left alone when its folder may only be out
+// of reach, on a disk that isn't connected.
+func TestAWorktreeOutOfReach(t *testing.T) {
+	repo, _ := kilnTree(t)
+	disk := filepath.Join(t.TempDir(), "disk")
+	tree := filepath.Join(disk, "vent")
+	gitIn(t, repo, "worktree", "add", "-q", tree, "-b", "vent")
+	rec := store.TabRecord{ID: "was", Name: "Fix the vent", Kind: "claude", Asleep: true, Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "vent"}}
+	ts := newTabs(t)
+	must(t, os.Rename(disk, disk+"-away"))
+	cant := func(why string) {
+		t.Helper()
+		if q := ts.whereGone(rec, repo).question(); choices(q) != "main" || !strings.Contains(q.Text, why) {
+			t.Errorf("asked %+v", q)
+		}
+		if _, err := ts.remakeTree(rec, nil); err == nil {
+			t.Error("it was made again")
+		}
+	}
+	cant("a disk that isn't connected")
+	must(t, os.Mkdir(disk, 0o700))
+	gitIn(t, repo, "worktree", "lock", tree)
+	cant("locked")
+	must(t, os.Remove(disk))
+	must(t, os.Rename(disk+"-away", disk))
+	if _, gone := goneTree(rec); gone || branchOf(tree) != "vent" {
+		t.Errorf("back again it's gone %v, on %q", gone, branchOf(tree))
+	}
+}
+
+// While git is still filling the folder nothing starts the session in it, and
+// it's told once it does start.
+func TestNothingStartsInAHalfMadeWorktree(t *testing.T) {
+	srv, ts, id, repo, tree := sleeperIn(t, drawBox+"; WOKEN")
+	done := filepath.Join(repo, "done")
+	must(t, os.WriteFile(filepath.Join(repo, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\nwhile [ ! -e '"+done+"' ]; do sleep 0.05; done\n"), 0o700))
+	c := pipeClient(t, srv)
+	c.hello()
+	goTo(t, c, id)
+	c.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: id, Choice: protocol.OpenInWorktree})
+	eventually(t, busy, "git to be filling it", func() bool { return branchOf(tree) == "kiln-fix" })
+	srv.wakeAsleep(id)
+	c.send(protocol.Message{Type: protocol.TypeOpenWhere, Tab: id, Choice: protocol.OpenInMain}) // too late
+	time.Sleep(time.Second)
+	if r := ts.Get(id).Record; !r.Asleep {
+		t.Error("it started before git was done")
+	}
+	must(t, os.WriteFile(done, nil, 0o600))
+	eventually(t, busy, "it to wake", func() bool { return !asleep(ts, id) })
+	if r := ts.Get(id).Record; r.Cwd != tree || !strings.Contains(r.StartNote, "made it again") {
+		t.Errorf("it's in %s, told %q", r.Cwd, r.StartNote)
+	}
+}
+
+// Only a session is told, and another agent once: its program starting again
+// later isn't news.
+func TestWhoIsToldOfTheWorktree(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	repo, tree := kilnTree(t)
+	must(t, os.RemoveAll(tree))
+	made, err := ts.remakeTree(store.TabRecord{ID: "was", Name: "zsh", Kind: "shell", Cwd: tree, Repo: repo, Worktree: &store.Worktree{Dir: tree, Branch: "kiln-fix"}}, nil)
+	if err != nil || made.StartNote != "" {
+		t.Errorf("a shell: %q, %v", made.StartNote, err)
+	}
+	r := srv.tabs.Get(codexTab(t, ts, dir, "1B1", true)).Record
+	r.AgentSession, r.StartNote = "c-1", "It has moved."
+	r = ts.agentAgain(r)
+	if line := strings.Join(r.Argv, " "); !strings.Contains(line, "It has moved.") || r.StartNote != "" {
+		t.Errorf("it runs %q, and would be told %q again", line, r.StartNote)
+	}
+}
+
+// Records from before the worktree was kept in them.
+func TestAnOlderRecordsWorktree(t *testing.T) {
+	repo, tree := kilnTree(t)
+	ts := newTabs(t)
+	inside := filepath.Join(repo, ".claude", "worktrees", "vent")
+	if w, gone := goneTree(store.TabRecord{Cwd: filepath.Join(inside, "docs"), Repo: repo}); !gone || w.Dir != inside {
+		t.Errorf("inside the repo: %+v, gone %v", w, gone)
+	}
+	rec := store.TabRecord{ID: "was", Kind: "claude", Asleep: true, Cwd: filepath.Join(tree, "docs"), Repo: repo}
+	if _, gone := goneTree(rec); gone {
+		t.Error("only the folder in it has gone")
+	}
+	if dir, gone := insteadOf(rec); !gone || dir != tree {
+		t.Errorf("it opens in %s", dir)
+	}
+	must(t, os.RemoveAll(tree))
+	if made, err := ts.remakeTree(rec, nil); err != nil || made.Cwd != tree || branchOf(tree) != "kiln-fix" {
+		t.Errorf("made again: %+v, %v", made, err)
+	}
+}

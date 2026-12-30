@@ -179,6 +179,9 @@ type wakeFacts struct {
 	Left time.Time
 	// Looking is lookLater being about to see whether it can be typed into.
 	Looking bool
+	// ToldGone is the user having been told that its worktree has gone, so it
+	// can't be woken.
+	ToldGone bool
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and

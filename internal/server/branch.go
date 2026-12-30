@@ -11,34 +11,44 @@ import (
 // repo or anything can't be read. It reads the files rather than running
 // git, so it is cheap enough to ask every couple of seconds.
 func branchOf(cwd string) string {
-	if cwd == "" {
+	_, gitdir := gitDirOf(cwd)
+	if gitdir == "" {
 		return ""
+	}
+	return headOf(gitdir)
+}
+
+// gitDirOf is the top folder of the checkout cwd is in and where git keeps that
+// checkout's HEAD, both "" when it's in none or that can't be read.
+func gitDirOf(cwd string) (top, gitdir string) {
+	if cwd == "" {
+		return "", ""
 	}
 	dir := filepath.Clean(cwd)
 	for {
 		dotgit := filepath.Join(dir, ".git")
 		if info, err := os.Lstat(dotgit); err == nil {
-			gitdir := dotgit
-			if !info.IsDir() {
-				// A worktree or submodule: .git is a file, "gitdir: <path>".
-				data, err := os.ReadFile(dotgit)
-				if err != nil {
-					return ""
-				}
-				path, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
-				if !ok {
-					return ""
-				}
-				gitdir = strings.TrimSpace(path)
-				if !filepath.IsAbs(gitdir) {
-					gitdir = filepath.Join(dir, gitdir)
-				}
+			if info.IsDir() {
+				return dir, dotgit
 			}
-			return headOf(gitdir)
+			// A worktree or submodule: .git is a file, "gitdir: <path>".
+			data, err := os.ReadFile(dotgit)
+			if err != nil {
+				return "", ""
+			}
+			path, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+			if !ok {
+				return "", ""
+			}
+			path = strings.TrimSpace(path)
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(dir, path)
+			}
+			return dir, path
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return ""
+			return "", ""
 		}
 		dir = parent
 	}

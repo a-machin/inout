@@ -88,7 +88,7 @@ func (ts *Tabs) retryResumes(reopened func(Reopened)) {
 		if !ts.canRetry(r) {
 			continue
 		}
-		got, err := ts.reopen(id, 0, "", true, false)
+		got, err := ts.reopen(id, 0, "", true, whereItWas)
 		if errors.Is(err, errStopping) || errors.Is(err, errStillComing) {
 			mark(true) // its Claude was never started, so the next start tries it
 			continue

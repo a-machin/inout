@@ -68,6 +68,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// One started from inside a session InOut reopened has that session's
 	// mark, and every tab it starts would be told it was reopened too.
 	os.Unsetenv("INOUT_RESTARTED")
+	os.Unsetenv("INOUT_START_NOTE")
+	os.Unsetenv("INOUT_START_NOTE_FOR")
 	// Held until this server has let go of its tabs and saved them, so a
 	// successor started by a restart reads what this one saved.
 	unlock, err := lockServer(ctx, socket)
@@ -809,6 +811,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onSaid(s.saidMoved)
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
+	tabs.onBranches(func(id string) string { return s.away.branches()[id].Name }, s.spend)
 	tabs.onProjects(s.projectOpen)
 	tabs.onReopening(s.carryMarks)
 	tabs.onArchived(s.projectArchived)

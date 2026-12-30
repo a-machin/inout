@@ -287,13 +287,9 @@ const answerGap = "   "
 // confirmAnswers is the rows of answers under the showing question, the last
 // ones in its box: all on one, or one each when that's over limit cells.
 func (m *Model) confirmAnswers(limit int) [][]confirmAnswer {
-	yes, no := confirmAnswer{"y", "y", m.confirm.yesLabel}, confirmAnswer{"n", "n / esc", m.confirm.noLabel}
+	all := m.confirm.answers()
 	if m.askCut() {
-		yes.label = typingTooBig
-	}
-	all := []confirmAnswer{yes, no}
-	if m.confirm.other != "" {
-		all = append(all, m.confirm.otherAnswer())
+		all[0].label = typingTooBig
 	}
 	if answersWidth(all) <= limit {
 		return [][]confirmAnswer{all}
@@ -312,6 +308,19 @@ func answersWidth(all []confirmAnswer) int {
 		w += a.width()
 	}
 	return w
+}
+
+// answers is all c's answers, y first.
+func (c *confirmation) answers() []confirmAnswer {
+	all := []confirmAnswer{{"y", "y", c.yesLabel}}
+	if c.mainLabel != "" {
+		all = append(all, confirmAnswer{"m", "m", c.mainLabel})
+	}
+	all = append(all, confirmAnswer{"n", "n / esc", c.noLabel})
+	if c.other != "" {
+		all = append(all, c.otherAnswer())
+	}
+	return all
 }
 
 // otherAnswer shows all that a command's question is about, or less of it again.
@@ -344,10 +353,13 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 }
 
 // confirmHints are the bottom bar's buttons while the question shows: its
-// answers, y only once all of it can be read, and v when there's more to it.
+// answers, y and m only once all of it can be read, and v when there's more to it.
 func (m *Model) confirmHints() []Hint {
 	c := m.confirm
 	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
+	if c.mainLabel != "" && !m.askCut() {
+		out = slices.Insert(out, 0, Hint{Key: "m", Label: c.mainLabel, Press: "m"})
+	}
 	if !m.askCut() {
 		out = slices.Insert(out, 0, Hint{Key: "y", Label: c.yesLabel, Press: "y"})
 	}

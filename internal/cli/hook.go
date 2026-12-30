@@ -177,9 +177,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	}
 	// INOUT_RESTARTED lasts as long as Claude's environment does, so only a
 	// resume (not a /clear or compaction after it) is news.
-	restarted := ""
+	restarted, moved := "", ""
 	if ev.Name == "SessionStart" && ev.Source == "resume" {
 		restarted = env("INOUT_RESTARTED")
+		if ev.SessionID == env("INOUT_START_NOTE_FOR") { // not another it's switched to since
+			moved = env("INOUT_START_NOTE")
+		}
 	}
 	ev.Edit = editOf(ev.Input)
 	var answer hookAnswer
@@ -196,6 +199,9 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 			}
 			answer.Context += text
 		}
+	}
+	if moved != "" { // where it is now goes last, as it's what matters most
+		answer.Context = strings.TrimLeft(answer.Context+"\n\n"+moved, "\n")
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
 	if answer.Finish {
