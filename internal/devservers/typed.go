@@ -1,6 +1,7 @@
 package devservers
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,43 +20,47 @@ type Known struct {
 	// any of them. With no Repo, Folder is a full path.
 	Repo   string `json:"repo,omitempty"`
 	Folder string `json:"folder"`
+	// Root is the only checkout it runs for, "" for one they share.
+	Root string `json:"root,omitempty"`
 	// Port is where it answers, 0 for none.
 	Port int `json:"port,omitempty"`
 	// Running is that it's up now. The others are here to be told apart from.
 	Running bool `json:"running,omitempty"`
 }
 
-// Typed is the name of the running server on list that command, typed in the
-// folder dir, would start another copy of, or "", and the folder it would run in, which
-// a cd in command can change. What it can't tell, it takes as something else.
-func Typed(command, dir string, list []Known) (name, in string) {
+// Typed is the running server on list that command, typed in the folder dir,
+// would start another copy of, with no Name for none, and the folder it would
+// run in, which a cd in command can change. What it can't tell, it takes as
+// something else.
+func Typed(command, dir string, list []Known) (k Known, in string) {
 	return copied(shellcmd.Runs(command, dir), list)
 }
 
 // TypedWords is Typed for a program started by its words.
-func TypedWords(words []string, dir string, list []Known) (name, in string) {
+func TypedWords(words []string, dir string, list []Known) (k Known, in string) {
 	return copied(shellcmd.RunsWords(words, dir), list)
 }
 
 // OwnCopy is the variable a session sets to run a copy of its own all the same.
 const OwnCopy = "INOUT_OWN_COPY"
 
-func copied(runs []shellcmd.Run, list []Known) (name, in string) {
+func copied(runs []shellcmd.Run, list []Known) (k Known, in string) {
 	for _, r := range runs {
 		if slices.ContainsFunc(r.Set, func(set string) bool { return strings.HasPrefix(set, OwnCopy+"=") }) {
-			return "", "" // said of one, it's meant for the line
+			return Known{}, "" // said of one, it's meant for the line
 		}
 	}
 	for _, r := range runs {
 		if k := which(r, list); k != nil && k.Running {
-			return k.Name, r.Dir
+			return *k, r.Dir
 		}
 	}
-	return "", ""
+	return Known{}, ""
 }
 
 // which is the server on list that r starts: the one with its very words, else
-// the only one that's the same but for its port and host.
+// the only one that's the same but for its port and host. A running one comes
+// before the rest of its name.
 func which(r shellcmd.Run, list []Known) *Known {
 	if r.Dir == "" {
 		return nil
@@ -74,14 +79,18 @@ func which(r shellcmd.Run, list []Known) *Known {
 			continue
 		}
 		if slices.Equal(its, typed) && slices.Equal(own[0].Set, r.Set) {
+			// One not running with the very words may be the entry of one that is.
+			if i := slices.IndexFunc(near, func(n *Known) bool { return n.Name == k.Name && n.Running }); i >= 0 && !k.Running {
+				return near[i]
+			}
 			return k
 		}
 		near = append(near, k)
 	}
-	if len(near) == 1 {
-		return near[0]
+	if len(near) == 0 || slices.ContainsFunc(near, func(k *Known) bool { return k.Name != near[0].Name }) {
+		return nil
 	}
-	return nil
+	return near[0]
 }
 
 // runsIn is whether dir is where k runs, in whichever checkout.
@@ -91,11 +100,17 @@ func (k *Known) runsIn(dir string) bool {
 		return dir == k.Folder
 	}
 	root, repo := sameplace.Find(dir)
-	if repo != k.Repo {
+	if repo != k.Repo || k.Root != "" && !sameFile(root, k.Root) {
 		return false
 	}
 	in, err := filepath.Rel(root, dir)
 	return err == nil && in == filepath.Clean(k.Folder)
+}
+
+func sameFile(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return a == b || errX == nil && errY == nil && os.SameFile(x, y)
 }
 
 // sameProgram is whether a and b name one program: the same path, or a name

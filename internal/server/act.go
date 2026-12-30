@@ -340,8 +340,9 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 			return got, err
 		}
 		got = protocol.Act{Said: said, Undo: "act " + acts.ToggleTheme}
-	case acts.ReloadTab, acts.ReloadAll, acts.CarryOn:
-		op := map[string]string{acts.ReloadTab: "reload-tab", acts.ReloadAll: "reload-all", acts.CarryOn: "carry-on"}[ask.Name]
+	case acts.ReloadTab, acts.ReloadAll, acts.CarryOn, acts.FinishUp, acts.FinishUndo:
+		op := map[string]string{acts.ReloadTab: "reload-tab", acts.ReloadAll: "reload-all", acts.CarryOn: "carry-on",
+			acts.FinishUp: "finish-up", acts.FinishUndo: "finish-up-undo"}[ask.Name]
 		said, err := s.asCall(op, from.ID, map[string]string{"id": ask.Tab})
 		if err != nil {
 			return got, err

@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/goes"
@@ -493,5 +496,220 @@ func TestTogether(t *testing.T) {
 	srv.goes.sets = []*goSet{{Goes: []goRow{{Dir: "/a"}, {Dir: "/b"}}}, {Goes: []goRow{{Dir: "/c"}, {Dir: "/d"}}}}
 	if !srv.together("/a", "/b") || srv.together("/a", "/c") || srv.together("/a", "/x") {
 		t.Error("goes of one set are only together with each other")
+	}
+}
+
+// A go's card gives the command its reply ended with, even when the reply is
+// too long to show whole, and none that had a secret in it.
+func TestGoSaysHowToRunIt(t *testing.T) {
+	srv, _, _, repo := goesWorld(t)
+	says := func(text string) protocol.Go {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}}})
+		must(t, err)
+		talk := filepath.Join(t.TempDir(), "talk.jsonl")
+		must(t, os.WriteFile(talk, append(b, '\n'), 0o600))
+		g, _, _ := srv.lookAtGo(goRow{Dir: repo, Said: talk}, "HEAD")
+		return g
+	}
+	if g := says("```\n╭ Filter ╮\n```\n" + strings.Repeat("It floats. ", 500) + "\nRun: make demo"); g.Run != "make demo" || strings.Contains(g.Reply, "Run:") || len(g.Picture) != 1 {
+		t.Errorf("it gave %q", g.Run)
+	}
+	if g := says("It floats.\nRun: make demo\u200b --force"); g.Run != "" {
+		t.Errorf("with a hidden character it gave %q", g.Run)
+	}
+	if g := says("It floats.\nRun: API_KEY=sk-ant-api03-" + strings.Repeat("a1B2", 24) + " make demo"); g.Run != "" {
+		t.Errorf("with a secret it gave %q", g.Run)
+	}
+}
+
+// goShell is a server whose shells are a zsh with rc as its .zshrc, a window on
+// a tab of it, and the folder to open shells in.
+func goShell(t *testing.T, rc string) (srv *Server, ts *Tabs, c *testClient, dir string, open func(text string) *Tab) {
+	t.Helper()
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("no zsh here")
+	}
+	srv, ts, ids, home := callServer(t, "x")
+	t.Setenv("HOME", home)
+	must(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600))
+	cfg := ts.cfg()
+	cfg.Shell = zsh
+	ts.setSettings(cfg)
+	dir = filepath.Join(sameplace.Real(home), "recipes-go-1")
+	must(t, os.Mkdir(dir, 0o700))
+	srv.goes.sets = []*goSet{{ID: "s1", Goes: []goRow{{Dir: dir}}}}
+	c = windowOn(t, srv, ids["x"])
+	open = func(text string) *Tab {
+		t.Helper()
+		c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "shell", Tab: ids["x"], Cwd: dir, Text: text})
+		m := c.next("the shell", func(m protocol.Message) bool { return m.Type == protocol.TypeNew && m.ID == "new-1" })
+		return ts.Get(m.Tab)
+	}
+	return srv, ts, c, dir, open
+}
+
+// The command a go's reply gave is typed at the shell's prompt and nothing
+// runs: only the user's enter does that.
+func TestAGosCommandIsTypedAndNotRun(t *testing.T) {
+	_, ts, _, dir, open := goShell(t, "PROMPT='ready> '\n")
+	tab := open("touch made")
+	eventually(t, busy, "the command to be typed", func() bool {
+		return strings.Contains(lastLines(ts.Get(tab.Record.ID).Term, 24), "ready> touch made")
+	})
+	time.Sleep(readWait + 100*time.Millisecond)
+	if there(filepath.Join(dir, "made")) {
+		t.Fatal("it ran by itself")
+	}
+	ts.Get(tab.Record.ID).Term.SendKey(uv.Key{Code: uv.KeyEnter})
+	eventually(t, busy, "enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
+}
+
+// An enter pressed before the command could be read runs nothing: not one that's
+// there first, nor any while the command has only just been typed.
+func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
+	enter := &protocol.Key{Code: uv.KeyEnter}
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\n")
+	id := open("touch made").Record.ID
+	for by := time.Now().Add(busy); !strings.Contains(lastLines(ts.Get(id).Term, 24), "touch made"); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(by) {
+			t.Fatal("it wasn't typed")
+		}
+	}
+	for range 5 {
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	}
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "\r"})
+	c.next("that it did nothing", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && strings.Contains(m.Text, "did nothing")
+	})
+	// Held, or at the end of a line they were still typing, it outlasts the wait.
+	for range 2 * readWait / (50 * time.Millisecond) {
+		time.Sleep(50 * time.Millisecond)
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'g', Text: "g"}})
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	}
+	time.Sleep(readWait + 200*time.Millisecond)
+	if there(filepath.Join(dir, "made")) {
+		t.Fatal("an enter as it was typed ran it")
+	}
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	eventually(t, busy, "a later enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
+}
+
+// A key held up behind the typing is older than the wait, and doesn't end it.
+func TestAGosWaitIsNeverCutShort(t *testing.T) {
+	now := time.Now()
+	in := &tabInput{}
+	in.waitFrom(now)
+	in.waitFrom(now.Add(-readWait))
+	if want := now.Add(readWait); !in.quiet.Equal(want) {
+		t.Errorf("an old key moved it by %s", in.quiet.Sub(want))
+	}
+	in.waitFrom(now.Add(readWait / 2))
+	if want := now.Add(readWait * 3 / 2); !in.quiet.Equal(want) {
+		t.Errorf("a later key left it %s out", in.quiet.Sub(want))
+	}
+}
+
+func TestAnEnterBeforeAGosCommandKeepsItOut(t *testing.T) {
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\n")
+	id := open("touch made").Record.ID
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: uv.KeyEnter}})
+	c.next("why not", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "pressed a key")
+	})
+	time.Sleep(1500 * time.Millisecond)
+	if got := lastLines(ts.Get(id).Term, 24); strings.Contains(got, "touch") || there(filepath.Join(dir, "made")) {
+		t.Errorf("it was typed:\n%s", got)
+	}
+}
+
+// A go's folder that has become a link to another gets no shell, and no command
+// if that happens while the shell starts.
+func TestNoShellForAGoWhoseFolderIsALink(t *testing.T) {
+	// The shell is in the folder the link goes to, so only the link gives it away.
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\ncd ~/recipes\n")
+	other := filepath.Join(filepath.Dir(dir), "recipes")
+	must(t, os.Mkdir(other, 0o700))
+	id := open("touch made").Record.ID
+	must(t, os.Rename(dir, dir+"-was"))
+	must(t, os.Symlink(other, dir))
+	c.next("why not", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "another folder")
+	})
+	if got := lastLines(ts.Get(id).Term, 24); strings.Contains(got, "touch") {
+		t.Errorf("it was typed:\n%s", got)
+	}
+	n := len(ts.List())
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-2", Kind: "shell", Cwd: dir, Text: "touch made"})
+	c.next("the refusal", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeError && strings.Contains(m.Text, "a link to another")
+	})
+	if len(ts.List()) != n {
+		t.Error("a shell opened")
+	}
+}
+
+// What could enter it or hide something in it isn't typed, whoever sends it.
+func TestAGosCommandThatCouldRunIsntTyped(t *testing.T) {
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\n")
+	for _, text := range []string{"touch made\r", "touch made\n", "touch made\x1b[201~\r", "touch\u200b made", "touch made\x0f"} {
+		tab := open(text)
+		c.next("why not", func(m protocol.Message) bool {
+			return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "wasn't typed")
+		})
+		eventually(t, busy, "the prompt", func() bool { return strings.Contains(lastLines(ts.Get(tab.Record.ID).Term, 24), "ready>") })
+		if got := lastLines(ts.Get(tab.Record.ID).Term, 24); strings.Contains(got, "touch") || there(filepath.Join(dir, "made")) {
+			t.Errorf("%q got to the shell:\n%s", text, got)
+		}
+	}
+}
+
+func python(t *testing.T) string {
+	t.Helper()
+	path, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 here")
+	}
+	return path
+}
+
+// Something the shell asks as it starts isn't answered with the command, and a
+// shell that goes to another folder isn't given one meant for this.
+func TestAGosCommandWaitsForThePrompt(t *testing.T) {
+	was := promptWait
+	promptWait = 700 * time.Millisecond
+	t.Cleanup(func() { promptWait = was })
+	for name, c := range map[string]struct{ rc, why string }{
+		"asks first":      {"PROMPT='ready> '\nread -k1 '?update? '\n", "didn't say it was ready"},
+		"becomes another": {"exec " + python(t) + " -c 'import sys,time; sys.stdout.write(\"\\x1b[?2004h\"); sys.stdout.flush(); time.sleep(60)'\n", "didn't say it was ready"},
+		"goes away":       {"PROMPT='ready> '\ncd /\n", "another folder"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ts, w, _, open := goShell(t, c.rc)
+			tab := open("yes please")
+			w.next("why not", func(m protocol.Message) bool {
+				return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, c.why)
+			})
+			if got := lastLines(ts.Get(tab.Record.ID).Term, 24); strings.Contains(got, "yes") {
+				t.Errorf("it was typed:\n%s", got)
+			}
+		})
+	}
+}
+
+// With its folder gone there's no shell, and not one in the home folder.
+func TestNoShellForAGoWhoseFolderHasGone(t *testing.T) {
+	_, ts, c, dir, _ := goShell(t, "")
+	must(t, os.Remove(dir))
+	n := len(ts.List())
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "shell", Cwd: dir, Text: "ls"})
+	c.next("the refusal", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeError && strings.Contains(m.Text, "taken away")
+	})
+	if len(ts.List()) != n {
+		t.Error("a shell opened")
 	}
 }

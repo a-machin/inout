@@ -145,6 +145,7 @@ func TestAWindowInTheUsersOwnShellOnlyShows(t *testing.T) {
 		{Type: protocol.TypeProjectSet, Name: "colour"},
 		{Type: protocol.TypeReloadAll},
 		{Type: protocol.TypeFinishUp},
+		{Type: protocol.TypeStopPrograms, Tab: ids["agent"]},
 		{Type: protocol.TypeImprove, Text: "a prompt"},
 		{Type: protocol.TypeFinished, Finished: []protocol.FinishedSession{{Tab: ids["agent"]}}},
 		{Type: protocol.TypeRestart},

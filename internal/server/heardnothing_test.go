@@ -157,7 +157,10 @@ func TestWhatIsntTakenAsAtRest(t *testing.T) {
 				})
 			}
 			if c.screen != "" {
+				was := typed(out)
 				paint(t, srv, id, c.screen)
+				// It shows before all of it is in the file, on a busy Mac.
+				eventually(t, busy, "the screen to be written down", func() bool { return len(typed(out)) >= len(was)+len(c.screen) })
 			}
 			before := typed(out)
 			looks(ts)
