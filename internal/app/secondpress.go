@@ -239,10 +239,13 @@ func (m *Model) saysAt(x, y int) string {
 	return withoutCount(said)
 }
 
-// askedInSettings is the question that's up in Settings or the palette, or what
-// would be undone, loaded or taken out there, "" for none. A button that goes on
+// askedInSettings is the y/n question that's up, or the one in Settings or the
+// palette, or what would be undone, loaded or taken out there, "" for none. A button that goes on
 // to the next thing asks about each by its own name.
 func (m *Model) askedInSettings() string {
+	if m.mode == modeConfirm {
+		return "y/n " + m.confirm.asked + " " + m.confirm.title
+	}
 	if m.paletteUp() && m.palette.choosing != nil {
 		return "which " + m.palette.choosing.row.id()
 	}
