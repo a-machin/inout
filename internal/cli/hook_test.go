@@ -120,7 +120,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` The inout MCP server's instructions say how to work in one. If its tools aren't there, /opt/x/inout look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and /opt/x/inout help lists the rest.`
+	note := openingSentence + ` The inout MCP server's instructions say how to work in one. If its tools aren't there, /opt/x/inout look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and /opt/x/inout help lists the rest. Even then, never give the user a command to type or paste: run it yourself, and first ask about one that needs their OK.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -163,12 +163,13 @@ func TestHookNote(t *testing.T) {
 		"The inout MCP server's instructions say how to work in one.",
 		`/opt/x/inout look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled)`,
 		"/opt/x/inout help lists the rest.",
+		"never give the user a command to type or paste", "first ask about one that needs their OK",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("note lacks %q:\n%s", want, got)
 		}
 	}
-	if len(got) > 400 {
+	if len(got) > 500 {
 		t.Errorf("the note takes %d characters", len(got))
 	}
 }
@@ -532,5 +533,40 @@ func TestHookSaysFinishUpWasPrinted(t *testing.T) {
 	finish = false
 	if n := stop(); n != 0 {
 		t.Error("it said so with nothing printed")
+	}
+}
+
+// The hook says it printed the plugins' instructions, and for which session, as
+// without that InOut offers them again.
+func TestHookSaysTheRulesWerePrinted(t *testing.T) {
+	calls := fake(t, 4242, nil)
+	inner := call
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if op == "hook" {
+			*out.(*hookAnswer) = hookAnswer{Taken: true, Context: "## Fake", Rules: true}
+			return nil
+		}
+		return inner(ctx, op, caller, args, out)
+	}
+	var out bytes.Buffer
+	Hook(strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"s"}`), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"}))
+	said := 0
+	for _, c := range *calls {
+		if c.op == "rules-given" && c.caller == "3" && string(c.args) == `{"session":"s"}` {
+			said++
+		}
+	}
+	if said != 1 || !strings.Contains(out.String(), "## Fake") {
+		t.Errorf("it said so %d times, having printed %s", said, out.String())
+	}
+}
+
+// A post from another project says how to answer it, by id, and one from the
+// top level, which has no project to answer in, doesn't.
+func TestHookSaysHowToAnswerAnotherProject(t *testing.T) {
+	forumServerSays(t, `{"project":"AB-616","posts":[{"id":"p1","from":{"key":"main","title":"Shop","home":"Shop","homeId":"shop-2"},"kind":"question","text":"Which way?"},{"id":"p2","from":{"title":"Harness","home":"no project"},"kind":"note","text":"Hi"}]}`, 0)
+	got := runHook("PostToolUse")
+	if !strings.Contains(got, `Which way?\n(an answer reaches them only with forum_post's project set to shop-2)\n- `) || strings.Count(got, "an answer reaches them") != 1 {
+		t.Errorf("got %s", got)
 	}
 }

@@ -558,7 +558,7 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 		// that what it may do that other sessions may not. A session in a
 		// project is told what the project is about.
 		if rules := s.rulesFor(caller, e); rules != "" {
-			texts = append([]string{rules}, texts...)
+			texts, ans.Rules = append([]string{rules}, texts...), true
 		}
 		if e.Name == "SessionStart" {
 			if t := s.tabs.Get(caller); t != nil {

@@ -60,6 +60,9 @@ type hookAnswer struct {
 	// Finish says Finish up and stop is in there, to finish or to carry on: the
 	// hook says once it has printed it, with the finish-given op.
 	Finish bool `json:"finish,omitempty"`
+	// Rules says the plugins' instructions are in there: the hook says once it
+	// has printed them, with the rules-given op.
+	Rules bool `json:"rules,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back

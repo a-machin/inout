@@ -313,7 +313,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			return "session-notes", a
 		})
 	s.addSideTools(m)
-	add(m, s, "new_tab", "Opens a tab (a shell, Claude, another agent or a command) without moving the user, and gives its id.",
+	add(m, s, "new_tab", "Opens a tab (a shell, Claude, another agent or a command) without moving the user, and gives its id. For one under yours in the list, run inout tab new --under.",
 		func(a newTabArgs) (string, any) {
 			switch {
 			case a.Kind == "" && (a.Agent != "" || a.Model != ""):

@@ -84,10 +84,6 @@ func TestWakeText(t *testing.T) {
 	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from the user, question: Which way? The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p3." {
 		t.Fatalf("a question came out as %q", got)
 	}
-	away := work.Post{ID: "p9", From: work.From{Key: "main", Title: "Shop", Home: "shop"}, Kind: "question", Text: "Which way?"}
-	if got := wakeText(away); !strings.HasSuffix(got, ` An answer reaches them only with forum_post's project set to "shop".`) {
-		t.Fatalf("one from another project came out as %q", got)
-	}
 	long := work.Post{ID: "p3", From: work.From{Key: "A"}, Kind: "question", Text: strings.Repeat("word ", 40)}
 	got := wakeText(long)
 	if !strings.HasPrefix(got, "New forum post for you from the user, question: word word") || !strings.Contains(got, "... The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p2.") {

@@ -27,6 +27,9 @@ type From struct {
 	// project's forum ("no project" for a tab at the top level). Empty for a
 	// post from inside the project.
 	Home string `json:"home,omitempty"`
+	// HomeID is that project's id, to answer them by: two can share a name.
+	// Empty for a tab at the top level, and on a post from before it was kept.
+	HomeID string `json:"homeId,omitempty"`
 }
 
 // Name is who wrote a post as the forum, the hook and a wake prompt say

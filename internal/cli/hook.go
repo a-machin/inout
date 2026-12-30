@@ -42,7 +42,7 @@ const postLines = 40
 // them once.
 func sessionStartNote(inout, restarted string) string {
 	inout = shellQuote(inout)
-	note := `You're in a tab of InOut, the user's terminal app. The inout MCP server's instructions say how to work in one. If its tools aren't there, ` + inout + ` look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and ` + inout + ` help lists the rest.`
+	note := `You're in a tab of InOut, the user's terminal app. The inout MCP server's instructions say how to work in one. If its tools aren't there, ` + inout + ` look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and ` + inout + ` help lists the rest. Even then, never give the user a command to type or paste: run it yourself, and first ask about one that needs their OK.`
 	switch restarted {
 	case "reload":
 		note += "\n\nInOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
@@ -130,6 +130,7 @@ type hookAnswer struct {
 	Block   string   `json:"block,omitempty"`
 	Waits   []string `json:"waits,omitempty"`  // the waits whose ends are in there
 	Finish  bool     `json:"finish,omitempty"` // Finish up and stop is in there
+	Rules   bool     `json:"rules,omitempty"`  // the plugins' instructions are in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -190,6 +191,14 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
 		defer stop()
 		call(ackCtx, "finish-given", tab, nil, nil)
+	}
+	if answer.Rules {
+		// Until this they're offered again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "rules-given", tab, struct {
+			Session string `json:"session"`
+		}{ev.SessionID}, nil)
 	}
 	if len(answer.Waits) > 0 {
 		// Only now has the session been told: without this it's told again.
@@ -303,6 +312,9 @@ func forumText(tab string) (string, []string) {
 		b.WriteString("\n- " + from + ", " + p.Kind + " (" + p.ID + "): " + strings.Join(lines, "\n"))
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
+		}
+		if p.From.HomeID != "" {
+			b.WriteString("\n(an answer reaches them only with forum_post's project set to " + p.From.HomeID + ")")
 		}
 	}
 	return b.String(), ids

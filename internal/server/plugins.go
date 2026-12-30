@@ -418,11 +418,22 @@ func (s *Server) registerPluginCalls() {
 			Text string `json:"text"`
 		}
 		if s.toldAtStart(caller) {
-			s.rules.LoadOrStore(caller, rulesOwed)
+			s.rulesOwed(caller)
 		} else {
 			a.Text = s.pluginInstructions()
 		}
 		return a, nil
+	}
+	// rules-given is sent once the hook has printed them.
+	s.calls["rules-given"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Session string `json:"session"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		s.rulesGiven(caller, a.Session)
+		return "ok", nil
 	}
 	// plugin-tool blocks for up to plugin.MCPToolWait, on the call's own
 	// connection, which serves nothing else.
@@ -482,29 +493,68 @@ func (s *Server) toldAtStart(id string) bool {
 	return claudewire.TellsAtStart(path)
 }
 
-// What rules says of a tab: its Claude has been given the plugins'
-// instructions, or its MCP server was told that the hook gives them and the
-// hook hasn't, as when the server took longer than the hook waits.
-const (
-	rulesGiven = "given"
-	rulesOwed  = "owed"
-)
+// rulesTold is where a tab's Claude is with the plugins' instructions.
+type rulesTold struct {
+	session string // the Claude session it's about, "" when not known yet
+	given   bool   // the hook has said it printed them
+	tries   int    // how often they were offered since a session last started
+}
+
+// rulesTries is how often they're offered to one session: a hook from before
+// it said what it printed would otherwise be given them at every tool call.
+const rulesTries = 3
 
 // rulesFor is the plugins' instructions if e, a hook of the Claude in tab id,
-// is to give them: a session starting is always given them, and a prompt gives
-// them when the start didn't.
+// is to give them: a session starting always is, and a prompt or a tool call is
+// until a hook says it printed them (rulesGiven), as one that gave up waiting
+// has told Claude nothing. A session not heard of before counts as one whose
+// start was missed. A tab not heard of at all is left alone, or every session
+// would be told again whenever InOut restarts.
 func (s *Server) rulesFor(id string, e claude.Event) string {
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+	r, known := s.rules[id]
 	switch e.Name {
 	case "SessionStart":
-		s.rules.Store(id, rulesGiven)
-	case "UserPromptSubmit":
-		if !s.rules.CompareAndSwap(id, rulesOwed, rulesGiven) {
+		r = rulesTold{session: e.SessionID}
+	case "UserPromptSubmit", "PostToolUse":
+		if !known {
+			return ""
+		}
+		if e.SessionID != "" && e.SessionID != r.session {
+			r = rulesTold{session: e.SessionID}
+		}
+		if r.given || r.tries >= rulesTries {
 			return ""
 		}
 	default:
 		return ""
 	}
-	return strings.TrimLeft(s.pluginInstructions(), "\n")
+	text := strings.TrimLeft(s.pluginInstructions(), "\n")
+	r.tries++
+	r.given = text == ""
+	s.rules[id] = r
+	return text
+}
+
+// rulesOwed notes that tab id's MCP server was told the hook gives the plugins'
+// instructions, which is all there is to go by when the hook never got here.
+func (s *Server) rulesOwed(id string) {
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+	if _, known := s.rules[id]; !known {
+		s.rules[id] = rulesTold{}
+	}
+}
+
+// rulesGiven notes that the hook printed the plugins' instructions for session.
+func (s *Server) rulesGiven(id, session string) {
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+	if r, known := s.rules[id]; known && r.session == session {
+		r.given = true
+		s.rules[id] = r
+	}
 }
 
 // pluginInstructions is each plugin's instructions text in catalogue order,
