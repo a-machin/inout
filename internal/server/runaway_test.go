@@ -532,7 +532,7 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 			w.srv.spend.Set(spend.Low)
 		}
 		fire := func(e claude.Event) hookAnswer { return lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", e) }
-		failed := claude.Event{Name: "PostToolUseFailure", ToolName: "Bash"}
+		failed := claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "sh loop.sh"}
 		if a := fire(failed); a.Context != "" || a.Stopped {
 			t.Fatalf("told of nothing: %+v", a)
 		}
@@ -540,6 +540,9 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 		// Another tool that ends just before the command's own hook.
 		if a := fire(claude.Event{Name: "PostToolUse", ToolName: "Read"}); a.Stopped {
 			t.Error("told with another tool's result")
+		}
+		if a := fire(claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "make", AgentID: "b1"}); a.Stopped {
+			t.Error("a subagent whose own command failed was told")
 		}
 		if a := fire(failed); a.Context != stoppedWords || !a.Stopped {
 			t.Errorf("low %v: told %+v", low, a)
@@ -558,7 +561,7 @@ func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
 func TestASubagentIsToldItsCommandWasStopped(t *testing.T) {
 	w := watchPrograms(t)
 	w.stopped()
-	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", AgentID: "a1"}); a.Context != stoppedWords {
+	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: "sh loop.sh", AgentID: "a1"}); a.Context != stoppedWords {
 		t.Errorf("told %+v", a)
 	}
 }
@@ -589,6 +592,46 @@ func TestAClaudeWithNoResultIsToldNext(t *testing.T) {
 	// Another conversation knows nothing of the command.
 	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "another", claude.Event{Name: "UserPromptSubmit", Prompt: "hello"}); a.Stopped {
 		t.Error("another conversation was told")
+	}
+}
+
+// A hook of an InOut from before this never says it has told it.
+func TestItsToldOfAStopThreeTimesAtMost(t *testing.T) {
+	w := watchPrograms(t)
+	w.stopped()
+	n := 0
+	for range 6 {
+		if lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "hello"}).Stopped {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("told %d times", n)
+	}
+}
+
+// A command that ended by itself as the user said yes wasn't stopped.
+func TestNobodyIsToldOfAStopThatFoundNothing(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(0, 0)
+	w.list = append(w.list, machine.Process{PID: 3000000, Parent: w.pid, Group: 3000000, Began: 5})
+	w.list = append(w.list, many(3000001, 700, 3000000, 3000000)...)
+	w.srv.lookAtPrograms()
+	w.srv.lookAtPrograms()
+	up := w.srv.programs.of(w.id)
+	if up == nil || up.Stop == "" {
+		t.Fatalf("no command to stop: %+v", up)
+	}
+	w.has(0, 0)
+	kept := 0
+	w.srv.programs.all = func() ([]machine.Process, error) {
+		w.srv.programs.mu.Lock()
+		defer w.srv.programs.mu.Unlock()
+		kept += len(w.srv.programs.tell)
+		return w.list, nil
+	}
+	if _, err := w.srv.stopRunaway(w.id, up.Stop); err == nil || kept > 0 {
+		t.Errorf("%v, and its Claude could have been told at %d looks", err, kept)
 	}
 }
 
@@ -636,13 +679,17 @@ func TestAProgramsNameLeavesItsArgumentsOut(t *testing.T) {
 		{[]string{"/bin/sh", "/made/up/loop.sh", "--key", "made-up"}, "sh loop.sh"},
 		{[]string{"/usr/bin/curl", "https://made.up/?key=1"}, "curl"},
 		{[]string{"python3", "-c", "made up"}, "python3"},
+		{[]string{"/opt/Python.app/Contents/MacOS/Python", "/made/up/loop.py"}, "Python loop.py"},
+		{[]string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval 'KEY=made-up OTHER=x ./loop.sh &'"}, "./loop.sh"},
+		{[]string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval 'KEY=\"made up\" ./loop.sh &'"}, ""},
 		{nil, ""},
 	} {
 		if got := programName(c.args); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
 	}
-	if !ofAnApp([]string{"/Applications/Made Up.app/Contents/MacOS/Made Up"}) || ofAnApp([]string{"/bin/sh", "x.app/Contents/y"}) {
+	if !ofAnApp([]string{"/Applications/Made Up.app/Contents/MacOS/Made Up"}) || ofAnApp([]string{"/bin/sh", "x.app/Contents/y"}) ||
+		ofAnApp([]string{"/opt/Python.app/Contents/MacOS/Python", "loop.py"}) {
 		t.Error("which are an app's own is wrong")
 	}
 }

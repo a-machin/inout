@@ -168,3 +168,14 @@ func TestARunawayWithNoSession(t *testing.T) {
 	}
 	h.srv.none(t, protocol.TypeStopPrograms)
 }
+
+// One that can be stopped comes before a bigger one that can't.
+func TestARunawayInASessionComesFirst(t *testing.T) {
+	tabs := catchupTabs()
+	tabs[0].Runaway = &protocol.Runaway{Programs: 600, Command: "sh loop.sh", Stop: "1.2.3.4"}
+	h := col1Window(t, overviewProjects, tabs, "o")
+	h.m.stray = &protocol.Runaway{Programs: 900, Folder: "/made/up/till"}
+	if row := bottomRow(h); !strings.Contains(row, "✗ 600 programs") || !strings.Contains(row, "stop them") {
+		t.Errorf("it says\n%s", row)
+	}
+}

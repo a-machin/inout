@@ -11,13 +11,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
@@ -265,32 +264,39 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 
 // commandName is what process pid was started as, short enough for a line.
 func commandName(pid int) string {
-	return ansi.Truncate(claude.OneLine(commandWords(proc.Args(pid))), 40, "…")
+	return claude.CommandShown(commandWords(proc.Args(pid)))
 }
 
 // programName is what args start, without what it's given, which could be
 // anything: a script's name too, when they start a shell or the like for one.
 func programName(args []string) string {
 	words := strings.Fields(commandWords(args))
+	for len(words) > 0 && setsVariable.MatchString(words[0]) {
+		if _, value, _ := strings.Cut(words[0], "="); strings.ContainsAny(value, "\"'$`\\(") {
+			return "" // where the value ends can't be told, and it may be a secret
+		}
+		words = words[1:]
+	}
 	if len(words) == 0 {
 		return ""
 	}
 	name := words[0]
 	if len(words) > 1 && !strings.HasPrefix(words[1], "-") {
-		for _, runs := range []string{"sh", "bash", "zsh", "fish", "dash", "ksh", "python", "node", "ruby", "perl"} {
-			if strings.TrimRight(name, "0123456789.") == runs {
-				name += " " + filepath.Base(words[1])
-				break
-			}
+		runs := strings.TrimRight(strings.ToLower(name), "0123456789.")
+		if slices.Contains([]string{"sh", "bash", "zsh", "fish", "dash", "ksh", "python", "node", "ruby", "perl"}, runs) {
+			name += " " + filepath.Base(words[1])
 		}
 	}
-	return ansi.Truncate(claude.OneLine(name), 40, "…")
+	return claude.CommandShown(name)
 }
 
+// setsVariable is a word before a command that sets a variable for it.
+var setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
 // ofAnApp reports whether args start an app's own program, as a browser may
-// have hundreds.
+// have hundreds. A Mac's Python is in an app too, and runs anything.
 func ofAnApp(args []string) bool {
-	return len(args) > 0 && strings.Contains(args[0], ".app/Contents/")
+	return len(args) > 0 && strings.Contains(args[0], ".app/Contents/") && !strings.Contains(args[0], "/Python.app/Contents/")
 }
 
 // commandWords is args as the user would know the command. Claude Code runs
@@ -305,25 +311,14 @@ func commandWords(args []string) string {
 				part, after, _ := strings.Cut(rest, "'")
 				b.WriteString(part)
 				if !strings.HasPrefix("'"+after, quote) {
-					return shortPaths(strings.Split(b.String(), " "))
+					return claude.ShortPaths(strings.Split(b.String(), " "))
 				}
 				b.WriteByte('\'')
 				rest = after[len(quote)-1:]
 			}
 		}
 	}
-	return shortPaths(args)
-}
-
-// shortPaths is words with only the last part of each full path.
-func shortPaths(words []string) string {
-	words = slices.Clone(words)
-	for i, a := range words {
-		if filepath.IsAbs(a) {
-			words[i] = filepath.Base(a)
-		}
-	}
-	return strings.Join(words, " ")
+	return claude.ShortPaths(args)
 }
 
 // programsByTab is what runs in each tab, by its id, and the crowds in none.
@@ -773,11 +768,6 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 	if asked == "" || up.id() != asked {
 		return 0, errNotThatCommand
 	}
-	// Before anything is stopped, as the command's own hook can come before
-	// this has finished.
-	if t := s.tabs.Get(id); t != nil {
-		s.keepStopped(t.Record, up)
-	}
 	n, began := 0, false
 	n = stopPrograms(func() []machine.Process {
 		list, err := w.all()
@@ -793,6 +783,11 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 		set, _ := commandPrograms(has, up.agent, up.is)
 		if !began && len(set) < aCommand {
 			return nil
+		}
+		if t := s.tabs.Get(id); t != nil && !began {
+			// Before any is stopped, as the command's own hook can come before
+			// this has finished.
+			s.keepStopped(t.Record, up)
 		}
 		began = true
 		return set
@@ -810,8 +805,14 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 // stopped, at at, in its conversation session.
 type stoppedNote struct {
 	session, text string
+	name          string // what the command is called, "" when that can't be told
 	at            time.Time
+	tries         int // how often a hook has been given it
 }
+
+// stoppedTries is how often it's given with no hook saying it got through, as
+// one of an older InOut never does.
+const stoppedTries = 3
 
 // ownResult is how long the stopped command's own hook has to come before any
 // other may tell its Claude.
@@ -832,7 +833,7 @@ func (s *Server) keepStopped(r store.TabRecord, up warning) {
 	w := s.programs
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.tell[r.ID] = stoppedNote{r.Claude.ID, text, time.Now()}
+	w.tell[r.ID] = stoppedNote{session: r.Claude.ID, text: text, name: up.name, at: time.Now()}
 }
 
 // stoppedFor is what hook e of tab's Claude is to say of a command that was
@@ -854,14 +855,19 @@ func (s *Server) stoppedFor(tab string, e claude.Event) string {
 		delete(w.tell, tab) // another conversation, which never ran it
 		return ""
 	}
-	switch own := e.Name == "PostToolUseFailure" && e.ToolName == "Bash"; {
-	case own && time.Since(x.at) < ownResult:
+	switch {
+	case e.Name == "PostToolUseFailure" && x.name != "" && e.Failed == x.name:
 	case e.AgentID != "":
 		return ""
 	case e.Name == "UserPromptSubmit" && !claude.IsClosingAsk(e.Prompt):
 	case (e.Name == "PostToolUse" || e.Name == "PostToolUseFailure") && time.Since(x.at) >= ownResult:
 	default:
 		return ""
+	}
+	if x.tries++; x.tries < stoppedTries {
+		w.tell[tab] = x
+	} else {
+		delete(w.tell, tab)
 	}
 	return s.spend.Text(spend.StoppedCommand, x.text, x.text)
 }

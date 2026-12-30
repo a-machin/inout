@@ -1,7 +1,9 @@
 package claude
 
 import (
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -111,4 +113,21 @@ func FlagLine(text string) string {
 		return ""
 	}
 	return line
+}
+
+// CommandShown is a command short enough for a line, with only the last part
+// of each full path.
+func CommandShown(command string) string {
+	return ansi.Truncate(OneLine(ShortPaths(strings.Fields(command))), 40, "…")
+}
+
+// ShortPaths is words as one line, with only the last part of each full path.
+func ShortPaths(words []string) string {
+	words = slices.Clone(words)
+	for i, w := range words {
+		if filepath.IsAbs(w) {
+			words[i] = filepath.Base(w)
+		}
+	}
+	return strings.Join(words, " ")
 }

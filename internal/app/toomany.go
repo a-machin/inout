@@ -41,7 +41,7 @@ func (m *Model) runaway() (runaway, bool) {
 			}
 		}
 	}
-	if m.stray != nil && m.stray.Programs > most.Programs {
+	if m.stray != nil && most.Programs == 0 { // one in a session can be seen to
 		most = runaway{Runaway: *m.stray}
 	}
 	return most, most.Programs > 0
