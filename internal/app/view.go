@@ -137,7 +137,7 @@ func (m *Model) View() tea.View {
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	m.canvas = m.paint(m.canvas, layers)
+	m.canvas, m.undrawn = m.paint(m.canvas, layers), false
 	m.hoverLit()
 	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()

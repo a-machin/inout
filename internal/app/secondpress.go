@@ -7,6 +7,7 @@ package app
 // (afterAnswer) and key, so a new button needs nothing of its own.
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type lastPress struct {
 	x, y  int
 	on    pressedOn
 	keyed bool // a key has come since, so the next isn't a double click's second
+	drag  bool // it became a drag, so the next isn't one either, and can still answer nothing
 }
 
 // pressedOn is what a press is on.
@@ -47,9 +49,18 @@ var clickedFast = []string{"‹", "›", "Read on", "⇟ see the rest first", "m
 // such as a word in a terminal, is as it was. In Settings and the palette the
 // second does nothing even then, but for clickedFast: a button there can say
 // the same and be for something else, such as "Remove it" for the next one.
+//
+// Before any of that, a press that soon never answers a question that has come
+// up since the last, wherever it is and whatever it's on. Nothing is let off: a
+// quick click that's lost is all right, and an answer nobody meant isn't.
 func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 	now, last := m.now(), m.pressed
+	quick := !last.at.IsZero() && !last.keyed && now.Sub(last.at) < doubleClick
 	on := m.pressOn(c.X, c.Y)
+	if quick && on.asked != "" && on.asked != last.on.asked {
+		m.pressed.at = now
+		return true
+	}
 	dx, dy := max(c.X-last.x, last.x-c.X), max(c.Y-last.y, last.y-c.Y)
 	near := dy == 0 && (dx <= pressSlip || on.says != "" && on == last.on)
 	if m.inSettings(on) && dy == 1 && dx <= pressSlip {
@@ -58,13 +69,20 @@ func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 		next := on.says != last.on.says && last.on.says != "" && m.saysAt(last.x, last.y) == last.on.says
 		near = !next && (on.row == "" || last.on.row == "" || on.row == last.on.row)
 	}
-	again := !last.at.IsZero() && !last.keyed && now.Sub(last.at) < doubleClick && near
-	if again && (on != last.on || m.inSettings(on) && !slices.Contains(clickedFast, on.says)) {
+	if quick && near && !last.drag && (on != last.on || m.inSettings(on) && !slices.Contains(clickedFast, on.says)) {
 		m.pressed.at = now
 		return true
 	}
 	m.pressed = lastPress{at: now, x: c.X, y: c.Y, on: on}
 	return false
+}
+
+// pressMoved is the pointer at x, y with the button of the last press down, or
+// just let go. Further than a hand slips, it's a drag.
+func (m *Model) pressMoved(x, y int) {
+	if p := &m.pressed; max(x-p.x, p.x-x) > pressSlip || max(y-p.y, p.y-y) > 1 {
+		p.drag = true
+	}
 }
 
 // inSettings reports whether a press on on is in Settings or the palette, or on
@@ -74,6 +92,10 @@ func (m *Model) inSettings(on pressedOn) bool {
 	return (m.placeShowing() || m.paletteUp()) && on.takes != "top"
 }
 
+// enterHeld is how long after an enter the next can be the same one held down:
+// some computers wait 660 ms before a key repeats, and a terminal doesn't say.
+const enterHeld = 750 * time.Millisecond
+
 // lastEnter is the last enter, and the question that was up before it did
 // anything.
 type lastEnter struct {
@@ -81,17 +103,19 @@ type lastEnter struct {
 	asked string
 }
 
-// answersUnread reports whether the key msg does nothing: it's an enter
-// within doubleClick of the last, or the same one held down, and it would answer
-// a question that has come up since.
-func (m *Model) answersUnread(msg tea.KeyPressMsg) bool {
-	k := msg.String()
+// answersUnread reports whether the key called k does nothing: it's an enter
+// within enterHeld of the last, and it would answer a question that has come up
+// since.
+func (m *Model) answersUnread(k string) bool {
 	if k != "enter" {
 		m.entered = lastEnter{} // whoever moves has read it
 		return false
 	}
 	now, asked := m.now(), m.askedInSettings()
-	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && (msg.IsRepeat || now.Sub(last.at) < doubleClick) {
+	if p := m.settingsPage; m.placeShowing() && p.inside && m.editorNow() != nil {
+		asked += " in " + p.sel // where the keys may be on a button straight away
+	}
+	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && now.Sub(last.at) < enterHeld {
 		m.entered.at = now
 		return true
 	}
@@ -102,8 +126,10 @@ func (m *Model) answersUnread(msg tea.KeyPressMsg) bool {
 // pressOn is what a press at x, y is on now.
 func (m *Model) pressOn(x, y int) pressedOn {
 	on := pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
-	if on.says == "more" {
-		on.asked = "" // the selection goes with it, and it answers nothing
+	if on.asked == "" && m.placeShowing() && strings.Contains(strings.ToLower(on.says), "undo") {
+		if c, ok := m.settingsPage.toUndo(); ok {
+			on.asked = "undo " + c.ID // the next one, once that's undone
+		}
 	}
 	return on
 }
@@ -178,7 +204,9 @@ func (m *Model) saysAt(x, y int) string {
 	if s.W == 0 || s.frame {
 		return "" // a card is clicked again to open it
 	}
-	m.View() // what's on screen can be older than what a click acts on
+	if m.undrawn {
+		m.View() // what's on screen is older than what a click acts on
+	}
 	var out strings.Builder
 	for y := s.Y; y < s.Y+s.H; y++ {
 		for x := s.X; x < s.X+s.W; x++ {
@@ -188,13 +216,14 @@ func (m *Model) saysAt(x, y int) string {
 		}
 	}
 	said := strings.Join(strings.FieldsFunc(ansi.Strip(out.String()), func(r rune) bool {
-		return unicode.IsSpace(r) || r >= '\u2500' && r <= '\u259f' || strings.ContainsRune("✓▾▸", r)
+		return unicode.IsSpace(r) || r >= '\u2500' && r <= '\u259f' || strings.ContainsRune("✓▾▸○◉", r)
 	}), " ")
 	return withoutCount(said)
 }
 
 // askedInSettings is the question that's up in Settings or the palette, or what
-// enter would undo there, "" for none.
+// would be undone, loaded or taken out there, "" for none. A button that goes on
+// to the next thing asks about each by its own name.
 func (m *Model) askedInSettings() string {
 	if m.paletteUp() && m.palette.choosing != nil {
 		return "which " + m.palette.choosing.row.id()
@@ -223,6 +252,11 @@ func (m *Model) askedInSettings() string {
 		if e.replace {
 			return "replace the setup"
 		}
+		if e.asks() && e.seen {
+			return "do it: " + r.id()
+		}
+	case *pluginsEditor:
+		return "take out " + r.id()
 	case *keyEditor:
 		switch e.step {
 		case keyAsk:
@@ -232,8 +266,9 @@ func (m *Model) askedInSettings() string {
 		}
 	case *standingEditor:
 		if e.sure {
-			return "remove " + r.id()
+			return "remove " + r.id() + ", which can't be undone"
 		}
+		return fmt.Sprintf("remove %s, one of %d", r.id(), len(e.list)) // two can have the same name, or none
 	}
 	return ""
 }
