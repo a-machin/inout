@@ -153,7 +153,7 @@ func (m *Model) focusRows(rows []col1Row) []col1Row {
 	own := func(id string) col1Counts {
 		p := m.projectInfo(id)
 		c := col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done}
-		m.countShells(&c, id)
+		m.countShells(&c, ProjectFloat, id)
 		return c
 	}
 	var out []col1Row

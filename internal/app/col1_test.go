@@ -205,8 +205,30 @@ func TestCol1TopLevelCounts(t *testing.T) {
 		protocol.TabInfo{ID: "f1", Kind: "shell", FloatShell: true, Running: true},
 		protocol.TabInfo{ID: "f2", Kind: "shell", FloatShell: true},
 		protocol.TabInfo{ID: "f3", Kind: "shell", FloatOf: "5j1", Space: "notes/notes", Running: true}), "5j1")
-	if c := h.m.topLevelCounts(); c.Working != 2 {
-		t.Errorf("top level %+v, want the floating shell with a program running counted too", c)
+	if c := h.m.topLevelCounts(); c.Working != 1 {
+		t.Errorf("top level %+v, want a floating shell that's only running left out", c)
+	}
+}
+
+// What the rows say is working comes to what the top bar says, a project's main
+// agent and the main harness included, and a program left running isn't work.
+func TestTheRowsAddUpToTheTopBar(t *testing.T) {
+	h := colWindow(t, []protocol.TabInfo{
+		{ID: "hn", Kind: "claude", Role: "harness", State: "working"},
+		{ID: "loose", Kind: "claude", State: "working"},
+		{ID: "main", Key: "main", Kind: "claude", ProjectID: "ra", State: "working"},
+		{ID: "1A1", Key: "1A1", Kind: "claude", ProjectID: "ra", State: "working"},
+		{ID: "srv", Kind: "shell", Running: true},
+		{ID: "f1", Kind: "shell", FloatShell: true, Running: true, Command: "npm run dev"},
+	}, []protocol.ProjectInfo{{ID: "ra", Name: "Recipe app", Repo: "/r/recipes", Main: "main", Working: 2}}, "ra")
+	rows := 0
+	for _, r := range h.m.col1AllRows() {
+		if r.Kind == col1Harness || r.Kind == col1Top || r.Kind == col1Project {
+			rows += r.Counts.Working
+		}
+	}
+	if bar := h.m.sessionsWorking(); rows != 4 || bar != 4 {
+		t.Errorf("the rows come to %d and the top bar says %d, want 4", rows, bar)
 	}
 }
 
