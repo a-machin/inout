@@ -114,13 +114,22 @@ func (s *Server) tidyBoardTabs() {
 // has none, and in project once this returns. Any others the repo has are
 // closed. Asks are taken one at a time, so two never open two.
 func (s *Server) ensureBoardTab(project string) (string, error) {
+	return s.ensureBoardIn(project, "")
+}
+
+// ensureBoardIn is ensureBoardTab for a window that has board tab on in a pane:
+// that's the one of the repo's that stays, if it's still open.
+func (s *Server) ensureBoardIn(project, on string) (string, error) {
 	if project == "" {
 		return "", errNoBoardAtTop
 	}
 	s.boardTabMu.Lock()
 	defer s.boardTabMu.Unlock()
 	if tabs := s.boardTabsOf(project); len(tabs) > 0 {
-		keep := max(slices.IndexFunc(tabs, func(r store.TabRecord) bool { return r.ProjectID == project }), 0)
+		keep := slices.IndexFunc(tabs, func(r store.TabRecord) bool { return r.ID == on })
+		if keep < 0 {
+			keep = max(slices.IndexFunc(tabs, func(r store.TabRecord) bool { return r.ProjectID == project }), 0)
+		}
 		for i, r := range tabs {
 			if i != keep {
 				go s.tabs.Close(r.ID)
@@ -181,7 +190,7 @@ func (c *client) goToBoard(m protocol.Message) {
 		c.fail(m.ID, p.Name+" is archived, so its board can't be opened")
 		return
 	}
-	tab, err := c.srv.ensureBoardTab(m.Project)
+	tab, err := c.srv.ensureBoardIn(m.Project, m.Tab)
 	if err != nil {
 		c.fail(m.ID, "The board couldn't be opened: "+err.Error())
 		return

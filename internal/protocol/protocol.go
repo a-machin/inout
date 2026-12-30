@@ -270,7 +270,9 @@ const (
 	// page that opened or is read again by itself, which isn't Ash being back.
 	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
-	// it when it isn't open.
+	// it when it isn't open. Its repo has one between its projects, and any
+	// others are closed: Tab is the one to keep, when the window has it in a
+	// pane.
 	TypeBoard = "board"
 	// TypeNotes moves the window to project Project's notes tab ("" is the
 	// top level's), opening it when it isn't open; an error (ID pairs it)
