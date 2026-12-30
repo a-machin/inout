@@ -757,7 +757,8 @@ A few things to know about leaving:
 
 - `esc` again within 750 ms of the last one is ignored, as it's probably held down or pressed twice. To send the program an `esc`, wait a moment first.
 - If the window stalls for 750 ms while you hold `esc` down, one repeat of it can still reach the program.
-- The prefix pressed twice goes back to now and sends the prefix to the program, as it does at any other time.
+- The prefix goes back to now at once. If what you press after it leaves you at the same session or the strip under it, typing pauses for a second, as you may think the past screen is still up. So going into the strip this way and answering straight away loses the first keys.
+- The prefix pressed twice goes back to now and sends the prefix to the program, as it does at any other time. Typing pauses after that too, so in tmux, say, wait a second before the next key.
 
 How far back it goes depends on how much was drawn:
 
