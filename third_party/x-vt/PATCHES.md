@@ -207,10 +207,11 @@ Covered by `hidden_test.go` in this directory.
 
 ## A tab stop past the edge is left out
 
-File: `cc.go`, `horizontalTabSet`.
+Files: `cc.go`, `horizontalTabSet`, and the handler for `CSI g` in
+`handlers.go`.
 
 Why: when the alternate screen is made narrower, the main one's cursor stays
 where it was, which can be past the new edge. Setting a tab stop there (`ESC
-H`) after `CSI ? 47 l` stopped the whole program with an index out of range.
+H`) or clearing one (`CSI g`) after `CSI ? 1047 l` stopped the whole program with an index out of range.
 
 Covered by `TestTabStopPastTheEdge` in `hidden_test.go`.

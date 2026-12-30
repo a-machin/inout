@@ -86,6 +86,29 @@ func TestResetClearsTheHiddenScreen(t *testing.T) {
 	sameCells(t, cellsOf(e), cellsOf(NewEmulator(10, 3)))
 }
 
+// Its cursors, and the rows it had marked as changed, are as they were too.
+func TestHiddenMainScreenKeepsTheRest(t *testing.T) {
+	e := NewEmulator(20, 5)
+	e.Write([]byte("one\x1b[3;4H\x1b7\x1b[2;2Htwo"))
+	was, touched := e.scrs[0], slices.Clone(e.Touched())
+	e.Write([]byte("\x1b[?1047h\x1b[4;4Hfull\x1b7\x1b[?1047l"))
+	if e.scr.cur != was.cur || e.scr.saved != was.saved {
+		t.Errorf("the cursors are %v and %v, want %v and %v", e.scr.cur, e.scr.saved, was.cur, was.saved)
+	}
+	if !slices.Equal(e.Touched(), touched) {
+		t.Error("the rows marked as changed aren't as they were")
+	}
+}
+
+// After a reset on the main screen, the alternate one scrolls all its rows.
+func TestResetLeavesTheAlternateScreenItsMargins(t *testing.T) {
+	e := NewEmulator(10, 3)
+	e.Write([]byte("\x1bc\x1b[?1049h"))
+	if got := e.scr.ScrollRegion(); got != uv.Rect(0, 0, 10, 3) {
+		t.Errorf("it scrolls %v", got)
+	}
+}
+
 func TestOnlyTheScreenOnShowHasCells(t *testing.T) {
 	e := NewEmulator(20, 5)
 	for _, step := range []func(){
@@ -130,8 +153,14 @@ func BenchmarkResizeWhileHidden(b *testing.B) {
 // The main screen's cursor can be past its edge once the alternate one was
 // made narrower.
 func TestTabStopPastTheEdge(t *testing.T) {
-	e := NewEmulator(47, 8)
-	e.Write([]byte("\x1b[1;40H\x1b[?47h"))
-	e.Resize(21, 3)
-	e.Write([]byte("\x1b[?47l\x1bH"))
+	for _, stop := range []string{"\x1bH", "\x1b[g"} {
+		e := NewEmulator(47, 8)
+		e.Write([]byte("\x1b[1;40H\x1b[?1047h"))
+		e.Resize(21, 3)
+		e.Write([]byte("\x1b[?1047l"))
+		if x := e.CursorPosition().X; x < 21 {
+			t.Fatalf("the cursor is at column %d, not past the edge", x)
+		}
+		e.Write([]byte(stop))
+	}
 }

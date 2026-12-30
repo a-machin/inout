@@ -19,13 +19,14 @@ type hiddenRows struct {
 	rows []packedLine
 }
 
-// newHiddenScreen is NewScreen for one that isn't shown yet.
-func newHiddenScreen(w, h int) *Screen {
+// newHiddenScreen is NewScreen for the alternate screen, which isn't shown
+// yet. bounds is the main screen's.
+func newHiddenScreen(bounds uv.Rectangle) *Screen {
 	return &Screen{
-		buf:        &uv.RenderBuffer{Buffer: new(uv.Buffer), Touched: make([]*uv.LineData, h)},
+		buf:        &uv.RenderBuffer{Buffer: new(uv.Buffer), Touched: make([]*uv.LineData, bounds.Dy())},
 		scrollback: NewScrollback(DefaultScrollbackSize),
-		scroll:     uv.Rect(0, 0, w, h),
-		used:       make([]int, h),
+		scroll:     bounds,
+		used:       make([]int, bounds.Dy()),
 	}
 }
 

@@ -104,7 +104,7 @@ var _ Terminal = (*Emulator)(nil)
 func NewEmulator(w, h int) *Emulator {
 	t := new(Emulator)
 	t.scrs[0] = *NewScreen(w, h)
-	t.scrs[1] = *newHiddenScreen(w, h) // InOut patch, see hidden.go
+	t.scrs[1] = *newHiddenScreen(t.scrs[0].Bounds()) // InOut patch, see hidden.go
 	t.scr = &t.scrs[0]
 	t.scrs[0].cb = &t.cb
 	t.scrs[1].cb = &t.cb
