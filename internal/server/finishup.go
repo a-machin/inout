@@ -488,11 +488,24 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 
 // finishEnter is told that A pressed enter in tab.
 func (s *Server) finishEnter(tab string) {
-	f := &s.finish
+	f, saves := &s.finish, false
+	defer func() {
+		if saves {
+			s.finishSave()
+		}
+	}()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r := f.row(tab); r != nil {
 		r.Enter = time.Now()
+	}
+	if _, on := f.on[tab]; on {
+		// Another agent can only be told to carry on in a turn of its own, after
+		// what he has just sent it. A Claude is told along with that.
+		if t := s.tabs.Get(tab); t != nil && t.Record.Kind == agentKind && (t.Record.Said == nil || t.Record.Said.State != claude.NeedsYou) {
+			delete(f.on, tab)
+			saves = true
+		}
 	}
 }
 
@@ -762,7 +775,7 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 	f.mu.Lock()
 	var again []string
 	for i, t := range stopped {
-		if errs[i] != nil { // then with whatever A sends it next
+		if errs[i] != nil && t.Record.Kind != agentKind { // then with whatever A sends it next
 			f.on[t.Record.ID] = currentSession(t.Record)
 		}
 		if errors.Is(errs[i], errNotKnownIdle) {
@@ -840,7 +853,10 @@ func finishRests(r store.TabRecord) bool {
 // carryOnFinished starts t again, waking it first if it's asleep.
 func (s *Server) carryOnFinished(t *Tab) error {
 	if t.Record.Kind == agentKind {
-		return s.typeToAgent(t.Record.ID, s.spend.Text(spend.FinishUp, carryOnText, ""))
+		if err := s.typeToAgent(t.Record.ID, s.spend.Text(spend.FinishUp, carryOnText, ""), nil); err != nil {
+			return fmt.Errorf("couldn't be told: %w", err)
+		}
+		return nil
 	}
 	if !t.Record.Asleep {
 		return s.typeCarryOn(t, finishRests)
@@ -946,6 +962,10 @@ func (s *Server) loadFinish() {
 		return
 	}
 	saved.Rows = slices.DeleteFunc(saved.Rows, func(r *finishRow) bool { return r == nil })
+	for _, r := range saved.Rows {
+		// The turn it was typed to start has begun, or never will: it says.
+		r.Held = r.Held && !r.Agent
+	}
 	s.finish.mu.Lock()
 	s.finish.rows, s.finish.on, s.finish.free, s.finish.missed = saved.Rows, saved.On, saved.Free, saved.Missed
 	s.finish.mu.Unlock()

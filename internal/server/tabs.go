@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/progstatus"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -96,6 +97,9 @@ type Tab struct {
 	// Started is when an agent other than Claude last said something that
 	// shows it at work, or a turn of it ending. Not saved.
 	Started time.Time
+	// Ended is how its last turn ended by its signal, "" when that isn't known,
+	// as after a restart. Not saved.
+	Ended progstatus.End
 	// Reported is whether what is in the tab's shell has said what it's doing,
 	// as only an agent does. False again once the shell has its terminal back.
 	Reported bool

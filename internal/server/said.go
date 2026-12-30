@@ -255,7 +255,7 @@ func (ts *Tabs) readSignal(id string) {
 		}
 		now := e.tab.Record.Said
 		if len(ends) > 0 {
-			e.tab.Started = time.Now()
+			e.tab.Started, e.tab.Ended = time.Now(), ends[len(ends)-1]
 			if now != nil && ended(now) && !now.Report {
 				again := *now // the one there may have been given out
 				again.Since = e.tab.Started
@@ -292,7 +292,7 @@ func (e *entry) sayLocked() {
 	}
 	e.tab.Reported = e.tab.Record.Kind != agentKind
 	if !said.Replayed && !settled(said) {
-		e.tab.Started = said.At
+		e.tab.Started, e.tab.Ended = said.At, progstatus.NotEnded
 	}
 }
 
@@ -425,6 +425,22 @@ func (ts *Tabs) checkSaid(id string) {
 		e.tab.Reported = false
 	}
 	ts.mu.Unlock()
+}
+
+// notFinished is why InOut can't be sure that the last turn of the agent in tab,
+// which is over, ended by itself: the user may have stopped it. The signal has
+// a cancelled turn go idle and a finished one say it's done first.
+func notFinished(tab *Tab) error {
+	said := tab.Record.Said
+	switch {
+	case said == nil:
+		return errors.New("InOut can't see what " + agentName(tab.Record) + " is doing")
+	case said.State == claude.Error || !said.Report && tab.Ended == progstatus.Failed:
+		return errors.New("its turn failed")
+	case said.Report && said.State == claude.Done || !said.Report && tab.Ended == progstatus.Finished:
+		return nil
+	}
+	return errors.New("its turn may have been stopped part way")
 }
 
 // ended reports whether said is how a turn ended, which outlasts its program.

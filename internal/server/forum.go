@@ -525,8 +525,9 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 		if t == nil {
 			return
 		}
-		// Either can put something of A's where a session left its own text.
-		if t.Record.DraftLeft || !ownEditor && t.Record.Kind == "shell" && t.Record.Claude == nil {
+		// Either can put something of A's where a session left its own text. Of
+		// another agent's box InOut sees only the keys, as of a shell's.
+		if t.Record.DraftLeft || !ownEditor && (t.Record.Kind == "shell" && t.Record.Claude == nil || t.Record.Kind == agentKind) {
 			s.drafting(tab, true)
 		}
 	}

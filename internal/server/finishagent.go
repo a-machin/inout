@@ -8,6 +8,7 @@ package server
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -89,7 +90,8 @@ func (s *Server) finishSaid(tab string, rec store.TabRecord) {
 	f := &s.finish
 	f.mu.Lock()
 	r := f.row(tab)
-	if r == nil {
+	rec, ok := s.tabs.listedRecord(tab) // with f.mu held, so an older state never lands last
+	if r == nil || !ok || rec.Said == nil {
 		f.mu.Unlock()
 		return
 	}
@@ -115,6 +117,9 @@ func (s *Server) finishSaid(tab string, rec store.TabRecord) {
 
 // finishType types to the other agent in tab, whose turn is over, what it's to
 // be told: to finish up, or that it can carry on. It reports whether it did.
+// Nothing is typed after a turn that may not have ended by itself. The word to
+// carry on is given once, or not at all: what the user has had it do since is
+// newer.
 func (s *Server) finishType(tab string) bool {
 	t := s.tabs.Get(tab)
 	if t == nil || t.Record.Kind != agentKind || !s.finish.about(tab) {
@@ -137,15 +142,18 @@ func (s *Server) finishType(tab string) bool {
 	if text = s.spend.Text(spend.FinishUp, text, ""); text == "" {
 		return false
 	}
-	err := s.typeToAgent(tab, text)
+	began := time.Now()
+	err := s.typeToAgent(tab, text, notFinished)
 	look := false
 	if err != nil {
 		var later *notYetError
 		passes := errors.As(err, &later)
 		f.mu.Lock()
 		switch {
-		case on && f.row(tab) == nil:
-			f.on[tab] = ""
+		case on:
+			if now := s.tabs.Get(tab); passes && later.look && f.row(tab) == nil && now != nil && !now.Entered.After(began) {
+				f.on[tab] = ""
+			}
 		case !on && f.row(tab) == r && passes: // the end of the turn that's on brings it back here
 			r.Told, r.Held = time.Time{}, false
 		case !on && f.row(tab) == r:
@@ -187,10 +195,14 @@ func notYet(t *Tab, err error) error {
 }
 
 // typeToAgent types text to the other agent in tab id and presses Enter, if
-// that can't answer a question there. An error is why nothing was typed.
-func (s *Server) typeToAgent(id, text string) error {
+// that can't answer a question there and may, when there is one, allows it. An
+// error is why it wasn't sent.
+func (s *Server) typeToAgent(id, text string, may func(*Tab) error) error {
 	if !s.up(id) {
 		return errAsleep
+	}
+	if t := s.tabs.Get(id); t != nil { // the last key may still be being drawn
+		time.Sleep(time.Until(t.Keyed.Add(drawWait)))
 	}
 	var taken atomic.Bool // by the typing, or by giving up on it
 	done := make(chan error, 1)
@@ -205,6 +217,12 @@ func (s *Server) typeToAgent(id, text string) error {
 			return
 		}
 		err := notYet(t, enterHeld(t))
+		if err == nil && may != nil {
+			err = may(t)
+		}
+		if err == nil && time.Since(t.Keyed) < drawWait {
+			err = &notYetError{errors.New("the user is typing there"), true}
+		}
 		if err == nil {
 			err = untypable(t, text)
 		}
@@ -212,7 +230,10 @@ func (s *Server) typeToAgent(id, text string) error {
 			err = &notYetError{errors.New("something was just typed there"), true}
 		}
 		if err == nil {
-			_, err = in.typeText(s, text, true)
+			var noEnter error
+			if noEnter, err = in.typeText(s, text, true); noEnter != nil {
+				err = fmt.Errorf("the words are there but not sent, as %w", noEnter)
+			}
 		}
 		done <- err
 	})

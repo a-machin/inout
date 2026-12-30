@@ -23,6 +23,18 @@ func TestAReplyThatSaysItsSettled(t *testing.T) {
 			t.Errorf("%q: %v", text, got)
 		}
 	}
+	for text, want := range map[string]bool{
+		"Green.":                                true,
+		"Decision: ask the user tomorrow.":      false,
+		"We'll leave this one for later.":       false,
+		"It's up to A.":                         false,
+		"Not decided yet.":                      false,
+		"Decision: green. Blue can come later.": true,
+	} {
+		if got := (Post{Kind: "decision", Text: text}).SaysSettled(); got != want {
+			t.Errorf("decision %q: %v", text, got)
+		}
+	}
 	if !(Post{Kind: "decision", Text: "Green."}).SaysSettled() || (Post{Kind: "decision", Text: "Settled", NeedsUser: true}).SaysSettled() {
 		t.Error("a decision settles it, and one that needs the user doesn't")
 	}

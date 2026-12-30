@@ -1,9 +1,12 @@
 package server
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -141,5 +144,149 @@ func TestFinishUpLeavesAnIdleMainAgentBe(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if got := typedAt(dir, boss); got != "" {
 		t.Fatalf("the report woke it: %q", got)
+	}
+}
+
+// toldCodex is a stand-in Codex that was asked to finish up, was told as its
+// turn ended, and has had the turn that started.
+func toldCodex(t *testing.T) (*Server, *Tabs, string, string) {
+	t.Helper()
+	srv, ts, dir := forumServer(t)
+	id := codexTab(t, ts, dir, "1B1", true)
+	signals(t, dir, id, "state=working")
+	saidIs(t, ts, id, true, claude.Working)
+	srv.finishUp()
+	signals(t, dir, id, "state=done")
+	eventually(t, busy, "the request", func() bool { return strings.HasSuffix(typedAt(dir, id), "\x1b[201~\r") })
+	signals(t, dir, id, "state=working")
+	saidIs(t, ts, id, true, claude.Working)
+	return srv, ts, dir, id
+}
+
+// goesOnTo has A press Enter in Codex and its turn run and end.
+func goesOnTo(t *testing.T, srv *Server, ts *Tabs, dir, id string) {
+	t.Helper()
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+	signals(t, dir, id, "state=working")
+	saidIs(t, ts, id, true, claude.Working)
+	signals(t, dir, id, "state=done")
+	saidIs(t, ts, id, true, claude.Done)
+}
+
+func neverTyped(t *testing.T, dir, id, text string) {
+	t.Helper()
+	time.Sleep(drawWait + time.Second)
+	if got := typedAt(dir, id); strings.Contains(got, text) {
+		t.Fatalf("typed %q", got)
+	}
+}
+
+// One that couldn't be told to carry on, as A had something half typed there,
+// isn't told once it has done that instead.
+func TestCarryOnDoesntFollowWhatAGaveAnotherAgent(t *testing.T) {
+	t.Run("a draft when he said so", func(t *testing.T) {
+		srv, ts, dir, id := toldCodex(t)
+		signals(t, dir, id, "state=done")
+		wantFinish(t, srv, id, "it to have stopped", func(r protocol.FinishRow) bool { return r.Over() })
+		srv.keyTyped(id, uv.Key{Code: 'h', Text: "h"})
+		if got := srv.finishUndo(); !strings.Contains(got, "it couldn't be told: something was typed there and not sent") {
+			t.Errorf("it says %q", got)
+		}
+		goesOnTo(t, srv, ts, dir, id)
+		neverTyped(t, dir, id, carryOnText)
+	})
+	t.Run("a prompt of his while it stopped", func(t *testing.T) {
+		srv, ts, dir, id := toldCodex(t)
+		srv.finishUndo()
+		goesOnTo(t, srv, ts, dir, id)
+		neverTyped(t, dir, id, carryOnText)
+	})
+}
+
+// A turn that A stopped with esc, or that failed, is never followed by
+// anything InOut types: Codex says idle then, and done for one that finished.
+func TestATurnThatDidntEndByItselfIsLeftAlone(t *testing.T) {
+	for state, why := range map[string]string{
+		"idle":  "its turn may have been stopped part way",
+		"error": "its turn failed",
+	} {
+		t.Run(state, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			id := codexTab(t, ts, dir, "1B1", true)
+			signals(t, dir, id, "state=working")
+			saidIs(t, ts, id, true, claude.Working)
+			srv.finishUp()
+			signals(t, dir, id, "state="+state)
+			wantFinish(t, srv, id, "it to say why", func(r protocol.FinishRow) bool { return r.Over() && r.Told == 0 && r.Cant == why })
+			neverTyped(t, dir, id, "finish up")
+		})
+		t.Run(state+", told to carry on", func(t *testing.T) {
+			srv, _, dir, id := toldCodex(t)
+			srv.finishUndo()
+			signals(t, dir, id, "state="+state)
+			neverTyped(t, dir, id, carryOnText)
+		})
+	}
+	t.Run("finished and seen at once", func(t *testing.T) {
+		srv, ts, dir := forumServer(t)
+		id := codexTab(t, ts, dir, "1B1", true)
+		signals(t, dir, id, "state=working")
+		saidIs(t, ts, id, true, claude.Working)
+		srv.finishUp()
+		signals(t, dir, id, "state=done", "state=idle")
+		eventually(t, busy, "the request", func() bool { return strings.Contains(typedAt(dir, id), "finish up") })
+	})
+}
+
+// Nothing goes in after an old prompt A has just brought back, nor while the
+// agent may still be drawing what his last key did.
+func TestFinishUpWaitsForAKeyInAnotherAgent(t *testing.T) {
+	for name, key := range map[string]uv.Key{"up": {Code: uv.KeyUp}, "left": {Code: uv.KeyLeft}} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			id := codexTab(t, ts, dir, "1B1", true)
+			signals(t, dir, id, "state=working")
+			saidIs(t, ts, id, true, claude.Working)
+			srv.finishUp()
+			ts.keyed(id)
+			srv.keyTyped(id, key)
+			pressed := time.Now()
+			signals(t, dir, id, "state=done")
+			if name == "up" {
+				wantFinish(t, srv, id, "it to say why", func(r protocol.FinishRow) bool { return r.Cant == "something was typed there and not sent" })
+				neverTyped(t, dir, id, "finish up")
+				return
+			}
+			eventually(t, busy, "the request", func() bool { return strings.Contains(typedAt(dir, id), "finish up") })
+			if took := time.Since(pressed); took < drawWait-100*time.Millisecond {
+				t.Errorf("typed after only %v", took)
+			}
+		})
+	}
+}
+
+// An older state that comes late doesn't land last, and one typed to just
+// before a restart doesn't show as working for ever.
+func TestAnotherAgentsRowIsAsItIsNow(t *testing.T) {
+	srv, ts, dir, id := toldCodex(t)
+	old := ts.Get(id).Record
+	signals(t, dir, id, "state=done")
+	wantFinish(t, srv, id, "it to have stopped", func(r protocol.FinishRow) bool { return r.Over() })
+	srv.finishSaid(id, old)
+	if r, _ := finishRowOf(srv, id); !r.Over() {
+		t.Errorf("an old state landed last: %+v", r)
+	}
+	srv.finish.mu.Lock()
+	srv.finish.row(id).Held = true
+	srv.finish.mu.Unlock()
+	srv.finishSave()
+	eventually(t, busy, "it to be saved", func() bool {
+		b, _ := os.ReadFile(finishFile())
+		return strings.Contains(string(b), `"Held":true`)
+	})
+	var next Server
+	next.loadFinish()
+	if next.finish.row(id).Held {
+		t.Error("it's still held after a restart")
 	}
 }
