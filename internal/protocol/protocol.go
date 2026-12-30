@@ -407,6 +407,17 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// What inout restart and inout update ask first. A yes to one lets the program
+// that asked restart the server, so InOut keeps knowing what older ones ask.
+const (
+	AskRestart = "Restart InOut?"
+	AskUpdate  = "Update InOut?"
+	AskPutBack = "Put the previous InOut back?"
+)
+
+// RestartQuestions is those.
+var RestartQuestions = []string{AskRestart, AskUpdate, AskPutBack}
+
 // Theme is InOut's colours as a program is told them: #rrggbb by the names a
 // plugin knows them by (accent, needs_you), and whether they're dark words on
 // a light background.
@@ -508,6 +519,12 @@ type Message struct {
 	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// ShowsOnly, in welcome, is why the window can only show things, for one
+	// opened in a shell in one of InOut's own tabs, "" when it can do them all.
+	ShowsOnly string `json:"showsOnly,omitempty"`
+	// NoWindow, in the error that answers hello, says the program won't be given
+	// a window however often it asks.
+	NoWindow bool `json:"noWindow,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`

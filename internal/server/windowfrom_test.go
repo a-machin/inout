@@ -1,0 +1,272 @@
+package server
+
+import (
+	"encoding/json"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	uv "github.com/charmbracelet/ultraviolet"
+
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// windowAs says hello as a window of process pid's, and is its connection and
+// what it was answered.
+func windowAs(t *testing.T, dial func() net.Conn, pid int) (*testClient, protocol.Message) {
+	t.Helper()
+	callsFrom(t, pid)
+	c := newTestClient(t, dial())
+	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, TakesAsks: true, TakesActs: true})
+	return c, c.next("an answer to hello", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeWelcome || m.Type == protocol.TypeError
+	})
+}
+
+// aSessions makes tab id a session's, and is its program.
+func aSessions(ts *Tabs, id string) int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.tabs[id].tab.Record.Kind = "claude"
+	return ts.tabs[id].tab.Term.ProgramPID()
+}
+
+// asksAs puts question a as process pid, which says it's in tab id.
+func asksAs(t *testing.T, dial func() net.Conn, pid int, id string, a questionArgs) (reply func() protocol.Message) {
+	t.Helper()
+	callsFrom(t, pid)
+	raw, err := json.Marshal(a)
+	must(t, err)
+	nc := dial()
+	must(t, protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: "ask", Caller: id, Args: raw}))
+	return func() protocol.Message {
+		t.Helper()
+		nc.SetReadDeadline(time.Now().Add(busy))
+		m, err := protocol.NewDecoder(nc).Next()
+		must(t, err)
+		return m
+	}
+}
+
+// A window opened from a session's tab, or from any other an agent can type in
+// or a plugin runs, is refused with the reason.
+func TestAWindowInATabThatIsntTheUsersIsRefused(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	dir := t.TempDir()
+	sp := plugin.Space{ID: "page", Title: "Page", Command: []string{"sleep", "60"}}
+	open := func(tab *Tab, err error) int {
+		t.Helper()
+		must(t, err)
+		return tab.Term.ProgramPID()
+	}
+	typed, err := ts.Open("", Opening{Kind: "shell", Cwd: dir})
+	must(t, err)
+	must(t, srv.typeInto(typed.Record.ID, "true", true))
+	srv.holdInput(typed.Record.ID)()
+	for what, pid := range map[string]int{
+		"a session's tab":              aSessions(ts, ids["agent"]),
+		"a shell a session opened":     open(ts.Open(ids["agent"], Opening{Kind: "shell", Cwd: dir})),
+		"a shell a session typed into": typed.Term.ProgramPID(),
+		"a plugin's page over a tab":   open(ts.OpenSpace(ids["agent"], "fake", dir, sp, nil)),
+		"a plugin's own page":          open(ts.OpenSpaceTab("", "fake", dir, sp, nil)),
+		"a plugin's panel":             open(ts.OpenPanel("fake/side", dir, []string{"sleep", "60"}, nil, "Side")),
+	} {
+		c, m := windowAs(t, dial, pid)
+		if m.Type != protocol.TypeError || !strings.Contains(m.Text, "only the user") {
+			t.Errorf("%s: answered %s %q", what, m.Type, m.Text)
+		}
+		if m.Type == protocol.TypeWelcome {
+			c.conn.Close()
+		}
+	}
+	if n := len(srv.windows()); n != 1 {
+		t.Errorf("%d windows are open", n)
+	}
+}
+
+// One in a shell the user opened shows what there is, and does nothing an agent
+// would be asked about or refused: what an agent left running there looks the
+// same.
+func TestAWindowInTheUsersOwnShellOnlyShows(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	shell, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	inner, m := windowAs(t, dial, shell.Term.ProgramPID())
+	if m.Type != protocol.TypeWelcome {
+		t.Fatalf("answered %s %q", m.Type, m.Text)
+	}
+	inner.next("tabs", isType(protocol.TypeTabs))
+	inner.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: ids["agent"], Cols: 60, Rows: 10}}, Focused: ids["agent"], Input: true})
+	inner.next("its screen", isType(protocol.TypeScreen))
+	inner.send(protocol.Message{Type: protocol.TypeNotifications, ID: "n"})
+	inner.next("the notifications", isType(protocol.TypeNotifications))
+
+	// A question goes to the user's window alone, and only that one answers it.
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	reply := askThere(t, dial())
+	q := win.next("the question", isType(protocol.TypeAsk))
+	inner.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "y"})
+	inner.next("a refusal", isType(protocol.TypeError))
+	if n := questionsUp(srv); n != 1 {
+		t.Errorf("%d questions are up", n)
+	}
+	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "n"})
+	if got := reply(); string(got.Data) != `"no"` {
+		t.Errorf("answered %s %q", got.Data, got.Error)
+	}
+
+	before := len(ts.List())
+	k := protocol.KeyFrom(uv.Key{Code: 'x', Text: "x"})
+	for _, m := range []protocol.Message{
+		{Type: protocol.TypeKey, Tab: ids["agent"], Key: &k},
+		{Type: protocol.TypePaste, Tab: ids["agent"], Text: "yes"},
+		{Type: protocol.TypeClose, Tab: ids["agent"]},
+		{Type: protocol.TypeRename, Tab: ids["agent"], Name: "other"},
+		{Type: protocol.TypeNew, Kind: "shell"},
+		{Type: protocol.TypeSettingsChanged},
+		{Type: protocol.TypeCommand, Name: "fake.go"},
+		{Type: protocol.TypePopupAnswer, Choice: "y"},
+		{Type: protocol.TypeInputAnswer, Text: "yes"},
+		{Type: protocol.TypeListChosen},
+		{Type: protocol.TypeNewProject, Name: "Garden"},
+		{Type: protocol.TypeProjectSet, Name: "colour"},
+		{Type: protocol.TypeReloadAll},
+		{Type: protocol.TypeFinishUp},
+		{Type: protocol.TypeImprove, Text: "a prompt"},
+		{Type: protocol.TypeFinished, Finished: []protocol.FinishedSession{{Tab: ids["agent"]}}},
+		{Type: protocol.TypeRestart},
+		{Type: protocol.TypeShutdown},
+		{Type: "something new"},
+	} {
+		m.ID = "no-" + m.Type
+		inner.send(m)
+		got := inner.next("an answer to "+m.Type, func(a protocol.Message) bool { return a.Type == protocol.TypeError })
+		if got.ID != m.ID || !strings.Contains(got.Text, "only show") {
+			t.Errorf("%s: answered %q %q", m.Type, got.ID, got.Text)
+		}
+	}
+	if r := ts.Get(ids["agent"]); r == nil || r.Record.Name == "other" || r.Record.Draft {
+		t.Error("the tab was changed")
+	}
+	if n := len(ts.List()); n != before {
+		t.Errorf("%d tabs are open, not %d", n, before)
+	}
+	if n := len(srv.work.List()); n > 0 {
+		t.Errorf("%d projects were made", n)
+	}
+	select {
+	case <-srv.stopping:
+		t.Error("the server was told to stop")
+	default:
+	}
+	// What asks for the window in use gets the user's own.
+	if w := srv.lastUsed(); w == nil || !w.showsAsks() {
+		t.Error("the window in use is the one that only shows")
+	}
+}
+
+// A window outside every tab is as it was, tmux's too.
+func TestAWindowOutsideTheTabsIsTheUsers(t *testing.T) {
+	srv, ts, ids, dial, _ := askServer(t)
+	c, m := windowAs(t, dial, aProgramApart(t))
+	if m.Type != protocol.TypeWelcome {
+		t.Fatalf("answered %s %q", m.Type, m.Text)
+	}
+	c.send(protocol.Message{Type: protocol.TypeRename, Tab: ids["agent"], Name: "other"})
+	eventually(t, busy, "it's renamed", func() bool { return ts.Get(ids["agent"]).Record.Name == "other" })
+	if w := srv.windows(); len(w) != 1 || !w[0].showsAsks() {
+		t.Error("it isn't asked anything")
+	}
+}
+
+// inout restart connects as a window does. From a session's tab it still works
+// once the user has said yes to it there, and to nothing else.
+func TestARestartAgreedToGoesAheadFromASessionsTab(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	at := aSessions(ts, ids["agent"])
+	restarts := func(what string, want bool) {
+		t.Helper()
+		c, m := windowAs(t, dial, at)
+		if (m.Type == protocol.TypeWelcome) != want {
+			t.Errorf("%s: answered %s %q", what, m.Type, m.Text)
+		}
+		if m.Type != protocol.TypeWelcome {
+			return
+		}
+		defer c.conn.Close()
+		c.send(protocol.Message{Type: protocol.TypeRename, ID: "r", Tab: ids["agent"], Name: "other"})
+		c.next("a refusal", isType(protocol.TypeError))
+		c.send(protocol.Message{Type: protocol.TypeRestart})
+		select {
+		case <-srv.stopping:
+		case <-time.After(busy):
+			t.Errorf("%s: it wasn't told to restart", what)
+		}
+	}
+	answer := func(a questionArgs, key string) string {
+		t.Helper()
+		reply := asksAs(t, dial, at, ids["agent"], a)
+		if key != "" {
+			q := win.next("the question", func(m protocol.Message) bool { return m.Type == protocol.TypeAsk && m.Open })
+			win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: key})
+		}
+		return string(reply().Data)
+	}
+	restarts("nobody was asked", false)
+	answer(questionArgs{Title: "Restart InOut?", Yes: "restart it", Own: true}, "n")
+	restarts("the user said no", false)
+	answer(questionArgs{Title: "Install Tally?", Yes: "install it", Own: true}, "y")
+	restarts("a yes to something else", false)
+	// One that says it changes nothing of this InOut's isn't asked about.
+	if got := answer(questionArgs{Title: "Restart InOut?", Yes: "restart it", Own: true, Changes: []string{t.TempDir()}}, ""); got != `"own"` {
+		t.Fatalf("answered %s", got)
+	}
+	restarts("nobody was asked, as it's another InOut's", false)
+	if got := answer(questionArgs{Title: "Restart InOut?", Yes: "restart it", Own: true}, "y"); got != `"yes"` {
+		t.Fatalf("answered %s", got)
+	}
+	restarts("the user said yes", true)
+	if r := ts.Get(ids["agent"]); r.Record.Name == "other" {
+		t.Error("it renamed a tab")
+	}
+	if n := len(srv.windows()); n != 1 {
+		t.Errorf("%d windows are open", n)
+	}
+
+	// Typed in the user's own shell, it's theirs.
+	shell, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	at = shell.Term.ProgramPID()
+	if got := string(asksAs(t, dial, at, shell.Record.ID, questionArgs{Title: "Restart InOut?", Yes: "restart it", Own: true})().Data); got != `"own"` {
+		t.Fatalf("answered %s", got)
+	}
+	restarts("in the user's own shell", true)
+}
+
+// While a server that has just started brings its tabs back, a window from one
+// of them isn't taken for one outside them.
+func TestAWindowFromATabStillComingBackWaits(t *testing.T) {
+	_, ts, ids, dial, _ := askServer(t)
+	id := ids["agent"]
+	pid := ts.Get(id).Term.ProgramPID()
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	delete(ts.tabs, id)
+	ts.pending[id], ts.returning[id] = e.tab.Record, true
+	ts.mu.Unlock()
+	defer func() {
+		ts.mu.Lock()
+		delete(ts.pending, id)
+		delete(ts.returning, id)
+		ts.tabs[id] = e
+		ts.mu.Unlock()
+	}()
+	if _, m := windowAs(t, dial, pid); m.Type != protocol.TypeError {
+		t.Errorf("answered %s", m.Type)
+	}
+}

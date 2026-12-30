@@ -102,6 +102,12 @@ type fileWorkMsg struct {
 
 // later has w done, after what's waiting already.
 func (m *Model) later(w fileWork) {
+	if why := m.showsOnly; why != "" {
+		w.ending = nil
+		if w.changes() {
+			w.do = func() error { return errors.New(why) }
+		}
+	}
 	if w.ending != nil {
 		m.endings = append(m.endings, w.ending)
 	}
@@ -112,6 +118,14 @@ func (m *Model) later(w fileWork) {
 		return // that one reads them too
 	}
 	f.waiting = append(f.waiting, w)
+}
+
+// showsOnly is why a window on srv can only show things, "" when it can do them all.
+func showsOnly(srv Server) string {
+	if s, ok := srv.(interface{ ShowsOnly() string }); ok {
+		return s.ShowsOnly()
+	}
+	return ""
 }
 
 // next does the first thing waiting, if there is one, and reads the files

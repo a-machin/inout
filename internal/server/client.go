@@ -80,8 +80,9 @@ type client struct {
 	// takesChanges is that its hello said it takes tabs messages with only
 	// what changed.
 	takesChanges bool
-	takesAsks    bool // its hello said it shows InOut's own questions
-	takesActs    bool // and that it does what an agent asks of it (act.go)
+	takesAsks    bool      // its hello said it shows InOut's own questions
+	takesActs    bool      // and that it does what an agent asks of it (act.go)
+	mayDo        windowMay // what it may do as a window, from its hello (windowfrom.go)
 	closed       bool
 	views        map[string]*view // the tabs it shows
 	focused      string
@@ -329,7 +330,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.answer(m)
 		return false
 	}
-	if !greeted && m.Type != protocol.TypeHello {
+	if c.refusedAsWindow(m) {
+		return true
+	}
+	if !greeted && m.Type != protocol.TypeHello && c.may() != mayRestart {
 		c.fail(m.ID, "say hello first")
 		return true
 	}
@@ -343,14 +347,27 @@ func (c *client) handle(m protocol.Message) bool {
 				Text: fmt.Sprintf("this server speaks protocol version %d, not %d", protocol.Version, m.Version)})
 			return false
 		}
-		if err := c.srv.notAWindow(peerPID(c.conn)); err != nil {
-			c.conn.SetWriteDeadline(time.Now().Add(time.Second))
-			c.enc.Send(protocol.Message{Type: protocol.TypeError, ID: m.ID, Text: err.Error()})
+		may, err := c.srv.windowFrom(peerPID(c.conn))
+		if err != nil {
+			c.refuseHello(m.ID, err)
 			return false
 		}
-		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
+		if may == mayRestart {
+			c.mu.Lock()
+			c.mayDo = may
+			c.mu.Unlock()
+			c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build})
+			return true // it's no window, so it's sent nothing else
+		}
+		welcome := protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()}
+		if may == mayShow {
+			welcome.TakesSplits, welcome.ShowsOnly = false, onlyShows
+			m.TakesAsks, m.TakesActs = false, false // they go to a window that can answer
+		}
+		c.send(welcome)
 		c.mu.Lock()
+		c.mayDo = may
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
 		c.takesActs = m.TakesActs

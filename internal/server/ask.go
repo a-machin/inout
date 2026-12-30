@@ -66,7 +66,15 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
-	c.answerLater(m, func() (any, error) { return c.srv.ask(m, peerPID(c.conn), c.ended) })
+	c.answerLater(m, func() (any, error) {
+		pid := peerPID(c.conn)
+		answer, err := c.srv.ask(m, pid, c.ended)
+		var a questionArgs
+		if err == nil && json.Unmarshal(m.Args, &a) == nil {
+			c.srv.noteRestart(pid, m.Caller, a, answer)
+		}
+		return answer, err
+	})
 }
 
 // answerLater answers call m with what do gives, which can wait for the user.

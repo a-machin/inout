@@ -398,6 +398,7 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	acts         actsAsked
+	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -1000,7 +1001,8 @@ func (s *Server) greeted(c *client) {
 }
 
 // lastUsed is the open window that last sent input (or, if none has, last
-// said hello), or nil when no window is open.
+// said hello), or nil when no window is open. One that only shows things isn't
+// somewhere to put what the user has to answer.
 func (s *Server) lastUsed() *client {
 	s.mu.Lock()
 	byUse := slices.Clone(s.byUse)
@@ -1008,7 +1010,7 @@ func (s *Server) lastUsed() *client {
 	for i := len(byUse) - 1; i >= 0; i-- {
 		c := byUse[i]
 		c.mu.Lock()
-		live := c.greeted && !c.closed
+		live := c.greeted && !c.closed && c.mayDo == mayAll
 		c.mu.Unlock()
 		if live {
 			return c
