@@ -31,17 +31,24 @@ var (
 	behind     = regexp.MustCompile("[*_`)\"'”’\\s]+$")
 	ahead      = regexp.MustCompile("^(?:[\\s>*_`-]|\\d+[.)])+")
 	askingItem = regexp.MustCompile("^\\s*(?:\\d+[.)]|[-*])\\s+.*\\?[*_`)\"'”’]*\\s*$")
-	asksStart  = regexp.MustCompile(`(?i)^(?:should i|do you want|would you prefer|which would you prefer)\b[^?]*\?$`)
-	// carryOn is an offer to go on with the work, which is a courtesy.
-	carryOn  = regexp.MustCompile(`(?i)^(?:want me to|shall i|should i)\s+(?:carry on|continue|proceed|keep going|go ahead|move on)(?:\s+[^\s?]+){0,3}\s*\?$`)
+	asksStart  = regexp.MustCompile(`(?i)^(?:should i|do you want|want me to|can i|would you prefer|which would you prefer)\b[^?]*\?$`)
+	// carryOn is an offer to go on with the work, which is a courtesy, unless
+	// it's to do something: goAhead.
+	carryOn = regexp.MustCompile(`(?i)^(?:want me to|shall i|should i|would you like(?: me)? to)\s+(?:carry on|continue|proceed|keep going|go ahead|go on|go into more detail|move on)(?:\s+[^\s?]+){0,3}\s*\?$`)
+	goAhead = regexp.MustCompile(`(?i)\sgo ahead and\s`)
+	// invites opens the floor, as a session does that has just been opened.
+	invites  = regexp.MustCompile(`(?i)^what (?:(?:would you like|do you want) to (?:work on|look at|start with)|do you need)(?: next| first| today)?(?:, \w+)?\?$`)
 	notSpace = regexp.MustCompile(`\S`)
 	gap      = regexp.MustCompile(`\s+`)
 )
 
+// offers reports whether question s is only an offer to carry on.
+func offers(s string) bool { return carryOn.MatchString(s) && !goAhead.MatchString(s) }
+
 // AsksInChat is the question reply asks the user in chat, or "". It asks one
-// when two or more items of its lists are questions, when its last sentence is,
-// or when a sentence anywhere starts as one for the user does ("Should I ..."). One
-// answered further on ("Why did it fail? Because ...") isn't for the user, and
+// when it ends with a list with two or more questions in it, when its last
+// sentence is one, or when a sentence anywhere starts as one for the user does
+// ("Should I ..."). One answered further on ("Why did it fail? Because ...") isn't for the user, and
 // code is never read as one.
 func AsksInChat(reply string) string {
 	// A block of code reads as spaces, and code in a line as words with nothing
@@ -55,25 +62,28 @@ func AsksInChat(reply string) string {
 	})
 	said := func(from, to int) string { return bare(fenced.ReplaceAllString(reply[from:to], " ")) }
 
-	first, items, from := "", 0, 0
+	first, items, from, end := "", 0, 0, 0
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if askingItem.MatchString(line) {
 			if items++; items == 1 {
 				first = said(from, from+len(line))
 			}
+			end = from + len(line)
 		}
 		from += len(line)
 	}
-	if items >= 2 {
+	// With more than a sentence after it, the list is one it tells the user
+	// about, such as checks to make or what it asked someone else.
+	if items >= 2 && len(sentences(strings.TrimSpace(text[end:]))) < 2 {
 		return first
 	}
 	all := sentences(behind.ReplaceAllString(text, ""))
 	last := all[len(all)-1]
-	if s := bare(text[last[0]:last[1]]); strings.HasSuffix(s, "?") && !carryOn.MatchString(s) {
+	if s := bare(text[last[0]:last[1]]); strings.HasSuffix(s, "?") && !offers(s) && !invites.MatchString(s) {
 		return said(last[0], last[1])
 	}
 	for _, at := range all {
-		if s := bare(text[at[0]:at[1]]); asksStart.MatchString(s) && !carryOn.MatchString(s) {
+		if s := bare(text[at[0]:at[1]]); asksStart.MatchString(s) && !offers(s) {
 			return said(at[0], at[1])
 		}
 	}

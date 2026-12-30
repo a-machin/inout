@@ -864,10 +864,10 @@ InOut runs alongside the floatterm, the floating terminal in nvim that InOut rep
 A Claude session that ends its turn by asking you something in its reply needs you, as one with a question box up does, and its row says what it asked. It counts as a question when:
 
 - the reply's last sentence ends in a question mark
-- two or more items of a list in it do
-- a sentence anywhere in it starts "Should I", "Do you want", "Would you prefer" or "Which would you prefer"
+- two or more items of a list do, with no more than a sentence after them
+- a sentence anywhere in it is a question that starts "Should I", "Do you want", "Want me to", "Can I", "Would you prefer" or "Which would you prefer"
 
-An offer to carry on ("Shall I continue?") doesn't count, and nor does anything in code. It stops needing you once the session gets a message, from you or another session, or the session clears it, or a plugin says it's settled. Going to the tab doesn't clear it, and nor does a turn Claude starts by itself, such as when something it left running ends. You're told once for each question. When a plugin such as Decisions sends Claude back to ask in its own pane, or says the question is already there, the reply isn't counted as well.
+An offer to carry on ("Shall I continue?") or to start something ("What do you want to work on?") doesn't count, and nor does anything in code. "Shall I go ahead and delete it?" does. It stops needing you once the session gets a message, from you or another session, or the session clears it, or a plugin says it's settled. Going to the tab doesn't clear it, and nor does a turn Claude starts by itself, such as when something it left running ends. You're told once for each question. When a plugin such as Decisions sends Claude back to ask in its own pane, or says the question is already there, the reply isn't counted as well.
 
 InOut works this out from the text of the reply, on `low` as on `high`, and asks no model.
 
