@@ -70,12 +70,9 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	h.m.paletteWheel(16) // further down than the box shows at first
-	below := rowsOf(h)
-	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form, after New shell:\n%s", h.plain())
+	if at := indexOfRow(rows, "Close tab"); at < 0 || !strings.Contains(rows[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form:\n%s", h.plain())
 	}
-	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
@@ -356,6 +353,10 @@ func TestPaletteMovesWithAlwaysKeysAndCtrlJK(t *testing.T) {
 func TestPaletteTabJumpsSection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.press("ctrl+alt+p", "tab")
+	if got := h.m.paletteResults()[h.m.palette.sel]; got.here == "" {
+		t.Fatalf("tab goes to what can be done here: %+v", got)
+	}
+	h.press("tab")
 	if got := h.m.paletteResults()[h.m.palette.sel]; got.kind != palAction || got.action != keys.NewTab {
 		t.Fatalf("tab goes to the first action (there are no projects): %+v", got)
 	}
@@ -730,7 +731,7 @@ func TestPaletteGroups(t *testing.T) {
 			heads = append(heads, it.group())
 		}
 	}
-	if len(heads) != 3 || heads[0] != paletteSessions || heads[1] != paletteProjects || heads[2] != paletteActions {
+	if !slices.Equal(heads, []int{paletteSessions, paletteHere, paletteProjects, paletteActions}) {
 		t.Fatalf("groups %v", heads)
 	}
 	got := palLabels(res, palProject)

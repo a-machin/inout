@@ -51,6 +51,7 @@ const (
 const (
 	paletteTakeOut = iota // what's in the split, in its list
 	paletteRecent         // the last visited, while the query is empty
+	paletteHere           // what can be done where the user is, then too (see palettehere.go)
 	paletteProjects
 	paletteSessions
 	palettePages // the open tabs that aren't sessions, in a split's list
@@ -62,7 +63,7 @@ const (
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
+var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS", "SETTINGS", ""}
 
 // palette is the open palette's state.
 type palette struct {
@@ -97,8 +98,9 @@ type palItem struct {
 	mark   *lipgloss.Style
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
-	recent bool // listed under RECENT
-	page   bool // a tab with no session row: a main agent, a forum
+	recent bool   // listed under RECENT
+	here   string // the heading for where the user is that it's listed under, "" for none
+	page   bool   // a tab with no session row: a main agent, a forum
 	// opens is "forum", "board" or "notes" for one of those, in a split's list.
 	// It's open when it has a tab.
 	opens string
@@ -114,6 +116,9 @@ type palItem struct {
 func (it palItem) group() int {
 	if it.recent {
 		return paletteRecent
+	}
+	if it.here != "" {
+		return paletteHere
 	}
 	switch it.kind {
 	case palProject:
@@ -410,7 +415,11 @@ func (m *Model) paletteResults() []palItem {
 		if !m.palette.command {
 			top = m.openedPalette()
 		}
-		return append(append(append(append(append(top, recent...), rest...), projects...), actions...), m.typedPaletteItems(q)...)
+		here, actions := m.paletteHere(actions)
+		if len(recent) == 0 {
+			rest, here = append(rest, here...), nil // somewhere to go is always first
+		}
+		return slices.Concat(top, recent, here, rest, projects, actions, m.typedPaletteItems(q))
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
@@ -883,12 +892,9 @@ func (m *Model) paletteKeep(held heldRow) {
 
 // paletteBest is the row to highlight: the best score, the earliest row (so
 // a tab) winning a tie. The row about what was just opened is never it while
-// there's another.
+// there's another, nor is what can be done here: enter goes somewhere.
 func (m *Model) paletteBest(res []palItem) int {
-	best := 0
-	if len(res) > 1 && res[0].kind == palOpened {
-		best = 1
-	}
+	best := max(slices.IndexFunc(res, func(it palItem) bool { return it.kind != palOpened && it.here == "" }), 0)
 	for i, it := range res {
 		if it.score > res[best].score {
 			best = i
@@ -1234,6 +1240,9 @@ func paletteLines(res []palItem) []palLine {
 	for i, it := range res {
 		if i == 0 || res[i-1].group() != it.group() {
 			header := paletteHeadings[it.group()]
+			if it.here != "" {
+				header = it.here
+			}
 			if it.kind == palChoice {
 				header = strings.ToUpper(it.said)
 			}
