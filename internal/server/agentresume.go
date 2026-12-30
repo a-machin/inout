@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -54,7 +55,7 @@ func claudeCommand(rec store.TabRecord, role roles.Role, resume bool) []string {
 		if err == nil {
 			return argv
 		}
-		log.Printf("server: the person's own claude can't be started, so tab %s runs InOut's: %v", rec.ID, err)
+		log.Printf("server: the person's own claude can't be started, so tab %s runs InOut's: %s", rec.ID, setupfile.FileWhy(paths.ConfigDir(), "agent", "claude", err))
 	}
 	// The choice names no model, so that the role is given with its own, and
 	// rec.ClaudeArgs has the one chosen for the session.

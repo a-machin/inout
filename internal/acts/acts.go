@@ -59,7 +59,7 @@ var all = []Act{
 	{Name: Zoom, What: "hides the lists so the session has the whole window, or shows them again"},
 
 	{Name: RenameTab, On: Tab, Server: true, What: "gives a tab the name in --name"},
-	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level); for a main agent"},
+	{Name: MoveTab, On: Tab, Must: true, Server: true, What: "moves a tab, and those under it, to --project (\"\" is the top level)"},
 	{Name: CloseTab, On: Tab, Must: true, Server: true, What: "closes a tab, which ends its program; --confirmed is what the user said, when it's asked for"},
 	{Name: ReopenTab, On: ClosedTab, Server: true, What: "opens the tab that closed last again, or the one named, without going to it"},
 	{Name: TabHistory, Server: true, What: "lists the tabs that closed lately, newest first, with their old ids"},
@@ -67,7 +67,7 @@ var all = []Act{
 	{Name: "board", On: Project, Goes: true, What: "opens a project's board"},
 	{Name: "forum", On: Project, Goes: true, What: "opens a project's forum"},
 	{Name: "notes", On: Project, Goes: true, What: "opens a project's notes"},
-	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent"},
+	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent, asking the user first when that starts it"},
 	{Name: "project-changes", On: Project, Goes: true, What: "opens a project's changes"},
 	{Name: "project-settings", On: Project, Goes: true, What: "opens a project's own settings"},
 	{Name: GoToProject, On: Project, Must: true, Goes: true, What: "goes to a project"},

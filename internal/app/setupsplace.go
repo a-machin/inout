@@ -261,7 +261,7 @@ func (e *setupsEditor) look(m *Model) {
 		}
 		parts = append(parts, setups.Part{Heading: "It would do this:", Rows: setupFiles(back)})
 		if len(back.Runs) > 0 {
-			parts = append(parts, setups.Part{Heading: "These start programs, or tell an agent what to do:", Rows: setups.Unsaid(setups.Runs(back.Runs))})
+			parts = append(parts, setups.Part{Heading: "These start programs, or tell an agent what to do:", Rows: setups.Runs(back.Runs)})
 		}
 		if len(back.Unread) > 0 {
 			parts = append(parts, setups.Part{Heading: "In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + "."})
@@ -271,7 +271,7 @@ func (e *setupsEditor) look(m *Model) {
 }
 
 func setupFiles(b setupfile.Back) (rows []setups.Row) {
-	rows = setups.Unsaid(setups.Changes(b.Settings))
+	rows = setups.Changes(b.Settings)
 	for _, f := range b.Files {
 		rows = append(rows, setups.Row{Name: f})
 	}

@@ -35,6 +35,8 @@ type fakeServer struct {
 	old, silent bool
 	// finds is a server that finds old sessions, which a test answers for.
 	finds bool
+	// finishes is a server that says which sessions are finished.
+	finishes bool
 	// splits is a server that keeps splits.
 	splits bool
 }
@@ -42,6 +44,8 @@ type fakeServer struct {
 func (f *fakeServer) TakesSplits() bool { return f.splits }
 
 func (f *fakeServer) TakesFind() bool { return f.finds }
+
+func (f *fakeServer) TakesFinished() bool { return f.finishes }
 
 func (f *fakeServer) AnswersNew() bool { return !f.old }
 
@@ -250,10 +254,12 @@ func (h *harness) answerMoves() {
 	}
 }
 
+// press presses keys one after the other, with time to read in between.
 func (h *harness) press(names ...string) tea.Cmd {
 	h.t.Helper()
 	var cmd tea.Cmd
 	for _, n := range names {
+		h.m.entered = lastEnter{}
 		cmd = h.update(key(n))
 	}
 	return cmd
@@ -294,13 +300,13 @@ func (h *harness) view() []string {
 	return strings.Split(h.m.View().Content, "\n")
 }
 
-// arm lets the y/n question showing take keys, as if offerArm had passed.
+// arm lets the y/n question showing take keys, as if its wait had passed.
 func (h *harness) arm() {
 	h.t.Helper()
 	if h.m.confirm == nil {
 		h.t.Fatal("no question showing")
 	}
-	h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+	h.m.confirm.shown = h.m.confirm.shown.Add(-typingPause)
 }
 
 func (h *harness) plain() string { return ansi.Strip(h.m.View().Content) }

@@ -6,7 +6,6 @@ package server
 // session.
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 	"log"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -704,18 +702,4 @@ func awayRepo(root string, since int64) (away.Repo, error) {
 		r.Commits = append(r.Commits, c)
 	}
 	return r, nil
-}
-
-// gitSays is what git prints for args in the repo at root. It takes no locks,
-// so it's never in the way of a session's own git.
-func gitSays(ctx context.Context, root string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", root}, args...)...)
-	cmd.WaitDelay = time.Second
-	var errs bytes.Buffer
-	cmd.Stderr = &errs
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, claude.OneLine(errs.String()))
-	}
-	return string(out), nil
 }
