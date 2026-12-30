@@ -330,6 +330,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.scopeArrived(msg.ID, msg.Tab)
 	case protocol.TypeAway:
 		m.awayCame(msg.Away)
+	case protocol.TypeGoodMoment:
+		m.moment = msg.Moment
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeFolderGone:

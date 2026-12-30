@@ -329,7 +329,7 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
-		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
+		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil || a == keys.StopMoments && !m.set.GoodMoments {
 			continue
 		}
 		stopped := 0

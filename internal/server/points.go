@@ -40,6 +40,7 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
+		s.tabs.answersUser(tab)
 		now := s.clock()
 		list, ok := points.Split(e.Prompt)
 		if !ok {
@@ -209,6 +210,7 @@ func (ts *Tabs) turn(tab string, on bool) (was bool) {
 	defer ts.mu.Unlock()
 	if e := ts.tabs[tab]; e != nil {
 		was, e.answering = e.answering, on
+		e.answersUser = e.answersUser && was && on // a turn that's just begun is nobody's yet
 	}
 	return was
 }

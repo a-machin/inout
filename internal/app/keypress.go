@@ -571,6 +571,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusProject()
 	case keys.LeaveFocus:
 		m.leaveFocus()
+	case keys.StopMoments:
+		m.stopMoments()
 	case keys.GroupByStage:
 		m.groupByStage()
 	case keys.SessionDecisions:

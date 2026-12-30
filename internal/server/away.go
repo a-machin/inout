@@ -140,6 +140,16 @@ func (a *awayState) usedLocked(at int64) (back bool) {
 	return back
 }
 
+// lastUsed is when a window was last used, zero when that isn't known.
+func (a *awayState) lastUsed() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.now.Last == 0 {
+		return time.Time{}
+	}
+	return time.Unix(a.now.Last, 0)
+}
+
 // offer is the time away no window has shown yet, one that's still going on at
 // at included, nil for none.
 func (a *awayState) offer(at int64) *protocol.Away {

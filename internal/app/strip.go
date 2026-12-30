@@ -403,6 +403,8 @@ type barSpan struct {
 	opened bool
 	// leave ends focus mode.
 	leave bool
+	// moment has it not say again today that it's a good moment to get up.
+	moment bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each
@@ -450,6 +452,16 @@ func (m *Model) barRow() (string, []barSpan) {
 		right += "  "
 	}
 	right += label
+	if line := m.momentLine(w - used - ansi.StringWidth(right) - 4); line != "" && !cut {
+		// In what's left over, so nothing has given it room.
+		x := w - ansi.StringWidth(right) - ansi.StringWidth(line)
+		if right != "" {
+			x -= 2
+		}
+		spans = append(spans, barSpan{x: x, w: ansi.StringWidth(line), moment: true})
+		s += strings.Repeat(" ", x-used) + line
+		used = x + ansi.StringWidth(line)
+	}
 	if right == "" {
 		return fit(s, w), spans
 	}
