@@ -4,6 +4,7 @@ package app
 // and what each line says. The mouse goes by the same lines (placekeys.go).
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,7 +167,7 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		if len(p.list) == 0 && y == 0 {
 			why := "Everything is as InOut comes."
 			if p.finding() {
-				why = "No setting is like that."
+				why = cmp.Or(p.noKey, "No setting is like that.")
 			}
 			return fitStyled(lipgloss.NewStyle().Foreground(t.Muted).Render("  "+why), l.list.W, lipgloss.NewStyle())
 		}

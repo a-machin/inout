@@ -424,6 +424,7 @@ type settingsPage struct {
 	justType  bool              // the last of them typed something, or asked for one setting
 	finder    *settings.Finder
 	find      *Input // the finding line
+	noKey     string // what's said when a key is typed there that nothing has
 	group     string // the group in the middle when nothing is typed there
 	list      []placeLine
 	sel       string // the selected row's id

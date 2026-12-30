@@ -682,11 +682,12 @@ func only(all []keys.Loss, a keys.Action) []keys.Loss {
 
 // keyRows is which of rows have the key that's typed, "ctrl+r", "^r" or
 // "^b t", as that's who someone typing one is looking for. The first key of a
-// shortcut has a row of its own.
-func (p *settingsPage) keyRows(typed string) []int {
+// shortcut has a row of its own. none says that nothing has the key, "" when
+// something does or it isn't one.
+func (p *settingsPage) keyRows(typed string) (has []int, none string) {
 	e, _ := p.editors["/keys"].(*keyEditor)
 	if e == nil {
-		return nil
+		return nil, ""
 	}
 	typed = strings.NewReplacer("^", "ctrl+", "⌥", "alt+", "⇧", "shift+", "⌘", "super+").Replace(strings.TrimSpace(typed))
 	kind := keys.DirectKey
@@ -697,19 +698,34 @@ func (p *settingsPage) keyRows(typed string) []int {
 		}
 	}
 	if !keys.ValidName(typed) || kind == keys.DirectKey && !strings.Contains(typed, "+") {
-		return nil
+		return nil, ""
 	}
 	typed = keys.CanonKey(typed)
-	var out []int
+	holder := e.km.Holder(kind, typed)
+	if low := strings.ToLower(typed); holder == "" && low != typed && strings.Contains(typed, "+") && typed != e.km.Prefix() {
+		typed, holder = low, e.km.Holder(kind, low) // ^R and ⌘K are how many write them
+	}
 	for i, r := range p.rows {
 		if r.key == "prefix" && kind == keys.DirectKey && typed == e.km.Prefix() {
-			out = append(out, i)
+			has = append(has, i)
 		}
-		if r.key == "keys" && r.item != "" && slices.Contains(e.km.KeysOf(keys.Action(r.item), kind), typed) {
-			out = append(out, i)
+		if r.key == "keys" && r.item != "" && (string(holder) == r.item || slices.Contains(e.km.KeysOf(keys.Action(r.item), kind), typed)) {
+			has = append(has, i)
 		}
 	}
-	return out
+	if len(has) > 0 {
+		return has, ""
+	}
+	if kind == keys.DirectKey {
+		if holder != "" {
+			return nil, ""
+		}
+		return nil, "Nothing has " + shortKey(typed) + "."
+	}
+	if _, used := e.km.AfterPrefix(typed); used { // sent on to the session, say
+		return nil, ""
+	}
+	return nil, "Nothing has " + shortKey(typed) + " after " + shortKey(e.km.Prefix()) + "."
 }
 
 // keyMove is a change to the shortcuts in words: whose it is, and its keys
