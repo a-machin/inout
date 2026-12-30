@@ -606,6 +606,9 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 // no window holding the tab, it is woken for a post that came while it
 // worked and that no hook gave it.
 func (s *Server) stopped(tab string) {
+	if s.finishType(tab) {
+		return // that turn comes first
+	}
 	s.carrySoon(tab)
 	s.sendHeld(tab)
 	if !s.heldByWindow(tab) {

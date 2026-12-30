@@ -215,3 +215,19 @@ func TestFinishSays(t *testing.T) {
 		}
 	}
 }
+
+// Another agent at work is asked too, and the page names those that couldn't be.
+func TestFinishUpAndOtherAgents(t *testing.T) {
+	tabs := finishTabs()
+	tabs[3].Kind, tabs[3].OtherAgent = "agent", "Codex"
+	h := col1Window(t, overviewProjects, tabs, "o")
+	if got := finishOffer(h); got != "Have all sessions finish up and stop · 3" {
+		t.Errorf("with a Codex at work: %q", got)
+	}
+	f := finishing()
+	f.Rows[0].Cant, f.Rows[0].Told = "something was typed there and not sent", 0
+	f.Missed = []protocol.FinishMissed{{Tab: "x", Name: "Bread oven", Why: "Codex hasn't said what it's doing"}}
+	h.server(protocol.Message{Type: protocol.TypeFinishUp, Finish: f})
+	h.m.do(keys.FinishUp)
+	wantText(t, h, "couldn't be asked · all committed", "something was typed there and not sent", "Couldn't ask Bread oven: Codex hasn't said what it's doing")
+}

@@ -1770,6 +1770,16 @@ const (
 // asked.
 type Finish struct {
 	Rows []FinishRow `json:"rows"`
+	// Missed is the open sessions that couldn't be asked, though they may be
+	// working.
+	Missed []FinishMissed `json:"missed,omitempty"`
+}
+
+// FinishMissed is one of those, and why.
+type FinishMissed struct {
+	Tab  string `json:"tab"`
+	Name string `json:"name"`
+	Why  string `json:"why"`
 }
 
 // FinishRow is one of them. Name and Project are for a tab that has closed.
@@ -1777,6 +1787,7 @@ type Finish struct {
 // was told (0 before that), and Stopped when it last stopped, which stays if it
 // starts again. Git is "" until it has been looked at. Files is how many files
 // aren't committed and Mid what the checkout is in the middle of, "merge" say.
+// Cant is why it stopped without being told, "" when it was.
 type FinishRow struct {
 	Tab     string `json:"tab"`
 	Name    string `json:"name"`
@@ -1789,6 +1800,7 @@ type FinishRow struct {
 	Git     string `json:"git,omitempty"`
 	Files   int    `json:"files,omitempty"`
 	Mid     string `json:"mid,omitempty"`
+	Cant    string `json:"cant,omitempty"`
 }
 
 // Over reports whether the session has stopped, for whatever reason.

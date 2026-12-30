@@ -371,6 +371,7 @@ func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
 	if said == nil || said.Replayed {
 		return
 	}
+	s.finishSaid(tab, rec)
 	// What was typed there got there if it's working, or has finished since.
 	if got := said.Since; settled(said) {
 		go s.typedGiven(tab, got)
