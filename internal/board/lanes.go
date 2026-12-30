@@ -111,6 +111,9 @@ func (b *Board) MoveTo(to *Board, id, project, column, mover string, may func(Ca
 	if c.On != "A" || toTodo { // as Update does
 		c.On = ""
 	}
+	if column == Doing && c.On == "" {
+		c.On = mover
+	}
 	if c.By.Tab != "" && c.By.Key != "" && !strings.Contains(c.By.Key, "/") {
 		c.By.Key = Ref(project, c.By.Key)
 	}
