@@ -215,7 +215,7 @@ func (s *Server) sayStopped(r store.TabRecord) {
 }
 
 // wake types a prompt into each session in project that p names and that
-// mayWake allows, and posts "woke <key>" for each. A session it doesn't
+// mayWake allows, and posts "woke <key>" (or its title, with no key) for each. A session it doesn't
 // wake gets p through the hook (pendingPosts), or when A stops looking at
 // it (wakeWaiting). One with nothing to do about p now isn't woken for it
 // (see later.go).
@@ -238,7 +238,7 @@ func (s *Server) wake(project string, p work.Post) {
 	held := false
 	for _, r := range records {
 		newest := newestOnWorkstream(records, r.Key)
-		if r.Key == "" || !work.Names(p.Affects, r.Key, newest) {
+		if !p.Names(r.ID, r.Key, newest) {
 			continue
 		}
 		if canHold(posts, r, p, newest) {
@@ -268,7 +268,7 @@ func (s *Server) wake(project string, p work.Post) {
 // reach it through the hook once it starts.
 func (s *Server) wakeWaiting(tab string) {
 	t := s.tabs.Get(tab)
-	if t == nil || t.Record.ProjectID == "" || t.Record.Key == "" {
+	if t == nil || t.Record.ProjectID == "" {
 		return
 	}
 	project := t.Record.ProjectID
@@ -293,6 +293,9 @@ func (s *Server) wakeWaiting(tab string) {
 	for _, p := range posts {
 		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
+		}
+		if r.Key == "" && !p.Names(tab, "", false) {
+			continue // to all, which isn't worth a turn
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
 			if at := s.dueAt(r, p); s.now().Before(at) {
@@ -390,9 +393,9 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.now())
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + sessionName(r)}, s.now())
 		if err != nil {
-			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
+			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", sessionName(r), p.ID, err)
 			return
 		}
 		// In the history like any forum post, InOut's own included.
@@ -812,7 +815,7 @@ func (pf *projectForum) isFor(r store.TabRecord, p work.Post, newest bool) bool 
 	if p.At < r.Created {
 		return false
 	}
-	return slices.Contains(p.Affects, "all") || r.Key != "" && work.Names(p.Affects, r.Key, newest)
+	return slices.Contains(p.Affects, "all") || p.Names(r.ID, r.Key, newest)
 }
 
 // newestOnWorkstream is whether key, a session such as "1B2", is the newest

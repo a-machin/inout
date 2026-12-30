@@ -32,7 +32,7 @@ var (
 	tellingName = onUse(`(?i)^secrets?$|passphrase|credential|private[_-]?key`)
 	// Any word somebody would write beside a password, for FileSaid, with what
 	// can be told by itself: a name and password in a link, and "-pX".
-	secretWord = onUse(`(?i)secret|credential|passw|passphrase|passcode|pwd|bearer|(key|token|pass)[a-z0-9_-]*["'*` + "`" + `]*[ \t]*[:=]|(key|token)s?([^a-z]|$)|(^|[^a-z])(pin|auth|log[ -]?in|sign[ -]?in)([^a-z]|$)|--?pass|//[^/\s@]+:[^/\s@]+@|"-p[^"\s]+"`)
+	secretWord = onUse(`(?i)secret|credential|passw|passphrase|passcode|pwd|bearer|(key|token|pass)[a-z0-9_-]*["'*` + "`" + `]*[ \t]*[:=]|(key|token)s?([^a-z]|$)|(^|[^a-z])(pin|auth|creds|logon|log[ -]?in(to)?|sign[ -]?in(to)?)([^a-z]|$)|--?pass|//[^/\s@]+:[^/\s@]+@|"-p[^"\s]+"`)
 	tellingKey = onUse(`(?i)"[^"]*(passphrase|credential|private[_-]?key)[^"]*"\s*:`)
 )
 
