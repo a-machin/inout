@@ -467,7 +467,7 @@ func (s *Server) serverInfos(project string) []protocol.ServerInfo {
 		case devStopped:
 			info.Why = r.How
 		case devUp, devStarting, devSilent:
-			info.Port, info.Commit, info.By = r.Entry.Port, r.Commit, r.By
+			info.Tab, info.Port, info.Commit, info.By = r.Tab, r.Entry.Port, r.Commit, r.By
 			info.Where = cmp.Or(r.Branch, filepath.Base(r.Dir))
 		}
 		out = append(out, info)

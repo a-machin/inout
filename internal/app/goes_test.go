@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,7 +100,7 @@ func TestPickingAGo(t *testing.T) {
 		t.Fatalf("picking sent %+v", sent)
 	}
 	out := h.plain()
-	for _, want := range []string{"Close the other session?", "A row on top is still working", "Its branch and folder are kept"} {
+	for _, want := range []string{"Close the other session?", "A row on top is still working", "Its branch and folder are kept", "opens it again"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
@@ -122,6 +123,21 @@ func TestPickingAGo(t *testing.T) {
 	}
 }
 
+// Two are "them" throughout.
+func TestClosingSeveralGoes(t *testing.T) {
+	h := goesWindow(t)
+	set := filterSet()
+	set.Goes[2].Tab = "o" // any that's open
+	h.server(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Sets: []protocol.GoSet{set}}})
+	h.press("p")
+	if h.m.confirm == nil {
+		t.Fatalf("it doesn't ask:\n%s", h.plain())
+	}
+	if got := h.m.confirm.body; !strings.Contains(got, `Their branches and folders are kept, and "Tab history" opens them again.`) {
+		t.Errorf("says %q", got)
+	}
+}
+
 func TestGoesPageKeysAndClicks(t *testing.T) {
 	h := goesWindow(t)
 	p := h.m.goesUp()
@@ -132,6 +148,9 @@ func TestGoesPageKeysAndClicks(t *testing.T) {
 	h.press("3")
 	if p.sel != 2 {
 		t.Errorf("3 went to %d", p.sel)
+	}
+	if slices.ContainsFunc(p.Hints(h.m), func(x Hint) bool { return x.Label == "open" }) {
+		t.Error("the bar offers to open a closed one")
 	}
 	h.press("enter") // it's closed
 	if h.m.goesUp() == nil || !strings.Contains(h.m.notice, "recipe-filter-go-3") {

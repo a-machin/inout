@@ -91,8 +91,11 @@ func TestCopyModeKeysStayOutOfTheTab(t *testing.T) {
 	h.srv.take()
 	h.copyKeys("j", "k", "x", "a", "enter")
 	h.srv.none(t, protocol.TypeKey)
+	if p := h.plain(); strings.Contains(p, termFocusNote) || !strings.Contains(p, " copy mode ") {
+		t.Errorf("the title says the keys go to the program:\n%s", p)
+	}
 	h.copyKeys("esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || !strings.Contains(h.plain(), termFocusNote) {
 		t.Fatal("esc didn't leave copy mode")
 	}
 }
