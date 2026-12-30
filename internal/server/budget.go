@@ -237,7 +237,7 @@ func (s *Server) askBudget(ask asker, p work.Project, to int) error {
 			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until your usage runs out.", was)}
 	}
 	how, _ := s.projectSettings(p.ID).OwnText(budgetHow)
-	if u, unseen := s.usageNow(); s.budgetStopped(p.ID) && (to == 0 || unseen == "" && u.Week < budgetAt(to, how != "now")) {
+	if u, unseen := s.usageNow(); s.budgetToLetGo(p.ID) && (to == 0 || unseen == "" && u.Week < budgetAt(to, how != "now")) {
 		q.Body += " Those it has stopped carry on."
 	}
 	switch answer, err := ask(q); {
@@ -258,6 +258,18 @@ func (s *Server) askBudget(ask asker, p work.Project, to int) error {
 }
 
 func (s *Server) budgetStopped(project string) bool {
+	now := s.now().Unix()
+	s.budgets.mu.Lock()
+	defer s.budgets.mu.Unlock()
+	st, stopped := s.budgets.stops[project]
+	// With every session stopped nothing gives the new week's first figure, so
+	// the old week's end is what ends it.
+	return stopped && !st.Lifted && now < st.Resets
+}
+
+// budgetToLetGo reports whether taking project's budget away starts what it
+// stopped, which it does after its week too.
+func (s *Server) budgetToLetGo(project string) bool {
 	s.budgets.mu.Lock()
 	defer s.budgets.mu.Unlock()
 	st, stopped := s.budgets.stops[project]
