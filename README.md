@@ -360,6 +360,8 @@ Each project has what it's for, what happened (merges, sessions that finished, s
 
 The arrows move. `space` opens a count to its list, and a line to where it came from: the commit, the post, the decision, or the session and when its summary was written. `enter` goes there when there's somewhere to go, `w` shows Catch me up as usual, and `esc` closes.
 
+Its questions are the ones open in the decisions pane, what a session is waiting on, and forum posts marked as needing you with no answer. A post counts as answered once you reply, its author or a main agent replies that it's settled, or the same question is answered in the decisions pane. One asked in two places is counted once.
+
 A question is folded away as one that no longer matters only when that's on record: its session was closed after it was asked, its branch was merged since or deleted, or a later answered question says it replaced this one. Each gives its reason, and `z` shows them all. None is answered or closed for you.
 
 It's put together from InOut's own records and git, with no model, so it uses no tokens. Merges are those on the repo's main branch, here and on origin as last fetched. When something can't be read, the page says so.

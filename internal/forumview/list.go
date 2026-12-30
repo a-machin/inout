@@ -127,12 +127,12 @@ func (m *Model) conversations(needs map[int]bool) []*conversation {
 }
 
 // dealtWith is whether p, which needed the user, no longer does: they have
-// answered in its conversation, or its author has said something since.
-// Anyone else's word on it isn't the user's.
+// answered in its conversation, its author has said something since, or a main
+// agent has said it's settled. Anyone else's word on it isn't the user's.
 func (m *Model) dealtWith(p *work.Post, later []int) bool {
 	return slices.ContainsFunc(later, func(i int) bool {
 		f := m.posts[i].From
-		return own(f) || f == p.From
+		return own(f) || f == p.From || f.Key == "main" && m.posts[i].SaysSettled()
 	})
 }
 
