@@ -982,6 +982,8 @@ A program says which tab it's in with `INOUT_TAB_ID`, which it could set to any 
 
 Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. It then asks you, once for each program, whether it's in that tab. Until you say yes it's refused, and a Claude is told why at its next prompt. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
 
+A plugin's own program isn't in any tab. InOut started it, so it doesn't ask you which tab it's in. A plugin allowed to read your tabs can list your projects, and it can't do anything as one of your tabs.
+
 `inout tab closed` and `inout tab reopen` go by the same check. In a shell of yours they cover every tab that closed, as they do for the harness and main agents. For any other session they cover the tabs it opened and those of its own project or repo.
 
 ### What main agents can do to your tabs

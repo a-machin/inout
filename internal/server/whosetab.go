@@ -6,7 +6,8 @@ package server
 // in another tab is refused. Some can't be told: tmux and screen run their
 // programs apart from the tab, as does whatever has cut itself off from it.
 // The user is asked about each of those once, and the answer holds until that
-// program ends.
+// program ends. A plugin's own program is in no tab, and InOut knows it
+// (plugincalls.go).
 
 import (
 	"cmp"
@@ -168,6 +169,10 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	if m.Caller == "" || slices.Contains(anyTab, m.Op) {
 		return nil
 	}
+	pid := peerPID(conn)
+	if of, ok := s.pluginProgram(pid); ok {
+		return notForPlugin(of, m.Op)
+	}
 	// After a restart its program can call before its tab is back.
 	for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(m.Caller) && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)
@@ -181,7 +186,6 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		}
 		return nil
 	}
-	pid := peerPID(conn)
 	// A reload's new program can call before it's known to be the tab's.
 	for until := time.Now().Add(hookReturnWait); s.tabs.restarting(m.Caller) && s.tabOf(pid) == "" && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)

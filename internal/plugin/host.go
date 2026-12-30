@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,6 +97,27 @@ type Host struct {
 	// host's is held.
 	openMu sync.Mutex
 	open   map[string]map[int64]*MCPCall
+
+	// programs is every plugin process running, by process id. One is here
+	// from before it has answered initialize until it has gone.
+	programsMu sync.Mutex
+	programs   map[int]Program
+}
+
+// Program is the plugin a process belongs to.
+type Program struct {
+	ID, Name string
+	granted  []string
+}
+
+// May is whether the plugin has been granted perm.
+func (p Program) May(perm string) bool { return permitted(p.granted, perm) }
+
+// Programs is the plugin of each plugin process running, by process id.
+func (h *Host) Programs() map[int]Program {
+	h.programsMu.Lock()
+	defer h.programsMu.Unlock()
+	return maps.Clone(h.programs)
 }
 
 // MCPCall is a Claude's call to a plugin's tool: mcp/call's params. Tab is
@@ -169,7 +191,7 @@ func NewHost(o Options) *Host {
 	if o.Gone == nil {
 		o.Gone = func(string) {}
 	}
-	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}}
+	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}, programs: map[int]Program{}}
 }
 
 func readInstalled(id string) (*Manifest, error) { return Read(paths.PluginDir(id)) }
@@ -404,6 +426,16 @@ func (h *Host) launch(hs *hosted) bool {
 			Settings: s, TokenUse: tokenUse(h.o.Settings), Theme: h.o.Theme,
 		},
 		Handlers: h.handlers(m, granted),
+		Began: func(pid int) {
+			h.programsMu.Lock()
+			defer h.programsMu.Unlock()
+			h.programs[pid] = Program{ID: id, Name: displayName(m), granted: granted}
+		},
+		Ended: func(pid int) {
+			h.programsMu.Lock()
+			defer h.programsMu.Unlock()
+			delete(h.programs, pid)
+		},
 	}
 	done := make(chan struct{})
 	hs.started = done
