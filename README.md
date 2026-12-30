@@ -659,6 +659,17 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 
 Nothing you press goes to the program meanwhile, and it carries on. A screen that was there for less than a twentieth of a second may not be kept.
 
+How far back it goes depends on how much was drawn:
+
+| | Goes back |
+| --- | --- |
+| A quiet tab | Ten minutes |
+| One Claude at work | About nine and a half minutes |
+| 50 tabs all at work at once | Nearly eight minutes, as they share the room |
+| A program that changes every row many times a second | Half a minute or so |
+
+At the earliest screen the bar says how long ago it was, and "the end: earlier ones have gone" when there were others before it.
+
 Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when the tab closes, when its program ends, when you update the tab to the newest InOut and when InOut restarts.
 
 ## What a shell ran

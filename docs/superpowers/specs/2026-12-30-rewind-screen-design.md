@@ -48,6 +48,7 @@ Measured on an M3 Pro that was busy with other sessions' tests, with a made-up p
 | Processor, a tab redrawing steadily | under 1% of one | 0.3% off screen, at most 0.5% for a program that never stops. Nothing measurable on screen |
 | Processor, an idle tab | 0 | no timer of its own. The look at a tab every 2 seconds, which was there, also lets go of old screens |
 | Memory, 50 tabs all redrawing for ten minutes | 100 MB | 91 MB, and they go back 7.8 minutes, not ten |
+| How far back | ten minutes | 10 for a quiet tab, 9.6 for one session at work (2.4 MB), 7.8 with 50 at work, 34 seconds for a program that changes every row twelve times a second (its 4 MB is full). At the earliest the bar says how long ago it was and that earlier ones have gone |
 | Memory, a tab | 4 MB | capped at 4 MB. Those 50 took 1.8 MB each |
 | A step back | 50 ms | 2.2 ms in the window with its drawing, and 0.002 ms in the server, less the trip between them |
 

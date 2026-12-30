@@ -204,17 +204,25 @@ func (m *Model) rewindWheel(n int) bool {
 	return true
 }
 
-// rewindSays is when the screen shown is from: "40 s ago, 14:03:22".
+// rewindSays is when the screen shown is from, "40 s ago, 14:03:22", and at the
+// earliest that it's the end, and whether there were others before it.
 func (m *Model) rewindSays() string {
 	if m.copy == nil || m.copy.past == nil || m.copy.past.step == 0 {
 		return ""
 	}
 	p := m.copy.past
 	if p.step == p.newest && !p.gone {
+		if p.step == p.oldest {
+			return "now, with nothing earlier kept"
+		}
 		return "now"
 	}
 	says := agoText(m.now().Sub(p.at)) + ", " + timetext.Seconds(p.at)
-	if p.step == p.oldest {
+	switch {
+	case p.step != p.oldest:
+	case p.oldest > 1: // they're numbered from 1
+		says += ", the end: earlier ones have gone"
+	default:
 		says += ", the earliest kept"
 	}
 	return says

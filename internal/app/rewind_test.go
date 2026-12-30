@@ -100,6 +100,28 @@ func eleven(t *testing.T) *rewinder {
 	return r
 }
 
+// At the end it says so, and whether there were screens before it.
+func TestRewindSaysWhereItEnds(t *testing.T) {
+	r := startRewinder(t)
+	r.now = rewindStart
+	r.shows("only one")
+	r.keys("ctrl+b", "]")
+	r.want("only one", "now, with nothing earlier kept")
+	r.keys("left")
+	r.want("only one", "now, with nothing earlier kept")
+	r.keys("esc")
+
+	r.now = r.now.Add(8 * time.Minute)
+	r.shows("second")
+	r.now = r.now.Add(7 * time.Minute)
+	r.shows("third")
+	r.now = r.now.Add(4 * time.Minute)
+	r.tab.Forget(r.now)
+	r.srv.take()
+	r.keys("ctrl+b", "]", "home")
+	r.want("second", "11 min 0 s ago, 14:11:00, the end: earlier ones have gone")
+}
+
 func TestRewindSteps(t *testing.T) {
 	r := eleven(t)
 	r.keys("ctrl+b", "]")

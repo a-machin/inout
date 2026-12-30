@@ -200,12 +200,17 @@ func BenchmarkFiftyTabs(b *testing.B) {
 // busyTabs has tabs redraw for minutes on a clock of its own, and gives the
 // memory that took, what the store says and how far back a tab then goes.
 func busyTabs(tb testing.TB, tabs, minutes int) (took, said int, back time.Duration) {
-	s := ownPast(tb)
 	r := &redraws{cols: 160, rows: 50}
 	var frames [][]byte
 	for range minutes {
 		frames = append(frames, r.minute()...)
 	}
+	return keepAll(tb, tabs, time.Second/redrawsASecond, frames)
+}
+
+// keepAll has tabs print frames, one every so often, as busyTabs does.
+func keepAll(tb testing.TB, tabs int, every time.Duration, frames [][]byte) (took, said int, back time.Duration) {
+	s := ownPast(tb)
 	heap := func() int {
 		var m runtime.MemStats
 		runtime.GC()
@@ -217,7 +222,7 @@ func busyTabs(tb testing.TB, tabs, minutes int) (took, said int, back time.Durat
 	for range tabs {
 		tm := newTerm(160, 50, 10, store.Modes{}, func([]byte) {})
 		defer tm.closeEmulator()
-		for _, f := range frames[:100] {
+		for _, f := range frames[:min(100, len(frames))] {
 			tm.output(f)
 		}
 		tm.unkept = false
@@ -225,7 +230,7 @@ func busyTabs(tb testing.TB, tabs, minutes int) (took, said int, back time.Durat
 	}
 	was, had := heap(), s.Size()
 	for _, f := range frames {
-		now = now.Add(time.Second / redrawsASecond)
+		now = now.Add(every)
 		for _, tm := range terms {
 			tm.mu.Lock()
 			tm.emu.Write(f)
@@ -245,6 +250,38 @@ func busyTabs(tb testing.TB, tabs, minutes int) (took, said int, back time.Durat
 		tb.Errorf("%d bytes, over the cap", size)
 	}
 	return took, said, last.At.Sub(first.At)
+}
+
+// BenchmarkHowFarBack is how far back one tab goes: a session at work, a quiet
+// one with a new line a minute, and a program that changes every row twelve
+// times a second. Run it with -benchtime 1x.
+func BenchmarkHowFarBack(b *testing.B) {
+	r := &redraws{cols: 160, rows: 50}
+	var working, quiet, all [][]byte
+	for range 15 {
+		working = append(working, r.minute()...)
+		quiet = append(quiet, []byte("\r\n"+r.row(len(quiet))))
+	}
+	for i := range 5 * 60 * redrawsASecond {
+		screen := "\x1b[H"
+		for y := range 49 {
+			screen += r.row(i*49+y) + "\x1b[K\r\n"
+		}
+		all = append(all, []byte(screen))
+	}
+	for _, c := range []struct {
+		name   string
+		every  time.Duration
+		frames [][]byte
+	}{{"working", time.Second / redrawsASecond, working}, {"quiet", time.Minute, quiet}, {"every row", time.Second / redrawsASecond, all}} {
+		b.Run(c.name, func(b *testing.B) {
+			for range b.N {
+				_, said, back := keepAll(b, 1, c.every, c.frames)
+				b.ReportMetric(float64(said)/(1<<20), "MB")
+				b.ReportMetric(back.Minutes(), "minutes-back")
+			}
+		})
+	}
 }
 
 // BenchmarkOutputKept is BenchmarkOutput with every screen kept, which is what
