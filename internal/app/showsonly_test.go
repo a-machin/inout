@@ -34,7 +34,7 @@ func TestAWindowThatOnlyShowsSavesNothing(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "app.json")
 	w.m.appStatePath, w.m.saver.path = state, state
 	w.m.saveRecent()
-	w.settle()
+	w.m.saver.save() // now, not in a moment
 	if _, err := os.Stat(state); err == nil {
 		t.Error("what it remembers is saved as the user's")
 	}
