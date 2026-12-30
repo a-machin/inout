@@ -398,7 +398,7 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 		in.heading("Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Undoing it takes those changes out too.")
 	}
 	for _, f := range back.Texts {
-		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(f.Now))
+		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(setupfile.FileSaid(f.What, f.Now)))
 	}
 	return c.agreed("Undo the last setup loaded?", strings.TrimRight(said.String(), "\n"), files.String(), "undo it")
 }
