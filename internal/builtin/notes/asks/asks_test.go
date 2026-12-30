@@ -112,8 +112,8 @@ func TestStoreKeeps500(t *testing.T) {
 	}
 }
 
-const floattermAsks = `[{"asked_at":1796164565,"session_id":"150f683d-ace3","title":"Did the PRs merge?","cwd":"/w/cp"},
-{"cwd":"/w/cc","session_id":"fb8c048f-c473","asked_at":1796079779,"title":"Byte budget?"},
+const floattermAsks = `[{"asked_at":1796164565,"session_id":"aaaa1111-ace3","title":"Did the PRs merge?","cwd":"/w/cp"},
+{"cwd":"/w/cc","session_id":"bbbb2222-c473","asked_at":1796079779,"title":"Byte budget?"},
 {"session_id":"","title":"no session","asked_at":1},
 "junk"]`
 
@@ -129,8 +129,8 @@ func TestImportOnce(t *testing.T) {
 	if len(earlier) != 2 {
 		t.Fatalf("imported %+v", earlier)
 	}
-	want := Ask{Session: "150f683d-ace3", Question: "Did the PRs merge?", Cwd: "/w/cp", AskedAt: 1796164565}
-	if earlier[0] != want || earlier[1].Session != "fb8c048f-c473" || earlier[1].Cwd != "/w/cc" {
+	want := Ask{Session: "aaaa1111-ace3", Question: "Did the PRs merge?", Cwd: "/w/cp", AskedAt: 1796164565}
+	if earlier[0] != want || earlier[1].Session != "bbbb2222-c473" || earlier[1].Cwd != "/w/cc" {
 		t.Fatalf("imported %+v", earlier)
 	}
 	// A second time, even after a new Ask, adds nothing.

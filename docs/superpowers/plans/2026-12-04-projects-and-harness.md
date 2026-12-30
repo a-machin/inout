@@ -497,7 +497,7 @@ Content, not code. Each in the agent-file format from Task 5 with the flags Task
 
 ---
 
-### Task 22: SD-style run end to end
+### Task 22: Planned run end to end
 
 **Files:**
 - Create: `internal/server/projects_e2e_test.go`
