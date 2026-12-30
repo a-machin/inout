@@ -67,6 +67,7 @@ type sharedProgram struct {
 	ready chan struct{} // closed once it takes sessions, or won't
 	gone  chan struct{} // closed once it has ended, and another can be started
 	stop  chan struct{} // closed to end it; under sharedTools.mu
+	mixed chan struct{} // has something once it has mixed two sessions up
 	err   error         // why it won't, set before ready is closed
 
 	giving  sync.Mutex
@@ -79,25 +80,25 @@ func newSharedTools(on func() bool) *sharedTools {
 
 // take gives the program a session, whose small program is on the other end of
 // small, and is the line its calls come down. It starts the program if there's none.
-func (t *sharedTools) take(small net.Conn, s toolrelay.Session) (*net.UnixConn, error) {
+func (t *sharedTools) take(small net.Conn, s toolrelay.Session) (*net.UnixConn, *sharedProgram, error) {
 	late := time.Now().Add(sharedWait)
 	for {
 		p, err := t.program(late)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		line, err := p.give(small, s, late)
 		if err == nil {
-			return line, nil
+			return line, p, nil
 		}
 		// It may have ended a moment ago, when the next is the one to have.
 		select {
 		case <-p.gone:
 		case <-t.stop:
-			return nil, errStopping
+			return nil, nil, errStopping
 		case <-time.After(time.Until(late)):
 			log.Printf("server: the shared tools program didn't take a session, so that one runs its own: %v", err)
-			return nil, errNoShare
+			return nil, nil, errNoShare
 		}
 	}
 }
@@ -117,7 +118,7 @@ func (t *sharedTools) program(late time.Time) (*sharedProgram, error) {
 	}
 	p := t.now
 	if p == nil {
-		p = &sharedProgram{ready: make(chan struct{}), gone: make(chan struct{}), stop: make(chan struct{})}
+		p = &sharedProgram{ready: make(chan struct{}), gone: make(chan struct{}), stop: make(chan struct{}), mixed: make(chan struct{}, 1)}
 		t.now = p
 		go t.run(p)
 	}
@@ -213,6 +214,9 @@ func (p *sharedProgram) watch(running *starting.Running, stop <-chan struct{}) (
 			return true
 		case <-stop:
 			return true
+		case <-p.mixed:
+			log.Printf("server: the shared tools program (process %d) mixed two sessions up, so it's ended", running.Pid)
+			return true
 		case <-said:
 			asked = 0
 		case <-tick.C:
@@ -238,6 +242,15 @@ func (t *sharedTools) endNow() {
 	case <-t.now.stop:
 	default:
 		close(t.now.stop)
+	}
+}
+
+// mixedUp ends the program as one that went wrong, for sending one session's call as
+// another's.
+func (p *sharedProgram) mixedUp() {
+	select {
+	case p.mixed <- struct{}{}:
+	default:
 	}
 }
 

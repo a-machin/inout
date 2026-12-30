@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +107,13 @@ func serve(small net.Conn, line *net.UnixConn) {
 		c.acknowledged(in)
 		small.Close() // the server has let go of it
 	}()
+	key := make([]byte, toolrelay.KeyLen) // the server tells the small program to say it
+	small.SetReadDeadline(time.Now().Add(writeWait))
+	if _, err := io.ReadFull(small, key); err != nil {
+		return
+	}
+	small.SetReadDeadline(time.Time{})
+	c.key = string(key)
 	env := func(k string) string {
 		if k == "INOUT_OFFER_WAIT" {
 			return s.OfferWait
@@ -158,15 +166,31 @@ func (p patient) Write(b []byte) (int, error) {
 
 // calls makes a session's calls, each a connection of its own.
 type calls struct {
+	key string // the session's, for a call made for no request
+
 	mu    sync.Mutex
 	line  *net.UnixConn
 	sent  []net.Conn // the server's end of each, until it says it has it
 	ended bool
 }
 
-func (c *calls) dial(context.Context) (net.Conn, error) {
+// dial is a connection to the server. The key of the request it's for goes first: not
+// the one this session is thought to have, as that would be right in a mix-up too.
+func (c *calls) dial(ctx context.Context) (net.Conn, error) {
 	mine, its, err := fdpass.Pair()
 	if err != nil {
+		return nil, err
+	}
+	key, ok := mcp.KeyOf(ctx)
+	if !ok {
+		key = c.key
+	}
+	if len(key) != toolrelay.KeyLen {
+		key = strings.Repeat("-", toolrelay.KeyLen) // no session's
+	}
+	if _, err := io.WriteString(mine, key); err != nil {
+		mine.Close()
+		its.Close()
 		return nil, err
 	}
 	c.mu.Lock()

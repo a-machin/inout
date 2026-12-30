@@ -197,6 +197,9 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	for until := time.Now().Add(hookReturnWait); s.tabs.restarting(m.Caller) && s.tabOf(pid) == "" && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)
 	}
+	if a, ok := conn.(asProgram); ok && a.gone() {
+		return errors.New("InOut can't see which program this came from, as it has ended, so nothing was done")
+	}
 	return s.placeCaller(pid, m.Caller)
 }
 

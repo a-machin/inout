@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -46,8 +48,8 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 	if s.toolsMissing || s.rulesMissing {
 		go s.addToolsLater(ctx, m)
 	}
-	m.AddReceivingMiddleware(new(limits).middleware, guarded(tab, conn), s.lateTools)
-	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn, MaxLineLength: toolrelay.MaxMessage})
+	m.AddReceivingMiddleware(keyed, new(limits).middleware, guarded(tab, conn), s.lateTools)
+	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn, MaxLineLength: toolrelay.MaxMessage + 1<<10})
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 		return nil
 	}
@@ -56,6 +58,47 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 		return errors.New("its connection ended: a message was too long, or not one InOut's tools could read")
 	}
 	return nil
+}
+
+type keyInCtx struct{}
+
+// KeyOf is the key that came with the request ctx is for (see toolrelay.MetaKey), ""
+// for one that had none. ok is false when ctx is for no request.
+func KeyOf(ctx context.Context) (key string, ok bool) {
+	key, ok = ctx.Value(keyInCtx{}).(string)
+	return key, ok
+}
+
+// keyed takes a request's key out of it, for the calls that are made for it, and puts
+// it in the answer. A tool's error becomes an answer that says so, as an error has
+// nowhere for the key.
+func keyed(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		key := ""
+		if p := req.GetParams(); p != nil && !reflect.ValueOf(p).IsNil() {
+			key, _ = p.GetMeta()[toolrelay.MetaKey].(string)
+			delete(p.GetMeta(), toolrelay.MetaKey)
+		}
+		res, err := next(context.WithValue(ctx, keyInCtx{}, key), method, req)
+		if key == "" {
+			return res, err
+		}
+		switch {
+		case err != nil && method == "tools/call":
+			says := text(err.Error())
+			says.IsError = true
+			res, err = says, nil
+		case err != nil || method != "initialize" && method != "tools/list" && method != "tools/call":
+			return res, err
+		}
+		meta := maps.Clone(res.GetMeta())
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta[toolrelay.MetaKey] = key
+		res.SetMeta(meta)
+		return res, err
+	}
 }
 
 // Every session's calls are held by one program, so each has a limit on its own.

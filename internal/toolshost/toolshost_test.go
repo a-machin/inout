@@ -56,12 +56,14 @@ func start(t *testing.T) *host {
 type session struct {
 	*host
 	claude net.Conn
+	key    string // what its Claude's requests have
 	line   *net.UnixConn
 	calls  chan call
 }
 
 type call struct {
 	net.Conn
+	key string
 	protocol.Message
 }
 
@@ -69,6 +71,23 @@ func (c call) answer(v any) {
 	data, _ := json.Marshal(v)
 	protocol.NewEncoder(c).Send(protocol.Message{Type: protocol.TypeReply, Data: data})
 	c.Close()
+}
+
+// keyFor is tab's key, and keyIn puts it in what's written, as the small program does.
+func keyFor(tab string) string {
+	return (tab + strings.Repeat("k", toolrelay.KeyLen))[:toolrelay.KeyLen]
+}
+
+type keyIn struct {
+	net.Conn
+	key string
+}
+
+func (k keyIn) Write(b []byte) (int, error) {
+	if _, err := k.Conn.Write(toolrelay.WithKey(b, k.key)); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // give passes the program a session of tab, whose plugins have nothing to add.
@@ -86,7 +105,9 @@ func (h *host) give(tab string) *session {
 	line.SetReadDeadline(time.Time{})
 	small.Close()
 	its.Close()
-	s := &session{host: h, claude: claude, line: line, calls: make(chan call, 100)}
+	_, err = io.WriteString(claude, keyFor(tab))
+	must(h.t, err)
+	s := &session{host: h, claude: claude, key: keyFor(tab), line: line, calls: make(chan call, 100)}
 	h.t.Cleanup(func() { claude.Close(); line.Close() })
 	go func() {
 		defer close(s.calls)
@@ -96,12 +117,14 @@ func (h *host) give(tab string) *session {
 				return
 			}
 			line.Write([]byte{0})
+			key := make([]byte, toolrelay.KeyLen)
+			io.ReadFull(got[0], key)
 			m, err := protocol.NewDecoder(got[0]).Next()
 			if err != nil {
 				got[0].Close()
 				continue
 			}
-			c := call{got[0], m}
+			c := call{got[0], string(key), m}
 			switch m.Op {
 			case "plugin-instructions", "plugin-tools":
 				c.answer(nil)
@@ -117,7 +140,7 @@ func (s *session) open() *sdk.ClientSession {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), long)
 	defer cancel()
-	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(ctx, &sdk.IOTransport{Reader: s.claude, Writer: s.claude}, nil)
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(ctx, &sdk.IOTransport{Reader: s.claude, Writer: keyIn{s.claude, s.key}}, nil)
 	must(s.t, err)
 	return cs
 }
@@ -270,7 +293,7 @@ func TestAMessageOverTheLimit(t *testing.T) {
 	still := other.open()
 	big.open()
 	ask := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"whoami","arguments":{"x":"`
-	go io.Copy(big.claude, strings.NewReader(ask+strings.Repeat("x", toolrelay.MaxMessage)))
+	go io.Copy(big.claude, strings.NewReader(ask+strings.Repeat("x", toolrelay.MaxMessage+1<<11)))
 	ends(t, "its line", big.calls)
 	got := use(still, "whoami")
 	other.next().answer("me")
@@ -323,5 +346,47 @@ func TestBadEndsArentLoggedOneByOne(t *testing.T) {
 	b.add(now.Add(time.Minute), "t2", errors.New("bad"))
 	if len(said) != 2 || !strings.Contains(said[1], "tab t2: bad (and 499 more like it since the last line)") {
 		t.Errorf("it has %q", said)
+	}
+}
+
+// A call goes with the key its request had, whichever session's program it's in, and so
+// does the answer, as either end finds a mix-up by that.
+func TestEachCallHasItsRequestsKey(t *testing.T) {
+	h := start(t)
+	one := h.give("one")
+	in := bufio.NewReader(one.claude)
+	ask := func(key, method, params string) {
+		_, err := one.claude.Write(toolrelay.WithKey([]byte(`{"jsonrpc":"2.0","id":7,"method":"`+method+`","params":`+params+"}\n"), key))
+		must(t, err)
+	}
+	told := func() string {
+		one.claude.SetReadDeadline(time.Now().Add(long))
+		line, err := in.ReadString('\n')
+		must(t, err)
+		var m struct {
+			Result struct {
+				Meta map[string]any `json:"_meta"`
+			}
+		}
+		must(t, json.Unmarshal([]byte(line), &m))
+		has, _ := m.Result.Meta[toolrelay.MetaKey].(string)
+		return has
+	}
+	ask(one.key, "initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}`)
+	if has := told(); has != one.key {
+		t.Errorf("the first answer has %q", has)
+	}
+	io.WriteString(one.claude, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	none := strings.Repeat("-", toolrelay.KeyLen)
+	for _, c := range [][3]string{{one.key, one.key, one.key}, {keyFor("two"), keyFor("two"), keyFor("two")}, {"", none, ""}, {"short", none, "short"}} {
+		ask(c[0], "tools/call", `{"name":"whoami"}`)
+		call := one.next()
+		if call.key != c[1] {
+			t.Errorf("a request with %q makes a call with %q", c[0], call.key)
+		}
+		call.answer("x")
+		if has := told(); has != c[2] {
+			t.Errorf("a request with %q has an answer with %q", c[0], has)
+		}
 	}
 }

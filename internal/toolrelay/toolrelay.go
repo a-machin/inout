@@ -69,7 +69,8 @@ const (
 const NoShare = "InOut's shared tools program isn't running, so this session runs its own"
 
 // Session is what the server tells that program of a session. It's here as this
-// package is small, and the server needs nothing else of the program's.
+// package is small, and the server needs nothing else of the program's. It never has the
+// session's key (key.go), which that program is only to have from the session.
 type Session struct {
 	Tab       string `json:"tab"`
 	Folder    string `json:"folder"`    // where its Claude started the small program
@@ -113,6 +114,7 @@ type message struct {
 // pending is a request of Claude's with no answer yet.
 type pending struct {
 	call  bool   // a tool's, which may do something, so is never sent twice
+	keyed bool   // its answer has this session's key (key.go)
 	again []byte // one to send on the next connection, nil for the others
 }
 
@@ -213,7 +215,7 @@ func (r *relay) fromClaude(line []byte) {
 	r.mu.Lock()
 	to, why := r.server, r.refused
 	if request {
-		p := &pending{call: m.Method == "tools/call"}
+		p := &pending{call: m.Method == "tools/call", keyed: needsKey(m.Method)}
 		if m.Method == "tools/list" {
 			p.again = line // told no, the session would have no tools
 		}
@@ -243,7 +245,7 @@ func (r *relay) fromClaude(line []byte) {
 		}
 		return
 	}
-	if _, err := to.Write(line); err != nil {
+	if _, err := to.Write(WithKey(line, keyOf(to))); err != nil {
 		r.cut(to)
 	}
 }
@@ -275,8 +277,16 @@ func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
 	if m.Method == "" && len(m.ID) > 0 {
 		id := string(m.ID)
 		r.mu.Lock()
-		_, waits := r.waiting[id]
+		p, waits := r.waiting[id]
 		waits = waits && r.server == from
+		if key := keyOf(from); waits && p.keyed && key != "" {
+			own := false
+			if line, own = withoutKey(line, key); !own {
+				r.mu.Unlock()
+				r.cut(from) // another session's: this one's may have been done
+				return
+			}
+		}
 		if waits {
 			delete(r.waiting, id)
 			r.opened = r.opened || id == r.openID
@@ -400,7 +410,7 @@ func (r *relay) connect() {
 			r.mu.Unlock()
 			go r.answers(in)
 			for _, line := range again {
-				if _, err := in.Write(line); err != nil {
+				if _, err := in.Write(WithKey(line, keyOf(in))); err != nil {
 					break // its reader finds it cut
 				}
 			}
@@ -408,7 +418,7 @@ func (r *relay) connect() {
 		}
 		line, opened := r.opening[said], r.opened
 		r.mu.Unlock()
-		if _, err := server.Write(line); err != nil {
+		if _, err := server.Write(WithKey(line, keyOf(server))); err != nil {
 			server.Close()
 			return
 		}
@@ -418,7 +428,11 @@ func (r *relay) connect() {
 		late := time.AfterFunc(openWait, func() { server.Close() })
 		answer, err := r.openAnswer(in.r)
 		late.Stop()
-		if err != nil {
+		own := true
+		if key := keyOf(server); err == nil && key != "" {
+			answer, own = withoutKey(answer, key)
+		}
+		if err != nil || !own {
 			r.mu.Lock()
 			r.midway = true
 			r.mu.Unlock()
@@ -515,7 +529,7 @@ func dial(o Options) (server io.ReadWriteCloser, run string, err error) {
 	nc.SetDeadline(time.Now().Add(AnswerWait))
 	var reply struct {
 		Type, Error string
-		Data        struct{ Run string }
+		Data        struct{ Run, Key string }
 	}
 	_, err = nc.Write(append(ask, '\n'))
 	if err == nil {
@@ -534,12 +548,15 @@ func dial(o Options) (server io.ReadWriteCloser, run string, err error) {
 	case reply.Error != "":
 		err = refusal(reply.Error)
 	}
+	if err == nil && reply.Data.Key != "" {
+		_, err = io.WriteString(nc, reply.Data.Key) // for what the tools ask before Claude says anything
+	}
 	if err != nil {
 		nc.Close()
 		return nil, "", err
 	}
 	nc.SetDeadline(time.Time{})
-	return nc, reply.Data.Run, nil
+	return &keyed{nc, reply.Data.Key}, reply.Data.Run, nil
 }
 
 // offline answers request m while there's no server, or while it won't have this

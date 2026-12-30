@@ -45,6 +45,13 @@ func sharedBy(t *testing.T, script string) (runs func() []int) {
 	}
 }
 
+// shareTools has tools shared, as they are unless the user turns that off.
+func shareTools(ts *Tabs) {
+	set := ts.cfg()
+	set.ShareTools = true
+	ts.setSettings(set)
+}
+
 const becomes = `exec "$real" shared-tools`
 
 // logged is the log while the test runs.

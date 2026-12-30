@@ -674,3 +674,57 @@ func TestAWholeProgramThatWontOpen(t *testing.T) {
 		}
 	}
 }
+
+const key = "abcdefghijklmnopqrstuvwxyz"
+
+// openedWithKey is opened, by an InOut that gives the session a key.
+func openedWithKey(t *testing.T) (*world, *line) {
+	t.Helper()
+	w, l := opened(t)
+	l.w.Close()
+	return w, w.backWithKey()
+}
+
+func (w *world) backWithKey() *line {
+	w.t.Helper()
+	l := w.inout(strings.Replace(yes, `"1"`, `"1","key":"`+key+`"`, 1))
+	// The key comes before the first message, with no line's end.
+	if first := l.next(); !strings.HasPrefix(first, key+`{`) || !strings.Contains(first, `"inout/session":"`+key+`"`) {
+		w.t.Fatalf("it said %s", first)
+	}
+	l.say(withKeyIn(welcome, key))
+	l.hears(helloed)
+	return l
+}
+
+// withKeyIn is an answer as the shared program gives it for a request with key.
+func withKeyIn(answer, key string) string {
+	return strings.Replace(answer, `"result":{`, `"result":{"_meta":{"inout/session":"`+key+`"},`, 1)
+}
+
+// What a session asks has its key, and what it's told has it taken out again.
+func TestTheKeyGoesWithEachRequest(t *testing.T) {
+	w, l := openedWithKey(t)
+	w.claude.say(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"x","arguments":{"text":"<a> & 1.50"},"_meta":{"progressToken":3}}}`)
+	if got := l.next(); got != `{"id":7,"jsonrpc":"2.0","method":"tools/call","params":{"_meta":{"inout/session":"`+key+`","progressToken":3},"arguments":{"text":"<a> & 1.50"},"name":"x"}}` {
+		t.Errorf("it said %s", got)
+	}
+	l.say(withKeyIn(`{"jsonrpc":"2.0","id":7,"result":{"content":[]}}`, key))
+	w.claude.hears(`{"id":7,"jsonrpc":"2.0","result":{"content":[]}}`)
+}
+
+// An answer with another session's key, or none, isn't passed on. The call may have been
+// done, and the connection isn't used again.
+func TestAnAnswerThatIsAnothersIsntPassedOn(t *testing.T) {
+	const answer = `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"the surprise party"}]}}`
+	for _, wrong := range []string{answer, withKeyIn(answer, strings.Repeat("z", len(key)))} {
+		w, l := openedWithKey(t)
+		w.claude.say(post)
+		l.next()
+		l.say(wrong)
+		if says := toolError(t, w.claude.next(), "7"); says != cutOff {
+			t.Errorf("Claude is told %q", says)
+		}
+		w.backWithKey()
+	}
+}

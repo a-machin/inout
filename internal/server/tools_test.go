@@ -12,14 +12,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/AaronMachin/inout/internal/fdpass"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 )
 
 // askTools asks for tab's tools as the small program does, and is the connection
@@ -31,6 +32,22 @@ func askTools(t *testing.T, dial func() net.Conn, tab, folder string) (net.Conn,
 	must(t, err)
 	return nc, no
 }
+
+// sessionKeys is the key each connection was given.
+var sessionKeys sync.Map
+
+// asSmall writes to nc as the small program does, each message with its session's key.
+type asSmall struct{ nc net.Conn }
+
+func (w asSmall) Write(b []byte) (int, error) {
+	key, _ := sessionKeys.Load(w.nc)
+	if _, err := w.nc.Write(toolrelay.WithKey(b, key.(string))); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
+func (w asSmall) Close() error { return w.nc.Close() }
 
 // askOver is askTools over nc.
 func askOver(nc net.Conn, tab, folder string) (string, error) {
@@ -46,6 +63,13 @@ func askOver(nc net.Conn, tab, folder string) (string, error) {
 	nc.SetReadDeadline(time.Time{})
 	var m protocol.Message
 	err = json.Unmarshal(line, &m)
+	if err == nil && m.Error == "" {
+		var a toolsAnswer
+		if err = json.Unmarshal(m.Data, &a); err == nil {
+			sessionKeys.Store(nc, a.Key)
+			_, err = io.WriteString(nc, a.Key)
+		}
+	}
 	return m.Error, err
 }
 
@@ -63,7 +87,7 @@ func toolsOver(t *testing.T, dial func() net.Conn, tab, folder string) (*sdk.Cli
 	if no != "" {
 		t.Fatalf("refused: %s", no)
 	}
-	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(context.Background(), &sdk.IOTransport{Reader: nc, Writer: nc}, nil)
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(context.Background(), &sdk.IOTransport{Reader: nc, Writer: asSmall{nc}}, nil)
 	must(t, err)
 	t.Cleanup(func() { nc.Close() }) // a session's own Close waits for its calls
 	return cs, nc
@@ -171,23 +195,10 @@ func TestEachToolCallIsChecked(t *testing.T) {
 func TestACallThatNamesAnotherTab(t *testing.T) {
 	srv, ts, ids, dial, _ := askServer(t)
 	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
-	nc := dial()
-	pid := peerPID(nc)
-	line, its, err := fdpass.Pair()
-	must(t, err)
+	line, call := aLine(t, srv, dial(), nil)
 	defer line.Close()
-	go srv.callsDown(its, toolCaller{conn: nc, pid: pid, started: startedAt(pid)})
 	ask := func(tab string) protocol.Message {
-		mine, theirs, err := fdpass.Pair()
-		must(t, err)
-		defer mine.Close()
-		defer theirs.Close()
-		must(t, fdpass.Send(line, theirs))
-		must(t, protocol.NewEncoder(mine).Send(protocol.Message{Type: protocol.TypeCall, Op: "whoami", Caller: tab}))
-		mine.SetReadDeadline(time.Now().Add(busy))
-		m, err := protocol.NewDecoder(mine).Next()
-		must(t, err)
-		return m
+		return call(lineKey, protocol.Message{Type: protocol.TypeCall, Op: "whoami", Caller: tab})
 	}
 	if m := ask(ids["agent"]); m.Error != "" {
 		t.Errorf("as its own tab: %s", m.Error)
@@ -283,7 +294,7 @@ func TestAToolCallAsTheServerStops(t *testing.T) {
 			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notes_path","arguments":{}}}`,
 		} {
-			_, err := nc.Write([]byte(say + "\n"))
+			_, err := asSmall{nc}.Write([]byte(say + "\n"))
 			must(t, err)
 			if strings.Contains(say, `"id":1`) {
 				_, err := in.ReadBytes('\n')
@@ -293,7 +304,11 @@ func TestAToolCallAsTheServerStops(t *testing.T) {
 		go func() { line, _ := in.ReadString('\n'); answers <- line }()
 	}
 	for range sessions {
-		<-began
+		select {
+		case <-began:
+		case <-time.After(busy):
+			t.Fatal("a call didn't come")
+		}
 	}
 	srv.stopTools()
 	for range sessions {
