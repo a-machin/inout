@@ -478,26 +478,50 @@ func (m *Model) wentTo(id string) { m.searchBackTo(m.projectOf(id), id) }
 // picks (its neighbour and vanished), so the two agree and the screen in
 // which the server names it changes nothing. The project is the window's as
 // it was, was, or the tab's own under a float whose tab has the server's
-// focus, which then picks nothing.
+// focus, which then picks nothing. Once focus mode has left the window with
+// nothing open (m.nothing) it stays so, in it or out of it, until the user goes
+// somewhere or their project has a tab that isn't waiting: otherwise leaving
+// focus mode would open a session that waits elsewhere.
 func (m *Model) neighbour(old []protocol.TabInfo, was string) string {
 	gone := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 	project := was
 	if gone >= 0 && m.floatHasFocus() {
 		project = old[gone].ProjectID
 	}
-	return m.neighbourOf(m.focused, old, project)
+	if m.focused == "" && (m.focusOn != nil || m.nothing) {
+		m.nothing, project = true, m.project
+		if m.picked {
+			project = m.pickedTo // on its way there
+		}
+		if in := m.landsOn(tabsOf(m.allTabs, project)); len(in) > 0 {
+			return in[0].ID
+		}
+		return ""
+	}
+	next := m.neighbourOf(m.focused, old, project)
+	m.nothing = next == "" && m.focusOn != nil
+	return next
 }
 
 // neighbourOf is the tab to go to from tab id of project, gone from old: the
 // next of the project's that's still here, else the previous, else the
-// first, else with none left there the next by Order of any of old.
+// first, else with none left there the next by Order of any of old. With focus
+// mode on it's never one that waits in another project (landsOn), and with none
+// left it's the first of the focused project, "" for none. The server picks the
+// same (nextInFocus).
 func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
-	if now := tabsOf(m.allTabs, project); len(now) > 0 {
+	if now := m.landsOn(tabsOf(m.allTabs, project)); len(now) > 0 {
 		before := slices.DeleteFunc(slices.Clone(old), func(t protocol.TabInfo) bool { return t.ProjectID != project })
 		if next := nextTo(before, now, id); next != "" {
 			return next
 		}
 		return now[0].ID
+	}
+	if m.focusOn != nil {
+		if in := tabsOf(m.allTabs, m.focusOn.Project); len(in) > 0 {
+			return in[0].ID
+		}
+		return ""
 	}
 	byOrder := slices.Clone(old)
 	slices.SortStableFunc(byOrder, func(a, b protocol.TabInfo) int {

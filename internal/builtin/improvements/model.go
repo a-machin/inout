@@ -76,7 +76,7 @@ type (
 // to InOut that did.
 func (m wentMsg) Failed() bool { return m.err != nil }
 
-// Model is the Improvements tab.
+// Model is the Weekly suggestions tab.
 type Model struct {
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
 	Vim func() bool

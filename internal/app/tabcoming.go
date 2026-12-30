@@ -424,7 +424,7 @@ func (m *Model) backFrom(id string) string {
 			return from.tab
 		case from.empty:
 			return ""
-		case m.isTab(from.tab):
+		case m.mayLandOn(from.tab):
 			return from.tab
 		}
 		id = from.tab // it was new itself, and has gone as well

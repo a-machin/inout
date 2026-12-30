@@ -59,6 +59,7 @@ func Filter(model tea.Model, msg tea.Msg) tea.Msg {
 	}
 	defer m.keepAnswers()() // where the pointer is depends on them, asked here twice
 	m.moveProgram(move)
+	m.bayUsed(move)
 	if m.hover.on && m.hoverAt(move.X, move.Y) == m.hover.spot {
 		return nil
 	}

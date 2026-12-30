@@ -198,3 +198,31 @@ func TestAPluginsProgramThatNamesNoTabIsntTheUser(t *testing.T) {
 		t.Errorf("the user's window was answered %q %q", m.Type, m.Text)
 	}
 }
+
+// With no plugin running, one that sent a call and ended with it still isn't
+// taken for the user.
+func TestAProgramThatHasGoneIsntTheUserWithNoPluginRunning(t *testing.T) {
+	srv, _, ids, dial, win := askServer(t)
+	win.greetAsking()
+	if srv.host != nil && len(srv.host.Programs()) > 0 {
+		t.Fatal("a plugin is running")
+	}
+	left := exec.Command("true")
+	must(t, left.Run())
+	callsFrom(t, left.Process.Pid)
+	raw, err := json.Marshal(map[string]any{"id": ids["agent"]})
+	must(t, err)
+	for _, m := range []protocol.Message{
+		{Type: protocol.TypeCall, ID: "1", Op: "goto", Args: raw},
+		{Type: protocol.TypeHello, Version: protocol.Version, TakesAsks: true},
+	} {
+		nc := dial()
+		must(t, protocol.NewEncoder(nc).Send(m))
+		nc.SetReadDeadline(time.Now().Add(busy))
+		got, err := protocol.NewDecoder(nc).Next()
+		must(t, err)
+		if !strings.Contains(got.Error+got.Text, "which program") {
+			t.Errorf("%s was answered %s %q %q", m.Type, got.Type, got.Error, got.Text)
+		}
+	}
+}

@@ -27,6 +27,7 @@ type Change struct {
 	What     string // "Theme", "role critic"
 	Was, Now string // for a file, Was is "" when it's new
 	Applies  settings.Applies
+	Costs    string // what turning it on uses of the user's plan, "" for nothing
 }
 
 // Run is something a setup would have InOut start, or tell what it starts.
@@ -93,6 +94,21 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
+		inFile, kept := p, false
+		if f.promptLeft(p) {
+			mine, err := settings.RawValue(c.settingsFile(), "standingProjects")
+			if err != nil {
+				return Plan{}, err
+			}
+			if p, kept = keepPrompt(p, mine); p.Wrong != "" {
+				plan.Left = append(plan.Left, Left{label(inFile), "the one here has a prompt InOut can't read, which this would write over"})
+				continue
+			} else if kept {
+				plan.Kept = append(plan.Kept, Change{What: promptOf(p), Now: "the file doesn't have it, as it may have a password in it"})
+			} else {
+				plan.Left = append(plan.Left, Left{promptOf(p), "the file doesn't have it, as it may have a password in it, and there is none here to keep. Write one in Settings here"})
+			}
+		}
 		now := p.Default()
 		if at >= 0 && here[at].Wrong == "" {
 			now = here[at].Value()
@@ -106,7 +122,10 @@ func (c Computer) Plan(f File) (Plan, error) {
 			change = themeChange(p, now, p.Value(), nameIn(c.ConfigDir), nameIn(staged))
 		}
 		plan.Settings = append(plan.Settings, change)
-		plan.Runs = addRuns(plan.Runs, p, change, declared, false)
+		plan.Runs = addRuns(plan.Runs, inFile, change, declared, false)
+		if kept { // the prompt itself isn't said, as it may have a password in it
+			plan.Runs[len(plan.Runs)-1].Does += ". It's first told what it is now"
+		}
 	}
 	for _, name := range unknown {
 		plan.Left = append(plan.Left, Left{Said(clean(name)), "this InOut has no setting called that"})
@@ -206,6 +225,9 @@ func addRuns(runs []Run, p settings.Part, change Change, declared settings.Plugi
 // changed is setting p going from was to now, both in words.
 func changed(p settings.Part, was, now string) Change {
 	change := Change{What: label(p), Was: was, Now: now, Applies: p.Setting.Applies}
+	if on, _ := p.Value().(bool); on && p.Setting.Costs {
+		change.Costs = p.Setting.About
+	}
 	if change.Was == change.Now && (change.Now == hiddenValue || change.Now == NotSaid) {
 		change.Now = anotherValue
 	} else if change.Was == change.Now { // a standing project's prompt, say

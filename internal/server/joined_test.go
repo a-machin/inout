@@ -140,6 +140,13 @@ func (j *joined) restart() {
 // time it's opened, so its answer takes a while.
 func join(t *testing.T, fresh bool) *joined {
 	t.Helper()
+	return joinOn(t, fresh, "b1", func(*joined) {})
+}
+
+// joinOn is join with before run once the server has its tabs and no window has
+// connected, for a window that then starts on start, a2 or b1.
+func joinOn(t *testing.T, fresh bool, start string, before func(*joined)) *joined {
+	t.Helper()
 	j := &joined{t: t, ids: map[string]string{}, msgs: make(chan any), done: make(chan struct{})}
 	var dir string
 	t.Cleanup(func() { j.nothingLeft(dir) }) // first, so it looks last
@@ -176,6 +183,7 @@ func join(t *testing.T, fresh bool) *joined {
 		j.ids[name] = tab.Record.ID
 		inProject(ts, tab.Record.ID, project, "", "", "")
 	}
+	before(j)
 
 	j.ln, err = net.Listen("unix", filepath.Join(dir, "joined.sock"))
 	if err != nil {
@@ -210,10 +218,10 @@ func join(t *testing.T, fresh bool) *joined {
 	}()
 	j.do(func() tea.Cmd { return j.m.Init() })
 	j.size(200, 50)
-	// The first list puts the window on its start tab, b1: before it has
+	// The first list puts the window on its start tab: before it has
 	// come, a tab picked by the test would be undone by it.
-	on := standing{tab: j.ids["b1"], project: "pb"}
-	eventually(t, 10*time.Second, "both sides to start on b1", func() bool { return j.window() == on && j.server() == on })
+	on := standing{tab: j.ids[start], project: map[string]string{"a2": "pa", "b1": "pb"}[start]}
+	eventually(t, 10*time.Second, "both sides to start on "+start, func() bool { return j.window() == on && j.server() == on })
 	return j
 }
 

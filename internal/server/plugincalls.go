@@ -24,7 +24,8 @@ var pluginReads = map[string]string{"projects-list": "tabs.read", "plugin-status
 // started by. One whose own parent has gone is still in the plugin's process
 // group. One that has left that group too, as a daemon does, can't be told from
 // any other program. A program in one of a plugin's tabs or panels isn't one of these: it's
-// in that tab, as any other is.
+// in that tab, as any other is, and can open a window, as the user can type inout in
+// a tab a plugin opened.
 func (s *Server) pluginProgram(pid int) (plugin.Program, bool) {
 	if s.host == nil {
 		return plugin.Program{}, false
@@ -69,13 +70,10 @@ func (s *Server) notAWindow(pid int) error {
 
 // cantKnow is why a call from pid that names no tab isn't taken for the user's,
 // nil when it is: a plugin's program could have sent it and gone before it was
-// looked at. The user's commands and windows wait for their answer, so theirs
+// looked at, and been the only one running. The user's commands and windows wait for their answer, so theirs
 // are still there. It's asked after pluginProgram, so that one looked at a
 // program that was.
 func (s *Server) cantKnow(pid int) error {
-	if s.host == nil || len(s.host.Programs()) == 0 {
-		return nil
-	}
 	if pid > 0 {
 		if _, err := unix.Getpgid(pid); err == nil {
 			return nil

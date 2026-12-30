@@ -562,6 +562,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusProject()
 	case keys.LeaveFocus:
 		m.leaveFocus()
+	case keys.GroupByStage:
+		m.groupByStage()
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {

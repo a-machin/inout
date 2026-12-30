@@ -204,7 +204,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `,` | Settings: change `settings.json` from inside InOut |
 | `d` | Leave InOut running, close the window (tabs carry on) |
 | `Q` | Stop InOut and every tab (asks first) |
-| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
+| `I` | Weekly suggestions: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Project
 
@@ -367,11 +367,11 @@ It's put together from InOut's own records and git, with no model, so it uses no
 
 ## Closing questions
 
-With "Ask closing questions by itself" on in Settings (`askClosingQuestions`, off as InOut comes), a Claude session that has done real work and then been quiet for 45 minutes is asked three things, once: what it didn't test, what whoever picks this up should know that isn't in the commits, and what got in its way. The answers show in the Session block ("Not tested: ...", "To know: ...", "In the way: ..."), and a click on one opens the session's record with all of them in full. So nobody has to wake the session later to find out.
+With "Ask closing questions automatically" on in Settings (`askClosingQuestions`, off as InOut comes), a Claude session that has done real work and then been quiet for 45 minutes is asked three things, once: what it didn't test, what whoever picks this up should know that isn't in the commits, and what got in its way. The answers show in the Session block ("Not tested: ...", "To know: ...", "In the way: ..."), and a click on one opens the session's record with all of them in full. So nobody has to wake the session later to find out.
 
 Real work is ten minutes or more, with a file changed or a commit made. Main agents, sessions that stopped on an error and ones asked to finish up and stop aren't asked. The session still counts as finished while it answers, so nothing pops up. InOut asks a session twice at most, the second time only after more real work.
 
-"Ask its closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to. For a session it didn't open InOut asks you first, unless it's a main agent, and it can't ask one you stopped with `esc`.
+"Ask this session closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to. For a session it didn't open InOut asks you first, unless it's a main agent, and it can't ask one you stopped with `esc`.
 
 Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
 
@@ -388,7 +388,7 @@ It pays for itself if about 1 session in 20 would otherwise have been woken late
 
 ## Finish up and stop
 
-"Finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
+"Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
 Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed, and nothing is ever closed.
 
@@ -404,19 +404,19 @@ Two sessions in one folder both show what isn't committed there, and so do chang
 
 ## A usage budget
 
-"Set a usage budget" in the palette asks at what share of your week's usage the project you're in should stop. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
+"Stop project at % of account usage" in the palette asks for the share, for the project you're in. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
 
 The figure is for your whole account, so other projects use it up too. The Session block says "The week is at 85%. Stopped by your budget."
 
-There are two ways to stop, in the project's settings. "Finish up first" is Finish up and stop for this project alone, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
+There are two ways to stop, under "How to stop at that usage" in the project's settings. "Finish up first" asks this project's sessions alone to finish up and stop, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
 
-`c` on the Finish up and stop page lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
+`c` on the page of sessions asked to finish up and stop lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
 
 **InOut has to be told the figure.** Claude Code gives it to your status line script, on Pro, Max and Ultra. Have the script pass what it reads on stdin to `inout usage` as well, which sends InOut the week's percentage and when the week and the five hours reset, and nothing else, prints nothing and uses no tokens. For a script that starts with `input=$(cat)`, that's one more line: `printf '%s' "$input" | inout usage`. Until then the Session block says "InOut can't see your usage yet". InOut hears as a session finishes a reply, so one long turn can go past the budget first.
 
 ## Carry on at a time
 
-"Carry on at..." in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
+"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
 
 At that time it starts the sessions that finished up and stopped, for you or for a budget, and those stopped by a failed sign-in or left at a usage limit that has lifted. It types "carry on" into each, as "Carry on stopped sessions" does. One with a question up, something half typed, or that you've started again yourself is left alone. If a limit is just lifting it waits up to four minutes, as Claude Code starts those itself. One at a limit that lifts later is left, and it says so. A notification says how many started.
 
@@ -441,9 +441,9 @@ A session that needs something to happen first runs `inout wait` and ends its tu
 
 Every wait but a time needs `--for`, so the session is always woken: it happened, the time ran out, or it can't happen any more (the branch was deleted, or the session closed).
 
-The Session block says what it's waiting for and until when. "End this session's wait" in the palette ends it, and the session is told.
+The Session block says what it's waiting for and until when. "Tell this session to stop waiting" in the palette ends it, and the session is told.
 
-"Who is waiting for whom" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
+"What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 
 ## Mouse
 
@@ -620,7 +620,7 @@ The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `/`) opens as a float o
 
 `home` and `end` move the cursor in the query, not the list. With vim on, `esc` puts the query in normal mode first, and `j`, `k`, `gg`, `G`, `ctrl+u` and `ctrl+d` then move the list; another `esc` closes it. Opened with `:`, the text after an action's name is its argument (`rename my tab`).
 
-SETTINGS comes last, once you've typed three letters or a short whole word such as "ai": each setting with every word you typed in it, with what it is now at the right. "dark", "sound" and "ping" all find one, and so does "colour" or "color". `enter` on one that's on or off, or has a few choices, lists its choices with the one it has marked, and `enter` on another changes it. `esc` goes back to what you typed. Any other setting opens Settings on it. The settings of the project you're in are there too. "key", "keyboard" or "shortcut" offers "Change your shortcuts, in Settings" first.
+SETTINGS comes last, once you've typed three letters or a short whole word such as "ai": each setting with every word you typed in it, with what it is now at the right. "dark", "sound" and "ping" all find one, and so does "colour" or "color". `enter` on one that's on or off, or has a few choices, lists its choices with the one it has marked, and `enter` on another changes it. `esc` goes back to what you typed. Any other setting opens Settings on it, and so does "Ask closing questions by itself", as it uses some of your Claude plan and Settings has room to say how much. The settings of the project you're in are there too. "key", "keyboard" or "shortcut" offers "Change your shortcuts, in Settings" first.
 
 HISTORY finds a session by what you and Claude said in it. Type "CloudFront certificate" and it lists each session with those words in one message, open or closed, with its project, when it was said and the line itself. A word can be in the session's name or project instead ("saas certificate"), and a closed tab is found by its name alone. The words as you typed them come first, then the newest. `enter` goes to the session if it's open. If it's closed, it opens again in its project with its conversation resumed, and so does a conversation its tab has left with `/clear`, in a tab of its own. It covers the Claude conversations that ran in InOut's tabs (not a float's shells once they've closed), for as long as Claude Code keeps their transcripts, and never tool output.
 
@@ -653,7 +653,7 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 ## The project float and the global float
 
-There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Improvements and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. The prefix then `\` and the prefix then `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
+There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, Notifications, Decisions (with the decisions plugin), Weekly suggestions and Settings, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. The prefix then `\` and the prefix then `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
 The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. One with something that needs you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
 
@@ -819,6 +819,23 @@ Before the state, a session with a git worktree of its own has a dim word for ho
 
 InOut works it out from git and from `scripts/test` in repos that have it, so it uses none of your plan. An edit after the tests takes it back to `build`. A main agent, a reviewer or planner, a session in the repo's main folder and two sessions sharing a worktree have no word. A squash merge isn't seen. Changes made outside the session can take a minute to show.
 
+**Grouped by stage.** "Group sessions by stage" in the palette lists each project's sessions under those words instead of by parent: PLANNING, BUILDING, TESTING, PASSED, IN A BATCH and IN MAIN, then OTHER SESSIONS for shells and the rest that have none. A session moves by itself as its work gets on, and back again when it's edited after its tests. It's off until you turn it on, for every project at once, and "Stop grouping sessions by stage" turns it off. A session keeps the number it has in the list by parent, so numbers aren't in order from top to bottom.
+
+```
+ SESSIONS 5             +new
+ PLANNING 1
+ 5 Offline mode          ◌2m
+ BUILDING 2
+ 1 Login page           ◌14m
+ 3 Fix the map           ◌8m
+ TESTING 1
+ 4 Photo upload         ◌31m
+ PASSED 1
+ 2 Import recipes       ◌52m
+```
+
+A row never moves to another heading while you're using the list: not while it or the Session block has the keys, not while a mouse button is down on it or you're part way through the prefix, and not for 3 seconds after a key, a click, the wheel or the pointer moving there. A session whose stage changes meanwhile says its new one on its row, such as `build` on a row still under PASSED, and moves within seconds of you being done. Just after InOut's server restarts, rows say `no stage` and stay put while the stages are worked out again, for up to 30 seconds. A new session waits at the bottom. Going to another project and back lists everything where it belongs now. A folded heading says how many under it need you (`●1`), and how many are waiting to move (`1 moving`). Moving a session up or down does nothing while they're grouped.
+
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` in Settings and state).
 
 The Session block says more about the open session, or about a harness while its row is highlighted:
@@ -851,7 +868,7 @@ When another session needs you, flags itself or finishes, a toast shows at the t
 
 When an agent opens a session, a tab or a project, the bottom bar says "just opened Photo prototype" for a minute, or until you've been there. With nothing waiting on you, `ctrl+shift+g` (or the prefix then `g`) goes there, and `prefix G` comes back. When agents have opened several, it says how many ("just opened 6 sessions in Recipe app") and the key lists them to pick from, newest first. While something needs you the key goes there instead, and the line has no key, but a click on it still works. The palette has it as its first row too, one up from where the highlight starts. Tabs you open yourself aren't in it.
 
-**Focus mode** keeps the window to one project. "Focus on this project" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. "Leave focus mode" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then those that no longer are. One that has closed since is only in Notifications. Enter on one goes there. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
+**Focus mode** keeps the window to one project. "Focus on this project, hide others" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. "Leave focus mode, show every project" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then those that no longer are. One that has closed since is only in Notifications. Enter on one goes there. A new window opens in the focused project, and InOut never moves the window by itself onto a session elsewhere that's waiting for you, as arriving there would put its flag out. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
 
 To go back to one you missed, press the prefix then `N`, or take "Notifications" in the palette, or click the 🔔 button along the top. It opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum.
 
@@ -1043,9 +1060,9 @@ The role shows after the session's name in the Session block, and restoring or r
 
 ### The forum
 
-Each project has a forum where its sessions tell each other what they've decided and changed. Sessions post with a kind (`decision`, `contract`, `status`, `question`, `challenge` or `note`) and say which workstreams they affect: a key such as `1B` (the newest open session on that workstream), `1B1` (only that session), `main` (the main agent) or `all`.
+Each project has a forum where its sessions tell each other what they've decided and changed. Sessions post with a kind (`decision`, `contract`, `status`, `question`, `challenge` or `note`) and say which workstreams they affect: a key such as `1B` (the newest open session on that workstream), `1B1` (only that session), `main` (the main agent) or `all`. A session with no key goes by its title or its tab's id. When a name fits no open session, or two, the answer says so and which names would do.
 
-A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session that needs you, one your keys are in or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
+A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1", or its title if it has no key. It never types into a session that needs you, one your keys are in or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
 
 The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you.
 
@@ -1212,7 +1229,7 @@ Writing a plugin that adds a count there is covered in `docs/plugins.md`, under 
 
 Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them in Settings or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
 
-A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, in case you had set it), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off and `tokenUse` at `low`, in case that's how you had them. A file still being saved is left until it's whole.
+A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting (but `tokenUse` is then `low`, in case you had set it), a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly suggestions run off and `tokenUse` at `low`, in case that's how you had them. A file still being saved is left until it's whole.
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
@@ -1243,7 +1260,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.quiet` | Quiet hours | `"off"` | now |
 | `memoryNotice` | Warn when memory is short | `true` | now |
 | `tokenUse` | InOut's token use | `"high"` | now |
-| `askClosingQuestions` | Ask closing questions by itself | `false` | now |
+| `askClosingQuestions` | Ask closing questions automatically | `false` | now |
 | `agent` | Agent for new sessions | `"claude"` | new tabs |
 | `model` | Model for new sessions | `""` | new tabs |
 | `reopenTabs` | Bring tabs back after a restart | `true` | next start |
@@ -1286,7 +1303,7 @@ When two colours are hard to tell apart, or one can't be read, the list of colou
 |---|---|
 | `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
 
-**When it applies.** At once, when you pick it or save `settings.json`. Everything that's open follows without a restart, with what you're typing left as it is: other windows, the forum, board, notes and improvements, and plugins that ask to be told. A plugin's panel that doesn't ask keeps its colours until it next starts. A change to the theme's own file, or to one it extends, applies within a few seconds of saving it. `dark` leaves your terminal's own background and every other theme paints its own.
+**When it applies.** At once, when you pick it or save `settings.json`. Everything that's open follows without a restart, with what you're typing left as it is: other windows, the forum, board, notes and weekly suggestions, and plugins that ask to be told. A plugin's panel that doesn't ask keeps its colours until it next starts. A change to the theme's own file, or to one it extends, applies within a few seconds of saving it. `dark` leaves your terminal's own background and every other theme paints its own.
 
 **One for light and one for dark.** `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`. InOut then shows the one that matches the computer, and changes over when it does, at once or within a minute. That's macOS's light and dark mode, or on Linux what the desktop says (GNOME, KDE and others with a settings portal). Where nothing says, it's the dark one, or the one like the theme you had when you made the pair.
 
@@ -1345,8 +1362,8 @@ What each setting does, by its name in `settings.json`:
 - **`archiveAfterHours`**: how many hours a project has to be finished and quiet before it archives itself, up to 720. 0 is never. Its tabs stay open, hidden with it, and `u` in Archived brings it back. A repo's own project and standing projects never archive themselves.
 - **`harness.freshAfterMinutes`**: how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440. 0 starts it fresh every time it's opened while idle.
 - **`contextWindows`**: a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`. A model not listed gets 200k, or 1M for a 1M-context model.
-- **`improvements.enabled`**: whether InOut starts a run each week that suggests changes to your instruction files. With it off, `inout improve run --force` still starts one. It's also off after a start while `settings.json` can't be read, or while this setting itself has a mistake in it.
-- **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Improvements page and `inout improve status` say what it is rather than when the next run is.
+- **`improvements.enabled`**: whether InOut starts a run each week that suggests changes to your instruction files. With it off, `inout improve run --force` still starts one. It's also off after a start while `settings.json` can't be read, or while this setting itself has a mistake in it. A run's session is in the Weekly suggestions project. InOut called that one Weekly improvements before, and renames it as it starts, unless you've renamed it yourself or have had it in `standingProjects`.
+- **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Weekly suggestions page and `inout improve status` say what it is rather than when the next run is.
 - **`improvements.excerpts`**: whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read. Off, as it is until you switch it on, the digest has only counts and labels.
 - **`autoUpdate`**: whether a released build updates itself. `inout update` works either way.
 
@@ -1387,7 +1404,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
@@ -1481,7 +1498,7 @@ A plugin may keep a password under any name, so an agent only sees a plugin's se
 - Settings you never changed aren't in the file, so each computer keeps its own default shell and editor.
 - What doesn't fit is left as it is there: a program or plugin that isn't installed, a standing project whose folder or role isn't there, a role for an agent that isn't there, or something that InOut is too old to know.
 - An agent of yours whose program isn't installed there is loaded, and `load` says so, but new sessions keep the agent that computer has. One that would stop an agent that works there now is left out. The default model goes with the default agent: if one is left out, so is the other.
-- Projects, sessions, notes, history, projects' own settings and which plugins are installed aren't in it. Nor is anything that looks like a password, key or token, or a plugin's value that Settings doesn't show, all of which `save` names. What was left out stays as it is on the computer you load the file on. The check for passwords can miss one outside a plugin's settings, so read the file before you give it to anyone.
+- Projects, sessions, notes, history, projects' own settings and which plugins are installed aren't in it. Nor is anything that looks like a password, key or token, or a plugin's value that Settings doesn't show, all of which `save` names. What was left out stays as it is on the computer you load the file on. An always-there project is saved without its prompt when that has a word like password, key or token in it. The file has its name under `promptsLeftOut`, and loading it keeps the prompt that computer has. An InOut from before this says it can't read such a file. The check for passwords can miss one outside a plugin's settings, so read the file before you give it to anyone.
 - A setup can name programs to start, agents included, and hold roles, which tell an agent what to do. Only load one from someone you trust. A theme on its own can only set colours: copy and paste one from the list of themes instead.
 - Without a terminal to ask on, `load` only shows what it would do.
 
@@ -1489,7 +1506,7 @@ What was there before a load is kept in `setups/` in the state folder.
 
 If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/`, `agents/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in columns 1 and 2, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `bin/` folder with the small program that holds a tab (the server writes it from inside `inout`, tries it, and deletes other builds'), a `zsh/` folder with the lines InOut starts zsh with, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), `finishing.json` (the sessions asked to finish up and stop, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in columns 1 and 2, whether sessions are grouped by stage, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `bin/` folder with the small program that holds a tab (the server writes it from inside `inout`, tries it, and deletes other builds'), a `zsh/` folder with the lines InOut starts zsh with, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), `finishing.json` (the sessions asked to finish up and stop, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ### A project's own settings
 
@@ -1506,8 +1523,8 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
-| Stop at a share of the week (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is no budget (see [A usage budget](#a-usage-budget)) | No budget |
-| How it stops (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
+| Stop project at % of account usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is never, so no budget (see [A usage budget](#a-usage-budget)) | Never |
+| How to stop at that usage (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and a click on "In this project's settings.json" at the foot of one opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

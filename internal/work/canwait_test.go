@@ -40,7 +40,7 @@ func TestCanWait(t *testing.T) {
 		"the answer to what another asked":     {p: with(func(p *Post) { p.ReplyTo = "p3" }), key: "1B2", newest: true, to: Post{ID: "p3", From: From{Key: "1C1"}, Kind: "question"}, want: true},
 		"a follow-on from a status of its own": {p: with(func(p *Post) { p.ReplyTo = "p3" }), key: "1B2", newest: true, to: Post{ID: "p3", From: From{Key: "1B2"}, Kind: "status"}, want: true},
 	} {
-		if got := c.p.CanWait(c.key, c.newest, c.to); got != c.want {
+		if got := c.p.CanWait("t9", c.key, c.newest, c.to); got != c.want {
 			t.Errorf("%s: CanWait = %v, want %v", name, got, c.want)
 		}
 	}

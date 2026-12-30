@@ -17,6 +17,10 @@ func (m *Model) moveAmongSiblings(at int, later bool) {
 	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
 	}
+	if m.grouped() && m.projectOf(m.tabs[at].ID) == m.viewed() {
+		m.notice = "Sessions are grouped by stage, so InOut keeps their order"
+		return
+	}
 	depth := m.tabs[at].Depth
 	step := -1
 	if later {

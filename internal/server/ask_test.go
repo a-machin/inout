@@ -146,7 +146,7 @@ func TestNoCallAnswersAQuestion(t *testing.T) {
 	}
 }
 
-// The user has pressed y in the Improvements tab already, so what that tab
+// The user has pressed y in the Weekly suggestions tab already, so what that tab
 // runs isn't asked about again. No other tab can say so.
 func TestAskFromTheImprovementsTab(t *testing.T) {
 	srv, ts, ids, _, _ := askServer(t)
@@ -156,7 +156,7 @@ func TestAskFromTheImprovementsTab(t *testing.T) {
 	}
 	ts.update(ids["agent"], func(r *store.TabRecord) bool { r.Space = "improvements/improvements.tab"; return true })
 	if !srv.answeredThere(pid, "improvements/improvements.tab") {
-		t.Error("the Improvements tab doesn't count")
+		t.Error("the Weekly suggestions tab doesn't count")
 	}
 	if srv.answeredThere(pid, "") || srv.answeredThere(1, "improvements/improvements.tab") {
 		t.Error("something else counts")
@@ -219,7 +219,7 @@ func TestAskKeepsTheWholeTextToTheWindow(t *testing.T) {
 	go func() {
 		_, err := srv.settingsCall(ids["agent"], raw, func(q questionArgs) (string, error) {
 			args, _ := json.Marshal(q)
-			return srv.ask(protocol.Message{Args: args}, 0, nil)
+			return srv.ask(protocol.Message{Args: args}, os.Getpid(), nil)
 		})
 		done <- err
 	}()

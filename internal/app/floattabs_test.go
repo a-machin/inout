@@ -144,6 +144,20 @@ func TestDrawFloatRowsWideNames(t *testing.T) {
 	}
 }
 
+// A name one letter too long to sit beside its key takes the cell after it.
+func TestWeeklySuggestionsIsWholeInTheFloatsList(t *testing.T) {
+	m := start(t, testSettings(t), 120, 32, threeTabs).m
+	row := func(title string) string {
+		return plainRows(m.drawFloatRows([]floatRow{{Key: "a", N: 3, Mark: "±", Title: title, Hint: "^b I"}}, "", 0, floatColW, 1))[0]
+	}
+	if got := row("Weekly suggestions"); got != " 3 ± Weekly suggestions ^b I" {
+		t.Errorf("it's %q", got)
+	}
+	if got := row("Weekly suggestions!"); got != " 3 ± Weekly suggesti… ^b I " && got != " 3 ± Weekly suggestio… ^b I " {
+		t.Errorf("a longer one is %q", got)
+	}
+}
+
 // The showing row is bold on the selected background from edge to edge, at
 // both widths, and a waiting tab's mark is purple whether or not it shows.
 func TestDrawFloatRowsColours(t *testing.T) {

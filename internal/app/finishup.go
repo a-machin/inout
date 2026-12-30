@@ -406,7 +406,7 @@ func (p *finishPage) View(m *Model, w, h int) string {
 	for i, r := range rows[p.top:min(p.top+fits, len(rows))] {
 		body = append(body, m.finishLines(r, inner, tall, p.top+i == sel)...)
 	}
-	return m.frameBox("Global › Finish up and stop", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Global › Sessions asked to finish up and stop", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
 }
 
 // finishLines is r's lines, inner cells wide: its name with what it's doing at

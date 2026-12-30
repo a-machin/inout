@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/acts"
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
@@ -66,6 +67,48 @@ func (m *Model) focusTold(on *protocol.Focus) {
 		m.notice = focusEnded
 	}
 	m.focusOn = on
+	if t := m.toast; t != nil && t.tab != "" {
+		if tab, ok := m.toastTab(t.tab); ok && !m.tabInFocus(&tab) {
+			m.clearToast() // the key for what needs the user would go there
+		}
+	}
+}
+
+// landsOn is those of tabs the window may go to by itself. Going to a session
+// puts its flag out, so with focus mode on one of another project that waits
+// for the user is left for them to go to. So is any that waits once it has gone
+// off with nothing open.
+func (m *Model) landsOn(tabs []protocol.TabInfo) []protocol.TabInfo {
+	if m.focusOn == nil && (!m.nothing || m.focused != "") {
+		return tabs
+	}
+	waits := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats))
+	return slices.DeleteFunc(slices.Clone(tabs), func(t protocol.TabInfo) bool {
+		return (m.focusOn == nil || !m.tabInFocus(&t)) && slices.Contains(waits, t.ID)
+	})
+}
+
+// mayLandOn is landsOn for tab id.
+func (m *Model) mayLandOn(id string) bool {
+	i := tabIndex(m.allTabs, id)
+	return i >= 0 && len(m.landsOn(m.allTabs[i:i+1])) > 0
+}
+
+// focusStart is the tab a new window opens on with nothing in the focused
+// project waiting: the one the user was last on there, else its first, "" for
+// none.
+func (m *Model) focusStart() string {
+	project := m.focusOn.Project
+	if last := m.serverLastTab(project); last != "" {
+		return last
+	}
+	if rows := barorder.Rows(m.allTabs, m.projects, project); len(rows) > 0 {
+		return rows[0].Tab
+	}
+	if tabs := tabsOf(m.allTabs, project); len(tabs) > 0 {
+		return tabs[0].ID
+	}
+	return ""
 }
 
 // focusTabs is the tabs of list whose news shows, list itself with focus mode

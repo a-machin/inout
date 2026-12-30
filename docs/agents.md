@@ -31,7 +31,7 @@ You don't need Claude to use another agent. Without it, `inout setup` says which
 
 The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
 
-These always run Claude: the harness, main agents, standing sessions, the weekly look for improvements, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
+These always run Claude: the harness, main agents, standing sessions, the weekly suggestions, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
 
 What InOut does differently in another agent's tab, for now:
 

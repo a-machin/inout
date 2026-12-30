@@ -340,3 +340,143 @@ func TestFocusModeCountsWhileScrolledBack(t *testing.T) {
 		t.Errorf("scrolled back the bar says %q", got)
 	}
 }
+
+// focusWindow is a 200×50 window on its first tabs with focus mode on the
+// Recipe app, told that needsYou has waited longest.
+func focusWindow(t *testing.T, needsYou string, tabs []protocol.TabInfo, projects []protocol.ProjectInfo) *harness {
+	t.Helper()
+	h := newWindow(t, needsYou)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, FocusMode: &protocol.Focus{Project: "recipe", Since: 1}})
+	return h
+}
+
+// flagged has tab id flagged at.
+func flagged(tabs []protocol.TabInfo, id string, at int64) []protocol.TabInfo {
+	tabs = slices.Clone(tabs)
+	i := tabIndex(tabs, id)
+	tabs[i].State, tabs[i].Look, tabs[i].LookAt = "done", "which form?", at
+	return tabs
+}
+
+// A new window opens in the project focus mode is on. Opening on a session
+// puts its flag out, so one elsewhere is never shown, not even under a float.
+func TestANewWindowOpensInTheFocusedProject(t *testing.T) {
+	harnessToo := append(focusTabsList(), protocol.TabInfo{ID: "h", Name: "main", Kind: "claude", Order: 3, Role: "harness", State: "done"},
+		protocol.TabInfo{ID: "z", Name: "zsh", Kind: "shell", Order: 4})
+	two := append(slices.Clone(harnessToo), protocol.TabInfo{ID: "r2", Name: "Till refund", Kind: "claude", Order: 5, ProjectID: "recipe", State: "done"})
+	last := []protocol.ProjectInfo{{ID: "recipe", Name: "Recipe app", LastTab: "r2"}, {ID: "login", Name: "Login page"}}
+	shell := append(slices.Clone(harnessToo), protocol.TabInfo{ID: "s", Name: "zsh", Kind: "shell", ProjectID: "recipe", FloatShell: true, Look: "done here", LookAt: 5})
+	for _, c := range []struct {
+		name, needsYou string
+		tabs           []protocol.TabInfo
+		projects       []protocol.ProjectInfo
+		want           string
+	}{
+		{"the server names one elsewhere", "l1", flagged(harnessToo, "l1", 5), openedProjects, "r1"},
+		{"it names none, and one elsewhere waits", "", flagged(harnessToo, "l1", 5), openedProjects, "r1"},
+		{"the main harness waits", "h", flagged(harnessToo, "h", 5), openedProjects, "r1"},
+		{"one of its own waits, for less long", "l1", flagged(flagged(two, "l1", 5), "r2", 9), openedProjects, "r2"},
+		{"the one the user was last on", "", harnessToo, openedProjects, "r1"},
+		{"the one the user was last on, not the first", "l1", flagged(two, "l1", 5), last, "r2"},
+		{"its float's shell waits", "s", flagged(shell, "z", 3), openedProjects, "r1"},
+	} {
+		h := focusWindow(t, c.needsYou, c.tabs, c.projects)
+		if h.m.focused != c.want {
+			t.Errorf("%s: it opens on %q, want %q", c.name, h.m.focused, c.want)
+		}
+		h.srv.none(t, protocol.TypeHarness)
+		for _, m := range h.srv.take() {
+			for _, s := range m.Shown {
+				if i := tabIndex(c.tabs, s.Tab); m.Type == protocol.TypeShow && i >= 0 && c.tabs[i].ProjectID != "recipe" {
+					t.Errorf("%s: the server is told it shows %q", c.name, s.Tab)
+				}
+			}
+		}
+	}
+}
+
+// With no session in it the window is in the project with nothing open.
+func TestANewWindowOpensInAnEmptyFocusedProject(t *testing.T) {
+	tabs := flagged(append(focusTabsList()[1:], protocol.TabInfo{ID: "z", Name: "zsh", Kind: "shell", Order: 4}), "l1", 5)
+	h := focusWindow(t, "l1", tabs, openedProjects)
+	if got := h.srv.last(t, protocol.TypeProject); got.Project != "recipe" {
+		t.Errorf("it asks for project %q", got.Project)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: "recipe", FocusMode: &protocol.Focus{Project: "recipe", Since: 1}})
+	if h.m.focused != "" || h.m.project != "recipe" || h.m.waitingOutside() != 1 {
+		t.Errorf("it's on %q in %q, with %d elsewhere", h.m.focused, h.m.project, h.m.waitingOutside())
+	}
+}
+
+// Nor does a session that closes leave the window on one elsewhere that waits.
+func TestAClosedTabDoesntOpenAHiddenOneThatWaits(t *testing.T) {
+	on := &protocol.Focus{Project: "recipe", Since: 1}
+	without := func(tabs []protocol.TabInfo, id string) []protocol.TabInfo {
+		return slices.DeleteFunc(slices.Clone(tabs), func(t protocol.TabInfo) bool { return t.ID == id })
+	}
+	send := func(h *harness, project string, tabs []protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: project, FocusMode: on})
+	}
+	three := append(focusTabsList(), protocol.TabInfo{ID: "l3", Name: "Sign out", Kind: "claude", Order: 3, ProjectID: "login", State: "done"})
+	for _, c := range []struct {
+		name, project, from string
+		tabs                []protocol.TabInfo
+		want                string
+	}{
+		{"the focused project's last one", "recipe", "r1", flagged(three, "l1", 5), ""},
+		{"beside one that waits", "login", "l1", flagged(three, "l2", 5), "l3"},
+		{"with every other there waiting", "login", "l1", flagged(flagged(three, "l2", 5), "l3", 6), "r1"},
+		{"with none waiting", "login", "l1", three, "l2"},
+	} {
+		h := start(t, testSettings(t), 160, 40, focusTabsList())
+		send(h, c.project, c.tabs)
+		h.m.SelectTab(c.from)
+		send(h, c.project, c.tabs)
+		if h.m.focused != c.from {
+			t.Fatalf("%s: it starts on %q", c.name, h.m.focused)
+		}
+		send(h, c.project, without(c.tabs, c.from))
+		if h.m.focused != c.want {
+			t.Errorf("%s: it goes to %q, want %q", c.name, h.m.focused, c.want)
+		}
+	}
+}
+
+// Focus mode put on from another window takes a toast about a hidden session
+// down, as the key for what needs the user goes to whatever a toast is about.
+func TestFocusModeTakesDownAHiddenSessionsToast(t *testing.T) {
+	h, _ := focusHarness(t)
+	h.focusOn(nil, nowAsks(focusTabsList(), "l1", "Which form?", h.m.now())...)
+	if h.m.shownToast() == nil {
+		t.Fatal("no toast to take down")
+	}
+	h.focusOn(&protocol.Focus{Project: "recipe", Since: 1}, h.m.allTabs...)
+	h.m.goToNeedsYou()
+	if h.m.shownToast() != nil || h.m.focused != "r1" {
+		t.Errorf("the key goes to %q", h.m.focused)
+	}
+}
+
+// Focus mode going off with nothing open leaves it so, and once the user has gone
+// somewhere closing a tab goes where it always did, as the server has it.
+func TestFocusModeGoingOffWithNothingOpen(t *testing.T) {
+	h, _ := focusHarness(t)
+	send := func(project string, on *protocol.Focus, tabs []protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: project, FocusMode: on})
+	}
+	three := append(focusTabsList(), protocol.TabInfo{ID: "l3", Name: "Sign out", Kind: "claude", Order: 3, ProjectID: "login", State: "done"})
+	tabs := flagged(three, "l2", 5)
+	on := &protocol.Focus{Project: "recipe", Since: 1}
+	send("recipe", on, tabs)
+	send("recipe", on, tabs[1:])
+	send("recipe", nil, tabs[1:])
+	if h.m.focused != "" {
+		t.Fatalf("leaving it opens %q", h.m.focused)
+	}
+	h.m.SelectTab("l1")
+	send("login", nil, tabs[1:])
+	send("login", nil, tabs[2:])
+	if h.m.focused != "l2" {
+		t.Errorf("with it off, closing one goes to %q, want the next, l2", h.m.focused)
+	}
+}

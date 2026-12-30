@@ -77,7 +77,7 @@ const (
 	actKeep
 	actPoints   // opens the user's points
 	actRecord   // the session's record, which has all of the closing answers
-	actWaits    // opens who is waiting for whom
+	actWaits    // opens what sessions are waiting for
 	actTokenUse // opens Settings on the token use setting
 )
 

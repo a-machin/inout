@@ -412,6 +412,7 @@ type detailLine struct {
 type placeDetail struct {
 	lines []detailLine
 	room  int // the line its editor starts at
+	said  int // the line after what the setting is about, 0 when that's cut
 	// Where the cursor is while something is typed.
 	x, y   int
 	cursor bool
@@ -552,12 +553,17 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {
 		wrapped(why, text.Bold(true))
 	}
+	trimmed := false
 	brief := l.stacked && !p.inside // the value and the default have to be seen under it
 	if most := max(l.detail.H-len(d.lines)-3, 1); brief && len(about) > most {
+		trimmed = true
 		about = append(about[:most-1], ansi.Truncate(strings.Join(about[most-1:], " "), w, "…"))
 	}
 	for _, one := range about {
 		add(muted.Render(one))
+	}
+	if !trimmed {
+		d.said = len(d.lines)
 	}
 	gap()
 
@@ -783,11 +789,23 @@ func dialHits(i int) []placeHit {
 func (m *Model) placeChoose(i int) tea.Cmd {
 	p := m.settingsPage
 	if r, ok := p.row(); ok {
+		unread := r.costs && !m.costShown()
 		m.placeEnter()
 		p.on = i
+		if unread && m.costShown() {
+			return nil // it shows now: the next one chooses
+		}
 		m.placeAct(r)
 	}
 	return nil
+}
+
+// costShown reports whether all that the selected setting says of itself, what
+// it costs among it, is in view.
+func (m *Model) costShown() bool {
+	l := m.placeLayout()
+	d := m.placeDetail(l)
+	return d.said > 0 && d.said <= l.detail.H
 }
 
 // placeType is a click on the button that opens what a setting is typed in.
