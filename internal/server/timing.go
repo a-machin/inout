@@ -22,6 +22,7 @@ var fromWindows = map[string]bool{}
 
 func init() {
 	for _, t := range []string{
+		protocol.TypeGoodMoment,
 		protocol.TypeHello, protocol.TypeShow, protocol.TypeKey, protocol.TypePaste, protocol.TypeWheel, protocol.TypeMouse,
 		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,
@@ -33,7 +34,7 @@ func init() {
 		protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeAway, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
-		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode, protocol.TypeGoodMoment,
+		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,
 		protocol.TypeClosing, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeGoes, protocol.TypeCarryAt,
 	} {
 		fromWindows[t] = true
