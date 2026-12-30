@@ -303,7 +303,7 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 			switch {
 			case err != nil:
 				log.Printf("server: reloading tab %s: %v", tab.Record.ID, err)
-				split.Failed = append(split.Failed, tab.Record.Name+": "+err.Error())
+				split.Failed = append(split.Failed, tabTitle(tab.Record)+": "+err.Error())
 			case outcome == Unsent:
 				split.Swapped++
 				split.Unsent++
@@ -533,7 +533,7 @@ func (c *client) sayHow(tab string, do func() (string, error)) {
 func (s *Server) reloadSaid(id string) (string, error) {
 	name := id
 	if tab := s.tabs.Get(id); tab != nil {
-		name = tab.Record.Name
+		name = tabTitle(tab.Record)
 	}
 	outcome, err := s.tabs.Reload(id)
 	switch {

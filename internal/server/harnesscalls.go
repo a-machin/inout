@@ -1255,7 +1255,7 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 		if r.ProjectID != project || r.Closing || r.PanelOf != "" || r.FloatOf != "" {
 			continue
 		}
-		name := cmp.Or(r.Name, r.ID)
+		name := tabTitle(r)
 		switch {
 		case listed[r.ID]:
 		case s.tabs.isHeldAside(r.ID):

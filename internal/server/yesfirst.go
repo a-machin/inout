@@ -171,10 +171,15 @@ func (s *Server) numbered(q questionArgs) questionArgs {
 	return q
 }
 
-// tabTitle is tab r's name, or its folder when it has none, as a shell may not.
+// tabTitle is tab r's name, or its folder for a shell nobody has named: its name
+// is then only its program's, such as zsh.
 func tabTitle(r store.TabRecord) string {
+	name := claude.OneLine(r.Name)
+	if name != "" && (r.Kind != "shell" || r.Renamed) {
+		return name
+	}
 	home, _ := os.UserHomeDir()
-	return cmp.Or(claude.OneLine(r.Name), claude.OneLine(tildePath(r.Cwd, home)), "with no name")
+	return cmp.Or(claude.OneLine(tildePath(r.Cwd, home)), name, "with no name")
 }
 
 func (s *Server) projectWords(id string) string {
@@ -469,7 +474,7 @@ func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	}
 	var does []string
 	if a.Name != nil {
-		does = append(does, "Name: "+cmp.Or(claude.OneLine(r.Name), "none")+" → "+claude.OneLine(*a.Name))
+		does = append(does, "Name: "+cmp.Or(claude.OneLine(r.Name), "none")+" → "+cmp.Or(claude.OneLine(*a.Name), "none"))
 	}
 	if a.Group != nil {
 		does = append(does, "Group: "+cmp.Or(claude.OneLine(r.Group), "none")+" → "+cmp.Or(claude.OneLine(*a.Group), "none"))

@@ -124,7 +124,8 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 		}
 		if got, err = s.actHere(from, pid, &ask, a); err == nil {
 			if w := s.lastUsed(); w != nil {
-				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + got.Said})
+				said := strings.Replace(got.Said, ", as tab "+ask.Tab, "", 1) // the id is for the agent
+				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + said})
 			}
 		}
 	} else {

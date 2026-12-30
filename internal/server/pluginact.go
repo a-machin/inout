@@ -105,7 +105,7 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	safe := p.AgentsMayRun(cmd)
 	name, what := claude.OneLine(p.Manifest.Name), claude.OneLine(cmd.Title)
 	if row == "" && !safe {
-		doing := "It's run on the tab " + claude.OneLine(on.Name) + "."
+		doing := "It's run on the tab " + tabTitle(on) + "."
 		if cmd.List != "" {
 			doing = "The agent gets the list's rows to read, and some may be about your other projects."
 		}
@@ -143,7 +143,7 @@ func (s *Server) runPluginAct(caller string, raw json.RawMessage, ask asker) (an
 	// Always asked: what a row does is the plugin's to say, and it may open a
 	// browser or a session.
 	if err := agreedTo(ask, questionArgs{Title: "Choose a row in “" + what + "”?", Yes: "choose it",
-		Body: "In the plugin " + name + ", for the tab " + claude.OneLine(on.Name) + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + row}); err != nil {
+		Body: "In the plugin " + name + ", for the tab " + tabTitle(on) + ", as if you had pressed enter on it:\n" + claude.OneLine(rows[at].Text) + "\n" + claude.OneLine(rows[at].Detail) + "\n\nWhat the plugin is sent:\n" + row}); err != nil {
 		return nil, err
 	}
 	if from, err = s.stillThere(caller, tab, p, cmd); err != nil {
