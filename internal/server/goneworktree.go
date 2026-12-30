@@ -38,7 +38,7 @@ var errTreeGone = errors.New("that session's worktree has gone, so it stays asle
 
 // errUsersToOpen is a closed one that something other than the user's window
 // asked to reopen.
-var errUsersToOpen = errors.New("its worktree has gone, so only the user can open it: Tab history asks them where")
+var errUsersToOpen = errors.New("its worktree has gone, so only the user can open it: Closed tabs asks them where")
 
 // worktreeOf is the git worktree folder cwd is in, when that isn't its repo's
 // main folder, nil when it is or cwd is in no repo.

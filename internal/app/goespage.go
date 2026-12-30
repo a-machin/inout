@@ -231,7 +231,7 @@ func (p *goesPage) askClose(m *Model) {
 	if len(ids) > 1 {
 		title, body, them = "Close the other "+strconv.Itoa(len(ids))+" sessions?", "Their branches and folders are kept", "them"
 	}
-	body += ", and \"Tab history\" opens " + them + " again. Nothing is merged."
+	body += ", and \"Closed tabs\" opens " + them + " again. Nothing is merged."
 	switch len(working) {
 	case 0:
 	case 1:

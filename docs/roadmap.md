@@ -15,7 +15,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 | The stages say | Now |
 | --- | --- |
 | The tab bar, with its popup, width setting and rail mode | Two columns: Everything and Projects, then the project's sessions with the Session block under them. A narrow window shows less (a strip, a rail of 4 columns, or the terminal alone). `tabBarWidth` has gone |
-| The home page | Column 1 for projects, and the session overview (prefix then `w`), a full page with a card for every session |
+| The home page | Column 1 for projects, and the overview (prefix then `w`), a full page with a card for every session |
 | A floating terminal per tab, then a floating space | Two floats: the project's (`ctrl+\`) and the global one (`ctrl+\|`), each with its own tabs and shells |
 | The thin top bar with counts | One row along the top, in a window of 28 rows or more (`topBar` in settings): Overview, Catch me up, the palette, what's working, notifications and Help. What's waiting is at the bottom right, with plugins' counts |
 | Toasts at the top centre | Top right of the terminal |
@@ -28,7 +28,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 Built since, and not in any stage below:
 
 - The board: one for each repo, with a lane for each project.
-- The session timeline (prefix then `Y`) and a project's changes (prefix then `V`).
+- The timeline (prefix then `Y`) and a project's changes (prefix then `V`).
 - Side views, for a plan or a diagram an agent wants to show beside its session.
 - Search over projects, sessions, forum posts and records (`/` in columns 1 and 2).
 - A main agent for each repo, with its own memory, and standing projects that never archive.
@@ -237,4 +237,4 @@ The switch over:
 ## After switching over
 
 - *(new)* Built (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then `Z` starts it, `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in quick questions are along the bottom of the Overview, done on 23 December. The most used keys were left out.
+- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in quick questions are along the bottom of the Overview, done on 23 December. The most used keys were left out.

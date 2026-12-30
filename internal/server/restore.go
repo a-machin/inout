@@ -461,7 +461,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.sayFailed(rec, false)
 		}
 		if stuck {
-			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in the tab history")
+			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in Closed tabs")
 		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
