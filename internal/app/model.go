@@ -223,12 +223,15 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
-	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
-	pressed    lastPress // the mouse's last press (changedUnder)
-	entered    lastEnter // the last enter (answersUnread)
-	undrawn    bool      // something has come since the canvas was drawn
-	input      *Input    // the rename field
-	renaming   string    // the tab being renamed
+
+	edgeClicked edgeClick // the last click on an edge between two panes (edgedrag.go)
+
+	deadPress bool      // the mouse's button went down too soon after (afterAnswer)
+	pressed   lastPress // the mouse's last press (changedUnder)
+	entered   lastEnter // the last enter (answersUnread)
+	undrawn   bool      // something has come since the canvas was drawn
+	input     *Input    // the rename field
+	renaming  string    // the tab being renamed
 
 	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
 	// the new ones. reopenAsked is the message asking for a closed tab
@@ -294,6 +297,7 @@ type Model struct {
 	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
+	sentHidden  []protocol.ShownTab // and the panes it said are hidden
 	sentFocused string
 	sentStrip   string // the strip's tab, when the last show said A is in it
 	sentFrom    string // searchFrom as the last show had it
@@ -310,10 +314,13 @@ type Model struct {
 
 	activeSent time.Time // when an active message was last sent
 
-	asks      []protocol.Message // InOut's own questions waiting to show, oldest first
-	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
-	offer     *offerPopup        // the offer pop-up, while it shows
-	offerDone map[string]bool    // offers picked here or in another window
+	asks []protocol.Message // InOut's own questions waiting to show, oldest first
+	// whereAsked asks where a sleeping session whose worktree has gone opens,
+	// waiting to show (see askedWhere).
+	whereAsked *protocol.Message
+	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer      *offerPopup        // the offer pop-up, while it shows
+	offerDone  map[string]bool    // offers picked here or in another window
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
@@ -455,6 +462,8 @@ type confirmation struct {
 	title, body       string
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
+	mainLabel         string // what m does, "" for no such answer (see askWhere)
+	main              func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
 	whole             bool      // v has
 	opened            time.Time // when a command's opened, whatever has been typed at it since
@@ -952,6 +961,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
+	case edgeDueMsg:
+		m.showEdge()
 	case reduceMotionMsg:
 		m.reduceRead, m.reduceMotion = true, msg.on
 	case workingTickMsg:
@@ -1055,7 +1066,7 @@ func (m *Model) syncShow() {
 		return
 	}
 	shown, focused := m.shown()
-	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
+	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip && slices.Equal(m.panesHidden(), m.sentHidden) {
 		return
 	}
 	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && m.sentNothingOver() {
@@ -1066,7 +1077,7 @@ func (m *Model) syncShow() {
 			m.leftTab = m.focused
 			// The server has stopped showing the tab, so going back to it
 			// is news, though nothing was sent meanwhile.
-			m.sentShown, m.sentFocused, m.sentStrip = nil, "", ""
+			m.sentShown, m.sentHidden, m.sentFocused, m.sentStrip = nil, nil, "", ""
 		}
 		return
 	}
@@ -1086,6 +1097,7 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
+	m.sentHidden = m.panesHidden()
 	m.sentStrip = m.stripIn()
 	m.leftTab, m.toldTab = "", ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
@@ -1104,7 +1116,7 @@ func (m *Model) sendShow() {
 		m.moves++
 		asked = m.moves
 	}
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, Behind: m.sentBehind, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, Behind: m.sentBehind, SearchFrom: m.sentFrom, Viewing: m.sentViewing, HiddenPanes: m.sentHidden, Asked: asked})
 	m.inputShow = false
 }
 

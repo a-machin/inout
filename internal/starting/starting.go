@@ -23,6 +23,12 @@ import (
 // tried again where that was safe.
 var ErrStuck = errors.New("macOS didn't start its program in time")
 
+// Stall is what to add to a limit on a program for how it starts. macOS now and
+// then holds one for 2 to 3 seconds after it has started and before any of it
+// runs, several at about the same time: 5 of 240 starts, the longest 3.03 s.
+// That isn't a frozen copy, and it always goes on.
+const Stall = 5 * time.Second
+
 // Limits is how long each part of a start may take. The slowest of 37,224
 // starts on a busy Mac took 1.2 s.
 type Limits struct {

@@ -68,6 +68,9 @@ func devWorldWith(t *testing.T) *devWorld {
 	}
 	w := &devWorld{t: t, srv: srv, ts: ts, dir: dir, project: p.ID, repo: gitRepo(t, "recipe"), starts: filepath.Join(dir, "starts"), port: freePort(t)}
 	w.a, w.b = w.session("Tag filter"), w.session("Photo upload")
+	set := ts.cfg()
+	set.StopServerCopies = true // as it is unless it's turned off
+	ts.setSettings(set)
 	return w
 }
 
@@ -280,6 +283,9 @@ func TestRestartRunsTheCallersCheckout(t *testing.T) {
 	infos := w.srv.serverInfos(w.project)
 	if len(infos) != 1 || infos[0].State != devUp || infos[0].Where != "tag-filter" || infos[0].By != "Tag filter" || len(infos[0].Commit) != 7 {
 		t.Errorf("the window has %+v", infos)
+	}
+	if tab := w.ts.Get(infos[0].Tab); tab == nil || tab.Record.Server == "" {
+		t.Errorf("its tab is %q", infos[0].Tab)
 	}
 	// One that can't be put in the new place is left running.
 	e := w.entry()
@@ -536,4 +542,89 @@ func TestASessionStillComingBackUsesItsServer(t *testing.T) {
 	delete(w.ts.pending, "coming")
 	delete(w.ts.returning, "coming")
 	w.ts.mu.Unlock()
+}
+
+// Archiving a project ends its servers, so those outside it that use one count
+// as they do when its tab is closed.
+func TestArchivingAsksWhoUsesItsServer(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	for _, id := range []string{w.a, w.b} { // neither holds it up by working
+		w.ts.update(id, func(r *store.TabRecord) bool {
+			r.Claude = &claude.Session{ID: "s-" + id, State: claude.Done}
+			return true
+		})
+	}
+	if got := w.srv.devUsedOutside(w.ts.allRecords(), w.project, "", true); len(got) != 0 {
+		t.Fatalf("its own sessions count: %v", got)
+	}
+	other, err := w.srv.work.Create("Login page", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.ts.update(w.b, func(r *store.TabRecord) bool { r.ProjectID = other.ID; return true })
+	w.ts.update(w.a, func(r *store.TabRecord) bool { r.Key, r.Role = "main", "builder"; return true })
+	if err := w.srv.work.SetMain(w.project, w.a); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.srv.devUsedOutside(w.ts.allRecords(), w.project, "", false); len(got) != 1 || got[0] != "Photo upload" {
+		t.Errorf("the window is told of %v", got)
+	}
+	closing := func(answer string) (*questionArgs, error) {
+		t.Helper()
+		var asked *questionArgs
+		raw, _ := json.Marshal(map[string]string{"project": w.project, "confirmed": "yes, close it"})
+		_, err := w.srv.callOrAsk(protocol.Message{Op: "project-close", Caller: w.a, Args: raw}, func(q questionArgs) (string, error) {
+			asked = &q
+			return answer, nil
+		})
+		return asked, err
+	}
+	q, err := closing(askNo)
+	if err == nil || !strings.Contains(err.Error(), "its dev servers are in use: Photo upload") || q == nil || !strings.Contains(q.Body, "Using it now: Photo upload.") {
+		t.Fatalf("asked %+v, %v", q, err)
+	}
+	if p, _ := w.srv.work.Get(w.project); p.Archived || !devAnswers(w.port) {
+		t.Fatal("it was archived, or its server stopped, after a no")
+	}
+	if _, err := closing(askYes); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := w.srv.work.Get(w.project); !p.Archived {
+		t.Error("a yes didn't archive it")
+	}
+	eventually(t, busy, "the server to stop", func() bool { return !devAnswers(w.port) })
+}
+
+// A yes is to the names in the question, so they come in one order.
+func TestWhoUsesTheServersIsInOneOrder(t *testing.T) {
+	w := devWorldWith(t)
+	other, err := w.srv.work.Create("Login page", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := map[string]string{"web": w.a, "api": w.b, "mail": w.session("Search")}
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	for _, name := range []string{"api", "mail"} {
+		tab, err := w.ts.Open("", Opening{Kind: "command", Project: w.project, Server: devKey(w.project, name), Cwd: w.repo, Name: name, Argv: []string{"sleep", "60"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.srv.dev.change(func(d *devSaved) {
+			d.Runs[w.project][name] = &devRun{Tab: tab.Record.ID, Entry: devservers.Entry{Name: name, Command: []string{"sleep", "60"}}, Dir: w.repo, Users: []string{users[name]}}
+		})
+	}
+	for _, id := range users {
+		w.ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = other.ID; return true })
+	}
+	for range 200 {
+		if got := strings.Join(w.srv.devUsedOutside(w.ts.allRecords(), w.project, "", true), ", "); got != "Photo upload, Search, Tag filter" {
+			t.Fatalf("used by %s", got)
+		}
+	}
 }

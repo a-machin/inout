@@ -660,6 +660,9 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].name(m) {
 		return m.settingsFromName()
 	}
+	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].Opens != "" {
+		return m.goTo(rows[i].Opens)
+	}
 	if e.Button != tea.MouseLeft || e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
 		return nil
 	}

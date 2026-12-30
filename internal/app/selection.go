@@ -4,6 +4,7 @@ package app
 // of rows to the clipboard or pinning it.
 
 import (
+	"cmp"
 	"math"
 	"strconv"
 	"strings"
@@ -355,19 +356,25 @@ func (m *Model) copySaying(text, pin, says string) {
 			m.lastCopy = &copied{tab: pin, text: text}
 		}
 		if held {
+			// The copy is why the past screen went, so that says it.
+			if rest, ok := strings.CutPrefix(m.notice, backToNow); ok {
+				m.notice = cmp.Or(says, saidLines(text)) + rest
+			}
 			return
 		}
-		m.notice = "Copied 1 line"
-		if n := strings.Count(text, "\n") + 1; n > 1 {
-			m.notice = "Copied " + strconv.Itoa(n) + " lines"
-		}
-		if says != "" {
-			m.notice = says
-		}
+		m.notice = cmp.Or(says, saidLines(text))
 		if k := m.keymap.KeyFor(keys.Pins); k != "" && pin != "" {
 			m.notice += " · " + shortPrefixKey(k) + " then ⏎ pins it"
 		}
 	})
+}
+
+// saidLines is how a copy of text is said.
+func saidLines(text string) string {
+	if n := strings.Count(text, "\n") + 1; n > 1 {
+		return "Copied " + strconv.Itoa(n) + " lines"
+	}
+	return "Copied 1 line"
 }
 
 // systemCopy writes text to the system clipboard: pbcopy on macOS, wl-copy,

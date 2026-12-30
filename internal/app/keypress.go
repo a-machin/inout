@@ -693,8 +693,15 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 		body = "Its program stops. The Claude session can be resumed later."
 	} else if startedAgent(tab) {
 		body = "Its program stops. " + agentCarriesOn
+	} else if s, ok := m.serverIn(tab); ok {
+		name := cleanLine(s.Name)
+		body = "The project's dev server " + name + " stops, for every session using it. \"inout dev start " + name + "\" starts it again."
 	}
-	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
+	says := append(closeWaits(tab, m.waitedFor(tab)), body)
+	if asksUser(tab) {
+		says = slices.Insert(says, 0, "It has "+unanswered+".")
+	}
+	body = strings.Join(says, " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
@@ -814,6 +821,11 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 		c := m.confirm
 		m.mode, m.confirm = modeTab, nil
 		return c.yes()
+	case "m":
+		if c := m.confirm; c.main != nil {
+			m.mode, m.confirm = modeTab, nil
+			return c.main()
+		}
 	case "n", "esc":
 		m.mode, m.confirm = modeTab, nil
 	}

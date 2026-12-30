@@ -67,7 +67,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if press && m.holdUnsplit(c) {
+	if press && (m.holdUnsplit(c) || m.holdEdge(c)) {
 		return nil // while arranging too, for its release
 	}
 	if m.popupMode() {

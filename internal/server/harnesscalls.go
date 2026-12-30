@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1211,11 +1212,19 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("%s is archived already", id)
 	}
 	confirmed := quoted(a.Confirmed)
-	if s.hasYes("project-close", caller) {
+	about, yes := s.saidYesTo("project-close", caller)
+	if yes {
 		confirmed = yesInWindow
 	}
 	if blocked := s.closeBlocked(id, r.ID, confirmed != ""); len(blocked) > 0 {
 		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
+	}
+	// As for closing one's tab, only a yes in the window will do.
+	if using := s.devUsedOutside(s.tabs.allRecords(), id, r.ID, true); len(using) > 0 && (!yes || !reflect.DeepEqual(about, any(using))) {
+		if yes {
+			return nil, errChangedMeanwhile
+		}
+		return nil, needsYes{error: errors.New("its dev servers are in use")}
 	}
 	listed := s.tabs.Listed()
 	repo, _, _ := projectRepo(p, listed)

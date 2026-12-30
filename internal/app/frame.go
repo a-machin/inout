@@ -14,7 +14,7 @@ import (
 
 // termFocusNote is at the right of the terminal's top border while it has
 // focus and no float is over it, so A can tell their keys are going to the
-// program.
+// program. Copy mode and the others that take the keys are named there instead.
 const termFocusNote = "keys go to the program"
 
 // frame draws the terminal block's border, mainSplit's Term rectangle, with
@@ -64,10 +64,19 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 			right = "arranging"
 		} else if m.stepping() {
 			right = "rewinding"
+		} else if m.mode == modeCopy {
+			right = "copy mode"
 		} else if m.mode == modeGrab {
 			right = "pick a letter"
 		}
 		if hidden == "" {
+			spaces := 5 // edgeTitle's, without which it runs right on from the title
+			if mark != "" {
+				spaces++
+			}
+			if right == termFocusNote && ansi.StringWidth(title+mark+right)+spaces > w {
+				right = "" // the lit border says it too
+			}
 			return title, mark, right
 		}
 		both := hidden + " · " + right

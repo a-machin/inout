@@ -52,8 +52,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		return nil, err
 	}
 	if !s.up(id) {
-		s.wakeAsleep(id)
-		return nil, errAsleep
+		return nil, s.whyAsleep(id)
 	}
 	var settled atomic.Bool // typed, refused or given up on
 	type answer struct{ noEnter, err error }

@@ -20,13 +20,13 @@ import (
 // Claude a start resumed that stopped straight away by itself. One that Reopen
 // opened isn't, so nothing is tried twice. ts.mu must be held.
 func (ts *Tabs) failedResume(e *entry) bool {
-	return e.atStart && e.quickEnd() && !e.hungUp && e.why == "" &&
-		(e.claudeEnd == nil || !e.claudeEnd.byUser) && ts.triesAgain(e.tab.Record)
+	return e.atStart && e.quickEnd() && !e.hungUp && e.why == "" && ts.triesAgain(e.tab.Record)
 }
 
-// quickEnd reports whether e is a Claude resumed less than quickExit ago.
+// quickEnd reports whether e is a Claude resumed less than quickExit ago that
+// nobody has ended by hand since.
 func (e *entry) quickEnd() bool {
-	return !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit
+	return (e.claudeEnd == nil || !e.claudeEnd.byUser) && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit
 }
 
 // triesAgain reports whether r is a tab that a later start may try to resume
@@ -88,7 +88,7 @@ func (ts *Tabs) retryResumes(reopened func(Reopened)) {
 		if !ts.canRetry(r) {
 			continue
 		}
-		got, err := ts.reopen(id, 0, "", true, false)
+		got, err := ts.reopen(id, 0, "", true, whereItWas)
 		if errors.Is(err, errStopping) || errors.Is(err, errStillComing) {
 			mark(true) // its Claude was never started, so the next start tries it
 			continue

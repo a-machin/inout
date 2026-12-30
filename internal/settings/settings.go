@@ -195,6 +195,9 @@ type Settings struct {
 	// StopPkill is whether inout hook refuses an agent's command that uses
 	// pkill or killall.
 	StopPkill bool `json:"stopPkill"`
+	// StopServerCopies is whether a session is kept from starting a second copy
+	// of one of its project's dev servers while that runs.
+	StopServerCopies bool `json:"stopServerCopies"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
 	// empty for the agent's own default. One that can't be used is in
@@ -299,6 +302,7 @@ func plainDefaults() Settings {
 		WheelLines:        3,
 		AutoUpdate:        true,
 		StopPkill:         true,
+		StopServerCopies:  true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},

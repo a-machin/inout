@@ -16,8 +16,10 @@ import (
 // FetchLimit is how long a fetch may take. A variable so tests can shorten it.
 var FetchLimit = 60 * time.Second
 
-// ProbeLimit is how long each of the new build's checks may take.
-var ProbeLimit = 5 * time.Second
+// ProbeLimit is how long each of the new build's checks may take. A release
+// that fails one isn't tried again, and a file macOS has never run can be slow
+// to start, so it's long. Nobody waits for it.
+var ProbeLimit = 20 * time.Second
 
 // command runs in its own process group, and a cancelled context kills the
 // whole group, so a stuck ssh under git goes too.

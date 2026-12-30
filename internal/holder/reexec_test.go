@@ -332,3 +332,15 @@ func TestReexecKeepsWhatWaitsForTheProgram(t *testing.T) {
 		t.Fatalf("the swap failed with %q", got)
 	}
 }
+
+// The installed inout is a new file, which macOS can hold for seconds before
+// any of it runs. It can still take over.
+func TestAnInoutHeldAsItStartsCanStillTakeOver(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 5.5\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := probeResume(bin); err != nil {
+		t.Error(err)
+	}
+}

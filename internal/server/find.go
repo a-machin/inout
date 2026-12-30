@@ -360,11 +360,11 @@ func (s *Server) recentSessions() []protocol.FoundSession {
 // project and folder, and so does a harness's, as plain Claude at the top
 // level.
 func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
-	return ts.reopenConversation(session, focused, false)
+	return ts.reopenConversation(session, focused, whereItWas)
 }
 
-// reopenConversation is ReopenConversation, with ask as reopen has it.
-func (ts *Tabs) reopenConversation(session, focused string, ask bool) (Reopened, error) {
+// reopenConversation is ReopenConversation, with where as reopen has it.
+func (ts *Tabs) reopenConversation(session, focused string, where openWhere) (Reopened, error) {
 	if tab := ts.inSession(session); tab != nil {
 		return Reopened{Tab: tab, Existing: true}, nil
 	}
@@ -375,7 +375,7 @@ func (ts *Tabs) reopenConversation(session, focused string, ask bool) (Reopened,
 	}
 	e := list[i]
 	if e.Event == store.TabClosed && e.Record.Role != roles.Harness && resumes(e.Record) == session {
-		return ts.reopen(e.Record.ID, 0, focused, false, ask)
+		return ts.reopen(e.Record.ID, 0, focused, false, where)
 	}
 	claim := "conversation " + session
 	if !ts.claim(claim) {
@@ -392,7 +392,7 @@ func (ts *Tabs) reopenConversation(session, focused string, ask bool) (Reopened,
 	was := e.Record
 	rec := store.TabRecord{
 		Name: was.Name, Renamed: was.Renamed, Kind: "claude", ClaudeSession: session, Cwd: was.Cwd, Repo: was.Repo,
-		ProjectID: was.ProjectID, Role: was.Role, Title: was.Title, Group: was.Group, ClaudeArgs: was.ClaudeArgs, Agent: was.Agent,
+		ProjectID: was.ProjectID, Role: was.Role, Title: was.Title, Group: was.Group, ClaudeArgs: was.ClaudeArgs, Agent: was.Agent, Worktree: was.Worktree,
 	}
 	if rec.Role == roles.Harness {
 		rec.Role, rec.Title, rec.ProjectID = "", "", "" // only ensureHarness gives a tab that role
@@ -401,11 +401,9 @@ func (ts *Tabs) reopenConversation(session, focused string, ask bool) (Reopened,
 		return Reopened{}, errors.New("Claude Code has deleted that conversation, so it can't be resumed")
 	}
 	got := Reopened{}
-	if dir, gone := insteadOf(rec); gone {
-		if ask {
-			return Reopened{}, &goneFolder{Name: tabTitle(rec), Was: was.Cwd, Dir: dir}
-		}
-		got.Moved, rec.Cwd = was.Cwd, dir
+	var err error
+	if rec, got.Moved, err = ts.settle(rec, where); err != nil {
+		return Reopened{}, err
 	}
 	rec, _ = ts.restored(rec)
 	rec.ID = newID()

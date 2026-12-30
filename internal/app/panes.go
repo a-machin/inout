@@ -149,22 +149,54 @@ func (m *Model) otherPanes() []layout.Pane {
 	if at < 0 {
 		return nil
 	}
-	before := slices.Clone(panes[:at])
-	slices.Reverse(before)
-	return append(slices.Clone(panes[at+1:]), before...)
+	return nearestFrom(panes, at)
 }
 
 // nextPane is the pane that takes the keys from tab gone, "" for none: the
-// first the last show had that's still here. The server picks the same one.
+// first the last show had that's still here, on screen or hidden behind it. The
+// server picks the same one.
 func (m *Model) nextPane(gone string) string {
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab != gone {
 		return ""
 	}
-	i := slices.IndexFunc(m.sentShown, func(s protocol.ShownTab) bool { return s.Pane && m.isTab(s.Tab) })
-	if i < 0 {
-		return ""
+	for _, s := range slices.Concat(m.sentShown[1:], m.sentHidden) {
+		if s.Pane && m.isTab(s.Tab) {
+			return s.Tab
+		}
 	}
-	return m.sentShown[i].Tab
+	return ""
+}
+
+// panesHidden is the panes of the open tab's split that aren't on screen, in the
+// order they'd take the keys if it closed, each at the size it would then have.
+func (m *Model) panesHidden() []protocol.ShownTab {
+	i := m.splitWith(m.focused)
+	if _, shown := m.shownSplit(); i < 0 || shown || m.nothingOpen() {
+		return nil
+	}
+	tabs, rest := m.splits[i].Tabs(), m.splits[i].Without(m.focused)
+	panes, _ := rest.Rects(m.splitArea())
+	if len(tabs) == 2 {
+		panes = nil // no split is left, so nothing keeps room for the strip
+	}
+	var out []protocol.ShownTab
+	for _, tab := range nearestFrom(tabs, slices.Index(tabs, m.focused)) {
+		r := m.shellLayout().Term // with no room for them all, it fills the panel in its turn
+		if j := slices.IndexFunc(panes, func(p layout.Pane) bool { return p.Tab == tab }); j >= 0 {
+			r = panes[j].Rect
+		}
+		w, h := m.inFrame(r)
+		out = append(out, protocol.ShownTab{Tab: tab, Cols: w - m.shrinkFor(w, h), Rows: h, Pane: true})
+	}
+	return out
+}
+
+// nearestFrom is all without the one at at, in the order the panes of a split take
+// the keys from it: those after it, then those before it, nearest first.
+func nearestFrom[T any](all []T, at int) []T {
+	before := slices.Clone(all[:at])
+	slices.Reverse(before)
+	return append(slices.Clone(all[at+1:]), before...)
 }
 
 // notPanes is shown without the panes that haven't the keys.
@@ -256,7 +288,7 @@ func (m *Model) splitsArrived(msg protocol.Message) {
 		return
 	}
 	own, seen := m.splits, m.splitsSeen
-	m.splits, m.splitsTaken, m.splitsSeen = msg.Splits, m.splitsAsked, true
+	m.splits, m.splitsTaken, m.splitsSeen = m.withDragged(msg.Splits), m.splitsAsked, true
 	if seen || len(own) == 0 {
 		m.syncShow()
 		return

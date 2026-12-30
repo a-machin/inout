@@ -391,7 +391,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	rec = withRole(rec)
 	switch rec.Kind {
 	case agentKind:
-		rec = ts.agentAgain(rec)
+		if !rec.Asleep {
+			rec = ts.agentAgain(rec)
+		}
 	case "forum":
 		rec = asForum(rec) // this build's forum program
 	case "board":
@@ -484,12 +486,9 @@ var restartLaunched func(id string)
 // of the old program's Claude (its process, what it was doing) goes; what
 // it was about stays, and that it had stopped part way (stillStopped). A role's flags are added by withRole when the program
 // starts, not here: restart calls this with ts.mu held, and reading a role
-// can mean asking claude for its plugins.
+// can mean asking claude for its plugins. A session whose worktree has gone
+// sleeps instead (see goneTree).
 func restartRecord(rec store.TabRecord) store.TabRecord {
-	if rec.Server == "" { // the user agreed to a dev server in its folder only
-		rec.Cwd = usableDir(rec.Cwd)
-	}
-	rec.Modes = store.Modes{}
 	session := ""
 	switch {
 	case rec.Claude != nil && rec.Claude.ID != "":
@@ -499,6 +498,14 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	case rec.Resume != "":
 		session = rec.Resume
 	}
+	if _, gone := goneTree(rec); gone && (session != "" || agentConversation(rec) != "") {
+		rec.Replacing = ""
+		return strandedRecord(rec, session)
+	}
+	if rec.Server == "" { // the user agreed to a dev server in its folder only
+		rec.Cwd = usableDir(rec.Cwd)
+	}
+	rec.Modes = store.Modes{}
 	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, ""
 	was := rec.Claude
 	forgetClaudeProcess(&rec)

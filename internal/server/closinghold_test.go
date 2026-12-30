@@ -337,3 +337,37 @@ func TestTheMainAgentClosesLastAfterTheAnswers(t *testing.T) {
 		t.Error("the project came back")
 	}
 }
+
+// A session that asks something in chat once it has answered isn't closed under
+// the question, just as with a question box. One already up as the user closed it
+// is what they said yes to.
+func TestClosingLeavesOneThatAsksInChat(t *testing.T) {
+	asks := func(ts *Tabs, id string, pending bool) {
+		ts.changeClaude(id, func(c *claude.Session) bool {
+			c.State = claude.Done
+			if pending {
+				c.Pending, c.PendingAt, c.PendingKey = "Push it?", time.Now(), "k"
+			} else {
+				c.Asked, c.AskedAt, c.AskedKey = "Push it?", time.Now(), "k"
+			}
+			return true
+		})
+	}
+	for name, pending := range map[string]bool{"asked": false, "being checked": true} {
+		srv, ts, id, hook := answeringOne(t)
+		c := aWindow()
+		srv.closeSoon(id, whyWindow, c, false, nil)
+		hook(claude.Event{Name: "UserPromptSubmit", Prompt: "Do the refund too"})
+		asks(ts, id, pending)
+		eventually(t, 5*time.Second, name+": the window to hear it isn't closed", func() bool {
+			got := holdLines(c)
+			return strings.HasPrefix(got[len(got)-1], "Not closed: ")
+		})
+		if got := holdLines(c); !pending && !strings.HasSuffix(got[len(got)-1], " has a question for you") {
+			t.Errorf("the window says %q", got)
+		}
+		if ts.Get(id) == nil {
+			t.Errorf("%s: closed", name)
+		}
+	}
+}

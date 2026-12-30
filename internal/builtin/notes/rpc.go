@@ -12,8 +12,9 @@ import (
 // maxLine is the longest line the host may send (protocol.MaxLine).
 const maxLine = 16 << 20
 
-// callWait is how long a call to the host waits for its answer.
-const callWait = 5 * time.Second
+// callWait is how long a call to the host waits for its answer. For a tab's
+// notes the host can wait on git for 8 s (repos.RootTimeout, and a second).
+const callWait = 10 * time.Second
 
 // initialized is the notification handle is given, as if from InOut, once
 // initialize has been answered and InOut will take calls.
