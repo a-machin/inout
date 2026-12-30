@@ -392,3 +392,33 @@ func TestOneWithNothingNotedIsAskedAbout(t *testing.T) {
 		t.Errorf("stopping it: asked %+v, %v", q, err)
 	}
 }
+
+// pluginPage is a plugin's page open over tab.
+func (w *devWorld) pluginPage(tab string) string {
+	w.t.Helper()
+	page, err := w.ts.New("command", w.dir, "Recipe ideas", []string{"sleep", "120"})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.ts.update(page.Record.ID, func(r *store.TabRecord) bool {
+		r.ProjectID, r.FloatOf, r.Space = w.project, tab, "ideas"
+		return true
+	})
+	return page.Record.ID
+}
+
+// What a plugin's page adds or starts is asked about, as anyone's is.
+func TestAPluginsPageIsAskedAboutAServer(t *testing.T) {
+	w := devWorldWith(t)
+	page := w.pluginPage(w.a)
+	e := w.entry()
+	if _, q, err := w.do("dev-add", page, askNo, devArgs{Name: "web", Entry: &e}); err == nil || q == nil {
+		t.Errorf("adding: asked %+v, %v", q, err)
+	}
+	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
+		t.Fatal(err)
+	}
+	if _, q, err := w.do("dev-start", page, askNo, devArgs{Name: "web"}); err == nil || q == nil || w.started() != 0 {
+		t.Errorf("starting: asked %+v, %v", q, err)
+	}
+}

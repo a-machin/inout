@@ -115,3 +115,12 @@ They're in the plan, `C09-plan.md` in the project's folder, for Ash to change.
 - **Kept with a taken port.** The yes is kept once given, whether or not the server then starts.
 
 Left as it is: `dev-servers.json` isn't protected. A program that runs as the user can edit it, and InOut believes it when it next restarts. A key to sign it with would be readable by the same programs, so the README says this instead. The files in an agreed folder can change too.
+
+A second reader, asked only what could run or close without a yes, led to these:
+
+- **Adding one always asks**, in the user's own shell too, as a Makefile or a git hook could be what runs `inout dev add`.
+- **Who uses it** is every session that asked for it with `start` or `restart`, and the user if they did. They stay noted through a crash, a restart that fails and a session being reopened. When InOut lost track, it asks. Listing servers isn't using one.
+- **Its tab** is asked about before any agent closes it while others use it, and stays in its project, as archiving another project would close it.
+- **The folder is looked at once more by the program that holds the tab**, which goes into it and asks the kernel where it is. Swapping the path as it starts gets nothing in.
+
+"Is it up" was measured again after these: half under 65 to 77 ms, and none of 150 over 422 ms, on a busy Mac. One of an earlier 100 took 542 ms while the tests ran. Processor use wasn't measured again: nothing was added that runs by itself.
