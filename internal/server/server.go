@@ -738,6 +738,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerPluginCalls()
 	s.dropOldCallsLater()
 	s.tellNoted()
+	s.spend.Changed(func(spend.Level) { s.lookAtHeldAgain() })
 	return s
 }
 
