@@ -1254,8 +1254,9 @@ type SessionLink struct {
 // ServerInfo is one of a project's dev servers. State is off, starting, up,
 // silent (it runs and its port doesn't answer) or stopped (it ended by itself,
 // and Why says how). Where is the branch or folder it runs from and Commit what
-// that was at as By started it.
+// that was at as By started it. Tab is the one it runs in, while it runs.
 type ServerInfo struct {
+	Tab    string `json:"tab,omitempty"`
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Port   int    `json:"port,omitempty"`
