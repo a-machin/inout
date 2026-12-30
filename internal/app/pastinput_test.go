@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/past"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -293,6 +295,53 @@ func TestTheMouseElsewhereIsNoPauseAfterRewinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A click on a past screen starts a selection, with Ash's keys in the strip
+// under the session too, and one that ends rewinding all the same isn't Ash
+// leaving it.
+func TestAClickOnAPastScreenIsNoWayOut(t *testing.T) {
+	click := func(p *pastTable) {
+		a := p.m.progArea()
+		p.input(tea.MouseClickMsg{X: a.X + 3, Y: a.Y + 1, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: a.X + 3, Y: a.Y + 1, Button: tea.MouseLeft})
+	}
+	t.Run("from the strip", func(t *testing.T) {
+		h := dockWindow(t)
+		p := &pastTable{rewinder: &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}}
+		h.m.now = func() time.Time { return p.now }
+		for i := range 5 {
+			p.tab.Keep(p.now, p.now, 80, []string{fmt.Sprintf("screen %d", i)})
+			p.now = p.now.Add(time.Second)
+		}
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, WantsWheel: true, WantsMouse: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+		h.m.dock.in = true
+		h.m.syncShow()
+		p.take()
+		p.got = nil
+		p.rewind(false)
+		click(p)
+		if p.m.copy == nil || p.m.copy.past == nil {
+			t.Error("the click ended rewinding")
+		}
+		p.input(key("up"), key("enter"))
+		if len(p.got) != 0 {
+			t.Errorf("programs were given %v", p.got)
+		}
+	})
+	t.Run("ended by it", func(t *testing.T) {
+		p := startPastTable(t)
+		p.rewind(false)
+		a := p.m.progArea()
+		msg := tea.MouseClickMsg{X: a.X + 3, Y: a.Y + 1, Button: tea.MouseLeft}
+		p.m.past = p.m.forPast(msg)
+		p.m.leaveCopy()
+		p.m.rewindGone(p.m.notice, msg)
+		p.input(key("up"), key("enter"))
+		p.settled()
+		if len(p.got) != 0 {
+			t.Errorf("programs were given %v", p.got)
+		}
+	})
 }
 
 func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {

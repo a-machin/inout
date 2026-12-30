@@ -130,6 +130,9 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 			m.dockEnter()
 			return nil, true
 		}
+		if m.dock.in && m.copy != nil && m.copy.past != nil && within(m.progArea(), c.X, c.Y) {
+			return nil, false // to select there: stepping out would redraw the session, and end rewinding
+		}
 		if m.dock.in {
 			if m.onDockCard(c.X, c.Y) {
 				return nil, true

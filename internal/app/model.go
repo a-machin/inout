@@ -347,6 +347,7 @@ type Model struct {
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
 	past          pastInput           // what the message in hand is to rewinding (pastinput.go)
 	pastEnded     time.Time           // when rewinding ended by itself or didn't start, or what came since was dropped
+	pastPressed   bool                // the message in hand is a click on a past screen
 	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)

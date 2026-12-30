@@ -36,11 +36,14 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 		return pastNo
 	}
 	mouse, isMouse := msg.(tea.MouseMsg)
+	m.pastPressed = false
 	if m.copy != nil && m.copy.past != nil {
 		if isMouse {
 			if e := mouse.Mouse(); !within(m.progArea(), e.X, e.Y) && !within(m.shellLayout().Bar, e.X, e.Y) {
 				return pastNo // another pane's, a list's
 			}
+			click, ok := msg.(tea.MouseClickMsg)
+			m.pastPressed = ok && click.Button == tea.MouseLeft && m.mode == modeCopy && within(m.progArea(), click.X, click.Y)
 		}
 		return pastOn
 	}
@@ -183,10 +186,17 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// rewindGone follows msg, which ended rewinding, notice being the one before. When Ash didn't, their typing
-// stops, and none of it is held for the program: up and enter were for the past
-// screens, and in a shell they would run the last command again.
+// rewindGone follows msg, which ended rewinding, notice being the one before.
+// When Ash didn't, their typing stops, and none of it is held for the program:
+// up and enter were for the past screens, and in a shell they would run the
+// last command again. A click on a past screen is to select there, so one that
+// ended it isn't Ash leaving.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
+	why := "Rewinding stopped: the session has redrawn"
+	if m.pastPressed {
+		m.stopForPast(why)
+		return
+	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		m.leftPast = leftPast{key: msg.String(), at: m.now(), wheel: m.now()}
@@ -196,7 +206,6 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 		m.barChanged = m.now() // a double click's second isn't for what the bar has now
 		return
 	}
-	why := "Rewinding stopped: the session has redrawn"
 	if _, sized := msg.(tea.WindowSizeMsg); sized {
 		why = "Rewinding stopped: the window changed size"
 	}
