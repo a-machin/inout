@@ -113,11 +113,15 @@ type decidesFloat struct {
 	project   string
 	ofProject bool // it's the project's that it shows and changes
 	row       int  // the slider with the keys
-	// next is what each slider was last moved to, until what was sent comes
-	// back, so that two quick presses move it twice.
-	next [2]int
-	was  [2]int
-	sent time.Time // when the last was
+	// moving is what each slider was last moved to, until what was sent comes
+	// back, so that quick presses each move it on.
+	moving [2]move
+}
+
+// move is a change on its way: to stop to, or with -1 back to what it follows.
+type move struct {
+	to int
+	at time.Time // zero for none
 }
 
 // openDecides opens the sliders for tab's session.
@@ -127,19 +131,17 @@ func (m *Model) openDecides(tab string) tea.Cmd {
 		m.notice = "Only a session with an agent has this"
 		return nil
 	}
-	return m.OpenFloatOver(&decidesFloat{tab: tab, project: t.ProjectID, next: noStops, was: noStops})
+	return m.OpenFloatOver(&decidesFloat{tab: tab, project: t.ProjectID})
 }
 
 // openProjectDecides opens them for project's sessions.
 func (m *Model) openProjectDecides(project string) tea.Cmd {
-	return m.OpenFloatOver(&decidesFloat{project: project, ofProject: true, next: noStops, was: noStops})
+	return m.OpenFloatOver(&decidesFloat{project: project, ofProject: true})
 }
 
 // answersIn is how long a change is taken to be on its way. After that it was
 // refused.
 const answersIn = 2 * time.Second
-
-var noStops = [2]int{-1, -1}
 
 func (*decidesFloat) Name() string  { return "decides" }
 func (*decidesFloat) Dims() bool    { return true }
@@ -228,7 +230,7 @@ func (f *decidesFloat) move(m *Model, row, to int) {
 	if now < 0 {
 		return // nobody would take it
 	}
-	f.was[row], f.next[row], f.sent = now, to, m.now()
+	f.moving[row] = move{to, m.now()}
 	switch {
 	case row == 0 && f.ofProject:
 		m.send(protocol.Message{Type: protocol.TypeDecides, Project: f.project, Index: to + 1})
@@ -247,9 +249,14 @@ func (f *decidesFloat) move(m *Model, row, to int) {
 
 // step moves the slider with the keys by places.
 func (f *decidesFloat) step(m *Model, by int) {
-	now, _, _ := f.at(m, f.row)
-	if f.next[f.row] >= 0 && f.was[f.row] == now && m.now().Sub(f.sent) < answersIn {
-		now = f.next[f.row] // it's on its way there
+	now, _, own := f.at(m, f.row)
+	if on := f.moving[f.row]; !on.at.IsZero() && m.now().Sub(on.at) < answersIn {
+		switch {
+		case on.to >= 0:
+			now = on.to
+		case own:
+			return // back to a value it hasn't yet
+		}
 	}
 	if to := now + by; now >= 0 && to >= 0 && to < len(stopsOf(f.row)) {
 		f.move(m, f.row, to)
@@ -259,12 +266,28 @@ func (f *decidesFloat) step(m *Model, by int) {
 // swap goes between the session and its project.
 func (f *decidesFloat) swap() {
 	if f.tab != "" && f.project != "" {
-		f.ofProject, f.next = !f.ofProject, noStops
+		f.ofProject, f.moving = !f.ofProject, [2]move{}
 	}
+}
+
+// follow keeps to the project its session is in now. gone is that the session has
+// closed.
+func (f *decidesFloat) follow(m *Model) (gone bool) {
+	if f.tab == "" {
+		return false
+	}
+	t, ok := m.toastTab(f.tab)
+	if ok && t.ProjectID != f.project {
+		f.project, f.ofProject, f.moving = t.ProjectID, false, [2]move{}
+	}
+	return !ok
 }
 
 func (f *decidesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	key := k.String()
+	if f.follow(m) && key != "esc" && key != "q" && key != "enter" {
+		return true, nil
+	}
 	if m.set.Vim {
 		key = map[string]string{"h": "left", "l": "right", "j": "down", "k": "up"}[key]
 		if key == "" {
@@ -296,6 +319,9 @@ func (f *decidesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 func (f *decidesFloat) lines(m *Model, w int) []styledLine {
 	th := m.theme
 	muted, text := lipgloss.NewStyle().Foreground(th.Muted), lipgloss.NewStyle().Foreground(th.Text)
+	if f.follow(m) {
+		return []styledLine{{{text: "  This session has closed.", style: muted}}}
+	}
 	var out []styledLine
 	para := func(s string, st lipgloss.Style) {
 		for _, l := range wrapTo(s, w-2, 4) {
@@ -315,9 +341,6 @@ func (f *decidesFloat) lines(m *Model, w int) []styledLine {
 		head := styledLine{{text: lead, style: lipgloss.NewStyle().Foreground(th.Focus)}, {text: title, style: style}}
 		if from != "" {
 			head = append(head, lineSeg{text: " · " + from, style: muted})
-		}
-		if back := f.back(m); on && back != "" {
-			head = append(head, lineSeg{text: " · u " + back, style: muted, act: actStopBack})
 		}
 		out = append(out, head)
 		if now < 0 {
@@ -341,6 +364,13 @@ func (f *decidesFloat) lines(m *Model, w int) []styledLine {
 			out = append(out, nil)
 		}
 	}
+	// Always a row, so the screen keeps its size, and one of its own, as where a
+	// kept step comes from fills the one it's about.
+	var row styledLine
+	if back := f.back(m); back != "" {
+		row = styledLine{{text: "  "}, {text: "u " + back, style: muted, act: actStopBack}}
+	}
+	out = append(out, row)
 	for i := range out {
 		out[i] = out[i].fit(w)
 	}
@@ -401,7 +431,9 @@ func (f *decidesFloat) View(m *Model, w, h int) string {
 		out = append(out, " "+l.render())
 	}
 	right := "" // the bottom bar hasn't room for it at 80 columns
-	if f.tab != "" && f.project != "" {
+	if _, open := m.toastTab(f.tab); !open && f.tab != "" {
+		return m.frameBox("", right, w, h, strings.Join(out, "\n"), true)
+	} else if f.tab != "" && f.project != "" {
 		right = "tab " + f.other()
 	}
 	return m.frameBox(f.title(m), right, w, h, strings.Join(out, "\n"), true)
@@ -414,7 +446,7 @@ func (f *decidesFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	r := m.slotRect(f)
 	lines := f.lines(m, max(r.W-4, 1))
-	if e.Y == 0 && f.tab != "" && f.project != "" && e.X >= r.W-2-ansi.StringWidth(f.other()) {
+	if e.Y == 0 && f.tab != "" && f.project != "" && e.X >= r.W-2-ansi.StringWidth("tab "+f.other()) {
 		f.swap()
 		return nil
 	}

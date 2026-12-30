@@ -4,6 +4,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -493,6 +494,9 @@ type Opening struct {
 	// Choice, when set, is the agent and model to start, whatever Kind says:
 	// chooseAgent's (Open only). A Claude tab without it runs claudeChoice's.
 	Choice *agent.Choice
+	// AgentRuns is that an agent InOut has no word from asked for it, by its
+	// process.
+	AgentRuns bool
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -549,8 +553,11 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	}
 	// A Claude tab counts before its first hook too, and without any set up.
 	rec.ByAgent = holdsAgent(from.Record)
-	if rec.ByAgent {
-		rec.Placed = placedBy(place.Record.ID)
+	if by := agentBehind(from); by != "" || o.AgentRuns {
+		if by == "" || by == from.Record.ID {
+			by = place.Record.ID
+		}
+		rec.Placed = placedBy(by)
 	}
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
@@ -561,6 +568,23 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 // holdsAgent reports whether r's tab has an agent in it, or had.
 func holdsAgent(r store.TabRecord) bool {
 	return r.Kind == agentKind || r.Kind == "claude" || r.Claude != nil
+}
+
+// agentBehind is the tab of the agent whose doing a call from tab is, "" for the
+// user's own. A shell an agent opened, or last typed a line in, is the agent's: it
+// could otherwise do there as the user what it can't as itself. usersShell, which
+// says who may answer for the user, draws the same line.
+func agentBehind(tab *Tab) string {
+	r := tab.Record
+	switch {
+	case holdsAgent(r):
+		return r.ID
+	case r.OpenedBy != nil:
+		return cmp.Or(r.OpenedBy.Tab, r.ID)
+	case r.ByAgent || r.Sent || r.Server != "" || r.PluginsOwn() || otherAgent(tab):
+		return r.ID
+	}
+	return ""
 }
 
 // openerFor is r's session as a tab it opens notes it.

@@ -15,7 +15,7 @@ One row in the Session block, always there for an agent's session:
 A click on it, `d` when the block has the keys, "How much this session decides" in the palette, or the row in the project's settings opens the screen:
 
     ╭ Just Glaze list ──────────────────────────────────── tab the whole project ╮
-    │ › What it decides without you · its own · u use the project's              │
+    │ › What it decides without you · its own                                    │
     │   ○ ────── ● ──────────── ○ ────────────────────────── ○                   │
     │   Nothing  The easy ones  All but what's hard to undo  Everything it can   │
     │   It settles what's easy to undo, such as a file's name. It asks about     │
@@ -25,6 +25,7 @@ A click on it, `d` when the block has the keys, "How much this session decides" 
     │   ○ ─────────── ● ────────────── ○                                         │
     │   Notification  Card that stays  Popup box                                 │
     │   A card stays at the top left until you answer or dismiss it.             │
+    │   u use the project's                                                      │
     ╰────────────────────────────────────────────────────────────────────────────╯
 
 `←` `→` move a slider and change it at once, `↑` `↓` go between them, `tab` goes between this session and its project, `u` puts it back on what it follows, `esc` closes. The mouse picks a stop. The screen keeps its size as a slider moves.
@@ -50,13 +51,14 @@ With no plugin, one that's off, or one that never sends `decides/steps`, the fir
 
 Nothing without a yes. With the settings call an agent can ask to change `whenStuck` or `decides`, for a project, and the user gets InOut's question box, which says what the new stop means. The plugin's own ask, in the decisions pane, stays.
 
-Moving, starting or reopening a session never raises what it may decide. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
+Moving, starting or reopening a session never raises what it may decide. A shell an agent opened or typed in counts as the agent's, so going through one changes nothing. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
 
 ## Our calls
 
 - A change applies at once, with no save key, as the rest of Settings does.
 - The row is one row, cut from the right in a narrow column, and goes before the notes do when there's no room. What a session asks still comes first.
 - The harness and main agents have the row too. A shell and an agent with no hooks don't.
+- The box waits while the sliders are open, as the `esc` that closes them would dismiss it.
 - Focus mode, a dismissed card and the five minutes after the user's own prompt work the same for the box.
 
 ## Token use

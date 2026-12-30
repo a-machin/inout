@@ -153,6 +153,21 @@ type decidesAnswer struct {
 	Note    string `json:"note,omitempty"`
 }
 
+// projectSteps is the step project's sessions are on, the default, and whether
+// the first is the project's own.
+func (s *Server) projectSteps(project string) (is, usual int, own bool, _ error) {
+	s.plugMu.Lock()
+	now := s.decides
+	s.plugMu.Unlock()
+	if now == nil {
+		return 0, 0, false, errNoSteps
+	}
+	if is, own = now.Projects[project]; !own {
+		is = now.Default
+	}
+	return is, now.Default, own, nil
+}
+
 // askDecides is the settings call reading how much a project's sessions decide,
 // or asking for it to change. The user is asked every time, whoever asks and
 // whichever way it goes.
@@ -167,21 +182,15 @@ func (s *Server) askDecides(r store.TabRecord, a settingsAsked, ask asker) (any,
 	if err != nil && !errors.As(err, new(needsYes)) { // which every change here gets
 		return nil, err
 	}
-	s.plugMu.Lock()
-	now := s.decides
-	s.plugMu.Unlock()
-	if now == nil {
-		return nil, errNoSteps
-	}
-	was, own := now.Projects[p.ID]
-	if !own {
-		was = now.Default
+	was, usual, own, err := s.projectSteps(p.ID)
+	if err != nil {
+		return nil, err
 	}
 	answer := decidesAnswer{Decides: was, Means: decideWords[was][0], Own: own}
 	if a.Value == nil && !a.Clear {
 		return answer, nil
 	}
-	to, will := 0, now.Default
+	to, will := 0, usual
 	if a.Value != nil {
 		if to, err = strconv.Atoi(strings.TrimSpace(*a.Value)); err != nil || !step(to) {
 			return nil, errors.New("decides is 1 (nothing), 2 (the easy ones), 3 (all but what's hard to undo) or 4 (everything it can)")
@@ -196,6 +205,12 @@ func (s *Server) askDecides(r store.TabRecord, a settingsAsked, ask asker) (any,
 		Body: fmt.Sprintf("Now: %s\nIt would be: %s. %s", decideWords[was][0], decideWords[will][0], decideWords[will][1])}
 	if err := saidYes(ask(q)); err != nil {
 		return nil, err
+	}
+	switch is, still, theirs, err := s.projectSteps(p.ID); {
+	case err != nil:
+		return nil, err
+	case is != was || theirs != own || to == 0 && still != usual:
+		return nil, errChangedMeanwhile // so it isn't what they said yes to
 	}
 	if err := s.askSteps("", p.ID, to); err != nil {
 		return nil, err

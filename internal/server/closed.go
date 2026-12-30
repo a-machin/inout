@@ -726,7 +726,7 @@ func (s *Server) reopenFor(from store.TabRecord, pid int, a reopenArgs) (map[str
 	if err != nil {
 		return nil, err
 	}
-	got, err := s.tabs.reopen(id, 0, s.lookTab(from.ID), false, whereItWas, s.agentTab(from))
+	got, err := s.tabs.reopen(id, 0, s.lookTab(from.ID), false, whereItWas, s.agentTab(from, pid))
 	if err != nil {
 		return nil, err
 	}
@@ -898,10 +898,25 @@ func placedBy(by string) *store.Placed {
 	return &store.Placed{How: store.PlacedStarted, By: by, At: time.Now().UnixMilli()}
 }
 
-// agentTab is the tab of the agent r's call is from, "" for the user in a shell.
-func (s *Server) agentTab(r store.TabRecord) string {
-	if !holdsAgent(r) {
+// agentTab is the tab of the agent whose doing the call by process pid in r's tab
+// is, "" for the user's own.
+func (s *Server) agentTab(r store.TabRecord, pid int) string {
+	by := ""
+	if tab := s.tabs.Get(r.ID); tab != nil {
+		by = agentBehind(tab)
+	} else if holdsAgent(r) {
+		by = r.ID
+	}
+	if by == "" && s.runsUnderAnAgent(r.ID, pid) {
+		by = r.ID
+	}
+	if by == "" {
 		return ""
 	}
-	return s.lookTab(r.ID)
+	return s.lookTab(by)
+}
+
+func (s *Server) runsUnderAnAgent(id string, pid int) bool {
+	tab := s.tabs.Get(id)
+	return tab != nil && pid > 0 && underAnAgent(pid, tab)
 }

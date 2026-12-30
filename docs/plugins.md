@@ -477,7 +477,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first twelve are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings, and the token use setting. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
+The first thirteen are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings, the token use setting, and how much sessions decide. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -555,7 +555,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `asked`, `shown` and `spaces`.
 
-`placed` and `reopened` are an addition at API level 1 too. `placed` says an agent put the tab in its project, and is left out when the person did: `how` (`moved` or `started`), `by` (the agent's tab), `was` (the project it was moved from) and `at` (in milliseconds). It comes in the same `tab/changed` as the new `projectId`. `reopened` is the id of the closed tab this one was brought back from.
+`placed` and `reopened` are an addition at API level 1 too. `placed` says an agent put the tab in its project, and is left out when the person did: `how` (`moved` or `started`), `by` (the agent's tab, or the shell when a session typed in one and InOut can't tell which), `was` (the project it was moved from) and `at` (in milliseconds). It comes in the same `tab/changed` as the new `projectId`. `reopened` is the id of the closed tab this one was brought back from.
 
 InOut sends `decides/set` only when the person moved the slider or said yes to an agent asking. The plugin keeps the step and says it again with `decides/steps`, which is what the slider shows.
 

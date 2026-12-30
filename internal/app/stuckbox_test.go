@@ -102,3 +102,74 @@ func TestTheBoxGoesWhenItIsSettled(t *testing.T) {
 		t.Error("settled, and it's still up")
 	}
 }
+
+// The esc that closes the sliders mustn't dismiss a question.
+func TestTheBoxWaitsForTheSliders(t *testing.T) {
+	h, step := boxHarness(t)
+	h.m.openDecides("c")
+	step(time.Minute)
+	boxNow(h)
+	if boxUp(h) {
+		t.Fatal("it came up over the sliders")
+	}
+	h.press("esc")
+	step(typingFor + time.Second)
+	h.update(nil)
+	if !boxUp(h) {
+		t.Error("it didn't come once they'd closed")
+	}
+}
+
+// One no longer wanted goes: another way was chosen elsewhere, or the window was
+// taken to the session.
+func TestABoxNoLongerWantedGoes(t *testing.T) {
+	h, _ := boxHarness(t)
+	boxNow(h)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].Stuck = settings.StuckNotification, nil
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if boxUp(h) {
+		t.Error("it's for notifications now, and the box is up")
+	}
+	boxNow(h)
+	h.m.goTo("a")
+	h.update(nil)
+	if boxUp(h) {
+		t.Error("the user is on the session, and the box is up")
+	}
+}
+
+// A long name doesn't turn the way there into advice about the window.
+func TestALongBoxStillSaysGo(t *testing.T) {
+	h, step := boxHarness(t)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].Stuck = settings.StuckBox, nil
+	tabs[0].Name = strings.Repeat("Kiln timer ", 9)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if !boxUp(h) || !strings.Contains(h.plain(), "go to the session") {
+		t.Fatalf("it says\n%s", h.plain())
+	}
+	step(2 * time.Second)
+	h.press("g")
+	if h.m.Selection().Tab != "a" {
+		t.Error("g didn't go")
+	}
+}
+
+// Two that want one come one after the other, longest stuck first.
+func TestTwoBoxes(t *testing.T) {
+	h, step := boxHarness(t)
+	tabs := stuckTabs()
+	tabs[0].WhenStuck, tabs[1].WhenStuck = settings.StuckBox, settings.StuckBox
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	if !boxUp(h) || h.m.confirm.stuckTab != "a" {
+		t.Fatal("the first isn't up")
+	}
+	step(2 * time.Second)
+	h.press("x")
+	step(typingFor + time.Second)
+	h.update(nil)
+	if !boxUp(h) || h.m.confirm.stuckTab != "b" {
+		t.Fatal("the second isn't up")
+	}
+}

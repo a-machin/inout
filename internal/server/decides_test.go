@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -224,4 +227,105 @@ func TestThePluginIsRefusedSpaceTabs(t *testing.T) {
 	must(t, err)
 	_, err = callAs(t, srv, decisionsPlugin, "tab/get", map[string]any{"tab": space.Record.ID})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}
+
+// A session can't start another as the user by doing it from a shell: one it
+// opened, or one somebody other than the user typed in.
+func TestWhoseANewSessionIs(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	users, err := ts.New("command", ts.Get(one).Record.Cwd, "", []string{"sleep", "60"})
+	must(t, err)
+	its, err := ts.Open(one, Opening{Kind: "command", Argv: []string{"sleep", "60"}})
+	must(t, err)
+	typedIn, err := ts.New("command", ts.Get(one).Record.Cwd, "", []string{"sleep", "60"})
+	must(t, err)
+	ts.update(typedIn.Record.ID, func(r *store.TabRecord) bool { r.Sent = true; return true })
+	for _, c := range []struct{ what, from, by string }{
+		{"the user's shell", users.Record.ID, ""},
+		{"the session", one, one},
+		{"a shell the session opened", its.Record.ID, one},
+		{"a shell somebody else typed in", typedIn.Record.ID, typedIn.Record.ID},
+	} {
+		id, fail := opCall(t, srv, "new-tab", c.from, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}})
+		tab := ts.Get(id)
+		if tab == nil {
+			t.Fatalf("from %s: %q, %q", c.what, id, fail)
+		}
+		by := ""
+		if p := tab.Record.Placed; p != nil && p.How == store.PlacedStarted {
+			by = p.By
+		}
+		if by != c.by {
+			t.Errorf("one opened from %s is by %q, want %q", c.what, by, c.by)
+		}
+	}
+}
+
+// One it brings back is its doing as well.
+func TestWhoseABroughtBackSessionIs(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	its, err := ts.Open(one, Opening{Kind: "command", Argv: []string{"sleep", "60"}})
+	must(t, err)
+	if by := srv.agentTab(its.Record, 0); by != one {
+		t.Errorf("a call from the shell it opened is by %q", by)
+	}
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "was", Name: "zsh", Kind: "shell", Cwd: its.Record.Cwd, OpenedBy: its.Record.OpenedBy}, At: time.Now().Unix()})
+	got, err := srv.reopenFor(ts.Get(one).Record, 0, reopenArgs{ID: "was"})
+	must(t, err)
+	r := ts.Get(got["id"].(string)).Record
+	if r.Placed == nil || r.Placed.By != one || r.Reopened != "was" {
+		t.Errorf("it was %q, placed %+v", r.Reopened, r.Placed)
+	}
+}
+
+// A move through the call says who made it.
+func TestWhoseAMoveIs(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	other, err := srv.work.Create("Till", "", time.Now())
+	must(t, err)
+	main, err := ts.New("command", ts.Get(one).Record.Cwd, "", []string{"sleep", "60"})
+	must(t, err)
+	id := main.Record.ID
+	ts.update(id, func(r *store.TabRecord) bool { r.Kind, r.Role = "claude", roles.Harness; return true })
+	if _, fail := opCall(t, srv, "move-tab", id, map[string]any{"id": one, "project": other.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if p := ts.Get(one).Record.Placed; p == nil || p.By != id || p.Was != project {
+		t.Errorf("placed is %+v", p)
+	}
+}
+
+// One question for one change, from a session outside the project too, and to put
+// it back.
+func TestAnotherProjectsWayIsAskedAboutOnce(t *testing.T) {
+	srv, ts, project, one, _ := decidesServer(t)
+	other, err := srv.work.Create("Till", "", time.Now())
+	must(t, err)
+	inThe(ts, one, other.ID)
+	call := func(args map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		asked := 0
+		if _, err := srv.settingsCall(one, raw, func(questionArgs) (string, error) { asked++; return askYes, nil }); err != nil || asked != 1 {
+			t.Errorf("%s asked %d times, %v", raw, asked, err)
+		}
+	}
+	call(map[string]any{"project": project, "name": "whenStuck", "value": "notification"})
+	all, err := settingslog.Changes(paths.SettingChanges(), 0)
+	must(t, err)
+	call(map[string]any{"undo": all[0].ID})
+	inThe(ts, one, project)
+	call(map[string]any{"project": "this", "name": "whenStuck", "value": "box"})
+}
+
+// A yes is to what the question said, so one that has changed since does nothing.
+func TestAYesToAStepThatHasChanged(t *testing.T) {
+	srv, _, project, one, msgs := decidesServer(t)
+	_, err := srv.settingsCall(one, json.RawMessage(`{"project":"this","name":"decides","value":"3"}`), func(questionArgs) (string, error) {
+		saySteps(t, srv, map[string]any{"projects": map[string]int{project: 1}, "default": 1})
+		return askYes, nil
+	})
+	if err != errChangedMeanwhile || len(heard(msgs, "decides/set")) != 0 {
+		t.Errorf("it gave %v, and the plugin heard %v", err, heard(msgs, "decides/set"))
+	}
 }

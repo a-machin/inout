@@ -233,7 +233,7 @@ func (s *Server) registerHarnessCalls() {
 		return s.settingsCall(caller, raw, func(questionArgs) (string, error) { return askNobody, nil })
 	}
 	s.calls["project-create"] = s.projectCreate
-	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.callsBy["move-tab"] = func(caller string, pid int, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID      string `json:"id"`
 			Project string `json:"project"`
@@ -256,7 +256,7 @@ func (s *Server) registerHarnessCalls() {
 		if a.ID != caller && family(tabRecords(s.tabs.Listed()), a.ID)[caller] {
 			return nil, fmt.Errorf("%s has this session's own tab under it, which would move too", s.calledTab(a.ID))
 		}
-		said, err := s.moveTab(a.ID, a.Project, s.agentTab(from))
+		said, err := s.moveTab(a.ID, a.Project, s.agentTab(from, pid))
 		if err == nil {
 			s.acted(caller, a.ID, "moved", "")
 		}

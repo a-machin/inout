@@ -151,9 +151,64 @@ func TestAKeptStepSaysWhy(t *testing.T) {
 		d := eggSteps()
 		d.Kept["b"] = kept
 		said(h, d)
-		if !strings.Contains(h.plain(), want) {
-			t.Errorf("%s: there's no %q in\n%s", kept, want, h.plain())
+		if !strings.Contains(h.plain(), want) || !strings.Contains(h.plain(), "u use the project's") {
+			t.Errorf("%s: there's no %q, or no way back, in\n%s", kept, want, h.plain())
 		}
+	}
+}
+
+// Answers that come between presses don't lose one, and an arrow doesn't step from
+// a value that u has asked to leave.
+func TestPressesWhileAnswersCome(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	at := func(n int) {
+		d := eggSteps()
+		d.Tabs["a"] = n
+		said(h, d)
+	}
+	at(1)
+	h.press("right", "right")
+	at(2)
+	h.srv.take()
+	h.press("right")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Index != 4 {
+		t.Errorf("the third press went to %d, want 4", m.Index)
+	}
+	at(3)
+	at(4)
+	h.press("u")
+	h.srv.take()
+	h.press("left")
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Errorf("before u was answered an arrow sent %+v", sent)
+	}
+	said(h, eggSteps()) // the project's, 2
+	h.press("right")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Index != 3 {
+		t.Errorf("from the project's it went to %d, want 3", m.Index)
+	}
+}
+
+// Sliders left open follow their session, and say when it has closed.
+func TestTheSlidersFollowTheirSession(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	tabs := stuckTabs()
+	tabs[0].ProjectID = "p2"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	h.srv.take()
+	h.press("down", "tab", "right")
+	if m := h.srv.last(t, protocol.TypeProjectSet); m.Project != "p2" {
+		t.Errorf("moved, and it changed %q", m.Project)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs[1:], Projects: stuckProjects()})
+	h.srv.take()
+	h.press("right", "u", "tab")
+	if sent := h.srv.take(); len(sent) != 0 || !strings.Contains(h.plain(), "This session has closed") {
+		t.Errorf("closed, and it sent %+v:\n%s", sent, h.plain())
+	}
+	h.press("esc")
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Errorf("esc left %s open", f.Name())
 	}
 }
 

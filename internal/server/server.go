@@ -952,7 +952,7 @@ func (s *Server) registerTabCalls() {
 			return nil, err
 		}
 		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice, AgentRuns: s.runsUnderAnAgent(caller, pid)})
 		if err != nil {
 			return nil, err
 		}

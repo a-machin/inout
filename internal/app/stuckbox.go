@@ -7,6 +7,7 @@ package app
 // session and come away with nothing answered, it's a card.
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,13 +18,19 @@ import (
 
 // syncStuckBox shows the box of the session stuck longest that is to have one,
 // when nothing else is up and the user isn't typing, and takes down one whose
-// session is stuck on it no longer. It runs after every update.
+// session is stuck on it no longer, is being looked at or has another way of
+// saying so. It runs after every update.
 func (m *Model) syncStuckBox() {
 	if m.mode == modeConfirm && m.confirm.stuck != "" {
-		if t, ok := m.toastTab(m.confirm.stuckTab); !ok || t.Stuck == nil || t.Stuck.ID != m.confirm.stuck {
+		if !slices.ContainsFunc(m.stuckCards(), func(t *protocol.TabInfo) bool {
+			return t.ID == m.confirm.stuckTab && t.Stuck.ID == m.confirm.stuck && m.tellsWith(t) == settings.StuckBox
+		}) {
 			m.mode, m.confirm = modeTab, nil
 		}
 		return
+	}
+	if _, reading := m.shell.float.(*decidesFloat); reading {
+		return // the esc that closes the sliders mustn't dismiss it
 	}
 	if m.mode != modeTab || m.link != linkUp || len(m.asks) > 0 || m.typing() || m.midNote() || m.midSentence() || m.onTheWay() || m.awaiting {
 		return

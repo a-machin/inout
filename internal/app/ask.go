@@ -168,7 +168,7 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 // says, so it can't be agreed to yet.
 func (m *Model) askCut() bool {
 	c := m.confirm
-	if c.asked == "" {
+	if c.asked == "" || c.stuck != "" { // a stuck session's box agrees to nothing
 		return false
 	}
 	_, tabH := m.tabArea()
