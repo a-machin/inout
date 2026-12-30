@@ -527,8 +527,12 @@ func TestSearchEnterForum(t *testing.T) {
 	searchFor(h, "cookies")
 	h.srv.take()
 	h.press("enter")
-	if msg := h.srv.last(t, protocol.TypeForum); msg.Project != "sd" {
-		t.Fatalf("enter on a post asked for %q's forum", msg.Project)
+	sent := h.srv.take()
+	for _, typ := range []string{protocol.TypeForumAt, protocol.TypeForum} {
+		i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == typ })
+		if i < 0 || sent[i].Project != "sd" || typ == protocol.TypeForumAt && sent[i].Text != "p9" {
+			t.Fatalf("enter on a post didn't send %s for it: %+v", typ, sent)
+		}
 	}
 	wantFocus(t, h, BlockTerminal, "enter on a post")
 	if h.m.searching() != nil {

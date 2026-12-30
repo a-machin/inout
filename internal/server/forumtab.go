@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -131,6 +132,35 @@ func (s *Server) forumTabFailedFor(project string) bool {
 	s.forumTabMu.Lock()
 	defer s.forumTabMu.Unlock()
 	return s.forumTabFailed[project]
+}
+
+// forumGoTo is a post the user went to in the window, and when.
+type forumGoTo struct {
+	post string
+	at   time.Time
+}
+
+// forumAtFor is how long its forum's tab has to take it.
+const forumAtFor = 30 * time.Second
+
+// forumAt has project's forum tab open post when it next asks.
+func (s *Server) forumAt(project, post string) {
+	s.forumTabMu.Lock()
+	defer s.forumTabMu.Unlock()
+	s.forumGoTo[project] = forumGoTo{post, s.clock()}
+}
+
+// takeForumAt is the post project's forum tab is to open, "" for none. It's
+// given once.
+func (s *Server) takeForumAt(project string) string {
+	s.forumTabMu.Lock()
+	defer s.forumTabMu.Unlock()
+	to := s.forumGoTo[project]
+	delete(s.forumGoTo, project)
+	if s.clock().Sub(to.at) > forumAtFor {
+		return ""
+	}
+	return to.post
 }
 
 // goToForum moves window c to the forum tab of the project m names, opening

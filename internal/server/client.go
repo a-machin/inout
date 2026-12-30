@@ -739,6 +739,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// Waits for an editor that's closing, and starts one: never on the
 		// reader.
 		go c.goToNotes(m)
+	case protocol.TypeForumAt:
+		// Opening a forum tab holds the lock: never on the reader.
+		go c.srv.forumAt(m.Project, m.Text)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.

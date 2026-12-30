@@ -137,6 +137,7 @@ type Model struct {
 	st, stSelected, stHover styles
 
 	writing bool
+	begun   bool // there was something in the box at the last read
 	box     *textbox.Box
 	kind    int     // index in kinds
 	replyTo string  // the post the box answers
@@ -305,6 +306,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // looked, they come back to the top of the list, where those are.
 func (m *Model) took(msg readMsg) {
 	m.loaded = true
+	begun := m.begun
+	m.begun = strings.TrimSpace(m.box.Value()) != ""
 	if msg.err != nil {
 		m.status = "Can't read the forum: " + msg.err.Error()
 		return
@@ -312,7 +315,7 @@ func (m *Model) took(msg readMsg) {
 	if strings.HasPrefix(m.status, "Can't read") {
 		m.status = ""
 	}
-	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom && m.resuming == nil {
+	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom && m.resuming == nil && msg.GoTo == "" {
 		return
 	}
 	above := 0 // lines from the top of the window to the cursor's row
@@ -333,7 +336,11 @@ func (m *Model) took(msg readMsg) {
 	}
 	back := m.newFrom != "" && msg.NewFrom != m.newFrom && !m.writing
 	m.newFrom = msg.NewFrom
+	_, there := m.at[msg.GoTo]
 	switch _, came := m.at[m.goTo]; {
+	case there:
+		m.goTo = ""
+		m.cameFor(msg.GoTo, begun)
 	case came && m.goTo != "":
 		m.landOn(m.goTo)
 		m.goTo = ""
@@ -346,6 +353,23 @@ func (m *Model) took(msg readMsg) {
 		}
 		m.scrollBy(0)
 	}
+}
+
+// cameFor opens the post with id, which the user went to in the window. What's
+// typed next answers it, unless something was half written: that's left, still an
+// answer to what it was begun on. Something begun since the last read, with begun
+// false, was typed after they went, so it's for the post.
+func (m *Model) cameFor(id string, begun bool) {
+	typed := m.begun && !begun && m.writing
+	if m.begun && !typed {
+		m.writing = false
+	}
+	m.show(id)
+	if typed {
+		m.replyTo = m.open
+		m.setKind(m.kind)
+	}
+	m.settle()
 }
 
 // landOn puts the list's cursor on a post A has just made, unless one is open.

@@ -30,7 +30,7 @@ func init() {
 		protocol.TypeFind, protocol.TypeFinished, protocol.TypeClosedTabs, protocol.TypeSettingsChanged, protocol.TypeProject, protocol.TypeNext,
 		protocol.TypePrevious, protocol.TypeGoToNumber, protocol.TypeMoveTab, protocol.TypeNewProject, protocol.TypeArchiveProject,
 		protocol.TypeRestoreProject, protocol.TypeRepoHome, protocol.TypeRenameProject, protocol.TypeHarness, protocol.TypeForum,
-		protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeAway, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
+		protocol.TypeForumAt, protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeAway, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
 		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,

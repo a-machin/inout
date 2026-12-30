@@ -400,7 +400,7 @@ func (p *awayPage) goTo(m *Model, r awayRow) tea.Cmd {
 	case r.item != nil && r.item.Tab != "" && m.isTab(r.item.Tab):
 		return m.openSession(r.item.Tab)
 	case r.item != nil && r.item.Post != "" && !gone:
-		return m.GoToFixed(r.project, "forum")
+		return m.goToPost(r.project, r.item.Post)
 	case r.item != nil && r.item.Card != "" && !gone:
 		return m.GoToFixed(r.project, "board")
 	case r.folds:

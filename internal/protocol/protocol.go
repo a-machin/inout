@@ -295,6 +295,10 @@ const (
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
 	TypeForum = "forum"
+	// TypeForumAt says the user is going to the post with id Text in project
+	// Project's forum, so its tab opens it. The window sends it before it goes
+	// to the tab.
+	TypeForumAt = "forum-at"
 	// TypeForumSeen says a window opened project Project's forum, so the
 	// posts up to now count as seen.
 	TypeForumSeen = "forum-seen"
