@@ -18,7 +18,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// runaway is what to warn of: the tabs the programs are in, or may be in.
+// runaway is what to warn of: the tabs the programs are in, or may be in, none
+// when that can't be told.
 type runaway struct {
 	protocol.Runaway
 	tabs []protocol.TabInfo
@@ -40,7 +41,10 @@ func (m *Model) runaway() (runaway, bool) {
 			}
 		}
 	}
-	return most, len(most.tabs) > 0
+	if m.stray != nil && m.stray.Programs > most.Programs {
+		most = runaway{Runaway: *m.stray}
+	}
+	return most, most.Programs > 0
 }
 
 // next is the tab the key goes to: the first of its tabs that the user isn't
@@ -77,7 +81,14 @@ func (m *Model) runawayLine() string {
 	}
 	// The names last, as that's what goes when there's little room.
 	text := "✗ " + strconv.Itoa(r.Programs) + " programs running in "
-	if r.Folder != "" {
+	switch {
+	case len(r.tabs) == 0:
+		text += filepath.Base(cleanWhole(r.Folder))
+		if c := cleanWhole(r.Command); c != "" {
+			text += ": " + c
+		}
+		return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render(text)
+	case r.Folder != "":
 		text += filepath.Base(cleanWhole(r.Folder)) + ", maybe from "
 	}
 	return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render(text + r.names(m))

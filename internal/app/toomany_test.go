@@ -153,3 +153,18 @@ func TestTheTerminalShowsTheNotification(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// One that no session can be named for is said by its folder and program.
+func TestARunawayWithNoSession(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.m.stray = &protocol.Runaway{Programs: 612, Command: "sh loop.sh", Folder: "/made/up/till"}
+	row := bottomRow(h)
+	if !strings.Contains(row, "✗ 612 programs running in till: sh loop.sh") || strings.Contains(row, "go there") || strings.Contains(row, "stop them") {
+		t.Errorf("it says\n%s", row)
+	}
+	h.press("ctrl+b", "k")
+	if !strings.Contains(bottomRow(h), "can't tell which session") {
+		t.Errorf("it says\n%s", bottomRow(h))
+	}
+	h.srv.none(t, protocol.TypeStopPrograms)
+}

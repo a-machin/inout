@@ -72,18 +72,19 @@ type programWatch struct {
 	groups map[int]string // the tab each process group was in
 	near   bool           // whether any had half too many at the last look, so the next is soon
 	over   map[string]bool
-	warned map[string]warning   // by tab, or by folder for a crowd
-	told   map[string]time.Time // when the user was last notified about each
-	ending map[string]bool      // the tabs whose programs are being stopped
+	warned map[string]warning     // by tab, or by folder for a crowd
+	told   map[string]time.Time   // when the user was last notified about each
+	tell   map[string]stoppedNote // by tab, what its Claude hasn't been told yet
+	ending map[string]bool        // the tabs whose programs are being stopped
 }
 
 func newProgramWatch() *programWatch {
 	return &programWatch{limit: machine.MostPrograms(), count: machine.Count, all: machine.Processes,
-		told: map[string]time.Time{}, ending: map[string]bool{}}
+		told: map[string]time.Time{}, tell: map[string]stoppedNote{}, ending: map[string]bool{}}
 }
 
 // warning is one that's up: n programs, all in one tab, or in a crowd that may
-// be from any of several.
+// be from any of several, or from none that can be told.
 type warning struct {
 	n    int
 	tabs []string
@@ -107,7 +108,23 @@ func (w warning) id() string {
 }
 
 func (w warning) same(o warning) bool {
-	return w.n == o.n && w.id() == o.id() && slices.Equal(w.tabs, o.tabs)
+	return w.n == o.n && w.id() == o.id() && w.name == o.name && slices.Equal(w.tabs, o.tabs)
+}
+
+// stray is the biggest warning up that's for no tab, or nil.
+func (w *programWatch) stray() *protocol.Runaway {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var most *protocol.Runaway
+	for _, up := range w.warned {
+		if len(up.tabs) == 0 && (most == nil || up.n > most.Programs) {
+			most = &protocol.Runaway{Programs: up.n, Command: up.name, Folder: up.folder}
+		}
+	}
+	return most
 }
 
 // of is the warning up for tab id, for its row, or nil.
@@ -231,13 +248,15 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 		if err != nil || proc.Front(c.first) != 0 {
 			continue // an agent's commands have no terminal, and another app's shell does
 		}
-		now := out["in "+dir]
-		if now.folder == "" {
-			if now.tabs = agentsNear(dir, s.tabs.List()); len(now.tabs) == 0 {
-				continue
+		now, near := out["in "+dir], agentsNear(dir, s.tabs.List())
+		if len(near) == 0 {
+			// By itself, as two apps' programs in one folder are no runaway.
+			if args := proc.Args(c.first); !ofAnApp(args) {
+				out[fmt.Sprintf("group %d", c.group)] = warning{n: c.n, folder: dir, name: programName(args)}
 			}
-			now.folder = dir
+			continue
 		}
+		now.tabs, now.folder = near, dir
 		now.n += c.n
 		out["in "+dir] = now
 	}
@@ -247,6 +266,31 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 // commandName is what process pid was started as, short enough for a line.
 func commandName(pid int) string {
 	return ansi.Truncate(claude.OneLine(commandWords(proc.Args(pid))), 40, "…")
+}
+
+// programName is what args start, without what it's given, which could be
+// anything: a script's name too, when they start a shell or the like for one.
+func programName(args []string) string {
+	words := strings.Fields(commandWords(args))
+	if len(words) == 0 {
+		return ""
+	}
+	name := words[0]
+	if len(words) > 1 && !strings.HasPrefix(words[1], "-") {
+		for _, runs := range []string{"sh", "bash", "zsh", "fish", "dash", "ksh", "python", "node", "ruby", "perl"} {
+			if strings.TrimRight(name, "0123456789.") == runs {
+				name += " " + filepath.Base(words[1])
+				break
+			}
+		}
+	}
+	return ansi.Truncate(claude.OneLine(name), 40, "…")
+}
+
+// ofAnApp reports whether args start an app's own program, as a browser may
+// have hundreds.
+func ofAnApp(args []string) bool {
+	return len(args) > 0 && strings.Contains(args[0], ".app/Contents/")
 }
 
 // commandWords is args as the user would know the command. Claude Code runs
@@ -332,7 +376,7 @@ func agentsNear(dir string, list []*Tab) []string {
 
 // crowd is n programs in one process group that no tab can be told to have
 // started, whose first has lost its parent.
-type crowd struct{ first, n int }
+type crowd struct{ first, n, group int }
 
 // programsIn is what runs in each tab: all that comes under its top process,
 // the nearest one when there are several. One whose parent has gone comes
@@ -401,7 +445,7 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 	}
 	for group, pid := range first {
 		if size[group] >= aCommand {
-			crowds = append(crowds, crowd{pid, size[group]})
+			crowds = append(crowds, crowd{pid, size[group], group})
 		}
 	}
 	in = map[string][]machine.Process{}
@@ -431,29 +475,36 @@ func (s *Server) warnOfPrograms(now warning, total int) {
 			records = append(records, r)
 		}
 	}
-	if len(records) == 0 {
-		return
+	if len(records) == 0 && len(now.tabs) > 0 {
+		return // they've closed
 	}
 	set, windows := s.tabs.cfg(), s.usersWindows()
 	icons := set.TabIcons != "off"
 	log.Printf("server: %d programs running for tabs %v, of %d on the computer", now.n, now.tabs, total)
-	text, tab := "", records[0].ID
-	if now.folder == "" {
+	text, tab := "", ""
+	if len(records) == 1 {
+		tab = records[0].ID
+	}
+	switch {
+	case len(records) == 0:
+		text = fmt.Sprintf("%d programs running in %s, ", now.n, now.folder)
+		if now.name != "" {
+			text += "started by " + now.name + ", "
+		}
+		text += "and there may be more without end. InOut can't tell what they're from, so it can't stop them."
+	case now.folder == "":
 		text = fmt.Sprintf("%s has %d programs running and may be starting more without end. ", newsWho(records[0], icons), now.n)
 		if now.id() != "" {
 			text += "InOut can stop them."
 		} else {
 			text += "Go there and press ctrl+c."
 		}
-	} else {
+	default:
 		var names []string
 		for _, r := range records {
 			names = append(names, newsWho(r, icons))
 		}
 		text = fmt.Sprintf("%d programs running in %s, and there may be more without end. They could be from %s: InOut can't tell, so it can't stop them.", now.n, now.folder, orList(names))
-		if len(records) > 1 {
-			tab = ""
-		}
 	}
 	s.record(protocol.NotifyInOut, tab, text, "InOut")
 	if limit := s.programs.limit; limit > 0 && total >= limit*9/10 && len(windows) > 0 {
@@ -465,7 +516,9 @@ func (s *Server) warnOfPrograms(now warning, total int) {
 	} else {
 		s.tellDesktop("", text)
 	}
-	s.tellMainOfPrograms(now, records)
+	if len(records) > 0 {
+		s.tellMainOfPrograms(now, records)
+	}
 }
 
 // orList is names as "a", "a or b", or "a, b or 3 more".
@@ -720,6 +773,11 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 	if asked == "" || up.id() != asked {
 		return 0, errNotThatCommand
 	}
+	// Before anything is stopped, as the command's own hook can come before
+	// this has finished.
+	if t := s.tabs.Get(id); t != nil {
+		s.keepStopped(t.Record, up)
+	}
 	n, began := 0, false
 	n = stopPrograms(func() []machine.Process {
 		list, err := w.all()
@@ -741,10 +799,78 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 	})
 	log.Printf("server: the user stopped %d programs in tab %s", n, id)
 	if n == 0 {
+		s.stoppedGiven(id)
 		return 0, errNotThatCommand
 	}
 	s.lookAtPrograms()
 	return n, nil
+}
+
+// stoppedNote is what a Claude is to be told of its command that the user
+// stopped, at at, in its conversation session.
+type stoppedNote struct {
+	session, text string
+	at            time.Time
+}
+
+// ownResult is how long the stopped command's own hook has to come before any
+// other may tell its Claude.
+const ownResult = 10 * time.Second
+
+// keepStopped keeps what r's Claude is to be told once the user has stopped
+// the command that up is about, if it was that Claude's. Otherwise all it sees
+// is that the command failed, and it may well run it again.
+func (s *Server) keepStopped(r store.TabRecord, up warning) {
+	if r.Claude == nil || r.Claude.PID != up.agent {
+		return
+	}
+	what := "a command of yours"
+	if up.name != "" {
+		what = `"` + up.name + `"`
+	}
+	text := fmt.Sprintf("The user stopped %s in InOut, as it was starting programs without end (%d were running). Don't run it again as it is.", what, up.n)
+	w := s.programs
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.tell[r.ID] = stoppedNote{r.Claude.ID, text, time.Now()}
+}
+
+// stoppedFor is what hook e of tab's Claude is to say of a command that was
+// stopped, "" for nothing. It goes with the command's own result, to the
+// subagent if one ran it, or else with whatever the Claude is next sent, but
+// never on a Stop, as that would start it off again.
+func (s *Server) stoppedFor(tab string, e claude.Event) string {
+	w := s.programs
+	if w == nil {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	x, ok := w.tell[tab]
+	if !ok {
+		return ""
+	}
+	if e.SessionID != "" && x.session != "" && e.SessionID != x.session {
+		delete(w.tell, tab) // another conversation, which never ran it
+		return ""
+	}
+	switch own := e.Name == "PostToolUseFailure" && e.ToolName == "Bash"; {
+	case own && time.Since(x.at) < ownResult:
+	case e.AgentID != "":
+		return ""
+	case e.Name == "UserPromptSubmit" && !claude.IsClosingAsk(e.Prompt):
+	case (e.Name == "PostToolUse" || e.Name == "PostToolUseFailure") && time.Since(x.at) >= ownResult:
+	default:
+		return ""
+	}
+	return s.spend.Text(spend.StoppedCommand, x.text, x.text)
+}
+
+// stoppedGiven is that tab's Claude has been told, or has nothing to be told.
+func (s *Server) stoppedGiven(tab string) {
+	s.programs.mu.Lock()
+	defer s.programs.mu.Unlock()
+	delete(s.programs.tell, tab)
 }
 
 var errNotThatCommand = errors.New("That command isn't running any more, so nothing was stopped")

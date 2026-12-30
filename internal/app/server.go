@@ -154,7 +154,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	switch msg.Type {
 	case protocol.TypeTabs:
 		defer m.goesFollow()
-		m.topbar = msg.Topbar
+		m.topbar, m.stray = msg.Topbar, msg.Stray
 		if !m.notesAsked {
 			// With the list closed, so the 🔔 row counts what came before this window.
 			m.notesAsked = true

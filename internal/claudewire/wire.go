@@ -27,13 +27,13 @@ import (
 // floatterm's, and PreToolUse for the tool running now.
 var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
 
-// StopHookEvents are the other events inout hook is installed for, that say a
-// turn stopped without finishing, on an error (StopFailure) or by esc
-// (Interrupt). They're only for a Claude Code that knows them (KnowsStops): one
+// StopHookEvents are the other events inout hook is installed for: that a turn
+// stopped without finishing, on an error (StopFailure) or by esc (Interrupt),
+// and that a tool failed, as one that the user stops does. They're only for a Claude Code that knows them (KnowsStops): one
 // that doesn't asks about its settings each time it starts, and waits there.
-var StopHookEvents = []string{"StopFailure", "Interrupt"}
+var StopHookEvents = []string{"StopFailure", "Interrupt", "PostToolUseFailure"}
 
-// stopsSince is the first Claude Code with both StopHookEvents.
+// stopsSince is the first Claude Code with all StopHookEvents.
 var stopsSince = [3]int{2, 1, 335}
 
 // KnowsStops reports whether the claude at the given path knows

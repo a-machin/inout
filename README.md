@@ -1674,7 +1674,7 @@ A script that calls itself by mistake can start thousands of programs in a few m
 
 - **The red line:** the bottom bar says which session it is and how many programs it has, such as "✗ 612 programs running in till", over a float and with focus mode on too. It stays until they've gone.
 - **`ctrl+shift+g`** (or the prefix then `g`) goes to that session, before anything else that needs you.
-- **The prefix then `k`** asks whether to stop the command, by its name, and a yes ends that one and everything it started. If it isn't running any more by then, nothing is stopped. The session's Claude or shell carries on, and so does whatever else it started. InOut never stops anything by itself.
+- **The prefix then `k`** asks whether to stop the command, by its name, and a yes ends that one and everything it started. If it isn't running any more by then, nothing is stopped. The session's Claude or shell carries on, and so does whatever else it started. InOut never stops anything by itself. A Claude whose command you stop is told so with that command's result, in about 40 tokens and with `tokenUse` on `low` too, as otherwise it only sees that the command failed and may run it again.
 - **A desktop notification** comes once, if you have those on, and not again for that session within ten minutes. When there may be no room left for the program that shows it, InOut asks the terminal to show it instead, which iTerm2, Ghostty and Warp can do.
 - **The project's main agent** is told once, in the forum, unless `tokenUse` is `low`.
 
@@ -1682,7 +1682,7 @@ A script that calls itself by mistake can start thousands of programs in a few m
 
 Sometimes InOut can't tell what to stop, and then it warns without the key to:
 
-- **A command that starts others and ends at once** leaves nothing to say which session it came from. All there is to go by is the folder they run in, so the line names that and each session with an agent there: "✗ 612 programs running in till, maybe from 1B1 or 1B2". They could also be from another app. When no session's agent works in that folder there's no warning.
+- **A command that starts others and ends at once** leaves nothing to say which session it came from. All there is to go by is the folder they run in, so the line names that and each session with an agent there: "✗ 612 programs running in till, maybe from 1B1 or 1B2". They could also be from another app. When no session's agent works in that folder it gives the folder and the program's name alone: "✗ 612 programs running in till: sh loop.sh". An app's own programs aren't counted for that, as a browser can have hundreds.
 - **Many small commands** rather than one big one, such as a loop typed straight into a shell. Go there and press `ctrl+c`.
 
 ## What's coming
