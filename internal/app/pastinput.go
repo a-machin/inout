@@ -30,20 +30,20 @@ const (
 
 // forPast says what msg, which has just come, is to rewinding.
 func (m *Model) forPast(msg tea.Msg) pastInput {
+	m.pastMouse = pastMouse{}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 	default:
 		return pastNo
 	}
 	mouse, isMouse := msg.(tea.MouseMsg)
-	m.pastPressed = false
 	if m.copy != nil && m.copy.past != nil {
 		if isMouse {
-			if e := mouse.Mouse(); !within(m.progArea(), e.X, e.Y) && !within(m.shellLayout().Bar, e.X, e.Y) {
+			e := mouse.Mouse()
+			m.pastMouse = pastMouse{tab: m.termID(), bar: within(m.shellLayout().Bar, e.X, e.Y)}
+			if !within(m.progArea(), e.X, e.Y) && !within(m.shellLayout().Bar, e.X, e.Y) {
 				return pastNo // another pane's, a list's
 			}
-			click, ok := msg.(tea.MouseClickMsg)
-			m.pastPressed = ok && click.Button == tea.MouseLeft && m.mode == modeCopy && within(m.progArea(), click.X, click.Y)
 		}
 		return pastOn
 	}
@@ -189,11 +189,12 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 // rewindGone follows msg, which ended rewinding, notice being the one before.
 // When Ash didn't, their typing stops, and none of it is held for the program:
 // up and enter were for the past screens, and in a shell they would run the
-// last command again. A click on a past screen is to select there, so one that
-// ended it isn't Ash leaving.
+// last command again. What the mouse did is Ash leaving only when it copied, was
+// on the bar's buttons, or took the keys elsewhere: a click on the screen's edge
+// or a pane let go ends it too, by changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
 	why := "Rewinding stopped: the session has redrawn"
-	if m.pastPressed {
+	if on := m.pastMouse; on.tab != "" && !on.copied && !on.bar && m.programKeys() == on.tab {
 		m.stopForPast(why)
 		return
 	}
@@ -222,6 +223,13 @@ func (m *Model) stopForPast(why string) {
 		m.stopTyping(why)
 	}
 	m.stopped.tab, m.pastEnded = "", m.now()
+}
+
+// pastMouse is what the mouse message in hand came to with a past screen up.
+type pastMouse struct {
+	tab    string // the one rewound, "" with none, or for any other message
+	bar    bool   // it was on the bottom bar
+	copied bool   // it copied from the past screen
 }
 
 // leftPast is the key Ash left rewinding with.

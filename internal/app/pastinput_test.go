@@ -305,20 +305,59 @@ func TestAClickOnAPastScreenIsNoWayOut(t *testing.T) {
 		a := p.m.progArea()
 		p.input(tea.MouseClickMsg{X: a.X + 3, Y: a.Y + 1, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: a.X + 3, Y: a.Y + 1, Button: tea.MouseLeft})
 	}
-	t.Run("from the strip", func(t *testing.T) {
-		h := dockWindow(t)
+	in := func(h *harness) *pastTable {
 		p := &pastTable{rewinder: &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}}
 		h.m.now = func() time.Time { return p.now }
 		for i := range 5 {
 			p.tab.Keep(p.now, p.now, 80, []string{fmt.Sprintf("screen %d", i)})
 			p.now = p.now.Add(time.Second)
 		}
+		return p
+	}
+	fromStrip := func(t *testing.T) *pastTable {
+		h := dockWindow(t)
+		p := in(h)
 		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, WantsWheel: true, WantsMouse: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
 		h.m.dock.in = true
 		h.m.syncShow()
 		p.take()
 		p.got = nil
 		p.rewind(false)
+		return p
+	}
+	t.Run("from the strip, on the session's border", func(t *testing.T) {
+		p := fromStrip(t)
+		a := p.m.progArea()
+		p.input(tea.MouseClickMsg{X: a.X - 1, Y: a.Y + 3, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: a.X - 1, Y: a.Y + 3, Button: tea.MouseLeft})
+		if p.m.copy != nil {
+			t.Fatal("it's still rewound, so this shows nothing")
+		}
+		p.input(key("up"), key("enter"))
+		p.settled()
+		if len(p.got) != 0 {
+			t.Errorf("programs were given %v", p.got)
+		}
+	})
+	t.Run("another pane taken out", func(t *testing.T) {
+		p := in(splitWindow(t))
+		p.rewind(false)
+		r := p.m.paneRect("b")
+		x := r.X + r.W - 1
+		for x > r.X && p.m.unsplitAt(x, r.Y) != "b" {
+			x--
+		}
+		p.input(tea.MouseClickMsg{X: x, Y: r.Y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: r.Y, Button: tea.MouseLeft})
+		if len(p.m.splits) != 0 || p.m.copy != nil {
+			t.Fatalf("splits %v, still rewound %v, so this shows nothing", p.m.splits, p.m.copy != nil)
+		}
+		p.input(key("up"), key("enter"))
+		p.settled()
+		if len(p.got) != 0 {
+			t.Errorf("programs were given %v", p.got)
+		}
+	})
+	t.Run("from the strip", func(t *testing.T) {
+		p := fromStrip(t)
 		click(p)
 		if p.m.copy == nil || p.m.copy.past == nil {
 			t.Error("the click ended rewinding")

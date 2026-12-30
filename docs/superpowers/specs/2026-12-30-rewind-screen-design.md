@@ -35,6 +35,7 @@ Two places see to that, in `internal/app/pastinput.go`, and no other has to. `fo
 Nothing pressed for a past screen reaches the program as rewinding ends either:
 
 - When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until Ash pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
+- What the mouse does counts as Ash leaving only if it copied, was on the bar's buttons or took the keys elsewhere. Anything else that ends rewinding, such as taking another pane out of the split, stops typing too.
 - When Ash leaves, the same key again within 750 ms is taken as held down or pressed twice, and dropped. So is the wheel while it runs on. A letter that leaves (`y`, `q`) and starts the next word straight away is lost too: a lost letter shows, and a leaked key might not. If the window stalls for 200 ms while the key is held down, one repeat can still get through.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 
