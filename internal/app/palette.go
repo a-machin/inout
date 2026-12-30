@@ -213,6 +213,7 @@ func (paletteFloat) Hints(m *Model) []Hint {
 }
 
 func (paletteFloat) Closed(m *Model) {
+	m.stopLooking()
 	m.palette = nil
 	m.overviewAsks() // its searches may have taken the place of the overview's ask
 }
@@ -1359,7 +1360,9 @@ func (m *Model) paletteHead(inner int) (right string, room int) {
 	if h := m.palette.history; h.only != "" {
 		parts = append(parts, h.only+" only")
 	}
-	if m.palette.history.reading {
+	if m.palette.history.looking {
+		parts = append(parts, "looking through conversations")
+	} else if m.palette.history.reading {
 		parts = append(parts, "still reading old sessions")
 	}
 	if m.palette.input.Normal() {
@@ -1431,6 +1434,9 @@ func (m *Model) paletteBox() string {
 	}
 	if len(res) == 0 {
 		none := "No matches"
+		if p.history.looking {
+			none = "Looking through conversations, newest first"
+		}
 		if p.split != nil && len(m.sidesFor("", p.split.at)) == 0 {
 			none = noPaneRoom
 		}

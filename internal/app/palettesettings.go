@@ -20,7 +20,7 @@ const (
 	// it's a whole word, such as ai.
 	paletteSettingsFrom = 3
 	// settingScore ranks a setting under a row found by its name or its state,
-	// and over one that only has the letters scattered in it.
+	// and over one that only has its initials.
 	settingScore = 400
 	// settingNamedScore is for one called what's typed, over an action that's
 	// only found by another word for it.
