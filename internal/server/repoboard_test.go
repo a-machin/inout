@@ -549,6 +549,11 @@ func TestSessionsMoveCards(t *testing.T) {
 		t.Errorf("a main agent moved %+v, %q", c, fail)
 	}
 	at := c.ID
+	// To doing it has whoever moved it, as a move on one board does.
+	boardCall(t, srv, "board-add", main, map[string]any{"title": "started there"}, &c)
+	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": c.ID, "project": "one", "column": "doing"}, &c); fail != "" || c.On != "ab-616/main" {
+		t.Errorf("%q is on it, %q", c.On, fail)
+	}
 	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": at, "from": "One", "project": "ab-616"}, &c); fail != "" || c.Was != "one/"+at {
 		t.Errorf("back from the project named: %+v, %q", c, fail)
 	}
