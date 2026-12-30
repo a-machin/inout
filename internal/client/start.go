@@ -2,10 +2,12 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -15,6 +17,49 @@ import (
 // waitedFor is how long a server that then exits must have run for it to
 // have been waiting on an old one's lock, rather than broken. It waits 5 s.
 const waitedFor = 2 * time.Second
+
+// ErrNotStarted is Connect's error when no server answered and, for the reason
+// it gives, none was started.
+var ErrNotStarted = errors.New("no server was started")
+
+type sparingKey struct{}
+
+// Sparing is ctx for a Connect that is one of many tries, by a window that has
+// found no server for a while. It starts one only if start is true, and not
+// while another holds the lock: that one is stopping or still starting, and
+// the new one could only wait for it.
+func Sparing(ctx context.Context, start bool) context.Context {
+	return context.WithValue(ctx, sparingKey{}, start)
+}
+
+// spared is why ctx's Connect starts no server now, nil when it may.
+func spared(ctx context.Context) error {
+	start, sparing := ctx.Value(sparingKey{}).(bool)
+	switch {
+	case !sparing:
+		return nil
+	case !start:
+		return fmt.Errorf("%w: one was tried a short while ago", ErrNotStarted)
+	case locked(paths.Socket() + ".lock"):
+		return fmt.Errorf("%w: another is stopping or starting", ErrNotStarted)
+	}
+	return nil
+}
+
+// locked is whether a server holds the lock file at path (see lockServer in
+// internal/server).
+func locked(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN) // closing isn't enough: see lockServer
+	return false
+}
 
 // startAndDial starts a server, unless one answers by the time it looks,
 // and connects to it, retrying for startWait while it comes up. A server
@@ -30,6 +75,9 @@ func startAndDial(ctx context.Context, starting, slow func()) (*Conn, error) {
 	c, err := dialHello(ctx)
 	if err == nil || !isNoServer(err) {
 		return c, err
+	}
+	if err := spared(ctx); err != nil {
+		return nil, err
 	}
 	starting()
 	exited, err := startServer(ctx, slow)

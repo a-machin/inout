@@ -51,7 +51,7 @@ func (m *Model) barText() (string, bool) {
 	case m.link == linkReconnecting:
 		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
-		return "Can't reach InOut's server. q closes this window, then run inout again.", true
+		return "Can't reach InOut's server. Still trying. q closes this window.", true
 	case m.dropWords() != "":
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:

@@ -66,7 +66,8 @@ type Options struct {
 	Now func() time.Time
 }
 
-// reconnectFor is how long the app keeps trying to reach a server that went away.
+// reconnectFor is how long the app tries to reach a server that went away before
+// it says it can't. It goes on trying (see keepTrying).
 const reconnectFor = 10 * time.Second
 
 type mode int
@@ -106,7 +107,9 @@ type Model struct {
 	moves        int // A's moves on this connection (protocol.Message.Asked)
 	connect      func(context.Context) (Server, error)
 	reconnectFor time.Duration
-	link         linkState
+	// keepTryingEvery is how often it tries after that.
+	keepTryingEvery time.Duration
+	link            linkState
 
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
@@ -444,7 +447,7 @@ func New(srv Server, o Options) *Model {
 		now = time.Now
 	}
 	m := &Model{
-		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
+		srv: srv, connect: o.Connect, reconnectFor: reconnectFor, keepTryingEvery: keepTryingEvery,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
@@ -857,6 +860,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+		if len(m.backHeld) > 0 { // sent whenever it's back, it could be long after, and without the rest
+			m.notice = "InOut was away too long, so what you typed for it was dropped"
+		}
+		m.backHeld, m.backOver = nil, nil
+		return m.keepTrying()
 	case linkOpenedMsg:
 		m.linkOpened(msg)
 	case toastGoneMsg:
