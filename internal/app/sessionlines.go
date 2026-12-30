@@ -406,6 +406,7 @@ const (
 	nowRows      = 2
 	questionRows = 3
 	noteTextRows = 2
+	testRows     = 3
 )
 
 // actedName is the fewest cells of whose main agent it was worth showing.
@@ -534,9 +535,26 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
+	// In a short block it gives way: its rows are never cut, and what the
+	// session asks would be.
+	rows := testRows
+	if h < sameRoom {
+		rows = 1
+	}
+	asks := t.NeedsYou != "" || t.Look != ""
+	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < sameRoom) {
+		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
+		for i, r := range wrapTo(label+ran, w, rows) {
+			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+				head = append(head, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+				continue
+			}
+			head = append(head, styledLine{{text: r, style: text}})
+		}
+	}
 	same := sameLines(th, f.Same, t.SameUntold)
 	if h < sameRoom && len(same) > 0 {
-		if same = same[:1]; t.NeedsYou != "" || t.Look != "" {
+		if same = same[:1]; asks {
 			same = nil // what it asks comes first, and the row has the mark
 		}
 	}
@@ -695,7 +713,6 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	// His points: what they come to, then as many rows of them as fit.
 	pointsHead, points := pointLines(th, t, w)
-	asks := t.NeedsYou != "" || t.Look != ""
 	if h < sameRoom {
 		if pointsHead, points = firstCounts(pointsHead), nil; asks {
 			pointsHead = nil // what it asks comes first
