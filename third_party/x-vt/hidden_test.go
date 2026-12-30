@@ -126,3 +126,12 @@ func BenchmarkResizeWhileHidden(b *testing.B) {
 		e.Resize(200-i%2, 60)
 	}
 }
+
+// The main screen's cursor can be past its edge once the alternate one was
+// made narrower.
+func TestTabStopPastTheEdge(t *testing.T) {
+	e := NewEmulator(47, 8)
+	e.Write([]byte("\x1b[1;40H\x1b[?47h"))
+	e.Resize(21, 3)
+	e.Write([]byte("\x1b[?47l\x1bH"))
+}

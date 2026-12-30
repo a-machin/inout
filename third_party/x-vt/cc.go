@@ -37,7 +37,11 @@ func (e *Emulator) index() {
 // horizontalTabSet sets a horizontal tab stop at the current cursor position.
 func (e *Emulator) horizontalTabSet() {
 	x, _ := e.scr.CursorPosition()
-	e.tabstops.Set(x)
+	// InOut patch, see PATCHES.md: a screen made narrower while it was hidden
+	// can have its cursor past its edge, where there are no tab stops.
+	if x < e.Width() {
+		e.tabstops.Set(x)
+	}
 }
 
 // reverseIndex moves the cursor up one line, or scrolling down. This does not

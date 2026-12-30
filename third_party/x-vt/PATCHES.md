@@ -204,3 +204,13 @@ Resizing under a full-screen program takes 0.4 ms, where it took 0.09, as the
 main screen is unpacked for it. Writing takes as long as before.
 
 Covered by `hidden_test.go` in this directory.
+
+## A tab stop past the edge is left out
+
+File: `cc.go`, `horizontalTabSet`.
+
+Why: when the alternate screen is made narrower, the main one's cursor stays
+where it was, which can be past the new edge. Setting a tab stop there (`ESC
+H`) after `CSI ? 47 l` stopped the whole program with an index out of range.
+
+Covered by `TestTabStopPastTheEdge` in `hidden_test.go`.
