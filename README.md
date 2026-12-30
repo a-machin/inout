@@ -1020,7 +1020,7 @@ The projects list has every project under the repo its sessions are in, with the
 
 In the sessions list the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt+down` and `ctrl+alt+up`), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number the sessions list shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row the sessions list shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` go through the projects list instead. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
-The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
+The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus and there's room, or what has the keys instead, such as "copy mode".
 
 **Making one:** `n` in the projects list starts a new project. Type its name, and it starts with a main agent in the planner role. A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project the sessions list is on.
 

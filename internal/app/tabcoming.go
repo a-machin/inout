@@ -85,6 +85,7 @@ func (m *Model) askNewTab(msg protocol.Message) {
 func (m *Model) keysToTab(ask string) {
 	m.tabAsked(ask)
 	if e := m.shell.projects.edit; e != nil && e.box == nil {
+		m.asked[len(m.asked)-1].block = e.back // where it was asked from
 		m.shell.projects.edit = nil
 	}
 	if !m.typing() {

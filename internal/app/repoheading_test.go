@@ -406,6 +406,21 @@ func TestMovePickerFindsTheStoredName(t *testing.T) {
 	}
 }
 
+// Archiving asked from the sessions list, then a shell that can't be opened: the
+// keys go back to the sessions list, not to where the question was.
+func TestAShellThatFailsGoesBackToWhereTheQuestionWasAsked(t *testing.T) {
+	h := repoWindow(t, "s1", 200, 60)
+	h.m.Focus(BlockProjects)
+	h.press("a")
+	h.m.shell.projects.edit.back = BlockList // as asked from there
+	h.srv.take()
+	h.press("ctrl+t")
+	refuse(h, "no room")
+	if got := h.m.FocusedBlock(); got != BlockList {
+		t.Errorf("the keys went to %v", got)
+	}
+}
+
 // Opening a shell leaves a question in column 1 unanswered: what's typed next
 // is the shell's, so the y of "yarn" can't start a main agent.
 func TestANewTabLeavesARowsQuestion(t *testing.T) {

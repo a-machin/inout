@@ -80,9 +80,10 @@ func TestServersSayTheLineIsOffOnLow(t *testing.T) {
 }
 
 // A click on either row of a server opens its tab, which is under the sessions
-// and may be out of sight. One that isn't running has no tab, and lights nothing.
+// and may be out of sight. One that isn't running, or whose tab the window hasn't
+// got, does nothing and lights nothing.
 func TestAClickOnAServerOpensItsTab(t *testing.T) {
-	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "the user"}, protocol.ServerInfo{Name: "api", State: "off"})
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "the user"}, protocol.ServerInfo{Name: "api", State: "off"}, protocol.ServerInfo{Name: "gone", State: "silent", Tab: "nowhere", By: "Sam"})
 	other := h.m.tabs[len(h.m.tabs)-1].ID
 	if other == h.m.focused {
 		t.Fatal("it's the open one already")
@@ -99,7 +100,7 @@ func TestAClickOnAServerOpensItsTab(t *testing.T) {
 		return 0, 0
 	}
 	was := h.m.focused
-	for _, row := range []string{"api", "  not running"} {
+	for _, row := range []string{"api", "  not running", "gone", "  not answering, by Sam"} {
 		x, y := at(row)
 		h.clicked(x, y)
 		if h.m.focused != was || h.m.shell.list.HoverAt(h.m, 4, y-area.Y-1) != (hoverSpot{}) {

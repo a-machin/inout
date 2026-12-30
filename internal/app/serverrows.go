@@ -44,8 +44,10 @@ func serverRows(m *Model, p protocol.ProjectInfo) []listRow {
 		default:
 			row.Symbol, row.Dim, from = "○", true, "not running"
 		}
-		row.Opens = s.Tab
-		rows = append(rows, row, listRow{Kind: lrNote, Left: "  " + cleanLine(from), Dim: true, Opens: s.Tab})
+		if m.isTab(s.Tab) { // not while its holder can't be reached, say
+			row.Opens = s.Tab
+		}
+		rows = append(rows, row, listRow{Kind: lrNote, Left: "  " + cleanLine(from), Dim: true, Opens: row.Opens})
 	}
 	if m.set.TokenUse == string(spend.Low) {
 		rows = append(rows, listRow{Kind: lrNote, Left: "Sessions aren't told of these", Dim: true},

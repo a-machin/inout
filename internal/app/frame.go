@@ -14,7 +14,7 @@ import (
 
 // termFocusNote is at the right of the terminal's top border while it has
 // focus and no float is over it, so A can tell their keys are going to the
-// program.
+// program. Copy mode and the others that take the keys are named there instead.
 const termFocusNote = "keys go to the program"
 
 // frame draws the terminal block's border, mainSplit's Term rectangle, with
