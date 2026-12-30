@@ -335,7 +335,7 @@ func TestExitWithNobodyConnected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(b)) != `{"code":4}` {
+	if !strings.HasPrefix(string(b), `{"code":4,"pid":`) {
 		t.Fatalf("exit file is %q", b)
 	}
 	if _, err := os.Stat(r.opts.Socket); !os.IsNotExist(err) {
@@ -351,7 +351,7 @@ func TestExitWithServerConnected(t *testing.T) {
 	}
 	for f := range c.Frames() {
 		if f.Type == Exit {
-			if string(f.Payload) != `{"code":7}` {
+			if !strings.HasPrefix(string(f.Payload), `{"code":7,"pid":`) {
 				t.Fatalf("exit frame %q", f.Payload)
 			}
 			return

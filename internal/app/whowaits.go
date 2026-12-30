@@ -46,7 +46,11 @@ func waitLines(t protocol.TabInfo, now time.Time) []string {
 		case w.Held:
 			out = append(out, "Over: "+cleanWhole(w.What)+" · held until you let them carry on")
 		case !w.Ended:
-			out = append(out, "Waiting for "+cleanWhole(w.What)+" · "+workingFor(now.Sub(time.Unix(w.Since, 0)))+", until "+clockTime(w.Until, now))
+			l := "Waiting for " + cleanWhole(w.What) + " · " + workingFor(now.Sub(time.Unix(w.Since, 0)))
+			if !w.Time {
+				l += ", until " + clockTime(w.Until, now)
+			}
+			out = append(out, l)
 		}
 	}
 	return out
@@ -140,7 +144,11 @@ func whoWaits(tabs []protocol.TabInfo) []whoRow {
 				continue // round in a circle, through a branch
 			}
 			shown[l.tab] = true
-			out = append(out, whoRow{id: l.tab, wait: l.wait.ID, tab: byID[l.tab], depth: depth, since: l.wait.Since, thing: l.wait.What, frees: count(l.tab), path: strings.Join(path, "/")})
+			thing := l.wait.What
+			if at == "="+thing {
+				thing = "" // it's the row above
+			}
+			out = append(out, whoRow{id: l.tab, wait: l.wait.ID, tab: byID[l.tab], depth: depth, since: l.wait.Since, thing: thing, frees: count(l.tab), path: strings.Join(path, "/")})
 			add(l.tab, depth+1, append(slices.Clone(path), l.tab))
 		}
 	}
@@ -315,6 +323,15 @@ func (p *whoPage) View(m *Model, w, h int) string {
 			what = cleanWhole(sessionName(m.projects, r.tab))
 		}
 		headline = what + " holds up " + plural(r.frees, "session") + "."
+		if r.id == "" {
+			waiting := map[string]bool{}
+			for _, r := range rows {
+				if r.wait != "" {
+					waiting[r.id] = true
+				}
+			}
+			headline = plural(len(waiting), "session") + " waiting."
+		}
 	}
 	body := []string{" " + text.Bold(true).Render(ansi.Truncate(headline, inner-1, "…")), ""}
 	for i, r := range rows[p.top:min(p.top+room, len(rows))] {
@@ -365,4 +382,31 @@ func (p *whoPage) row(m *Model, r whoRow, w int, base lipgloss.Style) string {
 		left += muted.Render("   " + says)
 	}
 	return fitStyled(ansi.Truncate(left, room, "…"), room, base) + base.Render(" ") + muted.Render(right) + base.Render(" ")
+}
+
+// waitedFor is how many sessions wait for t, or for its branch.
+func (m *Model) waitedFor(t protocol.TabInfo) int {
+	n := 0
+	for _, o := range m.allTabs {
+		if o.ID != t.ID && slices.ContainsFunc(o.Waits, func(w protocol.Wait) bool {
+			return !w.Ended && (w.On == t.ID || w.On == "" && w.Branch != "" && w.Branch == t.Branch && o.ProjectID == t.ProjectID)
+		}) {
+			n++
+		}
+	}
+	return n
+}
+
+// closeWaits is what closing t does to waits, its own and those for it.
+func closeWaits(t protocol.TabInfo, waitedFor int) []string {
+	var says []string
+	if w, ok := openWait(t); ok {
+		says = append(says, "It's waiting for "+cleanWhole(w.What)+".")
+	}
+	if waitedFor == 1 {
+		says = append(says, "1 session is waiting for it.")
+	} else if waitedFor > 1 {
+		says = append(says, plural(waitedFor, "session")+" are waiting for it.")
+	}
+	return says
 }

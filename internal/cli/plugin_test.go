@@ -1059,7 +1059,7 @@ func TestRemove(t *testing.T) {
 		}
 		before, _ := os.ReadFile(paths.Settings())
 		code, out, _ := runPlugin(t, "", "remove", "tally", "--yes")
-		if code != 0 || !strings.Contains(out, "Your keys setting still names tally.show; take it out if you don't want it.") {
+		if code != 0 || !strings.Contains(out, "Your shortcuts still name tally.show. Settings, under Keys, can take it out.") {
 			t.Fatalf("exit %d, stdout:\n%s", code, out)
 		}
 		if strings.Contains(out, "tallyho") || strings.Contains(out, "new-tab") {

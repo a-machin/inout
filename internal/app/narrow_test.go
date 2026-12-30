@@ -568,7 +568,7 @@ func TestStepsShowWithoutTheColumns(t *testing.T) {
 			if c.w == 100 && got != want {
 				t.Errorf("%d wide, step %d (%s): the rail marks %q, want %q", c.w, i+1, col1Place(h), got, want)
 			}
-			if everything := col1Place(h) == "Everything"; strings.Contains(bar, "Everything") != (everything && c.w == 100) {
+			if everything := col1Place(h) == "Everything"; strings.Contains(bar, "All projects") != (everything && c.w == 100) {
 				t.Errorf("%d wide, on %s: the bar is %q", c.w, col1Place(h), bar)
 			}
 			now := strings.Join(h.leftOf(c.left), "\n") + bar

@@ -66,7 +66,15 @@ type asked struct {
 // askUser is the ask call from c's program: it's answered once A has, and the
 // question goes if the program does first.
 func (c *client) askUser(m protocol.Message) {
-	c.answerLater(m, func() (any, error) { return c.srv.ask(m, peerPID(c.conn), c.ended) })
+	c.answerLater(m, func() (any, error) {
+		pid := peerPID(c.conn)
+		answer, err := c.srv.ask(m, pid, c.ended)
+		var a questionArgs
+		if err == nil && json.Unmarshal(m.Args, &a) == nil {
+			c.srv.noteRestart(pid, m.Caller, a, answer)
+		}
+		return answer, err
+	})
 }
 
 // answerLater answers call m with what do gives, which can wait for the user.
@@ -297,7 +305,19 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
 		return true
 	}
-	id := cmp.Or(s.tabOf(pid), claimed)
+	if s.notOutside(pid) != nil {
+		return false
+	}
+	in := s.tabOf(pid)
+	if in == "" {
+		if heldTab(pid) != "" {
+			return false // in a tab that's opening, closing or coming back, so nothing says whose
+		}
+		if s.leftBy(pid) {
+			return false // of a closed tab, where a session may have typed since it was opened
+		}
+	}
+	id := cmp.Or(in, claimed)
 	if id == "" {
 		return true
 	}

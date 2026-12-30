@@ -419,7 +419,7 @@ There are two ways to stop, under "How to stop at that usage" in the project's s
 
 ## Carry on at a time
 
-"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
+"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. What isn't a time is refused beside the field, which stays open. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
 
 At that time it starts the sessions that finished up and stopped, for you or for a budget, and those stopped by a failed sign-in or left at a usage limit that has lifted. It types "carry on" into each, as "Carry on stopped sessions" does. One with a question up, something half typed, or that you've started again yourself is left alone. If a limit is just lifting it waits up to four minutes, as Claude Code starts those itself. One at a limit that lifts later is left, and it says so. A notification says how many started.
 
@@ -444,7 +444,7 @@ A session that needs something to happen first runs `inout wait` and ends its tu
 
 Every wait but a time needs `--for`, so the session is always woken: it happened, the time ran out, or it can't happen any more (the branch was deleted, or the session closed).
 
-The Session block says what it's waiting for and until when. "Tell this session to stop waiting" in the palette ends it, and the session is told.
+The Session block says what it's waiting for and until when. Closing a session that waits, or that another waits for, asks first and says so. "Tell this session to stop waiting" in the palette ends it, and the session is told.
 
 "What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 
@@ -1130,6 +1130,19 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 ### What any other session asks you first
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
+
+Only you can answer those questions, so what counts as your window goes by where it was opened:
+
+| Where `inout` is run | What it opens |
+|---|---|
+| Outside InOut: any terminal, tmux, or over ssh | Your window, which does everything |
+| In a shell tab you opened and typed in | A window that only shows things. It can go between tabs and read them. It can't type in one, answer a question, close a tab or change a setting, as InOut can't tell it from something an agent left running there. Use the window that tab is in |
+| In a session's tab, a shell a session opened or last typed in, or a plugin's page or panel | Nothing. It says why |
+| From something a tab left running after it closed | Nothing, whoever opened the tab |
+
+A terminal app started from one of InOut's tabs can count as being in that tab. `inout restart` and `inout update` work from any of them once you've said yes.
+
+This guards against a mistake, or an agent that has been misled. It isn't a wall. An agent that can run commands runs as you, so a program that cuts itself off from its tab looks like one of your own.
 
 Updating a tab or all of them, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on leaves out sessions in a project that you or its budget asked to stop: only you can start those.
 

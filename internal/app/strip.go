@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,7 +107,7 @@ func (m *Model) barLead() (text, gap string) {
 	if m.mode == modeRename {
 		words := m.fieldWords()
 		shown, tag, _ := m.barField(m.input, len(words))
-		tag += m.carryHelp(ansi.StringWidth(words + shown + tag))
+		tag += cmp.Or(m.refusedHelp(), m.carryHelp(ansi.StringWidth(words+shown+tag)))
 		return mode.Render(strings.TrimSpace(words)) + " " + plain.Render(shown) + muted.Render(tag), "  "
 	}
 	if m.mode == modeCopy && m.copy.search != nil {

@@ -73,7 +73,7 @@ func (s *Server) watchMemory() {
 			return
 		case <-tick.C:
 		}
-		if !s.tabs.cfg().MemoryNotice || len(s.windows()) == 0 {
+		if !s.tabs.cfg().MemoryNotice || len(s.usersWindows()) == 0 {
 			w = shortage{told: w.told}
 			continue
 		}

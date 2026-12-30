@@ -204,6 +204,7 @@ type Tabs struct {
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	apart     *apart                     // the programs that say they're in a tab and run apart from it
+	programs  *tabPrograms               // those the tabs ran, for what outlives its tab
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -340,6 +341,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
 		apart:       loadApart(),
+		programs:    loadPrograms(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
@@ -1059,6 +1061,7 @@ func (ts *Tabs) started(e *entry) {
 	running := c != nil && c.PID != 0 || e.tab.Record.Kind == "claude"
 	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
 	ts.mu.Unlock()
+	ts.programs.note(tm)
 	if tm != nil {
 		tm.AnswerSignal(!claudes)
 	}
@@ -1463,6 +1466,18 @@ func (ts *Tabs) isReturning(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	return ts.comingLocked(id)
+}
+
+// someReturning reports whether any tab is still to be brought back.
+func (ts *Tabs) someReturning() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id := range ts.returning {
+		if ts.comingLocked(id) {
+			return true
+		}
+	}
+	return false
 }
 
 // List returns copies of every tab, by Order.
@@ -2090,6 +2105,7 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	if e == nil {
 		return
 	}
+	ts.programs.noteEnded(termPID(e.tab.Term))
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
@@ -2269,6 +2285,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		tm.Close()
 		return false
 	}
+	ts.programs.note(tm)
 	tm.AnswerSignal(!claudes)
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()

@@ -360,7 +360,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 	for tab := range s.calledFor() {
 		busy[projectOf[tab]] = true
 	}
-	for _, c := range s.windows() {
+	for _, c := range s.usersWindows() {
 		busy[c.projectNow()] = true // A is in it, if with nothing open
 		busy[c.viewingNow()] = true // from its repo's main agent
 	}

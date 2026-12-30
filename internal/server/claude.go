@@ -778,7 +778,7 @@ func (s *Server) windowsOn(id string) []*client {
 	for _, c := range s.clientsNow() {
 		c.mu.Lock()
 		focused, base := c.focused, c.base
-		live := c.greeted && !c.closed && focused != ""
+		live := c.greeted && !c.closed && focused != "" && c.mayDo == mayAll
 		c.mu.Unlock()
 		if live && s.onTab(focused, base) == id {
 			on = append(on, c)
@@ -810,7 +810,7 @@ func (s *Server) paneSeen(id string) bool {
 	if s.clock().Sub(last) >= paneSeenFor {
 		return false
 	}
-	return slices.ContainsFunc(lookedAt(s.windows()), func(c *client) bool {
+	return slices.ContainsFunc(lookedAt(s.usersWindows()), func(c *client) bool {
 		c.mu.Lock()
 		over := c.focused != c.base
 		c.mu.Unlock()
@@ -820,7 +820,7 @@ func (s *Server) paneSeen(id string) bool {
 
 // notOnTab is why nothing can open over tab id: no window is on it.
 func (s *Server) notOnTab(id string) error {
-	if slices.ContainsFunc(s.windows(), func(c *client) bool { return c.hasPane(id) }) {
+	if slices.ContainsFunc(s.usersWindows(), func(c *client) bool { return c.hasPane(id) }) {
 		return errors.New("that tab is on screen, but the keys are in another pane")
 	}
 	return errors.New("no window is showing that tab")
@@ -828,7 +828,7 @@ func (s *Server) notOnTab(id string) error {
 
 // windowsIn is the windows whose focus is on id itself, such as a shell.
 func (s *Server) windowsIn(id string) []*client {
-	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.focusedNow() != id })
+	return slices.DeleteFunc(s.usersWindows(), func(c *client) bool { return c.focusedNow() != id })
 }
 
 // isShell reports whether id is a scratch shell: a float's own, or a tab's

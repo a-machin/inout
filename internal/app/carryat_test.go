@@ -45,11 +45,29 @@ func TestCarryOnWhenUsageComesBack(t *testing.T) {
 	h := budgetWindow(t)
 	h.m.do(keys.CarryOnAt)
 	h.srv.take()
-	h.press("enter")
-	h.srv.none(t, protocol.TypeCarryAt)
-	if h.m.notice == "" {
-		t.Error("enter with nothing to offer says nothing")
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	for _, typed := range []string{"", "usage"} {
+		typeText(h, typed)
+		h.press("enter")
+		h.srv.none(t, protocol.TypeCarryAt)
+		if out := h.plain(); h.m.mode != modeRename || !strings.Contains(out, "reset time unknown, so type 18:00") {
+			t.Errorf("%q with nothing to offer:\n%s", typed, out)
+		}
 	}
+	// The offer can come after Enter was pressed.
+	carryOffered(h, nil, col1Now.Add(time.Hour).Unix(), protocol.CarryFive)
+	if strings.Contains(h.plain(), "reset time unknown") {
+		t.Error("it still says it's unknown")
+	}
+	carryOffered(h, nil, 0, "")
+	h.press("ctrl+u", "enter", "esc", "esc")
+	h.m.do(keys.RenameTab)
+	h.press("ctrl+u")
+	if strings.Contains(h.plain(), "reset time unknown") {
+		t.Error("renaming a tab says why the time wasn't taken")
+	}
+	h.press("esc", "esc")
+	h = budgetWindow(t)
 
 	at := col1Now.Add(2 * time.Hour).Unix()
 	h.m.do(keys.CarryOnAt)
@@ -167,5 +185,55 @@ func TestRenamingAfterCarryOnAt(t *testing.T) {
 	h.m.do(keys.RenameTab)
 	if out := h.plain(); h.m.carrying != nil || !strings.Contains(out, "Rename") {
 		t.Errorf("it asks for something else:\n%s", out)
+	}
+}
+
+// What isn't a time leaves the question open, so what's typed next doesn't go
+// to the session.
+func TestCarryOnAtStaysOpenForABadTime(t *testing.T) {
+	for _, w := range []int{170, 80} {
+		h := budgetWindow(t)
+		h.update(tea.WindowSizeMsg{Width: w, Height: 40})
+		h.m.do(keys.CarryOnAt)
+		h.srv.take()
+		typeText(h, "soup")
+		h.press("enter")
+		h.srv.none(t, protocol.TypeCarryAt)
+		if out := h.plain(); h.m.mode != modeRename || !strings.Contains(out, "soup · not a time: type 18:00 or 6pm, or off") {
+			t.Fatalf("at %d columns:\n%s", w, out)
+		}
+		h.press("ctrl+u")
+		if strings.Contains(h.plain(), "not a time") {
+			t.Error("it still says so once it's changed")
+		}
+		typeText(h, "6pm")
+		h.press("enter")
+		if m := h.srv.last(t, protocol.TypeCarryAt); m.Text != "6pm" || h.m.mode != modeTab {
+			t.Errorf("then it sent %+v", m)
+		}
+	}
+	for _, word := range []string{"off", "Usage", "never"} {
+		h := budgetWindow(t)
+		h.m.do(keys.CarryOnAt)
+		carryOffered(h, nil, col1Now.Add(time.Hour).Unix(), protocol.CarryFive)
+		h.srv.take()
+		typeText(h, word)
+		h.press("enter")
+		if m := h.srv.last(t, protocol.TypeCarryAt); m.Text != word {
+			t.Errorf("%q sent %+v", word, m)
+		}
+	}
+}
+
+// With none to start, the offer isn't cut in a narrow window.
+func TestTheOfferFitsWithNoneToStart(t *testing.T) {
+	h := budgetWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.m.do(keys.CarryOnAt)
+	at := col1Now.Add(12 * time.Hour).Unix()
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Offer: &protocol.CarryOffer{Project: "p", At: at, What: protocol.CarryFive}}})
+	lines := strings.Split(strings.TrimRight(h.plain(), "\n"), "\n")
+	if bar := lines[len(lines)-1]; strings.Contains(bar, "…") || !strings.Contains(bar, "⏎ "+timetext.Soon(time.Unix(at, 0), col1Now)) {
+		t.Errorf("the bar is %q", bar)
 	}
 }

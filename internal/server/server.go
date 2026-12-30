@@ -399,6 +399,7 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	acts         actsAsked
+	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -688,6 +689,7 @@ type tabInput struct {
 // clients in welcome and to plugins in initialize.
 // A withNotify option replaces macNotify.
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
+	tabs.programs.noteServer()
 	s := &Server{
 		tabs:           tabs,
 		build:          build,
@@ -976,6 +978,9 @@ func (s *Server) pickedIn(ask string) (*client, string) {
 // used marks window c as the one that last sent input, and notes the time
 // for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
+	if c.may() != mayAll {
+		return // it only shows things
+	}
 	s.mu.Lock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
@@ -986,6 +991,9 @@ func (s *Server) used(c *client) {
 // away: a window also asks for things by itself, such as the main harness it
 // opens on.
 func (s *Server) usedByHand(c *client) {
+	if c.may() != mayAll {
+		return
+	}
 	s.used(c)
 	if s.away.used(s.now().Unix()) {
 		s.cameBack()
@@ -1002,7 +1010,8 @@ func (s *Server) greeted(c *client) {
 }
 
 // lastUsed is the open window that last sent input (or, if none has, last
-// said hello), or nil when no window is open.
+// said hello), or nil when no window is open. One that only shows things isn't
+// somewhere to put what the user has to answer.
 func (s *Server) lastUsed() *client {
 	s.mu.Lock()
 	byUse := slices.Clone(s.byUse)
@@ -1010,7 +1019,7 @@ func (s *Server) lastUsed() *client {
 	for i := len(byUse) - 1; i >= 0; i-- {
 		c := byUse[i]
 		c.mu.Lock()
-		live := c.greeted && !c.closed
+		live := c.greeted && !c.closed && c.mayDo == mayAll
 		c.mu.Unlock()
 		if live {
 			return c
@@ -1745,14 +1754,14 @@ func (s *Server) roleLabel(name string) roleLabel {
 	return l
 }
 
-// fit sizes tab id as its last user shows it, or failing that, as any
-// client shows it.
+// fit sizes tab id as its last user shows it, or failing that, as any window
+// of the user's shows it.
 func (s *Server) fit(id string) {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		return
 	}
-	clients := s.clientsNow()
+	clients := s.usersWindows()
 	for _, c := range clients {
 		if c.name == tab.LastUser {
 			if cols, rows, ok := c.shownSize(id); ok {
