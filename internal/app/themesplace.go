@@ -550,6 +550,7 @@ func (e *themesEditor) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return false, follow
 	}
 	if name == "ctrl+z" && !typing && !m.themes.deleting && !m.themes.waiting {
+		m.themes.said = "" // it may say what's being undone
 		m.editorUndo(e.Unsaved())
 		return true, follow
 	}

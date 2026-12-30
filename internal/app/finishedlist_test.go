@@ -133,6 +133,13 @@ func TestFinishedListOfUnsureOnes(t *testing.T) {
 	if strings.Contains(h.plain(), "[✓]") || !strings.Contains(h.bar(), "None is sure to be ready") {
 		t.Errorf("a says nothing:\n%s", h.plain())
 	}
+	none := finishedWindow(t, 80, 24, one)
+	none.press("x")
+	none.saysFinished("")
+	none.press("a")
+	if strings.Contains(none.bar(), "None is sure") {
+		t.Errorf("a says to tick some with none there:\n%s", none.plain())
+	}
 }
 
 // An older server would answer what it doesn't know with an error.

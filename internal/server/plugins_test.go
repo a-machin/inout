@@ -3522,3 +3522,14 @@ perWindow = true
 		t.Fatalf("command/run %v", got)
 	}
 }
+
+// A setting's help is whole at any length it's likely to be, but can't fill
+// the page its value is on.
+func TestPluginProseHasALimit(t *testing.T) {
+	if s := strings.Repeat("a", 600); pluginProse(s) != s {
+		t.Error("600 characters are cut")
+	}
+	if got := pluginProse(strings.Repeat("a", 5000)); utf8.RuneCountInString(got) != 600 || !strings.HasSuffix(got, "…") {
+		t.Errorf("5000 characters gave %d", utf8.RuneCountInString(got))
+	}
+}

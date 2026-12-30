@@ -143,6 +143,11 @@ func TestUndoFromTheListOfThemes(t *testing.T) {
 	if got := fileValue(t, path, "theme"); got != `"nord"` || h.m.theme != loaded(t, "nord") || !strings.Contains(h.themeBox(), "✓ Nord") {
 		t.Errorf("undo left %s, showing %q in\n%s", got, h.m.look.id, h.themeBox())
 	}
+	h.toTheme("dracula")
+	h.press("enter", "ctrl+z") // with what enter said still up
+	if strings.Contains(h.themeBox(), "Dracula is what InOut uses now") || !strings.Contains(h.themeBox(), "✓ Nord") {
+		t.Errorf("it still says what was undone:\n%s", h.themeBox())
+	}
 	h.press("c", "j", "l", "l", "ctrl+z")
 	if p := h.m.themes; p == nil || p.edit == nil || !p.unsaved() || fileValue(t, path, "theme") != `"nord"` {
 		t.Error("undo lost the colours being changed")

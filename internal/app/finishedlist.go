@@ -214,8 +214,10 @@ func (f *finishedFloat) tick(s protocol.FinishedSession) {
 // tickAll ticks every one with nothing left to do, or with those all ticked
 // clears them. One InOut isn't sure of is only ever ticked by itself.
 func (f *finishedFloat) tickAll(m *Model) {
-	sure := slices.DeleteFunc(f.rows(m), func(s protocol.FinishedSession) bool { return s.Unsure != "" })
-	if len(sure) == 0 {
+	rows := f.rows(m)
+	some := len(rows) > 0
+	sure := slices.DeleteFunc(rows, func(s protocol.FinishedSession) bool { return s.Unsure != "" })
+	if some && len(sure) == 0 {
 		m.notice = "None is sure to be ready, so tick those you want"
 	}
 	on := slices.ContainsFunc(sure, func(s protocol.FinishedSession) bool { return !f.isTicked(s) })
