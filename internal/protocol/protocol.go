@@ -154,7 +154,15 @@ const (
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.
+	//
+	// With AskFolder, a tab whose folder has gone isn't opened: the answer is
+	// folder-gone. Without it, it opens where folder-gone would offer.
 	TypeReopen = "reopen"
+	// TypeFolderGone answers a reopen: the folder of the closed tab Tab, or
+	// of the conversation Session, has gone. Name is the tab's, Text says so
+	// and Path is the folder it can open in instead: its repo's main folder, or
+	// the home folder. A reopen with that Path, and no AskFolder, opens it.
+	TypeFolderGone = "folder-gone"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
 	// those only, and "closed" with no Text for the last closed. Kind "recent"
@@ -723,6 +731,9 @@ type Message struct {
 	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
+	// AskFolder, in reopen, says the window can ask about a folder that has
+	// gone.
+	AskFolder bool `json:"askFolder,omitempty"`
 	// find: the sessions found.
 	Found   []FoundSession `json:"found,omitempty"`
 	Reading bool           `json:"reading,omitempty"`

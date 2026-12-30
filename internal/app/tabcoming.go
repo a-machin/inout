@@ -101,8 +101,21 @@ func (m *Model) askReopen(id string) { m.askReopenOf(protocol.Message{Tab: id}) 
 
 // askReopenOf is askReopen for the closed tab or the conversation msg names.
 func (m *Model) askReopenOf(msg protocol.Message) {
-	msg.Type = protocol.TypeReopen
+	msg.Type, msg.AskFolder = protocol.TypeReopen, msg.Path == ""
 	m.sendReopen("reopen-", msg)
+}
+
+// folderGone asks whether the tab of the last askReopen opens in another
+// folder, as its own has gone. What was typed for it is dropped.
+func (m *Model) folderGone(msg protocol.Message) {
+	if msg.ID == "" || msg.ID != m.reopenAsked {
+		return // A has asked for something else since
+	}
+	m.reopenAsked = ""
+	m.ask("Open "+cleanLine(msg.Name)+" in another folder?", cleanLine(msg.Text), "open it there", "leave it closed", func() tea.Cmd {
+		m.askReopenOf(protocol.Message{Tab: msg.Tab, Session: msg.Session, Path: msg.Path})
+		return nil
+	})
 }
 
 // pickAsk has the notes plugin go to the Ask of row of its list, or open an

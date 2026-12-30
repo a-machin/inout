@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -83,5 +84,47 @@ func TestAForumIsTheOneAsked(t *testing.T) {
 	named(h, "fb")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["fb"] != "jjk" {
 		t.Errorf("what was typed went to %v, want jjk to fb", to)
+	}
+}
+
+// A closed tab whose folder has gone is asked about before it opens anywhere
+// else, and no leaves it closed.
+func TestReopeningATabWhoseFolderHasGone(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		h := columnWindow(t, BlockTerminal)
+		h.press("ctrl+shift+t")
+		asked := h.srv.last(t, protocol.TypeReopen)
+		if !asked.AskFolder {
+			t.Fatal("the server isn't told it can ask")
+		}
+		typeText(h, "lost")
+		h.srv.take()
+		h.server(protocol.Message{Type: protocol.TypeFolderGone, ID: asked.ID, Tab: "was", Name: "Fix the kiln",
+			Text: "~/src/kiln-fix has gone. It can open in ~/src/kiln, the main folder of its repo.", Path: "/src/kiln"})
+		wantText(t, h, "Open Fix the kiln in another folder?", "kiln-fix has gone", "open it there", "leave it closed")
+		now := h.m.now().Add(offerArm)
+		h.m.now = func() time.Time { return now }
+		h.press("y") // a word still being typed isn't a yes
+		wantText(t, h, "Open Fix the kiln in another folder?")
+		h.rests()
+		h.press(map[bool]string{true: "y", false: "n"}[yes])
+		var sent []protocol.Message
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeReopen {
+				sent = append(sent, m)
+			}
+			if m.Type == protocol.TypeInput {
+				t.Errorf("yes %v: %q was typed somewhere", yes, m.Text)
+			}
+		}
+		if !yes {
+			if len(sent) != 0 {
+				t.Errorf("it opened all the same: %+v", sent)
+			}
+			continue
+		}
+		if len(sent) != 1 || sent[0].Tab != "was" || sent[0].Path != "/src/kiln" || sent[0].AskFolder || sent[0].ID == asked.ID {
+			t.Errorf("yes sent %+v", sent)
+		}
 	}
 }

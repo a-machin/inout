@@ -327,6 +327,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.awayCame(msg.Away)
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
+	case protocol.TypeFolderGone:
+		m.folderGone(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeClosingHold:

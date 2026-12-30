@@ -369,7 +369,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 			got.Undo = "act " + acts.CloseTab + " " + ask.Tab
 		}
 		if moved, ok := b["moved"].(string); ok {
-			got.Said += ", in the home folder as " + moved + " has gone"
+			got.Said += fmt.Sprintf(", in %s as %s has gone", b["folder"], moved)
 		}
 	}
 	return got, nil

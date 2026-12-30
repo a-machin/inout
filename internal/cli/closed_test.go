@@ -44,6 +44,8 @@ func TestTabReopen(t *testing.T) {
 			"inout tab reopen: it is already open in another tab (its id is above), so nothing was reopened\n"},
 		"folder gone": {[]string{"reopen"}, `{"id":"9c1e","existing":false,"moved":"/gone/dir"}`, `{"index":0}`, "9c1e\n",
 			"inout tab reopen: /gone/dir has gone, so it opened in the home folder\n"},
+		"folder gone, and which instead": {[]string{"reopen"}, `{"id":"9c1e","moved":"/gone/dir","folder":"/src/kiln"}`, `{"index":0}`, "9c1e\n",
+			"inout tab reopen: /gone/dir has gone, so it opened in /src/kiln\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := answeringJSON(t, tc.reply)
