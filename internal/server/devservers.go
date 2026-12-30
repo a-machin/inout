@@ -1103,7 +1103,12 @@ func devCommit(root string) string {
 // repo, or of any while the project has none. Else it's "". known is false when
 // git couldn't say.
 func (s *Server) devRoot(a devAsk) (root string, known bool) {
-	repo := s.devRepo(a.project)
+	return s.devRootIn(a, s.devRepo(a.project))
+}
+
+// devRootIn is devRoot with repo the project's, for one who needs that too: the
+// project may have it from a tab that's closing, so asked again it can differ.
+func (s *Server) devRootIn(a devAsk, repo string) (root string, known bool) {
 	for root = checkoutOf(a.Cwd); root != "" && repo != ""; root = checkoutOf(filepath.Dir(root)) {
 		main, answered := s.tabs.roots.of(root)
 		if !answered {
@@ -1324,14 +1329,14 @@ func isRealFolder(dir string) bool {
 // devPlace is the checkout a's server runs from, and its real folder: the
 // caller's checkout, else the project's repo.
 func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
-	root, known := a.tree, true
+	root, known, repo := a.tree, true, s.devRepo(a.project)
 	if root == "" {
-		root, known = s.devRoot(a)
+		root, known = s.devRootIn(a, repo)
 	}
 	if !known && !filepath.IsAbs(a.entry.Folder) {
 		return "", "", errSlowGit
 	}
-	if root = cmp.Or(root, s.devRepo(a.project)); a.entry.PerWorktree {
+	if root = cmp.Or(root, repo); a.entry.PerWorktree {
 		root = itsCheckout(root)
 	}
 	dir = a.entry.Dir(root)
