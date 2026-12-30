@@ -294,7 +294,7 @@ func TestAPortSomethingElseHas(t *testing.T) {
 	}
 	defer ln.Close()
 	_, _, err = w.do("dev-start", w.a, askYes, devArgs{Name: "web"})
-	if err == nil || !strings.Contains(err.Error(), "didn't start") || !strings.Contains(err.Error(), "process "+strconv.Itoa(os.Getpid())) {
+	if err == nil || !strings.Contains(err.Error(), "something else already answers") || !strings.Contains(err.Error(), "process "+strconv.Itoa(os.Getpid())) {
 		t.Errorf("said %v", err)
 	}
 	if w.started() != 0 {
@@ -339,6 +339,23 @@ func TestSessionsAreToldOfTheServers(t *testing.T) {
 	got := w.srv.devNote(w.ts.Get(w.a).Record)
 	if !strings.Contains(start(), got) || !strings.Contains(got, "web") || len(got)/4 > 60 {
 		t.Errorf("told %q (%d tokens or so)", got, len(got)/4)
+	}
+	var many []devservers.Entry
+	for i := range 20 {
+		many = append(many, devservers.Entry{Name: fmt.Sprintf("a-long-name-for-one-%04d", i), Command: []string{"true"}})
+	}
+	for _, n := range []int{5, 6, 20} {
+		w.srv.dev.change(func(d *devSaved) {
+			for _, e := range many[:n] {
+				agreeTo(d, w.project, e)
+			}
+		})
+		if err := devservers.Write(devListFile(w.project), many[:n]); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.srv.devNote(w.ts.Get(w.a).Record); len(got) > 240 || !strings.Contains(got, " more. ") {
+			t.Errorf("%d servers: told %q, %d characters", n, got, len(got))
+		}
 	}
 	w.srv.spend.Set(spend.Low)
 	if strings.Contains(start(), "dev servers") {
@@ -391,4 +408,150 @@ func TestTakingOneOffTheList(t *testing.T) {
 	if _, _, err := w.do("dev-start", w.a, askYes, devArgs{Name: "web"}); err == nil {
 		t.Error("one off the list was started")
 	}
+}
+
+// usersShell is a shell the user opened in the project.
+func (w *devWorld) usersShell() string {
+	w.t.Helper()
+	tab, err := w.ts.New("shell", w.repo, "", nil)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.ts.update(tab.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = w.project; return true })
+	if !w.srv.usersOwn(0, tab.Record.ID, nil) {
+		w.t.Fatal("the shell doesn't count as the user's")
+	}
+	return tab.Record.ID
+}
+
+// The user isn't asked about what they type themselves, but for a command that
+// has changed since they agreed to it.
+func TestTheUserIsShownAChangedCommandToo(t *testing.T) {
+	w := devWorldWith(t)
+	shell := w.usersShell()
+	e := w.entry()
+	if _, q, err := w.do("dev-add", shell, askNo, devArgs{Name: "web", Entry: &e}); err != nil || q != nil {
+		t.Fatalf("their own add: asked %+v, %v", q, err)
+	}
+	e.Command = append(e.Command, "--more")
+	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"dev-start", "dev-restart"} {
+		if _, q, err := w.do(op, shell, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "--more") {
+			t.Errorf("%s: asked %+v, %v", op, q, err)
+		}
+	}
+	if w.started() != 0 {
+		t.Error("it ran")
+	}
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if _, q, err := w.do("dev-stop", shell, askNo, devArgs{Name: "web"}); err != nil || q != nil {
+		t.Errorf("their own stop: asked %+v, %v", q, err)
+	}
+}
+
+// A yes is to the command the question had, and no other.
+func TestAYesIsToWhatWasShown(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	change := func(more string) {
+		e := w.entry()
+		e.Command = append(e.Command, more)
+		if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("--one")
+	raw, _ := json.Marshal(devArgs{Name: "web", Cwd: w.repo})
+	m := protocol.Message{Op: "dev-start", Caller: w.a, Args: raw}
+	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, raw); err != nil {
+		t.Fatal(err)
+	}
+	change("--two")
+	if _, err := w.srv.runFor(m, m.Op, raw); err != errChangedMeanwhile {
+		t.Errorf("a yes to --one with --two on the list: %v", err)
+	}
+	if w.started() != 0 {
+		t.Error("it ran")
+	}
+}
+
+// Whatever becomes of the list, what runs still shows and can be stopped.
+func TestOneThatRunsOutlivesItsPlaceOnTheList(t *testing.T) {
+	for name, text := range map[string]string{"taken off": `{"servers":[]}`, "a list that doesn't read": `{"servers":`} {
+		t.Run(name, func(t *testing.T) {
+			w := devWorldWith(t)
+			w.add()
+			w.must("dev-start", w.a, devArgs{Name: "web"})
+			w.isUp(w.a)
+			if err := os.WriteFile(devListFile(w.project), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if r := w.must("dev-list", w.a, devArgs{}); !strings.Contains(r.Text, "web is up") || !strings.Contains(r.Text, "list") {
+				t.Errorf("the list says %q", r.Text)
+			}
+			if infos := w.srv.serverInfos(w.project); len(infos) != 1 || infos[0].State != devUp {
+				t.Errorf("the window has %+v", infos)
+			}
+			if r := w.must("dev-stop", w.a, devArgs{Name: "web"}); r.State != devOff || devAnswers(w.port) {
+				t.Errorf("stopping it: %+v", r)
+			}
+		})
+	}
+}
+
+// InOut restarting as one starts leaves its tab with nothing noted of it.
+func TestAServerNothingWasNotedOf(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	w.srv.dev.change(func(d *devSaved) { delete(d.Runs, w.project) })
+	r := w.must("dev-start", w.b, devArgs{Name: "web"})
+	if !strings.Contains(r.Text, "nothing was started") || w.started() != 1 || w.serverTabs() != 1 {
+		t.Errorf("told %q, started %d times, %d tabs", r.Text, w.started(), w.serverTabs())
+	}
+}
+
+// One with no port has nothing to notice a second copy by but InOut's own note.
+func TestASecondCopyWithNoPort(t *testing.T) {
+	w := devWorldWith(t)
+	e := devservers.Entry{Name: "worker", Command: []string{"sleep", "120"}}
+	w.must("dev-add", w.a, devArgs{Name: "worker", Entry: &e})
+	for _, from := range []string{w.a, w.b, w.b} {
+		if r := w.must("dev-start", from, devArgs{Name: "worker"}); r.State != devUp {
+			t.Errorf("%+v", r)
+		}
+	}
+	if n := w.serverTabs(); n != 1 {
+		t.Errorf("%d tabs", n)
+	}
+	// Closed by hand and asked for at once, it's started again, once.
+	run, _ := w.srv.dev.run(w.project, "worker")
+	w.ts.Close(run.Tab)
+	w.must("dev-start", w.b, devArgs{Name: "worker"})
+	now, _ := w.srv.dev.run(w.project, "worker")
+	if n := w.serverTabs(); n != 1 || now.Tab == run.Tab {
+		t.Errorf("%d tabs, and the tab was %s and is %s", n, run.Tab, now.Tab)
+	}
+}
+
+func TestASessionStillComingBackUsesItsServer(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	run, _ := w.srv.dev.run(w.project, "web")
+	run.Users = append(run.Users, "coming")
+	w.ts.mu.Lock()
+	w.ts.pending["coming"] = store.TabRecord{ID: "coming", Name: "Menu page", Renamed: true, ProjectID: w.project, Kind: "claude"}
+	w.ts.returning["coming"] = true
+	w.ts.mu.Unlock()
+	if got := w.srv.devOthers(run, w.b); len(got) != 1 || got[0] != "Menu page" {
+		t.Errorf("others are %q", got)
+	}
+	w.ts.mu.Lock()
+	delete(w.ts.pending, "coming")
+	delete(w.ts.returning, "coming")
+	w.ts.mu.Unlock()
 }

@@ -4,7 +4,7 @@ Each project has a list of the programs it needs running, such as its site. InOu
 
 The moment it's for: three sessions have each started their own copy of the site on three ports, the Mac is crawling, and nobody knows which one has the fix in it.
 
-Token use: one line as a session starts, only in a project with a server Ash has agreed to, at most 60 tokens on high and none on low, where SERVERS says it's off. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "stops": a session on low can still run `inout dev`.
+Token use: one line as a session starts (and again after it's cleared, compacted or resumed), only in a project with a server Ash has agreed to, at most 60 tokens on high and none on low, where SERVERS says it's off. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "stops": a session on low can still run `inout dev`.
 
 ## The limits, set before building
 
@@ -52,7 +52,9 @@ That isn't your checkout, which is ~/recipe (main), so your changes aren't in it
 
 **One at a time.** Looking for a running one and starting one are done under one lock for each server, so two sessions asking at once get the same one. While InOut is still bringing tabs back after a restart, a server's tab counts as there.
 
-**A port that's taken.** If something InOut didn't start answers on the port, nothing is started. The answer says which program it is, its process id and its folder, where that can be told. Without this, many dev servers quietly take the next port, which is how the three copies come about.
+**One that's off the list but running** still shows, and can be stopped. A server's tab InOut has nothing noted about, as it restarted just as one was started, is noted again from the tab.
+
+**A port that's taken.** If something else answers on the port, nothing is started. The answer says which of InOut's servers has it, or which program, its process id and its folder, where that can be told. Without this, many dev servers quietly take the next port, which is how the three copies come about.
 
 **Whether it's up.** With a port, it's up when something accepts a connection there. InOut looks once a second while it starts, for two minutes at most, and then only when someone asks. With no port, it's up while its program runs. When the program ends, InOut hears it from the tab and keeps the exit status and the last lines it wrote.
 

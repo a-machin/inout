@@ -42,6 +42,10 @@ var (
 // devGroup is the group the servers' tabs are in.
 const devGroup = "Servers"
 
+// devNamesLength is about how long the servers' names can be together in what a
+// session is told as it starts, which keeps that under 60 tokens.
+const devNamesLength = 70
+
 // devLastLines is how much of what a server wrote is kept once it has ended.
 const devLastLines = 8
 
@@ -83,6 +87,7 @@ type devList struct {
 	lists    map[string][]devservers.Entry // each project's, as last read
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
+	shown    sync.Map                      // op and tab -> the entry the user was last asked about
 	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
 	saves    int // under mu
@@ -194,13 +199,11 @@ func (s *Server) readDevLists() {
 		return
 	}
 	for _, p := range s.work.List() {
-		if p.Archived {
-			continue
-		}
-		list, err := s.devServers(p.ID)
+		list, err := s.devServers(p.ID) // an archived one's too, as it can come back
 		if err != nil {
 			log.Printf("server: %s's dev servers: %v", p.ID, err)
 		}
+		s.adoptDev(p.ID, list)
 		for _, e := range list {
 			if r, ok := s.dev.run(p.ID, e.Name); ok && s.devLive(r) && !r.Up {
 				s.watchDev(p.ID, r)
@@ -219,6 +222,66 @@ func (s *Server) devServers(project string) ([]devservers.Entry, error) {
 	s.dev.lists[project] = list
 	s.dev.mu.Unlock()
 	return list, nil
+}
+
+// withRunning is list with those that run and aren't on it any more, by name.
+func (s *Server) withRunning(project string, list []devservers.Entry) []devservers.Entry {
+	s.dev.mu.Lock()
+	var gone []devRun
+	for name, r := range s.dev.saved.Runs[project] {
+		if _, on := devservers.Find(list, name); !on {
+			gone = append(gone, *r)
+		}
+	}
+	s.dev.mu.Unlock()
+	gone = slices.DeleteFunc(gone, func(r devRun) bool { return !s.devLive(r) })
+	slices.SortFunc(gone, func(a, b devRun) int { return strings.Compare(a.Entry.Name, b.Entry.Name) })
+	out := slices.Clone(list)
+	for _, r := range gone {
+		out = append(out, r.Entry)
+	}
+	return out
+}
+
+// adoptDev notes the servers of project that run in a tab nothing is noted
+// about: InOut restarted just as one was started, or what was kept was lost.
+func (s *Server) adoptDev(project string, list []devservers.Entry) {
+	for _, t := range s.tabs.Listed() {
+		r := t.Record
+		if r.Server == "" || r.ProjectID != project || s.dev.knows(r.ID) {
+			continue
+		}
+		e, ok := devservers.Find(list, r.Server)
+		if !ok {
+			e = devservers.Entry{Name: r.Server, Command: []string{"(not known)"}}
+		}
+		root := checkoutOf(r.Cwd)
+		run := devRun{Tab: r.ID, Entry: e, Root: root, Dir: r.Cwd, Branch: branchOf(root), By: "a session before InOut restarted", At: r.Created}
+		s.dev.mu.Lock()
+		if was := s.dev.saved.Runs[project][e.Name]; was == nil || was.Ended || s.tabs.ended(was.Tab) {
+			if s.dev.saved.Runs[project] == nil {
+				s.dev.saved.Runs[project] = map[string]*devRun{}
+			}
+			s.dev.saved.Runs[project][e.Name] = &run
+		}
+		write := s.dev.saveLocked()
+		s.dev.mu.Unlock()
+		write()
+	}
+}
+
+// knows is whether some run is in tab.
+func (d *devList) knows(tab string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, runs := range d.saved.Runs {
+		for _, r := range runs {
+			if r.Tab == tab {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // devLive is whether r's program is running, or its tab is still to be brought
@@ -344,6 +407,7 @@ func (s *Server) serverInfos(project string) []protocol.ServerInfo {
 	s.dev.mu.Lock()
 	list := s.dev.lists[project]
 	s.dev.mu.Unlock()
+	list = s.withRunning(project, list)
 	var out []protocol.ServerInfo
 	for _, e := range list {
 		state, r := s.devState(project, e.Name)
@@ -379,10 +443,15 @@ func (s *Server) devNote(r store.TabRecord) string {
 	if len(names) == 0 {
 		return ""
 	}
-	if n := len(names); n > 5 {
-		names = append(names[:4], fmt.Sprintf("and %d more", n-4))
+	said := names[0]
+	for i, name := range names[1:] {
+		if len(said)+len(name) > devNamesLength {
+			said += fmt.Sprintf(" and %d more", len(names)-1-i)
+			break
+		}
+		said += ", " + name
 	}
-	return s.spend.Text(spend.DevServers, "This project's dev servers: "+strings.Join(names, ", ")+
+	return s.spend.Text(spend.DevServers, "This project's dev servers: "+said+
 		". Don't start your own copy: `inout dev start <name>` gives you the one that's running, or starts it.", "")
 }
 
@@ -450,11 +519,21 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 		return a, errors.New("this tab isn't in a project, and dev servers are a project's")
 	}
 	list, err := s.devServers(a.project)
-	if err != nil {
+	s.adoptDev(a.project, list)
+	switch r, had := s.dev.run(a.project, a.Name); {
+	case op == "dev-list":
+		return a, nil // which says it itself
+	case (op == "dev-get" || op == "dev-stop") && had && s.devLive(r):
+		if e, on := devservers.Find(list, a.Name); on {
+			a.entry = e
+		} else {
+			a.entry = r.Entry // it runs, whatever has become of the list
+		}
+		return a, nil
+	case err != nil:
 		return a, err
 	}
 	switch op {
-	case "dev-list":
 	case "dev-add":
 		if a.Entry == nil {
 			return a, errors.New("dev-add needs a server")
@@ -483,10 +562,31 @@ const devAddHint = `"inout dev add web --port 5173 -- npm run dev" puts one on i
 
 // devNeeds is a refusal that the user's yes takes away, nil when they have said it.
 func (s *Server) devNeeds(a devAsk, why string) error {
-	if a.user || s.hasYes(a.op, a.from) {
+	if a.user {
 		return nil
 	}
-	return needsYes{error: errors.New(why)}
+	return s.devYes(a, why)
+}
+
+// devYes is devNeeds for what the user has to have seen, whoever typed the call:
+// the yes counts only for the server as the question had it.
+func (s *Server) devYes(a devAsk, why string) error {
+	if !s.hasYes(a.op, a.from) {
+		return needsYes{error: errors.New(why)}
+	}
+	if shown, ok := s.dev.shown.Load(a.op + " " + a.from); !ok || !shown.(devservers.Entry).Same(a.entry) {
+		return errChangedMeanwhile
+	}
+	return nil
+}
+
+// devAgreed is whether the user has said yes to a's server as it is now, and
+// else the refusal their yes takes away.
+func (s *Server) devAgreed(a devAsk) error {
+	if s.dev.agreed(a.project, a.entry) {
+		return nil
+	}
+	return s.devYes(a, "the user hasn't agreed to it as it is on the list now")
 }
 
 // devOthers is the names of the sessions using r besides a's.
@@ -496,16 +596,20 @@ func (s *Server) devOthers(r devRun, but string) []string {
 		if id == but {
 			continue
 		}
-		if t := s.tabs.Get(id); t != nil {
-			out = append(out, tabTitle(t.Record))
+		// One still to be brought back after a restart uses it too.
+		if r, ok := s.tabs.listedRecord(id); ok {
+			out = append(out, tabTitle(r))
+		} else if !s.tabs.ended(id) {
+			out = append(out, "a session that isn't back yet")
 		}
 	}
 	return out
 }
 
 func (s *Server) listDev(a devAsk) (devReply, error) {
-	list, err := s.devServers(a.project)
-	if err != nil {
+	on, err := s.devServers(a.project)
+	list := s.withRunning(a.project, on)
+	if err != nil && len(list) == 0 {
 		return devReply{}, err
 	}
 	if len(list) == 0 {
@@ -514,11 +618,17 @@ func (s *Server) listDev(a devAsk) (devReply, error) {
 	var out []string
 	for _, e := range list {
 		a.Name, a.entry = e.Name, e
-		got, err := s.getDev(a)
-		if err != nil {
-			return devReply{}, err
+		got, failed := s.getDev(a)
+		if failed != nil {
+			return devReply{}, failed
+		}
+		if _, listed := devservers.Find(on, e.Name); !listed && err == nil {
+			got.Text += "\nIt isn't on the list any more."
 		}
 		out = append(out, got.Text)
+	}
+	if err != nil {
+		out = append(out, "The list can't be read: "+err.Error())
 	}
 	return devReply{Text: strings.Join(out, "\n\n")}, nil
 }
@@ -573,7 +683,7 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		b.WriteString("\nIts entry on the list has changed since it started.")
 	}
 	others := s.devOthers(r, a.caller)
-	if root := s.devRoot(a); root != "" && r.Root != "" && root != r.Root {
+	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root {
 		fmt.Fprintf(&b, "\nThat isn't your checkout, which is %s (%s), so your changes aren't in it. \"inout dev restart %s\" runs it from yours.", short(root), branchOf(root), a.Name)
 		if len(others) > 0 {
 			b.WriteString(" The user would be asked first, as others are using it.")
@@ -597,18 +707,23 @@ func devCommit(root string) string {
 }
 
 // devRoot is the checkout a's caller is in, when it's one of the project's
-// repo, or of any while the project has none. Else it's "".
-func (s *Server) devRoot(a devAsk) string {
-	root := checkoutOf(a.Cwd)
+// repo, or of any while the project has none. Else it's "". known is false when
+// git couldn't say.
+func (s *Server) devRoot(a devAsk) (root string, known bool) {
+	root = checkoutOf(a.Cwd)
 	if root == "" {
-		return ""
+		return "", true
 	}
 	if repo := s.devRepo(a.project); repo != "" {
-		if main, _ := s.tabs.roots.of(root); !sameDir(main, repo) {
-			return ""
+		main, answered := s.tabs.roots.of(root)
+		if !answered {
+			return "", false
+		}
+		if !sameDir(main, repo) {
+			return "", true
 		}
 	}
-	return root
+	return root, true
 }
 
 func (s *Server) devRepo(project string) string {
@@ -660,10 +775,8 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 		got.Text += "\nIt was running already, so nothing was started."
 		return got, err
 	}
-	if !s.dev.agreed(a.project, a.entry) {
-		if err := s.devNeeds(a, "the user hasn't agreed to it as it is on the list now"); err != nil {
-			return devReply{}, err
-		}
+	if err := s.devAgreed(a); err != nil {
+		return devReply{}, err
 	}
 	return s.launchDev(a, nil)
 }
@@ -673,8 +786,11 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 	defer s.dev.turn(a.project, a.Name)()
 	r, had := s.dev.run(a.project, a.Name)
 	live := had && s.devLive(r)
-	if !s.dev.agreed(a.project, a.entry) || live && len(s.devOthers(r, a.caller)) > 0 {
-		if err := s.devNeeds(a, "other sessions are using it, or it has changed on the list"); err != nil {
+	if err := s.devAgreed(a); err != nil {
+		return devReply{}, err
+	}
+	if live && len(s.devOthers(r, a.caller)) > 0 {
+		if err := s.devNeeds(a, "other sessions are using it"); err != nil {
 			return devReply{}, err
 		}
 	}
@@ -742,7 +858,11 @@ func (s *Server) useDev(a devAsk) {
 // devPlace is the checkout a's server runs from, and its folder: the caller's
 // checkout, else the project's repo.
 func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
-	root = cmp.Or(s.devRoot(a), s.devRepo(a.project))
+	root, known := s.devRoot(a)
+	if !known && !filepath.IsAbs(a.entry.Folder) {
+		return "", "", errors.New("git was too slow to say which checkout this is, so nothing was changed: try again")
+	}
+	root = cmp.Or(root, s.devRepo(a.project))
 	dir = a.entry.Dir(root)
 	if filepath.IsAbs(a.entry.Folder) {
 		root = checkoutOf(dir)
@@ -764,7 +884,10 @@ func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
 		return devReply{}, err
 	}
 	if port := a.entry.Port; port != 0 && s.devTaken(port) {
-		return devReply{}, fmt.Errorf("something InOut didn't start already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
+		if of := s.devOnPort(port); of != "" {
+			return devReply{}, fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
+		}
+		return devReply{}, fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
 			port, portHolder(port), a.Name)
 	}
 	// What the user agreed to is kept only now, as this is what they said yes to.
@@ -794,6 +917,30 @@ func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
 	s.watchDev(a.project, run)
 	s.resendTabs()
 	return s.getDev(a)
+}
+
+// devOnPort is the dev server InOut runs on port, in words, or "".
+func (s *Server) devOnPort(port int) string {
+	type found struct {
+		project string
+		run     devRun
+	}
+	var on []found
+	s.dev.mu.Lock()
+	for project, runs := range s.dev.saved.Runs {
+		for _, r := range runs {
+			if r.Entry.Port == port {
+				on = append(on, found{project, *r})
+			}
+		}
+	}
+	s.dev.mu.Unlock()
+	for _, f := range on {
+		if s.devLive(f.run) {
+			return fmt.Sprintf("%s's dev server %s", s.projectWords(f.project), f.run.Entry.Name)
+		}
+	}
+	return ""
 }
 
 // devTaken is whether port still answers after the moment one that has just
@@ -917,6 +1064,7 @@ func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (que
 		if err != nil {
 			return q, err
 		}
+		s.dev.shown.Store(op+" "+r.ID, a.entry)
 		in := s.projectWords(a.project)
 		run, had := s.dev.run(a.project, a.Name)
 		var using []string

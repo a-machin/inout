@@ -2058,6 +2058,13 @@ func (ts *Tabs) exited(id, how string) { ts.drop(id, false, how) }
 func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	if e != nil && e.tab.Record.Server != "" && !e.nextServers {
+		// Before it's unlisted, or for a moment nobody would know why it went.
+		ts.mu.Unlock()
+		ts.tellServerEnded(e, how)
+		ts.mu.Lock()
+		e = ts.tabs[id]
+	}
 	var closed closedTab
 	failed, again := false, false // its resume did, and it was the second try
 	if e != nil && e.nextServers {
@@ -2086,9 +2093,6 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 		return
 	}
 	removePinFile(e.tab.Record)
-	if e.tab.Record.Server != "" {
-		ts.tellServerEnded(e, how)
-	}
 	ts.recordClosed(closed)
 	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
 		ts.dropped(e)
