@@ -242,9 +242,13 @@ func (w *waitList) change(id string, save bool, f func(*wait)) bool {
 
 // waitsShown is tab's waits for a window.
 func (s *Server) waitsShown(tab string) []protocol.Wait {
+	waits := s.waits.of(tab)
+	if len(waits) == 0 {
+		return nil // most tabs, each time the list is sent
+	}
 	var out []protocol.Wait
 	held := s.waitsHeld(tab)
-	for _, w := range s.waits.of(tab) {
+	for _, w := range waits {
 		out = append(out, protocol.Wait{ID: w.ID, What: w.What, On: w.On, Branch: strings.TrimPrefix(w.Ref, "refs/heads/"),
 			Since: w.Since, Until: w.Until, Ended: w.Answer != "", Held: w.Answer != "" && held})
 	}
