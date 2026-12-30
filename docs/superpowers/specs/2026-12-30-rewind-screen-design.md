@@ -53,19 +53,19 @@ Agents can't read them. `read_tab` stays as it was, there is no MCP tool or comm
 
 ## What it may cost, and what it does
 
-Measured on an M3 Pro that was busy with other sessions' tests, with a made-up program that redraws like Claude 12 times a second at 160 by 50. Typing, drawing and a step back are from the finished code against the main it merged (08d2858b): 12 runs of each, taken in turn, and the middle one given. The memory figures were taken again after that merge, and the idle and processor ones before it.
+Measured on an M3 Pro that was busy with other sessions' tests, with a made-up program that redraws like Claude 12 times a second at 160 by 50. Typing is 12 runs at ac821a54 against main 8e78527f, and drawing 24 at 53a891fc against main 9bf8e992, taken in turn, with the middle one given. A step back is from the first of those too. The memory figures were taken at 53864bdd, and the idle and processor ones before any merge with main.
 
 | | Limit | Measured |
 | --- | --- | --- |
-| A key to the screen, beside a session printing | within 5% | 13.6 ms before, 13.9 ms after (+2.1%). On average 1.8% quicker, so it's within what runs differ by |
-| The same: nothing printing, four tabs printing off screen, the session typed into printing flat out | within 5% | -1.7%, -1.7%, -0.1% |
-| Drawing the whole window | within 5% | 0.99 ms before, 1.00 ms after (+1.0%) |
+| A key to the screen, beside a session printing | within 5% | 13.2 ms before, 13.3 ms after (+0.8%), and 2.6% quicker on average, so it's within what runs differ by |
+| The same: nothing printing, four tabs printing off screen, the session typed into printing flat out | within 5% | +2.2%, 0.0%, +1.0%, and on average -1.1%, -0.5%, +1.1% |
+| Drawing the whole window | within 5% | 1.24 ms before, 1.28 ms after (+3.0%, +0.2% on average). With 500 notes 1.31 and 1.29 (-1.3%). 12 earlier runs gave +0.6% and, with notes, +10%, which 24 on a like-for-like build didn't |
 | Processor, a tab redrawing steadily | under 1% of one | 0.3% off screen, at most 0.5% for a program that never stops. Nothing measurable on screen |
 | Processor, idle | 0 | Eleven idle shells and an open window for ten minutes: 1.07 s in all on main, 1.06 s with this, side by side |
 | Memory, 50 tabs all redrawing for ten minutes | 100 MB | 91 MB, and they go back 7.8 minutes, not ten |
 | How far back | ten minutes | 10 for a quiet tab, 9.6 for one session at work (2.4 MB), 7.8 with 50 at work, 34 seconds for a program that changes every row twelve times a second (its 4 MB is full). At the earliest the bar says how long ago it was and that earlier ones have gone |
 | Memory, a tab | 4 MB | capped at 4 MB. Those 50 took 1.8 MB each |
-| A step back | 50 ms | 2.1 ms in the window with its drawing, and 0.002 ms in the server, less the trip between them |
+| A step back | 50 ms | 2.3 ms in the window with its drawing, and 0.003 ms in the server, less the trip between them |
 
 ## Approaches not taken
 
