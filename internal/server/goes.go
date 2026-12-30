@@ -1,0 +1,632 @@
+package server
+
+// This file is several goes at one job (internal/goes): two to four sessions
+// started on it at once, each going about it differently in a worktree of its
+// own, which the user compares and picks from. It costs several times one
+// session, so only the user starts a set, or says yes to an agent's, each time
+// and whichever agent it is. Nothing here merges anything or closes a session
+// by itself.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/conversation"
+	"github.com/AaronMachin/inout/internal/gitstate"
+	"github.com/AaronMachin/inout/internal/goes"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const (
+	// goesKept is how long a set with no session open is kept after it was made.
+	goesKept = 7 * 24 * time.Hour
+	// goReplyMost is how much of a reply a card is sent.
+	goReplyMost = 4000
+	// goLookWait is the most time git gets for one look at a go.
+	goLookWait = 10 * time.Second
+)
+
+// goSet is a set as it's saved. It's only ever changed under goesList.mu.
+type goSet struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Job     string  `json:"job"`
+	Project string  `json:"project,omitempty"`
+	From    string  `json:"from"` // the commit the goes started from
+	Made    int64   `json:"made"` // unix seconds
+	Picked  int     `json:"picked,omitempty"`
+	Goes    []goRow `json:"goes"`
+}
+
+// goRow is one go. Tab is "" until its session has started.
+type goRow struct {
+	Tab    string `json:"tab,omitempty"`
+	Way    string `json:"way"`
+	Branch string `json:"branch"`
+	Dir    string `json:"dir"`
+
+	seen protocol.Go // what the last look found
+}
+
+// goesList is every set, the newest last.
+type goesList struct {
+	mu       sync.Mutex
+	sets     []*goSet
+	starting sync.Mutex // one set at a time
+	sending  sync.Mutex // so nothing older goes to a window last
+}
+
+func goesFile() string { return filepath.Join(paths.StateDir(), "goes.json") }
+
+func (s *Server) loadGoes() {
+	b, err := os.ReadFile(goesFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var sets []*goSet
+	if err == nil {
+		err = json.Unmarshal(b, &sets)
+	}
+	if err != nil {
+		log.Printf("server: can't read %s, so which sessions were goes at one job is lost: %v", goesFile(), err)
+		return
+	}
+	s.goes.mu.Lock()
+	s.goes.sets = slices.DeleteFunc(sets, func(x *goSet) bool { return x == nil })
+	s.goes.mu.Unlock()
+}
+
+// changeGoes makes a change to the sets, saves them and tells every window.
+func (s *Server) changeGoes(f func(g *goesList) error) error {
+	g := &s.goes
+	g.mu.Lock()
+	err := f(g)
+	if err == nil {
+		var b []byte
+		if b, err = json.Marshal(g.sets); err == nil {
+			err = store.WriteFile(goesFile(), b)
+		}
+	}
+	g.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.goesNews()
+	return nil
+}
+
+// find is set id. g.mu must be held.
+func (g *goesList) find(id string) *goSet {
+	if i := slices.IndexFunc(g.sets, func(x *goSet) bool { return x.ID == id }); i >= 0 {
+		return g.sets[i]
+	}
+	return nil
+}
+
+// together reports whether the worktrees at a and b are goes of one set, which
+// change the same places on purpose.
+func (s *Server) together(a, b string) bool {
+	s.goes.mu.Lock()
+	defer s.goes.mu.Unlock()
+	return slices.ContainsFunc(s.goes.sets, func(x *goSet) bool {
+		in := func(dir string) bool {
+			return slices.ContainsFunc(x.Goes, func(r goRow) bool { return r.Dir == dir })
+		}
+		return in(a) && in(b)
+	})
+}
+
+// goTab is the open session of r: the one it started in, else one in its
+// folder, as a closed one that's opened again is another tab.
+func (s *Server) goTab(r goRow) *Tab {
+	if t := s.tabs.Get(r.Tab); t != nil {
+		return t
+	}
+	for _, t := range s.tabs.List() {
+		if c := t.Record; (c.Kind == "claude" || c.Kind == agentKind) && c.InBar() && sameplace.Real(c.Cwd) == r.Dir {
+			return t
+		}
+	}
+	return nil
+}
+
+// goesPlan is a set that can be started: what's asked for, and where.
+type goesPlan struct {
+	goes.Ask
+	opener  string // the agent's tab, "" for the user
+	project string
+	root    string // the checkout it's asked from
+	main    string // the repo's main checkout, which the worktrees go beside
+	on      string // the branch root is on, "" for none
+}
+
+// planGoes is a as it would be started from folder cwd, or why it can't be.
+// It changes nothing.
+func planGoes(a goes.Ask, opener, project, cwd string) (p goesPlan, err error) {
+	if p.Ask, err = a.Tidy(); err != nil {
+		return p, err
+	}
+	p.opener, p.project = opener, project
+	root, repo := sameplace.Find(cwd)
+	if root == "" {
+		return p, errors.New("each go has a worktree of its own, so it has to start in a git repo")
+	}
+	p.root, p.main = root, root
+	if filepath.Base(repo) == ".git" {
+		p.main = filepath.Dir(repo)
+	}
+	if _, err := gitSays(context.Background(), root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
+		return p, errors.New("the repo has no commit to start from yet")
+	}
+	p.on = branchOf(root)
+	for n := range p.Ways {
+		branch := goes.Branch(p.Name, n+1)
+		if _, err := gitSays(context.Background(), root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+			return p, fmt.Errorf("there's a branch %s already: use another name", branch)
+		}
+		if dir := p.main + "-" + branch; there(dir) {
+			return p, fmt.Errorf("there's a folder %s already: use another name", dir)
+		}
+	}
+	return p, nil
+}
+
+// question is what the user is asked before p starts, theirs or an agent's.
+func (s *Server) goesQuestion(p goesPlan) questionArgs {
+	n := len(p.Ways)
+	var ways, prompts strings.Builder
+	for i, w := range p.Ways {
+		fmt.Fprintf(&ways, "%d. %s\n", i+1, w)
+		branch := goes.Branch(p.Name, i+1)
+		fmt.Fprintf(&prompts, "\n\nWhat go %d is told:\n%s", i+1, goes.Prompt(p.Ask, i+1, p.main+"-"+branch, branch))
+	}
+	why := ""
+	switch p.Size {
+	case goes.Small:
+		why = "\n\nIt says one go is small."
+	case goes.Large:
+		why = "\n\nIt says the job is large, and that you said about it: “" + p.Direction + "”"
+	}
+	from := "the last commit there"
+	if p.on != "" {
+		from = p.on
+	}
+	cost := "It costs " + goes.Times(n) + ". Each works in a folder and branch of its own, from " + from + ". Nothing is merged, and you pick one."
+	q := questionArgs{
+		Title: fmt.Sprintf("Start %d sessions on %s, each going about it differently?", n, p.Name),
+		Yes:   "start " + strconv.Itoa(n),
+		Body:  cutTo(strings.Join(strings.Fields(p.Job), " "), 160) + "\n" + strings.TrimSpace(ways.String()) + why + "\n\n" + cost,
+	}
+	q.now = s.goesNow(p)
+	q.Whole = q.Body + "\n\n" + q.now + prompts.String()
+	return q
+}
+
+// cutTo is s cut to n characters.
+func cutTo(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return strings.TrimSpace(string(r[:n-1])) + "…"
+	}
+	return s
+}
+
+// goesNow is what counts in saying yes and can change meanwhile: who is at
+// work, the week's usage, and what the goes won't have.
+func (s *Server) goesNow(p goesPlan) string {
+	n := len(s.tabsWhere(func(r store.TabRecord) bool {
+		return r.Kind == "claude" && r.Claude != nil && r.PanelOf == "" && finishDoes(r, false) == protocol.FinishWorking
+	}))
+	said := "No session is working now, so it would make " + strconv.Itoa(len(p.Ways)) + "."
+	if n > 0 {
+		said = plural(n, "session") + map[bool]string{true: " is", false: " are"}[n == 1] + " working now, so it would make " + strconv.Itoa(n+len(p.Ways)) + "."
+	}
+	if u, unseen := s.usageNow(); unseen == "" {
+		said += fmt.Sprintf(" The week is at %d%%.", int(u.Week))
+	}
+	if s.spend.Level() == spend.Low {
+		said += " InOut's token use is low."
+	}
+	home, _ := os.UserHomeDir()
+	if g, err := gitstate.Of(context.Background(), p.root, home); err == nil && g.Files > 0 {
+		said += " " + plural(g.Files, "file") + " in " + filepath.Base(p.root) + map[bool]string{true: " isn't", false: " aren't"}[g.Files == 1] + " committed, so the goes won't have that work."
+	}
+	return said
+}
+
+// startGoes starts p, which the user has said yes to, and gives its set. The
+// worktrees are all made before any session starts, and with one that can't be
+// they're all taken away again.
+func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
+	s.goes.starting.Lock()
+	defer s.goes.starting.Unlock()
+	if s.budgetStopped(p.project) {
+		return started, errors.New("the project is stopped by its budget for this week")
+	}
+	choice, err := s.chooseForAgent(agent.Pick{}, roles.Role{}, p.project)
+	if err != nil {
+		return started, err
+	}
+	at, err := gitSays(context.Background(), p.root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil {
+		return started, errors.New("the repo has no commit to start from")
+	}
+	set := &goSet{ID: newID(), Name: p.Name, Job: p.Job, Project: p.project, From: strings.TrimSpace(at), Made: s.now().Unix()}
+	for i, way := range p.Ways {
+		branch := goes.Branch(p.Name, i+1)
+		dir, err := addWorktree(p.main, branch, set.From)
+		if err != nil {
+			for _, r := range set.Goes {
+				dropWorktree(p.main, r.Dir, r.Branch, set.From)
+			}
+			return started, fmt.Errorf("go %d couldn't have a worktree, so none was started: %w", i+1, err)
+		}
+		set.Goes = append(set.Goes, goRow{Way: way, Branch: branch, Dir: sameplace.Real(dir)})
+	}
+	var over []string
+	for _, x := range s.goesCopy() {
+		if s.goesOver(x) {
+			over = append(over, x.ID)
+		}
+	}
+	rows := slices.Clone(set.Goes) // set is everybody's from here
+	// Saved first, so that no session of it is ever without its set.
+	if err := s.changeGoes(func(g *goesList) error {
+		g.sets = append(slices.DeleteFunc(g.sets, func(x *goSet) bool { return slices.Contains(over, x.ID) }), set)
+		return nil
+	}); err != nil {
+		for _, r := range rows {
+			dropWorktree(p.main, r.Dir, r.Branch, set.From)
+		}
+		return started, fmt.Errorf("the set couldn't be saved, so none was started: %w", err)
+	}
+	for i := range p.Ways {
+		r, c := rows[i], choice
+		// They're the user's to close, whoever asked for them.
+		tab, err := s.tabs.Open(p.opener, Opening{Kind: "claude", Cwd: r.Dir, Name: goes.TabName(p.Name, r.Way, i+1),
+			Prompt: s.spend.Text(spend.Goes, goes.Prompt(p.Ask, i+1, r.Dir, r.Branch), ""),
+			Group:  p.Name, Under: p.opener != "", Project: p.project, Unowned: true, Choice: &c})
+		if err != nil {
+			return s.goSetNow(set.ID), fmt.Errorf("go %d of %d didn't start, and neither did any after it: %w", i+1, len(p.Ways), err)
+		}
+		if err := s.changeGoes(func(*goesList) error { set.Goes[i].Tab = tab.Record.ID; return nil }); err != nil {
+			log.Printf("server: can't save which session is go %d: %v", i+1, err)
+		}
+	}
+	return s.goSetNow(set.ID), nil
+}
+
+// goSetNow is set id as it is, empty for none.
+func (s *Server) goSetNow(id string) goSet {
+	sets := s.goesCopy()
+	if i := slices.IndexFunc(sets, func(x goSet) bool { return x.ID == id }); i >= 0 {
+		return sets[i]
+	}
+	return goSet{}
+}
+
+// goesOver reports whether set x can be forgotten: it's a week old and none of
+// its sessions is open. Its branches and folders stay.
+func (s *Server) goesOver(x goSet) bool {
+	return s.now().Sub(time.Unix(x.Made, 0)) > goesKept && !slices.ContainsFunc(x.Goes, func(r goRow) bool { return s.goTab(r) != nil })
+}
+
+// dropWorktree takes away a worktree made a moment ago, and its branch while
+// that is still at from. Git keeps a folder that has anything new in it.
+func dropWorktree(repo, dir, branch, from string) {
+	ctx := context.Background()
+	if _, err := gitSays(ctx, repo, "worktree", "remove", dir); err != nil {
+		log.Printf("server: can't take away the worktree %s: %v", dir, err)
+		return
+	}
+	if _, err := gitSays(ctx, repo, "update-ref", "-d", "refs/heads/"+branch, from); err != nil {
+		log.Printf("server: can't take away the branch %s: %v", branch, err)
+	}
+}
+
+// goesArgs is what the goes call is sent. Do is "start" or "list".
+type goesArgs struct {
+	Do string `json:"do"`
+	goes.Ask
+	Cwd string `json:"cwd,omitempty"`
+}
+
+func (s *Server) registerGoes() {
+	s.calls["goes"] = func(caller string, raw json.RawMessage) (any, error) {
+		p, a, err := s.agentsGoes(caller, raw)
+		switch {
+		case err != nil:
+			return nil, err
+		case a.Do == "list":
+			return s.listGoes(p.project), nil
+		case !s.hasYes("goes", caller):
+			return nil, needsYes{error: errors.New("only the user can say yes to several sessions on one job, in InOut's window")}
+		}
+		set, err := s.startGoes(p)
+		if err != nil {
+			return nil, err
+		}
+		return fmt.Sprintf("Started %d goes at %s:\n%s\nThe user compares them and picks one in InOut's window. inout goes list says how they're getting on and which was picked. Don't merge or close any before that.",
+			len(set.Goes), set.Name, s.goLines(set)), nil
+	}
+}
+
+// agentsGoes is what an agent asks for, checked, but not that the user has
+// said yes.
+func (s *Server) agentsGoes(caller string, raw json.RawMessage) (p goesPlan, a goesArgs, err error) {
+	if err = json.Unmarshal(raw, &a); err != nil {
+		return p, a, err
+	}
+	r, err := s.callerRecord("goes", caller)
+	if err != nil {
+		return p, a, err
+	}
+	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+		p.project = t.Record.ProjectID
+	}
+	switch a.Do {
+	case "list":
+		return p, a, nil
+	case "start":
+	default:
+		return p, a, fmt.Errorf("goes does start or list, not %q", a.Do)
+	}
+	if p, err = planGoes(a.Ask, caller, p.project, cmp.Or(a.Cwd, r.Cwd)); err != nil {
+		return p, a, err
+	}
+	return p, a, p.WorthIt()
+}
+
+func askToStartGoes(s *Server, r store.TabRecord, raw json.RawMessage) (questionArgs, error) {
+	p, _, err := s.agentsGoes(r.ID, raw)
+	if err != nil {
+		return questionArgs{}, err
+	}
+	return s.goesQuestion(p), nil
+}
+
+// listGoes is a project's sets as an agent reads them.
+func (s *Server) listGoes(project string) string {
+	var out []string
+	for _, x := range s.goesCopy() {
+		if x.Project == project {
+			picked := "none picked yet"
+			if x.Picked > 0 {
+				picked = "the user picked go " + strconv.Itoa(x.Picked)
+			}
+			out = append(out, x.Name+": "+picked+"\n"+s.goLines(x))
+		}
+	}
+	return cmp.Or(strings.Join(out, "\n\n"), "There are no goes in this project.")
+}
+
+func (s *Server) goLines(x goSet) string {
+	var b strings.Builder
+	for i, r := range x.Goes {
+		does := "closed"
+		if t := s.goTab(r); t != nil {
+			does = "tab " + t.Record.ID
+			if c := t.Record.Claude; c != nil && c.State != "" {
+				does += ", " + strings.ReplaceAll(string(c.State), "_", " ")
+			}
+		}
+		fmt.Fprintf(&b, "%d. %s (%s, branch %s in %s)\n", i+1, r.Way, does, r.Branch, r.Dir)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// goesCopy is the sets as they are.
+func (s *Server) goesCopy() []goSet {
+	s.goes.mu.Lock()
+	defer s.goes.mu.Unlock()
+	var out []goSet
+	for _, x := range s.goes.sets {
+		c := *x
+		c.Goes = slices.Clone(x.Goes)
+		out = append(out, c)
+	}
+	return out
+}
+
+// goesMessage is the sets as a window shows them.
+func (s *Server) goesMessage() protocol.Message {
+	g := &protocol.Goes{Sets: []protocol.GoSet{}}
+	for _, x := range s.goesCopy() {
+		set := protocol.GoSet{ID: x.ID, Name: x.Name, Job: x.Job, Project: x.Project, Made: x.Made, Picked: x.Picked}
+		for _, r := range x.Goes {
+			one := r.seen
+			one.Tab, one.Way, one.Branch, one.Dir = r.Tab, r.Way, r.Branch, r.Dir
+			if t := s.goTab(r); t != nil {
+				one.Tab = t.Record.ID
+			}
+			set.Goes = append(set.Goes, one)
+		}
+		g.Sets = append(g.Sets, set)
+	}
+	return protocol.Message{Type: protocol.TypeGoes, Goes: g}
+}
+
+func (s *Server) goesNews() {
+	s.goes.sending.Lock()
+	defer s.goes.sending.Unlock()
+	m := s.goesMessage()
+	for _, w := range s.windows() {
+		w.send(m)
+	}
+}
+
+// sendGoesTo sends window c, which has just connected, the sets, with none too,
+// as it may have some from before.
+func (s *Server) sendGoesTo(c *client) {
+	s.goes.sending.Lock()
+	defer s.goes.sending.Unlock()
+	c.send(s.goesMessage())
+}
+
+// lookAtGoes reads what each go of set id has done, all at once, and tells the
+// windows.
+func (s *Server) lookAtGoes(id string) {
+	set := s.goSetNow(id)
+	found := make([]protocol.Go, len(set.Goes))
+	var wg sync.WaitGroup
+	for i, r := range set.Goes {
+		wg.Go(func() { found[i] = s.lookAtGo(r, set.From) })
+	}
+	wg.Wait()
+	s.goes.mu.Lock()
+	if x := s.goes.find(id); x != nil {
+		for i := range x.Goes {
+			if x.Goes[i].Dir == set.Goes[i].Dir {
+				x.Goes[i].seen = found[i]
+			}
+		}
+	}
+	s.goes.mu.Unlock()
+	s.goesNews()
+}
+
+// lookAtGo is what go r has done since commit from, and its last reply.
+func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go) {
+	out.Looked = true
+	ctx, cancel := context.WithTimeout(context.Background(), goLookWait)
+	defer cancel()
+	if t := s.goTab(r); t != nil && t.Record.Claude != nil && t.Record.Claude.Transcript != "" {
+		reply, err := lastReply(readers.Claude(s.tabs.homeOfClaude()), t.Record.Claude.Transcript)
+		if err != nil {
+			log.Printf("server: can't read what %s said last: %v", r.Branch, err)
+		}
+		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(cleanSecrets(reply)), goReplyMost))
+	}
+	if !there(r.Dir) {
+		out.Gone = true
+		return out
+	}
+	stat, err := gitSays(ctx, r.Dir, "diff", "--no-ext-diff", "--no-textconv", "--numstat", from, "--")
+	var commits, untracked string
+	if err == nil {
+		commits, err = gitSays(ctx, r.Dir, "rev-list", "--count", from+"..HEAD")
+	}
+	if err == nil {
+		untracked, err = gitSays(ctx, r.Dir, "ls-files", "--others", "--exclude-standard", "-z")
+	}
+	if err != nil {
+		return out
+	}
+	out.Known = true
+	out.Commits, _ = strconv.Atoi(strings.TrimSpace(commits))
+	out.New = strings.Count(untracked, "\x00")
+	for line := range strings.Lines(stat) {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		add, _ := strconv.Atoi(f[0]) // "-" for a binary file
+		del, _ := strconv.Atoi(f[1])
+		out.Files, out.Add, out.Del = out.Files+1, out.Add+add, out.Del+del
+	}
+	return out
+}
+
+// lastReply is the last thing the agent said in the conversation at path.
+func lastReply(r conversation.Reader, path string) (text string, err error) {
+	_, err = r.ReadBack(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		if e.Bad || e.Provisional || e.Subagent || e.Role != conversation.RoleAgent {
+			return true
+		}
+		for _, p := range e.Parts {
+			if p.Kind == conversation.Message && strings.TrimSpace(p.Text) != "" {
+				text = p.Text
+			}
+		}
+		return text == ""
+	})
+	return text, err
+}
+
+// goes is what a window asks about sets. Only a window can start one without
+// being asked about it, as it has asked the user, pick one, or close the rest.
+func (c *client) goes(m protocol.Message) {
+	s, a := c.srv, m.Goes
+	if a == nil {
+		return
+	}
+	answer := func(g protocol.Goes, err error) {
+		if g.Do = a.Do; err != nil {
+			g.Why = err.Error()
+		}
+		c.send(protocol.Message{Type: protocol.TypeGoes, ID: m.ID, Goes: &g})
+	}
+	switch a.Do {
+	case protocol.GoesCheck, protocol.GoesStart:
+		cwd, project := "", m.Project
+		if t := s.tabs.Get(m.Tab); t != nil {
+			cwd = liveCwd(t)
+		} else if p, ok := s.work.Get(project); ok {
+			cwd, _, _ = projectRepo(p, s.tabs.List())
+		}
+		p, err := planGoes(goes.Ask{Name: a.Name, Job: a.Job, Ways: a.Ways}, "", project, cwd)
+		if err != nil {
+			answer(protocol.Goes{}, err)
+			return
+		}
+		if a.Do == protocol.GoesCheck {
+			q := s.goesQuestion(p)
+			answer(protocol.Goes{Title: q.Title, Body: q.Body + "\n\n" + q.now, Yes: q.Yes}, nil)
+			return
+		}
+		set, err := s.startGoes(p)
+		answer(protocol.Goes{Set: set.ID}, err)
+	case protocol.GoesLook:
+		s.lookAtGoes(a.Set)
+	case protocol.GoesPick:
+		if err := s.changeGoes(func(g *goesList) error {
+			x := g.find(a.Set)
+			if x == nil || a.N < 0 || a.N > len(x.Goes) {
+				return errors.New("that set isn't there any more")
+			}
+			x.Picked = a.N
+			return nil
+		}); err != nil {
+			answer(protocol.Goes{}, err)
+		}
+	case protocol.GoesClose:
+		if err := s.closeGoes(a.Set, a.Tabs, c); err != nil {
+			answer(protocol.Goes{}, err)
+		}
+	}
+}
+
+// closeGoes closes tabs, sessions of set id that weren't picked, which is what
+// the user was shown and said yes to. Their branches and folders stay.
+func (s *Server) closeGoes(id string, tabs []string, from *client) error {
+	x := s.goSetNow(id)
+	if x.ID == "" {
+		return errors.New("that set isn't there any more")
+	}
+	if x.Picked == 0 {
+		return errors.New("none is picked, so none was closed")
+	}
+	for n, r := range x.Goes {
+		if t := s.goTab(r); t != nil && n+1 != x.Picked && slices.Contains(tabs, t.Record.ID) {
+			s.closeSoon(t.Record.ID, whyGo, from, true, nil)
+		}
+	}
+	return nil
+}

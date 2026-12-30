@@ -89,6 +89,8 @@ func main() {
 		os.Exit(cli.Report(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "wait":
 		os.Exit(cli.Wait(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "goes":
+		os.Exit(cli.Goes(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":
 		os.Exit(cli.Offer(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "tab":

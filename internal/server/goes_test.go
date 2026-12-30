@@ -1,0 +1,292 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/goes"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// goesWorld is a server with an agent's tab in a new git repo.
+func goesWorld(t *testing.T) (srv *Server, ts *Tabs, caller, repo string) {
+	t.Helper()
+	srv, ts, _, dir := callServer(t)
+	builderRole(t, dir) // the stand-in claude
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	caller = worktreeCaller(t, ts, dir)
+	inProject(ts, caller, "recipes", "", "", "")
+	repo = sameplace.Real(ts.Get(caller).Record.Repo)
+	return srv, ts, caller, repo
+}
+
+func filterGoes() map[string]any {
+	return map[string]any{"do": "start", "name": "Recipe filter", "job": "Let people filter the recipe list.", "size": "small",
+		"ways": []string{"A float", "A row on top", "A page"}}
+}
+
+func with(args map[string]any, k string, v any) map[string]any {
+	args[k] = v
+	return args
+}
+
+func goBranches(t *testing.T, repo string) string {
+	t.Helper()
+	return strings.Join(strings.Fields(gitIn(t, repo, "branch", "--list", "*-go-*", "--format=%(refname:short)")), " ")
+}
+
+// An agent never starts a set without the user's yes to what it costs: not an
+// ordinary one, not a main agent, and not the harness.
+func TestNoGoesWithoutAYesToTheCost(t *testing.T) {
+	for _, who := range []struct{ role, key string }{{"builder", "1B1"}, {"planner", "main"}, {"harness", ""}} {
+		srv, ts, caller, repo := goesWorld(t)
+		inProject(ts, caller, "recipes", who.role, who.key, "")
+
+		// The plain call, which nobody was asked about.
+		if _, fail := opCall(t, srv, "goes", caller, filterGoes()); !strings.Contains(fail, "only the user can say yes") {
+			t.Errorf("%s %s: the plain call gave %q", who.role, who.key, fail)
+		}
+		for says, why := range map[string]string{askNo: "the user said no", askLate: "nobody answered", askNobody: "window has to be open"} {
+			_, asked, fail := yesCall(t, srv, "goes", caller, says, filterGoes())
+			if !strings.Contains(fail, why) {
+				t.Errorf("%s %s: %s gave %q", who.role, who.key, says, fail)
+			}
+			askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?",
+				"about 3 times what one session would use on it", "1. A float", "3. A page", "It says one go is small.", "No session is working now, so it would make 3.")
+		}
+		if n, b := len(ts.List()), goBranches(t, repo); n != 1 || b != "" || len(srv.goesCopy()) != 0 {
+			t.Errorf("%s %s: without a yes there are %d tabs and branches %q", who.role, who.key, n, b)
+		}
+	}
+}
+
+func TestGoesStartOnceTheUserSaysYes(t *testing.T) {
+	srv, ts, caller, repo := goesWorld(t)
+	// The asker is on a branch of its own, ahead of main, with work not committed.
+	here := repo + "-here"
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "here", here)
+	must(t, os.WriteFile(filepath.Join(here, "new.txt"), []byte("a\n"), 0o600))
+	gitIn(t, here, "add", ".")
+	gitIn(t, here, "commit", "-q", "-m", "new")
+	must(t, os.WriteFile(filepath.Join(here, "loose.txt"), []byte("a\n"), 0o600))
+
+	said, asked, fail := yesCall(t, srv, "goes", caller, askYes, with(filterGoes(), "cwd", here))
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "from here.", "1 file in "+filepath.Base(here)+" isn't committed")
+	if !strings.Contains(asked[0].Whole, "What go 2 is told:\nLet people filter") {
+		t.Errorf("v doesn't show what they're told:\n%s", asked[0].Whole)
+	}
+	set := srv.goesCopy()[0]
+	if len(set.Goes) != 3 || !strings.Contains(said, "Started 3 goes at Recipe filter") {
+		t.Fatalf("%q and %+v", said, set)
+	}
+	for i, r := range set.Goes {
+		rec := ts.Get(r.Tab).Record
+		dir := repo + "-recipe-filter-go-" + string(rune('1'+i))
+		if r.Dir != dir || sameplace.Real(rec.Cwd) != dir || rec.Parent != caller || rec.ProjectID != "recipes" || rec.OpenedBy != nil || !rec.ByAgent {
+			t.Errorf("go %d is %+v in %s", i+1, rec, r.Dir)
+		}
+		if want := goes.TabName("Recipe filter", set.Goes[i].Way, i+1); rec.Name != want {
+			t.Errorf("it's called %q, want %q", rec.Name, want)
+		}
+		if prompt := rec.Argv[len(rec.Argv)-1]; !strings.Contains(prompt, "Go about it this way: "+r.Way) || !strings.Contains(prompt, "This is go") {
+			t.Errorf("go %d was told %q", i+1, prompt)
+		}
+		if !there(filepath.Join(dir, "new.txt")) || there(filepath.Join(dir, "loose.txt")) {
+			t.Errorf("go %d didn't start from the asker's commit", i+1)
+		}
+	}
+	// It's kept through a restart, and an agent can read it but not pick.
+	again := &Server{}
+	again.loadGoes()
+	if got := again.goesCopy(); len(got) != 1 || got[0].Goes[2].Tab != set.Goes[2].Tab {
+		t.Errorf("saved as %+v", got)
+	}
+	if list, _ := opCall(t, srv, "goes", caller, map[string]any{"do": "list"}); !strings.Contains(list, "none picked yet") || !strings.Contains(list, "branch recipe-filter-go-3") {
+		t.Errorf("list says %q", list)
+	}
+	if _, fail := opCall(t, srv, "goes", caller, map[string]any{"do": "pick"}); !strings.Contains(fail, "start or list") {
+		t.Errorf("an agent picking gave %q", fail)
+	}
+}
+
+// What can't be done is refused before the user is asked.
+func TestGoesRefusedBeforeAsking(t *testing.T) {
+	srv, ts, caller, repo := goesWorld(t)
+	gitIn(t, repo, "branch", "taken-go-2")
+	must(t, os.Mkdir(repo+"-folder-go-1", 0o700))
+	for want, args := range map[string]map[string]any{
+		"at least 2 ways":            with(filterGoes(), "ways", []string{"A float"}),
+		"say how big":                with(filterGoes(), "size", ""),
+		"needs --direction":          with(filterGoes(), "size", "large"),
+		"a branch taken-go-2":        with(filterGoes(), "name", "Taken"),
+		"-folder-go-1 already":       with(filterGoes(), "name", "Folder"),
+		"has to start in a git repo": with(filterGoes(), "cwd", t.TempDir()),
+	} {
+		if _, asked, fail := yesCall(t, srv, "goes", caller, askYes, args); !strings.Contains(fail, want) || len(asked) != 0 {
+			t.Errorf("want %q: %q, asked %d times", want, fail, len(asked))
+		}
+	}
+	if len(ts.List()) != 1 {
+		t.Error("something started")
+	}
+	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, with(with(filterGoes(), "size", "large"), "direction", "A filter, not a search"))
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "you said about it: “A filter, not a search”")
+}
+
+// With one worktree that can't be made none is started, and those made go.
+func TestGoesAllOrNone(t *testing.T) {
+	srv, ts, _, repo := goesWorld(t)
+	p, err := planGoes(goes.Ask{Name: "Recipe filter", Job: "Filter it.", Ways: []string{"A float", "A page"}}, "", "recipes", repo)
+	must(t, err)
+	gitIn(t, repo, "branch", "recipe-filter-go-2") // since it was looked at
+	if _, err := srv.startGoes(p); err == nil || !strings.Contains(err.Error(), "none was started") {
+		t.Fatalf("it gave %v", err)
+	}
+	if b := goBranches(t, repo); b != "recipe-filter-go-2" || there(repo+"-recipe-filter-go-1") || len(ts.List()) != 1 || len(srv.goesCopy()) != 0 {
+		t.Errorf("left branches %q, %d tabs, %+v", b, len(ts.List()), srv.goesCopy())
+	}
+}
+
+func TestGoesSayTokenUseIsLow(t *testing.T) {
+	srv, _, caller, _ := goesWorld(t)
+	srv.spend.Set(spend.Low)
+	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, filterGoes())
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "InOut's token use is low.")
+}
+
+// The user's own way through a window: check, start, look, pick, close the rest.
+func TestGoesFromAWindow(t *testing.T) {
+	srv, ts, caller, repo := goesWorld(t)
+	c := windowOn(t, srv, caller)
+	ask := func(g protocol.Goes) protocol.Goes {
+		t.Helper()
+		c.send(protocol.Message{Type: protocol.TypeGoes, ID: g.Do, Tab: caller, Project: "recipes", Goes: &g})
+		return *c.next("the answer to "+g.Do, func(m protocol.Message) bool { return m.Type == protocol.TypeGoes && m.ID == g.Do }).Goes
+	}
+	set := protocol.Goes{Name: "Recipe filter", Job: "Filter the list.", Ways: []string{"A float", "A page"}}
+	set.Do = protocol.GoesCheck
+	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "It says") || len(ts.List()) != 1 {
+		t.Fatalf("the check gave %+v", q)
+	}
+	set.Do = protocol.GoesStart
+	started := ask(set)
+	if started.Why != "" || started.Set == "" {
+		t.Fatalf("starting gave %+v", started)
+	}
+	set.Do = protocol.GoesCheck
+	if q := ask(set); !strings.Contains(q.Why, "use another name") {
+		t.Errorf("the same name again gave %+v", q)
+	}
+	rows := srv.goSetNow(started.Set).Goes
+	for _, r := range rows {
+		if rec := ts.Get(r.Tab).Record; rec.Parent != "" || rec.ByAgent || rec.ProjectID != "recipes" {
+			t.Errorf("the user's go is %+v", rec)
+		}
+	}
+
+	dir := repo + "-recipe-filter-go-1"
+	must(t, os.WriteFile(filepath.Join(dir, "filter.go"), []byte("a\nb\n"), 0o600))
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "filter")
+	must(t, os.WriteFile(filepath.Join(dir, "loose.go"), []byte("a\n"), 0o600))
+	talk := filepath.Join(t.TempDir(), "talk.jsonl")
+	must(t, os.WriteFile(talk, []byte(`{"type":"user","message":{"role":"user","content":"Filter it"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"`+"```\\n╭ Filter ╮\\n```\\nIt floats.\\u001b[2J"+`"}]}}
+`), 0o600))
+	ts.update(rows[0].Tab, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s", Transcript: talk, State: claude.Done}
+		return true
+	})
+	c.send(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Do: protocol.GoesLook, Set: started.Set}})
+	m := c.next("the look", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeGoes && m.ID == "" && len(m.Goes.Sets) == 1 && m.Goes.Sets[0].Goes[0].Looked
+	})
+	one, two := m.Goes.Sets[0].Goes[0], m.Goes.Sets[0].Goes[1]
+	if !one.Known || one.Commits != 1 || one.Files != 1 || one.Add != 2 || one.Del != 0 || one.New != 1 || !slices.Equal(one.Picture, []string{"╭ Filter ╮"}) || one.Reply != "It floats.[2J" {
+		t.Errorf("go 1 is %+v", one)
+	}
+	if !two.Known || two.Commits+two.Files+two.New != 0 || two.Reply != "" {
+		t.Errorf("go 2 is %+v", two)
+	}
+
+	// Nothing closes with none picked, nor by picking, and never the one that's picked.
+	shut := protocol.Goes{Do: protocol.GoesClose, Set: started.Set, Tabs: []string{rows[0].Tab, rows[1].Tab, caller}}
+	if got := ask(shut); !strings.Contains(got.Why, "none is picked") {
+		t.Errorf("closing with none picked gave %+v", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Do: protocol.GoesPick, Set: started.Set, N: 1}})
+	c.next("the pick", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeGoes && m.ID == "" && m.Goes.Sets[0].Picked == 1
+	})
+	if ts.Get(rows[1].Tab) == nil {
+		t.Error("picking closed the other")
+	}
+	c.send(protocol.Message{Type: protocol.TypeGoes, Goes: &shut})
+	eventually(t, 10*time.Second, "the other to close", func() bool { return ts.Get(rows[1].Tab) == nil })
+	if ts.Get(rows[0].Tab) == nil || ts.Get(caller) == nil {
+		t.Error("closing the others took one that wasn't")
+	}
+	if goBranches(t, repo) != "recipe-filter-go-1 recipe-filter-go-2" || !there(repo+"-recipe-filter-go-2") {
+		t.Error("the other's branch or folder went")
+	}
+	// Opened again it's another tab, found by its folder.
+	back, err := ts.Open("", Opening{Kind: "claude", Cwd: repo + "-recipe-filter-go-2", Project: "recipes"})
+	must(t, err)
+	if got := srv.goTab(rows[1]); got == nil || got.Record.ID != back.Record.ID {
+		t.Error("the go that was opened again isn't found")
+	}
+}
+
+// A set is forgotten a week on, once none of it is open.
+func TestGoesOver(t *testing.T) {
+	srv, _, caller, _ := goesWorld(t)
+	old := srv.now().Add(-8 * 24 * time.Hour).Unix()
+	gone, open := []goRow{{Tab: "gone", Dir: "/gone"}}, []goRow{{Tab: caller, Dir: "/here"}}
+	for _, c := range []struct {
+		set  goSet
+		over bool
+	}{{goSet{Made: old, Goes: gone}, true}, {goSet{Made: old, Goes: open}, false}, {goSet{Made: srv.now().Unix(), Goes: gone}, false}} {
+		if got := srv.goesOver(c.set); got != c.over {
+			t.Errorf("%+v is over: %v", c.set, got)
+		}
+	}
+}
+
+// Two goes of one set aren't compared, though both still are with anybody else.
+func TestSamePlaceLeavesASetsOwnGoesOut(t *testing.T) {
+	p, login, photo, changes := twoSessions(t)
+	p.together = func(a, b string) bool { return a != b }
+	changeKeys(t, p, "photo", photo, "a := 1", "a := 10")
+	known(t, p, photo)
+	changeKeys(t, p, "login", login, "b := 2", "b := 20")
+	known(t, p, login)
+	if told := changeKeys(t, p, "login", login, "b := 20", "b := 30"); told != "" || changes() != 0 {
+		t.Errorf("told %q, with %d marks", told, changes())
+	}
+	p.mu.Lock()
+	clear(p.told)
+	p.together = func(a, b string) bool { return false }
+	p.mu.Unlock()
+	if told := changeKeys(t, p, "login", login, "b := 30", "b := 40"); told == "" {
+		t.Error("two that aren't of one set are told nothing")
+	}
+}
+
+func TestTogether(t *testing.T) {
+	srv := &Server{}
+	srv.goes.sets = []*goSet{{Goes: []goRow{{Dir: "/a"}, {Dir: "/b"}}}, {Goes: []goRow{{Dir: "/c"}, {Dir: "/d"}}}}
+	if !srv.together("/a", "/b") || srv.together("/a", "/c") || srv.together("/a", "/x") {
+		t.Error("goes of one set are only together with each other")
+	}
+}

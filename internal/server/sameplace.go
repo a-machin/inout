@@ -56,7 +56,10 @@ type samePlaces struct {
 	now     func() time.Time
 	edit    time.Duration // afterEdit, or a test's
 	other   time.Duration // afterOther, or a test's
-	low     func() bool   // whether token use is low, when no session is told
+	// together is whether two roots are goes at one job, which change the same
+	// places on purpose. nil is never.
+	together func(a, b string) bool
+	low      func() bool // whether token use is low, when no session is told
 
 	mu    sync.Mutex
 	in    map[string]string // the working tree each tab last edited a file in
@@ -81,6 +84,7 @@ func newSamePlaces(s *Server) *samePlaces {
 	p := &samePlaces{changed: s.resendTabs, begin: s.begin, end: s.wg.Done, done: s.done, now: time.Now, edit: afterEdit, other: afterOther,
 		in: map[string]string{}, repos: map[string]*sameRepo{}, told: map[[3]string]bool{}}
 	p.tabs = s.tabs.Listed
+	p.together = s.together
 	p.low = func() bool { return s.spend.Level() == spend.Low }
 	return p
 }
@@ -227,7 +231,7 @@ func (p *samePlaces) read(repo string) {
 	}()
 	sessions := slices.DeleteFunc(p.openIn(p.tabs()), func(o openSession) bool { return o.repo != repo || o.apart })
 	known, failed := readChanges(ctx, sessions, had, stale)
-	marks := marksOf(sessions, known)
+	marks := p.marksOf(sessions, known)
 
 	p.mu.Lock()
 	for root, err := range failed {
@@ -406,11 +410,14 @@ func readChanges(ctx context.Context, sessions []openSession, had changesKnown, 
 
 // marksOf is the sessions each has changed the same place as, by tab. Two in
 // one folder can't be told apart, so the first stands for both.
-func marksOf(sessions []openSession, known changesKnown) map[string][]protocol.SamePlace {
+func (p *samePlaces) marksOf(sessions []openSession, known changesKnown) map[string][]protocol.SamePlace {
 	marks := map[string][]protocol.SamePlace{}
 	first := oneEach(sessions)
 	for i, a := range first {
 		for _, b := range first[i+1:] {
+			if p.apart(a.root, b.root) {
+				continue
+			}
 			as, bs := known.pair(a.root, b.root)
 			if as == nil || bs == nil {
 				continue
@@ -432,6 +439,9 @@ func marksOf(sessions []openSession, known changesKnown) map[string][]protocol.S
 	}
 	return marks
 }
+
+// apart reports whether the sessions in worktrees a and b are left uncompared.
+func (p *samePlaces) apart(a, b string) bool { return p.together != nil && p.together(a, b) }
 
 // there is whether path exists.
 func there(path string) bool {
@@ -521,7 +531,7 @@ func (p *samePlaces) editing(tab string, edit claude.Edit) string {
 	})
 	for _, o := range oneEach(still) {
 		// On low nothing is noted as told either, so it can be once it's high.
-		if low || o.tab == tab || o.root == root || len(clashes) == mostTold {
+		if low || o.tab == tab || o.root == root || p.apart(root, o.root) || len(clashes) == mostTold {
 			continue
 		}
 		mine, theirs := r.known.pair(root, o.root)

@@ -488,7 +488,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 			repo = t.Record.Repo
 		}
-		if cwd, err = addWorktree(repo, a.Worktree); err != nil {
+		if cwd, err = addWorktree(repo, a.Worktree, ""); err != nil {
 			return nil, err
 		}
 		// Open refuses a caller (or a float's tab) that closed while git ran,
@@ -542,10 +542,10 @@ func (s *Server) openSession(caller string, role roles.Role, o Opening) (*Tab, e
 var worktreeWait = 60 * time.Second
 
 // addWorktree runs `git worktree add <repo>-<branch> -b <branch>` in repo
-// and gives the new folder. A name git wouldn't take as a branch is refused
+// and gives the new folder, at commit from, or at repo's HEAD with "". A name git wouldn't take as a branch is refused
 // before anything is made; git's own refusal is the error. Git is killed
 // after worktreeWait.
-func addWorktree(repo, branch string) (string, error) {
+func addWorktree(repo, branch, from string) (string, error) {
 	if repo == "" {
 		return "", errors.New("this tab's repo isn't known yet")
 	}
@@ -558,7 +558,11 @@ func addWorktree(repo, branch string) (string, error) {
 	dir := repo + "-" + branch
 	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "add", dir, "-b", branch)
+	args := []string{"-C", repo, "worktree", "add", dir, "-b", branch}
+	if from != "" {
+		args = append(args, from)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
 	defer perflog.Ran("git")()
 	cmd.WaitDelay = time.Second // a child holding git's output open doesn't hold the call
 	out, err := cmd.CombinedOutput()

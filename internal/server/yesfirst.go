@@ -57,6 +57,7 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"reload-all":        askToReloadAll,
 	"carry-on":          askToCarryOn,
 	"closing-questions": askToAskClosing,
+	"goes":              askToStartGoes,
 }
 
 // callAsking answers m, one of yesFirst, once the user has said yes when it
