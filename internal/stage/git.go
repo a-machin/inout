@@ -141,17 +141,22 @@ func workTree(ctx context.Context, root string, files []string) (string, error) 
 	return git(ctx, root, env, "write-tree")
 }
 
-// Look is what git says of the linked worktree at root. The tree of files that
-// aren't committed takes longest, so it's only worked out when tested, there
-// being a run of tests to compare it with, is set.
-func Look(ctx context.Context, root string, tested bool) (Facts, error) {
-	out, err := git(ctx, root, nil, "rev-parse", "--path-format=absolute", "--git-dir", "HEAD", "HEAD^{tree}", "--abbrev-ref", "HEAD")
+// ErrMoved is that the worktree was committed to as it was looked at.
+var ErrMoved = errors.New("it was committed to meanwhile")
+
+// Look is what git says of the linked worktree at root, for a session that
+// began at since. The tree of files that aren't committed takes longest, so
+// it's only worked out when tested, there being a run of tests to compare it
+// with, is set.
+func Look(ctx context.Context, root string, since time.Time, tested bool) (Facts, error) {
+	// The branch whole, as a tag of the same name changes a short one.
+	out, err := git(ctx, root, nil, "rev-parse", "--path-format=absolute", "--git-dir", "HEAD", "HEAD^{tree}", "--symbolic-full-name", "HEAD")
 	said := strings.Split(out, "\n")
 	if err != nil || len(said) != 4 {
 		return Facts{}, errors.Join(errors.New("git doesn't say what's checked out"), err)
 	}
 	gitDir, head := said[0], said[1]
-	f := Facts{Tree: said[2], Branch: said[3]}
+	f := Facts{Tree: said[2], Branch: strings.TrimPrefix(said[3], "refs/heads/")}
 	if trunk(f.Branch) || isBatch(f.Branch) {
 		return f, nil
 	}
@@ -159,32 +164,18 @@ func Look(ctx context.Context, root string, tested bool) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	all := slices.Clone(files) // with those its commits changed, below
 	f.Files = len(files)
 	f.Mid = mid(gitDir)
-	own, err := ownCommits(ctx, root, gitDir, head)
+	made, err := readLog(gitDir)
 	if err != nil {
 		return Facts{}, err
 	}
-	f.Made = len(own) > 0
-	f.Docs = f.Made || f.Files > 0
-	if f.Made {
-		// A merge made here lists no files, and says nothing either way.
-		out, err := git(ctx, root, nil, append([]string{"show", "--format=", "--name-only", "--no-renames", "-z"}, own...)...)
-		if err != nil {
+	if len(made.commits) > 0 {
+		if err := f.committed(ctx, root, since, made, files); err != nil {
 			return Facts{}, err
 		}
-		all = append(all, strings.Split(out, "\x00")...)
-	}
-	for _, name := range all {
-		if name = strings.TrimSpace(name); name != "" && !strings.HasSuffix(strings.ToLower(name), ".md") {
-			f.Docs = false
-		}
-	}
-	if f.Made && f.Files == 0 && !f.Docs {
-		if f.In, err = holds(ctx, root); err != nil {
-			return Facts{}, err
-		}
+	} else {
+		f.Docs = f.Files > 0 && docs(files)
 	}
 	if f.Files > 0 {
 		f.Tree = ""
@@ -195,26 +186,119 @@ func Look(ctx context.Context, root string, tested bool) (Facts, error) {
 		}
 	}
 	// It may have moved on meanwhile, and half of each would be neither.
-	if now, err := git(ctx, root, nil, "rev-parse", "HEAD"); err != nil || now != head {
-		return Facts{}, errors.Join(errors.New("it was committed to meanwhile"), err)
+	if now, err := git(ctx, root, nil, "rev-parse", "HEAD"); err != nil {
+		return Facts{}, err
+	} else if now != head {
+		return Facts{}, ErrMoved
 	}
 	return f, nil
 }
 
-// holds is the branch that has everything root is on: main first, then a batch.
-func holds(ctx context.Context, root string) (string, error) {
-	out, err := git(ctx, root, nil, "for-each-ref", "--contains", "HEAD", "--format=%(refname)",
+// committed fills in f from the commits made here. Those that are merged count
+// for nothing once there's newer work: only what isn't merged is still going.
+func (f *Facts) committed(ctx context.Context, root string, since time.Time, made log, files []string) error {
+	into, err := gathers(ctx, root)
+	if err != nil {
+		return err
+	}
+	on := func(not ...string) ([]string, error) {
+		args := []string{"rev-list", "--since=" + strconv.FormatInt(made.oldest-86400, 10), "HEAD"}
+		if len(not) > 0 {
+			args = append(append(args, "--not"), not...)
+		}
+		out, err := git(ctx, root, nil, append(args, "--")...)
+		if err != nil {
+			return nil, err
+		}
+		has := map[string]bool{}
+		for c := range strings.FieldsSeq(out) {
+			has[c] = true
+		}
+		var own []string
+		for _, c := range slices.Backward(made.commits) {
+			if has[c] && len(own) < ownMost {
+				has[c] = false
+				own = append(own, c)
+			}
+		}
+		return own, nil
+	}
+	own, err := on(into...)
+	if err != nil {
+		return err
+	}
+	if made.elsewhere {
+		own = nil
+	}
+	if len(own) > 0 || f.Files > 0 {
+		f.Made = len(own) > 0
+		names, err := changedBy(ctx, root, own)
+		f.Docs = docs(append(names, files...))
+		return err
+	}
+	// Nothing is going, so its last work is merged, if this session did it and
+	// has begun nothing since: another branch, or its files put back.
+	if made.elsewhere || made.back || made.last < since.Unix() {
+		return nil
+	}
+	if own, err = on(); err != nil || len(own) == 0 {
+		return err
+	}
+	names, err := changedBy(ctx, root, own)
+	if err != nil {
+		return err
+	}
+	f.Made, f.Docs = true, docs(names)
+	if !f.Docs {
+		f.In, err = holds(ctx, root, into)
+	}
+	return err
+}
+
+// docs is whether names are of .md files alone.
+func docs(names []string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		name = strings.TrimSpace(name)
+		return name != "" && !strings.HasSuffix(strings.ToLower(name), ".md")
+	})
+}
+
+// changedBy is the files commits changed. A merge among them lists none.
+func changedBy(ctx context.Context, root string, commits []string) ([]string, error) {
+	if len(commits) == 0 {
+		return nil, nil
+	}
+	out, err := git(ctx, root, nil, append([]string{"show", "--format=", "--name-only", "--no-renames", "-z"}, commits...)...)
+	return strings.Split(out, "\x00"), err
+}
+
+// gathers is the branches finished work is merged into that root's repo has:
+// main, here and on origin as it was last fetched, and the batches.
+func gathers(ctx context.Context, root string) ([]string, error) {
+	out, err := git(ctx, root, nil, "for-each-ref", "--format=%(refname)",
 		"refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/batch-*")
+	refs := strings.Fields(out)
+	return slices.DeleteFunc(refs, func(ref string) bool { return !trunk(short(ref)) && !isBatch(short(ref)) }), err
+}
+
+func short(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/")
+}
+
+// holds is the one of into that has everything root is on: main before a batch.
+func holds(ctx context.Context, root string, into []string) (string, error) {
+	if len(into) == 0 {
+		return "", nil
+	}
+	out, err := git(ctx, root, nil, append([]string{"for-each-ref", "--contains", "HEAD", "--format=%(refname)"}, into...)...)
 	if err != nil {
 		return "", err
 	}
 	in := ""
 	for ref := range strings.FieldsSeq(out) {
-		name := strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/")
-		if trunk(name) {
-			return name, nil
+		if in = short(ref); trunk(in) {
+			break
 		}
-		in = name
 	}
 	return in, nil
 }
@@ -223,20 +307,30 @@ func holds(ctx context.Context, root string) (string, error) {
 // first.
 const ownMost = 200
 
-// ownCommits is the commits made in the worktree with git folder gitDir that
-// head still has, newest first. They're from its reflog, so commits that came
-// with a merge, or were there when it was made, aren't among them.
-func ownCommits(ctx context.Context, root, gitDir, head string) ([]string, error) {
+// log is what a worktree's reflog says was made there: its commits, oldest
+// first, when the first and last were made (unix seconds), whether none was made
+// on the branch it's on now, and whether its files were put back since the last,
+// as git stash does.
+type log struct {
+	commits      []string
+	oldest, last int64
+	elsewhere    bool
+	back         bool
+}
+
+// readLog reads the reflog of the worktree with git folder gitDir. Commits that
+// came with a merge, or were there when it was made, aren't among its commits.
+func readLog(gitDir string) (log, error) {
+	var l log
 	data, err := os.ReadFile(filepath.Join(gitDir, "logs", "HEAD"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return l, nil
 	}
 	if err != nil {
-		return nil, err
+		return l, err
 	}
-	var made []string
-	committed := false
-	var oldest int64
+	subjects := map[string]bool{} // of the commits made here
+	branch, made := "", map[string]bool{}
 	for line := range bytes.Lines(data) {
 		who, what, _ := strings.Cut(strings.TrimSpace(string(line)), "\t")
 		fields := strings.Fields(who)
@@ -247,40 +341,39 @@ func ownCommits(ctx context.Context, root, gitDir, head string) ([]string, error
 		if err != nil {
 			continue
 		}
-		switch {
-		case strings.HasPrefix(what, "commit: "), strings.HasPrefix(what, "commit (initial): "),
-			strings.HasPrefix(what, "commit (amend): "), strings.HasPrefix(what, "cherry-pick: "), strings.HasPrefix(what, "commit (cherry-pick): "):
-			committed = true
-		case committed && strings.HasPrefix(what, "rebase (") && !strings.HasPrefix(what, "rebase (start)") && !strings.HasPrefix(what, "rebase (finish)"):
-			// Its own commits again, on another base.
+		how, subject, _ := strings.Cut(what, ": ")
+		switch how {
+		case "commit", "commit (initial)", "commit (amend)", "commit (cherry-pick)", "cherry-pick":
+			subjects[subject] = true
+		case "rebase (pick)", "rebase (continue)":
+			// Its own commits again on another base. A branch cut from another
+			// has that one's put there too, which aren't its own.
+			if !subjects[subject] {
+				continue
+			}
+		case "checkout": // "moving from login-page to next-page"
+			from, to, _ := strings.Cut(strings.TrimPrefix(subject, "moving from "), " to ")
+			if branch == "" { // where it began, which is only named now
+				made[from] = made[""]
+			}
+			branch = to
+			continue
+		case "reset":
+			l.back = true
+			continue
 		default:
 			continue
 		}
-		if len(made) == 0 {
-			oldest = at
+		if len(l.commits) == 0 {
+			l.oldest = at
 		}
-		made = append(made, fields[1])
+		l.commits, l.last, l.back = append(l.commits, fields[1]), at, false
+		// Put on another base, a branch on top of the last piece still has nothing
+		// done on it.
+		made[branch] = made[branch] || !strings.HasPrefix(how, "rebase")
 	}
-	if len(made) == 0 {
-		return nil, nil
-	}
-	out, err := git(ctx, root, nil, "rev-list", "--since="+strconv.FormatInt(oldest-86400, 10), head)
-	if err != nil {
-		return nil, err
-	}
-	has := map[string]bool{}
-	for c := range strings.FieldsSeq(out) {
-		has[c] = true
-	}
-	slices.Reverse(made)
-	var own []string
-	for _, c := range made {
-		if has[c] && len(own) < ownMost {
-			has[c] = false
-			own = append(own, c)
-		}
-	}
-	return own, nil
+	l.elsewhere = !made[branch]
+	return l, nil
 }
 
 // mid is whether a merge, a rebase or the like isn't finished.

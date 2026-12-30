@@ -12,10 +12,11 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// testsArgs is what the tests op is sent: the line, "" when none failed, and
-// what the run was of, nil when it says nothing of the files.
+// testsArgs is what the tests op is sent: the line, "" when none failed
+// and nil to leave the last one, and what the run was of, nil when it says
+// nothing of the files.
 type testsArgs struct {
-	Text string     `json:"text"`
+	Text *string    `json:"text"`
 	Run  *stage.Run `json:"run"`
 }
 
@@ -28,19 +29,38 @@ func (s *Server) registerTests() {
 		if s.tabs.Get(caller) == nil {
 			return nil, errors.New("the results of tests have to come from an InOut tab")
 		}
-		line, at := shownText(a.Text), time.Now().Unix()
-		if line == "" {
-			at = 0
-		}
-		s.tabs.update(caller, func(r *store.TabRecord) bool {
-			changed := r.Tests != line || r.TestsAt != at
-			r.Tests, r.TestsAt = line, at
-			if a.Run != nil && (r.TestRun == nil || *r.TestRun != *a.Run) {
-				r.TestRun, changed = a.Run, true
+		if a.Text != nil {
+			line, at := shownText(*a.Text), time.Now().Unix()
+			if line == "" {
+				at = 0
 			}
-			return changed
-		})
-		s.stages.look(caller)
+			s.tabs.update(caller, func(r *store.TabRecord) bool {
+				changed := r.Tests != line || r.TestsAt != at
+				r.Tests, r.TestsAt = line, at
+				return changed
+			})
+		}
+		if a.Run != nil {
+			s.keepRun(*a.Run)
+		}
 		return "kept", nil
+	}
+}
+
+// keepRun gives a run of tests to every session in the worktree it ran in, as a
+// failure another tab saw there is of the same files.
+func (s *Server) keepRun(run stage.Run) {
+	for _, t := range s.tabs.List() {
+		if !hasStage(t.Record) || run.Root == "" || stage.Worktree(t.Record.Cwd) != run.Root {
+			continue
+		}
+		s.tabs.update(t.Record.ID, func(r *store.TabRecord) bool {
+			if r.TestRun != nil && *r.TestRun == run {
+				return false
+			}
+			r.TestRun = &run
+			return true
+		})
+		s.stages.look(t.Record.ID)
 	}
 }

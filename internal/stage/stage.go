@@ -26,6 +26,10 @@ type Run struct {
 	At      int64  `json:"at"`
 	Tests   int    `json:"tests"`
 	Failing int    `json:"failing,omitempty"`
+	// Broke is that a package didn't build there, or stopped outside a test.
+	Broke bool `json:"broke,omitempty"`
+	// Root is the top of the checkout it ran in.
+	Root string `json:"root,omitempty"`
 }
 
 // Facts is what git says of a worktree.
@@ -33,8 +37,8 @@ type Facts struct {
 	Branch string // "HEAD" when it's on none
 	Files  int    // how many have changes that aren't committed, new ones too
 	Mid    bool   // part way through a merge, a rebase or the like
-	Made   bool   // it's on a commit that was made in this worktree
-	Docs   bool   // every file changed or committed here is a .md one
+	Made   bool   // it has commits made in this worktree that aren't merged, or its last work was
+	Docs   bool   // every file changed since its work was last merged is a .md one
 	Tree   string // of the files as they are now, "" when it wasn't needed
 	In     string // the branch everything committed is in: main, else a batch, else ""
 }
@@ -71,6 +75,8 @@ func Of(f Facts, r Run) Stage {
 	switch {
 	case ran && r.Failing > 0:
 		return Stage{Name: Test, Why: count(r.Failing, "test") + " failing", At: r.At}
+	case ran && r.Broke:
+		return Stage{Name: Test, Why: "a test run broke before it finished", At: r.At}
 	case ran && r.Tests > 0 && left != "":
 		return Stage{Name: Test, Why: passed(r.Tests) + ", " + left, At: r.At}
 	case ran && r.Tests > 0:
@@ -102,4 +108,10 @@ func count(n int, what string) string {
 
 func trunk(branch string) bool { return branch == "main" || branch == "master" }
 
-func isBatch(branch string) bool { return strings.HasPrefix(branch, "batch-") }
+// isBatch is whether branch gathers finished work: batch-6 or batch-13b, not
+// a piece of work named after one.
+func isBatch(branch string) bool {
+	n, ok := strings.CutPrefix(branch, "batch-")
+	digits := strings.TrimLeft(n, "0123456789")
+	return ok && digits != n && (digits == "" || len(digits) == 1 && digits[0] >= 'a' && digits[0] <= 'z')
+}

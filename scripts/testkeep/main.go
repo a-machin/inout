@@ -27,8 +27,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/AaronMachin/inout/internal/stage"
 )
 
 func main() {
@@ -89,9 +87,18 @@ func (r runner) run() int {
 	rel := newRelay(r.out, r.errOut, how == verbose)
 	code := r.start(args, r.dir, rel)
 	st := <-state
-	// One that was stopped says nothing about its tests: go counts the one it
-	// was in as failed. Outside a git repo there's nowhere to keep them.
-	if code > 128 || r.toldToStop() || st.common == "" {
+	// Outside a git repo there's nowhere to keep them. One that was stopped or
+	// killed isn't kept: go counts the test it was in as failed.
+	if st.common == "" {
+		return code
+	}
+	says := outcomes{packages: rel.results, ended: rel.ended, broke: rel.broke, args: r.command, failed: code != 0, stopped: r.toldToStop()}
+	if code > 128 || says.stopped {
+		// What had failed by then still counts against the files.
+		if len(says.packages) > 0 || !says.stopped {
+			says.cut = true
+			r.summarise(nil, !says.stopped, tree, st, says)
+		}
 		return code
 	}
 	now := time.Now()
@@ -104,16 +111,7 @@ func (r runner) run() int {
 		r.note(words(found, b, module(r.dir), r.dir == "", now))
 	}
 	r.keep(st, this)
-	r.summarise(found, code != 0, func(s *summary) *stage.Run {
-		for _, p := range this.Packages {
-			s.Ran += len(p.Pass) + len(p.Fail)
-		}
-		left := 0
-		if tree != "" {
-			left = stillFailing(storeDir(st.common), tree, this, r.command, code != 0)
-		}
-		return s.ran(tree, treeOf(""), left, now)
-	})
+	r.summarise(found, code != 0, tree, st, says)
 	return code
 }
 
@@ -248,18 +246,17 @@ func (r runner) note(text string) {
 
 // summarise adds this run's failures to those of the parts of scripts/test's
 // run before it, and gives InOut the line for all of them.
-func (r runner) summarise(found []finding, failed bool, ran func(*summary) *stage.Run) {
+func (r runner) summarise(found []finding, failed bool, tree string, st gitState, o outcomes) {
 	path := filepath.Join(r.files, "summary")
 	var s summary
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
 	}
 	s.add(found, failed)
-	run := ran(&s)
+	r.told(storeDir(st.common), st.root, tree, treeOf(""), o, s.line(), &s)
 	if b, err := json.Marshal(s); err == nil {
 		os.WriteFile(path, b, 0o600)
 	}
-	tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), s.line(), run)
 }
 
 // How a run's output is taken.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -41,6 +42,8 @@ func TestOf(t *testing.T) {
 		{"committed", built, Run{}, Stage{Build, "everything is committed, no test run seen", 0}},
 		{"tested before the edit", with(func(f *Facts) { f.Tree, f.Files = "b", 3 }), pass, Stage{Build, "3 files not committed, changed since its last tests", 0}},
 		{"failing", built, fail, Stage{Test, "2 tests failing", 9}},
+		{"it doesn't build", built, Run{Tree: "a", At: 9, Tests: 12, Broke: true}, Stage{Test, "a test run broke before it finished", 9}},
+		{"on work named after a batch", with(func(f *Facts) { f.Branch = "batch-6-settings" }), Run{}, Stage{Build, "everything is committed, no test run seen", 0}},
 		{"passed, not committed", with(func(f *Facts) { f.Files = 2 }), pass, Stage{Test, "the 12 tests it ran passed, 2 files not committed", 9}},
 		{"passed in a merge", with(func(f *Facts) { f.Mid = true }), pass, Stage{Test, "the 12 tests it ran passed, a merge or rebase isn't finished", 9}},
 		{"passed", built, Run{Tree: "a", At: 9, Tests: 1}, Stage{Passed, "the 1 test it ran passed on what's committed", 9}},
@@ -116,7 +119,7 @@ func (r repo) treeNow() string {
 
 func (r repo) stage(run Run) Stage {
 	r.t.Helper()
-	f, err := Look(context.Background(), r.tree, run.Tree != "")
+	f, err := Look(context.Background(), r.tree, time.Time{}, run.Tree != "")
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -196,6 +199,55 @@ func TestItsCommitsOnAnotherBase(t *testing.T) {
 	r.want(In, run, "merged")
 }
 
+// The next piece in the same worktree starts at the start, and so does another
+// session in one that was used before.
+func TestTheNextPieceStartsAgain(t *testing.T) {
+	r := newRepo(t)
+	r.write(r.tree, "login.go", "one")
+	r.commit(r.tree, "login")
+	run := Run{Tree: r.treeNow(), Tests: 1}
+	r.git(r.tree, "switch", "-q", "-c", "stacked")
+	r.want(Plan, run, "a branch on top of the last, with nothing done on it")
+	r.write(r.main, "map.go", "map")
+	r.commit(r.main, "map")
+	r.git(r.tree, "rebase", "-q", "main")
+	r.want(Plan, run, "which is then rebased")
+	r.git(r.tree, "switch", "-q", "login-page")
+	r.want(Passed, run, "back on the last")
+	r.git(r.main, "merge", "-q", "--no-ff", "-m", "login", "login-page")
+	r.want(In, run, "merged")
+	f, err := Look(context.Background(), r.tree, time.Now().Add(time.Minute), true)
+	if got := Of(f, run); err != nil || got.Name != Plan {
+		t.Errorf("a session that began since: %+v, %v", got, err)
+	}
+	r.write(r.tree, "docs/next.md", "spec")
+	r.want(Plan, run, "a spec for the next piece")
+	r.commit(r.tree, "the next spec")
+	r.want(Plan, run, "which is committed")
+	r.git(r.tree, "switch", "-q", "-c", "next-page", "main")
+	r.want(Plan, run, "a new branch")
+	r.git(r.tree, "tag", "main") // which makes the branch's short name heads/main
+	r.git(r.main, "switch", "-q", "--detach")
+	r.git(r.tree, "switch", "-q", "main")
+	r.want("", run, "on main itself")
+}
+
+// A stacked branch on another base has the other branch's commits put there too.
+func TestAnothersCommitsOnAnotherBase(t *testing.T) {
+	r := newRepo(t)
+	r.git(r.main, "switch", "-q", "-c", "map-page")
+	r.write(r.main, "map.go", "map")
+	r.commit(r.main, "map")
+	r.git(r.main, "switch", "-q", "main")
+	r.write(r.main, "list.go", "list")
+	r.commit(r.main, "list")
+	r.git(r.tree, "reset", "-q", "--hard", "map-page")
+	r.write(r.tree, "docs/spec.md", "spec")
+	r.commit(r.tree, "the spec")
+	r.git(r.tree, "rebase", "-q", "main")
+	r.want(Plan, Run{}, "only the spec is its own")
+}
+
 func TestPartWayThroughAMerge(t *testing.T) {
 	r := newRepo(t)
 	r.write(r.tree, "login.go", "one")
@@ -253,20 +305,33 @@ func TestWorktree(t *testing.T) {
 
 // history is a made-up session, and what's true of it, kept without asking git.
 type history struct {
-	r           repo
-	files       map[string]string // in the worktree
-	committed   map[string]string
-	head        map[int]bool // the commits it's on
-	own         map[int]bool // those of its own among them, with code in them
-	main, batch map[int]bool
-	mainFiles   map[string]string
-	batchFiles  map[string]string
-	n           int
-	run         Run
-	ranOn       map[string]string
-	ranFailing  bool
-	touched     bool // it has changed code at all
-	steps       []string
+	r                    repo
+	at                   place // what the worktree is on
+	places               []place
+	files                map[string]string // in the worktree
+	main, batch          map[int]bool      // the commits they have
+	mainFiles, batchFile map[string]string
+	n                    int
+	run                  Run
+	ranOn                map[string]string
+	ranFailing           bool
+	steps                []string
+}
+
+// place is a branch: its commits, those the session made that it still has, each
+// with whether it changed code, and its files.
+type place struct {
+	branch string
+	has    map[int]bool
+	own    map[int]bool
+	last   int
+	worked bool // the session made a commit on this very branch
+	files  map[string]string
+}
+
+func (p place) copied() place {
+	p.has, p.own, p.files = maps.Clone(p.has), maps.Clone(p.own), maps.Clone(p.files)
+	return p
 }
 
 var rank = map[string]int{Plan: 0, Build: 1, Test: 2, Passed: 3, Batch: 4, In: 5}
@@ -280,16 +345,42 @@ func within(a, b map[int]bool) bool {
 	return true
 }
 
+// codeDiffers is whether anything but .md files differs between a and b.
+func codeDiffers(a, b map[string]string) bool {
+	for _, m := range []map[string]string{a, b} {
+		for name := range m {
+			if !strings.HasSuffix(name, ".md") && a[name] != b[name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // truth is the furthest stage that can be said of it.
 func (h *history) truth() string {
-	clean := maps.Equal(h.files, h.committed)
+	clean := maps.Equal(h.files, h.at.files)
+	going := codeDiffers(h.files, h.at.files)
+	anyCode, waiting := false, false
+	if h.at.worked {
+		for id, code := range h.at.own {
+			anyCode = anyCode || code
+			if !h.main[id] && !h.batch[id] {
+				waiting = true
+				going = going || code
+			}
+		}
+	}
 	switch {
-	case !h.touched:
+	case going:
+	case !clean || waiting || !anyCode:
 		return Plan
-	case clean && len(h.own) > 0 && within(h.head, h.main):
+	case within(h.at.has, h.main):
 		return In
-	case clean && len(h.own) > 0 && within(h.head, h.batch):
+	case within(h.at.has, h.batch):
 		return Batch
+	}
+	switch {
 	case h.ranOn == nil || !maps.Equal(h.ranOn, h.files):
 		return Build
 	case h.ranFailing || !clean:
@@ -298,13 +389,18 @@ func (h *history) truth() string {
 	return Passed
 }
 
+func (h *history) tries(dir string, args ...string) bool {
+	return exec.Command("git", append([]string{"-C", dir}, args...)...).Run() == nil
+}
+
 func (h *history) step(rnd *rand.Rand) {
 	r := h.r
 	h.n++
 	text := fmt.Sprint("version ", h.n)
-	clean := maps.Equal(h.files, h.committed)
-	do := []string{"edit", "edit", "edit again", "spec", "commit", "commit", "commit", "pass", "pass", "pass", "fail", "edit while testing",
-		"amend", "merge main", "rebase", "to batch", "to batch", "to main", "others", "undo"}[rnd.IntN(20)]
+	clean := maps.Equal(h.files, h.at.files)
+	all := []string{"edit", "edit", "edit again", "spec", "spec", "commit", "commit", "commit", "commit", "pass", "pass", "pass", "pass", "fail",
+		"amend", "merge main", "rebase", "to batch", "to batch", "to main", "others", "undo", "new branch", "new branch on top", "another branch", "take another's"}
+	do := all[rnd.IntN(len(all))]
 	h.steps = append(h.steps, do)
 	switch do {
 	case "edit", "edit again", "spec":
@@ -314,98 +410,150 @@ func (h *history) step(rnd *rand.Rand) {
 		}
 		r.write(r.tree, name, text)
 		h.files[name] = text
-		h.touched = h.touched || name != "spec.md"
 	case "undo":
-		r.git(r.tree, "stash", "-q", "-u")
-		h.files = maps.Clone(h.committed)
+		if !clean {
+			r.git(r.tree, "stash", "-q", "-u")
+			h.files = maps.Clone(h.at.files)
+		}
 	case "commit":
 		if clean {
 			return
 		}
 		r.commit(r.tree, text)
-		h.head[h.n] = true
-		if h.files["login.go"] != h.committed["login.go"] {
-			h.own[h.n] = true
-		}
-		h.committed = maps.Clone(h.files)
+		h.at.has[h.n], h.at.own[h.n] = true, codeDiffers(h.files, h.at.files)
+		h.at.last, h.at.worked, h.at.files = h.n, true, maps.Clone(h.files)
 	case "amend":
-		if len(h.own) == 0 || within(h.head, h.main) || within(h.head, h.batch) {
+		code, own := h.at.own[h.at.last]
+		if !own || h.main[h.at.last] || h.batch[h.at.last] {
 			return
 		}
 		r.git(r.tree, "add", "-A")
-		r.git(r.tree, "commit", "-q", "--amend", "-m", text)
-		h.head[h.n], h.own[h.n] = true, true
-		h.committed = maps.Clone(h.files)
+		if !h.tries(r.tree, "commit", "-q", "--amend", "-m", text) {
+			r.git(r.tree, "reset", "-q") // it would have left nothing in it
+			return
+		}
+		delete(h.at.has, h.at.last)
+		delete(h.at.own, h.at.last)
+		h.at.has[h.n], h.at.own[h.n] = true, code || codeDiffers(h.files, h.at.files)
+		h.at.last, h.at.worked, h.at.files = h.n, true, maps.Clone(h.files)
 	case "pass", "fail":
 		h.run = Run{Tree: r.treeNow(), At: int64(h.n), Tests: 3}
 		h.ranOn, h.ranFailing = maps.Clone(h.files), do == "fail"
 		if h.ranFailing {
 			h.run.Failing = 1
 		}
-	case "edit while testing":
-		before := r.treeNow()
-		r.write(r.tree, "login.go", text)
-		h.files["login.go"], h.touched = text, true
-		if r.treeNow() == before {
-			r.t.Error("an edit left the tree as it was")
-		}
 	case "others":
 		name := fmt.Sprintf("others%d.go", h.n)
 		r.write(r.main, name, text)
 		r.commit(r.main, text)
 		h.main[h.n], h.mainFiles[name] = true, text
-	case "merge main", "rebase":
+	case "take another's": // a branch of someone else's that isn't merged
 		if !clean {
 			return
 		}
-		if within(h.main, h.head) {
+		name, branch := fmt.Sprintf("others%d.go", h.n), fmt.Sprint("others-", h.n)
+		r.git(r.main, "switch", "-q", "-c", branch, h.at.branch)
+		r.write(r.main, name, text)
+		r.commit(r.main, text)
+		r.git(r.main, "switch", "-q", "main")
+		r.git(r.tree, "merge", "-q", "--ff-only", branch)
+		h.at.has[h.n], h.at.last, h.at.files[name], h.files[name] = true, h.n, text, text
+	case "new branch", "new branch on top":
+		if !clean {
+			return
+		}
+		h.places = append(h.places, h.at.copied())
+		name, from := fmt.Sprint("piece-", h.n), "HEAD"
+		if do == "new branch" {
+			from = "main"
+			own := map[int]bool{}
+			for id, code := range h.at.own {
+				if h.main[id] {
+					own[id] = code
+				}
+			}
+			h.at = place{has: maps.Clone(h.main), own: own, files: maps.Clone(h.mainFiles)}
+		}
+		r.git(r.tree, "switch", "-q", "-c", name, from)
+		h.at.branch, h.at.worked, h.files = name, false, maps.Clone(h.at.files)
+	case "another branch":
+		if !clean || len(h.places) == 0 {
+			return
+		}
+		i := rnd.IntN(len(h.places))
+		to := h.places[i].copied()
+		h.places[i] = h.at.copied()
+		r.git(r.tree, "switch", "-q", to.branch)
+		h.at, h.files = to, maps.Clone(to.files)
+	case "merge main", "rebase":
+		if !clean || within(h.main, h.at.has) {
 			return
 		}
 		cmd := []string{"merge", "-q", "-m", text, "main"}
 		if do == "rebase" {
 			cmd = []string{"rebase", "-q", "main"}
 		}
-		if out, err := exec.Command("git", append([]string{"-C", r.tree}, cmd...)...).CombinedOutput(); err != nil {
+		if !h.tries(r.tree, cmd...) {
 			r.git(r.tree, cmd[0], "--abort") // the same file changed in both: it's left as it was
-			_ = out
 			return
 		}
-		ahead := !within(h.head, h.main)
-		maps.Copy(h.head, h.main)
-		if ahead {
-			h.head[h.n] = true
-		}
-		for name, text := range h.mainFiles {
-			if strings.HasPrefix(name, "others") {
-				h.files[name] = text
+		// What it has now is what git says: only whose commits they are matters.
+		has, own := maps.Clone(h.main), map[int]bool{}
+		for id := range h.at.has {
+			new := id
+			if !h.main[id] && do == "rebase" { // the same again, as another commit
+				new = id + 1000*h.n
+			}
+			has[new] = true
+			if code, ok := h.at.own[id]; ok {
+				own[new] = code
 			}
 		}
-		h.committed = maps.Clone(h.files)
+		if do == "merge main" && !within(h.at.has, h.main) {
+			has[h.n] = true
+		}
+		h.at.has, h.at.own, h.at.last = has, own, h.n
+		h.at.files = map[string]string{}
+		for _, name := range strings.Fields(r.git(r.tree, "ls-files")) {
+			b, err := os.ReadFile(filepath.Join(r.tree, name))
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			h.at.files[name] = string(b)
+		}
+		h.files = maps.Clone(h.at.files)
 	case "to batch", "to main":
-		in, has := h.batch, h.batchFiles
+		in, has := h.batch, h.batchFile
 		if do == "to main" {
 			in, has = h.main, h.mainFiles
 		} else {
 			r.git(r.main, "switch", "-q", "batch-1")
 			defer r.git(r.main, "switch", "-q", "main")
 		}
-		if within(h.head, in) {
+		if within(h.at.has, in) {
 			return
 		}
-		if _, err := exec.Command("git", "-C", r.main, "merge", "-q", "--no-ff", "-m", text, "login-page").CombinedOutput(); err != nil {
+		if !h.tries(r.main, "merge", "-q", "--no-ff", "-m", text, h.at.branch) {
 			r.git(r.main, "merge", "--abort")
 			return
 		}
-		maps.Copy(in, h.head)
+		maps.Copy(in, h.at.has)
 		in[h.n] = true
-		maps.Copy(has, h.committed)
+		clear(has)
+		for _, name := range strings.Fields(r.git(r.main, "ls-files")) {
+			b, err := os.ReadFile(filepath.Join(r.main, name))
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			has[name] = string(b)
+		}
 	}
 }
 
 // Ash's condition: no session is ever shown further on than it is. Too early is
 // allowed, and counted.
 func TestNeverFurtherThanTheEvidence(t *testing.T) {
-	const histories, steps = 24, 20
+	const histories, steps = 40, 30
 	var early, all atomic.Int64
 	seen := make(chan string, histories*steps)
 	t.Run("histories", func(t *testing.T) {
@@ -414,8 +562,9 @@ func TestNeverFurtherThanTheEvidence(t *testing.T) {
 				t.Parallel()
 				rnd := rand.New(rand.NewPCG(uint64(i), 3))
 				start := map[string]string{"app.go": "start"}
-				h := &history{r: newRepo(t), files: maps.Clone(start), committed: maps.Clone(start), head: map[int]bool{0: true}, own: map[int]bool{},
-					main: map[int]bool{0: true}, batch: map[int]bool{0: true}, mainFiles: maps.Clone(start), batchFiles: maps.Clone(start)}
+				h := &history{r: newRepo(t), files: maps.Clone(start), main: map[int]bool{0: true}, batch: map[int]bool{0: true},
+					mainFiles: maps.Clone(start), batchFile: maps.Clone(start),
+					at: place{branch: "login-page", has: map[int]bool{0: true}, own: map[int]bool{}, files: maps.Clone(start)}}
 				for range steps {
 					h.step(rnd)
 					got, truth := h.r.stage(h.run), h.truth()
@@ -451,7 +600,7 @@ func BenchmarkLook(b *testing.B) {
 		b.Skip("not in a worktree")
 	}
 	for b.Loop() {
-		if _, err := Look(context.Background(), root, true); err != nil {
+		if _, err := Look(context.Background(), root, time.Time{}, true); err != nil {
 			b.Fatal(err)
 		}
 	}

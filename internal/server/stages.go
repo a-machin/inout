@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"sync"
@@ -181,7 +182,11 @@ func (s *Server) stageOf(r store.TabRecord, root string) stage.Stage {
 	if r.TestRun != nil {
 		run = *r.TestRun
 	}
-	f, err := stage.Look(ctx, root, run.Tree != "")
+	f, err := stage.Look(ctx, root, time.Unix(r.Created, 0), run.Tree != "")
+	if errors.Is(err, stage.ErrMoved) {
+		s.stages.look(r.ID) // again, soon
+		return stage.Stage{}
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("server: can't tell how far %s is: %v", r.ID, err)

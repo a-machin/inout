@@ -21,6 +21,9 @@ type relay struct {
 	verbose     bool
 	going       map[string]*pkg
 	results     map[string]result // by package, for those that have ended
+	// ended is whether each package passed, one go had the answer for too, and
+	// broke those that failed with tests not run: it didn't build, or stopped.
+	ended, broke map[string]bool
 }
 
 // pkg is a package whose tests are running.
@@ -34,7 +37,7 @@ type pkg struct {
 type printed struct{ test, text string }
 
 func newRelay(out, errOut io.Writer, verbose bool) *relay {
-	return &relay{out: out, errOut: errOut, verbose: verbose, going: map[string]*pkg{}, results: map[string]result{}}
+	return &relay{out: out, errOut: errOut, verbose: verbose, going: map[string]*pkg{}, results: map[string]result{}, ended: map[string]bool{}, broke: map[string]bool{}}
 }
 
 func (r *relay) line(line []byte) {
@@ -78,8 +81,15 @@ func (r *relay) line(line []byte) {
 			return
 		}
 		r.print(p, e.Action == "fail")
-		if res := p.result(e.Action == "fail"); !p.cached && !res.empty() {
+		res := p.result(e.Action == "fail")
+		if !p.cached && !res.empty() {
 			r.results[e.Package] = res
+		}
+		if e.Action != "skip" {
+			r.ended[e.Package] = e.Action == "pass"
+		}
+		if e.Action == "fail" && (len(res.Fail) == 0 || p.hung || p.unfinished()) {
+			r.broke[e.Package] = true
 		}
 		delete(r.going, e.Package)
 	}
@@ -162,6 +172,16 @@ func (p *pkg) result(failed bool) result {
 		res.fail(stopped[0], p.parts(stopped[0]))
 	}
 	return res
+}
+
+// unfinished is whether a test was still going when the package ended.
+func (p *pkg) unfinished() bool {
+	for _, how := range p.tests {
+		if how == "run" {
+			return true
+		}
+	}
+	return false
 }
 
 // parts is the subtests of test that failed, without those that only failed

@@ -112,7 +112,7 @@ func TestATabHasItsStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(testsArgs{Run: &stage.Run{Tree: at, At: 5, Tests: 2}})
+	b, _ := json.Marshal(testsArgs{Run: &stage.Run{Tree: at, At: 5, Tests: 2, Root: stage.Worktree(tree)}})
 	if _, err := srv.calls["tests"](id, b); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,8 @@ func TestATabHasItsStage(t *testing.T) {
 	git(tree, "commit", "-q", "-m", "login")
 	now = now.Add(stageAgain)
 	want(true, stage.Passed, true, "committed elsewhere, a minute on")
-	b, _ = json.Marshal(testsArgs{Text: "TestLogin failed"}) // from before it said what it ran on
+	failed := "TestLogin failed"
+	b, _ = json.Marshal(testsArgs{Text: &failed}) // from before it said what it ran on
 	if _, err := srv.calls["tests"](id, b); err != nil {
 		t.Fatal(err)
 	}
@@ -132,4 +133,9 @@ func TestATabHasItsStage(t *testing.T) {
 	want(false, "", true, "another session in the same worktree")
 	ts.update(other, func(r *store.TabRecord) bool { r.Role = "reviewer"; return true })
 	want(true, stage.Passed, true, "a reviewer there changes nothing")
+	b, _ = json.Marshal(testsArgs{Run: &stage.Run{Tree: at, At: 6, Tests: 9, Failing: 1, Root: stage.Worktree(tree)}})
+	if _, err := srv.calls["tests"](other, b); err != nil {
+		t.Fatal(err)
+	}
+	want(false, stage.Test, true, "the reviewer's run there failed")
 }
