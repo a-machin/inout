@@ -40,7 +40,11 @@ func TestWhyASessionCantStartSaysNoPassword(t *testing.T) {
 	said := map[string]string{}
 	call := func(name, op string, args map[string]any) {
 		raw, _ := json.Marshal(args)
-		out, err := srv.calls[op](ids["harness"], raw)
+		by := srv.callsBy[op]
+		if by == nil {
+			by = func(caller string, _ int, raw json.RawMessage) (any, error) { return srv.calls[op](caller, raw) }
+		}
+		out, err := by(ids["harness"], 0, raw)
 		text, _ := json.Marshal(out)
 		said[name] = string(text)
 		if err != nil {
