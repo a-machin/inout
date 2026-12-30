@@ -34,7 +34,7 @@ func TestGivesBackEachScreenAsItWas(t *testing.T) {
 		rows("", ""),
 	}
 	for i, w := range want {
-		tab.Keep(at(time.Duration(i)*time.Second), 10+i, w)
+		tab.keepNow(at(time.Duration(i)*time.Second), 10+i, w)
 	}
 	for i, w := range want {
 		s := tab.mustGet(t, i+1)
@@ -51,8 +51,8 @@ func TestGivesBackEachScreenAsItWas(t *testing.T) {
 
 func TestTheSameScreenAgainIsNoStep(t *testing.T) {
 	tab := New(Usual).Tab()
-	tab.Keep(at(0), 10, rows("a", "b"))
-	tab.Keep(at(time.Second), 10, rows("a", "b"))
+	tab.keepNow(at(0), 10, rows("a", "b"))
+	tab.keepNow(at(time.Second), 10, rows("a", "b"))
 	if _, newest := tab.Held(); newest != 1 {
 		t.Fatalf("%d steps", newest)
 	}
@@ -61,7 +61,7 @@ func TestTheSameScreenAgainIsNoStep(t *testing.T) {
 func TestMovesByStepsAndByTime(t *testing.T) {
 	tab := New(Usual).Tab()
 	for i := range 100 {
-		tab.Keep(at(time.Duration(i)*2*time.Second), 10, rows(fmt.Sprint(i)))
+		tab.keepNow(at(time.Duration(i)*2*time.Second), 10, rows(fmt.Sprint(i)))
 	}
 	for _, c := range []struct {
 		from, by int
@@ -93,6 +93,8 @@ func TestMovesByStepsAndByTime(t *testing.T) {
 	}
 }
 
+func (t *Tab) keepNow(at time.Time, cols int, rows []string) { t.Keep(at, at, cols, rows) }
+
 func full(i, height, width int) []string {
 	out := make([]string, height)
 	for y := range out {
@@ -106,7 +108,7 @@ func TestATabKeepsToItsCap(t *testing.T) {
 	s := New(l)
 	tab := s.Tab()
 	for i := range 2000 {
-		tab.Keep(at(time.Duration(i)*time.Millisecond), 140, full(i, 50, 140))
+		tab.keepNow(at(time.Duration(i)*time.Millisecond), 140, full(i, 50, 140))
 		if got := s.Size(); got > l.Tab {
 			t.Fatalf("%d bytes after %d screens", got, i+1)
 		}
@@ -126,11 +128,11 @@ func TestATabKeepsToItsCap(t *testing.T) {
 func TestAScreenOverTheCapIsntKept(t *testing.T) {
 	s := New(Limits{Tab: 10 << 10, All: 1 << 30, For: time.Hour})
 	tab := s.Tab()
-	tab.Keep(at(0), 140, full(1, 500, 140))
+	tab.keepNow(at(0), 140, full(1, 500, 140))
 	if got := s.Size(); got > 10<<10 {
 		t.Errorf("holds %d bytes", got)
 	}
-	tab.Keep(at(time.Second), 10, rows("small"))
+	tab.keepNow(at(time.Second), 10, rows("small"))
 	if got, ok := tab.Move(0, 0, 0); !ok || got.Rows[0] != "small" {
 		t.Errorf("the next one: %+v", got)
 	}
@@ -140,9 +142,9 @@ func TestTheOldestOfAllTabsGoesFirst(t *testing.T) {
 	l := Limits{Tab: 1 << 20, All: 2 << 20, For: time.Hour}
 	s := New(l)
 	old, busy := s.Tab(), []*Tab{s.Tab(), s.Tab(), s.Tab()}
-	old.Keep(at(0), 10, rows("first"))
+	old.keepNow(at(0), 10, rows("first"))
 	for i := range 2000 {
-		busy[i%3].Keep(at(time.Duration(i+1)*time.Millisecond), 140, full(i, 50, 140))
+		busy[i%3].keepNow(at(time.Duration(i+1)*time.Millisecond), 140, full(i, 50, 140))
 		if got := s.Size(); got > l.All {
 			t.Fatalf("%d bytes after %d screens", got, i)
 		}
@@ -162,7 +164,7 @@ func TestScreensGoWithTime(t *testing.T) {
 	tab := s.Tab()
 	for i := range 20 * 60 {
 		now := at(time.Duration(i) * time.Second)
-		tab.Keep(now, 10, rows(fmt.Sprint(i)))
+		tab.keepNow(now, 10, rows(fmt.Sprint(i)))
 		oldest, _ := tab.Held()
 		if got := now.Sub(tab.mustGet(t, oldest).At); got > 10*time.Minute || i > 660 && got < 9*time.Minute {
 			t.Fatalf("after %ds the oldest is from %v ago", i, got)
@@ -172,18 +174,68 @@ func TestScreensGoWithTime(t *testing.T) {
 	if _, ok := tab.Move(0, 0, 0); ok || s.Size() != 0 {
 		t.Errorf("still holds %d bytes", s.Size())
 	}
-	tab.Keep(at(41*time.Minute), 10, rows("1199"))
+	tab.keepNow(at(41*time.Minute), 10, rows("1199"))
 	if got, ok := tab.Move(0, 0, 0); !ok || got.Rows[0] != "1199" {
 		t.Errorf("the same screen, kept again after they went: %+v", got)
+	}
+}
+
+// What counts is when a screen was last there, not when it was drawn.
+func TestAScreenThatStoodForLongIsKeptFromWhenItWent(t *testing.T) {
+	tab := New(Usual).Tab()
+	tab.Keep(at(0), at(20*time.Second), 10, rows("a password"))
+	tab.Keep(at(20*time.Second), at(15*time.Minute), 10, rows("the answer")) // there for a quarter of an hour
+	tab.keepNow(at(15*time.Minute), 10, rows("next"))
+	tab.Forget(at(15*time.Minute + 2*time.Second))
+	if s, ok := tab.Move(0, -1, 0); !ok || s.Rows[0] != "the answer" {
+		t.Errorf("one back is %+v", s)
+	}
+	if s, _ := tab.Move(0, -2, 0); s.Rows[0] == "a password" {
+		t.Error("what went a quarter of an hour ago is still there")
+	}
+	tab.Forget(at(26 * time.Minute))
+	if s, ok := tab.Move(0, 0, 0); ok {
+		t.Errorf("still there: %+v", s)
+	}
+}
+
+func TestAClockPutBackLetsGo(t *testing.T) {
+	s := New(Usual)
+	tab := s.Tab()
+	tab.keepNow(at(time.Hour), 10, rows("a"))
+	tab.Forget(at(0))
+	if s.Size() != 0 {
+		t.Error("it's kept until the clock catches up")
+	}
+}
+
+// A screen that's a lot by itself, as one with a colour for each cell is.
+func TestScreensOfColours(t *testing.T) {
+	s := New(Usual)
+	tab := s.Tab()
+	dense := func(i int) []string {
+		out := make([]string, 50)
+		for y := range out {
+			out[y] = strings.Repeat(fmt.Sprintf("\x1b[38;2;%d;120;200m█", 100+y), 160)
+		}
+		out[49] = fmt.Sprint("step ", i)
+		return out
+	}
+	for i := range 1000 {
+		now := at(time.Duration(i/2) * 80 * time.Millisecond)
+		tab.keepNow(now, 160, dense(i/2)) // each twice
+	}
+	if oldest, newest := tab.Held(); newest != 500 || oldest != 1 {
+		t.Errorf("40 s of 500 screens are held as %d to %d in %d bytes", oldest, newest, s.Size())
 	}
 }
 
 func TestNothingIsLeftOnceClosed(t *testing.T) {
 	s := New(Usual)
 	tab := s.Tab()
-	tab.Keep(at(0), 10, rows("a secret"))
+	tab.keepNow(at(0), 10, rows("a secret"))
 	tab.Close()
-	tab.Keep(at(time.Second), 10, rows("another"))
+	tab.keepNow(at(time.Second), 10, rows("another"))
 	if _, ok := tab.Move(0, 0, 0); ok || s.Size() != 0 || len(s.tabs) != 0 {
 		t.Errorf("holds %d bytes in %d tabs", s.Size(), len(s.tabs))
 	}
@@ -202,7 +254,7 @@ func TestMoreRowsThanAChunkCanNumber(t *testing.T) {
 		return out
 	}
 	for i := range 100 {
-		tab.Keep(at(time.Duration(i)*time.Millisecond), 10, screen(i))
+		tab.keepNow(at(time.Duration(i)*time.Millisecond), 10, screen(i))
 		n++
 	}
 	for i := range n {
@@ -220,6 +272,6 @@ func BenchmarkKeep(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
-		tab.Keep(at(time.Duration(i)*50*time.Millisecond), 140, screens[i%100])
+		tab.keepNow(at(time.Duration(i)*50*time.Millisecond), 140, screens[i%100])
 	}
 }

@@ -36,7 +36,7 @@ func (r *rewinder) shows(rows ...string) {
 	r.fill(screenRows(rows...), protocol.Cursor{})
 	full := make([]string, testTabH)
 	copy(full, rows)
-	r.tab.Keep(r.now, r.m.screens["a"].width(r.m), full)
+	r.tab.Keep(r.now, r.now, r.m.screens["a"].width(r.m), full)
 }
 
 func (s *screen) width(m *Model) int { w, _ := m.termArea(); return w }
@@ -182,6 +182,61 @@ func TestRewindAddsUpHeldKeys(t *testing.T) {
 	}
 }
 
+// They're taken in the order they were pressed.
+func TestRewindTakesHeldKeysInOrder(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]")
+	for _, c := range []struct {
+		keys []string
+		at   string
+	}{
+		{[]string{"left", "home", "right", "right"}, "screen 2"},
+		{[]string{"end", "left", "up", "left"}, "screen 7"},
+		{[]string{"left", "home", "end"}, "screen 10"},
+	} {
+		for _, k := range c.keys {
+			r.update(key(k))
+		}
+		r.answer()
+		if got := strings.TrimSpace(r.tabRow(0)); got != c.at {
+			t.Errorf("%v came to %q, want %q", c.keys, got, c.at)
+		}
+	}
+}
+
+// A float with no terminal of its own has nothing to rewind, and what's behind
+// it isn't.
+func TestRewindIsntForWhatIsBehindAFloat(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", ",") // the settings
+	if r.m.shell.float == nil {
+		t.Fatal("no float opened")
+	}
+	r.keys("ctrl+b", "]")
+	if r.m.copy != nil {
+		t.Error("it rewound the session behind the float")
+	}
+}
+
+// Going to another pane leaves the first on its live screen, however much it
+// has printed since.
+func TestRewindInASplitEndsLive(t *testing.T) {
+	r := readTwo(t, "off")
+	r.press("ctrl+b", "]")
+	if !r.m.stepping() {
+		t.Fatal("it didn't start")
+	}
+	r.server(protocol.Message{Type: protocol.TypeRewind, ID: r.m.copy.past.asked, Tab: "a",
+		Rewind: &protocol.Rewind{Step: 1, Oldest: 1, Newest: 2, Cols: 80, Rows: []string{"earlier"}}})
+	r.print("a", 20)
+	r.press("ctrl+shift+l")
+	r.settle()
+	if r.m.focused != "b" || r.m.copy != nil {
+		t.Fatalf("on %s, rewound %v", r.m.focused, r.m.copy != nil)
+	}
+	r.wantTop("left a rewound pane", "a", liveTop+20)
+}
+
 func TestRewindCopiesFromAPastScreen(t *testing.T) {
 	r := eleven(t)
 	r.keys("ctrl+b", "]", "left", "left")
@@ -213,9 +268,9 @@ func TestRewindToAnotherSize(t *testing.T) {
 	for i := range testTabH + 5 {
 		tall = append(tall, fmt.Sprintf("tall %d", i))
 	}
-	r.tab.Keep(r.now, 300, append(tall, "", "", ""))
+	r.tab.Keep(r.now, r.now, 300, append(tall, "", "", ""))
 	r.now = r.now.Add(time.Second)
-	r.tab.Keep(r.now, 20, []string{"short", "\x1b[31mred\x1b[m"})
+	r.tab.Keep(r.now, r.now, 20, []string{"short", "\x1b[31mred\x1b[m"})
 	r.now = r.now.Add(time.Second)
 	r.shows("as it is")
 	r.srv.take()
@@ -232,8 +287,14 @@ func TestRewindToAnotherSize(t *testing.T) {
 }
 
 func TestRewindEndsWithWhatItWasOn(t *testing.T) {
+	says := map[string]string{
+		"nothing kept":            "Nothing of this session's screen is kept",
+		"a server from before it": "This session's screen can't be rewound now",
+	}
 	for name, do := range map[string]func(*rewinder){
-		"another tab":    func(r *rewinder) { r.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 1, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}}) },
+		"another tab": func(r *rewinder) {
+			r.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 1, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}})
+		},
 		"another size":   func(r *rewinder) { r.update(tea.WindowSizeMsg{Width: 100, Height: 30}) },
 		"the tab closed": func(r *rewinder) { r.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[1:]}) },
 		"nothing kept": func(r *rewinder) {
@@ -251,7 +312,18 @@ func TestRewindEndsWithWhatItWasOn(t *testing.T) {
 			if r.m.copy != nil || r.m.mode == modeCopy {
 				t.Fatal("still rewound")
 			}
-			r.server(protocol.Message{Type: protocol.TypeRewind, ID: "rewind-1", Tab: "a", Rewind: &protocol.Rewind{Step: 1, Oldest: 1, Newest: 1, Rows: []string{"late"}}})
+			if !strings.Contains(r.m.notice, says[name]) {
+				t.Errorf("it says %q", r.m.notice)
+			}
+			if name != "a server from before it" {
+				return
+			}
+			late := fmt.Sprintf("rewind-%d", r.m.reqSeq)
+			r.m.startRewind() // whose own answer hasn't come
+			if r.m.copy == nil {
+				t.Fatal("it doesn't start again")
+			}
+			r.server(protocol.Message{Type: protocol.TypeRewind, ID: late, Tab: "a", Rewind: &protocol.Rewind{Step: 1, Oldest: 1, Newest: 1, Rows: []string{"late"}}})
 			if strings.Contains(r.plain(), "late") {
 				t.Error("a late answer shows")
 			}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -50,6 +51,7 @@ func TestRewindIsForAWindowAndNeverOnDisk(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(was) })
 
 	srv, ts, ids, dir := callServer(t, "other")
+	t.Cleanup(perflog.Use(perflog.New(perflog.Options{Dir: filepath.Join(dir, "perf"), Who: perflog.Server})))
 	tab, err := ts.New("command", dir, "wipes", []string{"sh", "-c", wipes})
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +82,7 @@ func TestRewindIsForAWindowAndNeverOnDisk(t *testing.T) {
 		t.Errorf("a tab not on its screen gave %+v", got.Rewind)
 	}
 	read, fail := opCall(t, srv, "read-tab", ids["other"], map[string]any{"id": id, "lines": 500})
-	if strings.Contains(read, "hunter2") {
+	if !strings.Contains(read, "done") || strings.Contains(read, "hunter2") {
 		t.Errorf("an agent reading the tab got %q, %q", read, fail)
 	}
 

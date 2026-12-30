@@ -50,6 +50,7 @@ type Tab struct {
 	chunks []*chunk // oldest first; the last is the one added to
 	size   int
 	newest int
+	until  int64 // when the newest was last known to show, in milliseconds
 	closed bool
 
 	// For the chunk being added to: where a row's text is, by its hash, and
@@ -68,6 +69,7 @@ type chunk struct {
 	changes    []change
 	steps      []step
 	counted    int // what it's down for in the sizes
+	room       int // how much it may come to
 }
 
 type change struct{ row, text uint16 }
@@ -81,37 +83,69 @@ var seed = maphash.MakeSeed()
 
 func (s *Store) Tab() *Tab { return &Tab{s: s} }
 
-// Keep adds the screen rows, drawn at at for cols columns, unless it's what the
-// last one was. The rows are copied.
-func (t *Tab) Keep(at time.Time, cols int, rows []string) {
+// Keep adds the screen rows, drawn at at for cols columns and there until now,
+// unless it's what the last one was. The rows are copied.
+func (t *Tab) Keep(at, now time.Time, cols int, rows []string) {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
 	if t.closed || len(rows) == 0 || len(rows) > 1<<15 {
 		return
 	}
-	c := t.open(at, cols, len(rows))
-	from := len(c.changes)
+	t.until = now.UnixMilli()
+	if t.same(cols, rows) {
+		return
+	}
+	c := t.open(now, cols, len(rows))
 	for y, row := range rows {
 		if id := t.textOf(c, row); id != t.now[y] {
 			c.changes = append(c.changes, change{uint16(y), id})
 			t.now[y] = id
 		}
 	}
-	if len(c.changes) == from && len(c.steps) > 0 {
-		return
-	}
 	c.steps = append(c.steps, step{at.UnixMilli(), uint32(len(c.changes))})
 	t.newest++
-	t.count(c, c.size()+len(t.known)*knownBytes)
-	t.s.trim(t, at)
+	size := c.size() + len(t.known)*knownBytes
+	if len(c.steps) == 1 {
+		// Room for a few of what may be a screen of colours.
+		c.room = max(chunkBytes, min(8*size, t.s.limits.Tab/4))
+	}
+	t.count(c, size)
+	t.s.trim(t, now)
 }
 
-// open is the chunk to add a screen to.
-func (t *Tab) open(at time.Time, cols, rows int) *chunk {
+// same reports whether the last screen kept was rows, cols wide.
+func (t *Tab) same(cols int, rows []string) bool {
+	if len(t.chunks) == 0 {
+		return false
+	}
+	c := t.chunks[len(t.chunks)-1]
+	if c.cols != cols || c.rows != len(rows) {
+		return false
+	}
+	for y, row := range rows {
+		if string(c.row(t.now[y])) != row {
+			return false
+		}
+	}
+	return true
+}
+
+// Showed notes that the newest screen still showed at now. It reports false
+// if none is held.
+func (t *Tab) Showed(now time.Time) bool {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.until = now.UnixMilli()
+	return len(t.chunks) > 0 || t.closed
+}
+
+// open is the chunk to add a screen to at now. None goes on for longer than
+// chunkFor, however long its last screen then shows.
+func (t *Tab) open(now time.Time, cols, rows int) *chunk {
 	if n := len(t.chunks); n > 0 {
 		c := t.chunks[n-1]
-		if c.rows == rows && c.cols == cols && c.size() < chunkBytes && len(c.ends)+rows < 1<<16 &&
-			at.UnixMilli()-c.steps[0].at < chunkFor.Milliseconds() {
+		if c.rows == rows && c.cols == cols && c.size() < c.room && len(c.ends)+rows < 1<<16 &&
+			now.UnixMilli()-c.steps[0].at < chunkFor.Milliseconds() {
 			return c
 		}
 		// Without the room they had to grow. What a clone has over is counted.
@@ -174,7 +208,7 @@ func (s *Store) trim(t *Tab, now time.Time) {
 	for s.size > s.limits.All {
 		var oldest *Tab
 		for o := range s.tabs {
-			if oldest == nil || o.chunks[0].steps[0].at < oldest.chunks[0].steps[0].at {
+			if oldest == nil || o.ended() < oldest.ended() {
 				oldest = o
 			}
 		}
@@ -193,8 +227,23 @@ func (t *Tab) drop() {
 	}
 }
 
+// ended is when the last screen of t's oldest chunk stopped showing.
+func (t *Tab) ended() int64 {
+	if len(t.chunks) > 1 {
+		return t.chunks[1].steps[0].at
+	}
+	return t.until
+}
+
+// forget lets go of the chunks that hold a screen last shown too long ago. The
+// first in a chunk went up to chunkFor before its last. A clock put back by as
+// much makes them too old as well.
 func (t *Tab) forget(now time.Time) {
-	for len(t.chunks) > 0 && now.UnixMilli()-t.chunks[0].steps[0].at > t.s.limits.For.Milliseconds() {
+	most := (t.s.limits.For - chunkFor).Milliseconds()
+	for len(t.chunks) > 0 {
+		if ago := now.UnixMilli() - t.ended(); ago <= most && ago >= -most {
+			return
+		}
 		t.drop()
 	}
 }

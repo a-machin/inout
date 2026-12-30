@@ -28,9 +28,13 @@ type rewind struct {
 	reading        bool   // copy mode's cursor is on the screen: arrows move that
 	asked          string // the ask not yet answered
 
-	// What was pressed while an answer was on its way.
-	by   int
-	time time.Duration
+	next []move // what was pressed while an answer was on its way
+}
+
+// move is steps, or an amount of time, back (less than 0) or forward.
+type move struct {
+	by int
+	d  time.Duration
 }
 
 const (
@@ -63,8 +67,15 @@ func (m *Model) startRewind() {
 func (m *Model) rewindBy(by int, d time.Duration) {
 	p := m.copy.past
 	if p.asked != "" {
-		p.by += by
-		p.time += d
+		last := len(p.next) - 1
+		switch {
+		case by == rewindToEnd || by == -rewindToEnd:
+			p.next = []move{{by: by}} // wherever the others would have come to
+		case last >= 0 && d == 0 && p.next[last].d == 0 && max(p.next[last].by, -p.next[last].by) != rewindToEnd:
+			p.next[last].by += by
+		default:
+			p.next = append(p.next, move{by, d})
+		}
 		return
 	}
 	m.reqSeq++
@@ -92,10 +103,10 @@ func (m *Model) rewound(msg protocol.Message) {
 	p.gone = p.gone && r.Step != r.Newest
 	p.step, p.oldest, p.newest, p.at = r.Step, r.Oldest, r.Newest, time.UnixMilli(r.At)
 	c.freeze(r.Rows, r.Cols, len(c.snapshot))
-	if p.by != 0 || p.time != 0 {
-		by, d := p.by, p.time
-		p.by, p.time = 0, 0
-		m.rewindBy(by, d)
+	if len(p.next) > 0 {
+		to := p.next[0]
+		p.next = p.next[1:]
+		m.rewindBy(to.by, to.d)
 	}
 }
 
@@ -167,7 +178,7 @@ func (m *Model) rewindKey(k string) tea.Cmd {
 // something on it, to select and copy.
 func (m *Model) readRewound() {
 	c := m.copy
-	c.past.reading, c.past.by, c.past.time = true, 0, 0
+	c.past.reading, c.past.next = true, nil
 	c.cur = pos{c.base, 0}
 	for i, row := range c.snapText {
 		if row.Text != "" {
@@ -209,6 +220,9 @@ func (m *Model) rewindSays() string {
 
 func agoText(d time.Duration) string {
 	s := int(max(d, 0) / time.Second)
+	if s == 0 {
+		return "just now"
+	}
 	if s < 60 {
 		return strconv.Itoa(s) + " s ago"
 	}

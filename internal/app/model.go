@@ -502,6 +502,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	defer m.changedBy(msg)()
 	was, place := m.keysNow(), m.scroll
+	if was.past {
+		place.on = false // the lines of a past screen aren't a place in the history
+	}
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if work := m.startWork(); work != nil {

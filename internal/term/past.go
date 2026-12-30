@@ -25,20 +25,25 @@ var pastScreens = past.New(past.Usual)
 
 // keepDue keeps the screen before it changes at now, if it stood. t.mu is held.
 func (t *Term) keepDue(now time.Time) {
-	if t.unkept && (now.Sub(t.drawnAt) >= stood || now.Sub(t.keptAt) >= keepEvery) {
-		t.keep(now)
+	switch {
+	case t.unkept:
+		if now.Sub(t.drawnAt) >= stood || now.Sub(t.keptOr) >= keepEvery {
+			t.keep(now)
+		}
+	case !t.drawnAt.IsZero() && !t.past.Showed(now):
+		t.keep(now) // kept while it showed, for so long that it has gone since
 	}
 }
 
 func (t *Term) keep(now time.Time) {
-	t.past.Keep(t.drawnAt, t.emu.Width(), t.rendered())
-	t.keptAt, t.unkept = now, false
+	t.past.Keep(t.drawnAt, now, t.emu.Width(), t.rendered())
+	t.unkept = false
 }
 
 // drew notes that the screen changed at now. t.mu is held.
 func (t *Term) drew(now time.Time) {
-	if t.drawnAt.IsZero() {
-		t.keptAt = now // so a first drawing isn't kept half done
+	if !t.unkept {
+		t.keptOr = now
 	}
 	t.lines, t.drawnAt, t.unkept = nil, now, true
 }

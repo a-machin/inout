@@ -236,6 +236,7 @@ type keysAt struct {
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
 	copying bool       // copy mode has them, whose keys end no program
+	past    bool       // and it's showing a past screen (rewind.go)
 	strip   string     // the strip's tab, when it has them in place of tab
 	asks    bool       // A's last key was one that asks for what comes next (enterAsks)
 }
@@ -247,6 +248,7 @@ func (m *Model) keysNow() keysAt {
 	was.program = m.openTabFloat() != nil || scope != nil ||
 		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
 	was.copying = m.mode == modeCopy
+	was.past = m.copy != nil && m.copy.past != nil
 	was.asks = m.enterAsks()
 	if m.dockKeys() {
 		was.strip = m.dock.tab
@@ -332,7 +334,14 @@ func (m *Model) keysGone(was keysAt) {
 		return
 	}
 	if was.copying && m.mode == modeTab && !gone && m.focused == was.focused && m.shell.float == was.in {
-		stop("Copying stopped: the session has redrawn") // its keys would be the program's
+		why := "Copying stopped: the session has redrawn"
+		if was.past {
+			why = "Rewinding stopped: the session has redrawn"
+			if m.notice != "" && m.notice != was.notice {
+				why = m.notice
+			}
+		}
+		stop(why) // its keys would be the program's
 		return
 	}
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {

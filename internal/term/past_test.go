@@ -78,6 +78,13 @@ func TestPastLeavesOutHalfDrawnScreens(t *testing.T) {
 			}
 		}
 		before, _ := tm.Past(0, 0, 0)
+		time.Sleep(time.Second)
+		tm.output([]byte("\x1b[2J\x1b[H")) // half done, just after someone asked
+		time.Sleep(time.Millisecond)
+		tm.output([]byte("after asking"))
+		if s, _ := tm.Past(0, -1, 0); !strings.HasPrefix(top(s), "screen 9") {
+			t.Errorf("before that: %q", top(s))
+		}
 		for i := range 1000 { // ten seconds
 			fmt.Fprintf(writes{tm}, "\r\nline %d", i)
 			time.Sleep(10 * time.Millisecond)
@@ -143,6 +150,32 @@ func TestPastGoesInTimeWithNothingWritten(t *testing.T) {
 			t.Errorf("what it shows now: %+v", got)
 		}
 	})
+}
+
+// One that showed for half an hour is there to go back to once it's drawn over,
+// whether someone asked for it meanwhile or not.
+func TestPastHasAScreenThatStoodForLong(t *testing.T) {
+	for _, asked := range []bool{false, true} {
+		ownPast(t)
+		synctest.Test(t, func(t *testing.T) {
+			tm := quietTerm(20, 3)
+			defer tm.closeEmulator()
+			tm.output([]byte("the answer"))
+			if asked {
+				tm.Past(0, 0, 0)
+			}
+			for range 900 {
+				time.Sleep(2 * time.Second)
+				tm.ForgetPast()
+			}
+			tm.output([]byte("\x1b[Hnext, please"))
+			time.Sleep(2 * time.Second)
+			tm.ForgetPast()
+			if s, _ := tm.Past(0, -1, 0); !strings.HasPrefix(top(s), "the answer") {
+				t.Errorf("asked %v: one back is %q", asked, top(s))
+			}
+		})
+	}
 }
 
 // What the store says it holds is what it takes.
@@ -229,7 +262,7 @@ func BenchmarkOutputKept(b *testing.B) {
 				if shown {
 					t.View()
 				}
-				t.keptAt = time.Time{}
+				t.keptOr = time.Time{}
 			}
 		})
 	}
@@ -243,7 +276,7 @@ func BenchmarkPast(b *testing.B) {
 	for range 10 {
 		for _, f := range (&redraws{cols: 160, rows: 50}).minute() {
 			t.output(f)
-			t.keptAt = time.Time{}
+			t.keptOr = time.Time{}
 		}
 	}
 	now, _ := t.Past(0, 0, 0)

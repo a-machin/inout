@@ -54,7 +54,7 @@ type Term struct {
 	lines   []string
 	drawnAt time.Time // when the screen last changed
 	unkept  bool      // and it hasn't been kept since
-	keptAt  time.Time // when one was last kept
+	keptOr  time.Time // when it first changed after the last one kept
 
 	// replaying is set while the replay of a program that was already running
 	// is applied. It is only changed with mu held, so a handler that emu.Write
