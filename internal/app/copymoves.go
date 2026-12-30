@@ -54,7 +54,7 @@ func (m *Model) move(move keys.Move, count int) {
 		return
 	case keys.Cancel:
 		if c.past != nil {
-			c.past.reading, c.sel = false, selNone // back to stepping, one press at a time
+			c.stepOn()
 			return
 		}
 		m.leaveCopy()

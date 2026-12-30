@@ -206,6 +206,13 @@ func (m *Model) readRewound() {
 	m.showCursor()
 }
 
+// stepOn goes from the cursor on a past screen back to stepping, as esc does:
+// out one press at a time.
+func (c *copyMode) stepOn() {
+	c.past.reading, c.sel, c.dragging = false, selNone, false
+	c.search, c.op = nil, ""
+}
+
 // rewindWheel steps for a wheel notch, n over 0 being up, and reports whether
 // it was one for this.
 func (m *Model) rewindWheel(n int) bool {
@@ -264,6 +271,7 @@ func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
 		m.leftPast = leftPast{key: msg.String(), at: m.now(), wheel: m.now()}
 		return
 	case tea.MouseMsg, tea.BlurMsg: // a copy dragged out, and one cut short
+		m.leftPast.wheel = m.now()
 		return
 	}
 	why := "Rewinding stopped: the session has redrawn"

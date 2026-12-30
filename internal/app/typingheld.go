@@ -202,7 +202,10 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			return // a letter for something on screen, never the program's
 		}
 		if m.copy != nil && m.copy.past != nil {
-			if k.String() == "esc" || k.String() == "q" {
+			switch k := k.String(); {
+			case k == "esc" && m.copy.past.reading:
+				m.copy.stepOn()
+			case k == "esc" || k == "q":
 				m.leaveCopy()
 			}
 			return // a step through what's past, never the program's

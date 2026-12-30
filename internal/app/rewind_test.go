@@ -514,6 +514,18 @@ func TestEscFromTheCursorStepsOn(t *testing.T) {
 	}
 }
 
+func TestEscFromTheCursorWithTheServerAway(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left", "enter")
+	r.m.link = linkReconnecting
+	for _, k := range []string{"esc", "up", "enter"} {
+		r.update(key(k))
+	}
+	if !r.m.stepping() || len(r.m.stopped.msgs) != 0 || r.sent() != 0 {
+		t.Errorf("stepping %v, held %d for the program", r.m.stepping(), len(r.m.stopped.msgs))
+	}
+}
+
 func TestTheKeyThatLeavesWithTheServerAway(t *testing.T) {
 	r := eleven(t)
 	r.keys("ctrl+b", "]", "left")
