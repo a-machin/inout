@@ -376,6 +376,8 @@ type Model struct {
 	readAsked   int                                // how many questions the terminal has been asked
 	readAsks    []readAsk                          // the questions the terminal hasn't answered (typedforthem.go)
 	termAnswers bool                               // it has answered one
+	termSilent  bool                               // it's taken not to
+	lates       int                                // how many it was late with since
 	heldEnter   bool                               // the key being taken may be the last enter, held
 	savedAsk    string                             // the ask for a shell one is about to be typed in
 
@@ -622,6 +624,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		follow() // the work may have been done, and have an answer
 	}
 	m.paletteListAgain(msg)
+	m.commandsDue()
 	if m.copyCmd != nil {
 		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}

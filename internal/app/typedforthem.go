@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,6 +20,10 @@ import (
 // has come for longer than a held one takes to repeat, the window asks the
 // terminal something. The answer comes in line with the keys. An enter after it
 // was pressed after the command was there, and isn't one that's held.
+//
+// Any enter since makes the answer an old one, wherever it went, as it may be
+// held too. commandsDue looks after each update whether to ask again, so
+// nothing has to remember to.
 
 const (
 	// repeatWithin is the longest a Mac waits before a held key repeats, and a
@@ -27,6 +33,12 @@ const (
 	readFor = 500 * time.Millisecond
 	// typedWithin is longer than the server waits for a shell's prompt.
 	typedWithin = 8 * time.Second
+	// showsWithin is when a command that can't be found on the shell's screen is
+	// taken to be there, as something may be drawn in the middle of it.
+	showsWithin = 5 * time.Second
+	// lookedFor is how much of the command's end is looked for, as the rest may
+	// have gone off the top.
+	lookedFor = 40
 
 	enterMayBeHeld = "Enter did nothing, as it may be the one you were holding down. Read the command, wait two seconds, then press enter"
 	notYetRead     = "That key did nothing, as this command has only just been typed for you. Read it first, then press enter"
@@ -35,13 +47,19 @@ const (
 
 // typedForThem is a command typed, or about to be, in a shell of the user's.
 type typedForThem struct {
-	ask     string    // the message that asked for the shell
-	since   time.Time // when the server said it would be, then that it was
-	typed   bool
-	tick    int  // the last readTick asked for
-	waiting bool // it hasn't come
-	ready   bool // the terminal has answered
-	enters  int  // how many enters had come when it was asked
+	ask    string    // the message that asked for the shell
+	since  time.Time // when the server said it would be, then that it was
+	typed  bool
+	text   string // its end, with no spaces
+	before int    // how often that was on the screen already
+	shows  bool   // it's on the screen now
+	read   bool   // the terminal has answered once, so it has been read
+
+	// Where asking the terminal has got to. enters is how many enters had come
+	// then: with another since, it has to be done again.
+	waiting, asked, ready bool
+	enters                int
+	tick                  int // the last readTick asked for
 }
 
 // readTick is time to ask the terminal about tab's command.
@@ -50,10 +68,15 @@ type readTick struct {
 	tick int
 }
 
-// readAsk is a question for the terminal, once so many enters had come.
+// showsTick is time to stop looking for a command on its shell's screen.
+type showsTick struct{}
+
+// readAsk is a question for the terminal. One it was late to answer is kept, as
+// the answer may still come, and would be taken for the next one's.
 type readAsk struct {
-	tab       string
-	n, enters int
+	tab     string
+	n, tick int
+	late    bool
 }
 
 // readLate is a question that should have been answered by now.
@@ -77,83 +100,134 @@ func (m *Model) commandComing(ask, tab string) {
 		m.toRead = map[string]*typedForThem{}
 	}
 	m.toRead[tab] = &typedForThem{ask: ask, since: m.now()}
+	if !m.termAnswers {
+		// Whether it answers is known by the time that matters: one that's stuck
+		// then would look like one that never does.
+		m.copyCmd = tea.Batch(m.copyCmd, m.question("", 0))
+	}
+}
+
+// question is the question for the terminal, for tab's command.
+func (m *Model) question(tab string, tick int) tea.Cmd {
+	m.readAsked++
+	n := m.readAsked
+	m.readAsks = append(m.readAsks, readAsk{tab: tab, n: n, tick: tick})
+	return tea.Batch(tea.Raw(ansi.RequestPrimaryDeviceAttributes),
+		tea.Tick(repeatWithin, func(time.Time) tea.Msg { return readLate{n} }))
 }
 
 // commandTyped is the server typing it.
-func (m *Model) commandTyped(ask, tab string) {
+func (m *Model) commandTyped(ask, tab, text string) {
 	if c := m.toRead[tab]; c != nil {
-		c.typed, c.since = true, m.now()
+		c.typed, c.since, c.text = true, m.now(), withoutSpaces(text)
+		c.text = c.text[max(0, len(c.text)-lookedFor):]
+		c.before = m.timesShown(tab, c.text)
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(showsWithin, func(time.Time) tea.Msg { return showsTick{} }))
 	}
 	if ask != "" && ask == m.savedAsk {
 		m.savedForm = nil // what was filled in isn't needed again
 	}
 }
 
-// commandScreen is tab's screen having changed. The first change may be from
-// before the command, so for a while each one starts the wait again.
-func (m *Model) commandScreen(tab string) {
-	if c := m.toRead[tab]; c != nil && c.typed && !c.ready && (!c.waiting || m.now().Sub(c.since) < repeatWithin) {
-		m.askSoon(tab, c)
+func withoutSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// timesShown is how often text, with no spaces, is on tab's screen, where it may
+// go over several lines.
+func (m *Model) timesShown(tab, text string) int {
+	s := m.screens[tab]
+	if s == nil || text == "" {
+		return 0
 	}
+	return strings.Count(withoutSpaces(ansi.Strip(strings.Join(s.lines, " "))), text)
 }
 
-// askSoon has the terminal asked about tab's command once it can have been read
-// and no enter from before can still be held.
-func (m *Model) askSoon(tab string, c *typedForThem) {
+// inView reports whether tab is what the keys are in, drawn and with nothing
+// over it.
+func (m *Model) inView(tab string) bool {
+	s := m.screens[tab]
+	return s != nil && len(s.lines) > 0 && !m.nothingOpen() && m.shellLayout().Over == 0 && m.termID() == tab && m.mode == modeTab && !m.placeShowing() && !m.paletteUp() && !m.helpUp() && !m.sideCovers() && !m.scrolledBack() &&
+		(m.shell.float == nil || m.openTabFloat() != nil)
+}
+
+// commandsDue has the terminal asked about the command in view, unless it has
+// been since the last enter.
+func (m *Model) commandsDue() {
+	if len(m.toRead) == 0 {
+		return
+	}
+	tab := m.termID()
+	c := m.toRead[tab]
+	if c == nil || !c.typed || !m.inView(tab) || (c.waiting || c.asked || c.ready) && c.enters == m.enters {
+		return
+	}
+	c.shows = c.shows || m.timesShown(tab, c.text) > c.before || m.now().Sub(c.since) >= showsWithin
+	if !c.shows {
+		return
+	}
 	c.tick++
-	c.waiting, c.ready = true, false
-	wait := max(readFor, m.enterAt.Add(repeatWithin).Sub(m.now()))
+	c.waiting, c.asked, c.ready, c.enters = true, false, false, m.enters
 	tick := readTick{tab, c.tick}
+	wait := max(readFor, m.enterAt.Add(repeatWithin).Sub(m.now()))
 	m.copyCmd = tea.Batch(m.copyCmd, tea.Tick(wait, func(time.Time) tea.Msg { return tick }))
 }
 
-// askTerminal asks the terminal, if the command is what the keys are in. When it
-// isn't, a key pressed there later has it asked.
+// askTerminal asks the terminal. When the command is no longer in view it isn't
+// asked, and commandsDue starts again once it is.
 func (m *Model) askTerminal(t readTick) tea.Cmd {
 	c := m.toRead[t.tab]
-	if c == nil || c.tick != t.tick {
+	if c == nil || !c.waiting || c.tick != t.tick || c.enters != m.enters {
 		return nil
 	}
 	c.waiting = false
-	if m.termID() != t.tab || m.shell.float != nil && m.openTabFloat() == nil {
+	if !m.inView(t.tab) || m.now().Sub(m.enterAt) < repeatWithin {
 		return nil
 	}
-	if m.now().Sub(m.enterAt) < repeatWithin {
-		m.askSoon(t.tab, c)
-		return nil
+	if m.termSilent {
+		c.ready, c.read = true, true // the time has to do, and it's asked in case it answers again
+	} else {
+		c.asked = true
 	}
-	m.readAsked++
-	ask := readAsk{t.tab, m.readAsked, m.enters}
-	m.readAsks = append(m.readAsks, ask)
-	return tea.Batch(tea.Raw(ansi.RequestPrimaryDeviceAttributes),
-		tea.Tick(repeatWithin, func(time.Time) tea.Msg { return readLate{ask.n} }))
+	return m.question(t.tab, t.tick)
 }
 
 // terminalAnswered is the terminal's answer to the oldest question.
 func (m *Model) terminalAnswered() {
-	if len(m.readAsks) == 0 {
+	if len(m.readAsks) == 0 { // one that was given up on
+		m.termAnswers, m.termSilent, m.lates = true, false, 0
 		return
 	}
 	ask := m.readAsks[0]
 	m.readAsks, m.termAnswers = m.readAsks[1:], true
-	m.commandReady(ask)
-}
-
-func (m *Model) commandReady(ask readAsk) {
-	if c := m.toRead[ask.tab]; c != nil {
-		c.ready, c.enters = true, ask.enters
-	}
-}
-
-// terminalLate is a question the terminal has had time to answer. One that has
-// never answered any doesn't, so there the time has to do.
-func (m *Model) terminalLate(l readLate) {
-	if len(m.readAsks) == 0 || m.readAsks[0].n > l.n || m.termAnswers {
+	if ask.late {
 		return
 	}
-	for len(m.readAsks) > 0 && m.readAsks[0].n <= l.n {
-		m.commandReady(m.readAsks[0])
-		m.readAsks = m.readAsks[1:]
+	m.lates, m.termSilent = 0, false
+	if c := m.toRead[ask.tab]; c != nil && c.asked && c.tick == ask.tick {
+		c.asked, c.ready, c.read = false, true, true
+	}
+}
+
+// terminalLate is a question the terminal has had time to answer. It's asked
+// again, once. After that, or when it has never answered any, the terminal is
+// taken not to, and the time since the last enter has to do. So an answer that's
+// lost, or every one of them, never keeps the user from their shell for good.
+func (m *Model) terminalLate(l readLate) {
+	i := slices.IndexFunc(m.readAsks, func(a readAsk) bool { return a.n == l.n && !a.late })
+	if i < 0 {
+		return
+	}
+	ask := m.readAsks[i]
+	m.readAsks[i].late = true
+	m.lates++
+	if m.lates > 1 || !m.termAnswers {
+		m.termSilent = true
+		m.readAsks = slices.DeleteFunc(m.readAsks, func(a readAsk) bool { return a.late })
+	}
+	if c := m.toRead[ask.tab]; c != nil && c.asked && c.tick == ask.tick {
+		c.asked = false // so commandsDue asks again
+		if m.termSilent {
+			c.ready, c.read = true, true
+		}
 	}
 }
 
@@ -168,19 +242,21 @@ func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
 		m.notice = commandToCome
 		return true
 	}
+	c.typed = true // the server never said
 	enter := key != nil && isEnter(key.Code, uv.KeyMod(key.Mod))
-	if c.ready && (!enter || m.enters == c.enters+1) {
-		if enter {
-			delete(m.toRead, tab)
+	if enter && c.ready && m.enters == c.enters+1 {
+		delete(m.toRead, tab)
+		return false
+	}
+	if !enter && c.read {
+		if key != nil && key.Code == 'c' && uv.KeyMod(key.Mod) == uv.ModCtrl {
+			delete(m.toRead, tab) // the command is cleared, and what comes next is theirs
 		}
 		return false
 	}
 	m.notice = notYetRead
-	if enter && m.enters > 1 {
+	if enter {
 		m.notice = enterMayBeHeld
-	}
-	if enter || !c.waiting {
-		m.askSoon(tab, c)
 	}
 	return true
 }
@@ -189,7 +265,9 @@ func (m *Model) unreadCommand(tab string, key *protocol.Key) bool {
 // asked. A command it was about to type may have been.
 func (m *Model) commandsReconnected() {
 	for _, c := range m.toRead {
-		c.typed = true
+		if !c.typed {
+			c.typed, c.shows = true, true // what it would be isn't known
+		}
 	}
 	if m.savedForm != nil {
 		m.savedForm.failed = true // not known to have been typed, so it's there to try again

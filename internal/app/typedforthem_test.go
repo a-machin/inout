@@ -31,7 +31,11 @@ func commandEntered(t *testing.T) (h *harness, clock *time.Time) {
 	if keySent(h, "x") {
 		t.Error("a key went in before the command")
 	}
-	h.server(protocol.Message{Type: protocol.TypeTyped, ID: ask, Tab: "o"})
+	if len(h.m.readAsks) != 1 {
+		t.Fatalf("the terminal was asked %d times as the command was coming", len(h.m.readAsks))
+	}
+	answer(h)
+	h.server(protocol.Message{Type: protocol.TypeTyped, ID: ask, Tab: "o", Text: "rm -rf cache/old"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
 	return h, clock
 }
@@ -133,6 +137,7 @@ func TestOtherKeysOnceACommandIsRead(t *testing.T) {
 // tab the user had left, nor by a server that went before it said more.
 func TestKeysArentKeptBackForGood(t *testing.T) {
 	h, clock := commandEntered(t)
+	h.m.termAnswers = false
 	*clock = clock.Add(repeatWithin)
 	tickCame(h)
 	h.update(readLate{h.m.readAsked})
@@ -231,5 +236,159 @@ func TestARestartKeepsWhatWasFilledIn(t *testing.T) {
 	h.press("enter")
 	if out := h.plain(); !strings.Contains(out, "rm -rf cache/old") {
 		t.Errorf("the form:\n%s", out)
+	}
+}
+
+// waited is d going by, with the wait for "o" over if there is one, and the
+// terminal answering if it does.
+func waited(h *harness, clock *time.Time, d time.Duration, answers bool) {
+	*clock = clock.Add(d)
+	if c := h.m.toRead["o"]; c != nil && c.waiting {
+		h.update(readTick{"o", c.tick})
+	}
+	if answers && len(h.m.readAsks) > 0 {
+		answer(h)
+	}
+}
+
+// late is the terminal not having answered the last question in time.
+func late(h *harness, clock *time.Time) {
+	*clock = clock.Add(repeatWithin)
+	h.update(readLate{h.m.readAsked})
+}
+
+// One answer lost, after the terminal has answered before.
+func TestALostAnswerDoesntStopEnterForGood(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Fatal("the first command")
+	}
+	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
+	h.server(protocol.Message{Type: protocol.TypeTyped, ID: "new-9", Tab: "o", Text: "make"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> make"}})
+	waited(h, clock, repeatWithin, false)
+	late(h, clock)
+	for range 4 { // whoever waits as they're told gets there
+		if keySent(h, "enter") {
+			return
+		}
+		waited(h, clock, repeatWithin, true)
+		late(h, clock)
+	}
+	t.Errorf("enter never works again: %+v, asked %+v", h.m.toRead["o"], h.m.readAsks)
+}
+
+// An answer that comes after all isn't one to a newer question.
+func TestALateAnswerDoesntCountForTheNextQuestion(t *testing.T) {
+	h, clock := commandEntered(t)
+	h.m.termAnswers = true
+	waited(h, clock, repeatWithin, false)
+	late(h, clock)
+	waited(h, clock, repeatWithin, false)
+	answer(h) // to the first
+	if keySent(h, "enter") {
+		t.Error("an enter went on it")
+	}
+}
+
+// An enter in another tab, with the command read and left.
+func TestAnEnterElsewhereDoesntStopTheNext(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	show := func(tab string) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Project: "p", Projects: h.m.projects, Focused: tab})
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: tab, Focused: tab, Rows: 1, Full: true, Lines: map[int]string{0: "ready> rm -rf cache/old"}})
+		if h.m.termID() != tab {
+			t.Fatalf("the window is on %q", h.m.termID())
+		}
+	}
+	other := ""
+	for _, tab := range h.m.allTabs {
+		if tab.ID != "o" {
+			other = tab.ID
+		}
+	}
+	show(other)
+	h.update(key("enter"))
+	*clock = clock.Add(time.Minute)
+	show("o")
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// ctrl+c clears the command, so what's entered after is the user's own.
+func TestClearingTheCommandEndsTheGuard(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, true)
+	h.m.enters++ // one elsewhere
+	if !keySent(h, "ctrl+c") || !keySent(h, "l") || !keySent(h, "enter") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// A shell that's slow to show what was typed: a bare prompt isn't the command.
+func TestAnEnterBeforeTheCommandShows(t *testing.T) {
+	h, clock := commandEntered(t)
+	h.server(protocol.Message{Type: protocol.TypeTyping, ID: "new-9", Tab: "o"})
+	h.server(protocol.Message{Type: protocol.TypeTyped, ID: "new-9", Tab: "o", Text: "make demo"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 1, Full: true, Lines: map[int]string{0: "ready> "}})
+	waited(h, clock, repeatWithin, true)
+	if keySent(h, "enter") {
+		t.Fatal("one went to a bare prompt")
+	}
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "o", Rows: 2, Full: true, Lines: map[int]string{0: "ready> make \x1b[4mde", 1: "mo"}})
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Error("nor once it showed")
+	}
+}
+
+// A question or a pop-up over the shell hides the command.
+func TestACommandUnderAQuestionIsntRead(t *testing.T) {
+	h, clock := commandEntered(t)
+	h.m.ask("Remove it?", "", "remove", "keep it", func() tea.Cmd { return nil })
+	waited(h, clock, repeatWithin, true)
+	if c := h.m.toRead["o"]; c.ready {
+		t.Error("it counts as read")
+	}
+	h.press("esc")
+	waited(h, clock, repeatWithin, true)
+	if !keySent(h, "enter") {
+		t.Errorf("after it, it says %q", h.m.notice)
+	}
+}
+
+// The first command a window has typed: whether the terminal answers is found
+// out before it's needed, as one that's stuck then would look like one that
+// never does.
+func TestTheTerminalIsTriedBeforeTheFirstCommand(t *testing.T) {
+	h, clock := commandEntered(t)
+	waited(h, clock, repeatWithin, false)
+	late(h, clock)
+	if keySent(h, "enter") {
+		t.Error("an enter went while the terminal was stuck")
+	}
+}
+
+func TestACommandNotDrawnIsntRead(t *testing.T) {
+	h, _ := commandEntered(t)
+	if !h.m.inView("o") {
+		t.Fatal("it isn't in view to begin with")
+	}
+	h.m.screens["o"] = &screen{}
+	if h.m.inView("o") {
+		t.Error("a blank tab, as after a new server, counts as in view")
+	}
+	h, _ = commandEntered(t)
+	h.update(tea.WindowSizeMsg{Width: 90, Height: 40})
+	h.m.Focus(BlockList)
+	if h.m.shellLayout().Over == 0 {
+		t.Fatal("no column slid out")
+	}
+	if h.m.inView("o") {
+		t.Error("one under a column that's slid out counts as in view")
 	}
 }

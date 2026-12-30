@@ -363,7 +363,7 @@ const (
 	// an error: Tab and Text.
 	TypeInfo = "info"
 	// TypeTyping says that a shell's Text is about to be typed in tab Tab, with
-	// ID the ask's, and TypeTyped that it's being typed now. They go to the
+	// ID the ask's, and TypeTyped that Text is being typed now. They go to the
 	// window that asked, which keeps the user's keys from that shell until the
 	// command has been on screen. An info with the same ID says it wasn't typed.
 	TypeTyping = "typing"

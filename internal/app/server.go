@@ -180,7 +180,6 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screens[msg.Tab] = s
 		}
 		s.apply(msg)
-		m.commandScreen(msg.Tab)
 		if m.outOfDate(msg) {
 			m.passedOver(msg.Focused)
 			msg.Focused = "" // A has gone somewhere since
@@ -344,7 +343,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeTyping:
 		m.commandComing(msg.ID, msg.Tab)
 	case protocol.TypeTyped:
-		m.commandTyped(msg.ID, msg.Tab)
+		m.commandTyped(msg.ID, msg.Tab, msg.Text)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 		if c := m.toRead[msg.Tab]; c != nil && msg.ID != "" && c.ask == msg.ID {
