@@ -444,7 +444,7 @@ func TestAQuickClickOnTheNextLine(t *testing.T) {
 	wide(h)
 	slowClock(h)
 	h.m.placeGroup("Look")
-	x, y := wordCell(t, h, "Projects column")
+	x, y := wordCell(t, h, "Projects list")
 	h.clicked(x, y)
 	first := h.m.settingsPage.sel
 	if h.clickedAgain(x, y+1); h.m.settingsPage.sel == first {
@@ -520,7 +520,7 @@ func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	wide(h)
 	h.m.placeGroup("Look")
-	x, y := wordCell(t, h, "Projects column") // which draws it
+	x, y := wordCell(t, h, "Projects list") // which draws it
 	c := *h.m.canvas.CellAt(x, y)
 	c.Content = "#"
 	h.m.canvas.SetCell(x, y, &c)
@@ -528,7 +528,7 @@ func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
 		t.Errorf("it was drawn again, to say %q", says)
 	}
 	h.press("down")
-	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects column") {
+	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects list") {
 		t.Errorf("after a key it's still what was on screen before: %q", says)
 	}
 }

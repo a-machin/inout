@@ -2,7 +2,7 @@ schema = 1
 id = "notes"
 name = "Notes"
 version = "0.1.0"
-description = "Each tab's notes, Claude's record of each session, and Asks"
+description = "Your notes on each tab, the record Claude keeps of each session, and quick questions to Claude (Asks)"
 api = 1
 
 activation = ["startup"]
@@ -52,7 +52,7 @@ keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close"
 
 [[commands]]
 id = "notes.picker"
-title = "Notes picker"
+title = "All notes in this project"
 list = "notes.picker"
 
 [[keys]]
@@ -80,29 +80,29 @@ when = "tab.claude"
 
 [[commands]]
 id = "notes.ask"
-title = "Ask a question"
+title = "Ask a quick question"
 typed = "✳ Ask Claude"
 
 [[keys]]
 key = "prefix a"
 command = "notes.ask"
 group = "Session"
-label = "ask a question"
+label = "quick question"
 
 [[commands]]
 id = "notes.asks"
-title = "Asks"
+title = "Your quick questions"
 list = "notes.asks"
 
 [[keys]]
 key = "prefix A"
 command = "notes.asks"
 group = "Session"
-label = "asks"
+label = "your questions"
 
 [[commands]]
 id = "notes.keep"
-title = "Keep this Ask"
+title = "Keep this quick question open"
 when = "tab.mine"
 
 [[commands]]
@@ -117,14 +117,14 @@ label = "add to notes"
 [[settings]]
 key = "record"
 title = "Keep a record of each session"
-about = "After each turn, a small extra Claude reads the session and notes what it's about, its plan and its links. To see them, search InOut for Claude's record."
+about = "After each reply, a small extra Claude reads the session and writes a summary of it, with its plan and its links. To see it, search InOut for Claude's record. Nothing is written by itself while InOut's token use is low."
 type = "bool"
 default = true
 
 [[settings]]
 key = "model"
 title = "Model that writes the record"
-about = "The Claude model that writes the record of each session, and writes up the answers in your list of Asks. Sonnet is the bigger model and uses more of your allowance."
+about = "The Claude model that writes the record of each session, and writes up the answers to your quick questions. Sonnet is the bigger model and uses more of your Claude plan."
 type = "choice"
 choices = ["haiku", "sonnet"]
 default = "haiku"
@@ -132,14 +132,14 @@ default = "haiku"
 [[settings]]
 key = "claude"
 title = "Program that writes the record"
-about = "The Claude program that writes the record of each session and improves a prompt. Leave it empty to use the claude you have. Give only the program, with no options after it."
+about = "Which claude command InOut runs to write the record of each session and to improve a prompt. Leave it empty unless you have more than one. Give only the program, with no options after it."
 type = "text"
 runs = true
 
 [[settings]]
 key = "askHours"
-title = "Hours before an Ask closes"
-about = "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."
+title = "Hours before a quick question closes"
+about = "A quick question (an Ask) goes to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."
 type = "number"
 min = 1
 max = 48

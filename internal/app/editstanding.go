@@ -30,7 +30,7 @@ func init() {
 
 const (
 	noFolder    = "empty: InOut's folder for the project"
-	usualRole   = "empty: standing, or repo in a repo"
+	usualRole   = "empty: the one InOut has for this"
 	noMessage   = "empty: it's told nothing"
 	standingUse = "Each time InOut starts, it starts a session for this project unless it has one, and gives it the first message. That uses some of your plan, even on days you don't open it."
 )
@@ -167,7 +167,7 @@ func (e *standingEditor) Goto(m *Model, name string) {
 	case name != addItem:
 		return
 	}
-	role := newField(m, "Role", "What its session is told it's for. Yours are in InOut's roles folder.", usualRole, is.Role)
+	role := newField(m, "Role", "The saved instructions its session starts with. InOut has two for this: \"standing\" does whatever you ask it, and \"repo\" looks after the git repo in its folder. Yours are in InOut's roles folder.", usualRole, is.Role)
 	role.offers = m.settingsPage.facts.roles
 	e.form = &placeForm{
 		fields: []*formField{

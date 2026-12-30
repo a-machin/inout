@@ -152,7 +152,7 @@ func modeStates() []hintState {
 			h.press("ctrl+b")
 			return h
 		}, "esc cancel"},
-		{"question", asked, "y reload · n/esc not now"},
+		{"question", asked, "y update it · n/esc not now"},
 		{"rename", func(t *testing.T) *harness {
 			h := start(t, testSettings(t), 120, 30, threeTabs)
 			h.press("ctrl+b", "r")
@@ -487,13 +487,13 @@ func TestQuestionIsAnsweredOnlyOnItsHints(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: staleTabs,
 		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent", Command: "weather.open"}}})
 	h.srv.take()
-	clickHint(t, h, "y reload")
+	clickHint(t, h, "y update it")
 	if h.m.mode != modeConfirm {
 		t.Fatal("a click in the dead time answered")
 	}
 	h.arm()
-	x, y := barHintX(t, h, "y reload")
-	for _, at := range []int{x + len("y reload") + 1, h.m.w - 1, h.m.w / 2} {
+	x, y := barHintX(t, h, "y update it")
+	for _, at := range []int{x + len("y update it") + 1, h.m.w - 1, h.m.w / 2} {
 		h.clicked(at, y)
 		if h.m.mode != modeConfirm {
 			t.Fatalf("a click at %d, on no answer, answered", at)
@@ -513,7 +513,7 @@ func TestQuestionIsAnsweredOnlyOnItsHints(t *testing.T) {
 	}
 	h.srv.none(t, protocol.TypeReload)
 	h = asked(t)
-	clickHint(t, h, "y reload")
+	clickHint(t, h, "y update it")
 	h.srv.last(t, protocol.TypeReload)
 }
 

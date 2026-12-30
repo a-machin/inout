@@ -1237,10 +1237,11 @@ type PluginsInfo struct {
 	Installed []PluginName `json:"installed,omitempty"`
 }
 
-// PluginName is a plugin and what it's called.
+// PluginName is a plugin, what it's called and what it does.
 type PluginName struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"`
 }
 
 // PluginCommand is one plugin command for the palette: When is the contexts

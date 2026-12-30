@@ -662,7 +662,7 @@ func (m *Model) reloadTab(at int) {
 		return
 	}
 	tab := m.tabs[at]
-	m.askReload(tab, "Reload tab "+strconv.Itoa(m.tabNumber(tab.ID))+"?", false)
+	m.askReload(tab, "Update tab "+strconv.Itoa(m.tabNumber(tab.ID))+" to the newest InOut?", false)
 }
 
 // askReload is reloadTab for tab, with title as its question. plugins is
@@ -683,7 +683,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	} else if startedAgent(tab) && tab.OldHolder {
 		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
-	m.ask(title, body, "reload", "not now", func() tea.Cmd {
+	m.ask(title, body, "update it", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -714,7 +714,7 @@ func (m *Model) reloadAll() {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "not now", func() tea.Cmd {
+	m.ask("Update "+count+" to the newest InOut?", upperFirst(what)+".", "update them", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})

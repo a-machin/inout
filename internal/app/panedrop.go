@@ -346,7 +346,7 @@ func (m *Model) dropWords() string {
 	d, ok := m.dropPane()
 	switch {
 	case !ok && held.row == "" && m.shellLayout().Col2.W > 0:
-		return "Let go on a pane to move it, or on column 2 or Projects to take it out · esc cancels"
+		return "Let go on a pane to move it, or on the sessions or projects list to take it out · esc cancels"
 	case !ok && held.session:
 		return "Let go on a pane or a project · esc cancels"
 	case !ok:

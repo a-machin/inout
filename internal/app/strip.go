@@ -346,6 +346,15 @@ func shortKey(k string) string {
 	return out + parts[len(parts)-1]
 }
 
+// keySigns says what shortKey's signs are, as the keyboard has them.
+func keySigns(goos string) string {
+	alt, super := "alt", "super"
+	if goos == "darwin" {
+		alt, super = "option", "cmd"
+	}
+	return "^ is ctrl, ⇧ shift, ⌥ " + alt + ", ⌘ " + super + ". ^b is ctrl+b."
+}
+
 // appLabel is the app's name: at the right of column 1's foot, and at
 // the right end of the bottom bar while the columns are hidden.
 const appLabel = "InOut Term"

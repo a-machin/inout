@@ -136,7 +136,7 @@ func TestWhatAProjectHasWithoutItsOwnIsSaidWhole(t *testing.T) {
 // A plugin's setting nobody has filled in says what happens now.
 func TestTheRecordsProgramSaysWhichRuns(t *testing.T) {
 	r := pluginRow(protocol.PluginSetting{Plugin: "notes", Key: "claude", Type: "text"})
-	if r.empty != "the claude you have" {
+	if r.empty != "your usual claude" {
 		t.Errorf("it says %q", r.empty)
 	}
 }

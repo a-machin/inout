@@ -414,15 +414,15 @@ func TestReloadingIsAlwaysAskedAbout(t *testing.T) {
 	if fail != "the user said no, so nothing was changed" || ts.Get(ids["bell"]).Gen != gen {
 		t.Fatalf("a no gave %q", fail)
 	}
-	askedOnce(t, asked, "Reload bell?", "keeps running")
-	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Reloaded bell") || ts.Get(ids["bell"]).Gen == gen {
+	askedOnce(t, asked, "Update bell to the newest InOut?", "keeps running")
+	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Updated bell") || ts.Get(ids["bell"]).Gen == gen {
 		t.Fatalf("a yes gave %q, %q", said, fail)
 	}
 	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, actArgs{"action": "reload-all-tabs"})
-	if fail != "" || !strings.Contains(said, "Reloaded 2 tabs") {
+	if fail != "" || !strings.Contains(said, "Updated 2 tabs") {
 		t.Fatalf("all of them gave %q, %q", said, fail)
 	}
-	askedOnce(t, asked, "Reload every tab?")
+	askedOnce(t, asked, "Update every tab to the newest InOut?")
 }
 
 func TestCarryingOnIsAskedAboutAndTakesInOneThatStopsMeanwhile(t *testing.T) {

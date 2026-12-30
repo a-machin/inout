@@ -79,9 +79,7 @@ func (m *Model) askKey(k string) {
 	case "n", "esc":
 		m.answerAsk("n")
 	case "v":
-		if c := m.confirm; c.other != "" {
-			c.body, c.other = c.other, c.body
-		}
+		m.askOther()
 	default:
 		m.askTyped() // the start of a word
 	}
@@ -110,8 +108,21 @@ func (m *Model) pauseTick() tea.Cmd {
 	return tea.Tick(left+time.Millisecond, func(time.Time) tea.Msg { return pauseOverMsg{} })
 }
 
-// answerAsk sends k, y or n, as the answer to the question showing.
+// askOther shows the whole of what a command's question is about, or its body
+// again.
+func (m *Model) askOther() {
+	if c := m.confirm; c.other != "" {
+		c.body, c.other, c.whole = c.other, c.body, !c.whole
+	}
+}
+
+// answerAsk sends k, y or n, as the answer to the question showing. v only
+// shows more of it.
 func (m *Model) answerAsk(k string) {
+	if k == "v" {
+		m.askOther()
+		return
+	}
 	if k == "y" && m.askCut() {
 		return
 	}
@@ -129,5 +140,9 @@ func (m *Model) askCut() bool {
 	_, tabH := m.tabArea()
 	room := m.confirmRoom()
 	lines := strings.Count(ansi.Wrap(c.body, min(popupBodyWidth, room), ""), "\n") + 1
-	return ansi.StringWidth(c.title) > room || lines > tabH-5 // its edges, the gap and up to two rows of answers
+	least := tabH - 5 // its edges, the gap and up to two rows of answers
+	if c.other != "" && answersWidth([]confirmAnswer{{"y", "y", c.yesLabel}, {"n", "n / esc", c.noLabel}, c.otherAnswer()}) > room {
+		least-- // and one for v
+	}
+	return ansi.StringWidth(c.title) > room || lines > least
 }

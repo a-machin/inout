@@ -15,6 +15,7 @@ type PluginSetting struct {
 	Min, Max int
 	Shown    bool // a text that may be shown
 	Runs     bool // a text that is a program the plugin runs
+	Default  any  // nil when the plugin says none, or it isn't known here
 }
 
 // looksSecret is whether a text looks like a password, key or token.

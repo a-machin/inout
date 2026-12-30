@@ -302,6 +302,20 @@ func table(name string) bool {
 	return ok && set.Kind == settings.Table
 }
 
+// orDefault is raw, a value of the main setting called name, or its default for
+// one that isn't in the file. declared has the plugins' own.
+func orDefault(name string, raw json.RawMessage, declared settings.PluginSettings) json.RawMessage {
+	usual := declared[name].Default
+	if set, ok := settings.Named(name); ok {
+		usual = set.Default()
+	}
+	if raw != nil || usual == nil {
+		return raw
+	}
+	raw, _ = settings.Raw(usual)
+	return raw
+}
+
 // joined is c as one change with the last in the list, when it's the person's
 // next step from there: the earlier one's ID, from what that was from to what c
 // is to. One that comes back to where it started is a change by itself, so
@@ -331,7 +345,7 @@ func joined(log string, c Change) (Change, bool) {
 		}
 		is[i].From = was[i].From
 	}
-	if settings.SameValue(is[0].From, is[0].To) {
+	if settings.SameValue(is[0].From, is[0].To) || c.Project == "" && settings.SameValue(orDefault(is[0].Name, is[0].From, c.Declared), orDefault(is[0].Name, is[0].To, c.Declared)) {
 		return c, false
 	}
 	c.ID = last.ID

@@ -533,11 +533,11 @@ func (s *Server) reloadSaid(id string) (string, error) {
 	outcome, err := s.tabs.Reload(id)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("couldn't reload %s: %w", name, err)
+		return "", fmt.Errorf("couldn't update %s: %w", name, err)
 	case outcome == Unsent:
 		return "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first", nil
 	case outcome == Swapped:
-		return "Reloaded " + name + " - it kept running", nil
+		return "Updated " + name + " - it kept running", nil
 	}
 	return "Started " + name + "'s program again on this build", nil
 }
@@ -546,7 +546,7 @@ func (s *Server) reloadSaid(id string) (string, error) {
 // couldn't be.
 func (s *Server) reloadAllSaid() (said string, failed bool) {
 	split := s.tabs.ReloadAll()
-	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
+	text := "Updated " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
 		text += " (" + strconv.Itoa(split.Restarted) + " started their program again)"
 	}

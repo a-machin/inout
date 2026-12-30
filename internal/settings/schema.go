@@ -57,7 +57,7 @@ func (s Setting) shownAs() string {
 
 // zeroIs is what 0 means in the file, when it isn't just the least.
 func (s Setting) zeroIs() string {
-	if s.Zero == "" {
+	if s.Zero == "" || strings.Contains(s.About, " 0 for "+s.Zero) || strings.Contains(s.About, "At 0 ") {
 		return ""
 	}
 	return fmt.Sprintf("0 is %q.", s.Zero)

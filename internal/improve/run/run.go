@@ -139,10 +139,10 @@ func (r *Runner) Tick(ctx context.Context) {
 		if Slot(now, set.Improvements).Sub(l.Tried) < tryAgain {
 			return
 		}
-		waits = "Weekly improvements: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
+		waits = "Weekly suggestions: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
 			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it, ten minutes later"
 	case improve.Ready:
-		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + openKey(set)
+		waits = "Weekly suggestions: last week's changes are still waiting, so no new run. " + openKey(set)
 	}
 	if waits != "" {
 		if slot := Slot(now, set.Improvements); !l.Told.Equal(slot) {
@@ -261,9 +261,9 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		switch {
 		case !errors.Is(err, os.ErrNotExist):
 			log.Printf("improve: %v", err)
-			r.Notify("Weekly improvements: run " + was.ID + " can't be read, so InOut has stopped following it" + r.again(*l, now, set))
+			r.Notify("Weekly suggestions: run " + was.ID + " can't be read, so InOut has stopped following it" + r.again(*l, now, set))
 		case was.State == improve.Digesting:
-			r.Notify("Weekly improvements didn't start: InOut stopped part-way" + r.again(*l, now, set))
+			r.Notify("Weekly suggestions didn't start: InOut stopped part-way" + r.again(*l, now, set))
 		}
 		return nil // its folder was deleted otherwise, by the user
 	}
@@ -310,7 +310,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			if err := l.save(); err != nil {
 				return err
 			}
-			r.Notify("Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at " +
+			r.Notify("Weekly suggestions: its session hasn't begun. It may be asking you to trust its folder, so look at " +
 				run.Session.Key + " in the " + ProjectName + " project")
 		}
 		switch {
@@ -347,7 +347,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	switch run.State {
 	case improve.Failed:
 		l.Tried = now // the next try is a day from here
-		text = "Weekly improvements didn't finish: " + run.Error + r.again(*l, now, set)
+		text = "Weekly suggestions didn't finish: " + run.Error + r.again(*l, now, set)
 	case improve.Ready, improve.Applied:
 		d, err := repo.Open().Diff(ctx, run.ID)
 		if ctx.Err() != nil {
@@ -357,18 +357,18 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		switch {
 		case err != nil && run.State == improve.Applied:
 			log.Printf("improve: %v", err)
-			text = "Weekly improvements: it finished with nothing for you to answer, but InOut couldn't read what it changed"
+			text = "Weekly suggestions: it finished with nothing for you to answer, but InOut couldn't read what it changed"
 		case err != nil:
 			log.Printf("improve: %v", err)
-			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + openKey(set)
+			text = "Weekly suggestions: ready to review, but InOut couldn't count the changes. " + openKey(set)
 		case c.changes == 0:
-			text = "Weekly improvements: nothing to change this week"
+			text = "Weekly suggestions: nothing to change this week"
 		case run.State == improve.Ready:
-			text = fmt.Sprintf("Weekly improvements: %s to review. %s, or Improvements in the global float (%s)",
+			text = fmt.Sprintf("Weekly suggestions: %s to review. %s, or its tab in the global float (%s)",
 				plural(left(d, run.Verdicts), "change"), openKey(set), cmp.Or(keys.Resolve(set).KeyFor(keys.GlobalFloat), "in the palette"))
 		}
 		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
-			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + openKey(set) + " shows them"
+			text = "Weekly suggestions: every change it made is to a file InOut doesn't keep, so they can't be applied. " + openKey(set) + " shows them"
 		}
 		if !set.Improvements.Enabled || setErr != nil {
 			day, _, _ := set.Improvements.When()
@@ -385,7 +385,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 				if setErr == nil {
 					off = day.String() + " runs are off: M there turns them on"
 				}
-				text = fmt.Sprintf("Weekly improvements: %s to review, with %s. %s", plural(left(d, run.Verdicts), "change"), openKey(set), off)
+				text = fmt.Sprintf("Weekly suggestions: %s to review, with %s. %s", plural(left(d, run.Verdicts), "change"), openKey(set), off)
 			case err == nil && c.changes == 0:
 				text = off + ". " + text
 			default:
@@ -419,7 +419,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 // openKey is the key that opens the Improvements page, as the settings have
 // it, or where to find it when it has none.
 func openKey(set settings.Settings) string {
-	return cmp.Or(keys.CommandKey(set, "improvements.show", "I"), "Improvements in the palette")
+	return cmp.Or(keys.CommandKey(set, "improvements.show", "I"), "Weekly suggestions in the palette")
 }
 
 // dueAt is when a run is due, its day written as layout has it.
@@ -511,7 +511,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 			}
 			return "", errors.Join(err, l.save())
 		}
-		r.Notify("Weekly improvements didn't start: " + err.Error() + r.again(*l, now, set))
+		r.Notify("Weekly suggestions didn't start: " + err.Error() + r.again(*l, now, set))
 		return "", err
 	}
 	// From here follow says what becomes of it, in this server or the next.
@@ -542,7 +542,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		}
 		return "", errors.Join(err, r.follow(ctx, l, now, set, setErr))
 	}
-	r.Notify("Weekly improvements: reading your week. You'll hear when there's something to review")
+	r.Notify("Weekly suggestions: reading your week. You'll hear when there's something to review")
 	r.tidy(s.ID)
 	return s.ID, nil
 }
