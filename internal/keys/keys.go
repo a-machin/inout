@@ -236,7 +236,7 @@ const (
 const ClearAgentNotes Action = "clear-agent-notes"
 
 // EndWait ends what a session waits for with inout wait, and WhoWaits is the
-// page of who is waiting for whom.
+// page of what sessions are waiting for.
 const (
 	EndWait  Action = "end-wait"
 	WhoWaits Action = "who-waits"
@@ -280,8 +280,8 @@ func (a Action) TabNumber() int {
 
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
-	EndWait:         "End this session's wait",
-	WhoWaits:        "Who is waiting for whom",
+	EndWait:         "Tell this session to stop waiting",
+	WhoWaits:        "What sessions are waiting for",
 
 	NewTab:           "New shell",
 	NewClaudeTab:     "New Claude",
@@ -299,12 +299,12 @@ var labels = map[Action]string{
 	ReloadTab:        "Update tab to the newest InOut",
 	ReloadAllTabs:    "Update all tabs to the newest InOut",
 	CarryOn:          "Carry on stopped sessions",
-	FocusProject:     "Focus on this project",
-	LeaveFocus:       "Leave focus mode",
-	CarryOnAt:        "Carry on at...",
-	FinishUp:         "Finish up and stop",
-	UsageBudget:      "Set a usage budget",
-	ClosingQuestions: "Ask its closing questions",
+	FocusProject:     "Focus on this project, hide others",
+	LeaveFocus:       "Leave focus mode, show every project",
+	CarryOnAt:        "Carry on stopped sessions later",
+	FinishUp:         "Have all sessions finish up and stop",
+	UsageBudget:      "Stop project at a % of weekly usage",
+	ClosingQuestions: "Ask this session closing questions",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
 	Palette:          "Command palette",
@@ -425,6 +425,14 @@ var oldLabels = map[Action][]string{
 	SessionDecisions: {"Session decisions"},
 	Detach:           {"Detach"},
 	QuitAll:          {"Quit InOut"},
+	EndWait:          {"End this session's wait"},
+	WhoWaits:         {"Who is waiting for whom"},
+	FocusProject:     {"Focus on this project"},
+	LeaveFocus:       {"Leave focus mode"},
+	CarryOnAt:        {"Carry on at..."},
+	FinishUp:         {"Finish up and stop"},
+	UsageBudget:      {"Set a usage budget"},
+	ClosingQuestions: {"Ask its closing questions"},
 	// The plugins InOut comes with.
 	"improvements.show": {"Improvements"},
 	"notes.picker":      {"Notes picker"},

@@ -366,11 +366,11 @@ It's put together from InOut's own records and git, with no model, so it uses no
 
 ## Closing questions
 
-With "Ask closing questions by itself" on in Settings (`askClosingQuestions`, off as InOut comes), a Claude session that has done real work and then been quiet for 45 minutes is asked three things, once: what it didn't test, what whoever picks this up should know that isn't in the commits, and what got in its way. The answers show in the Session block ("Not tested: ...", "To know: ...", "In the way: ..."), and a click on one opens the session's record with all of them in full. So nobody has to wake the session later to find out.
+With "Ask closing questions automatically" on in Settings (`askClosingQuestions`, off as InOut comes), a Claude session that has done real work and then been quiet for 45 minutes is asked three things, once: what it didn't test, what whoever picks this up should know that isn't in the commits, and what got in its way. The answers show in the Session block ("Not tested: ...", "To know: ...", "In the way: ..."), and a click on one opens the session's record with all of them in full. So nobody has to wake the session later to find out.
 
 Real work is ten minutes or more, with a file changed or a commit made. Main agents, sessions that stopped on an error and ones asked to finish up and stop aren't asked. The session still counts as finished while it answers, so nothing pops up. InOut asks a session twice at most, the second time only after more real work.
 
-"Ask its closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to. For a session it didn't open InOut asks you first, unless it's a main agent, and it can't ask one you stopped with `esc`.
+"Ask this session closing questions" in the palette asks now, whichever session it is and whatever the setting is. An agent can do it with `run_action` when you ask it to. For a session it didn't open InOut asks you first, unless it's a main agent, and it can't ask one you stopped with `esc`.
 
 Closing a session that's answering, or archiving its project, waits for the answers for up to a minute and says so. `esc` straight after, or closing it again, closes it at once.
 
@@ -387,7 +387,7 @@ It pays for itself if about 1 session in 20 would otherwise have been woken late
 
 ## Finish up and stop
 
-"Finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
+"Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
 Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed, and nothing is ever closed.
 
@@ -403,19 +403,19 @@ Two sessions in one folder both show what isn't committed there, and so do chang
 
 ## A usage budget
 
-"Set a usage budget" in the palette asks at what share of your week's usage the project you're in should stop. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
+"Stop project at a % of weekly usage" in the palette asks for the share, for the project you're in. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it gives a project its first budget, raises one, takes one away, changes how it stops, or lowers it to where sessions would stop now.
 
 The figure is for your whole account, so other projects use it up too. The Session block says "The week is at 85%. Stopped by your budget."
 
-There are two ways to stop, in the project's settings. "Finish up first" is Finish up and stop for this project alone, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
+There are two ways to stop, under "How the usage budget stops sessions" in the project's settings. "Finish up first" asks this project's sessions alone to finish up and stop, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
 
-`c` on the Finish up and stop page lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
+`c` on the page of sessions asked to finish up and stop lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
 
 **InOut has to be told the figure.** Claude Code gives it to your status line script, on Pro, Max and Ultra. Have the script pass what it reads on stdin to `inout usage` as well, which sends InOut the week's percentage and when the week and the five hours reset, and nothing else, prints nothing and uses no tokens. For a script that starts with `input=$(cat)`, that's one more line: `printf '%s' "$input" | inout usage`. Until then the Session block says "InOut can't see your usage yet". InOut hears as a session finishes a reply, so one long turn can go past the budget first.
 
 ## Carry on at a time
 
-"Carry on at..." in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
+"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
 
 At that time it starts the sessions that finished up and stopped, for you or for a budget, and those stopped by a failed sign-in or left at a usage limit that has lifted. It types "carry on" into each, as "Carry on stopped sessions" does. One with a question up, something half typed, or that you've started again yourself is left alone. If a limit is just lifting it waits up to four minutes, as Claude Code starts those itself. One at a limit that lifts later is left, and it says so. A notification says how many started.
 
@@ -440,9 +440,9 @@ A session that needs something to happen first runs `inout wait` and ends its tu
 
 Every wait but a time needs `--for`, so the session is always woken: it happened, the time ran out, or it can't happen any more (the branch was deleted, or the session closed).
 
-The Session block says what it's waiting for and until when. "End this session's wait" in the palette ends it, and the session is told.
+The Session block says what it's waiting for and until when. "Tell this session to stop waiting" in the palette ends it, and the session is told.
 
-"Who is waiting for whom" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
+"What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 
 ## Mouse
 
@@ -813,7 +813,7 @@ When another session needs you, flags itself or finishes, a toast shows at the t
 
 When an agent opens a session, a tab or a project, the bottom bar says "just opened Photo prototype" for a minute, or until you've been there. With nothing waiting on you, `ctrl+shift+g` (or the prefix then `g`) goes there, and `prefix G` comes back. When agents have opened several, it says how many ("just opened 6 sessions in Recipe app") and the key lists them to pick from, newest first. While something needs you the key goes there instead, and the line has no key, but a click on it still works. The palette has it as its first row too, one up from where the highlight starts. Tabs you open yourself aren't in it.
 
-**Focus mode** keeps the window to one project. "Focus on this project" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. "Leave focus mode" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then those that no longer are. One that has closed since is only in Notifications. Enter on one goes there. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
+**Focus mode** keeps the window to one project. "Focus on this project, hide others" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. "Leave focus mode, show every project" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then those that no longer are. One that has closed since is only in Notifications. Enter on one goes there. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
 
 To go back to one you missed, press the prefix then `N`, or take "Notifications" in the palette, or click the 🔔 button along the top. It opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum.
 
@@ -1205,7 +1205,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.quiet` | Quiet hours | `"off"` | now |
 | `memoryNotice` | Warn when memory is short | `true` | now |
 | `tokenUse` | InOut's token use | `"high"` | now |
-| `askClosingQuestions` | Ask closing questions by itself | `false` | now |
+| `askClosingQuestions` | Ask closing questions automatically | `false` | now |
 | `agent` | Agent for new sessions | `"claude"` | new tabs |
 | `model` | Model for new sessions | `""` | new tabs |
 | `reopenTabs` | Bring tabs back after a restart | `true` | next start |
@@ -1468,8 +1468,8 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
-| Stop at a share of the week (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is no budget (see [A usage budget](#a-usage-budget)) | No budget |
-| How it stops (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
+| Stop project at a % of weekly usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is no budget (see [A usage budget](#a-usage-budget)) | No budget |
+| How the usage budget stops sessions (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and a click on "In this project's settings.json" at the foot of one opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

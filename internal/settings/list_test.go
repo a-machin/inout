@@ -203,8 +203,13 @@ func TestCount(t *testing.T) {
 		{"sleepAfterHours", 0, "never"}, {"sleepAfterHours", 24, "after 24 hours idle"}, {"sleepAfterHours", 1, "after 1 hour idle"},
 		{"scrollback", 10000, "10,000 lines"}, {"wheelLines", 1, "1 line a step"},
 		{"keys", 0, "nothing changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
+		{"weekBudget", 0, "no budget"}, {"weekBudget", 85, "85%"},
 	} {
-		if s, _ := Named(c.name); s.Count(c.n) != c.want {
+		s, ok := Named(c.name)
+		if !ok {
+			s, _ = projectSettingNamed(c.name) // one only a project has
+		}
+		if s.Count(c.n) != c.want {
 			t.Errorf("%s at %d is %q, want %q", c.name, c.n, s.Count(c.n), c.want)
 		}
 	}

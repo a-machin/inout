@@ -20,7 +20,7 @@ func budgetWindow(t *testing.T) *harness {
 func TestSettingABudget(t *testing.T) {
 	h := budgetWindow(t)
 	h.m.do(keys.UsageBudget)
-	if out := h.plain(); !strings.Contains(out, "Stop at what % of the week?") {
+	if out := h.plain(); !strings.Contains(out, "Stop at what % of weekly usage?") {
 		t.Fatalf("it doesn't ask:\n%s", out)
 	}
 	typeText(h, "85%")

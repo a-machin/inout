@@ -1,6 +1,6 @@
 package server
 
-// This file is "Carry on at...": the stopped sessions of a project, or every
+// This file is "Carry on stopped sessions later": the stopped sessions of a project, or every
 // one, start again at a time the user picked. They're started as "Carry on
 // stopped sessions" and Finish up and stop's page do it. A budget isn't lifted.
 

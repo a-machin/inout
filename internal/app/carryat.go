@@ -1,6 +1,6 @@
 package app
 
-// This file is "Carry on at...": the bottom bar asks when the stopped sessions
+// This file is "Carry on stopped sessions later": the bottom bar asks when the stopped sessions
 // of the project A is in, or every one from the top level, carry on. The server
 // keeps the time and starts them (its carryat.go).
 

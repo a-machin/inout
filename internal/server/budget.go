@@ -279,25 +279,25 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
 			Body: "What it's set to isn't a number, so InOut keeps to what it was."}
 	case was == 0:
-		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of the week?", p.Name, to), Yes: "set it",
+		q = questionArgs{Title: fmt.Sprintf("Give %s a budget of %d%% of weekly usage?", p.Name, to), Yes: "set it",
 			Body: fmt.Sprintf("Its sessions stop once %d%% of your weekly Claude usage is gone.", to)}
 	case to == 0:
 		q = questionArgs{Title: fmt.Sprintf("Take away the budget of %s?", p.Name), Yes: "take it away",
-			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until your usage runs out.", was)}
+			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would go on until your usage runs out.", was)}
 	case to > was:
 		q = questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", p.Name, to), Yes: "raise it",
-			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until %d%%.", was, to)}
+			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would go on until %d%%.", was, to)}
 		if stops || stay {
-			q.Body = fmt.Sprintf("Its sessions stop at %d%% of the week now. They would stop at %d%%.", was, to)
+			q.Body = fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would stop at %d%%.", was, to)
 		}
 	case to == was:
 		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", p.Name), Yes: "change it",
-			Body: fmt.Sprintf("They stop at %d%% of the week.", to)}
+			Body: fmt.Sprintf("They stop at %d%% of weekly usage.", to)}
 	case !stops && !unsure:
 		return nil // lower, and it stops nothing now
 	default:
 		q = questionArgs{Title: fmt.Sprintf("Lower the budget of %s to %d%%?", p.Name, to), Yes: "lower it",
-			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would stop at %d%%.", was, to)}
+			Body: fmt.Sprintf("Its sessions stop at %d%% of weekly usage now. They would stop at %d%%.", was, to)}
 	}
 	switch {
 	case to == 0:
