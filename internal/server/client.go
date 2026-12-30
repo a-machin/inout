@@ -389,7 +389,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
-		c.srv.moveStrip(c, m.Strip)
+		if c.may() == mayAll {
+			c.srv.moveStrip(c, m.Strip)
+		}
 		if m.Input {
 			c.listTaken()
 			c.srv.used(c) // A clicked a tab here
@@ -883,6 +885,16 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	c.covered, c.hidden = covered, hidden
 	let := without(held, append(c.heldLocked(), left...))
 	c.mu.Unlock()
+	if c.may() != mayAll {
+		// It's sent the screens as they are, and nothing else comes of it: the
+		// tab keeps its size and its flag, and doesn't count as seen.
+		c.follow(focused)
+		c.nowPlaced()
+		for _, v := range changed {
+			v.redraw()
+		}
+		return
+	}
 	c.srv.tabs.onScreen(shownOrder(shown, focused)...)
 	if covered {
 		c.srv.moveFocus(c, "")
@@ -946,6 +958,9 @@ func (c *client) showEarly(want map[string]protocol.ShownTab, focused, base stri
 		return func() { c.srv.stoppedShowing(left, on) }
 	}
 	v.cols, v.rows, v.full = st.Cols, st.Rows, true
+	if c.mayDo != mayAll {
+		return v.redraw
+	}
 	return func() {
 		c.srv.stoppedShowing(left, on)
 		if c.srv.tabs.Get(focused) != nil {
@@ -1379,11 +1394,16 @@ func (c *client) goTo(id string) {
 	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
-	c.srv.tabs.onScreen(id)
-	c.srv.focusMoved(c, id)
+	users := c.may() == mayAll
+	if users {
+		c.srv.tabs.onScreen(id)
+		c.srv.focusMoved(c, id)
+	}
 	c.follow(id)
 	c.backTo(id, m)
-	c.srv.letGo(let)
+	if users {
+		c.srv.letGo(let)
+	}
 	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
@@ -1586,7 +1606,10 @@ func (c *client) follow(id string) {
 // a project.
 func (c *client) followTo(r store.TabRecord, still func() bool) {
 	project := r.ProjectID
-	c.srv.bringBackKept(project) // A went to a tab of one that archived itself
+	users := c.may() == mayAll
+	if users {
+		c.srv.bringBackKept(project) // A went to a tab of one that archived itself
+	}
 	c.mu.Lock()
 	if !still() {
 		c.mu.Unlock()
@@ -1596,7 +1619,9 @@ func (c *client) followTo(r store.TabRecord, still func() bool) {
 	changed := c.project != project
 	c.project, c.placed = project, c.took
 	c.mu.Unlock()
-	c.remember(r)
+	if users {
+		c.remember(r)
+	}
 	if changed {
 		c.srv.sendTabsTo([]*client{c})
 	}
@@ -1994,6 +2019,9 @@ func (c *client) runView(v *view) {
 // without a show, and waits for the tab to be sized as v shows it. It
 // reports false when v or the client has stopped meanwhile.
 func (c *client) claim(v *view) bool {
+	if c.may() != mayAll {
+		return true
+	}
 	c.mu.Lock()
 	cols, rows := v.cols, v.rows
 	c.mu.Unlock()

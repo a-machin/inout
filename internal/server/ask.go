@@ -305,6 +305,9 @@ func (s *Server) usersOwn(pid int, claimed string, changes []string) bool {
 	if len(changes) > 0 && !slices.ContainsFunc(changes, inOutsOwn) {
 		return true
 	}
+	if s.notOutside(pid) != nil {
+		return false
+	}
 	id := cmp.Or(s.tabOf(pid), claimed)
 	if id == "" {
 		return true

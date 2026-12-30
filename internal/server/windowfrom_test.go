@@ -3,13 +3,19 @@ package server
 import (
 	"encoding/json"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -268,5 +274,99 @@ func TestAWindowFromATabStillComingBackWaits(t *testing.T) {
 	}()
 	if _, m := windowAs(t, dial, pid); m.Type != protocol.TypeError {
 		t.Errorf("answered %s", m.Type)
+	}
+}
+
+// A program InOut itself starts for a session, as git's hooks are when it makes
+// a worktree, is in no tab and isn't the user's all the same.
+func TestWhatInOutStartsIsntTheUsers(t *testing.T) {
+	srv, _, _, dial, win := askServer(t)
+	win.greetAsking()
+	cmd := exec.Command("sh", "-c", "sleep 60; true")
+	must(t, cmd.Start())
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if _, m := windowAs(t, dial, cmd.Process.Pid); m.Type != protocol.TypeError || !m.NoWindow {
+		t.Errorf("answered %s %q", m.Type, m.Text)
+	}
+	if m := asksAs(t, dial, cmd.Process.Pid, "", questionArgs{Title: "Restart InOut?", Yes: "restart it", Own: true})(); m.Error == "" {
+		t.Errorf("its question was answered %s", m.Data)
+	}
+	if srv.usersOwn(cmd.Process.Pid, "", nil) {
+		t.Error("it's taken for the user's own")
+	}
+}
+
+// What a tab leaves running as it closes isn't outside the tabs: it's what it was
+// in the tab, after a restart too.
+func TestWhatATabLeavesRunningIsntOutsideIt(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	leaves := func(opener string) int {
+		t.Helper()
+		at := filepath.Join(t.TempDir(), "pid")
+		tab, err := ts.Open(opener, Opening{Kind: "command", Cwd: t.TempDir(), Argv: []string{"sh", "-c", "nohup sleep 60 >/dev/null 2>&1 & echo $! >" + at + "; wait"}})
+		must(t, err)
+		pid := 0
+		eventually(t, busy, "what it leaves", func() bool {
+			data, _ := os.ReadFile(at)
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+			return pid > 0 && proc.Name(pid) == "sleep"
+		})
+		t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+		ts.Close(tab.Record.ID)
+		eventually(t, busy, "the tab to go", func() bool { return ts.Get(tab.Record.ID) == nil && heldTab(pid) == "" })
+		return pid
+	}
+	sessions, users := leaves(ids["agent"]), leaves("")
+	for _, when := range []string{"as it is", "after a restart"} {
+		if _, m := windowAs(t, dial, sessions); m.Type != protocol.TypeError || !m.NoWindow {
+			t.Errorf("%s, a session's: answered %s %q", when, m.Type, m.Text)
+		}
+		if srv.usersOwn(sessions, "", nil) {
+			t.Errorf("%s, a session's is taken for the user's own", when)
+		}
+		if _, m := windowAs(t, dial, users); m.Type != protocol.TypeWelcome || m.ShowsOnly == "" {
+			t.Errorf("%s, the user's: answered %s %q", when, m.Type, m.ShowsOnly)
+		}
+		ts.programs = loadPrograms()
+	}
+}
+
+// Showing a tab in a window that only shows things leaves it as it was: what it
+// asked of the user stays up, and it isn't taken as seen or in use.
+func TestAWindowThatOnlyShowsLeavesTheTabAsItWas(t *testing.T) {
+	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
+	id := ids["agent"]
+	shell, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	_, err = srv.look(id, "which one?", false)
+	must(t, err)
+	rows := len(ts.Get(id).Term.View().Lines)
+	srv.mu.Lock()
+	used := srv.lastInput
+	srv.mu.Unlock()
+	inner, _ := windowAs(t, dial, shell.Term.ProgramPID())
+	inner.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: id, Cols: 23, Rows: 7}}, Focused: id, Input: true})
+	inner.next("its screen", isType(protocol.TypeScreen))
+	inner.send(protocol.Message{Type: protocol.TypeActive})
+	inner.send(protocol.Message{Type: protocol.TypeNext})
+	inner.send(protocol.Message{Type: protocol.TypePrevious})
+	inner.send(protocol.Message{Type: protocol.TypeNotifications})
+	inner.next("the end of those", isType(protocol.TypeNotifications))
+	r := ts.Get(id)
+	if r.Record.Claude == nil || r.Record.Claude.Look == "" {
+		t.Error("what it asked has gone")
+	}
+	if n := len(r.Term.View().Lines); n != rows || n == 7 {
+		t.Errorf("it's %d rows high, not %d", n, rows)
+	}
+	if len(srv.windowsOn(id)) > 0 || srv.heldByWindow(id) || srv.shownInWindow(id) {
+		t.Error("it counts as on screen")
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if !srv.lastInput.Equal(used) {
+		t.Error("InOut counts as in use")
 	}
 }

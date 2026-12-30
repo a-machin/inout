@@ -976,6 +976,9 @@ func (s *Server) pickedIn(ask string) (*client, string) {
 // used marks window c as the one that last sent input, and notes the time
 // for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
+	if c.may() != mayAll {
+		return // it only shows things
+	}
 	s.mu.Lock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
@@ -986,6 +989,9 @@ func (s *Server) used(c *client) {
 // away: a window also asks for things by itself, such as the main harness it
 // opens on.
 func (s *Server) usedByHand(c *client) {
+	if c.may() != mayAll {
+		return
+	}
 	s.used(c)
 	if s.away.used(s.now().Unix()) {
 		s.cameBack()

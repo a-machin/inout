@@ -44,7 +44,9 @@ func (s *Server) windowFrom(pid int) (windowMay, error) {
 		return 0, noWindow{err}
 	}
 	id := s.tabOf(pid)
-	if id == "" {
+	if _, ok := s.leftBy(pid); ok && id == "" && heldTab(pid) == "" {
+		return mayShow, nil // the user's own, as notAWindow refuses the rest
+	} else if id == "" {
 		// A program in a tab that isn't back yet after a restart, or is only just
 		// starting, isn't outside them.
 		held := heldTab(pid)
@@ -73,7 +75,7 @@ func heldTab(pid int) string {
 	for _, p := range []int{pid, proc.Session(pid)} {
 		for ; p > 1; p = proc.Parent(p) {
 			args := proc.Args(p)
-			if len(args) < 2 || args[1] != "hold" || !strings.HasPrefix(filepath.Base(args[0]), "inout") {
+			if !isHolder(args) {
 				continue
 			}
 			if id := argAfter(args, "--id"); id != "" && argAfter(args, "--server-socket") == paths.Socket() {
@@ -82,6 +84,26 @@ func heldTab(pid int) string {
 		}
 	}
 	return ""
+}
+
+// isHolder is whether a program run with args holds a tab, of whichever InOut.
+func isHolder(args []string) bool {
+	return len(args) > 1 && args[1] == "hold" && strings.HasPrefix(filepath.Base(args[0]), "inout")
+}
+
+// notOutside is why process pid isn't taken for the user's though it's in no tab,
+// nil when it is or it's in one.
+func (s *Server) notOutside(pid int) error {
+	if s.tabOf(pid) != "" || heldTab(pid) != "" {
+		return nil
+	}
+	if startedByInOut(pid) {
+		return errors.New("InOut itself started this program, for a session or for something of its own, so it isn't taken for the user's and nothing was done")
+	}
+	if left, ok := s.leftBy(pid); ok && !left.Own {
+		return errors.New("this program was left running by a tab that has closed, where an agent or a plugin could run things, so it isn't taken for the user's and nothing was done")
+	}
+	return nil
 }
 
 func argAfter(args []string, flag string) string {
@@ -153,6 +175,12 @@ func (s *Server) noteRestart(pid int, claimed string, a questionArgs, answer str
 	if answer == askYes || answer == askOwn && s.usersOwn(pid, claimed, nil) {
 		s.restarts.agree(pid)
 	}
+}
+
+// usersWindows is the windows the user does things in: not one that only shows
+// things, which makes nothing count as seen, in use or somewhere to ask.
+func (s *Server) usersWindows() []*client {
+	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.may() != mayAll })
 }
 
 // may is what the connection may do as a window.
