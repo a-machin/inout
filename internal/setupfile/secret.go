@@ -93,32 +93,55 @@ func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
 	return safe, hidden
 }
 
+// standingEntry is an always-there project as its settings are written, read as
+// InOut reads them: names in any case, and spaces round its own.
+type standingEntry struct {
+	name   string // lower case
+	said   string // as it's written
+	prompt string
+	hidden bool // StandingSaid doesn't show all of it
+}
+
+func standingEntries(raw json.RawMessage) (out []standingEntry) {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	for _, item := range list {
+		var p settings.StandingProject
+		_ = json.Unmarshal(item, &p) // one with a value of the wrong kind has the rest
+		one, _ := json.Marshal([]json.RawMessage{item})
+		_, hidden := StandingSaid(one)
+		said := strings.TrimSpace(p.Name)
+		out = append(out, standingEntry{strings.ToLower(said), said, p.Prompt, hidden})
+	}
+	return out
+}
+
 // OverHiddenPrompt is whether to, a new value for the standingProjects setting
 // was, would write over a prompt StandingSaid doesn't show without anybody having
-// said so: it has what's said in its place, or the project without one.
+// said so: it has what's said in its place, or the project with no prompt.
 func OverHiddenPrompt(was, to json.RawMessage) bool {
-	var old, list []map[string]json.RawMessage
-	if json.Unmarshal(to, &list) != nil {
-		return false
+	if strings.Contains(plainJSON(to), PromptNotSaid) {
+		return true
 	}
-	safe, _ := StandingSaid(was)
-	_ = json.Unmarshal(safe, &old)
-	hidden := map[string]bool{} // by project
-	for _, e := range old {
-		for _, v := range e {
-			if plainJSON(v) == PromptNotSaid {
-				hidden[strings.ToLower(plainJSON(e["name"]))] = true
-			}
-		}
-	}
-	return slices.ContainsFunc(list, func(e map[string]json.RawMessage) bool {
-		for _, v := range e {
-			if strings.Contains(plainJSON(v), PromptNotSaid) {
-				return true
-			}
-		}
-		return e["prompt"] == nil && hidden[strings.ToLower(plainJSON(e["name"]))]
+	old := standingEntries(was)
+	return slices.ContainsFunc(standingEntries(to), func(e standingEntry) bool {
+		return strings.TrimSpace(e.prompt) == "" && slices.ContainsFunc(old, func(o standingEntry) bool { return o.hidden && o.name == e.name })
 	})
+}
+
+// HiddenPromptsGone are the projects whose prompt StandingSaid doesn't show, and
+// which to, a new value for the standingProjects setting was, takes away or
+// changes. to is nil when the setting is cleared.
+func HiddenPromptsGone(was, to json.RawMessage) (names []string) {
+	now := standingEntries(to)
+	for _, o := range standingEntries(was) {
+		if o.hidden && !slices.ContainsFunc(now, func(e standingEntry) bool { return e.name == o.name && e.prompt == o.prompt }) {
+			names = append(names, Said(clean(o.said)))
+		}
+	}
+	return names
 }
 
 // plainJSON is raw with each letter written as itself, as JSON can give one as
