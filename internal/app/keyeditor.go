@@ -681,7 +681,8 @@ func only(all []keys.Loss, a keys.Action) []keys.Loss {
 }
 
 // keyRows is which of rows have the key that's typed, "ctrl+r", "^r" or
-// "^b t", as that's who someone typing one is looking for.
+// "^b t", as that's who someone typing one is looking for. The first key of a
+// shortcut has a row of its own.
 func (p *settingsPage) keyRows(typed string) []int {
 	e, _ := p.editors["/keys"].(*keyEditor)
 	if e == nil {
@@ -701,6 +702,9 @@ func (p *settingsPage) keyRows(typed string) []int {
 	typed = keys.CanonKey(typed)
 	var out []int
 	for i, r := range p.rows {
+		if r.key == "prefix" && kind == keys.DirectKey && typed == e.km.Prefix() {
+			out = append(out, i)
+		}
 		if r.key == "keys" && r.item != "" && slices.Contains(e.km.KeysOf(keys.Action(r.item), kind), typed) {
 			out = append(out, i)
 		}

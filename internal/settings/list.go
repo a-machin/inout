@@ -216,7 +216,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
 	{Name: "notifications.finished", Group: "Notifications", Label: "Notify when a session finishes", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",
-		Find:  "notify finished ping alert done complete",
+		Find:  "notify finished ping alert done complete told less too many messages",
 		field: func(s *Settings) any { return &s.Notifications.Finished }},
 	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify when a session fails", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "The agent itself stopped on an error, or Claude quit without you closing it. A failing test or command doesn't count. Counts only where desktop notifications are on.",
