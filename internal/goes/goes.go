@@ -215,7 +215,7 @@ var runLine = regexp.MustCompile(`^(\*\*|__)?Run:(?:\*\*|__)?[ ]*(.*)$`)
 
 // Run takes the last line that starts with Run: out of reply: the one command
 // that shows what the go made, "" for none. One in a code block isn't it. One
-// that isn't Typable, or that has words round a command in backticks, stays
+// that isn't Typable, or that has words after a command in backticks, stays
 // where it is, as what's shown and typed is never something else than was
 // written.
 // It goes by reply as it was written, so before Plain.

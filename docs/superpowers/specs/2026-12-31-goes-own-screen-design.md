@@ -13,9 +13,9 @@ So seeing three goes is `s`, `enter`, look, `prefix G`, `→`, `s`, `enter`. Pre
 
 ## How the command is known
 
-Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line, without control or invisible characters, 200 characters at most. One that isn't like that is refused whole and stays in the reply, and so is one with words round it. A reply with no such line gives a plain shell.
+Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line, without control or invisible characters, 200 characters at most. One that isn't like that is refused whole and stays in the reply, and so is a command in backticks with words after it. Any other words on that line are taken as part of the command, as the card shows. A reply with no such line gives a plain shell.
 
-The window sends the command with its ask for the shell, so what's typed is what the card showed. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've typed something first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card is too low to show all of it.
+The window sends the command with its ask for the shell, so what's typed is what the card showed. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've typed something first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card hasn't shown all of it, as in a low window.
 
 InOut never enters it. There's no setting for that.
 

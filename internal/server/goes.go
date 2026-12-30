@@ -711,15 +711,16 @@ func shellReady(t *Tab) bool {
 // typeAtPrompt types command in tab, a shell the user has just had opened in
 // dir, and never enters it: that's theirs to do. It waits for the prompt, so
 // that nothing the shell starts with takes the letters as an answer, and types
-// nothing in another folder or after something of theirs. Then it says so.
-func (c *client) typeAtPrompt(tab, dir, command string) {
+// nothing in another folder or after something of theirs. Then it says so, with
+// ask, the message that asked for the shell.
+func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 	s := c.srv
 	if !goes.Typable(command) {
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "Its command wasn't typed, as it has something in it that can't be shown"})
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as it has something in it that can't be shown"})
 		return
 	}
 	not := func(why string) {
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "This wasn't typed, as " + why + ": " + command})
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "This wasn't typed, as " + why + ": " + command})
 	}
 	theirs := func(t *Tab) bool { return t.Record.Draft || !t.Typed.IsZero() }
 	for by := time.Now().Add(promptWait); ; {
@@ -736,7 +737,7 @@ func (c *client) typeAtPrompt(tab, dir, command string) {
 			} else if !s.input(tab, "text from Claude", func(in *tabInput) {
 				// The keys come this way too, and some may have come since.
 				if t := s.tabs.Get(tab); t == nil || theirs(t) || !shellReady(t) {
-					not("you had typed something")
+					not("the shell was in use by then")
 				} else if _, err := in.typeText(s, command, false); err != nil {
 					not("it " + err.Error())
 				}

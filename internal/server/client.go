@@ -1185,7 +1185,7 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 // which is nil when it didn't open.
 func (c *client) typeFirst(tab *Tab, m protocol.Message) {
 	if tab != nil && m.Kind == "shell" && m.Cwd != "" && m.Text != "" {
-		go c.typeAtPrompt(tab.Record.ID, m.Cwd, m.Text)
+		go c.typeAtPrompt(m.ID, tab.Record.ID, m.Cwd, m.Text)
 	}
 }
 

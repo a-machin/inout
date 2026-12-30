@@ -232,6 +232,7 @@ func TestBackIsToTheGoTheyreAt(t *testing.T) {
 // and goes to that shell the next time. Back from it is the go's card.
 func TestAShellInAGosFolder(t *testing.T) {
 	h := goesWindow(t)
+	h.plain()
 	h.srv.take()
 	h.press("s")
 	var asked []protocol.Message
@@ -272,6 +273,29 @@ func TestAShellInAGosFolder(t *testing.T) {
 	}
 }
 
+// When the server couldn't type the command, the next s says it isn't there.
+func TestASecondShellSaysTheCommandWasntTyped(t *testing.T) {
+	h := goesWindow(t)
+	h.plain()
+	h.srv.take()
+	h.press("s")
+	ask := ""
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew {
+			ask = m.ID
+		}
+	}
+	h.tabs(overviewProjects, append(goTabs(), goShellTab("1")), "shell1")
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "shell1"})
+	h.server(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: "shell1", Text: "This wasn't typed, as the shell didn't say it was ready: x"})
+	h.m.SelectTab("shell1")
+	h.m.do(keys.Return)
+	h.press("s")
+	if !strings.Contains(h.m.notice, "wasn't typed in it") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
 // Going to what needs them from elsewhere, back is to where that started, not
 // to a card they left before.
 func TestBackFromWhatNeedsYouBeatsAnOldCard(t *testing.T) {
@@ -298,7 +322,7 @@ func TestACommandThatDoesntFitIsntTyped(t *testing.T) {
 			t.Errorf("it asked for %q", m.Text)
 		}
 	}
-	if !strings.Contains(h.m.notice, "too low") {
+	if !strings.Contains(h.m.notice, "hasn't shown all of it") {
 		t.Errorf("it says %q", h.m.notice)
 	}
 }

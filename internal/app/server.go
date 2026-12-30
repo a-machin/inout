@@ -337,6 +337,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.folderGone(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+		m.goNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:

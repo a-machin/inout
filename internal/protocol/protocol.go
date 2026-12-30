@@ -60,7 +60,8 @@ const (
 	// main agent's tab) and a reopen in the same way, before it moves the
 	// window there. One it can't do is answered with an error with that ID.
 	// A server from before this never answers. A shell's Text is typed at its
-	// prompt once it's there, and never entered.
+	// prompt once it's there, and never entered. If it wasn't typed, an info
+	// with the ask's ID says why.
 	TypeNew    = "new"
 	TypeClose  = "close"
 	TypeRename = "rename"
