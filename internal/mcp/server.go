@@ -142,7 +142,7 @@ type (
 		Key      string `json:"key,omitempty" jsonschema:"workstream and session number, such as 1B1"`
 		Title    string `json:"title,omitempty" jsonschema:"a few words on the work"`
 		Cwd      string `json:"cwd,omitempty" jsonschema:"folder, this tab's by default"`
-		Worktree string `json:"worktree,omitempty" jsonschema:"a new branch, in its own git worktree, instead of cwd"`
+		Worktree string `json:"worktree,omitempty" jsonschema:"a new branch of this tab's repo, in its own git worktree, instead of cwd"`
 		Agent    string `json:"agent,omitempty" jsonschema:"claude, codex or another id; the role's by default"`
 		Model    string `json:"model,omitempty" jsonschema:"the role's by default"`
 	}
@@ -248,7 +248,7 @@ type (
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent that plans"`
 		Role    string `json:"role,omitempty" jsonschema:"the session's role, for single"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief"`
-		Cwd     string `json:"cwd,omitempty" jsonschema:"folder; your repo by default"`
+		Cwd     string `json:"cwd,omitempty" jsonschema:"folder; for a new project your repo by default, else the project's folder"`
 		About   string `json:"about,omitempty" jsonschema:"what it's for in a sentence or two, about 140 characters, true for its whole life: no progress"`
 		Agent   string `json:"agent,omitempty" jsonschema:"what its other sessions run, such as codex"`
 		Model   string `json:"model,omitempty" jsonschema:"what those sessions start on"`
@@ -381,7 +381,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
-	addWithin(m, s, "settings", "InOut's own settings (theme, keys, notifications, sleep and more), or with project a project's (name, repo, about, colour, agent, model): lists them, or explains the one named. When the user asks, sets, clears or undoes one. InOut may ask them first, which can take minutes.",
+	addWithin(m, s, "settings", "InOut's own settings (theme, keys, notifications, sleep and more), or with project a project's (name, repo, about, colour, agent, model): lists them, or explains the one named. When the user asks, sets, clears or undoes one.",
 		settingsWait, func(a settingsArgs) (string, any) {
 			// Any JSON is taken, as refusing one that isn't text would say it
 			// back, and it could be a password.

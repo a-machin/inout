@@ -80,3 +80,36 @@ func TestListTabsNamesEveryState(t *testing.T) {
 		}
 	}
 }
+
+// What InOut doesn't refuse or warn of, an agent only knows from the tool.
+func TestWhatNothingElseSays(t *testing.T) {
+	res, err := connect(t, "tab1").ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	says := map[string]string{}
+	for _, tool := range res.Tools {
+		data, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		says[tool.Name] = string(data)
+	}
+	for tool, words := range map[string][]string{
+		"board_add":     {"at most 200 characters", "at most 2,000 characters"},
+		"board_update":  {"replaces the old notes: include what should stay"},
+		"close_tab":     {"read it first"},
+		"forum_post":    {"always give this", "so they aren't woken"},
+		"goto_tab":      {"only when they ask"},
+		"project_grow":  {"only once the user has said yes"},
+		"send_to_tab":   {"without it the text waits there unsent"},
+		"session_notes": {"Each call replaces the list"},
+		"start_session": {"a new branch of this tab's repo"},
+	} {
+		for _, w := range words {
+			if !strings.Contains(says[tool], w) {
+				t.Errorf("%s doesn't say %q", tool, w)
+			}
+		}
+	}
+}

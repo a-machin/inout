@@ -748,7 +748,11 @@ func wakeText(p work.Post) string {
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	text := fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	if p.From.Home != "" {
+		text += fmt.Sprintf(" An answer reaches them only with forum_post's project set to %q.", p.From.Home)
+	}
+	return text
 }
 
 // projectRecords is the records of the tabs in project.

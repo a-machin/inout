@@ -458,6 +458,7 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	rules        sync.Map                              // whether each tab's Claude has the plugins' instructions, by tab id (see rulesFor)
 	watchers     watchers                              // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	watchersBack time.Time                             // until then hooks leave visible deliveries to the watchers (see handOver)
 	mayStream    func(conn net.Conn, tab string) error // stands in for streamsTo's check in tests

@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/claudewire"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -370,5 +373,56 @@ func TestHookSessionStartStartsWithInstructions(t *testing.T) {
 	}
 	if a := hookReply(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}); a.Context != "" {
 		t.Errorf("a prompt's context %q", a.Context)
+	}
+}
+
+// A Claude whose MCP server was told the hook gives the plugins' instructions
+// is given them with its first prompt when the hook didn't, and only then.
+func TestInstructionsTheStartMissedComeWithAPrompt(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.read", "claude.deliver"}, []string{"startup"}, map[string]any{})
+	giveInstructions(t, "fake", "Ask before you add.")
+	file := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", file)
+	if _, err := claudewire.UpdateSettings(file, `"/opt/x/inout" hook`, false, false); err != nil {
+		t.Fatal(err)
+	}
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	const rules = "## Fake\n\nAsk before you add."
+	for _, startFirst := range []bool{false, true} {
+		tab, err := ts.New("claude", dir, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, pid := tab.Record.ID, tab.Term.ProgramPID()
+		if startFirst {
+			hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+		}
+		if data, _ := rawCall(t, srv, "plugin-instructions", id, nil); string(data) != `{"text":""}` {
+			t.Fatalf("the MCP server was given %s", data)
+		}
+		want := rules
+		if startFirst {
+			want = ""
+		}
+		if a := hookReply(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}); a.Context != want {
+			t.Errorf("start first %v: the first prompt's context %q", startFirst, a.Context)
+		}
+		if a := hookReply(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}); a.Context != "" {
+			t.Errorf("start first %v: the second prompt's context %q", startFirst, a.Context)
+		}
+	}
+}
+
+// A main agent's note takes back a line of the instructions by its words.
+func TestMainAgentNoteQuotesTheInstructions(t *testing.T) {
+	const words = "Leave alone tabs you didn't open"
+	src, err := os.ReadFile("../mcp/instructions.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), words) || !strings.Contains(mainAgentNote, `"`+words+`"`) {
+		t.Errorf("the note and the instructions don't both say %q", words)
 	}
 }

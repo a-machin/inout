@@ -397,7 +397,9 @@ func (s *Server) registerPluginCalls() {
 		var a struct {
 			Text string `json:"text"`
 		}
-		if !s.toldAtStart(caller) {
+		if s.toldAtStart(caller) {
+			s.rules.LoadOrStore(caller, rulesOwed)
+		} else {
 			a.Text = s.pluginInstructions()
 		}
 		return a, nil
@@ -441,15 +443,48 @@ func (s *Server) registerPluginCalls() {
 
 // toldAtStart reports whether the Claude in tab id is given the plugins'
 // instructions by its SessionStart hook (see handOver), whole and again after a
-// compaction, so that the MCP server needn't send them too. Only a tab InOut
-// started Claude in counts: a hook from one started by hand may not be taken.
+// compaction, so that the MCP server needn't send them too. A Claude typed into
+// a shell counts from its first hook on, so it may be sent them both ways. A
+// subagent is sent neither: it shares the MCP server, and has no such hook.
 func (s *Server) toldAtStart(id string) bool {
 	tab := s.tabs.Get(id)
 	if tab == nil || tab.Record.Kind != "claude" {
 		return false
 	}
 	home, err := os.UserHomeDir()
-	return err == nil && claudewire.TellsAtStart(claudewire.SettingsPath(os.Getenv, home))
+	if err != nil {
+		return false
+	}
+	path := claudewire.SettingsPath(os.Getenv, home)
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" && os.Getenv("CLAUDE_SETTINGS_FILE") == "" {
+		path = filepath.Join(dir, "settings.json")
+	}
+	return claudewire.TellsAtStart(path)
+}
+
+// What rules says of a tab: its Claude has been given the plugins'
+// instructions, or its MCP server was told that the hook gives them and the
+// hook hasn't, as when the server took longer than the hook waits.
+const (
+	rulesGiven = "given"
+	rulesOwed  = "owed"
+)
+
+// rulesFor is the plugins' instructions if e, a hook of the Claude in tab id,
+// is to give them: a session starting is always given them, and a prompt gives
+// them when the start didn't.
+func (s *Server) rulesFor(id string, e claude.Event) string {
+	switch e.Name {
+	case "SessionStart":
+		s.rules.Store(id, rulesGiven)
+	case "UserPromptSubmit":
+		if !s.rules.CompareAndSwap(id, rulesOwed, rulesGiven) {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return strings.TrimLeft(s.pluginInstructions(), "\n")
 }
 
 // pluginInstructions is each plugin's instructions text in catalogue order,

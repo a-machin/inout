@@ -539,10 +539,10 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 		// the blank lines above the first heading, and a main agent before
 		// that what it may do that other sessions may not. A session in a
 		// project is told what the project is about.
+		if rules := s.rulesFor(caller, e); rules != "" {
+			texts = append([]string{rules}, texts...)
+		}
 		if e.Name == "SessionStart" {
-			if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); rules != "" {
-				texts = append([]string{rules}, texts...)
-			}
 			if t := s.tabs.Get(caller); t != nil {
 				var notes []string
 				if mainAgent(t.Record, s.mainOf) {

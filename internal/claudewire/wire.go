@@ -210,8 +210,9 @@ func hasHook(hooks *JSONObject, kind hookKind, e string) (bool, error) {
 	return false, nil
 }
 
-// TellsAtStart reports whether the Claude settings at path run inout hook as a
-// session starts, false when they can't be read.
+// TellsAtStart reports whether the Claude settings at path run inout hook
+// each time a session starts, cleared and compacted ones included. It's false
+// when they can't be read or have every hook turned off.
 func TellsAtStart(path string) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -222,13 +223,33 @@ func TellsAtStart(path string) bool {
 	if err != nil || !ok {
 		return false
 	}
+	if off, _ := root.Get("disableAllHooks"); isJSON(off, "true") {
+		return false
+	}
 	h, _ := root.Get("hooks")
 	hooks, ok := h.(*JSONObject)
 	if !ok {
 		return false
 	}
-	has, err := hasHook(hooks, hookKinds[0], "SessionStart")
-	return err == nil && has
+	groups, err := hookGroups(hooks, "SessionStart")
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(groups, func(g any) bool {
+		// One with a matcher runs for only some of the ways a session starts.
+		if obj, ok := g.(*JSONObject); ok {
+			if m, there := obj.Get("matcher"); there && !isJSON(m, `""`) && !isJSON(m, `"*"`) {
+				return false
+			}
+		}
+		return slices.ContainsFunc(groupHooks(g), func(h any) bool { return hookKinds[0].is(hookCommandOf(h)) })
+	})
+}
+
+// isJSON reports whether v, from ParseJSON, is the plain value written as text.
+func isJSON(v any, text string) bool {
+	raw, ok := v.(json.RawMessage)
+	return ok && string(bytes.TrimSpace(raw)) == text
 }
 
 // UpdateSettings makes each of HookEvents, and with stops each of
