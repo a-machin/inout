@@ -94,11 +94,21 @@ func toastRect(term Rect) Rect {
 
 // Rect is empty, so nothing is drawn and the mouse goes past, with no toast
 // to show or the notifications in view, which have what it says.
+// Over a page that starts under it, which has its title and search box there, it
+// goes to the bottom, just above the bar. A float with a terminal in it keeps
+// it at the top, as what's being typed is at the bottom, and so does the prefix
+// menu.
 func (toastOverlay) Rect(m *Model, _, term Rect) Rect {
 	if m.shownToast() == nil || m.notesShowing() {
 		return Rect{}
 	}
-	return toastRect(term)
+	r := toastRect(term)
+	if f := m.shell.float; f != nil && (m.openTabFloat() == nil || m.termID() == "") && !(m.mode == modePrefix && m.popupShown) {
+		if over := clip(r, m.slotRect(f)); over.W > 0 && over.H > 0 {
+			r.Y = max(m.shellLayout().Bar.Y-toastHeight, r.Y)
+		}
+	}
+	return r
 }
 
 func (toastOverlay) View(m *Model, w, h int) string {
