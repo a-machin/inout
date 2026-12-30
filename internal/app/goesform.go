@@ -23,7 +23,8 @@ type goesForm struct {
 	on     int            // the one typed in
 	asked  string         // the ask the server hasn't answered, "" for none
 	seq    int
-	start  bool // that's to start them, rather than what it would do
+	sent   protocol.Message // that ask
+	start  bool             // that's to start them, rather than what it would do
 	why    string
 	tops   []int // the first line of each box, as last drawn, then the button's
 	button Rect
@@ -81,8 +82,8 @@ func (f *goesForm) to(i int) {
 	f.boxes[f.on].Focus()
 }
 
-// send asks the server for do with what's typed.
-func (f *goesForm) send(m *Model, do string) {
+// check asks the server what starting what's typed would do.
+func (f *goesForm) check(m *Model) {
 	a := goes.Ask{Name: f.boxes[0].Value(), Job: f.boxes[1].Value()}
 	for _, b := range f.boxes[2:] {
 		a.Ways = append(a.Ways, b.Value())
@@ -92,10 +93,16 @@ func (f *goesForm) send(m *Model, do string) {
 		f.why = upperFirst(err.Error())
 		return
 	}
+	f.send(m, protocol.Message{Tab: m.focused, Project: m.viewed(),
+		Goes: &protocol.Goes{Do: protocol.GoesCheck, Name: a.Name, Job: a.Job, Ways: a.Ways}})
+}
+
+func (f *goesForm) send(m *Model, ask protocol.Message) {
 	f.seq++
-	f.asked, f.why, f.start = "goes-"+strconv.Itoa(f.seq), "", do == protocol.GoesStart
-	m.send(protocol.Message{Type: protocol.TypeGoes, ID: f.asked, Tab: m.focused, Project: m.viewed(),
-		Goes: &protocol.Goes{Do: do, Name: a.Name, Job: a.Job, Ways: a.Ways}})
+	f.asked, f.why, f.start = "goes-"+strconv.Itoa(f.seq), "", ask.Goes.Do == protocol.GoesStart
+	ask.Type, ask.ID = protocol.TypeGoes, f.asked
+	f.sent = ask
+	m.send(ask)
 }
 
 // answered is what the server said to that.
@@ -122,8 +129,12 @@ func (f *goesForm) answered(m *Model, g *protocol.Goes) {
 		return
 	}
 	if g.Do == protocol.GoesCheck && up {
+		// The yes is to what was checked, wherever the window is by then.
+		ask, start := f.sent, *f.sent.Goes
+		start.Do, start.Plan = protocol.GoesStart, g.Plan
+		ask.Goes = &start
 		m.ask(g.Title, g.Body, g.Yes, "not now", func() tea.Cmd {
-			f.send(m, protocol.GoesStart)
+			f.send(m, ask)
 			return nil
 		})
 	}
@@ -142,7 +153,7 @@ func (f *goesForm) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case f.asked != "": // it's being looked at or started as it was
 		return typesInto(name, k.Text) || name == "enter", nil
 	case name == "enter":
-		f.send(m, protocol.GoesCheck)
+		f.check(m)
 		return true, nil
 	case name == "tab":
 		f.to((f.on + 1) % len(f.boxes))
@@ -202,7 +213,7 @@ func (f *goesForm) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	if f.onButton(e.X, e.Y) {
-		f.send(m, protocol.GoesCheck)
+		f.check(m)
 		return nil
 	}
 	if i := f.boxAt(e.Y); i >= 0 {

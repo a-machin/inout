@@ -257,6 +257,61 @@ func TestGoesWhileInOutRestarts(t *testing.T) {
 	}
 }
 
+// A yes in the form is only to what it showed: the same repo and branch, from
+// a session that's still there.
+func TestGoesYesIsToWhatWasShown(t *testing.T) {
+	srv, ts, caller, repo := goesWorld(t)
+	c := windowOn(t, srv, caller)
+	set := protocol.Goes{Name: "Recipe filter", Job: "Filter the list.", Ways: []string{"A float", "A page"}}
+	ask := func(do, tab, plan string) protocol.Goes {
+		t.Helper()
+		g := set
+		g.Do, g.Plan = do, plan
+		c.send(protocol.Message{Type: protocol.TypeGoes, ID: do, Tab: tab, Project: "recipes", Goes: &g})
+		return *c.next("the answer to "+do, func(m protocol.Message) bool { return m.Type == protocol.TypeGoes && m.ID == do }).Goes
+	}
+	plan := ask(protocol.GoesCheck, caller, "").Plan
+	if plan == "" {
+		t.Fatal("the check gave no plan")
+	}
+	for what, got := range map[string]protocol.Goes{
+		"no check":          ask(protocol.GoesStart, caller, ""),
+		"a tab that's gone": ask(protocol.GoesStart, "gone", plan),
+	} {
+		if got.Why == "" || got.Set != "" {
+			t.Errorf("%s gave %+v", what, got)
+		}
+	}
+	gitIn(t, repo, "checkout", "-q", "-b", "other")
+	here := ts.Get(caller).Record.Cwd
+	if sameplace.Real(here) != repo {
+		gitIn(t, here, "checkout", "-q", "-b", "another")
+	}
+	if got := ask(protocol.GoesStart, caller, plan); !strings.Contains(got.Why, "has changed since you were asked") {
+		t.Errorf("another branch gave %+v", got)
+	}
+	if len(ts.List()) != 1 || len(srv.goesCopy()) != 0 || goBranches(t, repo) != "" {
+		t.Error("something was started")
+	}
+}
+
+// A server on its way out makes no more worktrees, and one that never ran isn't
+// kept as a go.
+func TestGoesWhenInOutIsStopping(t *testing.T) {
+	srv, ts, _, repo := goesWorld(t)
+	p, err := planGoes(goes.Ask{Name: "Recipe filter", Job: "Filter it.", Ways: []string{"A float", "A page"}}, "", "recipes", repo)
+	must(t, err)
+	ts.leaving()
+	if _, err := srv.startGoes(p); err == nil || !strings.Contains(err.Error(), "none was started") || goBranches(t, repo) != "" {
+		t.Errorf("it gave %v and left %q", err, goBranches(t, repo))
+	}
+	rows := []goRow{{Way: "A float", Branch: "x-go-1", Dir: repo + "-x-go-1"}, {Way: "A page", Branch: "x-go-2", Dir: repo + "-x-go-2"}}
+	must(t, srv.changeGoes(func(g *goesList) error { g.sets = []*goSet{{ID: "s", Goes: slices.Clone(rows)}}; return nil }))
+	if left, _ := srv.goesCutShort(p, "s", rows, 1, errStopping); len(left.Goes) != 1 {
+		t.Errorf("one that never ran was kept: %+v", left)
+	}
+}
+
 func TestGoesSayTokenUseIsLow(t *testing.T) {
 	srv, _, caller, _ := goesWorld(t)
 	srv.spend.Set(spend.Low)
@@ -278,6 +333,7 @@ func TestGoesFromAWindow(t *testing.T) {
 	if q := ask(set); q.Why != "" || !strings.Contains(q.Body, "about twice what one session would use") || strings.Contains(q.Body, "It says") || len(ts.List()) != 1 {
 		t.Fatalf("the check gave %+v", q)
 	}
+	set.Plan = ask(set).Plan
 	set.Do = protocol.GoesStart
 	started := ask(set)
 	if started.Why != "" || started.Set == "" {

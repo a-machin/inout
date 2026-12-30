@@ -755,7 +755,9 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeFinishUndo:
 		go c.finishUndo()
 	case protocol.TypeGoes:
-		c.srv.used(c)
+		if m.Goes == nil || m.Goes.Do != protocol.GoesLook { // a page looks by itself
+			c.srv.used(c)
+		}
 		if !c.srv.begin() {
 			return true
 		}

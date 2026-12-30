@@ -202,6 +202,10 @@ func planGoes(a goes.Ask, opener, project, cwd string) (p goesPlan, err error) {
 	return p, nil
 }
 
+// shown is all of p that q told the user, and the checkout, whose name alone
+// q has. A yes is only to a p that gives the same.
+func (p goesPlan) shown(q questionArgs) string { return p.root + "\n" + q.Title + "\n" + q.Body }
+
 // question is what the user is asked before p starts, theirs or an agent's.
 func (s *Server) goesQuestion(p goesPlan) questionArgs {
 	n := len(p.Ways)
@@ -285,7 +289,10 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 	set := &goSet{ID: newID(), Name: p.Name, Job: p.Job, Project: p.project, From: strings.TrimSpace(at), Made: s.now().Unix()}
 	for i, way := range p.Ways {
 		branch := goes.Branch(p.Name, i+1)
-		dir, err := addWorktree(p.main, branch, set.From)
+		dir, err := "", error(errStopping)
+		if !s.goingAway() { // the next server waits for this one to go
+			dir, err = addWorktree(p.main, branch, set.From)
+		}
 		if err != nil {
 			for _, r := range set.Goes {
 				dropWorktree(p.main, r.Dir, r.Branch, set.From)
@@ -327,13 +334,23 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 	return s.goSetNow(set.ID), nil
 }
 
+// goingAway is whether this server is on its way out.
+func (s *Server) goingAway() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return s.tabs.isLeaving()
+	}
+}
+
 // goesCutShort leaves set id with its first n goes, as the next one couldn't
 // start for why, and takes away the worktrees of the rest, where nothing ran.
 func (s *Server) goesCutShort(p goesPlan, id string, rows []goRow, n int, why error) (goSet, error) {
 	from := s.goSetNow(id).From
 	stopped := fmt.Errorf("go %d of %d didn't start: %w", n+1, len(rows), why)
 	// It did start, or the next server may start it: found by its folder then.
-	if errors.Is(why, errLeftRunning) || s.tabs.isLeaving() {
+	if errors.Is(why, errLeftRunning) || s.tabs.isLeaving() && !errors.Is(why, errStopping) {
 		stopped = fmt.Errorf("InOut stopped or restarted while go %d of %d was starting, so look at which are there", n+1, len(rows))
 		n++
 	}
@@ -652,6 +669,9 @@ func (c *client) goes(m protocol.Message) {
 		cwd, project := "", m.Project
 		if t := s.tabs.Get(m.Tab); t != nil {
 			cwd = liveCwd(t)
+		} else if a.Do == protocol.GoesStart && m.Tab != "" {
+			answer(protocol.Goes{}, errors.New("the session they were to start from has closed, so none was started"))
+			return
 		} else if p, ok := s.work.Get(project); ok {
 			cwd, _, _ = projectRepo(p, s.tabs.List())
 		}
@@ -666,7 +686,11 @@ func (c *client) goes(m protocol.Message) {
 				return
 			}
 			q := s.goesQuestion(p)
-			answer(protocol.Goes{Title: q.Title, Body: q.Body + "\n\n" + q.now, Yes: q.Yes}, nil)
+			answer(protocol.Goes{Title: q.Title, Body: q.Body + "\n\n" + q.now, Yes: q.Yes, Plan: p.shown(q)}, nil)
+			return
+		}
+		if a.Plan != p.shown(s.goesQuestion(p)) {
+			answer(protocol.Goes{}, errors.New("what it would start has changed since you were asked, so none was started"))
 			return
 		}
 		set, err := s.startGoes(p)

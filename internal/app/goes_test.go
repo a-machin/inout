@@ -195,14 +195,15 @@ func TestStartingGoes(t *testing.T) {
 	if len(sent) != 1 || sent[0].Goes.Name != "Recipe filter" || sent[0].Goes.Job != "Filter the list" || len(sent[0].Goes.Ways) != 3 || sent[0].Project != "p" || sent[0].Tab != "o" {
 		t.Fatalf("it asked %+v", sent)
 	}
-	h.server(protocol.Message{Type: protocol.TypeGoes, ID: sent[0].ID, Goes: &protocol.Goes{Do: protocol.GoesCheck, Title: "Start 3 sessions on Recipe filter?", Body: "It costs about 3 times what one session would use on it.", Yes: "start 3"}})
+	h.server(protocol.Message{Type: protocol.TypeGoes, ID: sent[0].ID, Goes: &protocol.Goes{Do: protocol.GoesCheck, Title: "Start 3 sessions on Recipe filter?", Body: "It costs about 3 times what one session would use on it.", Yes: "start 3", Plan: "shown"}})
 	if out := h.plain(); !strings.Contains(out, "about 3 times") || len(goesSent(h, protocol.GoesStart)) != 0 {
 		t.Fatalf("it doesn't ask first:\n%s", out)
 	}
 	h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+	h.m.focused = "row" // what was in front has gone meanwhile
 	h.press("y")
 	sent = goesSent(h, protocol.GoesStart)
-	if len(sent) != 1 {
+	if len(sent) != 1 || sent[0].Tab != "o" || sent[0].Project != "p" || sent[0].Goes.Plan != "shown" || sent[0].Goes.Name != "Recipe filter" || len(sent[0].Goes.Ways) != 3 {
 		t.Fatalf("a yes sent %+v", sent)
 	}
 	h.server(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Sets: []protocol.GoSet{filterSet()}}})

@@ -1833,6 +1833,7 @@ type Goes struct {
 	Title string   `json:"title,omitempty"`
 	Body  string   `json:"body,omitempty"`
 	Yes   string   `json:"yes,omitempty"`
+	Plan  string   `json:"plan,omitempty"` // what a check showed, which a start gives back
 	Why   string   `json:"why,omitempty"`
 	Sets  []GoSet  `json:"sets,omitempty"`
 }
