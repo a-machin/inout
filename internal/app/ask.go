@@ -266,11 +266,14 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 	}
 	if k == "g" {
 		cmd := m.goToWaitingTab(c.goes)
-		if tabIndex(m.FloatingSpaceTabs(), c.goes) >= 0 && m.here() != c.goes {
+		if tabIndex(m.FloatingSpaceTabs(), c.goes) >= 0 && m.here() != c.goes && m.shellAfter == nil {
 			m.showAsk(*c.from) // there's no room for its float, which the notice says
 			return cmd
 		}
 		m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: protocol.AskAside})
+		for i := range m.askAside { // it's read first
+			m.askAside[i].wanted = m.askAside[i].wanted && m.askAside[i].q.Tab != c.goes
+		}
 		m.askAside = append(m.askAside, asideAsk{q: *c.from, since: m.now()})
 		return cmd
 	}

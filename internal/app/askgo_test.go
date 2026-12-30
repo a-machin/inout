@@ -198,3 +198,25 @@ func TestClosingFromTheListHasG(t *testing.T) {
 		t.Errorf("asked %+v", h.m.confirm)
 	}
 }
+
+// Two questions of one session: going there for the second leaves both waiting,
+// or the first would come straight up over what she went to read.
+func TestGoingThereForASecondQuestionLeavesTheFirstWaiting(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askFrom("q1", "a"))
+	*now = now.Add(time.Second)
+	h.press("g")
+	*now = now.Add(asideAlone + time.Second)
+	other := askFrom("q2", "a")
+	other.Name = "Remove Tally?"
+	h.server(other)
+	*now = now.Add(time.Second)
+	h.press("g")
+	h.update(nil)
+	if h.m.confirm != nil {
+		t.Fatalf("%q came up over the session", h.m.confirm.title)
+	}
+	if len(h.m.askAside) != 2 {
+		t.Errorf("%d are waiting", len(h.m.askAside))
+	}
+}

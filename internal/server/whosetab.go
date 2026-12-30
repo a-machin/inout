@@ -229,13 +229,14 @@ func (s *Server) runsIn(pid int, id string) bool { return id != "" && s.tabOf(pi
 // is. When it can't be told the user is asked whether it may do op, and it's
 // refused meanwhile. Nobody is asked for a report.
 func (s *Server) placeCaller(pid int, id, op string) error {
-	in := s.tabOf(pid)
-	if in == id {
+	in := s.tabHolds(pid)
+	// A daemon that one session's command started can run programs for others. So
+	// where it was started lets its own session's in, whatever a yes since said, and
+	// is no reason to refuse another's.
+	if in == id || s.runs.tab(proc.Session(pid)) == id {
 		return nil
 	}
-	// A daemon that one session's command started can run programs for others, so
-	// where it was started is no reason to refuse them.
-	if in != "" && s.tabHolds(pid) != "" {
+	if in != "" {
 		return fmt.Errorf("this call says it's from %s, but it came from a program running in %s, so nothing was done", s.calledTab(id), s.calledTab(in))
 	}
 	top := apartTop(pid)
@@ -297,7 +298,7 @@ func (s *Server) askAbout(top, pid int, id, op string, started int64) {
 			case <-done:
 				return
 			case <-tick.C:
-				if startedAt(top) != started || s.tabs.Get(id) == nil || s.tabOf(top) != "" {
+				if startedAt(top) != started || s.tabs.Get(id) == nil || s.tabHolds(top) != "" || s.tabOf(top) == id {
 					close(gone)
 					return
 				}

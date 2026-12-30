@@ -123,8 +123,15 @@ func TestADaemonsWorkForAnotherSessionIsAskedAbout(t *testing.T) {
 	if err := srv.placeCaller(pid, ids["agent"], "forum-read"); err == nil || !strings.Contains(err.Error(), "has asked the user") {
 		t.Fatalf("refused with %v", err)
 	}
+	time.Sleep(2 * apartEvery) // it isn't withdrawn as if the program had been placed
+	if len(srv.asksByTab()[ids["agent"]]) == 0 {
+		t.Fatal("the question went by itself")
+	}
+	win = pipeClient(t, srv) // the first is dropped, as it read nothing meanwhile
+	win.greetAsking()
 	answerApart(t, win, "y")
 	eventually(t, busy, "the yes", func() bool { return srv.placeCaller(pid, ids["agent"], "forum-read") == nil })
+	must(t, srv.placeCaller(pid, tab, "forum-read")) // nor is its own session shut out
 }
 
 // Once its tab has closed, what a command left isn't taken for the user's.
