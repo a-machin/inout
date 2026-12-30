@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -167,6 +168,9 @@ type TabRecord struct {
 	// the tab, "" with none, and TestsAt when that ended (unix seconds).
 	Tests   string `json:"tests,omitempty"`
 	TestsAt int64  `json:"testsAt,omitempty"`
+	// TestRun is the last run of scripts/test in the tab that says how its
+	// files did, nil for none. It is replaced, never changed.
+	TestRun *stage.Run `json:"testRun,omitempty"`
 	// Ran is the shell's last command and how it went, nil for a shell that
 	// doesn't mark them. It is replaced, never changed.
 	Ran *protocol.ShellRun `json:"ran,omitempty"`

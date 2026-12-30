@@ -21,6 +21,12 @@ type relay struct {
 	verbose     bool
 	going       map[string]*pkg
 	results     map[string]result // by package, for those that have ended
+	// ended is whether each package that ran passed, and
+	// broke those that failed with tests not run: it didn't build, or stopped.
+	ended, broke map[string]bool
+	// failed, unless nil, is told of each test as it fails, and of each package
+	// that broke, with "" for the test.
+	failed func(pkg, test string)
 }
 
 // pkg is a package whose tests are running.
@@ -34,7 +40,7 @@ type pkg struct {
 type printed struct{ test, text string }
 
 func newRelay(out, errOut io.Writer, verbose bool) *relay {
-	return &relay{out: out, errOut: errOut, verbose: verbose, going: map[string]*pkg{}, results: map[string]result{}}
+	return &relay{out: out, errOut: errOut, verbose: verbose, going: map[string]*pkg{}, results: map[string]result{}, ended: map[string]bool{}, broke: map[string]bool{}}
 }
 
 func (r *relay) line(line []byte) {
@@ -74,12 +80,25 @@ func (r *relay) line(line []byte) {
 		if e.Test != "" {
 			if p.tests[e.Test] != "fail" {
 				p.tests[e.Test] = e.Action
+				if e.Action == "fail" && r.failed != nil && !strings.Contains(e.Test, "/") {
+					r.failed(e.Package, e.Test)
+				}
 			}
 			return
 		}
 		r.print(p, e.Action == "fail")
-		if res := p.result(e.Action == "fail"); !p.cached && !res.empty() {
+		res := p.result(e.Action == "fail")
+		if !p.cached && !res.empty() {
 			r.results[e.Package] = res
+		}
+		if e.Action != "skip" && !p.cached { // go's answer may be from before it broke
+			r.ended[e.Package] = e.Action == "pass"
+		}
+		if e.Action == "fail" && (len(res.Fail) == 0 || p.hung || p.unfinished()) {
+			r.broke[e.Package] = true
+			if r.failed != nil {
+				r.failed(e.Package, "")
+			}
 		}
 		delete(r.going, e.Package)
 	}
@@ -88,7 +107,13 @@ func (r *relay) line(line []byte) {
 // end prints what there is of packages that never ended, as when go was stopped.
 func (r *relay) end() {
 	for _, name := range slices.Sorted(maps.Keys(r.going)) {
-		r.print(r.going[name], true)
+		p := r.going[name]
+		r.print(p, true)
+		// What was going isn't known, and what had ended is.
+		if res := p.result(false); !res.empty() {
+			r.results[name] = res
+		}
+		r.broke[name] = true
 	}
 	clear(r.going)
 }
@@ -162,6 +187,16 @@ func (p *pkg) result(failed bool) result {
 		res.fail(stopped[0], p.parts(stopped[0]))
 	}
 	return res
+}
+
+// unfinished is whether a test was still going when the package ended.
+func (p *pkg) unfinished() bool {
+	for _, how := range p.tests {
+		if how == "run" {
+			return true
+		}
+	}
+	return false
 }
 
 // parts is the subtests of test that failed, without those that only failed

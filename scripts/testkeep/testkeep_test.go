@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 const app = "example.com/recipes/app"
@@ -688,15 +690,16 @@ func TestInOutIsTold(t *testing.T) {
 		fmt.Fprintln(conn, "{}")
 		got <- m
 	}()
-	tell(filepath.Join(dir, "s"), "t1", "TestSave failed")
+	tell(filepath.Join(dir, "s"), "t1", map[string]any{"text": "TestSave failed", "run": &stage.Run{Tree: "abc", At: 5, Tests: 12}})
 	select {
 	case m := <-got:
-		want := map[string]any{"type": "call", "op": "tests", "caller": "t1", "args": map[string]any{"text": "TestSave failed"}}
+		want := map[string]any{"type": "call", "op": "tests", "caller": "t1", "args": map[string]any{"text": "TestSave failed",
+			"run": map[string]any{"tree": "abc", "at": 5.0, "tests": 12.0}}}
 		if !reflect.DeepEqual(m, want) {
 			t.Errorf("%v", m)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("nothing came")
 	}
-	tell(filepath.Join(dir, "gone"), "t1", "x") // no server is no trouble
+	tell(filepath.Join(dir, "gone"), "t1", nil) // no server is no trouble
 }

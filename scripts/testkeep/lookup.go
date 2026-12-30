@@ -255,6 +255,11 @@ type summary struct {
 	Not       int    // pass without it
 	Sometimes int
 	Broke     bool // go test failed without a test that did
+	// Ran is how many tests ran, Tree what they ran on, and Changed that the
+	// files changed meanwhile.
+	Ran     int
+	Tree    string
+	Changed bool
 }
 
 func (s *summary) add(found []finding, failed bool) {
@@ -321,9 +326,9 @@ func (s summary) line() string {
 // tellWait is all the time InOut is given to take the line.
 const tellWait = 2 * time.Second
 
-// tell gives InOut the line for tab. One from before it took any answers with
-// an error, and that's all right.
-func tell(socket, tab, line string) {
+// tell gives InOut what a run in tab did. One from before it took any answers
+// with an error, and that's all right.
+func tell(socket, tab string, args map[string]any) {
 	if socket == "" || tab == "" {
 		return
 	}
@@ -333,8 +338,8 @@ func tell(socket, tab, line string) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(tellWait))
-	args := map[string]string{"text": line}
-	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) == nil {
-		conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
+	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) != nil {
+		return
 	}
+	conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
 }

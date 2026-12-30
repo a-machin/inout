@@ -52,6 +52,7 @@ type listRow struct {
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
+	Stage                         string // how far along a session is, left of Right where there is room
 	Dim, Purple, Bold, Selectable bool
 	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
@@ -469,6 +470,9 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: name, Right: sessionRight(m, t, state), Selectable: true,
 			Purple: wantsYou(sym), Dim: sym == "✓"}
+		if !m.narrow() {
+			r.Stage = cleanLine(t.Stage)
+		}
 		if i < 9 {
 			r.Num = i + 1
 		}

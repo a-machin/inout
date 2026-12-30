@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 	"github.com/AaronMachin/inout/internal/theme"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -432,6 +433,33 @@ func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine)
 	}
 }
 
+// stageNames is each stage as the Session block says it.
+var stageNames = map[string]string{stage.Plan: "Planning", stage.Build: "Building", stage.Test: "Testing", stage.Passed: "Passed", stage.Batch: "In a batch", stage.In: "In main"}
+
+// stageLines is how far along a session is and why, "Building: 3 files not
+// committed, no test run seen", over at most rows rows, nil when it has no stage.
+func stageLines(th theme.Theme, f sessionFacts, w, rows int) []styledLine {
+	name := stageNames[f.Tab.Stage]
+	if name == "" {
+		return nil
+	}
+	label, why := name, cleanWhole(f.Tab.StageWhy)
+	if f.Tab.StageAt > 0 {
+		label += " at " + clockTime(f.Tab.StageAt, f.Now)
+	}
+	label += ": "
+	muted := lipgloss.NewStyle().Foreground(th.Muted)
+	var out []styledLine
+	for i, r := range wrapTo(label+why, w, rows) {
+		if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+			out = append(out, styledLine{{text: label, style: lipgloss.NewStyle().Foreground(th.Text)}, {text: rest, style: muted}})
+			continue
+		}
+		out = append(out, styledLine{{text: r, style: muted}})
+	}
+	return out
+}
+
 // blockLines is what the Session block says about a session, at most h
 // lines of at most w cells: what it is, what it's doing, who else has changed
 // the same place, what it's for,
@@ -538,11 +566,17 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	// What stands under the state line, in order, sharing the room the rest
 	// leaves (see shareRows).
 	var under [][]styledLine
+	asks := t.NeedsYou != "" || t.Look != ""
+	switch {
+	case h >= sameRoom && !asks:
+		under = append(under, stageLines(th, f, w, 2))
+	case h >= sameRoom || !asks:
+		under = append(under, stageLines(th, f, w, 1))
+	}
 	rows := testRows
 	if h < sameRoom {
 		rows = 1
 	}
-	asks := t.NeedsYou != "" || t.Look != ""
 	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < sameRoom) {
 		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
 		var tests []styledLine

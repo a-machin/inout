@@ -158,6 +158,17 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	left += m.listText(r, base.Bold(open))
 
 	right = ansi.Truncate(right, most, "…")
+	// How far along it is goes furthest left, so what's clicked at the right
+	// stays where it is without it, and only where the name is whole beside it.
+	if s := r.Stage; s != "" {
+		if right != "" {
+			s += " "
+		}
+		taken := ansi.StringWidth(s) + ansi.StringWidth(right)
+		if taken <= most && 1+ansi.StringWidth(left)+1+taken <= w {
+			right = muted.Render(s) + right
+		}
+	}
 	room := w - 1
 	if n := ansi.StringWidth(right); n > 0 {
 		room -= n + 1

@@ -5,7 +5,8 @@
 //
 //	testkeep -files <folder> [-dir <folder>] [-base] <command with "go test" in it>
 //
-// It uses the standard library alone, so it builds while the rest doesn't. In
+// It uses the standard library and internal/stage, which does too, so it builds
+// while the rest doesn't. In
 // the folder it's given it leaves "code" (go's exit code, or "started" while it
 // runs), "notes" (what it has to say, for the end of the output) and "summary".
 package main
@@ -24,8 +25,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 func main() {
@@ -80,14 +84,31 @@ func (r runner) run() int {
 	if how == plain {
 		return r.start(r.command, r.dir, nil)
 	}
-	state := make(chan gitState, 1)
-	go func() { state <- readState("") }() // now, as files may change while it runs
+	state := sync.OnceValue(func() gitState { return readState("") })
+	go state() // now, as files may change while it runs
+	started := time.Now()
+	tree := treeOf("") // before it starts, so it's of what is tested
 	rel := newRelay(r.out, r.errOut, how == verbose)
+	rel.failed = r.atOnce(func() string {
+		if st := state(); st.common != "" {
+			return stage.FailingFile(st.common, st.root)
+		}
+		return ""
+	}, tree, outcomes{dir: r.dir, args: r.command, started: started})
 	code := r.start(args, r.dir, rel)
-	st := <-state
-	// One that was stopped says nothing about its tests: go counts the one it
-	// was in as failed. Outside a git repo there's nowhere to keep them.
-	if code > 128 || r.toldToStop() || st.common == "" {
+	st := state()
+	// Outside a git repo there's nowhere to keep them. One that was stopped or
+	// killed isn't kept: go counts the test it was in as failed.
+	if st.common == "" {
+		return code
+	}
+	says := outcomes{packages: rel.results, ended: rel.ended, broke: rel.broke, dir: r.dir, args: r.command, started: started, failed: code != 0, stopped: r.toldToStop()}
+	if code > 128 || says.stopped {
+		// What had failed by then still counts against the files.
+		if len(says.packages) > 0 || !says.stopped {
+			says.cut = true
+			r.summarise(nil, !says.stopped, tree, st, says)
+		}
 		return code
 	}
 	now := time.Now()
@@ -100,7 +121,7 @@ func (r runner) run() int {
 		r.note(words(found, b, module(r.dir), r.dir == "", now))
 	}
 	r.keep(st, this)
-	r.summarise(found, code != 0)
+	r.summarise(found, code != 0, tree, st, says)
 	return code
 }
 
@@ -235,17 +256,17 @@ func (r runner) note(text string) {
 
 // summarise adds this run's failures to those of the parts of scripts/test's
 // run before it, and gives InOut the line for all of them.
-func (r runner) summarise(found []finding, failed bool) {
+func (r runner) summarise(found []finding, failed bool, tree string, st gitState, o outcomes) {
 	path := filepath.Join(r.files, "summary")
 	var s summary
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
 	}
 	s.add(found, failed)
+	r.told(st.common, st.root, tree, treeOf(""), o, s.line(), &s)
 	if b, err := json.Marshal(s); err == nil {
 		os.WriteFile(path, b, 0o600)
 	}
-	tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), s.line())
 }
 
 // How a run's output is taken.

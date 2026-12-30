@@ -17,7 +17,7 @@ func TestATabHasWhatItsTestsSaid(t *testing.T) {
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	send := func(caller, text string) error {
-		b, _ := json.Marshal(testsArgs{Text: text})
+		b, _ := json.Marshal(testsArgs{Text: &text})
 		_, err := srv.calls["tests"](caller, b)
 		return err
 	}

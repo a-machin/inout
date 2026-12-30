@@ -209,6 +209,7 @@ type claudeHookParams struct {
 // with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
+	s.stages.hook(tab, e)
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
 	s.sideSessionEnded(tab, e)

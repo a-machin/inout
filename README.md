@@ -672,11 +672,25 @@ Other marks: `↻` before a name is a tab on an older build of InOut, `✎` is a
 
 `≈2` at the right means this session and the one numbered 2 both have unmerged changes in the same place: the same function in a Go file, or lines within 3 of each other in any file. It's only `≈` when the other is in another project. The first of the two to edit there is told by InOut as it does, once for each file, and its edit goes ahead. While [token use](#settings-and-state) is low neither is told, and the Session block says so. Only Claude sessions open in InOut, each in its own worktree of the same repo, are compared. The mark goes once one is merged into the repo's main branch, or closed.
 
+Before the state, a session with a git worktree of its own has a dim word for how far its work has got, when there's room beside its whole name:
+
+| Word | Means |
+| --- | --- |
+| `plan` | No file has changed for this piece of work, or only `.md` files |
+| `build` | A file has changed since its last tests, or no test run has been seen |
+| `test` | Tests ran on exactly these files, and some fail or not everything is committed |
+| `passed` | The tests it ran passed on exactly what's committed. It may have run only a few: the Session block says how many |
+| `batch` | Everything is committed and in a batch (`batch-6`) |
+| `in` | Everything is committed and in main |
+
+InOut works it out from git and from `scripts/test` in repos that have it, so it uses none of your plan. An edit after the tests takes it back to `build`. A main agent, a reviewer or planner, a session in the repo's main folder and two sessions sharing a worktree have no word. A squash merge isn't seen. Changes made outside the session can take a minute to show.
+
 The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` in Settings and state).
 
 The Session block says more about the open session, or about a harness while its row is highlighted:
 
 - its state in words, with the tool it's running (`◌ working 2m · Edit text.go`)
+- how far its work has got and why (`Building: 3 files not committed, changed since its last tests`)
 - which session has unmerged changes in the same place, with the file and function (`≈ Same function as 2 Photo upload`)
 - what it's for, and what it's doing now or the question it's asking
 - how far through its plan it is, with the steps themselves (cut to the ones round the current step when the column is short)
