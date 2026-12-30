@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -1413,6 +1414,7 @@ type Wait struct {
 	Until  int64  `json:"until"`
 	Ended  bool   `json:"ended,omitempty"`
 	Held   bool   `json:"held,omitempty"`
+	Time   bool   `json:"time,omitempty"` // it's for a time, which What and Until both are
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
@@ -1753,6 +1755,24 @@ type CarryOffer struct {
 	At      int64  `json:"at,omitempty"`
 	What    string `json:"what,omitempty"`
 	Start   int    `json:"start,omitempty"`
+}
+
+// What CarryWord gives.
+const (
+	CarryOff   = "off"
+	CarryUsage = "usage" // when usage comes back
+)
+
+// CarryWord is what text asks of a CarryAt where it's a word and not a time,
+// "" where it isn't one.
+func CarryWord(text string) string {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "off", "none", "no", "never", "0":
+		return CarryOff
+	case "usage", "reset", "when my usage comes back":
+		return CarryUsage
+	}
+	return ""
 }
 
 // What a CarryOffer's What can be.

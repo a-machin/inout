@@ -1461,6 +1461,18 @@ func (ts *Tabs) isReturning(id string) bool {
 	return ts.comingLocked(id)
 }
 
+// someReturning reports whether any tab is still to be brought back.
+func (ts *Tabs) someReturning() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id := range ts.returning {
+		if ts.comingLocked(id) {
+			return true
+		}
+	}
+	return false
+}
+
 // List returns copies of every tab, by Order.
 func (ts *Tabs) List() []*Tab {
 	ts.mu.Lock()

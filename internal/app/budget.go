@@ -30,7 +30,7 @@ func (m *Model) askBudget() {
 		}
 	}
 	m.mode, m.budgeting, m.carrying = modeRename, p, nil
-	m.input = NewInput(now, m.set.Vim)
+	m.input, m.refused = NewInput(now, m.set.Vim), refusal{}
 }
 
 // fieldWords is what goes before the text asked for in the bottom bar.
@@ -44,24 +44,37 @@ func (m *Model) fieldWords() string {
 	return "Rename "
 }
 
-// setBudget sends what A typed for the project. Nothing typed leaves it be.
-func (m *Model) setBudget(project, typed string) {
+// refusal is why what A typed in the bottom bar can't be taken. It's shown
+// beside the field, which stays open, until the text is changed.
+type refusal struct{ typed, why string }
+
+// refusedHelp is that beside the field, "" for nothing.
+func (m *Model) refusedHelp() string {
+	if m.refused.why == "" || m.input.Value() != m.refused.typed {
+		return ""
+	}
+	return " · " + m.refused.why
+}
+
+// setBudget sends what A typed for the project, or gives why it can't be.
+// Nothing typed leaves it be.
+func (m *Model) setBudget(project, typed string) (refused string) {
 	typed = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(typed), "%"))
 	if typed == "" {
-		return
+		return ""
 	}
 	n, err := strconv.Atoi(typed)
 	if err != nil || n < 0 || n > 100 {
-		m.notice = "A budget is a whole number from 0 to 100, where 0 is none"
-		return
+		return "0 to 100, 0 for none"
 	}
 	m.send(protocol.Message{Type: protocol.TypeProjectSet, Project: project, Name: "weekBudget", Text: strconv.Itoa(n)})
 	name := cleanWhole(m.projectName(project))
 	if n == 0 {
 		m.notice = name + " has no budget now"
-		return
+		return ""
 	}
 	m.notice = name + " stops at " + strconv.Itoa(n) + "% of weekly usage"
+	return ""
 }
 
 // budgetOf is what the budget of project has done, "" for nothing.

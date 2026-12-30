@@ -415,7 +415,7 @@ There are two ways to stop, under "How to stop at that usage" in the project's s
 
 ## Carry on at a time
 
-"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
+"Carry on stopped sessions later" in the palette asks when the stopped sessions of the project you're in should start again. Type `18:00` or `6pm` and Enter. When InOut knows when your usage resets it says so beside the cursor, "⏎ when your five hours reset, 18:20", and Enter alone picks that. Before you confirm, it says how many sessions that starts, and that one quiet over an hour is read again in full. What isn't a time is refused beside the field, which stays open. In a narrow window the words are shorter. From the top level it's for every session in every project. A project with its own time is left out of that one.
 
 At that time it starts the sessions that finished up and stopped, for you or for a budget, and those stopped by a failed sign-in or left at a usage limit that has lifted. It types "carry on" into each, as "Carry on stopped sessions" does. One with a question up, something half typed, or that you've started again yourself is left alone. If a limit is just lifting it waits up to four minutes, as Claude Code starts those itself. One at a limit that lifts later is left, and it says so. A notification says how many started.
 
@@ -440,7 +440,7 @@ A session that needs something to happen first runs `inout wait` and ends its tu
 
 Every wait but a time needs `--for`, so the session is always woken: it happened, the time ran out, or it can't happen any more (the branch was deleted, or the session closed).
 
-The Session block says what it's waiting for and until when. "Tell this session to stop waiting" in the palette ends it, and the session is told.
+The Session block says what it's waiting for and until when. Closing a session that waits, or that another waits for, asks first and says so. "Tell this session to stop waiting" in the palette ends it, and the session is told.
 
 "What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
 

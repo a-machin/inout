@@ -116,12 +116,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeRename:
 		switch m.input.Feed(k, msg.Text) {
 		case Accepted:
+			typed, refused := m.input.Value(), ""
 			if m.carrying != nil {
-				m.setCarry(m.input.Value())
+				refused = m.setCarry(typed)
 			} else if m.budgeting != "" {
-				m.setBudget(m.budgeting, m.input.Value())
+				refused = m.setBudget(m.budgeting, typed)
 			} else if name := strings.TrimSpace(m.input.Value()); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
+			}
+			if refused != "" {
+				m.refused = refusal{typed, refused}
+				return nil
 			}
 			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		case Cancelled:
@@ -688,6 +693,7 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	} else if startedAgent(tab) {
 		body = "Its program stops. " + agentCarriesOn
 	}
+	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
@@ -773,7 +779,7 @@ func (m *Model) renameTab(at int) {
 		return
 	}
 	m.mode = modeRename
-	m.renaming, m.budgeting, m.carrying = m.tabs[at].ID, "", nil
+	m.renaming, m.budgeting, m.carrying, m.refused = m.tabs[at].ID, "", nil, refusal{}
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // The window is offered a finished session, closing it goes ahead, and it
@@ -77,6 +78,38 @@ func TestOneUsedSinceItWasListedStays(t *testing.T) {
 	m = c.next("it stayed", isType(protocol.TypeFinished))
 	if ts.Get(id) == nil || !strings.Contains(m.Text, "done something since it was listed") {
 		t.Fatalf("said %q", m.Text)
+	}
+}
+
+// A window that asks as InOut starts is answered once the sessions are back:
+// it asks only once, so what was missing then would stay missing.
+func TestTheListWaitsForSessionsStillComingBack(t *testing.T) {
+	srv, ts, id, _, _, _ := finisher(t)
+	coming := func(is bool) {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		if is {
+			ts.pending["late"], ts.returning["late"] = store.TabRecord{ID: "late", Kind: "claude"}, true
+			return
+		}
+		delete(ts.pending, "late")
+		delete(ts.returning, "late")
+	}
+	coming(true)
+	t.Cleanup(func() { coming(false) })
+	c := pipeClient(t, srv)
+	helloAs(c, "")
+	got := make(chan protocol.Message, 1)
+	c.send(protocol.Message{Type: protocol.TypeFinished, ID: "1"})
+	go func() { got <- c.next("the finished sessions", isType(protocol.TypeFinished)) }()
+	select {
+	case m := <-got:
+		t.Fatalf("answered with one still coming back: %+v", m)
+	case <-time.After(300 * time.Millisecond):
+	}
+	coming(false)
+	if m := <-got; len(m.Finished) != 1 || m.Finished[0].Tab != id {
+		t.Errorf("offered %+v", m.Finished)
 	}
 }
 

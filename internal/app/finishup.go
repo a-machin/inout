@@ -207,7 +207,7 @@ func (m *Model) finishHeadline(asked bool) string {
 			unsure++
 		}
 	}
-	text := strconv.Itoa(over) + " of " + strconv.Itoa(len(rows)) + " have stopped."
+	text := strconv.Itoa(over) + " of " + strconv.Itoa(len(rows)) + " stopped."
 	switch {
 	case left == 1:
 		text += " 1 has work that isn't committed."

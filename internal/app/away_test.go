@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/away"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -331,4 +334,40 @@ func TestAwayLook(t *testing.T) {
 	golden(t, h, "away-200x50")
 	h.update(windowSize(100, 30))
 	golden(t, h, "away-100x30")
+}
+
+// In a narrow window the notes and the counts go over to another row.
+func TestAwayNotesArentCut(t *testing.T) {
+	h := awayWindow(t)
+	a := awayAnswer()
+	a.Away.Missing = []string{"Sessions still coming back after InOut started, so what they're doing isn't here: 3. Open this again in a moment to see."}
+	for i := range 4 {
+		kind := []string{"card", "post", "decision", "commit"}[i]
+		a.Away.Projects[0].Facts = append(a.Away.Projects[0].Facts, protocol.AwayItem{Kind: kind, Text: kind, At: awayOn(12), Source: kind})
+	}
+	h.server(a)
+	h.update(tea.WindowSizeMsg{Width: 60, Height: 60})
+	p := awayShown(h)
+	out := strings.Join(strings.Fields(strings.ReplaceAll(h.plain(), "│", " ")), " ")
+	for _, want := range []string{a.Away.Missing[0], away.Counts(a.Away.Projects[0].Facts)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, h.plain())
+		}
+	}
+	// A click on the second row of the counts is one on the counts.
+	rows := p.rows()
+	i := slices.IndexFunc(rows, func(r awayRow) bool { return r.cont && r.key != "" })
+	if i < 0 {
+		t.Fatalf("the counts take one row:\n%s", h.plain())
+	}
+	before := len(rows)
+	r := h.m.slotRect(p)
+	h.clicked(r.X+6, r.Y+1+catchupTop+i-p.top)
+	if len(p.rows()) <= before {
+		t.Error("a click on it opens nothing")
+	}
+	h.press("down")
+	if rows := p.rows(); rows[p.at(rows)].cont {
+		t.Error("the arrow stops on the second row")
+	}
 }
