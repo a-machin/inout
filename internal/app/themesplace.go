@@ -40,6 +40,7 @@ func (e *themesEditor) Took(m *Model) {
 func (e *themesEditor) Items() []placeItem  { return nil }
 func (e *themesEditor) Goto(*Model, string) {}
 func (e *themesEditor) Fills() bool         { return true }
+func (e *themesEditor) Needs() int          { return themesLeastH }
 
 func (e *themesEditor) Hints(m *Model) []Hint {
 	if m.themes == nil {
