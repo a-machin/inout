@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -98,7 +99,8 @@ func TestAQuestionSetAsideDoesntWaitForEver(t *testing.T) {
 // a program that can't be placed is one the user can answer.
 func TestEveryCallHasWordsForTheQuestion(t *testing.T) {
 	srv, _, _, _, _ := harnessServer(t)
-	for op := range srv.calls {
+	ops := slices.Collect(maps.Keys(srv.calls))
+	for _, op := range slices.AppendSeq(ops, maps.Keys(srv.callsBy)) {
 		if _, ok := callWants[op]; !ok {
 			t.Errorf("callWants has nothing for %q: say what it does, for \"A program wants to ...\", or \"\" if it only reports", op)
 		}

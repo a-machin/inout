@@ -236,8 +236,11 @@ func (s *Server) placeCaller(pid int, id, op string) error {
 	if in == id || s.runs.tab(proc.Session(pid)) == id {
 		return nil
 	}
-	if in != "" {
+	elsewhere := func(in string) error {
 		return fmt.Errorf("this call says it's from %s, but it came from a program running in %s, so nothing was done", s.calledTab(id), s.calledTab(in))
+	}
+	if in != "" {
+		return elsewhere(in)
 	}
 	top := apartTop(pid)
 	started := startedAt(top)
@@ -257,8 +260,10 @@ func (s *Server) placeCaller(pid int, id, op string) error {
 		switch {
 		case was.Answer == "":
 			return asking
-		case was.Answer == askYes && was.Tab == id:
-			return nil // said since tabHolds looked
+		case was.Answer == askYes && was.Tab == id: // said since tabHolds looked
+			return nil
+		case was.Answer == askYes: // so was this, and asking again would lose it
+			return elsewhere(was.Tab)
 		case was.Answer == askNo && was.Tab == id:
 			return unplaced{errors.New(cantTell + ", and the user said it isn't, so nothing was done"), "SessionStart"}
 		}

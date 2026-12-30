@@ -5,7 +5,7 @@ package server
 // reports or marks something: nobody is ever asked about one of those, it's
 // left out. A new call needs its line here.
 var callWants = map[string]string{
-	"hook": "", "report": "", "tests": "", "build": "", "tab-hints": "", "dev-running": "",
+	"hook": "", "report": "", "tests": "", "build": "", "tab-hints": "", "dev-running": "", "dev-copy": "",
 	"finish-given": "", "forum-delivered": "", "forum-pending": "", "rules-given": "", "waits-given": "", "stopped-given": "",
 	"stop-took": "", "goes-on": "", "offer-result": "", "esc-used": "", "esc-unused": "", "notes-line": "",
 	"draft-open": "", "draft-closed": "", "plugin-status": "", "plugin-tools": "", "plugin-instructions": "",
@@ -76,7 +76,9 @@ var callWants = map[string]string{
 	"finish-up":          "ask every session to finish up and stop",
 	"finish-up-undo":     "have sessions that were finishing up carry on",
 	"dev-list":           "list a project's dev servers",
+	"dev-get":            "read about a dev server",
 	"dev-add":            "add a dev server",
+	"dev-remove":         "remove a dev server",
 	"dev-start":          "start a dev server",
 	"dev-stop":           "stop a dev server",
 	"dev-restart":        "restart a dev server",
