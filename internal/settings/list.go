@@ -215,7 +215,7 @@ var list = []Setting{
 		Find:  "notify needs you ping alert waiting question",
 		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
 	{Name: "notifications.finished", Group: "Notifications", Label: "Notify when a session finishes", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",
+		About: "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on. Off, InOut still shows a short message in the corner of its window.",
 		Find:  "notify finished ping alert done complete told less too many messages",
 		field: func(s *Settings) any { return &s.Notifications.Finished }},
 	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify when a session fails", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
