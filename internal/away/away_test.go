@@ -413,6 +413,8 @@ func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
 	closed.Open, closed.OnPurpose, closed.ClosedAt = false, true, day(14)
 	flagged := session("s", "p")
 	flagged.Waiting, flagged.Asks = true, "Which colour for the login button?"
+	near := pane("sent", day(12))
+	near.Title = "Which colour for the logout button"
 	for name, c := range map[string]struct {
 		later     []work.Post
 		decisions []Decision
@@ -433,6 +435,7 @@ func TestAPostThatNeedsHimIsAQuestion(t *testing.T) {
 		"in the pane too, answered":           {decisions: []Decision{pane("sent", day(12))}},
 		"answered in the pane before":         {decisions: []Decision{pane("sent", day(9))}, want: "post"},
 		"something else is open in the pane":  {decisions: []Decision{other}, want: "question post"},
+		"one much like it is answered":        {decisions: []Decision{near}, want: "post"},
 		"flagged on the tab too":              {session: flagged, want: "asks"},
 		"its session was closed since":        {session: closed, want: "post", why: "the session was closed on 14 Dec"},
 		"its session isn't known, still asks": {session: session("other", "p"), want: "post"},

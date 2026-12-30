@@ -243,7 +243,7 @@ func (m *Model) finishMissed() string {
 	for _, s := range missed {
 		names = append(names, cleanWhole(s.Name))
 	}
-	return "Couldn't ask " + strconv.Itoa(len(missed)) + " that don't say what they're doing: " + strings.Join(names, ", ")
+	return "Couldn't ask " + strconv.Itoa(len(missed)) + ", as InOut can't safely type to them: " + strings.Join(names, ", ")
 }
 
 // finishTab is the tab r is about, if it's open.

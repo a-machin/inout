@@ -34,7 +34,8 @@ func agentBusy(r store.TabRecord) bool {
 }
 
 // unaskable is the other agents' sessions that can't be asked, as they don't
-// say what they're doing: they may be working.
+// say what they're doing and may be working, or are at work in a shell A ran
+// them in, where InOut can't tell who has the prompt.
 func (s *Server) unaskable() (out []protocol.FinishMissed) {
 	for _, t := range s.tabsWhere(func(r store.TabRecord) bool {
 		return r.Kind == agentKind && r.PanelOf == "" && !r.Asleep && r.Said == nil
@@ -42,6 +43,13 @@ func (s *Server) unaskable() (out []protocol.FinishMissed) {
 		why := agentIn(t.Record).Why(agent.State)
 		out = append(out, protocol.FinishMissed{Tab: t.Record.ID, Name: claude.OneLine(t.Record.Name),
 			Why: cmp.Or(why, agentName(t.Record)+" hasn't said what it's doing")})
+	}
+	for _, t := range s.tabsWhere(func(r store.TabRecord) bool {
+		return r.Kind != agentKind && r.PanelOf == "" && r.Said != nil && !settled(r.Said)
+	}) {
+		if otherAgent(t) {
+			out = append(out, protocol.FinishMissed{Tab: t.Record.ID, Name: claude.OneLine(t.Record.Name), Why: "it was started by hand in a shell"})
+		}
 	}
 	return out
 }
@@ -58,7 +66,7 @@ func saidMissed(missed []protocol.FinishMissed) string {
 	for _, m := range missed {
 		names = append(names, m.Name)
 	}
-	return "InOut couldn't ask " + strings.Join(names, ", ") + ", as it can't tell what they're doing"
+	return "InOut couldn't ask " + strings.Join(names, ", ") + ", as it can't safely type to them"
 }
 
 // doing is what r's session does, by rec, its record now. Another agent that
@@ -121,7 +129,7 @@ func (s *Server) finishType(tab string) bool {
 	case on:
 		delete(f.on, tab)
 		text = finishUndoText
-	case r != nil && r.Told.IsZero() && r.Cant == "" && !r.CutOff && s.now().Sub(r.Asked) <= finishReach:
+	case r != nil && r.Told.IsZero() && r.Cant == "" && !r.CutOff && !r.Quiet && s.now().Sub(r.Asked) <= r.reach():
 		r.Told, r.Held = s.now(), true // first, so nobody else types it as well
 		text = finishAgentText
 	}
@@ -132,22 +140,50 @@ func (s *Server) finishType(tab string) bool {
 	err := s.typeToAgent(tab, text)
 	look := false
 	if err != nil {
+		var later *notYetError
+		passes := errors.As(err, &later)
 		f.mu.Lock()
 		switch {
 		case on && f.row(tab) == nil:
 			f.on[tab] = ""
+		case !on && f.row(tab) == r && passes: // the end of the turn that's on brings it back here
+			r.Told, r.Held = time.Time{}, false
 		case !on && f.row(tab) == r:
 			r.Told, r.Held, r.Cant = time.Time{}, false, err.Error()
 			_, look = r.goes(r.doing(t.Record), s.now())
 			r.CutOff = true
 		}
 		f.mu.Unlock()
+		if passes && later.look {
+			s.lookLater(tab) // and here, no turn may be on
+		}
 	}
 	if look {
 		go s.finishLook(tab)
 	}
 	s.finishNews()
 	return err == nil
+}
+
+// notYetError is why another agent can't be typed to now, when it can be soon:
+// it has started on something else, or was just sent something. look is
+// whether to try again shortly, as no turn may end meanwhile.
+type notYetError struct {
+	error
+	look bool
+}
+
+// notYet is err, from enterHeld for t, as a notYetError when it passes.
+func notYet(t *Tab, err error) error {
+	switch said := t.Record.Said; {
+	case err == nil || said == nil:
+		return err
+	case !settled(said) || said.Report && !t.Entered.IsZero() && !said.At.After(t.Entered):
+		return &notYetError{err, false}
+	case !said.Report && time.Since(t.Entered) < caughtUp:
+		return &notYetError{err, true}
+	}
+	return err
 }
 
 // typeToAgent types text to the other agent in tab id and presses Enter, if
@@ -168,12 +204,12 @@ func (s *Server) typeToAgent(id, text string) error {
 			done <- errors.New("it has closed")
 			return
 		}
-		err := enterHeld(t)
+		err := notYet(t, enterHeld(t))
 		if err == nil {
 			err = untypable(t, text)
 		}
 		if err == nil && !s.claimStart(id) {
-			err = errors.New("something was just typed there")
+			err = &notYetError{errors.New("something was just typed there"), true}
 		}
 		if err == nil {
 			_, err = in.typeText(s, text, true)

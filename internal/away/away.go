@@ -314,7 +314,7 @@ func (in Input) unanswered(project string, posts []work.Post) map[int]string {
 func (in Input) askedElsewhere(project string, post work.Post) bool {
 	says := post.Summary + "\n" + post.Text
 	for _, s := range in.Sessions {
-		if s.ID != "" && s.ID == post.From.Tab && s.Open && s.Waiting && alike(s.Asks, says) {
+		if s.ID != "" && s.ID == post.From.Tab && s.Open && s.Waiting && alike(s.Asks, says, 3) {
 			return true
 		}
 	}
@@ -323,8 +323,11 @@ func (in Input) askedElsewhere(project string, post work.Post) bool {
 		if d.Section != "needs-you" || !open && d.AnsweredAt < post.At {
 			continue
 		}
-		s := in.asker(d)
-		if s.ID != "" && s.Project == project && (names(says, d.ID) || s.ID == post.From.Tab && alike(d.Title, says)) {
+		s, of := in.asker(d), 3
+		if !open {
+			of = 2 // every word: two questions can differ by one, and an answered one shows nothing
+		}
+		if s.ID != "" && s.Project == project && (names(says, d.ID) || s.ID == post.From.Tab && alike(d.Title, says, of)) {
 			return true
 		}
 	}
@@ -355,9 +358,9 @@ func names(text, id string) bool {
 	return id != "" && slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return !isWord(r) }), id)
 }
 
-// alike is whether most of the longer words of title are in text, which is
-// how the same question reads when it's put in two places.
-func alike(title, text string) bool {
+// alike is whether at least two in every of of the longer words of title are in
+// text, which is how the same question reads when it's put in two places.
+func alike(title, text string, of int) bool {
 	words := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !isWord(r) })
 	}
@@ -371,7 +374,7 @@ func alike(title, text string) bool {
 			same++
 		}
 	}
-	return all > 1 && same*3 >= all*2
+	return all > 1 && same*of >= all*2
 }
 
 func (in Input) cards(p *protocol.AwayProject, cards []board.Card) {

@@ -607,6 +607,9 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 			s.setWakeFact(main, func(f *wakeFacts) { f.Starting = false })
 			return card, errMainWorking
 		}
+		if s.tabs.isClosed() {
+			return card, errMainWorking // the next server types it, as the file still has it
+		}
 		s.dropHeld(project, id)
 		s.tabs.typedFor(main, boardPrompt(card))
 		tab.Term.Paste(boardPrompt(card))

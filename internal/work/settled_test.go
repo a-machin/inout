@@ -12,6 +12,11 @@ func TestAReplyThatSaysItsSettled(t *testing.T) {
 		"It isn't settled yet.":                     false,
 		"Once that's decided I'll start.":           false,
 		"Is this settled?":                          false,
+		"It's sorted.":                              true,
+		"Approved in the pane by A.":                true,
+		"Sorted the tests. The colour is A's call.": false,
+		"1C's PR is approved.":                      false,
+		"The tests pass. It's settled we use Go.":   false,
 		"Still waiting for it to be approved.":      false,
 	} {
 		if got := (Post{Kind: "status", Text: text}).SaysSettled(); got != want {

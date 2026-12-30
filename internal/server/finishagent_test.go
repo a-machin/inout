@@ -8,6 +8,7 @@ import (
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -95,5 +96,50 @@ func TestFinishUpNamesThoseItCantAsk(t *testing.T) {
 	}
 	if got := saidMissed(missed); !strings.HasPrefix(got, "InOut couldn't ask ") || !strings.HasSuffix(got, ": Codex hasn't said what it's doing") {
 		t.Errorf("it says %q", got)
+	}
+}
+
+// One that has started on something else as InOut comes to type is told at the
+// end of that instead, however long it takes.
+func TestFinishUpTriesAnotherAgentAgain(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id := codexTab(t, ts, dir, "1B1", true)
+	signals(t, dir, id, "state=working")
+	saidIs(t, ts, id, true, claude.Working)
+	srv.finishUp()
+	if srv.finishType(id) {
+		t.Fatal("it typed while Codex worked")
+	}
+	if r, ok := finishRowOf(srv, id); !ok || r.Told != 0 || r.Cant != "" || r.Does != protocol.FinishWorking {
+		t.Fatalf("its row is %+v, %v", r, ok)
+	}
+	srv.finish.mu.Lock()
+	srv.finish.row(id).Asked = time.Now().Add(-finishReach - time.Hour)
+	srv.finish.sweep(time.Now())
+	srv.finish.mu.Unlock()
+	signals(t, dir, id, "state=done")
+	eventually(t, busy, "the request", func() bool { return strings.Contains(typedAt(dir, id), "Commit your own changes") })
+}
+
+// A main agent that isn't Claude and was idle isn't woken by a report from a
+// session that was asked, nor told to finish what A gives it next.
+func TestFinishUpLeavesAnIdleMainAgentBe(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	boss := codexTab(t, ts, dir, "main", true)
+	signals(t, dir, boss, "state=done")
+	saidIs(t, ts, boss, true, claude.Done)
+	ts.update(boss, func(r *store.TabRecord) bool { r.Claude = &claude.Session{}; return true }) // as a flag leaves it
+	worker, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	if n := srv.finishUp(); n != 1 {
+		t.Fatalf("it asked %d", n)
+	}
+	if r, ok := finishRowOf(srv, boss); ok {
+		t.Errorf("the idle one has a row: %+v", r)
+	}
+	_, err := srv.postToForum(forumProject, work.Post{From: work.From{Tab: worker, Key: "1B1"}, Kind: "status", Text: "Stopped here", Affects: []string{"main"}})
+	must(t, err)
+	time.Sleep(300 * time.Millisecond)
+	if got := typedAt(dir, boss); got != "" {
+		t.Fatalf("the report woke it: %q", got)
 	}
 }

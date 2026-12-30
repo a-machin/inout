@@ -1988,10 +1988,11 @@ func (ts *Tabs) refreshRepo(id string) {
 
 // resolveRepo sets the tab's repo for cwd. Outside git a folder is not
 // a repo: the tab is named for the folder, takes no colour (the app draws
-// it muted) and nothing is saved in repos.json. While git can't say, a tab
-// keeps the repo it's known to be in.
+// it muted) and nothing is saved in repos.json. While git can't say, or once
+// the folder has gone, a tab keeps the repo it's known to be in.
 func (ts *Tabs) resolveRepo(id, cwd string) {
 	root, answered := ts.roots.of(cwd)
+	gone := root == "" && !isFolder(cwd)
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	// A lookup that finishes after the tab went, or the server began
@@ -2004,6 +2005,9 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 	repo, colour, picked := cwd, "", false
 	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && ts.hasColourLocked(known) {
 		root = known
+	}
+	if known := e.tab.Record.Repo; gone && known != cwd {
+		root = known // a folder that has gone isn't in git, and its tab was
 	}
 	if root != "" {
 		repo = root

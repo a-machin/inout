@@ -775,3 +775,16 @@ func TestReopenAsksTheWindow(t *testing.T) {
 		t.Fatalf("it says %q", said.Text)
 	}
 }
+
+// A tab whose worktree went before the server restarted still knows its repo.
+func TestATabWhoseFolderHasGoneKeepsItsRepo(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	repo, gone := goneWorktree(t, dir)
+	id := mustNew(t, ts, "shell", dir, "")
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
+	ts.resolveRepo(id, gone)
+	if got := ts.Get(id).Record.Repo; got != repo {
+		t.Fatalf("its repo is %q", got)
+	}
+}

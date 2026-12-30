@@ -35,6 +35,9 @@ const (
 	// finishReach is how long after it was asked a session can still be told:
 	// one that has a question up is told when A answers, but not days later.
 	finishReach = 2 * time.Hour
+	// finishAgentReach is that for another agent, which can only be told as its
+	// turn ends, and a turn can be long.
+	finishAgentReach = 12 * time.Hour
 )
 
 // What a session is told: one that's working, a main agent as well, and a main
@@ -99,6 +102,7 @@ type finishRow struct {
 	Enter                            time.Time // when A last pressed it there
 	Does, Git, Mid                   string
 	Cant                             string // why another agent couldn't be told
+	Agent                            bool   // it's an agent other than Claude
 	Files                            int
 
 	sent protocol.FinishRow // what the windows were last sent
@@ -106,6 +110,14 @@ type finishRow struct {
 
 // waiting reports whether r is a note that nothing has given yet.
 func (r *finishRow) waiting() bool { return r.Quiet && r.Told.IsZero() }
+
+// reach is how long after it was asked r can still be told.
+func (r *finishRow) reach() time.Duration {
+	if r.Agent {
+		return finishAgentReach
+	}
+	return finishReach
+}
 
 func (r *finishRow) info() protocol.FinishRow {
 	unix := func(t time.Time) int64 {
@@ -255,6 +267,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
 			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Hand: hand, Asked: now, Does: finishDoes(r, false)})
 		if r.Kind == agentKind {
+			f.row(r.ID).Agent = true
 			f.row(r.ID).Session = "" // InOut may not know it, or only later
 		}
 		delete(f.on, r.ID)
@@ -270,7 +283,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Kind != agentKind && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
 			ask(r, true)
 		}
 	}
@@ -288,7 +301,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 func (f *finishing) sweep(now time.Time) {
 	f.drop(func(r *finishRow) bool {
 		late := now.Sub(r.Asked)
-		return r.Told.IsZero() && !r.CutOff && (late > finishReach || r.Quiet && late > finishTime)
+		return r.Told.IsZero() && !r.CutOff && (late > r.reach() || r.Quiet && late > finishTime)
 	})
 }
 
@@ -612,13 +625,10 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 	if row := f.row(r.ID); row != nil && !row.Quiet && !row.His {
 		return budget || !f.free[r.ProjectID] && row.holds(r.ProjectID, now)
 	}
-	if r.Kind == agentKind {
-		return false
-	}
 	// One that wasn't working when its project was asked, as a main agent often
 	// isn't, waits until a turn has ended there since: the user started it, as
-	// no post does.
-	if budget && !ended.After(stoppedAt) {
+	// no post does. A budget is of the Claude plan, so it leaves other agents be.
+	if budget && r.Kind != agentKind && !ended.After(stoppedAt) {
 		return true
 	}
 	if f.free[r.ProjectID] {
@@ -635,7 +645,7 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 // One that has closed, that A started again himself, or that was never told and
 // now won't be, no longer holds the others.
 func (r *finishRow) holds(project string, now time.Time) bool {
-	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
+	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= r.reach())
 }
 
 // finishUndo lets every session that was asked carry on, and says how that
