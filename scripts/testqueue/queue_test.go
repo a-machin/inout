@@ -444,7 +444,7 @@ func TestScriptSlotsGoByMemory(t *testing.T) {
 	for _, c := range []struct {
 		level string
 		want  int
-	}{{"ok", 4}, {"warning", 3}, {"critical", 1}} {
+	}{{"ok", 3}, {"warning", 2}, {"critical", 1}} {
 		t.Run(c.level, func(t *testing.T) {
 			s := newScript(t)
 			s.memory(t, c.level)

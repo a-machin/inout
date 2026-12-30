@@ -6,7 +6,7 @@
 #   scripts/test ./internal/app           those packages; takes any go test flags
 #
 # One full run goes at a time, and one run of internal/server beside it. Runs
-# of other packages, or narrowed with -run, go beside those: four at once, three
+# of other packages, or narrowed with -run, go beside those: three at once, two
 # while memory is short and one while it is nearly out, in the order they asked.
 # If the run at the front has waited five minutes there, it goes as one more. A
 # narrowed run ends by saying how many tests it picked in each package. While it
@@ -20,7 +20,7 @@ unset INOUT_RESTARTED # set in a tab InOut has reopened, and the tests start tab
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
 server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
 small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1, .2 and on
-slots=${INOUT_TEST_SMALL_SLOTS:-4 3 1} # small runs at once: usually, memory short, memory nearly out
+slots=${INOUT_TEST_SMALL_SLOTS:-3 2 1} # small runs at once: usually, memory short, memory nearly out
 queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
 small_wait=${INOUT_TEST_SMALL_WAIT:-300}   # seconds at the front of the queue
 memory_wait=${INOUT_TEST_MEMORY_WAIT:-300} # seconds

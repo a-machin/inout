@@ -28,12 +28,14 @@ BenchmarkTyping with two loud tabs showing, 60 keys a sample, on an 11-core Mac 
 
 `scripts/test` limits the runs that didn't queue before, those of other packages or narrowed with `-run`:
 
-- Two at once, beside one full run and one internal/server run. One at a time while memory is short (macOS says "warning", or Linux has under a tenth left).
-- A small run waits up to ten minutes for its turn, then goes anyway. It says what is ahead of it, and when memory is why.
+- Three at once, beside one full run and one internal/server run. Two while memory is short (macOS says "warning", or Linux has under a tenth left), and one while it is nearly out.
+- They go in the order they asked. If the one at the front has waited five minutes there it goes as one more, and only one goes beyond the slots at a time. A run says what is ahead of it, and when memory is why there are fewer.
 - Every run waits up to five minutes while memory is nearly out ("critical", or under a twentieth).
 - The system frees a lock when its holder dies, so a run that is killed doesn't block the next.
 
-The reason is memory, not typing: each run is a compiler and a test binary more on a machine that is swapping. What it saves hasn't been measured.
+It was two at once, one while memory was short, in no order, and any run went anyway after ten minutes. On 24 December that left about 20 waiting, half of all runs waited over 12 minutes, and then up to ten went at once.
+
+Three comes from typing in a throwaway beside 2, 3 and 4 runs on 30 December, load 27 to 55. The median key was 16 to 17 ms beside each, but at four the slowest 5% took over 45 ms in two rounds of four, which no round at two did. Two while memory is short is a choice, not a measured figure: a run takes 1.0 to 1.4 GB at its most.
 
 ## What isn't
 
