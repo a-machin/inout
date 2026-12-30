@@ -495,7 +495,7 @@ A yes isn't to what the files in the folder say: `npm run dev` runs whatever tha
 
 It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
 
-The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. A click on the server goes there. Closing that tab stops it. They carry on while InOut restarts.
 
 A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
 
