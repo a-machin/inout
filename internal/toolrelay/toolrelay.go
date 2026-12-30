@@ -152,6 +152,8 @@ type relay struct {
 
 	outMu sync.Mutex // one message to Claude at a time
 
+	begun bool // Claude has asked for something; only fromClaude uses it
+
 	connecting sync.Mutex // held to make a connection, before mu
 
 	mu      sync.Mutex
@@ -261,10 +263,16 @@ func (r *relay) fromClaude(line []byte) {
 		r.refuseList(line)
 		return
 	}
+	request := m.Method != "" && len(m.ID) > 0
+	if request && !r.begun && m.Method != "ping" {
+		r.begun = true
+		if m.Method != "initialize" && m.Method != "server/discover" {
+			r.beWhole()
+		}
+	}
 	if m.Method != "initialize" && m.Method != "notifications/initialized" {
 		r.connect() // unless there's one
 	}
-	request := m.Method != "" && len(m.ID) > 0
 	r.mu.Lock()
 	to, why := r.server, r.refused
 	if request {
@@ -302,6 +310,18 @@ func (r *relay) fromClaude(line []byte) {
 	}
 	if _, err := to.Write(WithKey(line, keyOf(to))); err != nil {
 		r.cut(to)
+	}
+}
+
+// beWhole gives the session a whole program of its own, for as long as it lasts: Claude
+// opened in a way this doesn't know, so after a cut it couldn't say it again.
+func (r *relay) beWhole() {
+	r.mu.Lock()
+	was := r.server
+	r.server, r.crashed = nil, crashes
+	r.mu.Unlock()
+	if was != nil {
+		was.Close()
 	}
 }
 

@@ -870,3 +870,34 @@ func TestTheProtocolWithNoOpeningMessage(t *testing.T) {
 	w.claude.say(read)
 	l.hears(read)
 }
+
+// A Claude that opens in a way this doesn't know has a whole program of its own from the
+// start: what it said first couldn't be said again after a cut, which would leave it with
+// no tools. What it says goes on as it is.
+func TestAnOpeningItDoesntKnow(t *testing.T) {
+	w, l := start(t)
+	const ping, hi, new = `{"jsonrpc":"2.0","id":"p","method":"ping"}`, `{"jsonrpc":"2.0","id":1,"method":"server/hello","params":{"a":1.50},"b":"<c>"}`, `{"jsonrpc":"2.0","method":"notifications/new"}`
+	w.claude.say(ping) // says nothing of how it opens
+	l.hears(ping)
+	w.claude.say(hi)
+	own := w.own()
+	own.hears(hi)
+	w.claude.say(new)
+	own.hears(new)
+	const answer = `{"jsonrpc":"2.0","id":1,"result":{"z":1}}`
+	own.say(answer)
+	w.claude.hears(answer)
+}
+
+// Once it's open, anything else goes on as it is as well, both ways.
+func TestAMessageItDoesntKnow(t *testing.T) {
+	w, l := opened(t)
+	for _, m := range []string{`{"jsonrpc":"2.0","id":9,"method":"tools/other","params":[1.50,"<x>"],"b":1}`, `{"jsonrpc":"2.0","method":"notifications/new"}`, `{"jsonrpc":"2.0","id":"s","result":{}}`, `{"odd":1}`} {
+		w.claude.say(m)
+		l.hears(m)
+	}
+	for _, m := range []string{`{"jsonrpc":"2.0","id":9,"result":{"z":1.50}}`, `{"jsonrpc":"2.0","method":"notifications/other"}`, `{"jsonrpc":"2.0","id":"s","method":"roots/other"}`, `{"odd":2}`} {
+		l.say(m)
+		w.claude.hears(m)
+	}
+}
