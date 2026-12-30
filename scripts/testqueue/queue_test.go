@@ -33,7 +33,7 @@ func newScript(t *testing.T) *script {
 	}
 	s := &script{dir: dir}
 	s.env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
-		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=", "INOUT_TEST_BASE=", "INOUT_TEST_KEEP=run",
+		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=", "INOUT_TEST_BASE=", "INOUT_TEST_KEEP=run", "INOUT_TEST_TRIM=off",
 		"INOUT_TEST_FULL_LOCK="+dir+"/full", "INOUT_TEST_SERVER_LOCK="+dir+"/server",
 		"INOUT_TEST_SMALL_LOCK="+dir+"/small", "INOUT_TEST_QUEUE="+dir+"/queue",
 		"INOUT_TEST_MEMORY="+dir+"/memory", "INOUT_TEST_TIMING_LOCK="+dir+"/timing",
@@ -65,12 +65,18 @@ type turn struct {
 
 func (s *script) start(t *testing.T, env ...string) *turn {
 	t.Helper()
+	return s.startOf(t, []string{"./internal/some", "-run", "X"}, env...)
+}
+
+// startOf is start with other arguments: none for a full run.
+func (s *script) startOf(t *testing.T, args []string, env ...string) *turn {
+	t.Helper()
 	f, err := os.CreateTemp(s.dir, "out")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	r := &turn{cmd: exec.Command("../test", "./internal/some", "-run", "X"), out: f.Name()}
+	r := &turn{cmd: exec.Command("../test", args...), out: f.Name()}
 	r.cmd.Env = append(s.env[:len(s.env):len(s.env)], env...)
 	r.cmd.Stdout, r.cmd.Stderr = f, f
 	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
