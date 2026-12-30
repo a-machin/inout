@@ -3,6 +3,8 @@ package keys
 import (
 	"slices"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // GroupUnknown is the heading over names in the file that are no action of
@@ -85,7 +87,7 @@ func (u Setup) Rows() []Row {
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if _, old := oldNames[name]; !old {
-			add(GroupUnknown, Action(name), name, "", "")
+			add(GroupUnknown, Action(name), settings.Shown(name), "", "")
 		}
 	}
 	var out []Row

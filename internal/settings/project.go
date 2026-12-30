@@ -188,6 +188,15 @@ func projectSettingNamed(name string) (Setting, error) {
 // long name cut short.
 func ProblemOf(p Problem, name string) bool { return p.Key == shown(name) }
 
+// Shown is a name from the user's settings.json as it can be said and logged:
+// one that looks like a password, pasted where a name goes, isn't.
+func Shown(name string) string {
+	if text, err := json.Marshal(name); err != nil || looksSecret != nil && looksSecret("", text) {
+		return "a name that looks like a password"
+	}
+	return shown(name)
+}
+
 // shown is a name from a file made safe to put in a line on the screen.
 func shown(name string) string {
 	name = strings.Map(func(r rune) rune {

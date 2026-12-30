@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
@@ -415,7 +416,9 @@ func (s Setting) Check(value any) error {
 			return fmt.Errorf("%s has to be %d to %d", s.Name, s.Min, s.Max)
 		}
 	case Key:
-		if k, _ := value.(string); !validKey(k) {
+		if k, _ := value.(string); !keyname.Nearly(k) { // a password pasted here, maybe
+			return fmt.Errorf("%s has something that isn't a key InOut knows", s.Name)
+		} else if !validKey(k) {
 			return fmt.Errorf("%s can't be %q, which isn't a key InOut knows", s.Name, shown(k))
 		}
 	}

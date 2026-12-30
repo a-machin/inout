@@ -1082,7 +1082,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		logf("keys: settings name an action %q that doesn't exist", name)
+		logf("keys: settings name an action %q that doesn't exist", settings.Shown(name))
 	}
 	return out
 }

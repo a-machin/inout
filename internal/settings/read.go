@@ -192,7 +192,7 @@ func (r *reader) themeSides(v placed) {
 			continue
 		}
 		at := r.place("theme.", e, v.from)
-		text := shown(at.name) + " isn't a setting"
+		text := Shown(at.name) + " isn't a setting"
 		if near := Nearest(e.key, []string{"light", "dark"}); near != "" {
 			text += ": did you mean theme." + near + "?"
 		}
@@ -291,7 +291,7 @@ func (r *reader) unknown(v placed) {
 			names = append(names, s.Name)
 		}
 	}
-	text := shown(v.name) + " isn't a setting"
+	text := Shown(v.name) + " isn't a setting"
 	near := Nearest(v.name, names)
 	if near != "" {
 		text += ": did you mean " + near + "?"
@@ -356,11 +356,11 @@ func (r *reader) each(v placed, s Setting, use func(name string, raw json.RawMes
 	for _, e := range entries {
 		at := r.place(s.Name+".", e, v.from)
 		if err := use(e.key, e.value); err != nil {
-			r.problem(at.line, at.name, fmt.Errorf("%s %w", shown(at.name), err))
+			r.problem(at.line, at.name, fmt.Errorf("%s %w", Shown(at.name), err))
 			empty.SetMapIndex(reflect.ValueOf(e.key), reflect.Value{}) // one before it, too
 			kept(e.key)
 		} else if seen[e.key] {
-			r.problem(at.line, at.name, fmt.Errorf("%s is there twice, and this one counts", shown(at.name)))
+			r.problem(at.line, at.name, fmt.Errorf("%s is there twice, and this one counts", Shown(at.name)))
 		}
 		seen[e.key] = true
 	}

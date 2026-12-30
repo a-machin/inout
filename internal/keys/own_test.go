@@ -1,11 +1,48 @@
 package keys
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/settings"
+	_ "github.com/AaronMachin/inout/internal/setupfile" // knows what looks like a password
 )
+
+// A password pasted where a shortcut's name goes isn't said, in the log or on
+// the row it gets. Every real name is.
+func TestAPasswordAsAShortcutsName(t *testing.T) {
+	const pasted = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+	s := settings.Settings{Prefix: "ctrl+b", Keys: map[string]string{pasted: "ctrl+n"}}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	Resolve(s).WithPlugins(nil)
+	said := logged.String()
+	for _, p := range OwnProblems(s) {
+		said += p.Text
+	}
+	for _, r := range (Setup{Settings: s}).Rows() {
+		if r.Group == GroupUnknown {
+			said += r.Label
+		}
+	}
+	if strings.Contains(said, pasted) || strings.Count(said, "looks like a password") != 3 {
+		t.Errorf("said %q", said)
+	}
+	// Nor when another entry has its key.
+	s.Keys = map[string]string{"a." + pasted: "ctrl+n", "tally.reset": "ctrl+n"}
+	if got := OwnProblems(s); len(got) != 1 || strings.Contains(got[0].Text, pasted) {
+		t.Errorf("said %+v", got)
+	}
+	for _, a := range All() {
+		if got := settings.Shown(string(a)); got != string(a) {
+			t.Errorf("%s is said as %q", a, got)
+		}
+	}
+}
 
 // Two actions given one key: the same one has it every time, and it's said.
 func TestAKeyGivenToTwoActions(t *testing.T) {
