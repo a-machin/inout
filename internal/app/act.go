@@ -75,6 +75,9 @@ func (m *Model) busyFor(a acts.Act) bool {
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
+	if a.Name == acts.FocusProject || a.Name == acts.LeaveFocus {
+		return m.actFocus(a), nil
+	}
 	if goes {
 		return m.actGoes(a)
 	}

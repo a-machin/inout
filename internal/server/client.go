@@ -536,6 +536,8 @@ func (c *client) handle(m protocol.Message) bool {
 		// its own goroutine, so the reader carries on whatever happens.
 		c.settledIn(m.Tab)
 		go c.srv.tabs.CloseFor(m.Tab, whyWindow)
+	case protocol.TypeFocusMode:
+		c.srv.setFocus(m.Project)
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:

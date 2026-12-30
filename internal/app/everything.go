@@ -128,6 +128,9 @@ func (b *everythingBlock) findRows(m *Model) []evRow {
 	if decisions > 0 {
 		all.right = addSeg(all.right, seg{text: "◆" + strconv.Itoa(decisions), fg: t.NeedsYou})
 	}
+	if m.focusOn != nil {
+		all.right = nil // the counts are one project's, on its own row
+	}
 	rows := []evRow{all}
 	waiting := m.waitingSessions()
 	more := 0

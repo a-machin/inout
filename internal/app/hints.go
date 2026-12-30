@@ -315,7 +315,10 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		// makes room for them.
 		fits := func(room int) bool {
 			c := m.barCounts(room - ansi.StringWidth(lead) - 2)
-			return c.text == "" || ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
+			if c.text == "" {
+				return m.waitingOutside() == 0 // or focus mode's count found no room
+			}
+			return ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
 		}
 		if out := max(w-keep[len(keep)-1].width()-ansi.StringWidth(gap), 0); !fits(room) && fits(out) {
 			room = out
@@ -418,6 +421,11 @@ func (m *Model) barPress(x int) tea.Cmd {
 			if sp.jump {
 				m.barChanged = m.now()
 				return m.goToNeedsYou()
+			}
+			if sp.leave {
+				m.barChanged = m.now()
+				m.leaveFocus()
+				return nil
 			}
 			if sp.opened {
 				m.barChanged = m.now()

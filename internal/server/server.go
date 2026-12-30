@@ -425,8 +425,9 @@ type Server struct {
 
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
-	notify func(title, text, sound string)
-	told   toldTabs
+	notify   func(title, text, sound string)
+	told     toldTabs
+	quietBut focusMode // focusmode.go
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -1471,7 +1472,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }
 
 // countPluginFlags adds to each project's counts the tabs only a plugin has

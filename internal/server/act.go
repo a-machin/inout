@@ -177,7 +177,7 @@ func actList() string {
 		fmt.Fprintf(b, "  %-32s %s\n", usage, a.What)
 	}
 	return "These leave the user's keys and screen where they are:\n" + stay.String() +
-		"\nThese take the user somewhere, so only when they asked to go:\n" + goes.String() +
+		"\nThese take the user somewhere or change what shows, so only when they asked:\n" + goes.String() +
 		"\nA tab is its id, its number in your project or its name. A tab or project left out is your own."
 }
 

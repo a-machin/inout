@@ -327,6 +327,9 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
+		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
+			continue
+		}
 		stopped := 0
 		if a == keys.CarryOn {
 			if stopped = m.toCarryOn(); stopped == 0 {
@@ -343,6 +346,9 @@ func (m *Model) paletteResults() []palItem {
 				if n := m.olderTabs(); n > 0 {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
+			}
+			if a == keys.LeaveFocus {
+				label += m.focusCount()
 			}
 			if stopped > 0 {
 				label += " · " + strconv.Itoa(stopped)

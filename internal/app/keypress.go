@@ -529,6 +529,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.FocusProject:
+		m.focusProject()
+	case keys.LeaveFocus:
+		m.leaveFocus()
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {

@@ -110,6 +110,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.noteMoved(msg.Projects)
 		m.project, m.projects = msg.Project, msg.Projects
+		m.focusTold(msg.FocusMode) // first: it says whose news the list has
 		m.applyTabs(msg.Tabs, was)
 		m.programHintsChanged(hints)
 		m.recordTabs()

@@ -56,9 +56,9 @@ func (m *Model) barText() (string, bool) {
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
 		if len(m.promptsOf(m.termID())) > 0 {
-			return m.scrolledText() + " · [ ] your prompts · any other key goes back down", true
+			return m.scrolledText() + m.focusCount() + " · [ ] your prompts · any other key goes back down", true
 		}
-		return m.scrolledText() + " · any key goes back down", true
+		return m.scrolledText() + m.focusCount() + " · any key goes back down", true
 	}
 	return "", false
 }
@@ -195,8 +195,15 @@ func (c *barCount) add(s string, span barSpan) {
 }
 
 // barCounts is what the bar says in room columns besides its hints: what an
-// agent has just opened, then what's waiting.
-func (m *Model) barCounts(room int) barCount { return m.withOpened(m.waitingCounts(room), room) }
+// agent has just opened, that focus mode is on, then what's waiting.
+func (m *Model) barCounts(room int) barCount {
+	// How many need the user elsewhere has its room before a long name does.
+	kept := 0
+	if s := needElsewhere(m.waitingOutside()); s != "" {
+		kept = ansi.StringWidth(s) + 2
+	}
+	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)
+}
 
 // waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
@@ -228,7 +235,7 @@ func (m *Model) waitingCounts(room int) barCount {
 	}
 	if n := waiting; n > 0 {
 		mark := "● "
-		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+		if slices.ContainsFunc(m.focusTabs(m.allTabs), func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
 			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
 		}
 		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n))
@@ -253,7 +260,7 @@ func goVerb(n int) string {
 // decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
 func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	blocked, name := 0, ""
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.ID == here || !t.NeedsAttention() {
 			continue
 		}
@@ -363,6 +370,8 @@ type barSpan struct {
 	jump bool
 	// opened goes to what an agent has just opened.
 	opened bool
+	// leave ends focus mode.
+	leave bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each
