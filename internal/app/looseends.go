@@ -25,7 +25,7 @@ const noLooseEnds = "This session has recorded no loose ends"
 // mostlyDone is how many loose ends t shows: none until it has finished, nor
 // while it needs the user.
 func mostlyDone(t protocol.TabInfo) int {
-	if symbol, _ := stateBase(t, time.Time{}); symbol != "✓" {
+	if symbol, _ := stateBase(t, time.Time{}); symbol != "✓" || pluginMarks(t) != "" {
 		return 0
 	}
 	return t.LooseEnds.Count()

@@ -694,7 +694,7 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	case waitsNow(t):
 		w, _ := openWait(t)
 		return waitMark, waitMark + workingFor(now.Sub(time.Unix(w.Since, 0)))
-	case t.State == "done":
+	case t.State == "done", t.State == "" && t.LooseEnds.Count() > 0: // "" once its program has started again
 		return "✓", doneMark(t.LooseEnds.Count())
 	case t.State == "paused":
 		return "‖", "‖"

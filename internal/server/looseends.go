@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,7 +36,7 @@ const looseEndsNote = "\n\nIf you finish work but leave something undone (debug 
 // to use InOut's tools.
 func (s *Server) startInstructions(id string) string {
 	note := ""
-	if t := s.tabs.Get(id); t != nil && t.Record.Kind != agentKind {
+	if t := s.tabs.Get(id); t != nil && t.Record.Kind != agentKind && t.Record.InBar() {
 		note = s.spend.Text(spend.LooseEnds, looseEndsNote, "")
 	}
 	return note + s.pluginInstructions()
@@ -52,12 +54,42 @@ func (s *Server) registerLooseEndsCalls() {
 	}
 }
 
+// looseHold is why r isn't finished when it has loose ends, else "".
+func looseHold(r store.TabRecord) string {
+	l := looseEndsOf(r)
+	if l == nil {
+		return ""
+	}
+	first := "\"" + clip(allLoose(*l)[0], 60) + "\""
+	if l.Count() > 1 {
+		first = "the first " + first
+	}
+	return counted(l.Count(), "loose end") + " it says it left, " + first
+}
+
 // looseHeld is r's loose ends when they're from the conversation it's in, else nil.
 func looseHeld(r store.TabRecord) *store.LooseEnds {
 	if l := r.LooseEnds; l != nil && l.Session == currentSession(r) {
 		return l
 	}
 	return nil
+}
+
+// allTested is an answer to what it didn't test that says nothing, and why:
+// "Nothing - I ran them all". "Nothing on Windows" and "Nothing, except the
+// refund" have something in them.
+var allTested = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?is)^\W*(nothing|none|n/a)\W*( -|[.,;:!(\x{2013}\x{2014}])`)
+})
+
+// butSome is what keeps an answer from being that.
+var butSome = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\b(except|but|apart|besides|other than|only|not|n't)\b|n't\b`)
+})
+
+// testedAll reports whether answer says everything was tested.
+func testedAll(answer string) bool {
+	return allTested().MatchString(answer) && !butSome().MatchString(answer)
 }
 
 // looseEndsOf is what the windows show of r's loose ends, nil for none.
@@ -70,7 +102,9 @@ func looseEndsOf(r store.TabRecord) *protocol.LooseEnds {
 	// What it didn't test is about the work it had done when it was asked.
 	if c := r.ClosingAnswers; c != nil && len(c.Answers) == len(claude.ClosingLabels) && c.At > fine &&
 		(c.Session == "" || c.Session == currentSession(r)) && (r.Claude == nil || r.Claude.WorkFrom.IsZero()) {
-		out.NotTested = c.Answers[0]
+		if !testedAll(c.Answers[0]) {
+			out.NotTested = c.Answers[0]
+		}
 	}
 	if out.Count() == 0 {
 		return nil
@@ -157,14 +191,25 @@ func (ts *Tabs) looseEndsFine(tab string, now time.Time) {
 	})
 }
 
-// looseEndsText is what a session sent back to finish l is told.
-func looseEndsText(l protocol.LooseEnds) string {
-	list := l.Ends
-	if l.NotTested != "" {
-		list = append(slices.Clone(list), "not tested: "+strings.Join(strings.Fields(l.NotTested), " "))
+// looseEndsText is what a session sent back to finish ends is told. It's one
+// line, as Claude Code passes one with line ends on as a pasted file. It says the
+// user has asked, or a session told earlier to leave something keeps to that.
+func looseEndsText(ends []string) string {
+	var list strings.Builder
+	for i, e := range ends {
+		fmt.Fprintf(&list, " %d. %s", i+1, strings.TrimRight(e, ". ")+".")
 	}
-	return "Finish the loose ends you left in this work:\n- " + strings.Join(list, "\n- ") +
-		"\nThen call loose_ends with what's still left, or an empty list."
+	return "The user now wants the loose ends you left in this work finished, even any you were told to leave before:" + list.String() +
+		" Then call loose_ends with what's still left, or an empty list."
+}
+
+// allLoose is l's as they're recorded: what it didn't test with the rest.
+func allLoose(l protocol.LooseEnds) []string {
+	ends := slices.Clone(l.Ends)
+	if l.NotTested != "" {
+		ends = append(ends, clip("not tested: "+strings.Join(strings.Fields(l.NotTested), " "), looseEndLength))
+	}
+	return ends
 }
 
 // finishLooseEnds sends tab's session back to finish its loose ends, as the
@@ -186,7 +231,28 @@ func (s *Server) finishLooseEnds(tab string) error {
 		return err
 	}
 	defer permit.Done()
-	return s.typeResting(t, looseEndsText(*l), func(r store.TabRecord) bool { return !s.isClosing(tab) && closingRests(r) })
+	ends := allLoose(*l)
+	if err := s.typeResting(t, looseEndsText(ends), func(r store.TabRecord) bool { return !s.isClosing(tab) && closingRests(r) }); err != nil {
+		return err
+	}
+	if l.NotTested == "" {
+		return nil
+	}
+	// What it didn't test stops counting once it has more to do, and it's still
+	// left until the session says it isn't.
+	s.tabs.update(tab, func(r *store.TabRecord) bool {
+		if old := looseHeld(*r); old != nil && !slices.Equal(old.Ends, l.Ends) || currentSession(*r) != currentSession(t.Record) {
+			return false // it has said already
+		}
+		next := store.LooseEnds{Session: currentSession(*r)}
+		if old := looseHeld(*r); old != nil {
+			next = *old
+		}
+		next.Ends, next.At = ends, s.now().Unix()
+		r.LooseEnds = &next
+		return true
+	})
+	return nil
 }
 
 // looseEnds does for a window what its user picked, and tells it how that went.
@@ -198,6 +264,9 @@ func (c *client) looseEnds(m protocol.Message) {
 	said := "Sent back to finish its loose ends"
 	if err := c.srv.finishLooseEnds(m.Tab); err != nil {
 		said = "Not sent back: it " + strings.TrimSuffix(err.Error(), ".")
+		if t := c.srv.tabs.Get(m.Tab); t != nil && t.Record.Asleep {
+			said = "Not sent back: it's asleep. Open it, then send it back"
+		}
 	}
 	c.send(protocol.Message{Type: protocol.TypeInfo, Text: said})
 }

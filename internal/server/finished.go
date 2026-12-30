@@ -95,7 +95,8 @@ func (s *Server) leftovers(ctx context.Context, ids []string, fresh bool) map[st
 		l := leftover{}
 		l.Holds, l.Unsure = s.leftInTab(t)
 		out[id] = l
-		if len(l.Holds) == 0 {
+		// Loose ends can stay for days, so they don't hide uncommitted files.
+		if len(l.Holds) == 0 || len(l.Holds) == 1 && l.Holds[0] == looseHold(t.Record) {
 			further, before[id] = append(further, t), seenAs(t.Record)
 		}
 	}
@@ -171,17 +172,8 @@ func (s *Server) leftInTab(t *Tab) (holds, unsure []string) {
 			hold(!slices.Contains(holds, hasUnder), hasUnder)
 		}
 	}
-	if l := looseEndsOf(r); l.Count() > 0 {
-		first := l.NotTested
-		if len(l.Ends) > 0 {
-			first = l.Ends[0]
-		}
-		first = "\"" + clip(first, 60) + "\""
-		if l.Count() > 1 {
-			first = "the first " + first
-		}
-		hold(true, counted(l.Count(), "loose end")+" it says it left, "+first)
-	}
+	loose := looseHold(r)
+	hold(loose != "", loose)
 	// A post only to all isn't for it in particular.
 	unseen, err := s.readUnseen(id)
 	if err != nil {

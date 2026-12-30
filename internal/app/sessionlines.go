@@ -230,17 +230,17 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	case waitsNow(t):
 		w, _ := openWait(t)
 		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
-	case t.State == "done":
+	case t.State == "done", mostlyDone(t) > 0:
 		at := ""
 		if t.Since != 0 {
 			at = clockTime(t.Since, f.Now)
 		}
 		if n := mostlyDone(t); n > 0 { // the count first, as the end is what's cut
-			s := "✓ " + mostlyDoneWords + " · " + plural(n, "loose end")
+			warn := lipgloss.NewStyle().Foreground(th.Running)
+			l = styledLine{{text: "✓ " + mostlyDoneWords + " · " + plural(n, "loose end"), style: warn, act: actLoose}}
 			if at != "" {
-				s += " · " + at
+				l = append(l, lineSeg{text: " · " + at, style: warn, act: actLoose})
 			}
-			l = styledLine{{text: s, style: lipgloss.NewStyle().Foreground(th.Running), act: actLoose}}
 			break
 		}
 		l = styledLine{style(after("✓ finished", at), lipgloss.NewStyle().Foreground(th.Done))}
@@ -553,6 +553,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 
 	state := stateLine(th, f)
+	if mostlyDone(t) > 0 && len(state) > 1 && ansi.StringWidth(state.text()) > w {
+		state = slices.Delete(state, 1, 2) // its time, which would be cut
+	}
 	if len(state) > 0 {
 		const older = " · older build"
 		if t.Stale && ansi.StringWidth(state.text())+ansi.StringWidth(older) <= w {

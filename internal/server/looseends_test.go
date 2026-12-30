@@ -144,10 +144,42 @@ func TestSentBackToFinish(t *testing.T) {
 	must(t, srv.finishLooseEnds(id))
 	eventually(t, 5*time.Second, "it to be typed", func() bool {
 		s := screenOf(ts, id)
-		return strings.Contains(s, "Finish the loose ends") && strings.Contains(s, "- debug logging in till.go")
+		return strings.Contains(s, "The user now wants the loose ends") && strings.Contains(s, "1. debug logging in till.go.")
 	})
 	if got := looseIn(srv, ts, id).Ends; len(got) != 1 {
 		t.Errorf("gone before it said they're done: %q", got)
+	}
+}
+
+// Not testing something is one line of an answer, and still left once the
+// session has gone back to it.
+func TestSentBackKeepsWhatItDidntTest(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.State, c.WorkFrom = claude.Done, time.Time{}
+		r.Claude, r.ClosingAnswers = &c, &store.ClosingAnswers{Session: c.ID, At: srv.now().Unix(), Answers: []string{"The\nrefund", "", ""}}
+		return true
+	})
+	must(t, srv.finishLooseEnds(id))
+	changeClaude(ts, id, func(c *claude.Session) { c.WorkFrom = srv.now() })
+	if got := looseIn(srv, ts, id); !slices.Equal(got.Ends, []string{"not tested: The refund"}) || got.NotTested != "" {
+		t.Fatalf("%+v", got)
+	}
+	if text := looseEndsText(looseIn(srv, ts, id).Ends); strings.Contains(text, "\n") {
+		t.Errorf("more than a line: %q", text)
+	}
+}
+
+func TestTestedAll(t *testing.T) {
+	for answer, want := range map[string]bool{
+		"Nothing - I ran the whole suite.": true, "None: all of it ran.": true, "**Nothing**, it all ran": true,
+		"Nothing on Windows": false, "Nothing, except the refund": false, "Nothing. I couldn't run the last one": false,
+		"No, the refund": false, "The refund": false,
+	} {
+		if got := testedAll(answer); got != want {
+			t.Errorf("%q: %v", answer, got)
+		}
 	}
 }
 
@@ -167,6 +199,15 @@ func TestToldAboutLooseEnds(t *testing.T) {
 	if got := srv.startInstructions(id); !strings.Contains(got, "loose_ends") {
 		t.Errorf("on high: %q", got)
 	}
+	srv.tabs.update(id, func(r *store.TabRecord) bool { r.FloatOf = "x"; return true })
+	if got := srv.startInstructions(id); strings.Contains(got, "loose_ends") {
+		t.Errorf("in a float, which has none: %q", got)
+	}
+	srv.tabs.update(id, func(r *store.TabRecord) bool { r.FloatOf, r.Kind = "", agentKind; return true })
+	if got := srv.startInstructions(id); strings.Contains(got, "loose_ends") {
+		t.Errorf("another agent: %q", got)
+	}
+	srv.tabs.update(id, func(r *store.TabRecord) bool { r.Kind = "claude"; return true })
 	srv.spend.Set(spend.Low)
 	if got := srv.startInstructions(id); strings.Contains(got, "loose_ends") {
 		t.Errorf("on low: %q", got)

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -40,6 +42,7 @@ func TestRowSaysMostlyDone(t *testing.T) {
 	for name, set := range map[string]func(*protocol.TabInfo){
 		"working":   func(t *protocol.TabInfo) { t.State = "working" },
 		"needs you": func(t *protocol.TabInfo) { t.NeedsYou = "Which one?" },
+		"decision":  func(t *protocol.TabInfo) { t.Attention = []protocol.Attention{{Source: "decisions", Mark: "◆"}} },
 		"flagged":   func(t *protocol.TabInfo) { t.Look = "Which one?" },
 	} {
 		tabs := looseEndTabs(twoEnds...)
@@ -47,6 +50,23 @@ func TestRowSaysMostlyDone(t *testing.T) {
 		if got := mostlyDone(tabs[4]); got != 0 {
 			t.Errorf("%s: %d show", name, got)
 		}
+	}
+}
+
+// One whose program has started again has no state, and still has them.
+func TestLooseEndsOutliveARestart(t *testing.T) {
+	tabs := looseEndTabs(twoEnds...)
+	tabs[4].State, tabs[4].Since = "", 0
+	if s := strings.Join(lineTexts(sessionFacts{Tab: tabs[4], Now: sessionNow}, 60), "\n"); mostlyDone(tabs[4]) != 2 || !strings.Contains(s, "2 loose ends") {
+		t.Errorf("%d show:\n%s", mostlyDone(tabs[4]), s)
+	}
+}
+
+func TestClosingAsksAboutLooseEnds(t *testing.T) {
+	h := sessionWindow(t, "f", looseEndTabs(twoEnds...))
+	h.m.shell.session.AskClose(h.m, "f")
+	if got := h.plain(); !strings.Contains(got, "It left 2 loose ends.") {
+		t.Errorf("closes without asking:\n%s", got)
 	}
 }
 
@@ -128,6 +148,16 @@ func TestLooseEndsPopup(t *testing.T) {
 		h.press(key)
 		if got := strings.Join(sent(h), ","); got != want || h.m.shell.float != nil {
 			t.Errorf("%s sent %q, open %v", key, got, h.m.shell.float != nil)
+		}
+	}
+	h = open()
+	h.m.now = func() time.Time { return sessionNow.Add(offerArm) }
+	f := h.m.shell.float.(*looseFloat)
+	r := h.m.slotRect(f)
+	for i, want := range []string{"f finish", "f fine"} {
+		f.Mouse(h.m, BlockMouse{Kind: MousePress, Button: tea.MouseLeft, X: 3 + i*20, Y: r.H - 2})
+		if got := strings.Join(sent(h), ","); got != want {
+			t.Errorf("button %d sent %q", i, got)
 		}
 	}
 	tabs := looseEndTabs(twoEnds...)
