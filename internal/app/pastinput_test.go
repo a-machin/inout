@@ -880,6 +880,7 @@ func TestAClickAsRewindingEndsIsNotForAFloat(t *testing.T) {
 		{"esc", "pt", tallyPanelTab, pluginOpens["panel"].open},
 		{"the bar", "pt", tallyPanelTab, pluginOpens["panel"].open},
 		{"esc", "fs", shell, protocol.Message{Type: protocol.TypeShell, Tab: "fs"}},
+		{"esc from the float's other shell", "fs", shell, protocol.Message{Type: protocol.TypeShell, Tab: "fs"}},
 	} {
 		by := c.by
 		t.Run(by+", "+c.id, func(t *testing.T) {
@@ -893,13 +894,23 @@ func TestAClickAsRewindingEndsIsNotForAFloat(t *testing.T) {
 			p.tab.Keep(p.now.Add(time.Second), p.now.Add(time.Second), 80, []string{"screen 1"})
 			p.now = p.now.Add(2 * time.Second)
 			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+			if by != "esc" && by != "the bar" {
+				other := shell
+				other.ID = "f0"
+				bring(h, overlayOf("ov", "a1"), tally, other)
+				h.server(protocol.Message{Type: protocol.TypeShell, Tab: "f0"})
+				h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "f0", Rows: 20, Full: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+				if h.m.termID() != "f0" {
+					t.Fatalf("on %q", h.m.termID())
+				}
+			}
 			p.rewind(false)
 			h.server(c.open)
-			if h.m.shell.float != nil {
+			if h.m.termID() == c.id {
 				t.Fatal("it didn't wait")
 			}
 			p.now = p.now.Add(3 * time.Second)
-			if by == "esc" {
+			if by != "the bar" {
 				p.input(key("esc"))
 			} else {
 				bar := h.m.shellLayout().Bar

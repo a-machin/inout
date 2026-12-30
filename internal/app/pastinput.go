@@ -31,10 +31,7 @@ const (
 
 // forPast says what msg, which has just come, is to rewinding.
 func (m *Model) forPast(msg tea.Msg) pastInput {
-	m.pastMouse, m.leftWith, m.floatThen = pastMouse{}, leftWith{}, m.shell.float
-	if m.pastPrefix {
-		m.prefixFrom = m.termID()
-	}
+	m.pastMouse, m.leftWith, m.termThen = pastMouse{}, leftWith{}, m.termID()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 	default:
@@ -105,7 +102,7 @@ func (m *Model) waitedForPast(x, y int) bool {
 		return m.confirm.asked != ""
 	}
 	f := m.shell.float
-	return f != nil && f != m.leftPast.over && m.openTabFloat() != nil && (within(m.slotRect(f), x, y) || within(m.shellLayout().Bar, x, y))
+	return f != nil && m.openTabFloat() != nil && m.termID() != m.leftPast.tab && (within(m.slotRect(f), x, y) || within(m.shellLayout().Bar, x, y))
 }
 
 // endedStill says what msg is just after rewinding ended by itself, or didn't
@@ -228,7 +225,7 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 // elsewhere: a click on the screen's edge or a pane let go ends it too, by
 // changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
-	defer func() { m.leftPast.out, m.leftPast.over = m.now(), m.floatThen }()
+	defer func() { m.leftPast.out, m.leftPast.tab = m.now(), m.termThen }()
 	stop := func(why string) {
 		if m.notice != "" && m.notice != notice {
 			why = m.notice
@@ -271,7 +268,7 @@ const backToNow = "Back to now"
 // typing stops: they may think the past screen is still up. A session and the
 // strip under it are one place here.
 func (m *Model) prefixDone(msg tea.Msg) {
-	from := m.prefixFrom
+	from := m.termThen
 	if !m.pastPrefix || m.mode == modePrefix {
 		return
 	}
@@ -334,7 +331,7 @@ type leftPast struct {
 	at    time.Time // when it was last pressed
 	wheel time.Time // when they left, or the wheel last ran on
 	out   time.Time // when rewinding ended, however it did
-	over  Float     // the float there was then
+	tab   string    // the terminal there was then
 }
 
 const (
