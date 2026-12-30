@@ -1468,3 +1468,55 @@ func TestPaletteFindsByOtherWords(t *testing.T) {
 		t.Errorf("the best for \"away\" is %+v", res)
 	}
 }
+
+// The words people use for a thing find it, and it's what enter would do when
+// nothing is called that.
+func TestPaletteHasTheActionForEverydayWords(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	for query, want := range map[string]keys.Action{
+		"kill": keys.CloseTab, "delete": keys.CloseTab, "terminate": keys.CloseTab,
+		"diff": keys.Changes, "uncommitted": keys.Changes, "review": keys.Changes,
+		"theme": keys.Themes, "colors": keys.Themes, "cost": keys.UsageBudget,
+		"fullscreen": keys.Zoom, "maximize": keys.Zoom,
+		"continue": keys.CarryOnAt, "bookmark": keys.Pins, "upgrade": keys.ReloadTab, "clipboard": keys.CopyMode,
+		"log": keys.Timeline, "home": keys.Overview, "unread": keys.Notifications, "jot": "notes.line", "todos": keys.Board,
+	} {
+		h.m.openPalette(false)
+		typeText(h, query)
+		res := h.m.paletteResults()
+		if at := h.m.palette.sel; at >= len(res) {
+			t.Errorf("%q finds nothing", query)
+		} else if res[at].action != want {
+			t.Errorf("%q is on %q, want %q", query, res[at].label, want.Label())
+		}
+	}
+}
+
+// Letters that only turn up here and there in an action's name don't find it.
+// Its initials do.
+func TestPaletteActionsNeedMoreThanScatteredLetters(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	found := func(query string) (out []string) {
+		h.m.openPalette(false)
+		typeText(h, query)
+		for _, it := range h.m.paletteResults() {
+			if it.kind == palAction {
+				out = append(out, it.label)
+			}
+		}
+		return out
+	}
+	for query, not := range map[string]string{"theme": "Split with the project harness", "cost": "Close tab", "test": "Notes for this project",
+		"reset": "Reopen closed tab", "bug": "Stop project at % of account usage", "undo": "Focus on this project, hide others", "quit": "Ask a quick question"} {
+		if got := found(query); slices.Contains(got, not) {
+			t.Errorf("%q finds %q", query, not)
+		}
+	}
+	for query, want := range map[string]string{"cmu": "Catch me up", "ncb": "New Claude beside this", "so": "Session overview", "savethis": "Save this setup to a file"} {
+		if got := found(query); !slices.Contains(got, want) {
+			t.Errorf("%q finds %q, not %q", query, got, want)
+		}
+	}
+}
