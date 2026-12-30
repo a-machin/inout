@@ -208,7 +208,7 @@ func (m *Model) endDrag() bool {
 	m.showEdge()
 	m.shell.drag, m.shell.dragged, m.shell.list.held = BlockNone, nil, nil
 	if edge != nil && edge.moved {
-		m.changeSplits(m.splits) // even one put back, as splitsAsked has said it's coming
+		m.changeSplits(m.splits)
 	}
 	return held
 }
@@ -216,9 +216,7 @@ func (m *Model) endDrag() bool {
 // escDrag is esc while a press is kept: it ends that and nothing else, and what
 // the mouse does until the button is up counts for nothing.
 func (m *Model) escDrag() bool {
-	if d := m.heldEdge(); d != nil {
-		d.to = d.from
-	}
+	m.edgeBack()
 	if !m.endDrag() {
 		return false
 	}

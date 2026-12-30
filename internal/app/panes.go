@@ -288,7 +288,7 @@ func (m *Model) splitsArrived(msg protocol.Message) {
 		return
 	}
 	own, seen := m.splits, m.splitsSeen
-	m.splits, m.splitsTaken, m.splitsSeen = msg.Splits, m.splitsAsked, true
+	m.splits, m.splitsTaken, m.splitsSeen = m.withDragged(msg.Splits), m.splitsAsked, true
 	if seen || len(own) == 0 {
 		m.syncShow()
 		return

@@ -286,6 +286,7 @@ func TestHelpGroups(t *testing.T) {
 	rows := map[string][]helpRow{
 		"IN A SPLIT": {
 			{Keys: "ctrl+alt+h j k l", What: "move the pane's edge (hold it)"},
+			{Keys: "drag an edge", What: "the same with the mouse"},
 			{Keys: "ctrl+alt+f", What: "show only this pane, or all"},
 		},
 		"MOVING BETWEEN AREAS": {

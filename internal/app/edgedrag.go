@@ -142,7 +142,6 @@ func (m *Model) edgeTo(held *heldPress, msg tea.MouseMsg) tea.Cmd {
 	}
 	if cells != 0 && !d.moved {
 		d.moved, m.edgeClicked, m.notice = true, edgeClick{}, ""
-		m.splitsAsked++ // the server's from before this are out of date
 		m.prefixOver()
 	}
 	if d.moved {
@@ -164,7 +163,7 @@ func (m *Model) edgeTo(held *heldPress, msg tea.MouseMsg) tea.Cmd {
 			m.prefixOver()
 			m.rearrange(to)
 		}
-	case m.takesPress():
+	case m.takesPress() && m.shell.float == nil: // one opened since isn't what was clicked
 		return tea.Batch(m.mouseUnder(held.click), m.mouse(msg)) // a click on a border, as on any other
 	}
 	return nil
@@ -180,7 +179,7 @@ func (m *Model) prefixOver() {
 // edgeDue is when the panes are to follow the pointer, zero when they have.
 func (m *Model) edgeDue() time.Time {
 	d := m.heldEdge()
-	if d == nil || reflect.DeepEqual(d.to, d.now) {
+	if d == nil || reflect.DeepEqual(d.to, d.now) || !m.edgeStays(d) {
 		return time.Time{}
 	}
 	return d.shown.Add(edgeEvery)
@@ -197,6 +196,46 @@ func (m *Model) showEdge() {
 	m.splits[m.splitWith(m.focused)] = d.to
 	d.now, d.shown = d.to, m.now()
 	m.syncShow()
+}
+
+// edgeBack puts the edge being dragged back where it was pressed, even when the
+// window has changed size since or shows another tab.
+func (m *Model) edgeBack() {
+	d := m.heldEdge()
+	if d == nil {
+		return
+	}
+	i := slices.IndexFunc(m.splits, func(p layout.Panes) bool { return reflect.DeepEqual(p, d.now) })
+	if d.to = d.now; i < 0 || !d.moved {
+		return // it's another split now
+	}
+	m.splits = slices.Clone(m.splits)
+	m.splits[i] = d.from
+	d.now, d.to = d.from, d.from
+	m.syncShow()
+}
+
+// withDragged is splits, as the server has them, with the one whose edge is
+// being dragged as it's shown here: the server isn't told of that until it's
+// let go. One that has other panes now is left, which ends the drag.
+func (m *Model) withDragged(splits []layout.Panes) []layout.Panes {
+	d := m.heldEdge()
+	if d == nil || !d.moved {
+		return splits
+	}
+	splits = slices.Clone(splits)
+	for i, p := range splits {
+		if samePanes(p, d.now) {
+			splits[i] = d.now
+		}
+	}
+	return splits
+}
+
+// samePanes reports whether a and b are the same panes in the same places,
+// whatever their sizes.
+func samePanes(a, b layout.Panes) bool {
+	return a.Tab == b.Tab && a.Stacked == b.Stacked && slices.EqualFunc(a.Kids, b.Kids, samePanes)
 }
 
 // edgeLayers is layers with the edge under the pointer, or being dragged, drawn
@@ -226,6 +265,8 @@ func (m *Model) edgeLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 func (m *Model) edgeWords() string {
 	d := m.heldEdge()
 	switch {
+	case d != nil && !m.edgeStays(d):
+		return "" // the drag ends as the mouse next moves
 	case d != nil && d.stopped:
 		return edgeStopSays
 	case d != nil && d.moved:

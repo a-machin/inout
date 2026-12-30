@@ -2,6 +2,7 @@ package app
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -347,4 +348,88 @@ func TestADragIsPacedAndCatchesUp(t *testing.T) {
 	if r.asked > asked+2 {
 		t.Fatalf("%d ticks with the pointer still", r.asked-asked)
 	}
+}
+
+// Esc puts the edge back when the window has changed size since, and the bar
+// stops offering it once the edge isn't drawn.
+func TestEscPutsAnEdgeBackAfterTheWindowChangesSize(t *testing.T) {
+	h := edgeWindow(t)
+	was := h.m.splits
+	h.update(click(edgeX, 20))
+	h.update(drag(edgeX+9, 20))
+	h.srv.take()
+	h.update(tea.WindowSizeMsg{Width: 190, Height: 50})
+	if v := ansi.Strip(strings.Join(h.view(), "\n")); strings.Contains(v, edgeDragSays) {
+		t.Error("the bar still says to let go")
+	}
+	h.press("esc")
+	if !reflect.DeepEqual(h.m.splits, was) || !reflect.DeepEqual(h.srv.last(t, protocol.TypeSplits).Splits, was) {
+		t.Fatalf("splits %v, want %v", h.m.splits, was)
+	}
+}
+
+// Another window's change to another split, while an edge is held here, is
+// taken and isn't undone by letting go or by esc.
+func TestAnotherWindowsChangeDuringADragIsKept(t *testing.T) {
+	for _, end := range []string{"let go", "esc"} {
+		h := edgeWindow(t)
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(threeTabs), protocol.TabInfo{ID: "d", Name: "d", Kind: "shell"})})
+		h.update(click(edgeX, 20))
+		h.update(drag(edgeX+5, 20))
+		theirs := beside("c", "d")
+		h.server(protocol.Message{Type: protocol.TypeSplits, Splits: []layout.Panes{beside("a", "b"), theirs}, Asked: h.m.splitsAsked})
+		h.wantWide("their change came", 70, 61)
+		want := 74
+		if end == "esc" {
+			want = 65
+			h.press("esc")
+		} else {
+			h.update(release(edgeX+9, 20))
+		}
+		h.wantWide(end, want, 131-want)
+		if got := h.srv.last(t, protocol.TypeSplits).Splits; len(got) != 2 || !reflect.DeepEqual(got[1], theirs) {
+			t.Errorf("%s: the server was sent %v", end, got)
+		}
+	}
+}
+
+// A press on an edge isn't a click on a float that opens before it's let go.
+func TestAFloatOpenedOverAPressedEdgeIsntClicked(t *testing.T) {
+	h := edgeWindow(t)
+	h.update(click(edgeX, 2))
+	h.press("ctrl+b", "?")
+	if h.m.shell.float == nil {
+		t.Fatal("help isn't open")
+	}
+	h.view()
+	h.update(release(edgeX, 2))
+	if h.m.shell.float == nil {
+		t.Fatal("letting go closed the help")
+	}
+}
+
+// Nothing is due to an edge whose split has changed under it.
+func TestNoSizeIsDueOnceTheSplitChanges(t *testing.T) {
+	h := edgeWindow(t)
+	h.clocked()
+	h.update(click(edgeX, 20))
+	h.update(drag(edgeX+5, 20))
+	h.update(drag(edgeX+6, 20)) // too soon
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{threeTabs[0], threeTabs[2]}})
+	if at := h.m.edgeDue(); !at.IsZero() {
+		t.Fatalf("due at %v", at)
+	}
+}
+
+// The first click of the two may be what moves the keys to the pane.
+func TestDoubleClickingTheEdgeOfThePaneWithoutTheKeys(t *testing.T) {
+	h := edgeWindow(t)
+	h.clocked()
+	h.update(click(edgeX, 20))
+	h.update(drag(edgeX+15, 20))
+	h.update(release(edgeX+15, 20))
+	for range 2 {
+		h.clicked(edgeX+16, 20) // b's border
+	}
+	h.wantWide("a double click", 65, 66)
 }

@@ -277,6 +277,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	}
 	group("IN A SPLIT",
 		helpRow{Keys: joinKeys(" ", edges...), What: "move the pane's edge (hold it)"},
+		helpRow{Keys: "drag an edge", What: "the same with the mouse"},
 		helpRow{Keys: direct(keys.FillPanel), What: "show only this pane, or all"})
 
 	// The view's own keys are sideBlock's: the moves, and z, x and esc.
