@@ -265,7 +265,7 @@ func TestACallWithAnotherSessionsKey(t *testing.T) {
 		if m := call(lineKey, who); m.Error != "" {
 			t.Errorf("with its own: %s", m.Error)
 		}
-		if m := call(key, who); !strings.Contains(m.Error, "nothing was done") {
+		if m := call(key, who); !strings.Contains(m.Error, "may or may not have been done") {
 			t.Errorf("another's %v: %q, %s", others, m.Error, m.Data)
 		}
 		small.SetReadDeadline(time.Now().Add(100 * time.Millisecond))

@@ -122,6 +122,7 @@ type Options struct {
 type message struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Error  json.RawMessage `json:"error"`
 	Params struct {
 		RequestID json.RawMessage `json:"requestId"`
 		Meta      struct {
@@ -318,10 +319,10 @@ func (r *relay) fromClaude(line []byte) {
 func (r *relay) beWhole() {
 	r.mu.Lock()
 	was := r.server
-	r.server, r.crashed = nil, crashes
+	r.crashed = crashes
 	r.mu.Unlock()
 	if was != nil {
-		was.Close()
+		r.cut(was)
 	}
 }
 
@@ -382,7 +383,7 @@ func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
 		if waits {
 			delete(r.waiting, id)
 			r.opened = r.opened || id == r.openID
-			r.told = r.told || p.says
+			r.told = r.told || p.says && m.Error == nil
 			r.wholes = 0
 		}
 		r.mu.Unlock()
@@ -461,10 +462,11 @@ func (r *relay) connectAgain() {
 }
 
 // gaveUp is whether whole programs keep ending, so that no more is tried for until
-// Claude asks for something. What is still waiting is told so.
+// Claude asks for something. What is still waiting is told so: with nothing connected
+// that's only what waits to be sent. One that Claude's call started has that call.
 func (r *relay) gaveUp() bool {
 	r.mu.Lock()
-	if r.wholes < wholeTries {
+	if r.server != nil || r.wholes < wholeTries {
 		r.mu.Unlock()
 		return false
 	}
@@ -537,7 +539,7 @@ func (r *relay) connect() {
 		own := true
 		if key := keyOf(server); err == nil && key != "" {
 			r.mu.Lock()
-			asked := &pending{id: r.openRaw}
+			asked := &pending{id: r.openRaw, says: true}
 			r.mu.Unlock()
 			answer, own = withoutKey(answer, key, asked)
 		}
@@ -551,7 +553,9 @@ func (r *relay) connect() {
 		if !opened {
 			r.mu.Lock()
 			delete(r.waiting, r.openID)
-			r.opened, r.told = true, true
+			var m message
+			json.Unmarshal(answer, &m)
+			r.opened, r.told = true, m.Error == nil
 			r.mu.Unlock()
 			r.say(answer)
 		}

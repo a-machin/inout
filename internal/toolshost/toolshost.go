@@ -30,9 +30,11 @@ import (
 	"github.com/AaronMachin/inout/internal/version"
 )
 
-// writeWait is how long a small program may leave what it's sent unread, and
+// lostWait is before it takes another after one it had no room for, as the next may find
+// none either. writeWait is how long a small program may leave what it's sent unread, and
 // lineWait how long the server may take to have a call.
 const (
+	lostWait  = 50 * time.Millisecond
 	writeWait = 30 * time.Second
 	lineWait  = 10 * time.Second
 )
@@ -64,6 +66,11 @@ func Serve(control *net.UnixConn) error {
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
+		if errors.Is(err, fdpass.ErrLost) { // that session has its own tools, and the others go on
+			badOnes.add(time.Now(), "unknown", fmt.Errorf("being given a session: %w", err))
+			time.Sleep(lostWait)
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("being given a session: %w", err)
 		}
@@ -74,12 +81,13 @@ func Serve(control *net.UnixConn) error {
 			}
 			continue
 		}
-		if len(got) != 2 {
-			return errors.New("being given a session: it had no line")
-		}
-		line, ok := got[1].(*net.UnixConn)
-		if !ok {
-			return errors.New("being given a session: its line isn't a socket")
+		line, ok := got[len(got)-1].(*net.UnixConn)
+		if !ok || len(got) != 2 {
+			for _, c := range got {
+				c.Close()
+			}
+			badOnes.add(time.Now(), "unknown", errors.New("being given a session: it had no line"))
+			continue
 		}
 		go serve(got[0], line)
 	}

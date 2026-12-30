@@ -115,7 +115,7 @@ func TestTheOtherEndGoing(t *testing.T) {
 	}
 }
 
-// More than was asked for is refused, and none of it is left open. None is no error.
+// More than was asked for is lost, and none of it is left open. None is no error.
 func TestAnotherNumberOfConnections(t *testing.T) {
 	a, b := pair(t)
 	must(t, Send(a))
@@ -125,8 +125,8 @@ func TestAnotherNumberOfConnections(t *testing.T) {
 	x, y := pair(t)
 	before := open(t)
 	must(t, Send(a, x, y))
-	if got, err := Receive(b, 1); err == nil {
-		t.Errorf("2 were taken as %d", len(got))
+	if got, err := Receive(b, 1); !errors.Is(err, ErrLost) {
+		t.Errorf("2 were taken as %d, %v", len(got), err)
 	}
 	if after := open(t); after != before {
 		t.Errorf("%d files open, %d before", after, before)
@@ -164,5 +164,48 @@ func TestAProgramStartedHasNoneOfThem(t *testing.T) {
 				t.Errorf("file %d would be passed on (%v)", fd, err)
 			}
 		})
+	}
+}
+
+// Connections there's no room for are lost, and those after them aren't: the two
+// programs can go on.
+func TestNoRoomForOne(t *testing.T) {
+	a, b := pair(t)
+	x, y := pair(t)
+	var was syscall.Rlimit
+	must(t, syscall.Getrlimit(syscall.RLIMIT_NOFILE, &was))
+	defer syscall.Setrlimit(syscall.RLIMIT_NOFILE, &was)
+	few := was
+	few.Cur = uint64(open(t) + 40)
+	must(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &few))
+	for room := range 3 { // that many files can be opened, and it needs 3
+		must(t, Send(a, x, y))
+		var full []int
+		for {
+			fd, err := unix.Dup(0)
+			if err != nil {
+				break
+			}
+			full = append(full, fd)
+		}
+		for _, fd := range full[:room] {
+			unix.Close(fd)
+		}
+		b.SetReadDeadline(time.Now().Add(20 * time.Second))
+		got, err := Receive(b, 2)
+		for _, fd := range full[room:] {
+			unix.Close(fd)
+		}
+		if err == nil || !errors.Is(err, ErrLost) {
+			t.Fatalf("with room for %d it got %d, %v", room, len(got), err)
+		}
+		must(t, Send(a, x))
+		for got = nil; len(got) == 0; { // one that was lost can leave its byte, as if none was sent
+			if got, err = Receive(b, 2); err != nil {
+				t.Fatalf("after room for %d: %v", room, err)
+			}
+		}
+		says(t, y, got[0], "x")
+		got[0].Close()
 	}
 }

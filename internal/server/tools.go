@@ -72,7 +72,10 @@ func (c *client) tools(m protocol.Message) {
 	}
 	var line *net.UnixConn
 	var by *sharedProgram
-	if err == nil {
+	if err == nil && !c.srv.shared.enter(m.Caller) {
+		err = errNoShare
+	} else if err == nil {
+		defer c.srv.shared.leave(m.Caller)
 		line, by, err = c.srv.shared.take(c.conn, toolrelay.Session{Tab: m.Caller, Folder: a.Folder, OfferWait: a.OfferWait, Again: a.Again})
 	}
 	if err != nil {
@@ -188,11 +191,12 @@ func keyOfCall(conn net.Conn) []byte {
 }
 
 // refuseCall answers the call on conn, and reads what there is of it so the answer isn't
-// lost to a reset.
+// lost to a reset. That one isn't done, but a tool can make several, and those before it
+// may have been.
 func refuseCall(conn net.Conn, mixedUp bool) {
-	why := "This didn't come with this session's key, so nothing was done."
+	why := "This didn't come with this session's key. It may or may not have been done, so check before doing it again."
 	if mixedUp {
-		why = "InOut's tools mixed this session up with another, so nothing was done. They're being started again."
+		why = "InOut's tools mixed this session up with another, and are being started again. This may or may not have been done, so check before doing it again."
 	}
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	protocol.NewEncoder(conn).Send(protocol.Message{Type: protocol.TypeReply, Error: why})

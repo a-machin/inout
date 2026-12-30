@@ -71,13 +71,18 @@ func WithKey(line []byte, key string) []byte {
 // withoutKey is the answer to request asked with the key taken out, and whether it had
 // this one. An error can't have one, so Claude is told only that there was an error: it
 // may be another session's, and the library's repeat what was sent, key and all. A
-// tool's own errors are results, which do have it.
+// tool's own errors are results, which do have it. One to an opening request has nothing
+// of a session's in it, and is passed on: Claude goes by it, as when it says which
+// versions of the protocol there are.
 func withoutKey(line []byte, key string, asked *pending) ([]byte, bool) {
 	var m, result, meta map[string]json.RawMessage
 	if json.Unmarshal(line, &m) != nil {
 		return nil, false
 	}
 	if m["result"] == nil {
+		if asked.says && !bytes.Contains(line, []byte(key)) && !bytes.Contains(line, []byte(MetaKey)) {
+			return line, true
+		}
 		return failed(asked.id, asked.call, noKey), true
 	}
 	var has string

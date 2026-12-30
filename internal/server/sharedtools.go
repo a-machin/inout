@@ -50,6 +50,11 @@ const (
 	sharedWithin = 10 * time.Minute
 )
 
+// sharedByTab is how many sessions of one tab the program runs at once, as they all share
+// its room for open files. A tab has one, and one for each Claude that its programs start.
+// Those over it run their own tools.
+const sharedByTab = 16
+
 var errNoShare = errors.New(toolrelay.NoShare)
 
 type sharedTools struct {
@@ -59,6 +64,7 @@ type sharedTools struct {
 	mu    sync.Mutex
 	now   *sharedProgram // nil while there's none
 	ended []time.Time    // when each that ended by itself did
+	byTab map[string]int // sessions, by their tab
 	off   bool           // it isn't tried again
 }
 
@@ -78,7 +84,27 @@ type sharedProgram struct {
 }
 
 func newSharedTools(on func() bool) *sharedTools {
-	return &sharedTools{stop: make(chan struct{}), on: on}
+	return &sharedTools{stop: make(chan struct{}), on: on, byTab: map[string]int{}}
+}
+
+// enter counts one more session of tab, until leave. It's false when that would be too
+// many.
+func (t *sharedTools) enter(tab string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.byTab[tab] >= sharedByTab {
+		return false
+	}
+	t.byTab[tab]++
+	return true
+}
+
+func (t *sharedTools) leave(tab string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.byTab[tab]--; t.byTab[tab] == 0 {
+		delete(t.byTab, tab)
+	}
 }
 
 // take gives the program a session, whose small program is on the other end of

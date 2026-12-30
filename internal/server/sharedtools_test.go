@@ -473,3 +473,67 @@ func TestToolsConnectingAgainGiveNoInstructions(t *testing.T) {
 		t.Error("a session that has just started isn't")
 	}
 }
+
+// One with no room for more files refuses the sessions it can't take, which have their
+// own. It goes on running, and so do the sessions it has.
+func TestASharedProgramWithNoRoomForMore(t *testing.T) {
+	was := sharedWait
+	sharedWait = 2 * time.Second
+	defer func() { sharedWait = was }()
+	runs := sharedBy(t, "ulimit -n 24; "+becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	srv.callsBy["notes-path"] = func(string, int, json.RawMessage) (any, error) { return "there", nil }
+	first := toolsOf(t, dial, ids["agent"], "/")
+	refused := ""
+	var held []net.Conn
+	for refused == "" && len(held) < sharedByTab-2 {
+		nc := dial()
+		defer nc.Close()
+		refused, _ = askOver(nc, ids["agent"], "/")
+		held = append(held, nc)
+	}
+	if refused != toolrelay.NoShare {
+		t.Errorf("the last is told %q", refused)
+	}
+	if n := len(runs()); n != 1 {
+		t.Errorf("%d were started", n)
+	}
+	srv.shared.mu.Lock()
+	ended := len(srv.shared.ended)
+	srv.shared.mu.Unlock()
+	if ended != 0 {
+		t.Errorf("it ended %d times", ended)
+	}
+	for _, nc := range held {
+		nc.Close()
+	}
+	eventually(t, busy, "the first to have room for a call", func() bool {
+		says, _ := useTool(t, first, "notes_path", nil)
+		return says == "there"
+	})
+	srv.stopTools()
+}
+
+// A tab has only so many sessions in the program at once, as every tab's share its room
+// for open files. One over that has its own, and there's room again once one has gone.
+func TestTheMostOneTabCanShare(t *testing.T) {
+	sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	var held []net.Conn
+	for n := range sharedByTab {
+		nc := dial()
+		defer nc.Close()
+		if no, err := askOver(nc, ids["agent"], "/"); no != "" || err != nil {
+			t.Fatalf("number %d is refused: %s, %v", n+1, no, err)
+		}
+		held = append(held, nc)
+	}
+	if no := askShared(dial(), ids["agent"]); no != toolrelay.NoShare {
+		t.Errorf("one more is told %q", no)
+	}
+	held[0].Close()
+	eventually(t, busy, "room again", func() bool { return askShared(dial(), ids["agent"]) == "" })
+	srv.stopTools()
+}

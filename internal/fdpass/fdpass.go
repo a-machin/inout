@@ -18,6 +18,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ErrLost is that what was sent couldn't be had, as when this program has no room for
+// more open files. What is sent after it can be.
+var ErrLost = errors.New("the connections that came were lost")
+
 // Pair is two Unix sockets joined to each other, which nothing else can reach.
 func Pair() (a, b *net.UnixConn, err error) {
 	syscall.ForkLock.RLock() // so no program that's being started gets them
@@ -70,7 +74,8 @@ func withFiles(conns []net.Conn, fds []int, do func([]int) error) error {
 }
 
 // Receive is the connections sent over over by the next Send, up to most of them. One
-// can have sent none. It's io.EOF when the other end has gone. After another error over is no use.
+// can have sent none. It's io.EOF when the other end has gone, and ErrLost when only those
+// are lost. After another error over is no use.
 func Receive(over *net.UnixConn, most int) ([]net.Conn, error) {
 	raw, err := over.SyscallConn()
 	if err != nil {
@@ -95,8 +100,11 @@ func Receive(over *net.UnixConn, most int) ([]net.Conn, error) {
 		if inner == unix.EAGAIN {
 			return false
 		}
-		if inner == nil {
+		switch inner {
+		case nil:
 			fds, inner = filesIn(rights[:size])
+		case unix.EMFILE, unix.ENFILE, unix.ENOMEM, unix.ENOBUFS:
+			inner = fmt.Errorf("%w: %w", ErrLost, inner)
 		}
 		return true
 	})
@@ -105,7 +113,7 @@ func Receive(over *net.UnixConn, most int) ([]net.Conn, error) {
 		case got == 0:
 			err = io.EOF
 		case len(fds) > most || flags&unix.MSG_CTRUNC != 0:
-			err = fmt.Errorf("more connections came than %d, or than can be open", most)
+			err = fmt.Errorf("%w: there were more than %d, or than can be open", ErrLost, most)
 		}
 	}
 	if err != nil {
@@ -148,6 +156,7 @@ func asConns(fds []int) ([]net.Conn, error) {
 		conns = append(conns, c)
 	}
 	if failed != nil {
+		failed = fmt.Errorf("%w: %w", ErrLost, failed)
 		for _, c := range conns {
 			c.Close()
 		}

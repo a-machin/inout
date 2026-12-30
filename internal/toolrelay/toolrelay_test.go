@@ -879,6 +879,9 @@ func TestAnOpeningItDoesntKnow(t *testing.T) {
 	const ping, hi, new = `{"jsonrpc":"2.0","id":"p","method":"ping"}`, `{"jsonrpc":"2.0","id":1,"method":"server/hello","params":{"a":1.50},"b":"<c>"}`, `{"jsonrpc":"2.0","method":"notifications/new"}`
 	w.claude.say(ping) // says nothing of how it opens
 	l.hears(ping)
+	const pong = `{"jsonrpc":"2.0","id":"p","result":{}}`
+	l.say(pong)
+	w.claude.hears(pong)
 	w.claude.say(hi)
 	own := w.own()
 	own.hears(hi)
@@ -899,5 +902,73 @@ func TestAMessageItDoesntKnow(t *testing.T) {
 	for _, m := range []string{`{"jsonrpc":"2.0","id":9,"result":{"z":1.50}}`, `{"jsonrpc":"2.0","method":"notifications/other"}`, `{"jsonrpc":"2.0","id":"s","method":"roots/other"}`, `{"odd":2}`} {
 		l.say(m)
 		w.claude.hears(m)
+	}
+}
+
+// A whole program that Claude's call started has that call, whatever the ones before it
+// did, so Claude is never told that nothing was done.
+func TestACallAfterManyWholeProgramsEnded(t *testing.T) {
+	const wait = 20 * time.Millisecond // it doubles each time
+	defer firstAgain.Store(firstAgain.Swap(int64(wait)))
+	w, l := opened(t)
+	l.w.Close()
+	raw, _ := json.Marshal(NoShare)
+	starts := func() *line {
+		w.inout(`{"type":"reply","error":` + string(raw) + `}`)
+		whole := w.own()
+		whole.hears(hello)
+		return whole
+	}
+	for range wholeTries {
+		starts().w.Close()
+	}
+	// The wait to connect again is under way, and Claude's call comes first.
+	w.claude.say(post)
+	whole := starts()
+	whole.say(welcome)
+	whole.hears(helloed, post)
+	time.Sleep(2 * wait << wholeTries) // it's over
+	w.claude.quiet()
+	whole.say(posted)
+	w.claude.hears(posted)
+}
+
+// A request under way when the session moves to a program of its own is answered.
+func TestAnOpeningItDoesntKnowAfterAnother(t *testing.T) {
+	w, l := start(t)
+	const ping, hi = `{"jsonrpc":"2.0","id":"p","method":"ping"}`, `{"jsonrpc":"2.0","id":1,"method":"server/hello"}`
+	w.claude.say(ping)
+	l.hears(ping)
+	w.claude.say(hi)
+	w.own().hears(hi)
+	if says := w.claude.next(); !strings.Contains(says, `"id":"p"`) {
+		t.Errorf("it says %s", says)
+	}
+}
+
+// An error to an opening request has nothing of a session's, and Claude goes by what it
+// says: which versions of the protocol there are. One that repeats a key is left out.
+// Claude hasn't been told what the tools are by either.
+func TestAnErrorToAnOpeningRequest(t *testing.T) {
+	const versions = `{"jsonrpc":"2.0","id":"probe","error":{"code":-32022,"message":"unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2027-01-01"}}}`
+	for _, c := range []struct{ asks, says, want string }{
+		{discover, versions, versions},
+		{hello, strings.Replace(versions, `"probe"`, `1`, 1), strings.Replace(versions, `"probe"`, `1`, 1)},
+		{discover, strings.Replace(versions, "2027-01-01", key, 1), ""},
+		{discover, strings.Replace(versions, "2027-01-01", MetaKey, 1), ""},
+	} {
+		w, l := start(t)
+		l.w.Close()
+		l = w.inout(strings.Replace(yes, `"1"`, `"2","key":"`+key+`"`, 1))
+		w.claude.say(c.asks)
+		l.next()
+		l.say(c.says)
+		if got := w.claude.next(); c.want != "" && got != c.want || strings.Contains(got, key) || strings.Contains(got, MetaKey) {
+			t.Errorf("for %s it's told %s", c.says, got)
+		}
+		l.w.Close()
+		if w.inout(yes); w.again {
+			t.Error("the next connection says Claude has been told what the tools are")
+		}
 	}
 }

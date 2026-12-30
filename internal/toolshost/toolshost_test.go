@@ -430,3 +430,24 @@ func TestASessionThatDoesntReadItsAnswers(t *testing.T) {
 	}
 	<-sent
 }
+
+// A session that can't be taken costs only itself: the program goes on with the others.
+func TestASessionThatCantBeTaken(t *testing.T) {
+	h := start(t)
+	other := h.give("other")
+	still := other.open()
+	a, b, err := fdpass.Pair()
+	must(t, err)
+	defer a.Close()
+	defer b.Close()
+	for _, bad := range [][]net.Conn{{a}, {a, b, a}} {
+		must(t, fdpass.Send(h.control, bad...))
+		got := use(still, "whoami")
+		other.next().answer("me")
+		says(t, got, "me")
+		next := h.give("next")
+		got = use(next.open(), "whoami")
+		next.next().answer("you")
+		says(t, got, "you")
+	}
+}
