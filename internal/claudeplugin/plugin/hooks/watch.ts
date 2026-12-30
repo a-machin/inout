@@ -237,8 +237,8 @@ async function give($: Engine, session: string, held: Held, turn: Turn, signal: 
 /** How a watcher ended: `failed` is a stream that never began, or that InOut wouldn't give. */
 type End = 'renew' | 'replaced' | 'failed' | 'other'
 
-/** What a watcher ended with, and whether it gave a delivery. */
-type Run = { end: End; delivered: boolean }
+/** What a watcher ended with, whether it gave a delivery, and whether it's a stream given up on as it said nothing. */
+type Run = { end: End; delivered: boolean; late?: boolean }
 
 /**
  * Listens for this session's deliveries and gives Claude each, once `turn` says no turn runs. It
@@ -246,7 +246,7 @@ type Run = { end: End; delivered: boolean }
  * `inout deliveries watch --session <session> --claims` and tries a stream again when that ends.
  *
  * InOut ends a stream that ran a while for the next to be opened at once. Otherwise, when a watcher ends: replaced (a
- * newer watcher took over) stops the loop; anything else (InOut going away, the tab hasn't recorded
+ * newer watcher took over) stops the loop, unless a stream it gave up on may be what did it; anything else (InOut going away, the tab hasn't recorded
  * this session yet, any other error) runs one again after a wait of 2s, doubling to 30s, back to 2s
  * after one that delivered or ran a while. `signal` aborting ends the watcher and the loop for good.
  */
@@ -260,10 +260,13 @@ export async function watchLoop($: Engine, session: string, turn: Turn, signal: 
   }
   // How many more streams may fail before the process is run: none until one has worked.
   let tries = 0
+  // A stream given up on may still reach InOut, and put out the watcher that came after it.
+  let gaveUp = false
   try {
     while (!signal.aborted) {
       const startedAt = await $.clock.now()
       let run: Run = where ? await streamOnce($, where, session, turn, signal, held) : { end: 'failed', delivered: false }
+      gaveUp ||= run.late === true
       if (run.end !== 'failed') {
         tries = STREAM_TRIES
       } else if (tries > 0) {
@@ -271,8 +274,11 @@ export async function watchLoop($: Engine, session: string, turn: Turn, signal: 
       } else {
         run = await runOnce($, session, turn, signal, held)
       }
-      if (signal.aborted || run.end === 'replaced') {
+      if (signal.aborted || (run.end === 'replaced' && !gaveUp)) {
         return
+      }
+      if (run.end === 'replaced') {
+        gaveUp = false
       }
       const ranAWhile = (await $.clock.now()) - startedAt >= RAN_A_WHILE_MS
       if (ranAWhile || run.delivered) {
@@ -333,6 +339,7 @@ async function streamOnce($: Engine, where: Where, session: string, turn: Turn, 
       const step = await Promise.race(run.end === 'failed' ? [next, aborted, late] : [next, aborted])
       if (step === 'aborted' || step === 'late') {
         // Leaving the stream closes it.
+        run.late = step === 'late'
         next.catch(() => undefined)
         void stream.return(undefined as never).catch(() => undefined)
         return run

@@ -260,6 +260,20 @@ test('back within those tries, it goes on by stream', async () => {
   expect(f.kinds()).toEqual(['stream', 'stream', 'stream'])
 })
 
+test('the program put out by a stream that was given up on is not the end of it', async () => {
+  const f = fake()
+  await settle()
+  await f.pass(FIRST_LINE_MS)
+  expect(f.last().kind).toBe('process')
+  f.last().finish({ code: 3 })
+  await settle()
+  await f.pass(FIRST_WAIT_MS)
+  expect(f.kinds()).toEqual(['stream', 'process', 'stream'])
+  // A second time it's another watcher that has the tab.
+  await f.say(f.last(), watching, { end: 'replaced' })
+  expect(f.waits()).toEqual([])
+})
+
 test('one that goes silent is ended by Claude Code\'s limit, and what was missed comes on the next', async () => {
   const f = fake()
   await settle()

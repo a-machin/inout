@@ -37,6 +37,26 @@ func TestInstallReplacesChangedFiles(t *testing.T) {
 	}
 }
 
+// A file is put in place whole: a server killed as it writes leaves no half of one.
+func TestInstallNeverWritesInPlace(t *testing.T) {
+	dir := t.TempDir()
+	p, same := filepath.Join(dir, "hooks", "watch.ts"), filepath.Join(t.TempDir(), "same")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("old"), 0o644)
+	if err := os.Link(p, same); err != nil {
+		t.Skip(err)
+	}
+	if err := Install(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(same); string(got) != "old" {
+		t.Error("the old file was written over, not replaced")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".new-*")); len(left) > 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
 func TestInstallRemovesStaleFiles(t *testing.T) {
 	dir := t.TempDir()
 	stale := filepath.Join(dir, "hooks", "gone.tsx")

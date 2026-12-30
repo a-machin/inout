@@ -4,6 +4,7 @@ package claudeplugin
 
 import (
 	"embed"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -50,6 +51,22 @@ func Installed(dir string) bool {
 	return true
 }
 
+// Current reports whether dir holds this build's mod.
+func Current(dir string) bool {
+	same := true
+	err := fs.WalkDir(embedded, "plugin", func(p string, d fs.DirEntry, err error) error {
+		rel := strings.TrimPrefix(p, "plugin/")
+		if err != nil || d.IsDir() || !shipped(rel) {
+			return err
+		}
+		want, err := embedded.ReadFile(p)
+		have, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		same = same && string(have) == string(want)
+		return err
+	})
+	return same && err == nil
+}
+
 // Install makes dir hold exactly the shipped mod: files that differ are
 // rewritten, and anything else in dir is removed.
 func Install(dir string) error {
@@ -74,7 +91,7 @@ func Install(dir string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, data, 0o644)
+		return replace(dir, dst, data)
 	})
 	if err != nil {
 		return err
@@ -102,6 +119,21 @@ func Install(dir string) error {
 		}
 	}
 	return removeEmptyDirs(dir)
+}
+
+// replace puts data at dst whole or not at all, by way of a file in dir, which the
+// next Install removes if this one is killed.
+func replace(dir, dst string, data []byte) error {
+	f, err := os.CreateTemp(dir, ".new-")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Chmod(0o644), f.Close()); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	return os.Rename(f.Name(), dst)
 }
 
 // removeEmptyDirs removes folders under root with nothing in them.

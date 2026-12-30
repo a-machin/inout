@@ -44,6 +44,7 @@ var (
 	streamPlace   = 10 * time.Second // how long the place of one told to renew is kept
 	streamRequest = 5 * time.Second  // how long a request may take to come
 	streamWrite   = 5 * time.Second
+	streamLeft    = 10 * time.Millisecond  // to find out whether a request was given up on
 	streamAgain   = 200 * time.Millisecond // after a connection couldn't be taken
 )
 
@@ -142,6 +143,13 @@ func (s *Server) serveStream(conn net.Conn, order int) {
 		st.writeAll(conn)
 		return
 	}
+	// One the mod gave up on while it was on its way here is left alone: the
+	// mod has another watcher by now, which this would put out.
+	conn.SetReadDeadline(time.Now().Add(streamLeft))
+	if _, err := in.Peek(1); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+		return
+	}
+	conn.SetReadDeadline(time.Time{})
 	st.write(map[string]any{"watching": true})
 	w := &watcher{caller: caller, session: session, claims: true, order: order, c: st}
 	s.register(tab, w)
