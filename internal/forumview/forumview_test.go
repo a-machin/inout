@@ -351,4 +351,21 @@ func TestThePostTheUserWentTo(t *testing.T) {
 	if len(srv.posted) != 1 || srv.posted[0].ReplyTo != "p1" || srv.posted[0].Text != "Navy" {
 		t.Errorf("typed at once, it answers %+v", srv.posted)
 	}
+
+	// A reply that didn't go, put back since the last read, was begun before.
+	for _, since := range []string{"", "Hm"} {
+		srv = forum()
+		m = view(t, srv, 100, 30)
+		m.show("p3")
+		press(m, "Thanks")
+		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // the answer comes below
+		run(m, m.fetch(false))
+		press(m, since)
+		m.Update(postedMsg{draft: draft{kind: "note", text: "Thanks", replyTo: "p3"}, err: errors.New("timeout")})
+		srv.goTo = "p1"
+		run(m, m.fetch(false))
+		if m.replyTo != "p3" || m.writing {
+			t.Errorf("with %q typed since, a reply that didn't go is now to %q, writing %v", since, m.replyTo, m.writing)
+		}
+	}
 }

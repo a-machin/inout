@@ -262,6 +262,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.settle()
 			case m.replyTo == msg.replyTo:
 				m.box.SetValue(msg.text + "\n" + since)
+				m.begun = true
 			default:
 				m.failed = append(m.failed, msg.draft)
 				m.status += " (it comes back after this one)"
@@ -554,7 +555,7 @@ func (m *Model) settle() {
 		d := m.failed[0]
 		m.failed = m.failed[1:]
 		m.box.SetValue(d.text)
-		m.replyTo = d.replyTo
+		m.replyTo, m.begun = d.replyTo, true // long before this, so cameFor leaves it with its post
 		m.setKind(max(slices.Index(kinds, d.kind), 0))
 		return
 	}
