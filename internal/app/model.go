@@ -325,6 +325,7 @@ type Model struct {
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
+	stray      *protocol.Runaway     // too many programs that are in no tab, nil for none
 
 	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows

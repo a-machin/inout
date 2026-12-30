@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -72,18 +73,19 @@ type programWatch struct {
 	groups map[int]string // the tab each process group was in
 	near   bool           // whether any had half too many at the last look, so the next is soon
 	over   map[string]bool
-	warned map[string]warning   // by tab, or by folder for a crowd
-	told   map[string]time.Time // when the user was last notified about each
-	ending map[string]bool      // the tabs whose programs are being stopped
+	warned map[string]warning     // by tab, or by folder for a crowd
+	told   map[string]time.Time   // when the user was last notified about each
+	tell   map[string]stoppedNote // by tab, what its Claude hasn't been told yet
+	ending map[string]bool        // the tabs whose programs are being stopped
 }
 
 func newProgramWatch() *programWatch {
 	return &programWatch{limit: machine.MostPrograms(), count: machine.Count, all: machine.Processes,
-		told: map[string]time.Time{}, ending: map[string]bool{}}
+		told: map[string]time.Time{}, tell: map[string]stoppedNote{}, ending: map[string]bool{}}
 }
 
 // warning is one that's up: n programs, all in one tab, or in a crowd that may
-// be from any of several.
+// be from any of several, or from none that can be told.
 type warning struct {
 	n    int
 	tabs []string
@@ -94,6 +96,7 @@ type warning struct {
 	// called and agent the process that ran it. None, when it can't be told.
 	is    command
 	name  string
+	key   string // its claude.CommandKey, "" when a Claude didn't run it
 	agent int
 }
 
@@ -107,7 +110,23 @@ func (w warning) id() string {
 }
 
 func (w warning) same(o warning) bool {
-	return w.n == o.n && w.id() == o.id() && slices.Equal(w.tabs, o.tabs)
+	return w.n == o.n && w.id() == o.id() && w.name == o.name && slices.Equal(w.tabs, o.tabs)
+}
+
+// stray is the biggest warning up that's for no tab, or nil.
+func (w *programWatch) stray() *protocol.Runaway {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var most *protocol.Runaway
+	for _, up := range w.warned {
+		if len(up.tabs) == 0 && (most == nil || up.n > most.Programs) {
+			most = &protocol.Runaway{Programs: up.n, Command: up.name, Folder: up.folder}
+		}
+	}
+	return most
 }
 
 // of is the warning up for tab id, for its row, or nil.
@@ -215,12 +234,16 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 				// The same command as long as there is anything much of it, so
 				// the question isn't about another by the time it's answered.
 				if left, _ := commandPrograms(has, now.agent, was.is); len(left) >= aCommand {
-					now.is, now.name = was.is, was.name
+					now.is, now.name, now.key = was.is, was.name, was.key
 				}
 			}
 			if now.is == (command{}) {
 				if _, now.is = commandPrograms(has, now.agent, command{}); now.is.pid != 0 {
-					now.name = commandName(now.is.pid)
+					args := proc.Args(now.is.pid)
+					now.name = programName(args)
+					if text, ok := claudesCommand(args); ok {
+						now.key = claude.CommandKey(text)
+					}
 				}
 			}
 		}
@@ -231,55 +254,91 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 		if err != nil || proc.Front(c.first) != 0 {
 			continue // an agent's commands have no terminal, and another app's shell does
 		}
-		now := out["in "+dir]
-		if now.folder == "" {
-			if now.tabs = agentsNear(dir, s.tabs.List()); len(now.tabs) == 0 {
-				continue
+		now, near := out["in "+dir], agentsNear(dir, s.tabs.List())
+		if len(near) == 0 {
+			// By itself, as two apps' programs in one folder are no runaway.
+			if args := proc.Args(c.first); !ofAnApp(args) {
+				out[fmt.Sprintf("group %d", c.group)] = warning{n: c.n, folder: dir, name: programName(args)}
 			}
-			now.folder = dir
+			continue
 		}
+		now.tabs, now.folder = near, dir
 		now.n += c.n
 		out["in "+dir] = now
 	}
 	return out
 }
 
-// commandName is what process pid was started as, short enough for a line.
-func commandName(pid int) string {
-	return ansi.Truncate(claude.OneLine(commandWords(proc.Args(pid))), 40, "…")
-}
-
-// commandWords is args as the user would know the command. Claude Code runs
-// each in a shell that sets itself up first and then evals it, quoted: only
-// what it evals says anything.
-func commandWords(args []string) string {
-	if len(args) == 3 && args[1] == "-c" && strings.Contains(args[2], "/shell-snapshots/") {
-		if _, rest, ok := strings.Cut(args[2], " && eval '"); ok {
-			const quote = `'"'"'`
-			var b strings.Builder
-			for {
-				part, after, _ := strings.Cut(rest, "'")
-				b.WriteString(part)
-				if !strings.HasPrefix("'"+after, quote) {
-					return shortPaths(strings.Split(b.String(), " "))
-				}
-				b.WriteByte('\'')
-				rest = after[len(quote)-1:]
-			}
+// programName is what args start, for a line that others may see and that may
+// be kept: the program, and the script's name when that's a shell or the like.
+// Everything else could hold a secret, so it's left out. It's "" when a Claude
+// ran more than one simple command, as which of them it is can't be told.
+func programName(args []string) string {
+	words := args
+	if text, evaled := claudesCommand(args); evaled {
+		text = strings.TrimSuffix(strings.TrimSpace(noRedirects.Replace(text)), "&")
+		text = goesFirst.ReplaceAllString(text, "")
+		if strings.ContainsAny(text, ";&|\n") {
+			return ""
+		}
+		words = strings.Fields(text)
+		for len(words) > 0 && setsVariable.MatchString(words[0]) {
+			words = words[1:]
 		}
 	}
-	return shortPaths(args)
-}
-
-// shortPaths is words with only the last part of each full path.
-func shortPaths(words []string) string {
-	words = slices.Clone(words)
-	for i, a := range words {
-		if filepath.IsAbs(a) {
-			words[i] = filepath.Base(a)
+	// Each word is looked at whole: the end of one that isn't plainly a path
+	// could be anything.
+	if len(words) == 0 || !plainPath.MatchString(words[0]) {
+		return ""
+	}
+	name := filepath.Base(words[0])
+	if runs := strings.TrimRight(strings.ToLower(name), "0123456789."); runsScripts[runs] && len(words) > 1 {
+		if script := words[1]; plainPath.MatchString(script) && !strings.HasPrefix(script, "-") {
+			name += " " + filepath.Base(script)
 		}
 	}
-	return strings.Join(words, " ")
+	return ansi.Truncate(name, 40, "…")
+}
+
+var (
+	noRedirects = strings.NewReplacer("2>&1", " ", ">&2", " ", "&>", ">")
+	goesFirst   = regexp.MustCompile(`^cd [A-Za-z0-9._/~-]+ *&& *`)
+	// setsVariable is a whole word that sets one: with a quote or the like in
+	// it, where the value ends can't be told.
+	setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9._/~:@%+,=-]*$`)
+	plainPath    = regexp.MustCompile(`^[A-Za-z0-9._/~-]+$`)
+	runsScripts  = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true,
+		"python": true, "node": true, "ruby": true, "perl": true}
+)
+
+// ofAnApp reports whether args start an app's own program, as a browser may
+// have hundreds. A Mac's Python is in an app too, and runs anything.
+func ofAnApp(args []string) bool {
+	return len(args) > 0 && strings.Contains(args[0], ".app/Contents/") && !strings.Contains(args[0], "/Python.app/Contents/")
+}
+
+// claudesCommand is the command that Claude Code was running with args, and
+// false when they aren't its. It runs each in a shell that sets itself up first
+// and then evals it, quoted.
+func claudesCommand(args []string) (string, bool) {
+	if len(args) != 3 || args[1] != "-c" || !strings.Contains(args[2], "/shell-snapshots/") {
+		return "", false
+	}
+	_, rest, ok := strings.Cut(args[2], " && eval '")
+	if !ok {
+		return "", false
+	}
+	const quote = `'"'"'`
+	var b strings.Builder
+	for {
+		part, after, _ := strings.Cut(rest, "'")
+		b.WriteString(part)
+		if !strings.HasPrefix("'"+after, quote) {
+			return b.String(), true
+		}
+		b.WriteByte('\'')
+		rest = after[len(quote)-1:]
+	}
 }
 
 // programsByTab is what runs in each tab, by its id, and the crowds in none.
@@ -332,7 +391,7 @@ func agentsNear(dir string, list []*Tab) []string {
 
 // crowd is n programs in one process group that no tab can be told to have
 // started, whose first has lost its parent.
-type crowd struct{ first, n int }
+type crowd struct{ first, n, group int }
 
 // programsIn is what runs in each tab: all that comes under its top process,
 // the nearest one when there are several. One whose parent has gone comes
@@ -401,7 +460,7 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 	}
 	for group, pid := range first {
 		if size[group] >= aCommand {
-			crowds = append(crowds, crowd{pid, size[group]})
+			crowds = append(crowds, crowd{pid, size[group], group})
 		}
 	}
 	in = map[string][]machine.Process{}
@@ -431,29 +490,36 @@ func (s *Server) warnOfPrograms(now warning, total int) {
 			records = append(records, r)
 		}
 	}
-	if len(records) == 0 {
-		return
+	if len(records) == 0 && len(now.tabs) > 0 {
+		return // they've closed
 	}
 	set, windows := s.tabs.cfg(), s.usersWindows()
 	icons := set.TabIcons != "off"
 	log.Printf("server: %d programs running for tabs %v, of %d on the computer", now.n, now.tabs, total)
-	text, tab := "", records[0].ID
-	if now.folder == "" {
+	text, tab := "", ""
+	if len(records) == 1 {
+		tab = records[0].ID
+	}
+	switch {
+	case len(records) == 0:
+		text = fmt.Sprintf("%d programs running in %s, ", now.n, now.folder)
+		if now.name != "" {
+			text += "started by " + now.name + ", "
+		}
+		text += "and there may be more without end. InOut can't tell what they're from, so it can't stop them."
+	case now.folder == "":
 		text = fmt.Sprintf("%s has %d programs running and may be starting more without end. ", newsWho(records[0], icons), now.n)
 		if now.id() != "" {
 			text += "InOut can stop them."
 		} else {
 			text += "Go there and press ctrl+c."
 		}
-	} else {
+	default:
 		var names []string
 		for _, r := range records {
 			names = append(names, newsWho(r, icons))
 		}
 		text = fmt.Sprintf("%d programs running in %s, and there may be more without end. They could be from %s: InOut can't tell, so it can't stop them.", now.n, now.folder, orList(names))
-		if len(records) > 1 {
-			tab = ""
-		}
 	}
 	s.record(protocol.NotifyInOut, tab, text, "InOut")
 	if limit := s.programs.limit; limit > 0 && total >= limit*9/10 && len(windows) > 0 {
@@ -465,7 +531,9 @@ func (s *Server) warnOfPrograms(now warning, total int) {
 	} else {
 		s.tellDesktop("", text)
 	}
-	s.tellMainOfPrograms(now, records)
+	if len(records) > 0 {
+		s.tellMainOfPrograms(now, records)
+	}
 }
 
 // orList is names as "a", "a or b", or "a, b or 3 more".
@@ -736,15 +804,100 @@ func (s *Server) stopRunaway(id, asked string) (int, error) {
 		if !began && len(set) < aCommand {
 			return nil
 		}
+		if t := s.tabs.Get(id); t != nil && !began {
+			// Before any is stopped, as the command's own hook can come before
+			// this has finished.
+			s.keepStopped(t.Record, up)
+		}
 		began = true
 		return set
 	})
 	log.Printf("server: the user stopped %d programs in tab %s", n, id)
 	if n == 0 {
+		s.stoppedGiven(id)
 		return 0, errNotThatCommand
 	}
 	s.lookAtPrograms()
 	return n, nil
+}
+
+// stoppedNote is what a Claude is to be told of its command that the user
+// stopped, at at, in its conversation session.
+type stoppedNote struct {
+	session, text string
+	key           string // the command's claude.CommandKey, "" when that can't be told
+	at            time.Time
+	tries         int // how often a hook has been given it
+}
+
+// stoppedTries is how often it's given with no hook saying it got through, as
+// one of an older InOut never does.
+const stoppedTries = 3
+
+// ownResult is how long the stopped command's own hook has to come before any
+// other may tell its Claude.
+const ownResult = 10 * time.Second
+
+// keepStopped keeps what r's Claude is to be told once the user has stopped
+// the command that up is about, if it was that Claude's. Otherwise all it sees
+// is that the command failed, and it may well run it again.
+func (s *Server) keepStopped(r store.TabRecord, up warning) {
+	if r.Claude == nil || r.Claude.PID != up.agent {
+		return
+	}
+	what := "a command of this session's"
+	if up.name != "" {
+		what = `"` + up.name + `"`
+	}
+	text := fmt.Sprintf("The user stopped %s in InOut, as it was starting programs without end (%d were running). Don't run it again as it is.", what, up.n)
+	w := s.programs
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.tell[r.ID] = stoppedNote{session: r.Claude.ID, text: text, key: up.key, at: time.Now()}
+}
+
+// stoppedFor is what hook e of tab's Claude is to say of a command that was
+// stopped, "" for nothing. It goes with the command's own result, to the
+// subagent if one ran it, or else with whatever the Claude is next sent, but
+// never on a Stop, as that would start it off again.
+func (s *Server) stoppedFor(tab string, e claude.Event) string {
+	w := s.programs
+	if w == nil {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	x, ok := w.tell[tab]
+	if !ok {
+		return ""
+	}
+	if e.SessionID != "" && x.session != "" && e.SessionID != x.session {
+		delete(w.tell, tab) // another conversation, which never ran it
+		return ""
+	}
+	switch {
+	case e.Name == "PostToolUseFailure" && x.key != "" && e.Failed == x.key:
+	case e.AgentID != "":
+		return ""
+	case e.Name == "PostToolUseFailure" && e.ToolName == "Bash": // Claude Code may have reworded it, as it does a pipe
+	case e.Name == "UserPromptSubmit" && !claude.IsClosingAsk(e.Prompt):
+	case (e.Name == "PostToolUse" || e.Name == "PostToolUseFailure") && time.Since(x.at) >= ownResult:
+	default:
+		return ""
+	}
+	if x.tries++; x.tries < stoppedTries {
+		w.tell[tab] = x
+	} else {
+		delete(w.tell, tab)
+	}
+	return s.spend.Text(spend.StoppedCommand, x.text, x.text)
+}
+
+// stoppedGiven is that tab's Claude has been told, or has nothing to be told.
+func (s *Server) stoppedGiven(tab string) {
+	s.programs.mu.Lock()
+	defer s.programs.mu.Unlock()
+	delete(s.programs.tell, tab)
 }
 
 var errNotThatCommand = errors.New("That command isn't running any more, so nothing was stopped")

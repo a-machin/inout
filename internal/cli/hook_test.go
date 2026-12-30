@@ -643,3 +643,11 @@ func TestHookSaysTheFolderChanged(t *testing.T) {
 		}
 	}
 }
+
+func TestHookPrintsAFailedToolsContext(t *testing.T) {
+	var out strings.Builder
+	writeOutput(&out, "PostToolUseFailure", "", hookAnswer{Context: "stopped"})
+	if got := strings.TrimSpace(out.String()); got != `{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"stopped"}}` {
+		t.Errorf("printed %s", got)
+	}
+}

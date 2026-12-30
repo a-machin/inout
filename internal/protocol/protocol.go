@@ -786,6 +786,9 @@ type Message struct {
 	Topbar []Decoration `json:"topbar,omitempty"`
 	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
 	FocusMode *Focus `json:"focusMode,omitempty"`
+	// Stray is far too many programs that are in no tab, with a tabs message,
+	// nil for none.
+	Stray *Runaway `json:"stray,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
