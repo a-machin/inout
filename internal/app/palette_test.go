@@ -1427,3 +1427,27 @@ func TestPaletteFindsActionsByTheirOldNames(t *testing.T) {
 		h.press("esc", "esc")
 	}
 }
+
+// What can't work where the user is isn't offered: a pane to take out of a
+// split with none shown, and a project's budget at the top level.
+func TestPaletteLeavesOutWhatCantWork(t *testing.T) {
+	has := func(h *harness, a keys.Action) bool {
+		h.m.openPalette(false)
+		typeText(h, a.Label())
+		return slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == a })
+	}
+	h := palWindow(t, "sd", "ab1c")
+	for _, a := range keys.All() {
+		if a.InSplitOnly() && has(h, a) {
+			t.Errorf("%q is offered with no split", a.Label())
+		}
+	}
+	h.m.openPalette(false)
+	typeText(h, "Set a usage budget") // its old name
+	if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool { return it.action == keys.UsageBudget }) {
+		t.Error("a project isn't offered a budget")
+	}
+	if top := palWindow(t, "", ""); has(top, keys.UsageBudget) {
+		t.Error("the top level is offered a budget")
+	}
+}

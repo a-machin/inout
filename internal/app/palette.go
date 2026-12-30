@@ -332,6 +332,9 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
 			continue
 		}
+		if a.InSplitOnly() && (m.nothingOpen() || m.splitWith(m.focused) < 0) || a == keys.UsageBudget && m.viewed() == "" {
+			continue // it would only say why it can't
+		}
 		stopped := 0
 		if a == keys.CarryOn {
 			if stopped = m.toCarryOn(); stopped == 0 {
