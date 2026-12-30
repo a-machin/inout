@@ -287,16 +287,7 @@ func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
 	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
-	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
-}
-
-// sendTo sends a key or paste to tab id, "" for the focused terminal.
-func (m *Model) sendTo(id string, msg protocol.Message) {
-	if id == "" {
-		m.toTerm(msg)
-		return
-	}
-	m.toTab(id, msg)
+	m.toProgram(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both

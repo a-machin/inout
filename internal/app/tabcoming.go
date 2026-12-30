@@ -210,7 +210,7 @@ func (m *Model) forTab() bool {
 // keepForTab keeps msg, a key or a paste, for the tab that's coming, and
 // reports whether it did. With a project being made, n first names another.
 func (m *Model) keepForTab(msg tea.Msg) bool {
-	if !m.forTab() {
+	if !m.forTab() || m.past != pastNo {
 		return false
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && m.shell.focus != BlockTerminal && len(m.tabTyped) == 0 {

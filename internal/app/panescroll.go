@@ -32,7 +32,7 @@ func (m *Model) paneWheel(tab string, msg tea.MouseWheelMsg) {
 	sb := m.parked[tab]
 	if sb == nil && s.wantsWheel {
 		x, y := max(msg.X-r.X-1-m.shrinkFor(w, h), 0), max(msg.Y-r.Y-1, 0)
-		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: tab, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
+		m.toProgram(tab, protocol.Message{Type: protocol.TypeWheel, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
 		return
 	}
 	if sb == nil {

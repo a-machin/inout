@@ -345,7 +345,8 @@ type Model struct {
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
-	leftPast      leftPast            // the key that left rewinding (rewind.go)
+	past          pastInput           // what the message in hand is to rewinding (pastinput.go)
+	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
@@ -518,7 +519,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noJump() // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
-	if m.forPast(msg) {
+	if m.past = m.forPast(msg); m.past == pastOver {
 		return m, nil
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
@@ -725,7 +726,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return cmd // the float's tab's or page's, or nowhere under a float
 			}
 			if m.dockKeys() {
-				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.toProgram(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 				m.nowTyping("")
 				break
 			}
@@ -744,7 +745,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.toLive()
 			m.nowTyping("")
 			if !m.keysNowhere() { // nothing open: never another project's session
-				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 			}
 		}
 	case serverMsg:

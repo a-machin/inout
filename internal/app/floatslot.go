@@ -593,7 +593,7 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	}
 	if m.openTabFloat() != nil {
 		m.toLive()
-		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+		m.toProgram("", protocol.Message{Type: protocol.TypePaste, Text: text})
 		m.drafts(tea.PasteMsg{Content: text})
 	}
 	return true, nil

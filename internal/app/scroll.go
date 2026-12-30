@@ -160,7 +160,7 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) {
 	if s := m.screens[m.termID()]; !m.offLive() && s != nil && s.wantsWheel {
 		ox, oy := m.termOrigin()
 		x, y := max(msg.X-ox-m.gutter, 0), max(msg.Y-oy, 0)
-		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: id, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
+		m.toProgram(id, protocol.Message{Type: protocol.TypeWheel, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
 		return
 	}
 	if up {

@@ -65,20 +65,6 @@ func (m *Model) startRewind() {
 	m.rewindBy(0, 0)
 }
 
-// rewindStarted follows Ash asking to rewind. When that did nothing, their
-// typing stops and says why, was being the notice before: the arrows they press
-// next would be a program's.
-func (m *Model) rewindStarted(was string) {
-	if m.copy != nil && m.copy.past != nil {
-		return
-	}
-	why := cantRewind
-	if m.notice != "" && m.notice != was {
-		why = m.notice
-	}
-	m.stopForPast(why)
-}
-
 // rewindBy asks for the screen by steps and then d on from the one shown.
 func (m *Model) rewindBy(by int, d time.Duration) {
 	p := m.copy.past
@@ -260,95 +246,6 @@ func agoText(d time.Duration) string {
 		return strconv.Itoa(s) + " s ago"
 	}
 	return strconv.Itoa(s/60) + " min " + strconv.Itoa(s%60) + " s ago"
-}
-
-// rewindGone follows msg, which ended rewinding. When Ash didn't, their typing
-// stops, and none of it is held for the program: up and enter were for the past
-// screens, and in a shell they would run the last command again.
-func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
-	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
-		m.leftPast = leftPast{key: msg.String(), at: m.now(), wheel: m.now()}
-		return
-	case tea.MouseMsg, tea.BlurMsg: // a copy dragged out, and one cut short
-		m.leftPast.wheel = m.now()
-		return
-	}
-	why := "Rewinding stopped: the session has redrawn"
-	if _, sized := msg.(tea.WindowSizeMsg); sized {
-		why = "Rewinding stopped: the window changed size"
-	}
-	if m.notice != "" && m.notice != was.notice {
-		why = m.notice
-	}
-	m.stopForPast(why)
-}
-
-// stopForPast stops Ash's typing, saying why, with nothing held for a program:
-// what they press next is for a past screen.
-func (m *Model) stopForPast(why string) {
-	if m.stoppedAt.IsZero() {
-		m.stopTyping(why)
-	}
-	m.stopped.tab, m.stopped.past = "", true
-}
-
-// leftPast is the key Ash left rewinding with.
-type leftPast struct {
-	key   string
-	at    time.Time // when it was last pressed
-	held  bool      // it has come again since
-	wheel time.Time // when they left, or the wheel last ran on
-}
-
-const (
-	// heldOn is the longest between two repeats of a key that's held down, once
-	// the first has come (enterHeld is how long that takes).
-	heldOn = 200 * time.Millisecond
-	// wheelOn is the longest between two notches of a wheel running on.
-	wheelOn = 200 * time.Millisecond
-)
-
-// forPast reports whether msg, which has just come, was still for the past
-// screens Ash has left, so it goes nowhere: the key they left with again, or
-// the wheel running on, or the wheel or a click over the sessions just after
-// rewinding ended by itself.
-func (m *Model) forPast(msg tea.Msg) bool {
-	if k, ok := msg.(tea.KeyPressMsg); ok {
-		left := m.leftPast
-		if left.key == "" {
-			return false
-		}
-		m.leftPast.key = ""
-		within, key := enterHeld, k.String()
-		if left.held {
-			within = heldOn
-		}
-		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) >= within {
-			return false
-		}
-		m.leftPast.key, m.leftPast.at, m.leftPast.held = key, m.now(), true
-		return true
-	}
-	if _, ok := msg.(tea.MouseWheelMsg); ok && m.now().Sub(m.leftPast.wheel) < wheelOn {
-		m.leftPast.wheel = m.now()
-		return true
-	}
-	if m.stoppedAt.IsZero() || !m.stopped.past {
-		return false
-	}
-	_, wheel := msg.(tea.MouseWheelMsg)
-	if _, click := msg.(tea.MouseClickMsg); !wheel && !click || m.mode != modeTab {
-		return false // a pop-up is InOut's own
-	}
-	e, f := msg.(tea.MouseMsg).Mouse(), m.shell.float
-	if m.overToast(e.X, e.Y) || !within(m.shellLayout().Term, e.X, e.Y) && (f == nil || !within(m.slotRect(f), e.X, e.Y)) {
-		return false
-	}
-	if wheel {
-		m.stoppedAt = m.now() // it may run on
-	}
-	return true
 }
 
 func (m *Model) rewindHints() []Hint {

@@ -28,7 +28,7 @@ type stoppedKeys struct {
 	msgs  []tea.Msg
 	n     int  // bytes, up to heldMax
 	chars int  // what's been typed, less what's been rubbed out
-	past  bool // they were rewinding, so the wheel and clicks stop too (forPast)
+	past  bool // they were rewinding, so the wheel and clicks stop too (pastinput.go)
 }
 
 // add holds msg, a key or a paste.
@@ -169,7 +169,7 @@ func (m *Model) sendTyped(id string, msg tea.Msg) {
 		}
 		m.sendKeyTo(id, msg)
 	case tea.PasteMsg:
-		m.sendTo(id, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+		m.toProgram(id, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 	}
 }
 
