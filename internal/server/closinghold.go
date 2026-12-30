@@ -60,6 +60,9 @@ func (s *Server) wentOn(id string, h *closingHold) (name, why string) {
 			continue
 		}
 		if !h.busy[r.ID] && s.atWork(r) {
+			if r.Claude.State == claude.NeedsYou || r.Claude.InChat() != "" {
+				return claude.OneLine(r.Name), " has a question for you"
+			}
 			return claude.OneLine(r.Name), " is on something else now"
 		}
 		if !h.drafts[r.ID] && halfTyped(t) {
@@ -70,9 +73,13 @@ func (s *Server) wentOn(id string, h *closingHold) (name, why string) {
 }
 
 // atWork reports whether r's Claude is working, or waits on the user, on
-// anything but its closing questions.
+// anything but its closing questions. A question it asked in chat counts.
 func (s *Server) atWork(r store.TabRecord) bool {
-	return r.Claude != nil && !s.answering(r) && (r.Claude.State == claude.Working || r.Claude.State == claude.NeedsYou)
+	if r.Claude == nil || s.answering(r) {
+		return false
+	}
+	state, _ := r.Claude.Shows()
+	return state == claude.Working || state == claude.NeedsYou
 }
 
 // closeSoon closes tab id, with why for the tab history: now, or once its

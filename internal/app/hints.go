@@ -325,7 +325,7 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		fits := func(room int) bool {
 			c := m.barCounts(room - ansi.StringWidth(lead) - 2)
 			if c.text == "" {
-				return m.waitingOutside() == 0 // or focus mode's count found no room
+				return m.waitingOutside().n == 0 // or focus mode's count found no room
 			}
 			return ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
 		}

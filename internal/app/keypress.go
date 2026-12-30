@@ -694,7 +694,11 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	} else if startedAgent(tab) {
 		body = "Its program stops. " + agentCarriesOn
 	}
-	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
+	says := append(closeWaits(tab, m.waitedFor(tab)), body)
+	if asksUser(tab) {
+		says = slices.Insert(says, 0, "It has "+unanswered+".")
+	}
+	body = strings.Join(says, " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
