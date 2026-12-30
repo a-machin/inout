@@ -421,7 +421,7 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 	case r.listsThemes():
 	case r.picks():
 		at := min(max(choiceAt(r, v)+count, 0), len(r.choices)-1)
-		if at != choiceAt(r, v) {
+		if at != choiceAt(r, v) || r.misfit {
 			m.placePick(r, at)
 		}
 		if m.settingsPage.inside {
