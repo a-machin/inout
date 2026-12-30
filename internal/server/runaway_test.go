@@ -48,7 +48,7 @@ func noSession(int) int { return 0 }
 func TestACrowdNobodyOwnsIsInNoTab(t *testing.T) {
 	list := append(someTabs(), many(1000, 300, 1, 999)...)
 	in, groups, crowds := programsIn(list, map[int]string{10: "a"}, nil, nil, noSession)
-	if len(in["a"]) != 5 || groups[999] != "" || !slices.Equal(crowds, []crowd{{1000, 300}}) {
+	if len(in["a"]) != 5 || groups[999] != "" || !slices.Equal(crowds, []crowd{{1000, 300, 999}}) {
 		t.Errorf("a has %d, crowds %v", len(in["a"]), crowds)
 	}
 	// A build in another app's window comes under that app.
@@ -85,18 +85,19 @@ func TestTheAgentNearestAFolder(t *testing.T) {
 	}
 }
 
-func TestACommandIsNamedAsItWasGiven(t *testing.T) {
+// The words a Claude ran are the ones its hook has, so the two can be matched.
+func TestACommandIsMatchedAsItWasGiven(t *testing.T) {
 	wrap := "source /made/up/.claude/shell-snapshots/snapshot-zsh-abc.sh 2>/dev/null || true && { \\builtin unalias -- 'which'; } && eval "
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"/bin/sh", "/made/up/loop.sh", "560"}, "sh loop.sh 560"},
-		{[]string{"/bin/zsh", "-c", wrap + "'sh /made/up/loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh loop.sh 560"},
+		{[]string{"/bin/zsh", "-c", wrap + "'sh /made/up/loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh /made/up/loop.sh 560"},
 		{[]string{"/bin/zsh", "-c", wrap + `'echo '"'"'a b'"'"' && ./loop' \< /dev/null && pwd -P >| /tmp/claude-1-cwd`}, "echo 'a b' && ./loop"},
+		{[]string{"/bin/sh", "/made/up/loop.sh"}, ""},
 		{nil, ""},
 	} {
-		if got := commandWords(c.args); got != c.want {
+		if got, _ := claudesCommand(c.args); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
 	}
@@ -511,5 +512,212 @@ func TestAClaudeThatCantBeFoundIsNotTheCommand(t *testing.T) {
 	w.srv.lookAtPrograms()
 	if up := w.srv.programs.of(w.id); up == nil || up.Programs < 700 || up.Stop != "" {
 		t.Errorf("the warning is %+v", up)
+	}
+}
+
+// stopped has the session's command stopped by the user, as far as what's
+// kept to tell its Claude goes.
+func (w *programsTest) stopped() {
+	r := w.srv.tabs.Get(w.id).Record
+	w.srv.keepStopped(r, warning{n: 565, name: "sh loop.sh", key: claude.CommandKey("sh /made/up/loop.sh"), agent: r.Claude.PID})
+}
+
+const stoppedWords = `The user stopped "sh loop.sh" in InOut, as it was starting programs without end (565 were running). Don't run it again as it is.`
+
+// The Claude whose command was stopped is told with the command's own result,
+// once it's known to have got it, on low as well.
+func TestTheClaudeIsToldItsCommandWasStopped(t *testing.T) {
+	for _, low := range []bool{false, true} {
+		w := watchPrograms(t)
+		if low {
+			w.srv.spend.Set(spend.Low)
+		}
+		fire := func(e claude.Event) hookAnswer { return lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", e) }
+		failed := claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("sh /made/up/loop.sh")}
+		if a := fire(failed); a.Context != "" || a.Stopped {
+			t.Fatalf("told of nothing: %+v", a)
+		}
+		w.stopped()
+		// Another tool that ends just before the command's own hook.
+		if a := fire(claude.Event{Name: "PostToolUse", ToolName: "Read"}); a.Stopped {
+			t.Error("told with another tool's result")
+		}
+		if a := fire(claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("make"), AgentID: "b1"}); a.Stopped {
+			t.Error("a subagent whose own command failed was told")
+		}
+		if a := fire(failed); a.Context != stoppedWords || !a.Stopped {
+			t.Errorf("low %v: told %+v", low, a)
+		}
+		if a := fire(failed); !a.Stopped {
+			t.Error("not told again though the hook never said it had got through")
+		}
+		w.srv.call(protocol.Message{Type: protocol.TypeCall, Op: "stopped-given", Caller: w.id})
+		if a := fire(failed); a.Stopped {
+			t.Error("told twice")
+		}
+	}
+}
+
+// A subagent's own command is for the subagent.
+func TestASubagentIsToldItsCommandWasStopped(t *testing.T) {
+	w := watchPrograms(t)
+	w.stopped()
+	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "PostToolUseFailure", ToolName: "Bash", Failed: claude.CommandKey("sh /made/up/loop.sh"), AgentID: "a1"}); a.Context != stoppedWords {
+		t.Errorf("told %+v", a)
+	}
+}
+
+// With no hook of the command's own, it goes with whatever the Claude is next
+// sent, and never starts or prolongs a turn.
+func TestAClaudeWithNoResultIsToldNext(t *testing.T) {
+	w := watchPrograms(t)
+	w.stopped()
+	fire := func(e claude.Event) hookAnswer { return lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", e) }
+	if a := fire(claude.Event{Name: "Stop"}); a.Block != "" || a.Stopped {
+		t.Errorf("kept going: %+v", a)
+	}
+	if a := fire(claude.Event{Name: "UserPromptSubmit", Prompt: "hello"}); !strings.Contains(a.Context, stoppedWords) {
+		t.Errorf("told %+v", a)
+	}
+	w.srv.programs.mu.Lock()
+	x := w.srv.programs.tell[w.id]
+	x.at = x.at.Add(-time.Minute)
+	w.srv.programs.tell[w.id] = x
+	w.srv.programs.mu.Unlock()
+	if a := fire(claude.Event{Name: "PostToolUse", ToolName: "Read", AgentID: "a1"}); a.Stopped {
+		t.Error("a subagent that had nothing to do with it was told")
+	}
+	if a := fire(claude.Event{Name: "PostToolUse", ToolName: "Read"}); !strings.Contains(a.Context, stoppedWords) {
+		t.Errorf("told %+v", a)
+	}
+	// Another conversation knows nothing of the command.
+	if a := lostHook(t, w.srv, w.srv.tabs, w.id, "another", claude.Event{Name: "UserPromptSubmit", Prompt: "hello"}); a.Stopped {
+		t.Error("another conversation was told")
+	}
+}
+
+// A hook of an InOut from before this never says it has told it.
+func TestItsToldOfAStopThreeTimesAtMost(t *testing.T) {
+	w := watchPrograms(t)
+	w.stopped()
+	n := 0
+	for range 6 {
+		if lostHook(t, w.srv, w.srv.tabs, w.id, "1B1", claude.Event{Name: "UserPromptSubmit", Prompt: "hello"}).Stopped {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("told %d times", n)
+	}
+}
+
+// A command that ended by itself as the user said yes wasn't stopped.
+func TestNobodyIsToldOfAStopThatFoundNothing(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(0, 0)
+	w.list = append(w.list, machine.Process{PID: 3000000, Parent: w.pid, Group: 3000000, Began: 5})
+	w.list = append(w.list, many(3000001, 700, 3000000, 3000000)...)
+	w.srv.lookAtPrograms()
+	w.srv.lookAtPrograms()
+	up := w.srv.programs.of(w.id)
+	if up == nil || up.Stop == "" {
+		t.Fatalf("no command to stop: %+v", up)
+	}
+	w.has(0, 0)
+	kept := 0
+	w.srv.programs.all = func() ([]machine.Process, error) {
+		w.srv.programs.mu.Lock()
+		defer w.srv.programs.mu.Unlock()
+		kept += len(w.srv.programs.tell)
+		return w.list, nil
+	}
+	if _, err := w.srv.stopRunaway(w.id, up.Stop); err == nil || kept > 0 {
+		t.Errorf("%v, and its Claude could have been told at %d looks", err, kept)
+	}
+}
+
+// Programs in a folder no agent works in are warned of all the same, by the
+// folder and the program's name. They're in no tab, and can't be stopped.
+func TestACrowdWhereNoAgentWorksIsWarnedOf(t *testing.T) {
+	w := watchPrograms(t)
+	c := exec.Command("/bin/sleep", "60")
+	c.Dir = t.TempDir()
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	w.has(3, 1)
+	quiet := w.list
+	w.list = append(slices.Clone(quiet), machine.Process{PID: c.Process.Pid, Parent: 1, Group: 5000000})
+	w.list = append(w.list, many(5000000, 700, 1, 5000000)...)
+	for range 4 {
+		w.srv.lookAtPrograms()
+	}
+	stray := w.srv.tabsMessage(w.srv.tabs.List()).Stray
+	if stray == nil || stray.Programs != 701 || stray.Command != "sleep" || stray.Folder == "" || stray.Stop != "" {
+		t.Fatalf("the warning is %+v", stray)
+	}
+	if w.shown() != 0 {
+		t.Error("it's put down to a session")
+	}
+	said := strings.Join(w.n.take(), "\n")
+	if strings.Count(said, "701 programs running") != 1 || !strings.Contains(said, "started by sleep") || strings.Contains(said, "1B1") {
+		t.Errorf("it says %q", said)
+	}
+	w.list = quiet
+	w.srv.lookAtPrograms()
+	if stray = w.srv.tabsMessage(w.srv.tabs.List()).Stray; stray != nil {
+		t.Errorf("still warned of: %+v", stray)
+	}
+}
+
+func TestAProgramsNameHoldsNoSecret(t *testing.T) {
+	evals := func(command string) []string {
+		return []string{"/bin/zsh", "-c", "source /made/up/shell-snapshots/a.sh && eval '" + strings.ReplaceAll(command, "'", `'"'"'`) + "' && pwd -P"}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"/bin/sh", "/made/up/loop.sh", "--key", "made-up"}, "sh loop.sh"},
+		{[]string{"/usr/bin/curl", "https://made.up/?key=1"}, "curl"},
+		{[]string{"python3", "-c", "made up"}, "python3"},
+		{[]string{"/opt/Python.app/Contents/MacOS/Python", "/made/up/loop.py"}, "Python loop.py"},
+		{[]string{"mysql", "-pmade-up"}, "mysql"},
+		{evals("sh /made/up/loop.sh 560"), "sh loop.sh"},
+		{evals("KEY=made-up OTHER=x/y ./loop.sh &"), "loop.sh"},
+		{evals(`KEY="made up" ./loop.sh &`), ""},
+		{evals("env KEY=made-up ./loop.sh"), "env"},
+		{evals("export KEY=made-up; ./loop.sh"), ""},
+		{evals("export KEY='made up; more'; ./loop.sh"), ""},
+		{evals("cd /made/up && sh loop.sh"), "sh loop.sh"},
+		{evals("(KEY=made-up ./a; ./b) &"), ""},
+		{evals("KEY+=made-up ./a"), ""},
+		{evals("a[0]=made-up ./a"), ""},
+		{evals("/made/setup.sh\nKEY=made/up ./x"), ""},
+		{evals("bash <<<made-up"), "bash"},
+		{evals("curl -H 'Authorization: made-up' https://made.up"), "curl"},
+		{evals("sh -c 'KEY=made-up ./x'"), "sh"},
+		{evals("cat <<EOF\nmade-up\nEOF"), ""},
+		{evals("(KEY=ma/deup ./a; ./b) &"), ""},
+		{evals("KEY+=ma/deup ./a"), ""},
+		{evals("a[0]=ma/deup ./a"), ""},
+		{evals("bash <<<ma/deup"), "bash"},
+		{evals("source /dev/stdin <<EOF\nmadeup\nEOF"), ""},
+		{evals("source env.sh >/dev/null 2>&1; ./loop.sh"), ""},
+		{evals("mkdir -p x && ./loop.sh"), ""},
+		{evals("sh loop.sh > out.log 2>&1 &"), "sh loop.sh"},
+		{evals("python loop.py --token made-up"), "python loop.py"},
+		{evals("https://made.up/?key=made-up"), ""},
+		{nil, ""},
+	} {
+		if got := programName(c.args); got != c.want {
+			t.Errorf("%q: %q, want %q", c.args, got, c.want)
+		}
+	}
+	if !ofAnApp([]string{"/Applications/Made Up.app/Contents/MacOS/Made Up"}) || ofAnApp([]string{"/bin/sh", "x.app/Contents/y"}) ||
+		ofAnApp([]string{"/opt/Python.app/Contents/MacOS/Python", "loop.py"}) {
+		t.Error("which are an app's own is wrong")
 	}
 }
