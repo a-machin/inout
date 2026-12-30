@@ -32,6 +32,9 @@ const (
 // forPast says what msg, which has just come, is to rewinding.
 func (m *Model) forPast(msg tea.Msg) pastInput {
 	m.pastMouse, m.leftWith = pastMouse{}, leftWith{}
+	if m.pastPrefix {
+		m.prefixFrom = m.termID()
+	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 	default:
@@ -51,7 +54,7 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 	if m.leavingStill(msg) {
 		return pastOver
 	}
-	if _, paste := msg.(tea.PasteMsg); m.mode == modePrefix && m.pastPrefix != "" && (paste || isMouse && m.overSessions(mouse.Mouse().X, mouse.Mouse().Y)) {
+	if _, paste := msg.(tea.PasteMsg); m.mode == modePrefix && m.pastPrefix && (paste || isMouse && m.overSessions(mouse.Mouse().X, mouse.Mouse().Y)) {
 		return pastOn // the prefix has left rewinding, and nothing shows it yet
 	}
 	return m.endedStill(msg)
@@ -190,7 +193,7 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 	was, notice := m.copy != nil && m.copy.past != nil, m.notice
 	cmd := m.update(msg)
 	m.past = pastNo
-	m.prefixDone()
+	m.prefixDone(msg)
 	if was && (m.copy == nil || m.copy.past == nil) {
 		m.rewindGone(notice, msg)
 	}
@@ -243,26 +246,27 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 // says so.
 const backToNow = "Back to now"
 
-// prefixFromPast notes, as the prefix is pressed, where the keys are if that was
-// at a past screen or just after one.
-func (m *Model) prefixFromPast() {
-	m.pastPrefix = ""
-	if m.past == pastOn {
-		m.pastPrefix = m.keysTab()
-	}
-}
-
-// prefixDone follows the prefix from a past screen with what came of it. When
-// it's let go, or does something that leaves the keys with the same program,
-// typing stops: Ash may think the past screen is still up.
-func (m *Model) prefixDone() {
-	if m.pastPrefix == "" || m.mode == modePrefix {
+// prefixDone follows msg, when it's what came after the prefix from a past
+// screen. Unless it moved Ash to another session or gave the keys to InOut,
+// typing stops: they may think the past screen is still up. A session and the
+// strip under it are one place here.
+func (m *Model) prefixDone(msg tea.Msg) {
+	from := m.prefixFrom
+	if !m.pastPrefix || m.mode == modePrefix {
 		return
 	}
-	if m.keysTab() == m.pastPrefix && !m.onTheWay() && !m.scopeComing() {
-		m.stopForPast(cmp.Or(m.notice, backToNow))
+	m.pastPrefix = false
+	k, isKey := msg.(tea.KeyPressMsg)
+	_, isMouse := msg.(tea.MouseMsg)
+	if m.keysTab() == "" || (isKey || isMouse) && m.termID() != from {
+		return
 	}
-	m.pastPrefix = ""
+	m.stopForPast(cmp.Or(m.notice, backToNow))
+	if a, ok := m.keymap.AfterPrefix(k.String()); isKey && ok {
+		if c, ok := m.pluginCommand(string(a)); ok {
+			m.pastSent = pastSent{plugin: c.Plugin, over: m.shell.float} // it may open something too
+		}
+	}
 }
 
 // stopForPast stops Ash's typing, saying why, with nothing held for a program:
@@ -286,8 +290,9 @@ type leftWith struct {
 	sent string // the plugin it was sent to
 }
 
-// pastSent is the plugin that some of a past screen has just gone to, which may
-// open something for Ash to type in. over is the float there was then.
+// pastSent is the plugin that has just been sent some of a past screen, or whose
+// key came after the prefix from one. It may open something for Ash to type in.
+// over is the float there was then.
 type pastSent struct {
 	plugin string
 	over   Float
@@ -297,6 +302,9 @@ type pastSent struct {
 // may have been elsewhere before, an agent may have moved the window, and
 // another plugin's float may have been waiting to open.
 func (s pastSent) opened(m *Model) bool {
+	if m.mode == modePluginInput {
+		return s.plugin != "" && m.plugInput.plugin == s.plugin
+	}
 	return s.plugin != "" && (m.shell.float != s.over && m.pluginUp() == s.plugin || m.typing())
 }
 

@@ -356,7 +356,8 @@ type Model struct {
 	pastMouse     pastMouse      // what the mouse message in hand came to with a past screen up
 	leftWith      leftWith
 	pastSent      pastSent
-	pastPrefix    string              // the tab with the keys when the prefix was pressed at a past screen, or just after one
+	pastPrefix    bool                // the prefix was pressed at a past screen, or just after one
+	prefixFrom    string              // the terminal there was before the message in hand, with that prefix pending
 	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
@@ -559,7 +560,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	grabbed := m.grab != nil
 	cmd := m.update(msg)
 	m.past = pastNo // what's sent from here on was held from before
-	m.prefixDone()
+	m.prefixDone(msg)
 	m.syncGrab()       // before anything asks what has the keys
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {

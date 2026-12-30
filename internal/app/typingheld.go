@@ -210,8 +210,7 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			return // a step through what's past, never the program's
 		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
-			m.prefixFromPast()
-			m.mode, m.popupShown = modePrefix, true // it may be a while
+			m.mode, m.popupShown, m.pastPrefix = modePrefix, true, m.past == pastOn // it may be a while
 			return
 		}
 		if a, ok := m.direct(k.String()); ok {

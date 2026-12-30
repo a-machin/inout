@@ -678,6 +678,48 @@ func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
 			press(p, "ctrl+b", "esc")
 			return p
 		},
+		"the prefix, and up out of the strip": func(t *testing.T) *pastTable {
+			p := strip(t)
+			p.rewind(false)
+			if press(p, "ctrl+b", "up"); p.m.dock.in {
+				t.Fatal("still in the strip")
+			}
+			return p
+		},
+		"the prefix, and down into the strip": func(t *testing.T) *pastTable {
+			p := strip(t)
+			p.m.dockLeave()
+			p.take()
+			p.got = nil
+			p.rewind(false)
+			if press(p, "ctrl+b", "down"); !p.m.dock.in {
+				t.Fatal("not in the strip")
+			}
+			return p
+		},
+		"the prefix, the window moved, and let go": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b")
+			p.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 40, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}})
+			if p.m.focused != "b" {
+				t.Fatal("it hasn't moved")
+			}
+			press(p, "esc")
+			return p
+		},
+		"the prefix, let go, with an earlier tab on its way": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.m.do(keys.NewTab)
+			p.m.goToTab("b")
+			p.take()
+			if p.m.forTab() || !p.m.onTheWay() {
+				t.Fatalf("for the tab %v, on its way %v", p.m.forTab(), p.m.onTheWay())
+			}
+			p.rewind(false)
+			press(p, "ctrl+b", "esc")
+			return p
+		},
 		"sent to a plugin, and another's float opens": func(t *testing.T) *pastTable {
 			p := startPastTable(t)
 			plugin(p)
@@ -737,6 +779,7 @@ func TestThePrefixFromAPastScreenStillWorks(t *testing.T) {
 		"the palette":  {":", func(m *Model) bool { return m.paletteUp() }},
 		"another tab":  {"2", func(m *Model) bool { return m.focused == "b" }},
 		"a new tab":    {"c", func(m *Model) bool { return m.forTab() }},
+		"help":         {"?", func(m *Model) bool { return m.shell.float != nil }},
 		"rewind again": {"]", func(m *Model) bool { return m.stepping() }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -747,6 +790,27 @@ func TestThePrefixFromAPastScreenStillWorks(t *testing.T) {
 				t.Errorf("done %v, typing stopped %v: %q", c.ok(p.m), !p.m.stoppedAt.IsZero(), p.m.notice)
 			}
 		})
+	}
+}
+
+// A plugin's key after the prefix opens what it opens once the server has said
+// so, and that has the keys at once. Another plugin's hasn't.
+func TestAPluginsKeyAfterThePrefixFromAPastScreen(t *testing.T) {
+	for _, plugin := range []string{"tally", "someone-else"} {
+		p := startPastTable(t)
+		info := pastPlugins
+		info.Commands = append(slices.Clone(info.Commands), protocol.PluginCommand{ID: "tally.ask", Title: "Tally: ask", Plugin: "tally", PluginName: "Tally"})
+		info.Keys = append(slices.Clone(info.Keys), protocol.PluginKey{Key: "prefix T", Command: "tally.ask"})
+		p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+		p.rewind(false)
+		p.input(key("ctrl+b"), key("T"))
+		p.m.mode, p.m.plugInput = modePluginInput, &pluginInput{plugin: plugin, tab: "a", input: NewInput("", false)}
+		if got := p.m.pastSent.opened(p.m); got != (plugin == "tally") {
+			t.Errorf("%s: its own %v, sent to %q", plugin, got, p.m.pastSent.plugin)
+		}
+		if len(p.got) != 0 {
+			t.Errorf("programs were given %v", p.got)
+		}
 	}
 }
 

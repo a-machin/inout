@@ -245,8 +245,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 
 // startPrefix goes into prefix mode, with the key popup after its delay.
 func (m *Model) startPrefix() tea.Cmd {
-	m.prefixFromPast()
-	m.mode = modePrefix
+	m.mode, m.pastPrefix = modePrefix, m.past == pastOn
 	m.prefixSeq++
 	if m.set.KeyPopup.DelayMs <= 0 {
 		m.popupShown = true
