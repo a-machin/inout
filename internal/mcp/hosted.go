@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"runtime/debug"
 	"slices"
 
@@ -38,7 +39,7 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 	m := newServer(s)
 	m.AddReceivingMiddleware(guarded(tab, conn), s.lateTools)
 	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn})
-	if errors.Is(err, io.EOF) || ctx.Err() != nil {
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 		return nil
 	}
 	return err
