@@ -153,6 +153,9 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 	if set.Name == "agent" && v.From == settings.FromDefault {
 		r.value = "" // nobody chose it, so it's said as what a session gets
 	}
+	if set.Name == "agent" {
+		r = m.agentRow(id, r)
+	}
 	bare := false // with nothing behind it in the main settings
 	switch set.Name {
 	case "about":
@@ -179,7 +182,7 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 	case settings.FromMain:
 		r.from, r.source = fromMain, "From the main settings. A change here is for this project only."
 	default:
-		if !bare {
+		if !bare && !settings.OnlyAProjects(set.Name) {
 			r.from, r.source = fromDefault, "Neither this project nor the main settings have set it."
 		}
 	}
@@ -194,6 +197,70 @@ func (m *Model) projectSettingRow(id string, set settings.Setting, v settings.Va
 		}
 	}
 	return r
+}
+
+// agentRow is r, project id's agent, to choose from the agents installed here
+// once the server has said which those are. Until then it's typed.
+func (m *Model) agentRow(id string, r settingRow) settingRow {
+	p := m.settingsPage
+	if p.agentsOf != id || p.input != nil && p.sel == (settingRow{project: id, key: r.key}).id() { // or it's being typed
+		return r
+	}
+	var there []choice
+	for _, a := range p.agents {
+		switch label := cleanWhole(a.Name); {
+		case a.Why == "":
+			there = append(there, choice{label, a.ID})
+		case a.ID == r.value && a.ID != "":
+			there = append(there, choice{label + ", " + cantStart(a), a.ID}) // it's chosen, so it's shown
+		}
+	}
+	if len(there) == 0 {
+		return r
+	}
+	r.kind, r.choices = rowChoice, there
+	if r.value == "" {
+		r.value = r.empty
+	}
+	r.empty = m.settingWords(r, r.empty)
+	return r
+}
+
+// keeps reports whether choosing what r has now does something: a project's
+// agent, which it then keeps whatever the main settings come to have.
+func (r settingRow) keeps() bool {
+	return r.key == "agent" && r.project != "" && r.picks() && !r.back
+}
+
+// cantStart is why a, which can't start, can't, in a word or two.
+func cantStart(a protocol.AgentChoice) string {
+	if a.Why == notInstalled {
+		return a.Why
+	}
+	return "can't start"
+}
+
+// askProjectAgents asks which agents a session in project id could run, for its
+// page to list.
+func (m *Model) askProjectAgents(id string) {
+	if id == "" {
+		return
+	}
+	m.agentsSeq++
+	p := m.settingsPage
+	p.agentsAsk = "page-" + agentsAsk + strconv.Itoa(m.agentsSeq)
+	if p.agentsOf != id {
+		p.agentsOf, p.agents = id, nil
+	}
+	m.send(protocol.Message{Type: protocol.TypeAgents, ID: p.agentsAsk, Project: id})
+}
+
+// projectAgentsCame is the server's answer to ask, if that's the page's.
+func (m *Model) projectAgentsCame(ask string, rows []protocol.AgentChoice) {
+	if p := m.settingsPage; p != nil && ask != "" && p.agentsAsk == ask {
+		p.agentsAsk, p.agents = "", rows
+		m.placeTook()
+	}
 }
 
 func ownText(all []settings.Value, name string) (string, bool) {

@@ -412,7 +412,7 @@ func (m *Model) themesRows(p *themesPop, top, w, shown int, idle bool, add func(
 			bg = base.Background(t.Selected)
 		}
 		mark := "  "
-		if c := m.set.Theme; r.ID == m.look.id || c.Pair() && (r.ID == c.Light || r.ID == c.Dark) {
+		if c := m.set.Theme; r.ID == m.themeOf(p.key) || p.key == "theme" && c.Pair() && (r.ID == c.Light || r.ID == c.Dark) {
 			mark = "✓ "
 		}
 		words := bg.Foreground(t.Text)

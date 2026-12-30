@@ -257,6 +257,8 @@ func (s *Server) placeCaller(pid int, id, op string) error {
 		switch {
 		case was.Answer == "":
 			return asking
+		case was.Answer == askYes && was.Tab == id:
+			return nil // said since tabHolds looked
 		case was.Answer == askNo && was.Tab == id:
 			return unplaced{errors.New(cantTell + ", and the user said it isn't, so nothing was done"), "SessionStart"}
 		}

@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
@@ -94,6 +95,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		return err
 	}
 	log.Printf("server: version %s listening on %s", version, socket)
+	if err := settingslog.Settle(paths.SettingChanges()); err != nil {
+		log.Printf("server: the list of changes to settings: %v", err)
+	}
 	// The systemd scope is made before any holder starts, so holders (which
 	// restore starts for saved tabs) are in it and outlive the terminal.
 	notify, closeBus := desktopNotify()
@@ -593,6 +597,9 @@ type Server struct {
 	// reasons, to try again on their next post; under forumTabMu.
 	forumTabMu     sync.Mutex
 	forumTabFailed map[string]bool
+	// forumGoTo is the post each project's forum tab is to open, under
+	// forumTabMu too.
+	forumGoTo map[string]forumGoTo
 	// boardTabMu is the same for a repo's board tab (see ensureBoardTab).
 	boardTabMu sync.Mutex
 	// boardNotesMu guards boardNotes, nil until first read (changeBoardNotes).
@@ -665,6 +672,8 @@ type Server struct {
 	// yesTo is each op a session is making with the user's yes to it, and
 	// yesTurns what keeps a session to one call at a time (see runFor).
 	yesTo, yesTurns sync.Map
+	// rowsBusy is the dev servers something is being done to from their rows.
+	rowsBusy sync.Map
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
@@ -774,6 +783,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
+		forumGoTo:      map[string]forumGoTo{},
 		closing:        map[string]closingTab{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},

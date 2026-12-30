@@ -207,7 +207,10 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 		if p.here != id {
 			p.drop()
 		}
-		p.here = id
+		if p.here != id {
+			p.here = id
+			m.askProjectAgents(id)
+		}
 		p.justType, p.aside = true, false
 		m.placeTook()
 		m.placeGroup(groupProject)
@@ -236,12 +239,14 @@ func (settingsPlace) Shown(m *Model) {
 	if !p.typing() {
 		p.here = m.projectHere()
 	}
+	m.askProjectAgents(p.here)
 	if p.group == groupProject && p.here == "" {
 		p.group = "Look"
 	}
 	m.settingsRead()
 	m.placeFactsRead()
 	m.readOwnUse()
+	m.readWeekly()
 	if r, ok := p.row(); p.finding() && !p.typing() && !p.inside && m.unsaved() == "" {
 		// The last search is over with, and what it found is where it's in its group.
 		m.placeGroup(cmp.Or(groupOf(r), p.group))
@@ -451,7 +456,11 @@ func (p *settingsPage) relist(best bool) {
 	case p.finding():
 		// The groups in the order of the best thing found in each.
 		found := slices.DeleteFunc(p.finder.Find(p.find.Value()), func(i int) bool { return p.rows[i].kind == rowChange || p.rows[i].key == olderKey })
-		if has := p.keyRows(p.find.Value()); len(has) > 0 {
+		has, none := p.keyRows(p.find.Value())
+		if p.noKey = none; none != "" {
+			found = nil // the rest is only like how it's written
+		}
+		if len(has) > 0 {
 			found = append(has, slices.DeleteFunc(found, func(i int) bool { return slices.Contains(has, i) })...)
 		}
 		var order []string

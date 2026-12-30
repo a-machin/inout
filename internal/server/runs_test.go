@@ -127,10 +127,12 @@ func TestADaemonsWorkForAnotherSessionIsAskedAbout(t *testing.T) {
 	if len(srv.asksByTab()[ids["agent"]]) == 0 {
 		t.Fatal("the question went by itself")
 	}
-	win = pipeClient(t, srv) // the first is dropped, as it read nothing meanwhile
-	win.greetAsking()
 	answerApart(t, win, "y")
+	// It keeps trying meanwhile, which once had the user asked again.
 	eventually(t, busy, "the yes", func() bool { return srv.placeCaller(pid, ids["agent"], "forum-read") == nil })
+	if n := questionsUp(srv); n != 0 {
+		t.Errorf("%d questions are up after a yes", n)
+	}
 	must(t, srv.placeCaller(pid, tab, "forum-read")) // nor is its own session shut out
 }
 

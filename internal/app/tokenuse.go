@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -133,6 +134,34 @@ func (m *Model) readOwnUse() {
 		}
 		return nil
 	}})
+}
+
+// readWeekly reads when the weekly suggestions last ran, for their setting's
+// row, away from the keys and the drawing.
+func (m *Model) readWeekly() {
+	var last run.Last
+	var failed error // as in readOwnUse: the server makes the file, so there may be none yet
+	m.later(fileWork{apart: true, do: func() error {
+		last, failed = run.ReadLast()
+		return nil
+	}, then: func(m *Model, _ error) tea.Cmd {
+		if failed == nil {
+			m.weekly = &last
+		}
+		return nil
+	}})
+}
+
+// saysMore is what's said of setting r after what it's for, "" for nothing.
+func (m *Model) saysMore(r settingRow) string {
+	switch {
+	case r.project != "":
+	case r.key == tokenUseSetting:
+		return m.ownUse
+	case r.key == "improvements.enabled" && m.weekly != nil:
+		return m.weekly.Says(m.now(), m.settingsPage.set)
+	}
+	return ""
 }
 
 // summarise asks for the session's summary once, as the user's own asking

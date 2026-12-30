@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // sessionKeys is what the ctrl keys people press in a session are for, as far
@@ -128,7 +129,7 @@ func (e *keyEditor) name(a keys.Action) string {
 	if name := e.label[a]; name != "" && e.rowOf(a).Group != keys.GroupUnknown {
 		return name
 	}
-	return cleanWhole(string(a)) + ", which nothing here does,"
+	return cleanWhole(settings.Shown(string(a))) + " (unknown here)"
 }
 
 // stays is what a keeps when nothing is changed.

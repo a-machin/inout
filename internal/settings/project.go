@@ -101,9 +101,14 @@ var projectOnly = []Setting{
 	{Name: "weekBudget", Label: "Stop project at % of account usage", Kind: Number, Max: 100, Step: 5, Unit: "%", Zero: "never", Applies: Now, def: 0,
 		About: "This project's usage budget: once this much of your weekly Claude usage is gone, its sessions stop. It counts your whole account's usage, not only this project's.",
 		Find:  "usage budget limit share of the week weekly tokens cost spend cap"},
-	{Name: "weekBudgetStop", Label: "How to stop at that usage", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
-		About: "Finish up first: from 2% before, each session finishes its step, commits and leaves a file to carry on from. At once: each is paused where it is, with nothing committed.",
+	{Name: "weekBudgetStop", Label: "How to stop at that usage", Kind: Pick, Choices: said("finish", "finish first", "now", "at once"), Applies: Now, def: "finish",
+		About: "Finish first: from 2% before, each session finishes its step, commits and leaves a file to carry on from. At once: each is paused where it is, with nothing committed.",
 		Find:  "how it stops usage budget graceful pause wrap up"},
+}
+
+// OnlyAProjects reports whether only a project has the setting called name.
+func OnlyAProjects(name string) bool {
+	return slices.ContainsFunc(projectOnly, func(s Setting) bool { return s.Name == name }) && !slices.ContainsFunc(List(), func(s Setting) bool { return s.Name == name })
 }
 
 // ProjectList is every setting a project can have, in the order its page
@@ -181,12 +186,21 @@ func projectSettingNamed(name string) (Setting, error) {
 	if _, ok := Named(name); ok || objectNamed(name) != "" {
 		return Setting{}, fmt.Errorf("%s can't be set for one project", name)
 	}
-	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
+	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", Shown(name))
 }
 
 // ProblemOf reports whether p is about the entry called name. Its Key may be a
 // long name cut short.
 func ProblemOf(p Problem, name string) bool { return p.Key == shown(name) }
+
+// Shown is a name from the user's settings.json as it can be said and logged:
+// one that looks like a password, pasted where a name goes, isn't.
+func Shown(name string) string {
+	if text, err := json.Marshal(name); err != nil || looksSecret != nil && looksSecret("", text) {
+		return "a name that looks like a password"
+	}
+	return shown(name)
+}
 
 // shown is a name from a file made safe to put in a line on the screen.
 func shown(name string) string {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -480,5 +481,111 @@ func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
 		if !found {
 			t.Errorf("the main page's %s doesn't say %q", label, want)
 		}
+	}
+}
+
+// What only a project can have isn't said to come from the main settings.
+func TestAProjectsBudgetIsItsOwn(t *testing.T) {
+	h := projectPage(t)
+	for _, r := range h.m.settingsPage.rows {
+		if r.project != "" && strings.HasPrefix(r.key, "weekBudget") && (ownFirst(r) != 0 || strings.Contains(r.source, "main settings")) {
+			t.Errorf("%s is under %q, and says %q", r.label, headMain, r.source)
+		}
+	}
+}
+
+// A description has a button that saves it, for a hand on the mouse.
+func TestADescriptionIsSavedByAClick(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "What it's for")
+	h.press("enter")
+	if h.m.settingsPage.box == nil {
+		t.Fatal("no box opened")
+	}
+	typeText(h, "Panes for all")
+	clickOn(t, h, " Save ", 2)
+	set := wantSet(t, h, "about", "Panes for all", false)
+	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: set.ID})
+	if strings.Contains(h.m.notice, "closed") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// agentsAre answers the page's question of which agents a session in the
+// project could run.
+func agentsAre(t *testing.T, h *harness, rows ...protocol.AgentChoice) {
+	t.Helper()
+	p := h.m.settingsPage
+	if p.agentsAsk == "" || p.agentsOf != "p" {
+		t.Fatalf("the page asked %q about %q", p.agentsAsk, p.agentsOf)
+	}
+	h.server(protocol.Message{Type: protocol.TypeAgents, ID: p.agentsAsk, Agents: rows})
+}
+
+func TestAProjectsAgentIsChosenFromThoseInstalled(t *testing.T) {
+	claude, codex := protocol.AgentChoice{ID: "claude", Name: "Claude"}, protocol.AgentChoice{ID: "codex", Name: "Codex"}
+	gone := protocol.AgentChoice{ID: "codex", Name: "Codex", Why: "not installed"}
+	labels := func(r settingRow) (out []string) {
+		for _, c := range r.choices {
+			out = append(out, c.label)
+		}
+		return out
+	}
+	agentRow := func(h *harness) settingRow { goToRow(t, h, "Agent for new sessions"); return h.m.rowNow() }
+
+	h := projectPage(t)
+	if r := agentRow(h); r.kind != rowText {
+		t.Error("before the agents are here it isn't typed")
+	}
+	agentsAre(t, h, claude, codex)
+	if r := agentRow(h); r.kind != rowChoice || !slices.Equal(labels(r), []string{"Claude", "Codex"}) || r.value != "claude" {
+		t.Fatalf("it offers %q, on %v", labels(r), r.value)
+	}
+	h.srv.take()
+	h.press("enter", "down", "enter")
+	wantSet(t, h, "agent", "codex", false)
+
+	h = projectPage(t) // Claude, which it has as nobody chose one, can be chosen to stay
+	agentsAre(t, h, claude, codex)
+	agentRow(h)
+	h.srv.take()
+	h.press("left") // which has nowhere to go
+	if got := h.srv.take(); len(got) != 0 {
+		t.Errorf("left on the first of them sent %+v", got)
+	}
+	h.press("enter", "enter")
+	wantSet(t, h, "agent", "claude", false)
+	r := h.m.rowNow()
+	h.m.paletteChose(h.m.rowNow(), choiceAt(r, "claude"))
+	wantSet(t, h, "agent", "claude", false)
+
+	h = projectPage(t)
+	agentsAre(t, h, claude, gone)
+	if r := agentRow(h); !slices.Equal(labels(r), []string{"Claude"}) {
+		t.Errorf("with Codex not installed it offers %q", labels(r))
+	}
+	h = projectPage(t, own("agent", "codex"))
+	agentsAre(t, h, claude, gone)
+	if r := agentRow(h); !slices.Equal(labels(r), []string{"Claude", "Codex, not installed"}) || r.value != "codex" || !strings.HasPrefix(r.usual, "Claude") {
+		t.Errorf("with the one it has gone, it offers %q on %v, without it %q", labels(r), r.value, r.usual)
+	}
+	h = projectPage(t, own("agent", "mine"))
+	agentsAre(t, h, claude)
+	if r := agentRow(h); !slices.Equal(labels(r), []string{"Claude", "mine"}) {
+		t.Errorf("with one InOut doesn't know, it offers %q", labels(r))
+	}
+
+	// The model is still typed, and so is the agent while its box is open.
+	goToRow(t, h, "Model for new sessions")
+	if r := h.m.rowNow(); r.kind != rowText {
+		t.Error("the model isn't typed")
+	}
+	h = projectPage(t)
+	agentRow(h)
+	h.press("enter")
+	typeText(h, "cod")
+	agentsAre(t, h, claude, codex)
+	if p := h.m.settingsPage; p.input == nil || !strings.HasSuffix(p.input.Value(), "cod") || h.m.rowNow().kind != rowText {
+		t.Error("the box went as the agents came")
 	}
 }

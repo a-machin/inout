@@ -158,7 +158,9 @@ func TestCarryOn(t *testing.T) {
 	for _, id := range []string{main, one, half} {
 		signOut(t, srv, ts, id)
 	}
-	hookVia(t, srv, limit, pidOf(ts, limit), claude.Event{Name: "StopFailure", SessionID: "s-1E1", Error: "rate_limit", LastMessage: "You've hit your 5-hour limit · resets " + time.Now().Add(2*time.Hour).UTC().Format("3:04pm") + " (UTC)"}) // still ahead, whenever this runs
+	// Always ahead: one that has just lifted is carried on too.
+	lifts := time.Now().UTC().Add(2 * time.Hour).Format("3:04pm")
+	hookVia(t, srv, limit, pidOf(ts, limit), claude.Event{Name: "StopFailure", SessionID: "s-1E1", Error: "rate_limit", LastMessage: "You've hit your 5-hour limit · resets " + lifts + " (UTC)"})
 	srv.keyTyped(half, uv.Key{Code: 'd', Text: "d"})
 	c := pipeClient(t, srv)
 	c.hello()
