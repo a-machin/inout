@@ -750,7 +750,7 @@ A note that's still open in the old nvim editor, from an InOut before notes were
 
 InOut's summary comes from a small Claude, which reads each turn of the tab's own Claude (not one in a float's shell) and updates the record. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are.
 
-After a turn the record also gives the session a label (`done`, `review`, `blocked` or `parked`), which the Session block shows after its state, and lights the tab purple with a line for you when Claude needed you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
+After a turn the record also gives the session a label (`done`, `review`, `blocked` or `parked`), which the Session block shows after its state, and lights the tab purple with a line for you when Claude needed you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was, and only a run you asked for says so, in the bottom bar. The small Claude's run never appears as a tab, a session to resume or a toast.
 
 ### Asks
 

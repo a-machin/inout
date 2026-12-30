@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +64,9 @@ var ErrNoTurn = errors.New("no turn in the transcript")
 func Run(j Job) (any, error) {
 	began := time.Now()
 	turn, ok, err := ReadTurn(j.Reader, j.Transcript)
+	if errors.Is(err, fs.ErrNotExist) { // Claude makes it at the first prompt
+		return nil, ErrNoTurn
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the transcript: %w", err)
 	}

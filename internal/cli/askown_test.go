@@ -46,7 +46,7 @@ func TestConfigLoadAsksInTheWindow(t *testing.T) {
 		if strings.Contains(q.Body, "Be blunt.") || !strings.Contains(q.Whole, "Be blunt.") || !strings.Contains(q.Whole, "pkill") {
 			t.Errorf("the role is in %q, or not in %q", q.Body, q.Whole)
 		}
-		if !strings.HasSuffix(q.Body, "The files show in full at v.") {
+		if !strings.HasSuffix(q.Body, "The roles show in full at v.") {
 			t.Errorf("the question doesn't say how to read the role: %q", q.Body)
 		}
 		if !q.Own || !slices.Equal(q.Changes, []string{b.computer.ConfigDir}) {
@@ -100,7 +100,7 @@ func TestConfigUndoAsksInTheWindow(t *testing.T) {
 	if !strings.Contains(q.Body, "Stop agents using pkill: off → on") || !strings.Contains(q.Body, "roles/critic.md put back") || !strings.Contains(q.Body, "before you say yes") || !strings.Contains(q.Whole, "Be kind.") || strings.Contains(q.Body, "Be kind.") {
 		t.Errorf("asked %q, whole %q", q.Body, q.Whole)
 	}
-	if !strings.HasSuffix(q.Body, "The files show in full at v.") {
+	if !strings.HasSuffix(q.Body, "What comes back shows at v.") {
 		t.Errorf("the question doesn't say how to read the role: %q", q.Body)
 	}
 	inWindow(t, "yes")
