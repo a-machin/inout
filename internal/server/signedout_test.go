@@ -158,7 +158,7 @@ func TestCarryOn(t *testing.T) {
 	for _, id := range []string{main, one, half} {
 		signOut(t, srv, ts, id)
 	}
-	hookVia(t, srv, limit, pidOf(ts, limit), claude.Event{Name: "StopFailure", SessionID: "s-1E1", Error: "rate_limit", LastMessage: "You've hit your 5-hour limit · resets 9pm (Europe/London)"})
+	hookVia(t, srv, limit, pidOf(ts, limit), claude.Event{Name: "StopFailure", SessionID: "s-1E1", Error: "rate_limit", LastMessage: "You've hit your 5-hour limit · resets " + time.Now().Add(2*time.Hour).UTC().Format("3:04pm") + " (UTC)"}) // still ahead, whenever this runs
 	srv.keyTyped(half, uv.Key{Code: 'd', Text: "d"})
 	c := pipeClient(t, srv)
 	c.hello()
