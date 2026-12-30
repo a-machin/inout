@@ -427,6 +427,10 @@ func (m *Model) barPress(x int) tea.Cmd {
 				m.leaveFocus()
 				return nil
 			}
+			if sp.away {
+				m.barChanged = m.now()
+				return m.openAway()
+			}
 			if sp.opened {
 				m.barChanged = m.now()
 				return m.awayFromHere(m.goToOpened)

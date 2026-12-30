@@ -144,6 +144,9 @@ const (
 
 	// CatchUp is the page of what waits, finished and is in progress.
 	CatchUp Action = "catch-up"
+	// Away is Catch me up as it is after a long break, at any time. It has no
+	// key of its own: Catch me up's opens it the first time.
+	Away Action = "while-away"
 
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
@@ -351,6 +354,7 @@ var labels = map[Action]string{
 	PrevSession:      "Previous session",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
+	Away:             "While you were away",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -366,7 +370,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

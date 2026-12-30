@@ -106,6 +106,7 @@ var whyNot = map[string]string{
 	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
 	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
+	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
 

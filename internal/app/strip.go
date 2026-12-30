@@ -217,6 +217,16 @@ func (m *Model) waitingCounts(room int) barCount {
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
 	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
+	if been := m.beenAway(); been != "" && !m.topShown() {
+		// With no top bar this is the only place that goes on saying it.
+		if k := m.rowKey(keys.CatchUp); k != "" && keysShown {
+			been += " " + k
+		}
+		if w := ansi.StringWidth(been); w+40 <= room {
+			out.add(lipgloss.NewStyle().Foreground(m.theme.Muted).Render(been), barSpan{away: true})
+			room -= w + 2
+		}
+	}
 	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
 		left := room
 		if decisions != "" {
@@ -368,6 +378,7 @@ type barSpan struct {
 	x, w int
 	cmd  string
 	jump bool
+	away bool // opens what happened while Ash was away
 	// opened goes to what an agent has just opened.
 	opened bool
 	// leave ends focus mode.

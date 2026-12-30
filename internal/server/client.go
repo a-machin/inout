@@ -345,6 +345,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
 		c.srv.sendAsksTo(c)
+		c.srv.sendAwayTo(c)
 	case protocol.TypeAct:
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
@@ -421,7 +422,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.history(m)
 	case protocol.TypeActive:
 		// The window A is scrolling or searching in is the one in use.
-		c.srv.used(c)
+		c.srv.usedByHand(c)
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeClosedTabs:
@@ -688,6 +689,24 @@ func (c *client) handle(m protocol.Message) bool {
 		// Reads every project's forum file: never on the reader.
 		go func() {
 			c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		}()
+	case protocol.TypeAway:
+		// Reads every project's files and asks git: never on the reader.
+		if !c.srv.begin() {
+			return true
+		}
+		go func() {
+			defer c.srv.wg.Done()
+			if a := m.Away; a != nil {
+				c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayIn(a.From, a.To, a.None)})
+				return
+			}
+			c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayPage()})
+			// No longer to be offered. This window hears it too: the key that
+			// opened the page may have had it offered again.
+			for _, w := range c.srv.windows() {
+				w.send(protocol.Message{Type: protocol.TypeAway})
+			}
 		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)
