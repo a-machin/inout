@@ -1,6 +1,6 @@
 package app
 
-// This file is who is waiting for whom: a page of what sessions wait for
+// This file is what sessions are waiting for: a page of what sessions wait for
 // (inout wait), each under what it waits for, so the one thing that holds the
 // most up is at the top.
 
