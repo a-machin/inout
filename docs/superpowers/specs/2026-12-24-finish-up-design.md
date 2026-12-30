@@ -26,7 +26,7 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 ```
 
 - **Keys on it:** enter goes to the session, `c` lets them carry on once he has said yes, `a` asks sessions that have started working since, esc closes. All are clickable in the bottom bar.
-- **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything. The question says how many are working and which, what being told costs, and which can't be asked. For carrying on it says how many start and which projects have their budget lifted. See "An agent running it" below.
+- **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything. The question says how many are working and haven't been asked, and which, what being told costs, and which can't be asked. For carrying on it says how many start and which projects have their budget lifted. See "An agent running it" below.
 
 ## What it costs
 
@@ -125,9 +125,10 @@ Ask every working session to finish up and stop?
 Each finishes the step it's on, commits it and says where it got to.
 Nothing is closed, and you can let them carry on. Being told is about
 265 tokens each, 95 more for a main agent, and finishing takes what's left of
-the step and a commit.
+the step and a commit. An idle main agent is only told if something wakes it
+in the next 15 minutes.
 
-3 are working now: Import recipes, Login page, Photo upload.
+3 are working and haven't been asked: Import recipes, Login page, Photo upload.
 ```
 
 - **On a no, or no answer,** nobody is told and the agent hears that nothing changed. The same goes for no InOut window being open.
@@ -162,6 +163,8 @@ Our picks:
 ## Known limits
 
 - A session is counted as told when InOut answers the hook. If the hook had given up waiting (a second), it wasn't, and the row says "not finished in time".
+- An agent's yes to carrying on is checked against the budgets just before it acts. One reached in the instant between is lifted without having been named.
+- Asking every session again makes the ones a budget asked yours, so raising that budget no longer starts them. Neither the palette's question nor an agent's says so.
 - A session that works in a second folder is only checked in the last one it was in.
 
 ## When my turn comes

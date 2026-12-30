@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // The user is asked before an agent has everyone finish up, and before it lets
@@ -21,7 +22,7 @@ func TestAnAgentFinishingUpAsksFirst(t *testing.T) {
 		}
 		withState(ts, ids["bell"], "s-bell", "working")
 		_, asked, fail := yesCall(t, srv, "act", ids[by], askNo, args)
-		askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working now: bell.", "about 265 tokens each, 95 more for a main agent")
+		askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working and hasn't been asked: bell.", "about 265 tokens each, 95 more for a main agent")
 		if fail != "the user said no, so nothing was changed" || srv.finishMessage().Finish != nil {
 			t.Fatalf("a no gave %q, and asked %+v", fail, srv.finishMessage().Finish)
 		}
@@ -92,26 +93,38 @@ func TestAnAgentFinishingUpCountsOneNeverTold(t *testing.T) {
 	}
 	after(srv, finishReach+time.Hour)
 	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args)
-	askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working now: bell.")
+	askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working and hasn't been asked: bell.")
 	if fail != "" || !strings.Contains(said, "Asked 1 session") {
 		t.Errorf("a yes gave %q, %q", said, fail)
 	}
 }
 
-// Only those told that have stopped would start: not one still to be told, nor
-// a main agent that had only been left a note.
+// Only those told that have stopped would start: not one that stopped before it
+// could be told, one still working, another agent with work in the background,
+// nor a main agent that had only been left a note.
 func TestAnAgentLettingThemCarryOnCountsWhatStarts(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs")
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs", "milk", "rice")
 	withState(ts, ids["harness"], "sess-harness", claude.Done)
-	withState(ts, ids["bell"], "s-bell", claude.Working)
-	withState(ts, ids["eggs"], "s-eggs", claude.Working)
+	for _, name := range []string{"bell", "eggs", "milk", "rice"} {
+		withState(ts, ids[name], "s-"+name, claude.Working)
+	}
 	srv.finishUp()
+	withState(ts, ids["bell"], "s-bell", claude.Done)
+	withState(ts, ids["eggs"], "s-eggs", claude.Paused)
+	ts.update(ids["rice"], func(r *store.TabRecord) bool {
+		r.Kind, r.Claude, r.Said = agentKind, nil, &store.Said{State: claude.Done, Background: 1}
+		return true
+	})
 	now := srv.now()
 	srv.finish.mu.Lock()
-	for _, tab := range []string{ids["harness"], ids["bell"]} {
-		r := srv.finish.row(tab)
-		r.Told, r.Stopped, r.Does = now, now, protocol.FinishStopped
+	for _, name := range []string{"harness", "bell", "milk", "rice"} {
+		srv.finish.row(ids[name]).Told = now
 	}
+	srv.finish.row(ids["bell"]).Does = protocol.FinishStopped
+	rice := srv.finish.row(ids["rice"])
+	rice.Session, rice.Does = "", protocol.FinishStopped
+	eggs := srv.finish.row(ids["eggs"])
+	eggs.Does, eggs.Stopped, eggs.CutOff = protocol.FinishPaused, now, true
 	quiet := srv.finish.row(ids["harness"]).Quiet
 	srv.finish.mu.Unlock()
 	if !quiet {
@@ -119,4 +132,38 @@ func TestAnAgentLettingThemCarryOnCountsWhatStarts(t *testing.T) {
 	}
 	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up-undo"})
 	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", "would start: 1.")
+}
+
+// A session already asked is still working, so the question doesn't say that
+// only the others are. A no leaves what's known of who was asked as it was.
+func TestAnAgentFinishingUpLeavesOutThoseAsked(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs", "milk")
+	withState(ts, ids["bell"], "s-bell", claude.Working)
+	withState(ts, ids["milk"], "s-milk", claude.NeedsYou)
+	srv.finishUp()
+	srv.finishTell(ids["bell"], "s-bell", "PostToolUse")
+	after(srv, finishReach+time.Hour)
+	withState(ts, ids["milk"], "s-milk", claude.Done)
+	withState(ts, ids["eggs"], "s-eggs", claude.Working)
+	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up"})
+	askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working and hasn't been asked: eggs.", "only told if something wakes it")
+	srv.finish.mu.Lock()
+	defer srv.finish.mu.Unlock()
+	if srv.finish.row(ids["milk"]) == nil || srv.finish.row(ids["bell"]) == nil {
+		t.Error("a no took one that was asked away")
+	}
+}
+
+// Two sessions of one name are told apart, as when they were asked.
+func TestAnAgentLettingThemCarryOnTellsNamesApart(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs")
+	for _, name := range []string{"bell", "eggs"} {
+		withState(ts, ids[name], "s-"+name, claude.Working)
+	}
+	srv.finishUp()
+	for _, name := range []string{"bell", "eggs"} {
+		ts.update(ids[name], func(r *store.TabRecord) bool { r.Name = "Login page"; return true })
+	}
+	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up-undo"})
+	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", srv.whichTab(ts.Get(ids["bell"]).Record), srv.whichTab(ts.Get(ids["eggs"]).Record))
 }
