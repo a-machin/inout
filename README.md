@@ -961,6 +961,8 @@ In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting
 
 InOut runs alongside the floatterm, the floating terminal in nvim that InOut replaces. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
 
+A session InOut started can also stop at a question before it does anything, such as whether you trust the repo, or to sign in. It needs you too, within about 10 seconds, and its row says what it asks. InOut never answers it. A `claude` you typed in a shell yourself isn't marked until it has started.
+
 ## A question in a reply
 
 A Claude session that ends its turn by asking you something in its reply needs you, as one with a question box up does, and its row says what it asked. It counts as a question when:

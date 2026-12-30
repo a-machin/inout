@@ -307,6 +307,9 @@ func (b *Box) SetPrompt(p string) { b.opts.Prompt = p }
 // as text.
 func (b *Box) SetImageDir(dir string) { b.opts.ImageDir = dir }
 
+// SetPlaceholder changes what's shown while the box is empty.
+func (b *Box) SetPlaceholder(p string) { b.ta.Placeholder = p }
+
 // SetMaxLines changes the most rows the box grows to.
 func (b *Box) SetMaxLines(n int) {
 	b.opts.MaxLines = max(n, 1)

@@ -426,7 +426,7 @@ func (ts *Tabs) Answered(id string) {
 	var after store.TabRecord
 	answered := false
 	ts.update(id, func(r *store.TabRecord) bool {
-		if r.Claude == nil || r.Claude.State != claude.NeedsYou {
+		if r.Claude == nil || r.Claude.State != claude.NeedsYou || r.Claude.AtStart {
 			return false
 		}
 		s := claude.Answered(*r.Claude, time.Now())
@@ -538,6 +538,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 		}
 	}
 	ts.checkTurns()
+	ts.findStartAsks()
 	ts.findClaudes()
 	return true
 }
