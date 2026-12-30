@@ -207,7 +207,10 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 		if p.here != id {
 			p.drop()
 		}
-		p.here = id
+		if p.here != id {
+			p.here = id
+			m.askProjectAgents(id)
+		}
 		p.justType, p.aside = true, false
 		m.placeTook()
 		m.placeGroup(groupProject)
@@ -236,6 +239,7 @@ func (settingsPlace) Shown(m *Model) {
 	if !p.typing() {
 		p.here = m.projectHere()
 	}
+	m.askProjectAgents(p.here)
 	if p.group == groupProject && p.here == "" {
 		p.group = "Look"
 	}

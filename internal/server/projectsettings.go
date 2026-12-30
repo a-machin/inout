@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -392,8 +393,20 @@ func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmp
 	} else if err := settings.ForProject(name); err != nil {
 		return c, err
 	}
+	same := false // it's the agent its sessions get as it is, so the model is still for it
+	if name == "agent" && value != nil {
+		own, home, err := s.projectPick(id)
+		same = err == nil && own.Agent == "" && *value == cmp.Or(home.Agent, s.tabs.cfg().Agent, agent.Default)
+	}
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
+	if same {
+		model, err := settings.RawValue(paths.ProjectSettings(id), "model")
+		if err != nil {
+			return c, err
+		}
+		c.With = []settings.Move{{Name: "model", To: model}}
+	}
 	if ifEmpty { // read now, as every window's change waits for projectSetMu
 		if own, err := settings.RawValue(paths.ProjectSettings(id), name); err != nil {
 			return c, err

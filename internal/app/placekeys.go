@@ -393,7 +393,7 @@ func (m *Model) placePick(r settingRow, i int) {
 		}
 		return
 	}
-	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
+	if i < len(r.choices) && (r.misfit || m.settingsPage.inside && r.keeps() || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
 		soundChosen(r, r.choices[i].value)
 	}
@@ -421,7 +421,10 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 	case r.listsThemes():
 	case r.picks():
 		at := min(max(choiceAt(r, v)+count, 0), len(r.choices)-1)
-		if m.placePick(r, at); m.settingsPage.inside {
+		if at != choiceAt(r, v) {
+			m.placePick(r, at)
+		}
+		if m.settingsPage.inside {
 			m.settingsPage.on = at
 		}
 	case r.kind == rowNumber:

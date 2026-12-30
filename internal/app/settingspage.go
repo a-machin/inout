@@ -423,7 +423,10 @@ type settingsPage struct {
 	presses   int               // how many keys, clicks and pastes have come
 	justType  bool              // the last of them typed something, or asked for one setting
 	finder    *settings.Finder
-	find      *Input // the finding line
+	find      *Input                 // the finding line
+	agents    []protocol.AgentChoice // that agentsOf's sessions could run, as last asked with agentsAsk
+	agentsOf  string
+	agentsAsk string
 	noKey     string // what's said when a key is typed there that nothing has
 	group     string // the group in the middle when nothing is typed there
 	list      []placeLine
