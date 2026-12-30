@@ -1566,33 +1566,47 @@ func devArgv(shell string, command []string) []string {
 // portHolder says which program has port, " (node, process 123, in ~/recipe)",
 // or "" when that can't be told.
 func portHolder(port int) string {
-	on := []string{"-nP", "-iTCP:" + strconv.Itoa(port), "-sTCP:LISTEN"}
-	pid := lsof('p', append(on, "-Fp")...)
+	has := lsof("-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-Fpc")
+	pid := has['p']
 	if pid == "" {
 		return ""
 	}
-	text := " (" + cmp.Or(lsof('c', append(on, "-Fc")...), "a program") + ", process " + pid
-	if dir := folderOf(pid); dir != "" {
-		home, _ := os.UserHomeDir()
-		text += ", in " + tildePath(dir, home)
+	text := " (" + cmp.Or(has['c'], "a program") + ", process " + pid
+	if n, err := strconv.Atoi(pid); err == nil {
+		if dir := folderOf(n); dir != "" {
+			home, _ := os.UserHomeDir()
+			text += ", in " + claude.OneLine(tildePath(dir, home))
+		}
 	}
 	return text + ")"
 }
 
-// folderOf is the folder process pid is in, "" when that can't be told.
-func folderOf(pid string) string { return lsof('n', "-a", "-p", pid, "-d", "cwd", "-Fn") }
+// folderOf is the folder process pid is in, "" when that can't be told. It asks
+// the system, as lsof takes seconds on a busy computer, and a server that InOut
+// can't reach is only stopped once this is known.
+func folderOf(pid int) string {
+	dir, err := holder.ProcessCwd(pid)
+	if err != nil {
+		return ""
+	}
+	return dir
+}
 
-// lsof is the first field called letter in what lsof prints for args.
-func lsof(letter byte, args ...string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+// lsofWait is how long lsof gets, as the user waits for what it's asked for.
+var lsofWait = 3 * time.Second
+
+// lsof is what lsof prints for args, each field by its letter, the first of each.
+func lsof(args ...string) map[byte]string {
+	ctx, cancel := context.WithTimeout(context.Background(), lsofWait)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, "lsof", args...).Output()
+	has := map[byte]string{}
 	for _, line := range strings.Split(string(out), "\n") {
-		if line != "" && line[0] == letter {
-			return claude.OneLine(line[1:])
+		if line != "" && has[line[0]] == "" {
+			has[line[0]] = claude.OneLine(line[1:])
 		}
 	}
-	return ""
+	return has
 }
 
 // agreeTo keeps the user's yes to seen. One to a changed entry starts its

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -239,6 +240,25 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 	}
 	w.srv.dev.change(func(d *devSaved) { d.Runs[w.project]["web"] = &good })
 	w.press(win, "dev-stop", "web", "y")
+}
+
+// A server out of reach is only stopped once its folder is known, so that's asked of
+// the system and is the folder's whole name, however long.
+func TestAProgramsFolderIsItsWholeName(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // with no lsof, as when it takes too long
+	dir := filepath.Join(t.TempDir(), "two  spaces", strings.Repeat("a", 200), strings.Repeat("b", 200))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sleep", "60")
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	if got := folderOf(cmd.Process.Pid); !sameDir(got, dir) {
+		t.Errorf("it's in %q, not %q", got, dir)
+	}
 }
 
 // A double click on start, or a key held down, starts it once.
