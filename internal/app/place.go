@@ -654,10 +654,10 @@ func (m *Model) mayLeave(to string) bool {
 	}
 	says := upperFirst(lost) + " isn't saved. Do that again to leave without it."
 	if p.leaving && p.leavingFor == to && p.said == says { // it's still there to read
-		return !p.clicked || m.now().Sub(p.askedAt) >= doubleClick // the second of a double click is no answer
+		return true
 	}
 	p.leaving, p.leavingFor, p.said, p.kept = true, to, says, false
-	p.askedAt, p.aside = m.now(), false // moved aside, there's nowhere to read it
+	p.aside = false // moved aside, there's nowhere to read it
 	return false
 }
 
