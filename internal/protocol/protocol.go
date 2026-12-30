@@ -431,8 +431,8 @@ const (
 	// TypeSideClose, from a window, closes tab Tab's side view if it is
 	// still the one titled Title.
 	TypeSideClose = "side-close"
-	// TypeDevServer, from a window, does Op, "dev-stop" or "dev-restart", to dev
-	// server Name, a ServerInfo.Key, of project Project.
+	// TypeDevServer, from a window, does Op, "dev-start", "dev-stop" or "dev-restart", to
+	// dev server Name, a ServerInfo.Key, of project Project.
 	TypeDevServer = "dev-server"
 )
 

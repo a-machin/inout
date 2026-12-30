@@ -179,7 +179,7 @@ func TestKeysOnAServersRow(t *testing.T) {
 		{"web@/src/tags", "x", "dev-stop", "stop restart"},
 		{"web@/src/tags", "r", "dev-restart", "stop restart"},
 		{"gone", "x", "dev-stop", "stop restart"},
-		{"api", "r", "dev-restart", "start"},
+		{"api", "r", "dev-start", "start"},
 		{"api", "x", "", "start"},
 		{"api", "enter", "", "start"},
 		{"web@/src/tags", "m", "", "stop restart"},
@@ -230,7 +230,7 @@ func TestMarksOnAServersRow(t *testing.T) {
 		{"by Sam", "↻", "dev-restart", "web"},
 		{"by Sam", "×", "dev-stop", "web"},
 		{"by Sam", "by", "", "web"},
-		{"not running", "start", "dev-restart", "api"},
+		{"not running", "start", "dev-start", "api"},
 		{"not running", "not", "", "api"},
 	} {
 		y := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, c.line) })
@@ -247,5 +247,34 @@ func TestMarksOnAServersRow(t *testing.T) {
 		if m := h.srv.last(t, protocol.TypeDevServer); m.Op != c.op || m.Name != c.name {
 			t.Errorf("%s sent %+v", c.mark, m)
 		}
+	}
+}
+
+// Next and previous go by the sessions, where a server's tab is.
+func TestNextPassesOverServers(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "Sam", Tab: "a"}, protocol.ServerInfo{Name: "api", State: "off"})
+	for _, r := range h.m.shell.list.stops(h.m) {
+		if r.Kind == lrServer {
+			t.Errorf("stops at %q", r.Left)
+		}
+	}
+}
+
+// An InOut server from before the rows took keys gives no key, and a click still
+// goes to the tab.
+func TestAnOlderServersRowStillOpens(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "Sam"})
+	other := h.m.tabs[len(h.m.tabs)-1].ID
+	s := &h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers[0]
+	s.Tab, s.Key = other, ""
+	lines := strings.Split(h.plain(), "\n")
+	y := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "by Sam") })
+	if y < 0 || strings.Contains(lines[y], restartMark) {
+		t.Fatalf("drew %q", lines)
+	}
+	before, _, _ := strings.Cut(lines[y], "by Sam")
+	h.clicked(ansi.StringWidth(before), y)
+	if h.m.focused != other {
+		t.Errorf("on %q", h.m.focused)
 	}
 }

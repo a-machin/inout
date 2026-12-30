@@ -637,6 +637,8 @@ type Server struct {
 	// yesTo is each op a session is making with the user's yes to it, and
 	// yesTurns what keeps a session to one call at a time (see runFor).
 	yesTo, yesTurns sync.Map
+	// rowsBusy is the dev servers something is being done to from their rows.
+	rowsBusy sync.Map
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex

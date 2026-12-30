@@ -39,6 +39,9 @@ func (w *devWorld) press(win *testClient, op, key, choice string) (asked, told s
 
 func (w *devWorld) window() *testClient {
 	w.t.Helper()
+	was := rowAgain
+	rowAgain = 0
+	w.t.Cleanup(func() { rowAgain = was })
 	win := pipeClient(w.t, w.srv)
 	win.greetAsking()
 	return win
@@ -82,13 +85,13 @@ func TestRestartFromTheRowAsksWhatAStartWould(t *testing.T) {
 	w := devWorldWith(t)
 	w.add()
 	win := w.window()
-	if _, told := w.press(win, "dev-restart", "web", "n"); !strings.Contains(told, "ask a session to start it") || w.serverTabs() != 0 {
+	if _, told := w.press(win, "dev-start", "web", "n"); !strings.Contains(told, "ask a session to start it") || w.serverTabs() != 0 {
 		t.Fatalf("with no repo to run in, told %q", told)
 	}
 	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
 		t.Fatal(err)
 	}
-	if asked, _ := w.press(win, "dev-restart", "web", "n"); asked != "" {
+	if asked, _ := w.press(win, "dev-start", "web", "n"); asked != "" {
 		t.Fatalf("asks about what was agreed to as it was added: %q", asked)
 	}
 	first := w.shared()
@@ -111,7 +114,7 @@ func TestRestartFromTheRowAsksWhatAStartWould(t *testing.T) {
 		t.Errorf("a changed command: asks %q", asked)
 	}
 	w.press(win, "dev-stop", "web", "y")
-	if asked, _ := w.press(win, "dev-restart", "web", "n"); !strings.Contains(asked, "Start ") || !strings.Contains(asked, "--more") || w.serverTabs() != 0 {
+	if asked, _ := w.press(win, "dev-start", "web", "n"); !strings.Contains(asked, "Start ") || !strings.Contains(asked, "--more") || w.serverTabs() != 0 {
 		t.Errorf("a changed command, stopped: asks %q", asked)
 	}
 }
@@ -216,7 +219,6 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 		"InOut's own":      func(r *devRun) { r.PID, r.Began = os.Getpid(), startedAt(os.Getpid()) },
 		"its holder":       func(r *devRun) { r.PID = proc.Parent(r.PID); r.Began = startedAt(r.PID) },
 		"another's folder": func(r *devRun) { r.Dir = w.dir },
-		"gone":             func(r *devRun) { r.PID = 999999 },
 		"process 1":        func(r *devRun) { r.PID = 1 },
 	} {
 		w.srv.dev.change(func(d *devSaved) {
@@ -236,4 +238,79 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 	}
 	w.srv.dev.change(func(d *devSaved) { d.Runs[w.project]["web"] = &good })
 	w.press(win, "dev-stop", "web", "y")
+}
+
+// A double click on start, or a key held down, starts it once.
+func TestPressedTwiceARowStartsItsServerOnce(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
+		t.Fatal(err)
+	}
+	win := w.window()
+	rowAgain = time.Minute
+	for _, op := range []string{"dev-start", "dev-start", "dev-restart", "dev-restart"} {
+		win.send(protocol.Message{Type: protocol.TypeDevServer, Op: op, Project: w.project, Name: "web"})
+	}
+	eventually(t, busy, "it to start", func() bool { return w.srv.devLive(w.shared()) })
+	first := w.shared().Tab
+	win.send(protocol.Message{Type: protocol.TypeDevServer, Op: "dev-restart", Project: w.project, Name: "web"})
+	w.isUp(w.a)
+	time.Sleep(300 * time.Millisecond)
+	if w.shared().Tab != first || w.started() != 1 {
+		t.Errorf("it was started %d times", w.started())
+	}
+}
+
+// Its program can end while its tab is out of reach.
+func TestAServerThatEndedOutOfReachCanBeStarted(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	r := w.lose()
+	syscall.Kill(r.PID, syscall.SIGKILL)
+	eventually(t, busy, "it to end", func() bool { return !lostRuns(r) })
+	if got := w.must("dev-get", w.a, devArgs{Name: "web"}); got.State != devStopped || !strings.Contains(got.Text, "while InOut couldn't reach it") {
+		t.Errorf("says %q", got.Text)
+	}
+	if w.ts.isHeldAside(r.Tab) {
+		t.Error("its tab is still held aside")
+	}
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+}
+
+func TestTheRowStopsAServerWhoseListIsBroken(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if err := os.WriteFile(devListFile(w.project), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	win := w.window()
+	if _, told := w.press(win, "dev-restart", "web", "y"); !w.srv.devLive(w.shared()) || strings.HasPrefix(told, "web ") {
+		t.Errorf("restart: told %q", told)
+	}
+	if _, told := w.press(win, "dev-stop", "web", "y"); told != "web has stopped." {
+		t.Errorf("stop: told %q", told)
+	}
+}
+
+// A yes is to the command as it was asked about, so one changed meanwhile isn't run.
+func TestAListChangedDuringTheQuestionRunsNothing(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	was, win := w.shared(), w.window()
+	win.send(protocol.Message{Type: protocol.TypeDevServer, Op: "dev-restart", Project: w.project, Name: "web"})
+	q := win.next("the question", func(m protocol.Message) bool { return m.Type == protocol.TypeAsk && m.Open })
+	e := w.entry()
+	e.Command = append(e.Command, "--more")
+	if err := devservers.Write(devListFile(w.project), []devservers.Entry{e}); err != nil {
+		t.Fatal(err)
+	}
+	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "y"})
+	if m := win.next("a refusal", isType(protocol.TypeError)); !strings.Contains(m.Text, "changed while") || w.shared().Tab != was.Tab {
+		t.Errorf("told %q", m.Text)
+	}
 }

@@ -20,6 +20,10 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
+// rowAgain is how soon after a server started its row can restart it: a double
+// click, or a key held down, isn't asking for that.
+var rowAgain = 3 * time.Second
+
 // lostKillAfter is how long a server whose tab is out of reach has to end by
 // itself once it's told to, as a holder gives any program.
 var lostKillAfter = 3 * time.Second
@@ -27,13 +31,21 @@ var lostKillAfter = 3 * time.Second
 // devServer does what the user asked in window c of a dev server, and is what
 // to tell them. What needs their yes is asked in that window alone.
 func (c *client) devServer(m protocol.Message) (string, error) {
-	do := map[string]func(devAsk) (devReply, error){"dev-stop": c.srv.stopDev, "dev-restart": c.srv.restartDev}[m.Op]
+	do := map[string]func(devAsk) (devReply, error){"dev-start": c.srv.startDev, "dev-stop": c.srv.stopDev, "dev-restart": c.srv.restartDev}[m.Op]
 	if do == nil {
 		return "", errors.New("a dev server's row can't do that")
 	}
 	a, err := c.srv.devFromWindow(m)
 	if err != nil {
 		return "", err
+	}
+	one := devKey(a.project, a.key)
+	if _, busy := c.srv.rowsBusy.LoadOrStore(one, true); busy {
+		return "", nil // what they asked of it is still going, or a question is up
+	}
+	defer c.srv.rowsBusy.Delete(one)
+	if r, had := c.srv.dev.run(a.project, a.key); m.Op == "dev-restart" && had && c.srv.devLive(r) && time.Since(time.Unix(r.At, 0)) < rowAgain {
+		return "", nil
 	}
 	reply, err := do(a)
 	if errors.As(err, new(needsYes)) {
@@ -43,8 +55,14 @@ func (c *client) devServer(m protocol.Message) (string, error) {
 		}
 		q.in = c
 		var answer string
-		if answer, err = c.srv.put(q, "", 0, c.ended); err != nil || answer != askYes {
+		if answer, err = c.srv.put(q, "", 0, c.ended); err != nil || answer == askNo {
 			return "", err // they know of a no: it was them
+		}
+		if err = saidYes(answer, nil); err != nil {
+			return "", err
+		}
+		if a, err = c.srv.devFromWindow(m); err != nil { // the list may have changed meanwhile
+			return "", err
 		}
 		seen := q.about.(devSeen)
 		a.said = &seen
@@ -59,10 +77,11 @@ func (c *client) devServer(m protocol.Message) (string, error) {
 func (s *Server) devFromWindow(m protocol.Message) (devAsk, error) {
 	a := devAsk{op: m.Op, project: m.Project, user: true, by: "the user", window: true}
 	list, err := s.devServers(a.project)
-	if err != nil {
+	s.forgetDeadLost(a.project)
+	r, had := s.dev.run(a.project, m.Name)
+	if err != nil && !(m.Op == "dev-stop" && had && s.devLive(r)) {
 		return a, err
 	}
-	r, had := s.dev.run(a.project, m.Name)
 	a.Name = m.Name
 	if had {
 		a.Name = r.Entry.Name
@@ -94,7 +113,9 @@ func lostProgram(r devRun) (int, error) {
 		return 0, errors.New("didn't note which program is its own, as it was started by an older InOut")
 	}
 	not := func(why string) (int, error) { return 0, fmt.Errorf("process %d %s", pid, why) }
-	if !proc.Alive(pid) || !sameStart(startedAt(pid), r.Began) {
+	// First, as it's slow, and the rest should be true as the signal is sent.
+	dir := folderOf(strconv.Itoa(pid))
+	if !lostRuns(r) {
 		return not("isn't the program it started any more")
 	}
 	holder := proc.Parent(pid)
@@ -104,7 +125,7 @@ func lostProgram(r devRun) (int, error) {
 	if !killableProgram(pid, holder) {
 		return not("doesn't lead its own group, so others could be ended with it")
 	}
-	if dir := folderOf(strconv.Itoa(pid)); dir == "" || !sameDir(dir, r.Dir) {
+	if dir == "" || !sameDir(dir, r.Dir) {
 		return not("isn't running in the folder it was started in")
 	}
 	return pid, nil
@@ -152,6 +173,21 @@ func (s *Server) endLost(a devAsk, r devRun, why string) error {
 	s.tabs.closeHeldAside(r.Tab, why)
 	s.devEnded(r.Tab, "", "", true)
 	return nil
+}
+
+// forgetDeadLost closes the tabs of project's servers that are out of reach and
+// whose programs have ended since, so that they can be started again.
+func (s *Server) forgetDeadLost(project string) {
+	for _, r := range s.dev.runsOf(project, "") {
+		if r.PID <= 1 || r.Began == 0 || !s.devLive(r) || !s.tabs.isHeldAside(r.Tab) || lostRuns(r) {
+			continue
+		}
+		if proc.Alive(r.PID) && holds(proc.Parent(r.PID), r.Tab) {
+			continue // it's there: the clock its start is told by was put right, say
+		}
+		s.tabs.closeHeldAside(r.Tab, "its program ended while InOut couldn't reach it")
+		s.devEnded(r.Tab, "it ended while InOut couldn't reach it", "", false)
+	}
 }
 
 func lostRuns(r devRun) bool { return proc.Alive(r.PID) && sameStart(startedAt(r.PID), r.Began) }

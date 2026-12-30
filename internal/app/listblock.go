@@ -439,6 +439,9 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if ok && r.Kind == lrServer {
 		switch a {
 		case keys.CloseTab, keys.RenameTab:
+			if b.behind(m) {
+				return true, nil
+			}
 			b.reveal(m, rows)
 			m.doServer(r, map[keys.Action]string{keys.CloseTab: stopServer, keys.RenameTab: restartServer}[a])
 			return true, nil

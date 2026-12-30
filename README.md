@@ -502,7 +502,7 @@ The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, 
 
 On a server's row, enter or a click goes to its tab, `x` stops it and `r` restarts it, or starts one that isn't running. `↻`, `×` and `start` at the end of its second row do the same with the mouse. Stopping always asks you first and says who's using it. Restarting asks when somebody else is using it, or when you haven't said yes to that command in that folder. It runs again from the checkout it ran from.
 
-If InOut loses touch with a server's tab, stopping or restarting it ends the program by its process id. InOut does that only when the program still started when InOut's own did, is still held by that tab, and still runs in the folder it was started in. Otherwise it ends nothing and says why. It can't do it for a server started by an InOut from before this. A session that asks for it always needs your yes.
+If InOut loses touch with a server's tab, stopping or restarting it ends the program by its process id. InOut does that only when the program still started when InOut's own did, leads its own group, is still held by that tab, and still runs in the folder it was started in. Otherwise it ends nothing and says why. It can't do it for a server started by an InOut from before this. A session that asks for it always needs your yes.
 
 A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so. One stopped from starting a second copy is told in at most 150 tokens, or 50 on `low`, which leaves out the folder and commit.
 

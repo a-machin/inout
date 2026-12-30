@@ -55,9 +55,10 @@ func serverRows(m *Model, p protocol.ProjectInfo) []listRow {
 		if serverRuns(s) {
 			marks = restartMark + " " + stopMark
 		}
-		switch {
-		case s.Key == "": // an InOut server from before it took these
+		if s.Key == "" { // an InOut server from before it took these
 			marks = ""
+		}
+		switch {
 		case m.isTab(s.Tab):
 			row.Opens = s.Tab
 		case s.Tab != "" && (s.State == "up" || s.State == "silent"):
@@ -92,7 +93,8 @@ const (
 // What's asked of InOut's server for one, which asks the user first where it has to.
 const (
 	stopServer    = "dev-stop"
-	restartServer = "dev-restart" // or start, when it isn't running
+	restartServer = "dev-restart"
+	startServer   = "dev-start"
 )
 
 func serverRuns(s protocol.ServerInfo) bool {
@@ -109,10 +111,14 @@ func (m *Model) serverOf(r listRow) (protocol.ServerInfo, bool) {
 	return servers[i], true
 }
 
-// doServer has row r's server stopped, or started again. Stopping one that isn't
-// running does nothing.
+// doServer has row r's server stopped, or started again. One that isn't running is
+// started, and stopping it does nothing.
 func (m *Model) doServer(r listRow, op string) {
-	if s, ok := m.serverOf(r); ok && (op == restartServer || serverRuns(s)) {
+	s, ok := m.serverOf(r)
+	if op == restartServer && !serverRuns(s) {
+		op = startServer
+	}
+	if ok && (op != stopServer || serverRuns(s)) {
 		m.send(protocol.Message{Type: protocol.TypeDevServer, Op: op, Project: m.viewed(), Name: s.Key})
 	}
 }
@@ -144,7 +150,9 @@ func (b *listBlock) serverMark(m *Model, rows []listRow, i, x int) string {
 	switch {
 	case x < from || x >= w:
 		return ""
-	case r.Right == startMark || x == from:
+	case r.Right == startMark:
+		return startServer
+	case x == from:
 		return restartServer
 	case x == w-1:
 		return stopServer

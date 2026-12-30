@@ -697,6 +697,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	}
 	list, err := s.devServers(a.project)
 	s.adoptDev(a.project, list)
+	s.forgetDeadLost(a.project)
 	if op == "dev-list" {
 		return a, nil // which says it itself
 	}
