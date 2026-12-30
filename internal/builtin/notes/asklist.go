@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // askChosen takes a key on one of the Asks list's rows: Enter goes to an
@@ -118,6 +119,8 @@ func (p *plugin) askRows(tabs []tab) (rows []row, note string) {
 		var detail []string
 		if ans := p.stripOf(a.Tab); ans.text != "" {
 			detail = append(detail, ans.text)
+		} else if state[a.Tab] == "done" && p.spend.Level() == spend.Low {
+			detail = append(detail, spend.Off+", open it to read the answer")
 		}
 		if a.Kept {
 			detail = append(detail, "kept")

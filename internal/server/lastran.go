@@ -17,8 +17,12 @@ var (
 	ranWord    = regexp.MustCompile(`^[a-z][a-z:_-]*$`)
 	ranScript  = regexp.MustCompile(`^[A-Za-z][A-Za-z_-]*\.(sh|bash|zsh|py|rb|pl|php|js|mjs|ts)$`)
 	// ranSecret is a word that what follows may be the secret of.
-	ranSecret = regexp.MustCompile(`pass|pwd|secret|token|auth|login|key|cred`)
+	ranSecret = regexp.MustCompile(`pass|pwd|secret|token|auth|login|key|cred|unlock|unseal|crypt|phrase`)
 )
+
+// ranSays are the programs whose words are often a secret on its way into a
+// pipe, so none after one of them are kept, wherever it comes ("time echo").
+var ranSays = []string{"echo", "print", "printf"}
 
 // ranWords is how many words are kept after the program's name.
 const ranWords = 2
@@ -46,6 +50,9 @@ func ranCommand(args []string) string {
 	}
 	out, more := []string{name}, false
 	for _, a := range args[1:] {
+		if more = slices.Contains(ranSays, out[len(out)-1]); more {
+			break
+		}
 		if script := filepath.Base(a); len(out) == 1 && ranScript.MatchString(script) {
 			a = script
 		} else if !ranWord.MatchString(a) {

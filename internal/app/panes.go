@@ -275,6 +275,7 @@ func (m *Model) splitsArrived(msg protocol.Message) {
 // splitsReconnected is a new server in place of the old one, which may have
 // gone before it took the last change: the new one is then sent that.
 func (m *Model) splitsReconnected() {
+	m.pagesLost()
 	lost := m.splitsSeen && m.splitsTaken < m.splitsAsked
 	m.splitsAsked, m.splitsTaken = 0, 0
 	if lost {
@@ -331,29 +332,30 @@ const paneTitleLeast = 9
 // and its colour. When the session needs A its symbol and title are purple, and
 // when it stopped on an error they're red and say why. Without room for that
 // the title loses its repo, then its project, and only then the end of the
-// session's name.
+// session's name, as the pane with the keys does (sideTitle).
 func (m *Model) paneTitle(tab string, room int) (string, color.Color) {
-	title, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
-	if t, ok := m.tabInfo(tab); ok {
-		title = m.titleOf(t)
-		symbol, _ := stateRight(t, m.now())
-		if symbol == "◌" && t.Look != "" {
-			symbol = "✦" // flagged in the middle of a turn
-		}
-		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
-			title, colour = symbol+" "+title, c
-		} else if t.State == "error" {
-			why, colour = " · "+stoppedText(t), c
-			parts := m.titleParts(t)
-			for len(parts) > 1 && ansi.StringWidth(symbol+" "+strings.Join(parts, crumbSep)+why) > room {
-				parts = parts[1:]
-			}
-			title = symbol + " " + strings.Join(parts, crumbSep)
-			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
-				least = max(least, ansi.StringWidth(symbol+" "+key+"…"))
-			}
-		}
+	t, ok := m.tabInfo(tab)
+	if !ok {
+		return "", m.theme.Muted
 	}
+	symbol, _ := stateRight(t, m.now())
+	if symbol == "◌" && t.Look != "" {
+		symbol = "✦" // flagged in the middle of a turn
+	}
+	mark, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
+	if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
+		mark, colour = symbol+" ", c
+	} else if t.State == "error" {
+		mark, why, colour = symbol+" ", " · "+stoppedText(t), c
+	}
+	parts := m.titleParts(t)
+	for len(parts) > 1 && ansi.StringWidth(mark+strings.Join(parts, crumbSep)+why) > room {
+		parts = parts[1:]
+	}
+	if key := cleanLine(t.Key); why != "" && key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
+		least = max(least, ansi.StringWidth(mark+key+"…"))
+	}
+	title := mark + strings.Join(parts, crumbSep)
 	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
 	return ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why, colour
 }

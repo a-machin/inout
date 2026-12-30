@@ -270,8 +270,13 @@ func (c *client) answer(m protocol.Message) {
 		} else {
 			reply.Error = err.Error()
 		}
+	} else if m.Op == improveRunOwn {
+		reply.Error = "only InOut says whose a call is"
 	} else {
 		m.PID = peerPID(c.conn)
+		if m.Op == improveRunOp && c.srv.usersOwn(m.PID, m.Caller, nil) {
+			m.Op = improveRunOwn
+		}
 		reply = c.srv.call(m)
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
@@ -332,7 +337,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks
@@ -426,6 +431,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeClosedTabs:
 		c.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: m.ID, Closed: c.srv.tabs.closedInfo()})
+	case protocol.TypeFinished:
+		if len(m.Finished) > 0 {
+			c.srv.used(c)
+		}
+		go c.finished(m) // it runs git and ps
 	case protocol.TypeReopen:
 		c.srv.used(c) // A asked here
 		// Starting the tab's program takes a moment: never on the reader.

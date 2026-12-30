@@ -33,6 +33,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -81,6 +82,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
 		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
 	}
+	installSmallHolder()
 	ws, records, err := loadState(time.Now())
 	if err != nil {
 		return err
@@ -108,6 +110,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	srv.spend.Log = paths.TokenUse()
+	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
+		log.Printf("server: couldn't shorten the count of tokens: %v", err)
+	}
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -433,7 +439,9 @@ type Server struct {
 
 	// host runs the plugins; pluginMethods are what they may call, filled
 	// in by newServer and never changed after.
-	host          *plugin.Host
+	host *plugin.Host
+	// spend is asked before anything of the server's own spends tokens.
+	spend         *spend.Gate
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
@@ -537,6 +545,14 @@ type Server struct {
 	signOut, limit stopsAll
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
+	// looking is held by whoever is finding out what is left to do in
+	// sessions (finished.go). It guards lookedAt, what was found by tab,
+	// didFiles, how far each tab's conversations have been read, and
+	// decisionFiles, what the decisions plugin's files say.
+	looking       chan struct{}
+	lookedAt      map[string]looked
+	didFiles      map[string]map[string]*didFile
+	decisionFiles map[string]decisionFile
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
@@ -623,6 +639,9 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		stopping:       make(chan int, 1),
 		clock:          time.Now,
 		windowLeft:     make(chan struct{}, 1),
+		looking:        make(chan struct{}, 1),
+		lookedAt:       map[string]looked{},
+		didFiles:       map[string]map[string]*didFile{},
 		updaterDone:    make(chan struct{}),
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},
@@ -647,6 +666,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
+		spend:          spend.New(spend.Level(tabs.cfg().TokenUse)),
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		projectSet:     map[string]projectSet{},
@@ -1375,8 +1395,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
-			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
+			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
+		info.Ran = shownRun(r)
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}

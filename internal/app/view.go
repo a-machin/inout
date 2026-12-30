@@ -97,6 +97,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modeOpened {
+		// As the tab history: over the tab and any toast.
+		if box, x, y := m.openedBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modePluginList {
 		// As the tab history: over the tab and any toast.
 		if box, x, y := m.pluginListBox(); box != "" {
@@ -109,12 +115,7 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
-	if m.mode == modeThemes {
-		// Over the tab and any toast, and never dimming what it changes.
-		if box, x, y := m.themesBox(); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
-		}
-	}
+
 	if m.mode == modePins {
 		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
@@ -168,7 +169,7 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	switch m.mode {
-	case modeRename, modeThemes, modePluginInput:
+	case modeRename, modePluginInput:
 		return c // in a box of their own, drawn over the overlays
 	}
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
@@ -197,13 +198,11 @@ func (m *Model) cursorAt() *tea.Cursor {
 		_, _, at := m.barField(m.input, renamePrefixWidth)
 		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
 	}
-	if m.mode == modeThemes {
-		return m.themesCursor()
-	}
+
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

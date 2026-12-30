@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ type projectSummary struct {
 // tree order. For the main agent of a repo's home, Repo is that repo and
 // RepoProjects its other projects.
 type projectStatus struct {
+	// Misses is what a session said to be finished may still have left, ""
+	// with none finished.
+	Misses string      `json:"finishedMisses,omitempty"`
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
@@ -77,6 +81,15 @@ type statusTab struct {
 	Background  int    `json:"background,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	Now         string `json:"now,omitempty"`
+
+	// For a Claude session that isn't a main agent (see leftovers): Finished is
+	// that nothing is left to do in it, Left is what is, and Unsure what may be
+	// and InOut can't tell. MemoryMB is what closing it frees. With something
+	// left, only that is given.
+	Finished bool     `json:"finished,omitempty"`
+	Left     []string `json:"left,omitempty"`
+	Unsure   []string `json:"unsure,omitempty"`
+	MemoryMB int      `json:"memoryMB,omitempty"`
 }
 
 // projectCreateArgs is what project-create is sent: shape is "single" (one
@@ -444,7 +457,7 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	return s.projectStatus(p, time.Now()), nil
+	return s.withLeftovers(s.projectStatus(p, time.Now())), nil
 }
 
 // projectSetRepoAnswer is what project-set-repo gives: the project and the
@@ -613,6 +626,30 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 		}
 		t.Now = sessionNow(session)
 		st.Tabs = append(st.Tabs, t)
+	}
+	return st
+}
+
+// withLeftovers is st with what is left to do in each of its sessions.
+func (s *Server) withLeftovers(st projectStatus) projectStatus {
+	ctx, cancel := context.WithTimeout(context.Background(), statusWait)
+	defer cancel()
+	var ids []string
+	for _, t := range st.Tabs {
+		ids = append(ids, t.ID)
+	}
+	left := s.leftovers(ctx, ids, false)
+	for i := range st.Tabs {
+		t := &st.Tabs[i]
+		if l, ok := left[t.ID]; ok {
+			t.Finished, t.Left = l.finished(), l.Holds
+			if len(l.Holds) == 0 { // the rest is only of use for one that may be closed
+				t.Unsure, t.MemoryMB = l.Unsure, int(l.Memory/1e6)
+			}
+			if t.Finished {
+				st.Misses = finishedMisses
+			}
+		}
 	}
 	return st
 }

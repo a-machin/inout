@@ -620,21 +620,22 @@ func foldGone(m *Model, k string) bool {
 		!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 }
 
-// dragAt is the tab of the row at x, y, "" for one that can't be dragged: any
-// with an open tab can go in a pane, and a session to another project too. The
-// mark of a decision is a button, a row being renamed takes its own clicks,
-// and a float's shell stays in its float.
-func (b *listBlock) dragAt(m *Model, x, y int) (tab string, session bool) {
+// dragAt is what the row at x, y drags, nothing for one that can't be: any but
+// a heading goes in a pane, or says why it can't (draggedRow), and a session goes
+// to another project too. The mark of a decision is a button, and a row being
+// renamed takes its own clicks.
+func (b *listBlock) dragAt(m *Model, x, y int) (p paneTab, session bool, why string) {
 	rows, i := b.rows(m), b.top+y
 	if y < 0 || i >= len(rows) {
-		return "", false
+		return paneTab{}, false, ""
 	}
 	r := rows[i]
-	session = r.Kind == lrSession
-	if !r.Selectable || r.Float || !m.isTab(r.Tab) || b.edit != nil && r.Tab == b.editing || session && b.decisionAt(m, r, len(rows), x) {
-		return "", false
+	session = r.Kind == lrSession && !r.Float
+	if !r.Selectable || r.Kind == lrHeading || b.edit != nil && r.Tab == b.editing || r.Kind == lrSession && b.decisionAt(m, r, len(rows), x) {
+		return paneTab{}, false, ""
 	}
-	return r.Tab, session
+	p, why = b.draggedRow(m, r)
+	return p, session, why
 }
 
 // Mouse is a press on a row, which does what enter does there. On a row that
