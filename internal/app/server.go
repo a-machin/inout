@@ -248,6 +248,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.askArrived(msg)
 	case protocol.TypeFinishUp:
 		m.finish = msg.Finish
+	case protocol.TypeCarryAt:
+		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
@@ -350,7 +352,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			added = append(added, t.ID)
 		}
 	}
-	if m.mode == modeRename && m.budgeting == "" && !has(m.tabs, m.renaming) {
+	if m.mode == modeRename && m.budgeting == "" && m.carrying == nil && !has(m.tabs, m.renaming) {
 		m.mode, m.input = modeTab, nil
 	}
 	start, on := m.startTab(), m.focused

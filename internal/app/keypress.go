@@ -107,14 +107,16 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeRename:
 		switch m.input.Feed(k, msg.Text) {
 		case Accepted:
-			if m.budgeting != "" {
+			if m.carrying != nil {
+				m.setCarry(m.input.Value())
+			} else if m.budgeting != "" {
 				m.setBudget(m.budgeting, m.input.Value())
 			} else if name := strings.TrimSpace(m.input.Value()); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
 			}
-			m.mode, m.input, m.budgeting = modeTab, nil, ""
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		case Cancelled:
-			m.mode, m.input, m.budgeting = modeTab, nil, ""
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		}
 		return nil
 	case modeSplitSide:
@@ -442,6 +444,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
 		return m.finishUp()
+	case keys.CarryOnAt:
+		m.askCarry()
 	case keys.UsageBudget:
 		m.askBudget()
 	case keys.FocusLeft:
@@ -736,7 +740,7 @@ func (m *Model) renameTab(at int) {
 		return
 	}
 	m.mode = modeRename
-	m.renaming, m.budgeting = m.tabs[at].ID, ""
+	m.renaming, m.budgeting, m.carrying = m.tabs[at].ID, "", nil
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 

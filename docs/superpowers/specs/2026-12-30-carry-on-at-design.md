@@ -37,6 +37,10 @@ Claude Code gives the status line `rate_limits.five_hour.resets_at` as well as t
 
 With none of these it isn't offered, and a time still works. It's a fixed time once it's set.
 
+## What waits
+
+After Finish up and stop for every project, `inout wait` is held everywhere. Once a project's sessions carry on at a time, its own waits go on too, though the other projects' are still held (`free` in finishup.go). Asking everything to stop again holds it again.
+
 ## A budget
 
 Carrying on at a time never lifts a budget. If one still holds the project then, nothing is started, and it says so. When he sets a time inside that week, it says so then too. A budget from a week that has ended doesn't hold: its reset time is compared with the clock, as no session is up to give the new week's figure.
@@ -74,7 +78,6 @@ Ash can change any of these later.
 ## Known limits
 
 - The time offered for his usage needs the line in his status line script that the budget needs. Without it, only a session stopped at a limit gives one.
-- After Finish up and stop for every project, starting one project leaves the others' requests in place, and those still hold `inout wait` in the project that was started (`stopsNow`).
 - A session that isn't at its prompt when the time comes is named and not tried again.
 
 ## Tested by

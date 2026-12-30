@@ -1,0 +1,100 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// carryOffered answers the question that's up with an offer for project p.
+func carryOffered(h *harness, set map[string]int64, at int64, what string) {
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: set, Offer: &protocol.CarryOffer{Project: "p", At: at, What: what}}})
+}
+
+func TestCarryOnAtATime(t *testing.T) {
+	h := budgetWindow(t)
+	h.m.do(keys.CarryOnAt)
+	if m := h.srv.last(t, protocol.TypeCarryAt); m.Project != "p" || m.Text != "" {
+		t.Errorf("it asked for the offer with %+v", m)
+	}
+	if out := h.plain(); !strings.Contains(out, "Carry on at  18:00 or 6pm") {
+		t.Fatalf("with no offer it doesn't ask for a time:\n%s", out)
+	}
+	h.srv.take()
+	typeText(h, "6pm")
+	if out := h.plain(); strings.Contains(out, "18:00 or") {
+		t.Error("the help stays beside what's typed")
+	}
+	h.press("enter")
+	if m := h.srv.last(t, protocol.TypeCarryAt); m.Project != "p" || m.Text != "6pm" {
+		t.Errorf("it sent %+v", m)
+	}
+	if h.m.mode != modeTab || h.m.carrying != nil {
+		t.Error("it's still asking")
+	}
+}
+
+func TestCarryOnWhenUsageComesBack(t *testing.T) {
+	h := budgetWindow(t)
+	h.m.do(keys.CarryOnAt)
+	h.srv.take()
+	h.press("enter")
+	h.srv.none(t, protocol.TypeCarryAt)
+	if h.m.notice == "" {
+		t.Error("enter with nothing to offer says nothing")
+	}
+
+	at := col1Now.Add(2 * time.Hour).Unix()
+	h.m.do(keys.CarryOnAt)
+	carryOffered(h, nil, at, protocol.CarryFive)
+	if out := h.plain(); !strings.Contains(out, "⏎ when your five hours reset, ") {
+		t.Fatalf("it isn't offered:\n%s", out)
+	}
+	golden(t, h, "carry-on-at")
+	h.srv.take()
+	h.press("enter")
+	if m := h.srv.last(t, protocol.TypeCarryAt); m.Text != "usage" || m.Project != "p" {
+		t.Errorf("it sent %+v", m)
+	}
+}
+
+// Enter alone leaves a time that's set as it is, though there's an offer.
+func TestCarryOnAtIsShownAndKept(t *testing.T) {
+	h := budgetWindow(t)
+	at := col1Now.Add(2 * time.Hour).Unix()
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: map[string]int64{"p": at}}})
+	if out := h.plain(); !strings.Contains(out, "Carrying on at ") {
+		t.Errorf("the Session block doesn't say:\n%s", out)
+	}
+	golden(t, h, "carry-on-set")
+	h.m.do(keys.CarryOnAt)
+	carryOffered(h, map[string]int64{"p": at}, at+60, protocol.CarryWeek)
+	if out := h.plain(); !strings.Contains(out, "off clears it") && !strings.Contains(out, "usage or off") {
+		t.Errorf("it doesn't say how to clear it:\n%s", out)
+	}
+	h.srv.take()
+	h.press("enter")
+	h.srv.none(t, protocol.TypeCarryAt)
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{}})
+	if out := h.plain(); strings.Contains(out, "Carrying on at ") {
+		t.Error("it says so once it's cleared")
+	}
+	// One for every session shows in each project too.
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: map[string]int64{"": at}}})
+	if out := h.plain(); !strings.Contains(out, "Carrying on at ") {
+		t.Error("the one for everything isn't shown")
+	}
+}
+
+func TestRenamingAfterCarryOnAt(t *testing.T) {
+	h := budgetWindow(t)
+	h.m.do(keys.CarryOnAt)
+	h.press("esc", "esc")
+	h.m.do(keys.RenameTab)
+	if out := h.plain(); h.m.carrying != nil || !strings.Contains(out, "Rename") {
+		t.Errorf("it asks for something else:\n%s", out)
+	}
+}

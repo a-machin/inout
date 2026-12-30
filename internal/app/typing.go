@@ -156,6 +156,9 @@ type textBox struct {
 func (m *Model) textBoxNow() textBox {
 	switch m.mode {
 	case modeRename:
+		if m.carrying != nil {
+			return textBox{box: m.input, name: "The time", project: m.carrying.project}
+		}
 		if m.budgeting != "" {
 			return textBox{box: m.input, name: "The budget", project: m.budgeting}
 		}

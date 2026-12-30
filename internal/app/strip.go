@@ -106,6 +106,9 @@ func (m *Model) barLead() (text, gap string) {
 	if m.mode == modeRename {
 		words := m.fieldWords()
 		shown, tag, _ := m.barField(m.input, len(words))
+		if m.input.Value() == "" {
+			tag += m.carryHelp()
+		}
 		return mode.Render(strings.TrimSpace(words)) + " " + plain.Render(shown) + muted.Render(tag), "  "
 	}
 	if m.mode == modeCopy && m.copy.search != nil {

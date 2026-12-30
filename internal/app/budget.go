@@ -29,12 +29,15 @@ func (m *Model) askBudget() {
 			}
 		}
 	}
-	m.mode, m.budgeting = modeRename, p
+	m.mode, m.budgeting, m.carrying = modeRename, p, nil
 	m.input = NewInput(now, m.set.Vim)
 }
 
 // fieldWords is what goes before the text asked for in the bottom bar.
 func (m *Model) fieldWords() string {
+	if m.carrying != nil {
+		return "Carry on at "
+	}
 	if m.budgeting != "" {
 		return "Stop at what % of the week? "
 	}

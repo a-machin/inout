@@ -248,6 +248,31 @@ func (s *Server) carryRow(r *finishRow, in func(string) bool) bool {
 	return !r.His && in(project)
 }
 
+// freeWaits has what waits in the projects that in is true of go on, though
+// others were asked to stop with them and haven't been let carry on.
+func (s *Server) freeWaits(in func(string) bool) {
+	ids := []string{""}
+	if s.work != nil {
+		for _, p := range s.work.List() {
+			ids = append(ids, p.ID)
+		}
+	}
+	f := &s.finish
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rows) == 0 {
+		return
+	}
+	if f.free == nil {
+		f.free = map[string]bool{}
+	}
+	for _, id := range ids {
+		if in(id) {
+			f.free[id] = true
+		}
+	}
+}
+
 // runCarry starts the sessions of the projects in in, and says how it went, ""
 // for a project that's gone. at is when it was for.
 func (s *Server) runCarry(project string, at int64, now time.Time, in func(string) bool) string {
@@ -273,6 +298,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 		return name + "nothing was started at " + timetext.Time(when) + ", as its budget still has it stopped"
 	}
 	free := func(id string) bool { return in(id) && s.budgetHolds(id, now.Unix()) == 0 }
+	s.freeWaits(free)
 	went := s.finishStart(func(r *finishRow) bool { return s.carryRow(r, free) })
 	tabs, errs := s.carryOnLeft(func(r store.TabRecord) bool {
 		return free(s.carryProject(r)) && !slices.ContainsFunc(went.tabs, func(t *Tab) bool { return t.Record.ID == r.ID })
@@ -291,21 +317,9 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 		}
 	}
 	if now.Sub(when) > carryLate {
-		said += ". Late: it was set for " + carryWhen(when, now) + ", when InOut was closed or the Mac asleep"
+		said += ". Late: it was set for " + timetext.Soon(when, now) + ", when InOut was closed or the Mac asleep"
 	}
 	return name + said
-}
-
-// carryWhen is when at is, as now sees it: 18:00, tomorrow 09:00 or 5 Jan 19:00.
-func carryWhen(at, now time.Time) string {
-	at = at.In(now.Location())
-	switch at.Format(time.DateOnly) {
-	case now.Format(time.DateOnly):
-		return timetext.Time(at)
-	case time.Date(now.Year(), now.Month(), now.Day()+1, 12, 0, 0, 0, now.Location()).Format(time.DateOnly):
-		return "tomorrow " + timetext.Time(at)
-	}
-	return at.Format("Mon ") + timetext.DayTime(at)
 }
 
 // carryTime is the next time that text names after now: 18:00, 6pm, 6:30pm.
@@ -432,14 +446,14 @@ func (s *Server) setCarry(project, text string) string {
 	}
 	s.sendCarry()
 	s.lookCarry()
-	said := "Carrying on at " + carryWhen(at, now) + " · "
+	said := "Carrying on at " + timetext.Soon(at, now) + " · "
 	if n := s.carryCount(project); n > 0 {
 		said += plural(n, "session")
 	} else {
 		said += "none has stopped yet, and those that have by then start"
 	}
 	if holds := s.budgetHolds(project, at.Unix()); project != "" && holds != 0 {
-		return said + ". But its budget has it stopped until " + carryWhen(time.Unix(holds, 0), now) + ", so none starts unless you raise it"
+		return said + ". But its budget has it stopped until " + timetext.Soon(time.Unix(holds, 0), now) + ", so none starts unless you raise it"
 	}
 	return said + ". A Mac that's asleep won't wake for it: they start once it's awake"
 }

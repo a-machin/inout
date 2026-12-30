@@ -35,6 +35,7 @@ type sessionFacts struct {
 	Projects []protocol.ProjectInfo // what a harness is called goes by its project
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
+	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -533,6 +534,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	if b := budgetOf(f.Projects, t.ProjectID); b != "" {
 		head = append(head, plain(b, 2, text)...)
+	}
+	if f.CarryAt != 0 {
+		head = append(head, plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)...)
 	}
 
 	// What it's for: its summary, else what A last asked.

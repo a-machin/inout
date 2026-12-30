@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,9 @@ type finishing struct {
 	mu   sync.Mutex
 	rows []*finishRow
 	on   map[string]string // by tab, the session to tell
+	// free is the projects let carry on by themselves since the user asked
+	// every session to stop: the others' rows don't hold them ("" is the top level).
+	free map[string]bool
 
 	sending, saving sync.Mutex
 }
@@ -200,6 +204,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	if !atOnce {
 		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
 	}
+	maps.DeleteFunc(f.free, func(id string, _ bool) bool { return in == nil || in(id) })
 	if in == nil { // so a raised budget no longer starts them
 		for _, r := range f.rows {
 			r.Hand = true
@@ -461,7 +466,7 @@ func (s *Server) stopsNow(project string) bool {
 	f := &s.finish
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
+	return !f.free[project] && slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
 }
 
 // holds is stopsNow for one row. Asked by hand, it's every project that stops,
@@ -482,6 +487,11 @@ func (s *Server) finishUndo() string { return s.finishLet(nil) }
 // that in is true of. nil is every session, whoever asked it.
 func (s *Server) finishLet(in func(project string) bool) string {
 	s.liftBudgets(in)
+	if in == nil {
+		s.finish.mu.Lock()
+		s.finish.free = nil
+		s.finish.mu.Unlock()
+	}
 	went := s.finishStart(func(r *finishRow) bool { return in == nil || r.Budget && !r.Hand && !r.His && in(r.Project) })
 	switch {
 	case went.asked == 0:
@@ -648,6 +658,7 @@ func (s *Server) sendFinishTo(c *client) {
 type savedFinishing struct {
 	Rows []*finishRow      `json:"rows,omitempty"`
 	On   map[string]string `json:"on,omitempty"`
+	Free map[string]bool   `json:"free,omitempty"`
 }
 
 func finishFile() string { return filepath.Join(paths.StateDir(), "finishing.json") }
@@ -661,7 +672,7 @@ func (s *Server) finishSave() {
 		defer f.saving.Unlock()
 		f.mu.Lock()
 		empty := len(f.rows) == 0 && len(f.on) == 0
-		b, err := json.Marshal(savedFinishing{f.rows, f.on})
+		b, err := json.Marshal(savedFinishing{f.rows, f.on, f.free})
 		f.mu.Unlock()
 		if empty {
 			if err = os.Remove(finishFile()); errors.Is(err, os.ErrNotExist) {
@@ -692,7 +703,7 @@ func (s *Server) loadFinish() {
 	}
 	saved.Rows = slices.DeleteFunc(saved.Rows, func(r *finishRow) bool { return r == nil })
 	s.finish.mu.Lock()
-	s.finish.rows, s.finish.on = saved.Rows, saved.On
+	s.finish.rows, s.finish.on, s.finish.free = saved.Rows, saved.On, saved.Free
 	s.finish.mu.Unlock()
 }
 
