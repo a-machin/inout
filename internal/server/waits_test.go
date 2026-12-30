@@ -891,3 +891,25 @@ func TestAWaitOnAFlaggedShell(t *testing.T) {
 		t.Error("a Claude at work in a shell is taken for the shell")
 	}
 }
+
+// A command that isn't one of the few is never run, one from waits.json
+// included.
+func TestAWaitReadBackRunsOnlyWhatReads(t *testing.T) {
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\ntouch "+ran+"\necho MERGED\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	var w wait
+	if err := json.Unmarshal([]byte(`{"kind":"check","argv":["gh","copilot","suggest"],"says":"MERGED"}`), &w); err != nil {
+		t.Fatal(err)
+	}
+	answer, ended, err := w.askGH()
+	if !ended || err != nil || !strings.Contains(answer, "can't happen any more") {
+		t.Errorf("%q, %v, %v", answer, ended, err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("it was run")
+	}
+}

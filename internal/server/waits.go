@@ -767,6 +767,10 @@ func (w *wait) setCheck(a waitArgs) (already string, err error) {
 // askGH runs w's command. What it prints isn't in the answer, as others may
 // have written it.
 func (w *wait) askGH() (answer string, ended bool, err error) {
+	// Here as well as when it's set: this one may have been read from the file.
+	if checkable(w.Argv) != nil {
+		return "It can't happen any more: that isn't a command a wait may run.", true, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), ghWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, w.Argv[0], w.Argv[1:]...)
