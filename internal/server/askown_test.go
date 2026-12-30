@@ -203,7 +203,7 @@ func TestAProgramLeftBehindIsntTheUser(t *testing.T) {
 	must(t, err)
 	at := filepath.Join(t.TempDir(), "pid")
 	srv.typeInto(tab.Record.ID, "/bin/sh -c 'sleep 60 & echo $! > "+at+"'", true)
-	srv.holdInput(tab.Record.ID)() // once it has been typed
+	srv.holdInput(tab.Record.ID)()      // once it has been typed
 	srv.tabs.sent(tab.Record.ID, false) // as if the user had typed it
 	var pid int
 	eventually(t, busy, "it's left behind", func() bool {
