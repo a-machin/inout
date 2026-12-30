@@ -27,6 +27,12 @@ var RequestWait = 2 * time.Second
 // began, so starting the plugin is included.
 var MCPToolWait = 10 * time.Second
 
+// startGrace is how long a plugin that is no longer wanted has to finish
+// starting, and so be asked to shut down, before it's killed. With the two
+// ShutdownWaits after it, it has to fit in the time the window gives a server
+// that is stopping (goneWait in internal/client).
+const startGrace = 2 * time.Second
+
 // requestQueued, when set (by tests), is called by Request after it has put
 // a request in a starting plugin's queue and before it waits for it.
 var requestQueued func(ctx context.Context)
@@ -158,6 +164,9 @@ type hosted struct {
 	// started is closed once the latest start has finished and any
 	// process it made that isn't hs.proc has gone.
 	started <-chan struct{}
+	// giveUp ends the latest start, if it's still going startGrace later. nil
+	// before the first.
+	giveUp func()
 }
 
 // outgoing is a message waiting for a plugin to finish starting.
@@ -385,6 +394,7 @@ func (h *Host) retire(hs *hosted, why string, failed []outgoing) (<-chan struct{
 		if hs.started == nil {
 			return hs.prev, failed
 		}
+		hs.giveUp()
 		return hs.started, failed
 	}
 	id := hs.p.Manifest.ID
@@ -407,6 +417,8 @@ func (h *Host) launch(hs *hosted) bool {
 	hs.state = StateStarting
 	hs.gen++
 	gen := hs.gen
+	stop := make(chan struct{})
+	hs.giveUp = sync.OnceFunc(func() { time.AfterFunc(startGrace, func() { close(stop) }) })
 	prev := hs.prev
 	hs.prev = nil
 	m := hs.p.Manifest
@@ -438,6 +450,7 @@ func (h *Host) launch(hs *hosted) bool {
 			defer h.programsMu.Unlock()
 			delete(h.programs, pid)
 		},
+		Stop: stop,
 	}
 	done := make(chan struct{})
 	hs.started = done
@@ -936,6 +949,8 @@ func (h *Host) Stop() {
 		hs.pending = nil
 		if hs.proc != nil {
 			procs = append(procs, hs.proc)
+		} else if hs.giveUp != nil {
+			hs.giveUp()
 		}
 	}
 	h.mu.Unlock()

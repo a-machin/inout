@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -153,6 +154,39 @@ func TestNotesThatNeverClose(t *testing.T) {
 	}
 	goOn()
 	eventually(t, 10*time.Second, "the editor to end once it can", func() bool { return ts.Get(f.Record.ID) == nil })
+}
+
+// TestNotesThatNeverCloseGoBackToTheirSplit: a window takes notes that leave
+// its list out of their split, so the server says it has too, and says so again
+// once they're back.
+func TestNotesThatNeverCloseGoBackToTheirSplit(t *testing.T) {
+	shortNotesEnd(t)
+	srv, ts, shell := notesProjects(t)
+	b1, b2, b3 := shell("b1", "beta"), shell("b2", "beta"), shell("b3", "beta")
+	w := windowOn(t, srv, b1)
+	f := readyNotes(t, ts, w, "beta")
+	id := f.Record.ID
+	with := layout.Panes{Kids: []layout.Panes{{Tab: b1, Share: 1}, {Tab: id, Share: 1}, {Tab: b2, Share: 1}}}
+	w.send(protocol.Message{Type: protocol.TypeSplits, Splits: []layout.Panes{with}, Asked: 1})
+	w.next("the split taken", func(m protocol.Message) bool { return m.Type == protocol.TypeSplits && m.Asked == 1 })
+	stopProcess(t, holderOf(t, f))
+	w.send(protocol.Message{Type: protocol.TypeClose, Tab: id})
+	w.next("a list without the closing notes", listing(id, false))
+	w.wantSplits(1, with.Without(id))
+	w.next("the notes listed again", listing(id, true))
+	w.wantSplits(1, with)
+
+	// A split of just the two is none while they close, and one made meanwhile
+	// from other tabs leaves it be.
+	two, other := pair(id, b1), pair(b2, b3)
+	w.send(protocol.Message{Type: protocol.TypeSplits, Splits: []layout.Panes{two}, Asked: 2})
+	w.next("the second split taken", func(m protocol.Message) bool { return m.Type == protocol.TypeSplits && m.Asked == 2 })
+	w.send(protocol.Message{Type: protocol.TypeClose, Tab: id})
+	w.next("a list without the closing notes again", listing(id, false))
+	w.wantSplits(2)
+	w.split(3, other)
+	w.next("the notes listed again after that", listing(id, true))
+	w.wantSplits(3, other, two)
 }
 
 // TestNotesKilledAreNeverListedAgain: an editor that had only just started and

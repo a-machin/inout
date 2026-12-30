@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -146,6 +147,16 @@ func TestAQuestionInChatNeedsTheUserUntilAPromptComes(t *testing.T) {
 	c.says("The till is built.\n\n**Which port should it use?**")
 	c.becomes("needs_you", "Which port should it use?")
 	c.told("needs you")
+}
+
+// It's found by a rule with no model, so it's flagged on low as well.
+func TestLowStillFlagsAQuestion(t *testing.T) {
+	setup(t)
+	c := chatServer(t)
+	c.srv.spend.Set(spend.Low)
+	c.says("Tidied.\n\nShall I push it?")
+	c.becomes("needs_you", "Shall I push it?")
+	c.told("needs you: Shall I push it?")
 }
 
 func TestAQuestionInChatOutlastsATurnClaudeStartsItself(t *testing.T) {

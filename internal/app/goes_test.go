@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,7 +100,7 @@ func TestPickingAGo(t *testing.T) {
 		t.Fatalf("picking sent %+v", sent)
 	}
 	out := h.plain()
-	for _, want := range []string{"Close the other session?", "A row on top is still working", "Its branch and folder are kept"} {
+	for _, want := range []string{"Close the other session?", "A row on top is still working", "Its branch and folder are kept", "opens it again"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
@@ -122,6 +123,21 @@ func TestPickingAGo(t *testing.T) {
 	}
 }
 
+// Two are "them" throughout.
+func TestClosingSeveralGoes(t *testing.T) {
+	h := goesWindow(t)
+	set := filterSet()
+	set.Goes[2].Tab = "o" // any that's open
+	h.server(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Sets: []protocol.GoSet{set}}})
+	h.press("p")
+	if h.m.confirm == nil {
+		t.Fatalf("it doesn't ask:\n%s", h.plain())
+	}
+	if got := h.m.confirm.body; !strings.Contains(got, `Their branches and folders are kept, and "Tab history" opens them again.`) {
+		t.Errorf("says %q", got)
+	}
+}
+
 func TestGoesPageKeysAndClicks(t *testing.T) {
 	h := goesWindow(t)
 	p := h.m.goesUp()
@@ -132,6 +148,9 @@ func TestGoesPageKeysAndClicks(t *testing.T) {
 	h.press("3")
 	if p.sel != 2 {
 		t.Errorf("3 went to %d", p.sel)
+	}
+	if slices.ContainsFunc(p.Hints(h.m), func(x Hint) bool { return x.Label == "open" }) {
+		t.Error("the bar offers to open a closed one")
 	}
 	h.press("enter") // it's closed
 	if h.m.goesUp() == nil || !strings.Contains(h.m.notice, "recipe-filter-go-3") {
@@ -155,6 +174,25 @@ func TestGoesPageKeysAndClicks(t *testing.T) {
 	h.press("1", "enter")
 	if h.m.goesUp() != nil || h.m.focused != "float" {
 		t.Errorf("enter went to %s", h.m.focused)
+	}
+}
+
+// One that asks something in its reply has finished, and one with a question box
+// up hasn't.
+func TestAGoThatAsksInItsReplyShowsIt(t *testing.T) {
+	said := protocol.Go{Reply: "It floats. Do you want it wider?"}
+	for _, c := range []struct {
+		tab  protocol.TabInfo
+		want bool
+	}{
+		{protocol.TabInfo{State: "done"}, false},
+		{protocol.TabInfo{State: "needs_you", InChat: true}, false},
+		{protocol.TabInfo{State: "needs_you"}, true},
+		{protocol.TabInfo{State: "working"}, true},
+	} {
+		if got := goShowsScreen(said, c.tab); got != c.want {
+			t.Errorf("%s, in chat %v: shows its screen %v", c.tab.State, c.tab.InChat, got)
+		}
 	}
 }
 
@@ -211,6 +249,30 @@ func TestStartingGoes(t *testing.T) {
 	if p := h.m.goesUp(); p == nil || p.set != "s1" || h.m.goesDraft != nil {
 		t.Errorf("the page isn't up on it:\n%s", h.plain())
 	}
+}
+
+// An empty way says how many goes there are without it.
+func TestAnEmptyWaySaysHowManyAreLeft(t *testing.T) {
+	h := col1Window(t, overviewProjects, goTabs(), "o")
+	h.m.do(keys.StartGoes)
+	says := func(want string, boxes int) {
+		t.Helper()
+		out := h.plain()
+		if strings.Count(out, want) != boxes || strings.Count(out, "leave empty") > boxes {
+			t.Fatalf("not %d times %q:\n%s", boxes, want, out)
+		}
+	}
+	says("leave empty for 3", 1)
+	for range 4 { // to way 3
+		h.press("tab")
+	}
+	h.press("ctrl+u")
+	says("leave empty for 2", 2)
+	h.press("shift+tab")
+	h.press("ctrl+u")
+	says("it needs at least 2 ways", 3)
+	typeText(h, "A page")
+	says("leave empty for 2", 2)
 }
 
 // What the server refuses is said in the form, which stays as it was.

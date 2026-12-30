@@ -406,7 +406,7 @@ func TestGoesFromAWindow(t *testing.T) {
 	srv.lookAtGoes(started.Set)
 	srv.goes.sets = nil
 	srv.loadGoes()
-	if got, _ := srv.lookAtGo(srv.goSetNow(started.Set).Goes[1], srv.goSetNow(started.Set).From); got.Reply != "A row." {
+	if got, _, _ := srv.lookAtGo(srv.goSetNow(started.Set).Goes[1], srv.goSetNow(started.Set).From); got.Reply != "A row." {
 		t.Errorf("the closed go's card says %q", got.Reply)
 	}
 	// Opened again it's another tab, found by its folder.
@@ -414,6 +414,42 @@ func TestGoesFromAWindow(t *testing.T) {
 	must(t, err)
 	if got := srv.goTab(rows[1]); got == nil || got.Record.ID != back.Record.ID {
 		t.Error("the go that was opened again isn't found")
+	}
+}
+
+// Claude Code says a session has finished before its last reply is in the
+// conversation, so the card is looked at again until it is.
+func TestGoesReplyThatComesLate(t *testing.T) {
+	defer func(was []time.Duration) { goLooksAgain = was }(goLooksAgain)
+	goLooksAgain = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond, 5 * time.Second}
+	srv, ts, caller, _ := goesWorld(t)
+	c := windowOn(t, srv, caller)
+	p, err := planGoes(goes.Ask{Name: "Filter", Job: "Filter it.", Ways: []string{"A", "B"}}, "", "recipes", liveCwd(ts.Get(caller)))
+	must(t, err)
+	set, err := srv.startGoes(p)
+	must(t, err)
+	said := func(kind, text string) string {
+		return `{"type":"assistant","message":{"role":"assistant","content":[{"type":"` + kind + `","` + kind + `":"` + text + `"}]}}` + "\n"
+	}
+	talk := filepath.Join(t.TempDir(), "talk.jsonl")
+	was := said("text", "I'll look first.") + `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}` + "\n" + said("thinking", "Done.")
+	must(t, os.WriteFile(talk, []byte(was), 0o600))
+	ts.update(set.Goes[0].Tab, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s", Transcript: talk, State: claude.Done}
+		return true
+	})
+	c.send(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Do: protocol.GoesLook, Set: set.ID}})
+	shows := func(want string) {
+		t.Helper()
+		c.next("a card with "+want, func(m protocol.Message) bool {
+			return m.Type == protocol.TypeGoes && len(m.Goes.Sets) == 1 && m.Goes.Sets[0].Goes[0].Reply == want
+		})
+	}
+	shows("I'll look first.")
+	must(t, os.WriteFile(talk, []byte(was+said("text", "It floats.")), 0o600))
+	shows("It floats.")
+	if srv.lookOnce(set.ID) {
+		t.Error("it would go on looking")
 	}
 }
 

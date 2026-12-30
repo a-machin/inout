@@ -198,6 +198,9 @@ type Settings struct {
 	// ShareTools is whether one program runs InOut's tools for every session's
 	// Claude. Without it each session has a whole one of its own.
 	ShareTools bool `json:"shareTools"`
+	// StopServerCopies is whether a session is kept from starting a second copy
+	// of one of its project's dev servers while that runs.
+	StopServerCopies bool `json:"stopServerCopies"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
 	// empty for the agent's own default. One that can't be used is in
@@ -303,6 +306,7 @@ func plainDefaults() Settings {
 		AutoUpdate:        true,
 		StopPkill:         true,
 		ShareTools:        true,
+		StopServerCopies:  true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},

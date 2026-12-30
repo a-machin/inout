@@ -247,7 +247,7 @@ func TestFocusModeAlwaysCountsWhoWaitsElsewhere(t *testing.T) {
 	}
 	h.focusOn(h.m.focusOn, tabs...)
 	h.m.focused = "l1"
-	if n := h.m.waitingOutside(); n != 1 {
+	if n := h.m.waitingOutside().n; n != 1 {
 		t.Errorf("on l1 it counts %d, want only the one they aren't on", n)
 	}
 	h.m.focused = "r1"
@@ -403,8 +403,8 @@ func TestANewWindowOpensInAnEmptyFocusedProject(t *testing.T) {
 		t.Errorf("it asks for project %q", got.Project)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: openedProjects, Project: "recipe", FocusMode: &protocol.Focus{Project: "recipe", Since: 1}})
-	if h.m.focused != "" || h.m.project != "recipe" || h.m.waitingOutside() != 1 {
-		t.Errorf("it's on %q in %q, with %d elsewhere", h.m.focused, h.m.project, h.m.waitingOutside())
+	if h.m.focused != "" || h.m.project != "recipe" || h.m.waitingOutside().n != 1 {
+		t.Errorf("it's on %q in %q, with %d elsewhere", h.m.focused, h.m.project, h.m.waitingOutside().n)
 	}
 }
 
@@ -478,5 +478,83 @@ func TestFocusModeGoingOffWithNothingOpen(t *testing.T) {
 	send("login", nil, tabs[2:])
 	if h.m.focused != "l2" {
 		t.Errorf("with it off, closing one goes to %q, want the next, l2", h.m.focused)
+	}
+}
+
+// budgetStops is those projects with the budgets of ids stopping them.
+func budgetStops(ids ...string) []protocol.ProjectInfo {
+	out := slices.Clone(openedProjects)
+	for i := range out {
+		if slices.Contains(ids, out[i].ID) {
+			out[i].BudgetStops, out[i].Budget = true, "The week is at 85%. Stopped by your budget."
+		}
+	}
+	return out
+}
+
+// A project elsewhere that its budget stopped counts once, however many
+// sessions it has, and the words say that's what it is.
+func TestFocusModeCountsAProjectItsBudgetStopped(t *testing.T) {
+	h, _ := focusHarness(t)
+	on := &protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}
+	tell := func(on *protocol.Focus, projects []protocol.ProjectInfo, tabs ...protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "recipe", FocusMode: on})
+	}
+	bar := func(room int) string { return ansi.Strip(h.m.focusBar(room)) }
+
+	tell(on, budgetStops("recipe"), focusTabsList()...)
+	if got := bar(200); strings.Contains(got, "elsewhere") {
+		t.Errorf("the project it's on counts as elsewhere: %q", got)
+	}
+	tell(on, budgetStops("login"), focusTabsList()[0])
+	if got := bar(200); strings.Contains(got, "elsewhere") {
+		t.Errorf("one with no session counts: %q", got)
+	}
+	tell(on, budgetStops("login"), focusTabsList()...)
+	if got := bar(200); !strings.Contains(got, "1 needs you elsewhere (1 budget stop)") {
+		t.Errorf("the bar says %q", got)
+	}
+	if got := h.plain(); !strings.Contains(got, "1 needs you elsewhere (1 budget stop)") {
+		t.Errorf("the window doesn't say:\n%s", got)
+	}
+	if h.m.waiting() != 0 {
+		t.Errorf("%d waiting in the focused project", h.m.waiting())
+	}
+	asks := nowAsks(focusTabsList(), "l1", "push it?", h.m.now())
+	tell(on, budgetStops("login"), asks...)
+	for room, want := range map[int]string{200: "2 need you elsewhere (1 budget stop)", 36: "2 need you elsewhere (1 budget stop)", 20: "2 need you elsewhere", 5: "+2"} {
+		if got := bar(room); !strings.Contains(got, want) || ansi.StringWidth(got) > room {
+			t.Errorf("in %d columns it's %q, want %q in it", room, got, want)
+		}
+	}
+	h.m.focused = "l2" // they're in that project
+	if got := bar(200); !strings.Contains(got, "1 needs you elsewhere") || strings.Contains(got, "budget") {
+		t.Errorf("in the stopped project it's %q", got)
+	}
+}
+
+func TestLeavingFocusModeListsAProjectItsBudgetStopped(t *testing.T) {
+	for name, c := range map[string]struct {
+		asking []string
+		rows   []string
+		on     string // the row that says it
+	}{
+		"none asks":  {nil, []string{"l1"}, "l1"},
+		"one asks":   {[]string{"l1"}, []string{"l1", "l2"}, "l2"},
+		"every asks": {[]string{"l1", "l2"}, []string{"l1", "l2"}, "l1"},
+	} {
+		h, _ := focusHarness(t)
+		tabs := focusTabsList()
+		for _, id := range c.asking {
+			tabs = nowAsks(tabs, id, "push it?", h.m.now())
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: budgetStops("login"), Project: "recipe", FocusMode: &protocol.Focus{Project: "recipe", Since: h.m.now().Unix()}})
+		h.m.do(keys.LeaveFocus)
+		if h.m.mode != modeOpened || !slices.Equal(h.m.opened.rows, c.rows) {
+			t.Fatalf("%s: mode %v, rows %v, notice %q", name, h.m.mode, h.m.opened.rows, h.m.notice)
+		}
+		if got := h.m.opened.says[c.on]; !strings.Contains(got, "stopped by its budget") {
+			t.Errorf("%s: %s says %q", name, c.on, got)
+		}
 	}
 }

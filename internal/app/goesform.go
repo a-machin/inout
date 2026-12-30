@@ -43,11 +43,11 @@ func newGoesForm() *goesForm {
 	add(textbox.Opts{SingleLine: true, Placeholder: "a word or two, for the sessions and branches"}, "")
 	add(textbox.Opts{MaxLines: 6, Placeholder: "what they should all do"}, "")
 	for i := range goes.Most {
-		way, empty := "", "leave empty for "+strconv.Itoa(goes.Most-1)
+		way := ""
 		if i < len(goes.Stock) {
-			way, empty = goes.Stock[i], "leave empty for one fewer"
+			way = goes.Stock[i]
 		}
-		add(textbox.Opts{SingleLine: true, Placeholder: empty}, way)
+		add(textbox.Opts{SingleLine: true}, way) // View says what leaving it empty does
 	}
 	f.boxes[0].Focus()
 	return f
@@ -245,6 +245,13 @@ func (f *goesForm) View(m *Model, w, h int) string {
 		if strings.TrimSpace(b.Value()) != "" {
 			n++
 		}
+	}
+	empty := "leave empty for " + strconv.Itoa(n)
+	if n < goes.Least {
+		empty = "it needs at least " + strconv.Itoa(goes.Least) + " ways"
+	}
+	for _, b := range f.boxes[2:] {
+		b.SetPlaceholder(empty)
 	}
 	var body []string
 	for _, l := range wrapTo("Starts a session for each way, all on the same job, and shows what they come to side by side. For when you'd know the right one by seeing it.", inner-2, 3) {

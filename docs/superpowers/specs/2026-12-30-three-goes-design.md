@@ -80,6 +80,10 @@ What the question says it costs is "about 3 times what one session would use on 
 6. Picking only marks, and closing is a second yes. No merge.
 7. A set more than a week old with none of its sessions open is forgotten when the next one starts. The branches and folders stay.
 
+## When a reply comes late
+
+Claude Code says a session has finished before its last reply is in the conversation, so a finished card could go on showing the screen. It happened to one of the first two real goes. While a finished go's conversation doesn't end in a reply, InOut looks again after half a second, then 1.5 seconds, then 4. After that `r` does it.
+
 ## Known limits
 
 - A project's dev server runs from one worktree, so goes that are websites are looked at one after another.

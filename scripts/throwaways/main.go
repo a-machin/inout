@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/testprocs"
 )
@@ -22,7 +23,7 @@ import (
 const (
 	// mark is a file in every throwaway's folder, with the folder's own path
 	// in it. Nothing is stopped or removed for a folder without one.
-	mark = ".inout-throwaway"
+	mark = claudewire.ThrowawayMark
 	// in is where they're made: a socket's path has at most 104 bytes.
 	in     = "/tmp"
 	prefix = "inout-try-"

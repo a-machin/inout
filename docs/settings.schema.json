@@ -365,6 +365,12 @@
       "title": "Stop agents using pkill",
       "type": "boolean"
     },
+    "stopServerCopies": {
+      "default": true,
+      "description": "A project's dev servers, such as its site, each run once and are shared by its sessions (inout dev). With this on, a session that types the command of one that's running is told where it is instead, and no second copy starts. What you type yourself is never stopped. It doesn't see inside a script or a Makefile, or what agents other than Claude run outside InOut's tabs.",
+      "title": "Stop second copies of dev servers",
+      "type": "boolean"
+    },
     "tabIcons": {
       "default": "emoji",
       "description": "InOut gives each tab a small picture, to tell them apart in notifications and in \"Closed tabs\", the list of tabs you can open again. The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",

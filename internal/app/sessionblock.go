@@ -375,6 +375,8 @@ func closeBody(f sessionFacts) string {
 		says = append(says, "It "+stoppedText(t)+".")
 	case t.State == "paused":
 		says = append(says, "You stopped it part way through.")
+	case asksUser(t):
+		says = append(says, "It has "+unanswered+span+".")
 	case t.NeedsAttention() || t.NeedsYou != "":
 		says = append(says, "It needs you"+span+".")
 	case t.State == "working":
@@ -396,6 +398,12 @@ func closeBody(f sessionFacts) string {
 	}
 	return strings.Join(says, " ")
 }
+
+// unanswered is what a session that asksUser has.
+const unanswered = "a question you haven't answered"
+
+// asksUser reports whether t's agent has a question up, in a box or in chat.
+func asksUser(t protocol.TabInfo) bool { return t.State == "needs_you" }
 
 // closeLines is the close question in the block (W3), w wide.
 func closeLines(m *Model, f sessionFacts, w int) []styledLine {

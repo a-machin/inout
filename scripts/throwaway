@@ -13,7 +13,8 @@
 #
 # What it runs has its own home, settings, state and decisions, and none of the
 # environment of the tab you're in. A real Claude is signed in only with your own
-# home: run --real-home <folder> inout. It then writes to your ~/.claude.
+# home: run --real-home <folder> inout. That Claude then writes to your ~/.claude
+# as it always does, but inout setup is refused, so your hooks stay as they are.
 #
 # stop and remove take only a folder that new made, given in full, and refuse
 # an empty one.

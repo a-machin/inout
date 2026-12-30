@@ -266,6 +266,15 @@ func (m *Model) waitedOutside(was protocol.Focus) (rows []string, says map[strin
 			add(t, text, cmp.Or(t.NeedsYou, t.Look, t.Stopped))
 		}
 	}
+	const budget = "stopped by its budget"
+	for _, sessions := range m.budgetStops(was.Project) {
+		at := slices.IndexFunc(sessions, func(t protocol.TabInfo) bool { return says[t.ID] == "" })
+		if at < 0 { // each is listed already, for something it asks
+			says[sessions[0].ID] += " · " + budget
+			continue
+		}
+		add(sessions[at], budget, "")
+	}
 	notes := slices.Clone(m.notesAll)
 	slices.SortStableFunc(notes, func(a, b protocol.Notification) int { return cmp.Compare(b.At, a.At) })
 	for _, n := range notes {
@@ -309,11 +318,16 @@ func (m *Model) actFocus(a protocol.Act) protocol.Act {
 
 // ---- the line ----
 
+// outside is what waits for the user in other projects: n in all, budgets of
+// them projects stopped by their budget.
+type outside struct{ n, budgets int }
+
 // waitingOutside is how many sessions in other projects wait for the user
-// while focus mode is on, but for the one they're on.
-func (m *Model) waitingOutside() int {
+// while focus mode is on, but for the one they're on, with each project its
+// budget stopped as one more.
+func (m *Model) waitingOutside() outside {
 	if m.focusOn == nil {
-		return 0
+		return outside{}
 	}
 	a := m.answers
 	if a == nil {
@@ -325,27 +339,66 @@ func (m *Model) waitingOutside() int {
 	return a.outside
 }
 
-func (m *Model) findWaitingOutside() int {
+func (m *Model) findWaitingOutside() outside {
 	n, here := 0, m.here()
 	for _, id := range waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats)) {
 		if t, ok := m.toastTab(id); ok && id != here && !m.tabInFocus(&t) {
 			n++
 		}
 	}
-	return n
+	budgets := 0
+	for _, sessions := range m.budgetStops(m.focusOn.Project) {
+		if !slices.ContainsFunc(sessions, func(t protocol.TabInfo) bool { return t.ID == here }) {
+			budgets++
+		}
+	}
+	return outside{n + budgets, budgets}
 }
 
-// needElsewhere is that count in words, "" for none.
-func needElsewhere(n int) string {
-	if n == 0 {
+// budgetStops is the Claude sessions of each project but one that its budget has
+// stopped, its main agent first. A project with none open has nothing stopped.
+func (m *Model) budgetStops(but string) (out [][]protocol.TabInfo) {
+	for _, p := range m.projects {
+		if !p.BudgetStops || p.Archived || p.ID == but {
+			continue
+		}
+		var sessions []protocol.TabInfo
+		for i := range m.allTabs {
+			t := &m.allTabs[i]
+			switch {
+			case t.ProjectID != p.ID || !hasClaude(*t):
+			case t.ID == p.Main:
+				sessions = slices.Insert(sessions, 0, *t)
+			default:
+				sessions = append(sessions, *t)
+			}
+		}
+		if len(sessions) > 0 {
+			out = append(out, sessions)
+		}
+	}
+	return out
+}
+
+// needs is that count in words, "" for none.
+func (o outside) needs() string {
+	if o.n == 0 {
 		return ""
 	}
-	return strconv.Itoa(n) + " " + needYou(n) + " elsewhere"
+	return strconv.Itoa(o.n) + " " + needYou(o.n) + " elsewhere"
+}
+
+// words is needs with how many are budgets.
+func (o outside) words() string {
+	if o.budgets == 0 {
+		return o.needs()
+	}
+	return o.needs() + " (" + plural(o.budgets, "budget stop") + ")"
 }
 
 // focusCount is that count after other words, "" for none.
 func (m *Model) focusCount() string {
-	if s := needElsewhere(m.waitingOutside()); s != "" {
+	if s := m.waitingOutside().words(); s != "" {
 		return " · " + s
 	}
 	return ""
@@ -361,12 +414,12 @@ func (m *Model) focusBar(room int) string {
 	const mode, how = "Focus mode", " · leave from the palette"
 	blue, muted := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Muted)
 	name := ": " + ansi.Truncate(cleanWhole(m.projectName(m.focusOn.Project)), openedNameMax, "…")
-	n := m.waitingOutside()
+	out := m.waitingOutside()
 	count, short := m.focusCount(), ""
-	if n > 0 {
-		short = "+" + strconv.Itoa(n)
+	if out.n > 0 {
+		short = "+" + strconv.Itoa(out.n)
 	}
-	for _, w := range [][2]string{{mode + name, count + how}, {mode + name, count}, {mode, count}, {"", needElsewhere(n)}, {"", short}} {
+	for _, w := range [][2]string{{mode + name, count + how}, {mode + name, count}, {mode, count}, {"", out.words()}, {"", out.needs()}, {"", short}} {
 		if text := w[0] + w[1]; text != "" && ansi.StringWidth(text) <= room {
 			return blue.Render(w[0]) + muted.Render(w[1])
 		}

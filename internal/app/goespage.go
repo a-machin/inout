@@ -216,17 +216,19 @@ func (p *goesPage) askClose(m *Model) {
 	if len(others) == 0 {
 		return
 	}
-	var ids, working []string
+	var ids, working, asking []string
 	for _, t := range others {
 		if ids = append(ids, t.ID); t.State == "working" {
 			working = append(working, cleanWhole(t.Name))
+		} else if asksUser(t) {
+			asking = append(asking, cleanWhole(t.Name))
 		}
 	}
-	title, body := "Close the other session?", "Its branch and folder are kept"
+	title, body, them := "Close the other session?", "Its branch and folder are kept", "it"
 	if len(ids) > 1 {
-		title, body = "Close the other "+strconv.Itoa(len(ids))+" sessions?", "Their branches and folders are kept"
+		title, body, them = "Close the other "+strconv.Itoa(len(ids))+" sessions?", "Their branches and folders are kept", "them"
 	}
-	body += ", and \"Tab history\" opens it again. Nothing is merged."
+	body += ", and \"Tab history\" opens " + them + " again. Nothing is merged."
 	switch len(working) {
 	case 0:
 	case 1:
@@ -234,8 +236,15 @@ func (p *goesPage) askClose(m *Model) {
 	default:
 		body = strconv.Itoa(len(working)) + " are still working, and stop. " + body
 	}
+	switch len(asking) {
+	case 0:
+	case 1:
+		body = asking[0] + " has " + unanswered + ". " + body
+	default:
+		body = strconv.Itoa(len(asking)) + " have questions you haven't answered. " + body
+	}
 	set := x.ID
-	m.ask(title, body, "close "+map[bool]string{true: "it", false: "them"}[len(ids) == 1], "keep "+map[bool]string{true: "it", false: "them"}[len(ids) == 1]+" open", func() tea.Cmd {
+	m.ask(title, body, "close "+them, "keep "+them+" open", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeGoes, Goes: &protocol.Goes{Do: protocol.GoesClose, Set: set, Tabs: ids}})
 		return nil
 	})
@@ -293,9 +302,10 @@ func (p *goesPage) snapshotTabs(m *Model) (out []string) {
 }
 
 // goShowsScreen reports whether g's card shows the session's screen, rather
-// than what it said once it had finished.
+// than what it said once it had finished. One that asks something in its reply
+// has finished.
 func goShowsScreen(g protocol.Go, t protocol.TabInfo) bool {
-	return t.State == "working" || t.State == "needs_you" || g.Reply == "" && len(g.Picture) == 0
+	return t.State == "working" || t.State == "needs_you" && !t.InChat || g.Reply == "" && len(g.Picture) == 0
 }
 
 func (p *goesPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -345,7 +355,12 @@ func (p *goesPage) Hints(m *Model) []Hint {
 		if x.Picked == p.sel+1 {
 			pick = "unpick it"
 		}
-		out = append(out, Hint{Key: "p", Label: pick, Press: "p"}, Hint{Key: "⏎", Label: "open", Press: "enter"})
+		out = append(out, Hint{Key: "p", Label: pick, Press: "p"})
+		if p.sel < len(x.Goes) {
+			if _, ok := m.goTab(x.Goes[p.sel]); ok {
+				out = append(out, Hint{Key: "⏎", Label: "open", Press: "enter"})
+			}
+		}
 		if n := len(m.goOthers(x)); n > 0 {
 			out = append(out, Hint{Key: "x", Label: "close the other " + strconv.Itoa(n), Press: "x"})
 		}

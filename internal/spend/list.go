@@ -24,7 +24,9 @@ const (
 	Closing       Use = "closing-questions"
 	WaitEnded     Use = "wait-ended"
 	DevServers    Use = "dev-servers"
+	DevServerCopy Use = "dev-server-copy"
 	Goes          Use = "goes"
+	WorktreeGone  Use = "worktree-gone"
 )
 
 // OnLow is what low does to a Use.
@@ -76,8 +78,12 @@ var list = []Entry{
 		"The session asked for it, and would otherwise use more by looking again and again."},
 	{DevServers, "A session starting in a project with dev servers is told their names and how to get the one that's running, in at most 60 tokens", Stops,
 		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
+	{DevServerCopy, "A session about to start a second copy of a dev server that's running is told where that one is, in at most 150 tokens", Shorter,
+		"It's stopped just the same, and told in at most 50, without the folder it runs from."},
 	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
+	{WorktreeGone, "A session whose worktree has gone is told, as the user opens it in another folder or has the worktree made again, where it is now, in about 80 tokens", Kept,
+		"Only the user's answer starts it. Without it the session could edit or commit on the wrong branch."},
 }
 
 // List is everything that spends tokens.

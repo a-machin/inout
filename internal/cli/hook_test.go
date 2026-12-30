@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/devservers"
+	"github.com/AaronMachin/inout/internal/sameplace"
 )
 
 // openingSentence is how the note begins.
@@ -452,6 +454,14 @@ func TestHookRefusesPkill(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("INOUT_CONFIG_DIR", dir)
 	calls := fake(t, 4242, nil)
+	hooks := func() (n int) {
+		for _, c := range *calls {
+			if c.op == "hook" {
+				n++
+			}
+		}
+		return n
+	}
 	run := func(tool, command string) string {
 		var out bytes.Buffer
 		if code := Hook(strings.NewReader(commandEvent(t, tool, command)), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"})); code != 0 {
@@ -478,13 +488,13 @@ func TestHookRefusesPkill(t *testing.T) {
 	if said := run("Bash", "kill $(pgrep -f x)"); !strings.Contains(said, `"deny"`) || !strings.Contains(said, "uses kill on whatever pgrep") {
 		t.Errorf("kill on what pgrep finds: %q", said)
 	}
-	if len(*calls) != 0 {
+	if hooks() != 0 {
 		t.Errorf("a command that never ran was shown as running: %v", *calls)
 	}
 	if said := run("Bash", `git commit -m "pkill fix"`); said != "" {
 		t.Errorf("a commit: %q", said)
 	}
-	if len(*calls) != 1 {
+	if hooks() != 1 {
 		t.Errorf("calls %v", *calls)
 	}
 	if said := run("Write", "pkill x"); said != "" {
@@ -568,5 +578,68 @@ func TestHookSaysHowToAnswerAnotherProject(t *testing.T) {
 	got := runHook("PostToolUse")
 	if !strings.Contains(got, `Which way?\n(an answer reaches them only with forum_post's project set to shop-2)\n- `) || strings.Count(got, "an answer reaches them") != 1 {
 		t.Errorf("got %s", got)
+	}
+}
+
+// A session about to start a server that's running is told where it is, and
+// only the server's name goes to InOut's server.
+func TestHookRefusesASecondDevServer(t *testing.T) {
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	site := t.TempDir()
+	calls := fake(t, 4242, nil)
+	inner := call
+	var asked devArgs
+	copyFails := false
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		switch op {
+		case "dev-running":
+			*out.(*[]devservers.Known) = []devservers.Known{{Name: "web", Command: []string{"npm", "run", "dev"}, Folder: sameplace.Real(site), Running: true}}
+			return nil
+		case "dev-copy":
+			if copyFails {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			asked = args.(devArgs)
+			out.(*devReply).Text = "web is at http://localhost:5173"
+			return nil
+		}
+		return inner(ctx, op, caller, args, out)
+	}
+	run := func(command string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": site, "tool_input": map[string]string{"command": command}})
+		var out bytes.Buffer
+		Hook(bytes.NewReader(b), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"}))
+		return out.String()
+	}
+	if said := run("npm i && PORT=3001 npm run dev"); !strings.Contains(said, `"deny"`) || !strings.Contains(said, "http://localhost:5173") {
+		t.Errorf("said %q", said)
+	}
+	if asked.Name != "web" || asked.Cwd != site || len(*calls) != 0 {
+		t.Errorf("sent %+v, and then %v", asked, *calls)
+	}
+	copyFails = true
+	if said := run("npm run dev"); !strings.Contains(said, `"deny"`) || !strings.Contains(said, "web is running already") {
+		t.Errorf("without the words: %q", said)
+	}
+	if said := run("npm run build"); said != "" || len(*calls) != 1 {
+		t.Errorf("another command: %q, %v", said, *calls)
+	}
+}
+
+// A session InOut had to open in another folder is told so as it's resumed, and
+// not again after a /clear.
+func TestHookSaysTheFolderChanged(t *testing.T) {
+	for source, want := range map[string]bool{"resume": true, "clear": false, "resume another": false} {
+		source, other, _ := strings.Cut(source, " ")
+		session := "abc" + other
+		fake(t, 4242, nil)
+		var out bytes.Buffer
+		const note = "This session's worktree /src/kiln-fix has gone."
+		Hook(strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"`+session+`","source":"`+source+`"}`), &out,
+			envOf(map[string]string{"INOUT_TAB_ID": "3", "INOUT_START_NOTE": note, "INOUT_START_NOTE_FOR": "abc"}))
+		if got := strings.Contains(out.String(), `\n\n`+note+`"`); got != want {
+			t.Errorf("after %s it's told %v: %s", source, got, out.String())
+		}
 	}
 }

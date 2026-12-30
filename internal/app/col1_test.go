@@ -1081,3 +1081,16 @@ func TestJFromEverythingSwitchesTheScreen(t *testing.T) {
 		}
 	}
 }
+
+// Archiving a project says first who else loses its dev server.
+func TestCol1ArchiveSaysWhoUsesItsServer(t *testing.T) {
+	h := s01Window(t, "inout-1")
+	for i := range h.m.projects {
+		h.m.projects[i].ServersUsedBy = []string{"Photo upload"}
+	}
+	h.m.Focus(BlockProjects)
+	h.press("a")
+	if !strings.HasPrefix(h.m.notice, "stops a dev server used by Photo upload") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}

@@ -238,6 +238,9 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			e.Own = en.ownLocked(e.Prompt)
 		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		if e.Name == "SessionStart" && e.Source == "resume" && en.tab.Record.StartNote != "" {
+			en.tab.Record.StartNote, changed = "", true // the hook gives it (see launchOnce)
+		}
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {
 			// /exit in a project's main agent closes its tab: kept, so that
 			// reopening it is the project's harness again, not a shell.
@@ -426,7 +429,7 @@ func (ts *Tabs) Answered(id string) {
 	var after store.TabRecord
 	answered := false
 	ts.update(id, func(r *store.TabRecord) bool {
-		if r.Claude == nil || r.Claude.State != claude.NeedsYou {
+		if r.Claude == nil || r.Claude.State != claude.NeedsYou || r.Claude.AtStart {
 			return false
 		}
 		s := claude.Answered(*r.Claude, time.Now())
@@ -538,6 +541,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 		}
 	}
 	ts.checkTurns()
+	ts.findStartAsks()
 	ts.findClaudes()
 	return true
 }

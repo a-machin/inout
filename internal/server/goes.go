@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/gitstate"
 	"github.com/AaronMachin/inout/internal/goes"
@@ -43,6 +44,10 @@ const (
 	// goLookWait is the most time git gets for one look at a go.
 	goLookWait = 10 * time.Second
 )
+
+// goLooksAgain is how long after a look that found a finished session's last
+// reply not written yet the next ones come. A var so tests can shorten it.
+var goLooksAgain = []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond, 4 * time.Second}
 
 // goSet is a set as it's saved. It's only ever changed under goesList.mu.
 type goSet struct {
@@ -546,9 +551,30 @@ func (s *Server) sendGoesTo(c *client) {
 	c.send(s.goesMessage())
 }
 
-// lookAtGoes reads what each go of set id has done, all at once, and tells the
-// windows.
+// lookAtGoes reads what each go of set id has done and tells the windows, and a
+// few times more while a finished one's last reply isn't there yet: Claude Code
+// says it has finished before it has written that.
 func (s *Server) lookAtGoes(id string) {
+	if !s.lookOnce(id) {
+		return
+	}
+	go func() {
+		for _, wait := range goLooksAgain {
+			select {
+			case <-time.After(wait):
+			case <-s.done:
+				return
+			}
+			if !s.lookOnce(id) {
+				return
+			}
+		}
+	}()
+}
+
+// lookOnce looks at each go of set id, all at once, and tells the windows. It
+// reports whether one that has finished has a reply still to come.
+func (s *Server) lookOnce(id string) (late bool) {
 	s.goes.mu.Lock()
 	n := 0
 	if x := s.goes.find(id); x != nil {
@@ -558,11 +584,13 @@ func (s *Server) lookAtGoes(id string) {
 	s.goes.mu.Unlock()
 	set := s.goSetNow(id)
 	found, said := make([]protocol.Go, len(set.Goes)), make([]string, len(set.Goes))
+	waits := make([]bool, len(set.Goes))
 	var wg sync.WaitGroup
 	for i, r := range set.Goes {
-		wg.Go(func() { found[i], said[i] = s.lookAtGo(r, set.From) })
+		wg.Go(func() { found[i], said[i], waits[i] = s.lookAtGo(r, set.From) })
 	}
 	wg.Wait()
+	late = slices.Contains(waits, true)
 	moved := false
 	s.goes.mu.Lock()
 	// One that started later may have finished first, and knows more.
@@ -578,32 +606,36 @@ func (s *Server) lookAtGoes(id string) {
 	s.goes.mu.Unlock()
 	if !moved {
 		s.goesNews()
-		return
+		return late
 	}
 	if err := s.changeGoes(func(*goesList) error { return nil }); err != nil {
 		log.Printf("server: can't save where the goes' conversations are: %v", err)
 	}
+	return late
 }
 
-// lookAtGo is what go r has done since commit from, and its last reply.
-func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string) {
+// lookAtGo is what go r has done since commit from, and its last reply. late is
+// that it has finished and that reply isn't written yet.
+func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string, late bool) {
 	out.Looked, said = true, r.Said
 	ctx, cancel := context.WithTimeout(context.Background(), goLookWait)
 	defer cancel()
 	// One just opened again may not have its conversation's file yet.
+	done := false
 	if t := s.goTab(r); t != nil && t.Record.Claude != nil && there(t.Record.Claude.Transcript) {
-		said = t.Record.Claude.Transcript
+		said, done = t.Record.Claude.Transcript, t.Record.Claude.State == claude.Done
 	}
 	if said != "" {
-		reply, err := lastReply(readers.Claude(s.tabs.homeOfClaude()), said)
+		reply, last, err := lastReply(readers.Claude(s.tabs.homeOfClaude()), said)
 		if err != nil {
 			log.Printf("server: can't read what %s said last: %v", r.Branch, err)
 		}
+		late = done && !last && err == nil
 		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(cleanSecrets(reply)), goReplyMost))
 	}
 	if !there(r.Dir) {
 		out.Gone = true
-		return out, said
+		return out, said, late
 	}
 	// All three at once, as someone is waiting for the page.
 	var stat, commits, untracked string
@@ -618,7 +650,7 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string) {
 	})
 	wg.Wait()
 	if errors.Join(errs[:]...) != nil {
-		return out, said
+		return out, said, late
 	}
 	out.Known = true
 	out.Commits, _ = strconv.Atoi(strings.TrimSpace(commits))
@@ -632,13 +664,16 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string) {
 		del, _ := strconv.Atoi(f[1])
 		out.Files, out.Add, out.Del = out.Files+1, out.Add+add, out.Del+del
 	}
-	return out, said
+	return out, said, late
 }
 
-// lastReply is the last thing the agent said in the conversation at path.
-func lastReply(r conversation.Reader, path string) (text string, err error) {
+// lastReply is the last thing the agent said in the conversation at path. last
+// is that nothing has come after it, from the agent or for it.
+func lastReply(r conversation.Reader, path string) (text string, last bool, err error) {
+	after := false
 	_, err = r.ReadBack(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
 		if e.Bad || e.Provisional || e.Subagent || e.Role != conversation.RoleAgent {
+			after = after || e.Provisional || !e.Subagent && e.Role == conversation.RoleUser
 			return true
 		}
 		for _, p := range e.Parts {
@@ -646,9 +681,11 @@ func lastReply(r conversation.Reader, path string) (text string, err error) {
 				text = p.Text
 			}
 		}
+		last = text != "" && !after
+		after = true
 		return text == ""
 	})
-	return text, err
+	return text, last, err
 }
 
 // goes is what a window asks about sets. Only a window can start one without

@@ -459,7 +459,7 @@ func TestARepoSharesItsBoard(t *testing.T) {
 	x, y := term.X+term.W-5, term.Y+term.H/2
 	h.dragNamed("Board", x, y)
 	h.update(release(x, y))
-	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "p" || !ask.Stay {
+	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "p" || ask.Tab != "q-board" || !ask.Stay {
 		t.Errorf("asked for %+v", ask)
 	}
 	h.wantBeside("the shared board", "q-board")

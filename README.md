@@ -499,9 +499,11 @@ A yes isn't to what the files in the folder say: `npm run dev` runs whatever tha
 
 It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
 
-The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+A session that types the command of a server that's running, or opens or types it in a tab, doesn't get a second copy. InOut stops the command before any of it runs and says where the running one is, from which folder and commit, and how to move it to the session's own checkout. A port or a host after the command makes no difference. A session that has to run both at once puts `env INOUT_OWN_COPY=1` before the command. What InOut can't tell is the same server, it lets run: another way of writing the command, a script that starts it, other settings such as `DB_HOST=` or a `.env` file read in first, or a folder it can't work out. It can't see a variable set earlier in the same shell tab. While none is running the command runs as ever, and what you type yourself is never stopped. `stopServerCopies` turns this off. Agents other than Claude don't tell InOut before they run a command, so only what they do in InOut's tabs is seen.
 
-A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. A click on the server goes there. Closing that tab stops it. They carry on while InOut restarts.
+
+A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so. One stopped from starting a second copy is told in at most 150 tokens, or 50 on `low`, which leaves out the folder and commit.
 
 The list is `servers.json` in the project's folder. What you've agreed to and what's running are in `dev-servers.json` in the state folder.
 
@@ -517,6 +519,8 @@ Whatever a click would act on lights up under the pointer.
 | Drag a session onto a project in the projects list | Move it there |
 | Drag a row of the sessions list, or the Main harness, onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
 | Drag a pane by its title | Move it to another side of a pane, or onto the sessions list or Projects to take it out of the split |
+| Drag the edge between two panes | Resize them as you drag. The edge goes heavy under the pointer, with a handle in its middle, and `esc` puts it back |
+| Double-click the edge between two panes | Make those two the same size |
 | Click `▯ ▯` at the right of a pane's title | Take it out of the split. Its tab stays open |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
@@ -592,6 +596,8 @@ In the sessions list, `◧` marks a tab that's in a split. Going to one shows it
 
 ### Arranging the panes
 
+With the mouse, drag the edge between two panes to resize them. For one pane above another that's the line along the bottom of the upper one, as the line under it is the lower one's title. What's in them redraws at the new size while you drag, up to 30 times a second. A pane stops at 42 columns by 8 rows. `esc` before you let go puts the edge back, and a double-click on it makes the two panes the same size. The sizes are kept over a restart, as they are with the keys.
+
 The quick keys do most of this. To change several things in a row, press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
 
 | Key | Action |
@@ -603,7 +609,7 @@ The quick keys do most of this. To change several things in a row, press `ctrl+b
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in the sessions list, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in the sessions list, and so does adding one. If the tab that fills the panel closes, you go to another pane of its split and see the rest again. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
@@ -697,7 +703,9 @@ What comes back:
 - **A Claude tab** resumes its conversation, under its name if it had one. So does a project's main agent you left with `/exit`. If that conversation is already open in another tab, the window goes there instead.
 - **Any other tab** is a fresh shell in its folder, with nothing run again. It says what last ran in it until something else does (`zsh · ran npm run dev`), as a shell does after a Mac restart. Only the program and up to two plain words are kept, never flags or anything that could be a password, so `mysql -u root -phunter2` is `mysql …`.
 - **Where it goes:** after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on. The window moves to it.
-- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder. A sleeping session wakes there without asking, and InOut says so.
+- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder. A session whose worktree has gone is different (see below).
+- **A session whose git worktree has gone** opens where you say: `y` makes the worktree again on its own branch, `m` opens the session in the repo's main folder, and `n` leaves it. The first is there while the branch is and isn't checked out anywhere else, and not when that could lose something: other files where it was, a conflict you were sorting out, a branch that has moved on since, one git has locked, or a disk that may just not be connected. What was committed comes back with it. If you deleted the folder without `git worktree remove`, so does what was staged, commits on no branch and a rebase that was part way through, as git still has those. Other changes don't. Either way the session is told as it starts, as its conversation can't say. Nothing else opens one: `inout tab reopen` and agents are told it's yours to answer.
+- **One that's asleep** when its worktree goes stays asleep. A forum post, a wait that ends or "Carry on" doesn't wake it, because it would be on the main folder's branch without knowing. It's marked as needing you, says why, and asks the same question when you go to it. A post or a wait that came still reaches it once it's open, and "Carry on" says it couldn't, so press it again then. One that was running when your Mac stopped, or that you reload, comes back the same way.
 
 Less common:
 
@@ -928,7 +936,7 @@ When another session needs you, flags itself or finishes, a toast shows at the t
 
 When an agent opens a session, a tab or a project, the bottom bar says "just opened Photo prototype" for a minute, or until you've been there. With nothing waiting on you, `ctrl+shift+g` (or the prefix then `g`) goes there, and the prefix then `G` comes back. When agents have opened several, it says how many ("just opened 6 sessions in Recipe app") and the key lists them to pick from, newest first. While something needs you the key goes there instead, and the line has no key, but a click on it still works. The palette has it as its first row too, one up from where the highlight starts. Tabs you open yourself aren't in it.
 
-**Focus mode** keeps the window to one project. "Focus on this project, hide others" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. "Leave focus mode, show every project" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then those that no longer are. One that has closed since is only in Notifications. Enter on one goes there. A new window opens in the focused project, and InOut never moves the window by itself onto a session elsewhere that's waiting for you, as arriving there would put its flag out. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
+**Focus mode** keeps the window to one project. "Focus on this project, hide others" in the palette turns it on for the project you're in: the other projects' rows and counts go, and so do their toasts, their entries in Notifications and their desktop notifications. Their sessions carry on working, and one that stops with an error is held back too. The project's own sessions show and ask as ever. While it's on the bottom bar says "Focus mode: Recipe app", with how many sessions elsewhere need you. A project its budget has stopped counts as one of them: "2 need you elsewhere (1 budget stop)". "Leave focus mode, show every project" in the palette, or a click on that, turns it off and lists the sessions in other projects that asked for you meanwhile: those still waiting, with for how long, then a session of each project its budget stopped, then those that no longer wait. One that has closed since is only in Notifications. Enter on one goes there. A new window opens in the focused project, and InOut never moves the window by itself onto a session elsewhere that's waiting for you, as arriving there would put its flag out. The palette, Find and Overview still have every project, as you open those to look for something. You can also ask any session to turn it on or off. It's for every window, and lasts until you leave it or InOut's server restarts. A failed sign-in or a usage limit still says so, as it stops this project too.
 
 To go back to one you missed, press the prefix then `N`, or take "Notifications" in the palette, or click the 🔔 button along the top. It opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum.
 
@@ -956,6 +964,8 @@ When no window is on the tab, or InOut is behind another app, a session that nee
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 
 InOut runs alongside the floatterm, the floating terminal in nvim that InOut replaces. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
+
+A session InOut started can also stop at a question before it does anything, such as whether you trust the repo, or to sign in. It needs you too, within about 10 seconds, and its row says what it asks. InOut never answers it. A `claude` you typed in a shell yourself isn't marked until it has started.
 
 ## A question in a reply
 
@@ -1032,7 +1042,7 @@ The projects list has every project under the repo its sessions are in, with the
 
 In the sessions list the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt+down` and `ctrl+alt+up`), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number the sessions list shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row the sessions list shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With All projects picked they go through its lists, and at the top level through its notes and the loose tabs. `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` go through the projects list instead. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
-The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
+The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus and there's room, or what has the keys instead, such as "copy mode".
 
 **Making one:** `n` in the projects list starts a new project. Type its name, and it starts with a main agent in the planner role. A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project the sessions list is on.
 
@@ -1368,6 +1378,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `autoUpdate` | Install updates automatically | `true` | now |
 | `stopPkill` | Stop agents using pkill | `true` | now |
 | `shareTools` | Share InOut's tools across sessions | `true` | now |
+| `stopServerCopies` | Stop second copies of dev servers | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
 | `plugins` | Extra plugin settings | `{}` | now |
 
@@ -1448,7 +1459,7 @@ What each setting does, by its name in `settings.json`:
   - Everything you ask for still goes ahead, such as improving a prompt. So does what keeps your work safe: a main agent is still told when a session under it stops part way.
   - A plugin is told the setting, and what it spends is up to whoever wrote it.
 - **`askClosingQuestions`**: whether InOut asks quiet sessions their [closing questions](#closing-questions) by itself. It spends your plan, so it's off until you turn it on, and it never asks by itself while `tokenUse` is `low`. That section has what it's reckoned to cost, and what it really cost shows beside the answers when InOut can work it out.
-- **`sleepAfterHours`**: how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168. 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, needs you, is flagged or showing, holds something half typed or runs something it started. Nor does a project's main agent.
+- **`sleepAfterHours`**: how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168. 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. One whose git worktree has gone since waits for you to say where it opens. A session never sleeps while it's working, needs you, is flagged or showing, holds something half typed or runs something it started. Nor does a project's main agent.
 - **`archiveAfterHours`**: how many hours a project has to be finished and quiet before it archives itself, up to 720. 0 is never. Its tabs stay open, hidden with it, and `u` in Archived brings it back. A repo's own project and standing projects never archive themselves.
 - **`harness.freshAfterMinutes`**: how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440. 0 starts it fresh every time it's opened while idle.
 - **`contextWindows`**: a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`. A model not listed gets 200k, or 1M for a 1M-context model.
@@ -1571,7 +1582,7 @@ Each change is written to `settings.json` straight away and applied in every win
 
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
-These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `shareTools`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `shareTools`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
 "Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
 

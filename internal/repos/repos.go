@@ -24,9 +24,11 @@ import (
 )
 
 // RootTimeout is how long Root waits for git before deciding a folder is
-// not in a repository (a stalled mount, a lock git is stuck on).
+// not in a repository (a stalled mount, a lock git is stuck on). Its callers
+// mostly ask once, so a project would go without its repo. It stays under the
+// server's repoLimit.
 // A variable so tests on a busy Mac can wait longer.
-var RootTimeout = 2 * time.Second
+var RootTimeout = 2*time.Second + starting.Stall
 
 // Root is the git root of dir, the main checkout's root for a worktree, or
 // "" when dir is not in a repository. A folder outside git is not a repo.

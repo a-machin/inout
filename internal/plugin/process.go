@@ -17,13 +17,16 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/starting"
 )
 
 // The time limits, queue size and backoff the spec fixes. Package variables
 // so tests can shorten them; read when a process starts or is stopped.
 var (
-	// InitWait is how long a plugin has to answer initialize.
-	InitWait = 5 * time.Second
+	// InitWait is how long a plugin has to answer initialize. Past it, it has
+	// crashed.
+	InitWait = 5*time.Second + starting.Stall
 	// ShutdownWait is how long a plugin has after shutdown before SIGTERM,
 	// and after SIGTERM before SIGKILL.
 	ShutdownWait = 2 * time.Second
@@ -76,14 +79,17 @@ type Launch struct {
 	Manifest *Manifest
 	DataDir  string
 	LogPath  string // its stderr is appended here
-	// Env is the environment it starts from; INOUT_* variables are always
-	// taken out. nil means os.Environ().
+	// Env is the environment it starts from; INOUT_* variables but
+	// INOUT_DECISIONS_DIR are always taken out. nil means os.Environ().
 	Env      []string
 	Init     InitParams
 	Handlers Handlers
 	// Began and Ended, when set, are told its process id: once it has started,
 	// and once it and its process group have gone.
 	Began, Ended func(pid int)
+	// Stop, when set, is closed to give up on it before it has answered
+	// initialize.
+	Stop <-chan struct{}
 }
 
 // Process is one running plugin process and the peer that talks to it.
@@ -198,8 +204,12 @@ func Start(l Launch) (*Process, InitResult, error) {
 	return p, res, nil
 }
 
-// pluginEnv is the launch's environment less every INOUT_* variable, plus
-// the plugin's own and its manifest's run.env.
+// decisionsDir is where decisions are kept when it isn't the user's own folder.
+// Without it, a plugin in a trial InOut would use theirs.
+const decisionsDir = "INOUT_DECISIONS_DIR="
+
+// pluginEnv is the launch's environment less every INOUT_* variable but
+// decisionsDir, plus the plugin's own and its manifest's run.env.
 func pluginEnv(l Launch) []string {
 	base := l.Env
 	if base == nil {
@@ -207,7 +217,7 @@ func pluginEnv(l Launch) []string {
 	}
 	var env []string
 	for _, kv := range base {
-		if !strings.HasPrefix(kv, "INOUT_") {
+		if !strings.HasPrefix(kv, "INOUT_") || strings.HasPrefix(kv, decisionsDir) {
 			env = append(env, kv)
 		}
 	}
@@ -301,6 +311,13 @@ func (p *Process) initialize(l Launch) (InitResult, error) {
 	wait := InitWait
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
+	go func() {
+		select {
+		case <-l.Stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	raw, err := p.peer.CallID(ctx, "initialize", params, func(id int64) { p.initID.Store(id) })
 	if err != nil {
 		var e *Error

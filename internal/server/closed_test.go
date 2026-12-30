@@ -724,7 +724,7 @@ func TestReopenInTheMainFolder(t *testing.T) {
 			rec.Cwd, rec.Repo = gone, repo
 			ts.closedTabs.push(closedTab{Record: rec, At: time.Now().Unix()})
 
-			_, err := ts.reopen("", 0, "", false, true)
+			_, err := ts.reopen("", 0, "", false, whereAsked)
 			var ask *goneFolder
 			if !errors.As(err, &ask) || ask.Tab != "was" || ask.Was != gone || ask.Dir != repo {
 				t.Fatalf("asking first gave %v, %+v", err, ask)
@@ -732,11 +732,14 @@ func TestReopenInTheMainFolder(t *testing.T) {
 			if got := closedIDs(ts); !slices.Equal(got, []string{"was"}) || len(barIDs(ts)) != 0 {
 				t.Fatalf("closed %v, open %v", got, barIDs(ts))
 			}
-			got, err := ts.Reopen("was", 0, "")
+			got, err := ts.reopen("was", 0, "", false, whereInMain)
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := got.Tab.Record
+			if told := strings.Contains(r.StartNote, gone+" has gone"); told != (rec.Kind == "claude") {
+				t.Errorf("it's told %q", r.StartNote)
+			}
 			if r.Cwd != repo || got.Moved != gone {
 				t.Fatalf("cwd %q moved %q", r.Cwd, got.Moved)
 			}

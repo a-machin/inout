@@ -186,9 +186,10 @@ func (ts *Tabs) startsClaude(run *restoreRun, rec store.TabRecord) bool {
 	return !ts.staysAsleep(rec) && !answers(paths.HolderSocket(rec.ID))
 }
 
-// staysAsleep reports whether rec comes back asleep, with no Claude started.
+// staysAsleep reports whether rec comes back asleep, with no Claude started: it
+// was, or its worktree has gone.
 func (ts *Tabs) staysAsleep(rec store.TabRecord) bool {
-	return rec.Asleep && rec.Claude != nil && ts.hasConversation(rec)
+	return rec.Asleep && rec.Claude != nil && ts.hasConversation(rec) || ts.stranded(rec)
 }
 
 // turnIn is how long it is from now until a Claude may be started again: the

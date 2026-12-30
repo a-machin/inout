@@ -70,6 +70,7 @@ func setVar[T any](t *testing.T, v *T, to T) {
 func TestStartInitialises(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", "/tmp/not-for-plugins.sock")
 	t.Setenv("INOUT_TAB_ID", "0123456789abcdef")
+	t.Setenv("INOUT_DECISIONS_DIR", "/tmp/a-trials/decisions") // so a trial's plugin leaves the user's alone
 	l, msgs := fakeLaunch(t, map[string]any{"subscribe": []string{"tab/closed"}})
 	l.Manifest.Run.Env = map[string]string{"FAKE_RUN_ENV": "from-manifest"}
 	l.Init = InitParams{
@@ -116,6 +117,7 @@ func TestStartInitialises(t *testing.T) {
 	}
 	wantEnv := []string{
 		"FAKE_RUN_ENV=from-manifest",
+		"INOUT_DECISIONS_DIR=/tmp/a-trials/decisions",
 		"INOUT_PLUGIN_API=1",
 		"INOUT_PLUGIN_DATA=" + l.DataDir,
 		"INOUT_PLUGIN_DIR=" + l.Manifest.Dir,
@@ -468,4 +470,15 @@ func TestFloodWithoutReadingIsStopped(t *testing.T) {
 	if !strings.HasPrefix(p.Reason(), "its queue filled") {
 		t.Errorf("reason %q", p.Reason())
 	}
+}
+
+// macOS can hold a program for about 3 seconds before any of it runs, and a
+// busy one then has its own start to make. That isn't a crash.
+func TestAPluginHeldAsItStartsHasNotCrashed(t *testing.T) {
+	l, _ := fakeLaunch(t, map[string]any{"initDelayMs": 5500})
+	p, _, err := Start(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Stop()
 }

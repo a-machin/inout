@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -126,5 +127,118 @@ func TestReopeningATabWhoseFolderHasGone(t *testing.T) {
 		if len(sent) != 1 || sent[0].Tab != "was" || sent[0].Path != "/src/kiln" || sent[0].AskFolder || sent[0].ID == asked.ID {
 			t.Errorf("yes sent %+v", sent)
 		}
+	}
+}
+
+// treeGone is the question about a tab whose worktree has gone.
+func treeGone(id, tab string, open bool) protocol.Message {
+	return protocol.Message{Type: protocol.TypeFolderGone, ID: id, Tab: tab, Name: "Fix the kiln", Open: open, Path: "/src/kiln",
+		Text:    "~/src/kiln-fix has gone.\nIts branch kiln-fix is still there, so the worktree can be made again.\nOr it can open in ~/src/kiln, the main folder of its repo, which is on main.",
+		Choices: []protocol.Choice{{Key: protocol.OpenInWorktree, Label: "make the worktree again"}, {Key: protocol.OpenInMain, Label: "open it in the main folder"}}}
+}
+
+// For a worktree there are three answers, by key and by click.
+func TestReopeningATabWhoseWorktreeHasGone(t *testing.T) {
+	for key, want := range map[string]string{"y": protocol.OpenInWorktree, "m": protocol.OpenInMain, "n": "", "esc": ""} {
+		for _, click := range []bool{false, true} {
+			if click && key == "esc" {
+				continue
+			}
+			h := columnWindow(t, BlockTerminal)
+			h.press("ctrl+shift+t")
+			asked := h.srv.last(t, protocol.TypeReopen)
+			h.srv.take()
+			h.server(treeGone(asked.ID, "was", false))
+			wantText(t, h, "Where should Fix the kiln open?", "kiln-fix has gone", "make the worktree again", "open it in the main folder", "leave it closed", "which is on main")
+			now := h.m.now().Add(offerArm)
+			h.m.now = func() time.Time { return now }
+			h.rests()
+			if click {
+				h.clickAnswer(key)
+			} else {
+				h.press(key)
+			}
+			got := ""
+			for _, m := range h.srv.take() {
+				if m.Type == protocol.TypeReopen {
+					got = m.Choice
+					if m.Tab != "was" || m.AskFolder || m.Path != "/src/kiln" {
+						t.Errorf("%s sent %+v", key, m)
+					}
+				}
+			}
+			if got != want || h.m.mode != modeTab {
+				t.Errorf("%s, clicked %v, opens it in %q, want %q", key, click, got, want)
+			}
+		}
+	}
+}
+
+// clickAnswer clicks the answer key of the question showing.
+func (h *harness) clickAnswer(key string) {
+	h.t.Helper()
+	box := h.m.confirmBox()
+	bx, by := h.m.centred(box)
+	for y := range h.m.h {
+		for x := range h.m.w {
+			if h.m.confirmAnswerAt(box, bx, by, x, y) == key {
+				h.clicked(x, y)
+				return
+			}
+		}
+	}
+	h.t.Fatalf("no answer %s", key)
+}
+
+// A sleeping session whose worktree has gone is asked about as Ash goes to it.
+// A y of what he's typing is no answer, and one from another window, or going
+// somewhere else, takes the question away.
+func TestASleepingTabWhoseWorktreeHasGone(t *testing.T) {
+	sent := func(h *harness) (out []string) {
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeOpenWhere {
+				out = append(out, m.Tab+" "+m.Choice)
+			}
+		}
+		return out
+	}
+	open := func(t *testing.T) *harness {
+		h := columnWindow(t, BlockTerminal)
+		h.server(treeGone("", h.m.focused, true))
+		wantText(t, h, "Where should Fix the kiln open?", "make the worktree again", "open it in the main folder", "leave it asleep")
+		h.srv.take()
+		return h
+	}
+	for key, want := range map[string]string{"y": " worktree", "m": " main", "n": ""} {
+		h := open(t)
+		on := h.m.focused
+		h.press("y")
+		h.press("m")
+		if got := sent(h); len(got) != 0 {
+			t.Fatalf("typing answered it: %v", got)
+		}
+		now := h.m.now().Add(typingPause)
+		h.m.now = func() time.Time { return now }
+		h.press(key)
+		got := strings.Join(sent(h), ",")
+		if want != "" {
+			want = on + want
+		}
+		if got != want || h.m.mode != modeTab {
+			t.Errorf("%s sent %q, want %q", key, got, want)
+		}
+	}
+	h := columnWindow(t, BlockTerminal)
+	typeText(h, "still typing at it")
+	h.server(treeGone("", h.m.focused, true))
+	wantText(t, h, "Where should Fix the kiln open?") // at once: nothing takes what he types
+	h = open(t)
+	h.server(treeGone("", h.m.focused, false))
+	if h.m.mode != modeTab {
+		t.Error("it's still asked once another window has answered")
+	}
+	h.server(treeGone("", "some-other-tab", true))
+	if h.m.mode != modeTab || h.m.whereAsked != nil {
+		t.Error("it's asked about a tab that isn't in the window")
 	}
 }

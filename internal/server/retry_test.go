@@ -174,8 +174,13 @@ func TestAClaudeEndedByHandIsNotTriedAgain(t *testing.T) {
 	if !ts.failedResume(e) {
 		t.Error("a resume just started doesn't count")
 	}
+	e.resumedAt = time.Now().Add(-6 * time.Second) // macOS held it for 3 of them
+	if !ts.failedResume(e) {
+		t.Error("one that took 6 seconds to stop doesn't count")
+	}
+	e.resumedAt = time.Now()
 	e.claudeEnd = &claudeEnd{byUser: true}
-	if ts.failedResume(e) {
+	if ts.failedResume(e) || e.quickEnd() {
 		t.Error("ended by hand, it counts")
 	}
 	e.claudeEnd = nil

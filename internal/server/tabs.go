@@ -29,6 +29,7 @@ import (
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -59,9 +60,11 @@ func infoDue(tick int, quiet bool) bool { return !quiet || tick%quietTicks == 0 
 // closeAllWait is how long CloseAll waits for the programs to exit.
 const closeAllWait = 3 * time.Second
 
-// quickExit is how soon after a resumed Claude tab starts an exit is worth
-// a log line: it usually means the session was never used, so can't resume.
-const quickExit = 5 * time.Second
+// quickExit is how soon after a resumed agent's tab starts an exit counts as a
+// resume that failed: it usually means the session was never used. It decides
+// whether the tab is tried again, and whether the tab history keeps it.
+// macOS can hold it for 3 of those before any of it runs.
+const quickExit = 8 * time.Second
 
 // Event kinds.
 const (
@@ -173,6 +176,7 @@ type entry struct {
 	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
 	restLook       restLook              // what findClaudes last saw of it
+	startLook      startLook             // what findStartAsks last saw it ask
 	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
 	repoCwd        string                // the folder Record.Repo and the colour were worked out for
 	repoFor        string                // the folder Record.Repo is for, git's answer or not
@@ -289,6 +293,11 @@ type Tabs struct {
 	// harness is the server's ensureHarness, under mu: the live harness
 	// tab's id, opening one when there is none ("" when it can't).
 	harness func() string
+	// branchSeen is the branch a tab was last seen on (Server.away), and gate
+	// the tokenUse setting's. Both are nil with no server.
+	branchSeen func(id string) string
+	gate       *spend.Gate
+	treeMu     sync.Mutex // held while the user's answer about a worktree that has gone is carried out
 	// projectLive is the server's answer to whether a project is still
 	// open, under mu; nil (no server) takes every project as open.
 	projectLive func(id string) bool
@@ -1874,7 +1883,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		if name != "" && !r.Renamed && !r.Asleep && r.Name != name {
 			r.Name, changed = name, true
 		}
-		if cwd != "" && r.Cwd != cwd {
+		if cwd != "" && r.Cwd != cwd && !r.Asleep { // its program is only the one that waits
 			r.Cwd, changed = cwd, true
 		}
 		// A shell that marks its commands has said what ran (readShell), but
@@ -1942,6 +1951,7 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 	}()
 
 	branch := factsBranch(cwd)
+	ts.keepTree(id, cwd)
 	auto = auto.refresh(ts.autoPath(r))
 	shown := auto.shownFor(session)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
@@ -2317,6 +2327,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Said, e.report, e.tab.Reported = nil, nil, false
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
+			if r.Kind == agentKind && !r.Asleep {
+				r.StartNote = "" // it went with its command
+			}
 			e.leftHalf = false
 		}
 		e.tab.Term, e.redrawn = tm, time.Now()

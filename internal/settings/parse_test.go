@@ -49,7 +49,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 // asksFirst when it stops agents doing something, starts a program, lets an agent
 // do more, sends more to a model, or could leave the user without their keys.
 var (
-	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "shareTools", "standingProjects", "plugins",
+	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "stopServerCopies", "shareTools", "standingProjects", "plugins",
 		"tokenUse", "askClosingQuestions"}
 	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
 		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
