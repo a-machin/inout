@@ -65,3 +65,28 @@ func TestStuckNotesHoldUpNoOtherProject(t *testing.T) {
 		t.Fatalf("notes tabs %v, want one for each project", ids)
 	}
 }
+
+// TestTwoProjectsGiveUpOnOneEditor: both wait for an editor that may have
+// either's notes and won't end. One ask gives up on it for them all, so the
+// other, which looked before that, has to look again before it's refused.
+func TestTwoProjectsGiveUpOnOneEditor(t *testing.T) {
+	srv, ts, _ := notesProjects(t)
+	stuck := openedNotes(t, srv, "").Record.ID
+	ts.notesEnd = 0 // so the wait is 3 seconds
+	ts.mu.Lock()
+	ts.extraNotes = map[string]extraNotes{stuck: {project: anyProject, any: true}}
+	ts.mu.Unlock()
+	stopProcess(t, holderOf(t, ts.Get(stuck)))
+	got := make(chan error, 2)
+	for _, project := range []string{"alpha", "beta"} {
+		go func() {
+			_, err := srv.ensureNotesTab(project)
+			got <- err
+		}()
+	}
+	for range 2 {
+		if err := <-got; err != nil {
+			t.Errorf("refused, though it was given up on: %v", err)
+		}
+	}
+}

@@ -5,16 +5,43 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
+// TestMain has this test binary be the throwaway's inout as well, which only
+// sleeps: a copy of the system's sleep is killed as it starts on a Mac.
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "inout" {
+		time.Sleep(time.Minute)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// runs fails the test unless process pid is still going a moment after it was
+// started.
+func runs(t *testing.T, pid int) {
+	t.Helper()
+	time.Sleep(200 * time.Millisecond)
+	if !proc.Alive(pid) || len(proc.Args(pid)) == 0 {
+		t.Fatalf("process %d ended before it was to be stopped", pid)
+	}
+}
+
 func made(t *testing.T) string {
 	t.Helper()
-	dir, err := makeFolder("/bin/sleep")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := makeFolder(self)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +102,7 @@ func TestStopEndsOnlyItsOwn(t *testing.T) {
 	}
 	its := start(filepath.Join(dir, "b", "inout"), "60")
 	other := start("sh", "-c", "sleep 60; : "+dir+"/b/inout")
+	runs(t, its.Process.Pid)
 	ended := make(chan struct{})
 	go func() { its.Wait(); close(ended) }()
 	var said strings.Builder
@@ -91,5 +119,56 @@ func TestStopEndsOnlyItsOwn(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("stop took the folder away too")
+	}
+}
+
+// TestStopFindsOnesStartedByNameAndOnesLeftBehind: a shell gives a program it
+// finds on PATH only its name, and one that takes its time to end outlives the
+// program that started it.
+func TestStopFindsOnesStartedByNameAndOnesLeftBehind(t *testing.T) {
+	dir := made(t)
+	named := exec.Command(filepath.Join(dir, "b", "inout"), "60")
+	named.Args[0] = "inout"
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A shell of the throwaway's that ends at once when told to, with one under
+	// it that won't.
+	if err := os.Symlink(shell, filepath.Join(dir, "b", "sh")); err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(dir, "t", "pid")
+	parent := exec.Command(filepath.Join(dir, "b", "sh"), "-c",
+		`/bin/sh -c 'trap "" TERM; echo $$ > "$1"; while :; do sleep 1; done' stubborn "$1" & wait`, "parent", pidFile)
+	for _, c := range []*exec.Cmd{named, parent} {
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Process.Kill() })
+		go c.Wait()
+	}
+	runs(t, named.Process.Pid)
+	stubborn := 0
+	for until := time.Now().Add(5 * time.Second); stubborn == 0 && time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(pidFile)
+		stubborn, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	if stubborn == 0 {
+		t.Fatal("the stubborn one never started")
+	}
+	t.Cleanup(func() {
+		if slices.Contains(proc.Args(stubborn), pidFile) {
+			syscall.Kill(stubborn, syscall.SIGKILL)
+		}
+	})
+	var said strings.Builder
+	if err := stop(&said, dir); err != nil {
+		t.Fatalf("%v\n%s", err, said.String())
+	}
+	for what, pid := range map[string]int{"the one started by name": named.Process.Pid, "the stubborn one": stubborn} {
+		if proc.Alive(pid) {
+			t.Errorf("%s still runs:\n%s", what, said.String())
+		}
 	}
 }

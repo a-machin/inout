@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
@@ -169,29 +170,52 @@ func run(dir string, argv []string, realHome bool) error {
 // stopWait is how long a program has to end once asked, before it's killed.
 const stopWait = 3 * time.Second
 
+// known is a program stop has asked to end. A process id can be used again, so
+// it's the same program only while it started at the same moment.
+type known struct {
+	testprocs.Proc
+	started, asked time.Time
+}
+
+func (k known) running() bool { return proc.Alive(k.PID) && proc.Started(k.PID).Equal(k.started) }
+
 // stop ends what runs from dir, which checked has passed, and what that
 // started: each by its process id, after saying which. It looks again until
-// nothing is left, as a server may start a holder while it's being stopped.
+// nothing is left, as a server may start a holder while it's being stopped, and
+// remembers what it has asked, as a program whose parent has gone is no longer
+// found by it.
 func stop(w io.Writer, dir string) error {
-	asked := map[int]time.Time{}
+	asked := map[int]known{}
 	for until := time.Now().Add(20 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
 		procs, err := testprocs.StartedFrom(dir)
 		if err != nil {
 			return err
 		}
-		if len(procs) == 0 {
+		for _, p := range procs {
+			if k, was := asked[p.PID]; was && k.running() {
+				continue
+			}
+			k := known{p, proc.Started(p.PID), time.Now()}
+			if k.started.IsZero() {
+				continue // it has ended
+			}
+			asked[p.PID] = k
+			list(w, "stopping ", []testprocs.Proc{p})
+			syscall.Kill(p.PID, syscall.SIGTERM)
+		}
+		left := 0
+		for _, k := range asked {
+			if !k.running() {
+				continue
+			}
+			left++
+			if time.Since(k.asked) > stopWait {
+				syscall.Kill(k.PID, syscall.SIGKILL)
+			}
+		}
+		if left == 0 && len(procs) == 0 {
 			fmt.Fprintf(w, "Nothing runs from %s now.\n", dir)
 			return nil
-		}
-		for _, p := range procs {
-			switch at, was := asked[p.PID]; {
-			case !was:
-				list(w, "stopping ", []testprocs.Proc{p})
-				asked[p.PID] = time.Now()
-				syscall.Kill(p.PID, syscall.SIGTERM)
-			case time.Since(at) > stopWait:
-				syscall.Kill(p.PID, syscall.SIGKILL)
-			}
 		}
 	}
 	return fmt.Errorf("some programs still run from %s: scripts/throwaway list %s", dir, dir)

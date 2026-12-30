@@ -136,6 +136,15 @@ func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(s
 	if len(args) == 0 {
 		return usage()
 	}
+	if args[0] != "list" && args[0] != "doctor" {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		// Before it writes anything: an update that has nothing to ask makes no
+		// call until it's done.
+		if err := client.OneInOut(ctx); err != nil {
+			return c.fail("%v", err)
+		}
+	}
 	var code int
 	switch args[0] {
 	case "install":

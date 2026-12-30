@@ -1916,3 +1916,19 @@ func TestAPluginTurnedOffDuringItsBuildStaysOff(t *testing.T) {
 		t.Error("it was turned on again")
 	}
 }
+
+// TestInstallForAnotherInOutWritesNothing: an update that asks for nothing new
+// makes no call before it's done, so it's refused before it starts.
+func TestInstallForAnotherInOutWritesNothing(t *testing.T) {
+	pluginEnv(t)
+	listening(t)
+	dir := pluginFiles{id: "other", perms: `[]`}.folder(t)
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	code, out, errOut := runPlugin(t, "", "install", dir, "--yes")
+	if code != 1 || !strings.Contains(errOut, client.ErrTwoInOuts.Error()) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if left, _ := os.ReadDir(paths.ConfigDir()); len(left) != 0 {
+		t.Fatalf("it wrote %v", left)
+	}
+}

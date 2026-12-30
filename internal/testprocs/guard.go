@@ -137,11 +137,14 @@ func sweep(dir string) []string {
 // under one of them. Only the program counts, not its arguments: a Claude tab
 // may have dir's name in its prompt.
 func startedFrom(dir string, all []Proc) []int {
+	in := func(path string) bool { // /tmp is a link to /private/tmp
+		return strings.HasPrefix(strings.TrimPrefix(path, "/private"), dir+"/")
+	}
 	children := map[int][]int{}
 	var pids []int
 	for _, p := range all {
 		children[p.PPID] = append(children[p.PPID], p.PID)
-		if strings.HasPrefix(strings.TrimPrefix(p.Command, "/private"), dir+"/") { // /tmp is a link to /private/tmp
+		if in(p.Program) || in(p.Command) {
 			pids = append(pids, p.PID)
 		}
 	}

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,29 @@ import (
 // it means for its own would be done in the tab's.
 var ErrTwoInOuts = errors.New("this points at two InOuts at once, so nothing was done")
 
+// byTab is set in a program that only speaks for the tab it's in.
+var byTab bool
+
+// GoByTab has this program's calls go to the InOut whose tab it's in, whatever
+// HOME is. It's for what Claude's hooks run: they say what the Claude in that
+// tab does, and a Claude with a home of its own, as for a second account, is
+// still in the tab. They have nowhere to show a refusal either.
+func GoByTab() { byTab = true }
+
+// OneInOut is ErrTwoInOuts, saying which is which, when a server answers at
+// INOUT_SOCKET and the folders this would use are another's. A command that
+// changes those folders before it makes a call asks this first.
+func OneInOut(ctx context.Context) error {
+	nc, err := dial(ctx)
+	if err == nil {
+		nc.Close()
+	}
+	if errors.Is(err, ErrTwoInOuts) {
+		return err
+	}
+	return nil
+}
+
 // StateNote is the file a server notes its state folder in, beside its socket.
 func StateNote(socket string) string { return socket + ".lock" }
 
@@ -25,7 +49,7 @@ func StateNote(socket string) string { return socket + ".lock" }
 // taken as the same.
 func oneInOut() error {
 	socket := os.Getenv("INOUT_SOCKET")
-	if socket == "" {
+	if socket == "" || byTab {
 		return nil
 	}
 	if from := setBy("INOUT_CONFIG_DIR"); from != "" && !sameFolder(filepath.Dir(socket), paths.ConfigDir()) {
@@ -53,7 +77,7 @@ func setBy(name string) string {
 
 func twoInOuts(its, from, other string) error {
 	return fmt.Errorf("%w. INOUT_SOCKET is the InOut whose tab this runs in, with its folder at %s. %s is for another, at %s. "+
-		"For that one, clear INOUT_SOCKET and INOUT_TAB_ID first. For the tab's own, put %s back as it was", ErrTwoInOuts, its, from, other, from)
+		"For that one, clear INOUT_SOCKET and INOUT_TAB_ID first. For the tab's own, put %s back as it was, or set INOUT_CONFIG_DIR and INOUT_STATE_DIR to its folders", ErrTwoInOuts, its, from, other, from)
 }
 
 // sameFolder is whether a and b are one folder, by name or through a link.

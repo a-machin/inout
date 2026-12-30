@@ -129,3 +129,18 @@ func parseProcargs(raw []byte) []string {
 	}
 	return args
 }
+
+// Program is the file pid was started from, as it was given to the system, or
+// "" when it can't be read. Unlike its argv[0] it has the folder even when a
+// shell found it on PATH.
+func Program(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil || len(raw) < 4 {
+		return ""
+	}
+	path, _, _ := bytes.Cut(raw[4:], []byte{0})
+	return string(path)
+}

@@ -127,3 +127,32 @@ func TestNoServerIsSaidBeforeTwoInOuts(t *testing.T) {
 		t.Fatalf("Call = %v, want ErrNoServer", err)
 	}
 }
+
+// A Claude with a home of its own is still in the tab, and its hooks say so.
+func TestHooksGoByTheirTab(t *testing.T) {
+	_, other, got := aTabAndAnother(t, true)
+	t.Setenv("HOME", other)
+	GoByTab()
+	t.Cleanup(func() { byTab = false })
+	if err := Call(ctx(t), "hook", "1", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := <-got; m.Op != "hook" {
+		t.Fatalf("the server was sent %+v", m)
+	}
+}
+
+func TestOneInOutIsAskedBeforeACall(t *testing.T) {
+	_, other, _ := aTabAndAnother(t, true)
+	if err := OneInOut(ctx(t)); err != nil {
+		t.Fatalf("in its own tab: %v", err)
+	}
+	t.Setenv("HOME", other)
+	if err := OneInOut(ctx(t)); !errors.Is(err, ErrTwoInOuts) {
+		t.Fatalf("for another: %v", err)
+	}
+	t.Setenv("INOUT_SOCKET", other+"/none.sock")
+	if err := OneInOut(ctx(t)); err != nil {
+		t.Fatalf("with no server: %v", err)
+	}
+}

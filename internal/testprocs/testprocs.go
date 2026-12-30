@@ -20,6 +20,7 @@ import (
 type Proc struct {
 	PID, PPID int
 	Command   string // the full command line
+	Program   string // the file it was started from
 }
 
 // List is every process of this user's running now, by pid. It is empty if
@@ -28,7 +29,7 @@ func List() []Proc {
 	var procs []Proc
 	for pid, ppid := range parents() {
 		if args := proc.Args(pid); len(args) > 0 { // none for one that has exited
-			procs = append(procs, Proc{PID: pid, PPID: ppid, Command: strings.Join(args, " ")})
+			procs = append(procs, Proc{PID: pid, PPID: ppid, Command: strings.Join(args, " "), Program: proc.Program(pid)})
 		}
 	}
 	slices.SortFunc(procs, func(a, b Proc) int { return a.PID - b.PID })
