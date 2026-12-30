@@ -20,20 +20,22 @@ import (
 // pastInputs is every kind of input, each as it comes to the window. at is a
 // cell on the program's screen.
 // The bar has a button of the program's own at hint.
-func pastInputs(x, y int, hint image.Point) map[string][]tea.Msg {
+func pastInputs(x, y int, hint, row image.Point) map[string][]tea.Msg {
 	click := func(x, y int) []tea.Msg {
 		return []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}}
 	}
 	in := map[string][]tea.Msg{
-		"a paste":                            {tea.PasteMsg{Content: "rm -r recipes"}},
-		"a click on the bar":                 click(hint.X, hint.Y),
-		"a click on the bar, up, enter":      append(click(hint.X, hint.Y), key("up"), key("enter")),
-		"a plugin's key that isn't for here": {key("ctrl+shift+y")},
-		"a click":                            click(x, y),
-		"a right click":                      {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight}},
-		"a drag":                             {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x + 4, Y: y, Button: tea.MouseLeft}},
-		"wheel up":                           {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp}},
-		"wheel down":                         {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown}},
+		"a paste":                               {tea.PasteMsg{Content: "rm -r recipes"}},
+		"a click on the bar":                    click(hint.X, hint.Y),
+		"a click on the top bar, up, enter":     append(click(1, 0), key("up"), key("enter")),
+		"a click on another session, up, enter": append(click(row.X, row.Y), key("up"), key("enter")),
+		"a click on the bar, up, enter":         append(click(hint.X, hint.Y), key("up"), key("enter")),
+		"a plugin's key that isn't for here":    {key("ctrl+shift+y")},
+		"a click":                               click(x, y),
+		"a right click":                         {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight}},
+		"a drag":                                {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x + 4, Y: y, Button: tea.MouseLeft}},
+		"wheel up":                              {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp}},
+		"wheel down":                            {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown}},
 	}
 	for _, k := range []string{"left", "right", "up", "down", "pgup", "pgdown", "home", "end", "enter", "esc", "q", "y", "v", "h", "x", "space", "tab", "backspace", "ctrl+c", "ctrl+d"} {
 		in[k] = []tea.Msg{key(k)}
@@ -59,7 +61,14 @@ func (p *pastTable) inputs() map[string][]tea.Msg {
 	a := p.m.progArea()
 	hint := p.hint
 	hint.Y = p.m.shellLayout().Bar.Y
-	return pastInputs(a.X+3, a.Y+3, hint)
+	row := image.Point{X: 1} // the top bar, when the lists don't show
+	for y, line := range strings.Split(p.plain(), "\n") {
+		if i := strings.Index(line, "logs"); i >= 0 {
+			row = image.Point{X: ansi.StringWidth(line[:i]) + 1, Y: y}
+			break
+		}
+	}
+	return pastInputs(a.X+3, a.Y+3, hint, row)
 }
 
 // pastTabs are threeTabs, the first with a program that has a button.
@@ -208,8 +217,11 @@ func TestNoInputForAPastScreenReachesAProgram(t *testing.T) {
 		}}},
 	} {
 		for _, reading := range end.reading {
-			for in := range pastInputs(0, 0, image.Point{}) {
+			for in := range pastInputs(0, 0, image.Point{}, image.Point{}) {
 				up := strings.HasPrefix(name, "still up")
+				if up && in == "a click on another session, up, enter" {
+					continue // Ash's own way out, so what follows is that session's
+				}
 				t.Run(name+map[bool]string{true: ", from the cursor"}[reading]+"/"+in, func(t *testing.T) {
 					p := startPastTable(t)
 					p.rewind(reading)
@@ -251,7 +263,7 @@ func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {
 		"another tab on its way":          func(p *pastTable) { p.m.do(keys.NewTab) },
 		"a float on its way":              func(p *pastTable) { p.m.do(keys.Float) },
 	} {
-		for in := range pastInputs(0, 0, image.Point{}) {
+		for in := range pastInputs(0, 0, image.Point{}, image.Point{}) {
 			t.Run(name+"/"+in, func(t *testing.T) {
 				p := startPastTable(t)
 				do(p)
