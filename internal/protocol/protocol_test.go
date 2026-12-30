@@ -81,6 +81,7 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeSide, Tab: "a", Side: &side.View{Title: "Plan", Text: "# Plan\n", Format: side.Markdown,
 			Rev: 1<<62 + 1, At: time.Date(2026, 12, 16, 14, 2, 0, 0, time.UTC)}},
 		{Type: TypeSideClose, Tab: "a", Title: "Plan"},
+		{Type: TypeDevServer, Op: "dev-stop", Project: "ab-616", Name: "web@/src/tags"},
 		{Type: TypeTabs, Tabs: []TabInfo{{ID: "a", Side: &SideInfo{Title: "Plan", Rev: 1<<62 + 1}}}},
 	}
 	for _, m := range msgs {

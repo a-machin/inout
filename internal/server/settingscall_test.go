@@ -846,3 +846,15 @@ func TestAPromptThereTwiceIsntInTheListOfChanges(t *testing.T) {
 		t.Errorf("the changes: %s", out)
 	}
 }
+
+// An agent's undo doesn't put back a theme that has been deleted since.
+func TestUndoingToAThemeThatHasGone(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"theme": "kiln", "vim": true}`, "agent")
+	c, err := settingslog.Make(srv.settingsFile, paths.SettingChanges(), settingslog.Change{Move: settings.Move{Name: "vim"}, With: []settings.Move{{Name: "theme"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Undo: c.ID}); len(asked) != 0 || !strings.Contains(fail, "kiln") || inFile(t, srv, "theme") != "" || inFile(t, srv, "vim") != "" {
+		t.Errorf("asked %+v, %q, and the theme is %s", asked, fail, inFile(t, srv, "theme"))
+	}
+}

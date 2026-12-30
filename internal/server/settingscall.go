@@ -299,7 +299,7 @@ func (s *Server) projectMoves(p work.Project, a settingsAsked) ([]settings.Move,
 		}
 	}
 	moves := []settings.Move{to}
-	if a.Name == "agent" {
+	if a.Name == "agent" && !s.sameAgent(p.ID, a.Value) {
 		moves = append(moves, settings.Move{Name: "model"}) // as settingslog.Make does
 	}
 	return moves, nil
@@ -1189,6 +1189,11 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 			}
 			if !settings.SameValue(now, m.To) {
 				return nil, fmt.Errorf("%s has been changed since, so it's left as it is", m.Name)
+			}
+			if m.Name == "theme" && m.From != nil {
+				if err := s.themesThere(m.From); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if err := s.askSettings(ask, back, false); err != nil {

@@ -36,8 +36,10 @@ func Conversation(posts []Post, id string) []Post {
 }
 
 // ForumView is what the server answers a forum's tab: the posts after the
-// newest it has, and the id of the first that is new to A, "" for none.
+// newest it has, the id of the first that is new to A, "" for none, and once,
+// that of a post the user went to in the window, to open.
 type ForumView struct {
 	Posts   []Post `json:"posts"`
 	NewFrom string `json:"newFrom"`
+	GoTo    string `json:"goTo,omitempty"`
 }
