@@ -1,0 +1,154 @@
+package server
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const (
+	hourLine = `{"type":"assistant","message":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":900,"ephemeral_5m_input_tokens":0}}}}` + "\n"
+	fiveLine = `{"type":"assistant","message":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":900}}}}` + "\n"
+)
+
+// quietOne is a session that worked for half an hour, changed something, and
+// finished 46 minutes ago, still cached.
+func quietOne(t *testing.T) (srv *Server, ts *Tabs, id, transcript string) {
+	t.Helper()
+	srv, ts, id, transcript = sleeper(t)
+	if err := os.WriteFile(transcript, []byte(hourLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changeClaude(ts, id, func(c *claude.Session) {
+		c.Since = time.Now().Add(-46 * time.Minute)
+		c.WorkFrom, c.Changed, c.LastPrompt = c.Since.Add(-30*time.Minute), true, "Build the till"
+	})
+	return srv, ts, id, transcript
+}
+
+func TestAQuietSessionIsAskedOnce(t *testing.T) {
+	srv, ts, id, _ := quietOne(t)
+	if got := srv.askQuiet(time.Now()); !slices.Equal(got, []string{id}) {
+		t.Fatalf("asked %v, want %s", got, id)
+	}
+	eventually(t, 5*time.Second, "the questions to be typed", func() bool { return strings.Contains(screenOf(ts, id), "Closing questions from InOut") })
+	before, pid := ts.Get(id).Record, ts.Get(id).Record.Claude.PID
+	hook := func(e claude.Event) {
+		t.Helper()
+		e.SessionID = before.Claude.ID
+		if !ts.Hook(id, pid, e) {
+			t.Fatalf("%s wasn't taken", e.Name)
+		}
+	}
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+	if c := srv.closingOf(ts.Get(id).Record); c == nil || !c.Asking {
+		t.Fatalf("it doesn't say it's answering: %+v", c)
+	}
+	if got := srv.askQuiet(time.Now()); len(got) != 0 {
+		t.Fatalf("asked again while it answers: %v", got)
+	}
+	hook(claude.Event{Name: "Stop", Reply: "1. The refund, with password: hunter2horse\x1b[31m\n2. The old table is still read\n3. Nothing"})
+	r := ts.Get(id).Record
+	c := srv.closingOf(r)
+	if c == nil || c.Asking || c.Worked || len(c.Answers) != 3 || c.Answers[1] != "The old table is still read" || c.Answers[2] != "" {
+		t.Fatalf("kept %+v", c)
+	}
+	if strings.Contains(c.Answers[0], "hunter2horse") || strings.Contains(c.Answers[0], "\x1b") || !strings.Contains(c.Answers[0], "The refund") {
+		t.Fatalf("not cleaned: %q", c.Answers[0])
+	}
+	// Nobody would know it had a turn.
+	if r.Claude.State != claude.Done || !r.Claude.Since.Equal(before.Claude.Since) || r.Claude.LastPrompt != "Build the till" {
+		t.Fatalf("it shows: %+v", r.Claude)
+	}
+	if n := srv.history.list(); len(n) != 0 {
+		t.Fatalf("it's news: %+v", n)
+	}
+	if got := srv.askQuiet(time.Now()); len(got) != 0 {
+		t.Fatalf("asked again with nothing new: %v", got)
+	}
+	// They stay with a closed tab, and aren't another conversation's.
+	if closedRecord(r).ClosingAnswers == nil {
+		t.Error("lost when the tab closes")
+	}
+	r.Claude = &claude.Session{ID: "another"}
+	if c := srv.closingOf(r); c != nil {
+		t.Errorf("another conversation has them: %+v", c)
+	}
+}
+
+func TestWhoIsntAskedClosingQuestions(t *testing.T) {
+	since := func(ago time.Duration) func(*Server, *Tabs, string, string) {
+		return func(_ *Server, ts *Tabs, id, _ string) {
+			changeClaude(ts, id, func(c *claude.Session) {
+				c.Since = time.Now().Add(-ago)
+				c.WorkFrom = c.Since.Add(-30 * time.Minute)
+			})
+		}
+	}
+	its := func(change func(*claude.Session)) func(*Server, *Tabs, string, string) {
+		return func(_ *Server, ts *Tabs, id, _ string) { changeClaude(ts, id, change) }
+	}
+	record := func(change func(*store.TabRecord)) func(*Server, *Tabs, string, string) {
+		return func(_ *Server, ts *Tabs, id, _ string) {
+			ts.update(id, func(r *store.TabRecord) bool { change(r); return true })
+		}
+	}
+	transcript := func(text string) func(*Server, *Tabs, string, string) {
+		return func(_ *Server, _ *Tabs, _, file string) { _ = os.WriteFile(file, []byte(text), 0o600) }
+	}
+	for name, change := range map[string]func(*Server, *Tabs, string, string){
+		"not quiet long":    since(40 * time.Minute),
+		"too late":          since(56 * time.Minute),
+		"a short job":       its(func(c *claude.Session) { c.WorkFrom = c.Since.Add(-9 * time.Minute) }),
+		"changed nothing":   its(func(c *claude.Session) { c.Changed = false }),
+		"an error":          its(func(c *claude.Session) { c.State = claude.Error }),
+		"stopped with esc":  its(func(c *claude.Session) { c.State = claude.Paused }),
+		"a question up":     its(func(c *claude.Session) { c.State = claude.NeedsYou }),
+		"flagged":           its(func(c *claude.Session) { c.Look = "Which till?" }),
+		"half typed":        record(func(r *store.TabRecord) { r.Draft = true }),
+		"a main agent":      record(func(r *store.TabRecord) { r.Key = "main" }),
+		"asked twice":       record(func(r *store.TabRecord) { r.ClosingAnswers = &store.ClosingAnswers{Asked: 2} }),
+		"five-minute cache": transcript(fiveLine),
+		"can't tell":        transcript(`{"type":"user"}` + "\n"),
+		"token use low":     func(srv *Server, _ *Tabs, _, _ string) { srv.spend.Set(spend.Low) },
+		"asked to finish up": func(srv *Server, _ *Tabs, id, _ string) {
+			srv.finish.mu.Lock()
+			srv.finish.rows = append(srv.finish.rows, &finishRow{Tab: id, Asked: time.Now()})
+			srv.finish.mu.Unlock()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, id, file := quietOne(t)
+			change(srv, ts, id, file)
+			if got := srv.askQuiet(time.Now()); len(got) != 0 {
+				t.Fatalf("asked %v", got)
+			}
+			if strings.Contains(screenOf(ts, id), "Closing questions") {
+				t.Fatal("typed it")
+			}
+		})
+	}
+}
+
+// By hand it's asked on low, however long it has been and whatever it did.
+func TestClosingQuestionsByHand(t *testing.T) {
+	srv, ts, id, _ := quietOne(t)
+	srv.spend.Set(spend.Low)
+	changeClaude(ts, id, func(c *claude.Session) { c.Since, c.Changed = time.Now().Add(-3*time.Hour), false })
+	if err := srv.askClosing(id, false); err == nil {
+		t.Fatal("an agent's asking isn't the user's, and went ahead on low")
+	}
+	if err := srv.askClosing(id, true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the questions to be typed", func() bool { return strings.Contains(screenOf(ts, id), "Closing questions from InOut") })
+	if c := ts.Get(id).Record.ClosingAnswers; c != nil {
+		t.Errorf("it counts towards the two: %+v", c)
+	}
+}

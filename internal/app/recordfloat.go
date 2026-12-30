@@ -396,6 +396,9 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("PURPOSE", a.Summary)
 	}
+	for i, answer := range closingAnswers(t) {
+		section(strings.ToUpper(closingLabel(t, i)), answer)
+	}
 	if a.Old {
 		section("AT "+clockTime(a.At, facts.Now), a.Now)
 	} else {

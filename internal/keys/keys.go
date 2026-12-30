@@ -48,9 +48,12 @@ const (
 	// FinishUp asks every working session to finish its step, commit and stop,
 	// or shows how that is going. It's in the palette only.
 	FinishUp Action = "finish-up"
-	CopyMode Action = "copy-mode"
-	Palette  Action = "palette"
-	Zoom     Action = "zoom"
+	// ClosingQuestions asks a session its closing questions. It's in the
+	// palette only.
+	ClosingQuestions Action = "closing-questions"
+	CopyMode         Action = "copy-mode"
+	Palette          Action = "palette"
+	Zoom             Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -272,6 +275,7 @@ var labels = map[Action]string{
 	ReloadAllTabs:    "Reload all tabs",
 	CarryOn:          "Carry on stopped sessions",
 	FinishUp:         "Finish up and stop",
+	ClosingQuestions: "Ask this session its closing questions",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show the columns",
@@ -368,7 +372,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.

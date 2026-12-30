@@ -1389,6 +1389,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Closing = s.closingOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it

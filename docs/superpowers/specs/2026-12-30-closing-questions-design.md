@@ -52,7 +52,8 @@ All of these, looked at again right before typing:
 
 ## What you see
 
-- The Session block has up to three lines under the summary: "Not tested: ...", "To know: ...", "In the way: ...", each cut to one row. A click opens the session's record, which has them in full.
+- The Session block has up to three lines: "Not tested: ...", "To know: ...", "In the way: ...", each cut to one row. A click opens the session's record, which has them in full.
+- They come last in the block. When it's short of room, or under 10 rows, they're one row, "2 closing answers", and they go altogether before the summary is cut or while the session asks you something or is flagged.
 - An answer of "nothing" shows no line. If the reply doesn't have the three parts, the whole of it is kept in the record and the block says "Closing answers" with its first line. Nothing is guessed.
 - While it answers, the block says "answering closing questions" and the session still counts as finished everywhere else: no toast, no notification, no purple, and its finish time and last prompt stay as they were. If it asks for something while answering, that shows as usual.
 - "Ask this session its closing questions" in the palette asks now. Agents can run it with `run_action`, but one asking isn't the user asking, so on low it says it's off.

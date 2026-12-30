@@ -34,7 +34,7 @@ func init() {
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
 		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn,
-		protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo,
+		protocol.TypeClosing, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo,
 	} {
 		fromWindows[t] = true
 	}

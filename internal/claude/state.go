@@ -76,6 +76,13 @@ type Session struct {
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+	// WorkFrom is the first prompt since the session was last asked its closing
+	// questions, and Changed that it has changed a file or committed since.
+	// Closing is when it was asked, while it answers: until then it stays Done,
+	// as it finished before it was asked.
+	WorkFrom time.Time `json:"workFrom,omitzero"`
+	Changed  bool      `json:"changed,omitempty"`
+	Closing  time.Time `json:"closing,omitzero"`
 }
 
 // Flags is what Look holds, taken apart: what the tab's own session said, and
@@ -112,6 +119,45 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
+	Closing     bool // it was part of the turn that answers the closing questions
+}
+
+// applyClosing is Apply for the turn that answers the closing questions. It
+// reports whether e was part of it, and then all else about s stays as it was:
+// a session that has finished doesn't look as if it's working again, or
+// finish twice. One that asks for something shows as any other does.
+func applyClosing(s *Session, e Event, now time.Time) (Session, bool) {
+	if e.Name == "UserPromptSubmit" {
+		s.Closing = time.Time{} // one that wasn't answered is dropped
+		if IsClosingAsk(e.Prompt) {
+			s.Closing = now
+			return *s, true
+		}
+		return *s, false
+	}
+	if s.Closing.IsZero() {
+		return *s, false
+	}
+	switch e.Name {
+	case "PreToolUse", "PostToolUse":
+		return *s, s.State != NeedsYou
+	case "Stop", "StopFailure", "Interrupt":
+		if e.AgentID != "" {
+			return *s, true
+		}
+		s.Closing = time.Time{}
+		if e.Name == "Stop" {
+			s.WorkFrom, s.Changed = time.Time{}, false
+		}
+		if s.State == NeedsYou || s.State == Working { // it asked for something
+			*s = moveTo(*s, Done, now)
+			s.NeedsYou, s.Tool = "", ""
+		}
+		return *s, true
+	case "SessionStart", "SessionEnd":
+		s.Closing = time.Time{}
+	}
+	return *s, false
 }
 
 // asks are the Notification types that mean Claude is waiting on an answer.
@@ -146,6 +192,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
+	if s, quiet := applyClosing(&s, e, now); quiet {
+		return s, Effect{Closing: true}
+	}
 	switch e.Name {
 	case "SessionStart":
 		if e.Model != "" {
@@ -154,6 +203,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
 		effect.FirstPrompt = s.LastPrompt == ""
+		if s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
 		s.LookFlagged = false
@@ -187,6 +239,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if s.State == NeedsYou {
 			s = moveTo(s, Working, now)
 		}
+		s.Changed = s.Changed || e.Changed
 		s.LastAction = toolLine(e)
 		// Tools run in parallel: only the one that finished stops being the
 		// one running, so a later one that started stays.

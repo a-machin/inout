@@ -686,6 +686,8 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
 		go c.carryOnStopped()
+	case protocol.TypeClosing:
+		go c.askClosing(m.Tab)
 	case protocol.TypeFinishUp:
 		go c.finishUp()
 	case protocol.TypeFinishLook:

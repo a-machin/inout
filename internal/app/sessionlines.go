@@ -35,6 +35,8 @@ type sessionFacts struct {
 	Projects []protocol.ProjectInfo // what a harness is called goes by its project
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
+	// Low is that token use is low.
+	Low bool
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -69,6 +71,7 @@ const (
 	actClose
 	actKeep
 	actTokenUse // the setting that has the summaries off
+	actRecord   // the session's record, which has all of it
 )
 
 // lineSeg is a piece of a line in one style.
@@ -680,6 +683,10 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return out
 	}
+	closing := closingLines(f, w, muted, text)
+	if h < closingRoom {
+		closing = closingRow(closing, muted)
+	}
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// build is the block with sum rows of summary, now of Now or the
@@ -695,13 +702,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		if keep <= 0 && count {
 			mid = append(mid, countRow()...)
 		}
+		mid = append(mid, closing...)
 		if body >= 0 && body < len(mid) {
 			mid = mid[:body]
 		}
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then each note is cut to noteTextRows.
+	// first, from the ends; then the closing answers go down to one row, and each
+	// note is cut to noteTextRows.
 	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
@@ -709,14 +718,16 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	stepCount = 0
 	notes = noteRows(noteTextRows)
+	closing = closingRow(closing, muted) // the answers go down to a row before a note goes
 	// The block gives rows up in this order until it fits: notes from the
-	// end down to the row that counts them, the summary, Now or the question,
+	// end down to the row that counts them, the closing answers, the summary, Now or the question,
 	// that row, then rows from just above the context.
 	for keep := len(notes); keep >= 1; keep-- {
 		if out := build(summaryRows, len(doing), keep, false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
+	closing = nil
 	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
 		if out := build(c.sum, c.now, 0, true, -1); len(out) <= h {
 			return fit(out)

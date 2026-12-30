@@ -32,8 +32,15 @@ type Event struct {
 	LastMessage string
 	// Reply is Claude's last reply as its turn ends on a Stop. It's only for
 	// the file a session asked to finish up leaves (the server's
-	// finishleft.go), and is kept nowhere else.
+	// finishleft.go) and the answers to the closing questions (closing.go), and
+	// is kept nowhere else.
 	Reply string `json:",omitempty"`
+	// Changed is that the tool a PostToolUse is about changed a file or made a
+	// commit.
+	Changed bool `json:",omitempty"`
+	// Closing is that the event is part of the turn that answers the closing
+	// questions. The server sets it.
+	Closing bool `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
@@ -123,6 +130,14 @@ func ParseEvent(r io.Reader) (Event, error) {
 	}
 	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
 		e.Command = string(input.Command)
+	}
+	if e.Name == "PostToolUse" {
+		switch e.ToolName {
+		case "Edit", "Write", "MultiEdit", "NotebookEdit":
+			e.Changed = true
+		case "Bash":
+			e.Changed = strings.Contains(string(input.Command), "git commit")
+		}
 	}
 	switch e.ToolName {
 	case "Bash":

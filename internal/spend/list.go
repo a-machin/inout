@@ -18,6 +18,7 @@ const (
 	ForumWake     Use = "forum-wake"
 	Stopped       Use = "stopped-part-way"
 	FinishUp      Use = "finish-up"
+	Closing       Use = "closing-questions"
 )
 
 // OnLow is what low does to a Use.
@@ -57,6 +58,8 @@ var list = []Entry{
 		"The work would stay stopped, with nobody told."},
 	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
 		"Only the user asks for it, and stopping is what saves tokens."},
+	{Closing, "A session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
+		"Nothing is sent. The user can ask a session by hand."},
 }
 
 // List is everything that spends tokens.

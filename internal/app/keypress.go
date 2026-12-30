@@ -439,6 +439,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
 		return m.finishUp()
+	case keys.ClosingQuestions:
+		m.askClosing(m.aboutTab())
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made

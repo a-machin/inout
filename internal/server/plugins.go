@@ -209,6 +209,9 @@ type claudeHookParams struct {
 // the bar. A float's own shell is told as its stand-in's (see standIn), and
 // with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
+	if e.Closing && e.Name == "Stop" {
+		s.closingAnswered(tab, e.Reply)
+	}
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
@@ -237,7 +240,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	if session == "" {
 		session = rec.ClaudeSession
 	}
-	if e.Name != "" {
+	// The turn that answers the closing questions isn't told: the notes plugin
+	// would have a model write its summary again.
+	if e.Name != "" && !e.Closing {
 		cwd := e.Cwd
 		if cwd == "" {
 			cwd = rec.Cwd

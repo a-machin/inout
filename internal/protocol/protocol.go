@@ -57,6 +57,9 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeClosing asks the session in tab Tab its closing questions. The
+	// window hears how that went as an info.
+	TypeClosing = "closing-questions"
 	// TypeFinishUp asks every working session to finish the step it's on,
 	// commit and stop. From the server it's how that is going, in Finish: sent
 	// to every window when it changes, with no Finish once nobody is on it.
@@ -744,6 +747,17 @@ type ShownTab struct {
 	Pane bool `json:"pane,omitempty"`
 }
 
+// Closing is a session's closing questions: Answers, one for each question ("" for
+// nothing) or one alone when it didn't answer by number, and when it gave them.
+// Asking is that it's answering now, and Worked that it has done work it hasn't
+// been asked about.
+type Closing struct {
+	Answers []string `json:"answers,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Asking  bool     `json:"asking,omitempty"`
+	Worked  bool     `json:"worked,omitempty"`
+}
+
 // TabInfo is one tab record in a tabs message.
 type TabInfo struct {
 	ID      string `json:"id"`
@@ -777,6 +791,8 @@ type TabInfo struct {
 	// AgentNotesAt when it set them (unix seconds).
 	AgentNotes   []string `json:"agentNotes,omitempty"`
 	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
+	// Closing is what there is to say of the closing questions, nil for nothing.
+	Closing *Closing `json:"closing,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
