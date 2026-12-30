@@ -138,6 +138,7 @@ var whyNot = map[string]string{
 	"usage-budget": "it asks for a figure: set weekBudget in the project's settings instead",
 	"start-goes":   "it costs several sessions, so the user is asked first: inout goes --help says how, and when it's worth it",
 	"compare-goes": "it's the user's own page, where only they pick; inout goes list has the same",
+	"save-command": "it's the user's own form; inout commands save does it for you",
 	"finish-up":    "it interrupts every working session, so it's the user's to start",
 	"save-setup":   needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",

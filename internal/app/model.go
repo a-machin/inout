@@ -362,8 +362,12 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
-	goSets    []protocol.GoSet // the sets of goes at a job, the newest last (goespage.go)
-	goesDraft *goesForm        // the form for a new one, kept while it is closed
+	goSets      []protocol.GoSet                   // the sets of goes at a job, the newest last (goespage.go)
+	saved       map[string][]protocol.SavedCommand // each project's saved commands, as last heard
+	commandsSeq int                                // of asks about them
+	savedAsk    string                             // the ask for a shell one is about to be typed in
+
+	goesDraft *goesForm // the form for a new one, kept while it is closed
 
 	awayOffer     *protocol.Away // a time away to say so of, nil for none (away.go)
 	touched       bool           // A has pressed, clicked or pasted something in this window

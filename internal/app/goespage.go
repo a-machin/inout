@@ -340,8 +340,11 @@ func (m *Model) goShellCame(ask, tab string) {
 }
 
 // forGosCommand reports whether message ask is for a shell that will have a go's
-// command typed in it.
+// command, or a saved one, typed in it.
 func (m *Model) forGosCommand(ask string) bool {
+	if ask != "" && ask == m.savedAsk {
+		return true
+	}
 	for _, s := range m.goShells {
 		if ask != "" && s.ask == ask && s.run != "" {
 			return true
@@ -352,6 +355,9 @@ func (m *Model) forGosCommand(ask string) bool {
 
 // goNotTyped notes that the command sent with message ask wasn't typed.
 func (m *Model) goNotTyped(ask string) {
+	if ask != "" && ask == m.savedAsk {
+		m.savedAsk = ""
+	}
 	for dir, s := range m.goShells {
 		if ask != "" && s.ask == ask {
 			s.run = ""

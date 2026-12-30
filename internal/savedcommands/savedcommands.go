@@ -1,6 +1,6 @@
-// Package commands is a project's short list of commands worth keeping, with
+// Package savedcommands is a project's short list of commands worth keeping, with
 // the parts that change as blanks, kept in commands.json beside its forum.
-package commands
+package savedcommands
 
 import (
 	"encoding/json"
@@ -320,7 +320,7 @@ func (s *Store) read() (file, error) {
 		err = json.Unmarshal(data, &f)
 	}
 	if err != nil {
-		log.Printf("commands: can't read %s: %v", s.path, err)
+		log.Printf("savedcommands: can't read %s: %v", s.path, err)
 		return file{}, fmt.Errorf("the project's list of commands can't be read: %s", s.path)
 	}
 	for _, c := range f.Commands {

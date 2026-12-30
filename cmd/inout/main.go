@@ -96,6 +96,8 @@ func main() {
 		os.Exit(cli.Wait(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "dev":
 		os.Exit(cli.Dev(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "commands":
+		os.Exit(cli.Commands(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "goes":
 		os.Exit(cli.Goes(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":

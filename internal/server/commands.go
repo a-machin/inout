@@ -2,7 +2,7 @@ package server
 
 // This file is a project's saved commands: what a window asks about them, what
 // agents ask (inout commands), typing one in a shell for the user, and how it
-// went. The list itself is internal/commands.
+// went. The list itself is internal/savedcommands.
 
 import (
 	"cmp"
@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/commands"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/savedcommands"
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/shellmarks"
 	"github.com/AaronMachin/inout/internal/shelltext"
@@ -29,19 +29,19 @@ import (
 // typed in a shell that hasn't run anything since.
 type savedCommands struct {
 	mu    sync.Mutex
-	lists map[string]*commands.Store
+	lists map[string]*savedcommands.Store
 	typed map[string]typedCommand // by tab
 }
 
 // typedCommand is a saved command as it was typed in a shell.
 type typedCommand struct {
-	list     *commands.Store
+	list     *savedcommands.Store
 	id, from string
 	words    string // as it was typed, with one space between words
 }
 
 // commandsOf is project's list.
-func (s *Server) commandsOf(project string) (*commands.Store, error) {
+func (s *Server) commandsOf(project string) (*savedcommands.Store, error) {
 	if project == "" {
 		return nil, errors.New("commands are saved in a project, and this is the top level")
 	}
@@ -52,9 +52,9 @@ func (s *Server) commandsOf(project string) (*commands.Store, error) {
 	defer s.commands.mu.Unlock()
 	list := s.commands.lists[project]
 	if list == nil {
-		list = commands.Open(paths.ProjectDir(project))
+		list = savedcommands.Open(paths.ProjectDir(project))
 		if s.commands.lists == nil {
-			s.commands.lists = map[string]*commands.Store{}
+			s.commands.lists = map[string]*savedcommands.Store{}
 		}
 		s.commands.lists[project] = list
 	}
@@ -77,9 +77,9 @@ func hasSecretIn(text string) bool {
 }
 
 // saveCommand is list.Save, without one that has a secret in it.
-func saveCommand(list *commands.Store, a commands.Ask, now time.Time) (commands.Command, error) {
+func saveCommand(list *savedcommands.Store, a savedcommands.Ask, now time.Time) (savedcommands.Command, error) {
 	if hasSecretIn(a.Text) || hasSecretIn(a.Name) {
-		return commands.Command{}, errors.New(secretInCommand)
+		return savedcommands.Command{}, errors.New(secretInCommand)
 	}
 	return list.Save(a, now)
 }
@@ -100,8 +100,8 @@ func (c *client) commands(m protocol.Message) {
 		switch a.Do {
 		case protocol.CommandsList:
 		case protocol.CommandsSave:
-			var saved commands.Command
-			saved, err = saveCommand(list, commands.Ask{ID: a.CommandID, From: a.From, Name: a.Name, Text: a.Text}, now)
+			var saved savedcommands.Command
+			saved, err = saveCommand(list, savedcommands.Ask{ID: a.CommandID, From: a.From, Name: a.Name, Text: a.Text}, now)
 			out.CommandID = cmp.Or(saved.ID, a.CommandID)
 		case protocol.CommandsRemove:
 			err = list.Remove(a.CommandID, a.From)
@@ -128,7 +128,7 @@ func (c *client) commands(m protocol.Message) {
 // typeSaved types the saved command that came filled with m, an ask for a
 // shell, in tab. It's the user's own from then on, and how it goes is kept.
 func (c *client) typeSaved(tab string, m protocol.Message) {
-	can := func(text string) bool { return shelltext.WhyNot(text, commands.MostTyped) == "" }
+	can := func(text string) bool { return shelltext.WhyNot(text, savedcommands.MostTyped) == "" }
 	c.typeAtPrompt(m.ID, tab, sameplace.Real(m.Cwd), m.Text, can, func() {
 		list, err := c.srv.commandsOf(m.Commands.Project)
 		if err != nil {
@@ -153,7 +153,7 @@ func (c *client) typeSaved(tab string, m protocol.Message) {
 
 // note does do, which may find that the command has changed since.
 func (x typedCommand) note(do func() error) {
-	if err := do(); err != nil && !errors.Is(err, commands.ErrChanged) {
+	if err := do(); err != nil && !errors.Is(err, savedcommands.ErrChanged) {
 		log.Printf("server: can't note how a saved command went: %v", err)
 	}
 }
@@ -212,15 +212,15 @@ func (s *Server) registerCommands() {
 			return commandsSaid(all), nil
 		case "save":
 			by := strings.TrimSpace(work.OneLine(r.Key + " " + sessionTitle(r)))
-			x, err := saveCommand(list, commands.Ask{Name: a.Name, Text: a.Text, Agent: true, By: by, Replace: a.Replace}, s.now())
-			if errors.Is(err, commands.ErrTaken) {
+			x, err := saveCommand(list, savedcommands.Ask{Name: a.Name, Text: a.Text, Agent: true, By: by, Replace: a.Replace}, s.now())
+			if errors.Is(err, savedcommands.ErrTaken) {
 				err = fmt.Errorf("%w: --replace changes it, and the user is shown what it was", err)
 			}
 			if err != nil {
 				return nil, err
 			}
 			blanks := "It has no blanks."
-			if b := commands.Blanks(x.Text); len(b) > 0 {
+			if b := savedcommands.Blanks(x.Text); len(b) > 0 {
 				blanks = "Its blanks are " + strings.Join(b, ", ") + "."
 			}
 			return "Saved " + x.Name + ": " + x.Text + "\n" + blanks + " The user finds it in the palette, marked as yours until they've used it.", nil
@@ -230,7 +230,7 @@ func (s *Server) registerCommands() {
 }
 
 // commandsSaid is the list as an agent reads it.
-func commandsSaid(all []commands.Command) string {
+func commandsSaid(all []savedcommands.Command) string {
 	if len(all) == 0 {
 		return "This project has no saved commands."
 	}

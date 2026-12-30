@@ -35,6 +35,7 @@ type grabbing struct {
 	marks map[int][]grabMark
 	texts map[string]string // what each letter takes
 	of    int               // how many things there are, with those left out
+	save  bool              // the next letter saves what it takes as a command
 }
 
 // grabMark is a letter by a row, in the colour of what it takes.
@@ -185,6 +186,9 @@ func (m *Model) grabKey(k string) tea.Cmd {
 	case "esc", "q":
 		m.leaveGrab()
 		return nil
+	case "+", "shift++", "shift+=":
+		m.grab.save = !m.grab.save
+		return nil
 	case m.keymap.Prefix():
 		m.leaveGrab() // or the key after it would take something
 		return m.startPrefix()
@@ -201,7 +205,11 @@ func (m *Model) grabKey(k string) tea.Cmd {
 		m.notice = "Nothing has the letter " + letter
 		return nil
 	}
+	save := m.grab.save
 	m.leaveGrab()
+	if save {
+		return m.saveCommandForm(text)
+	}
 	if k == letter {
 		m.copySaying(text, "", "Copied "+ansi.Truncate(text, 60, "…"))
 		return nil
@@ -292,12 +300,18 @@ func (m *Model) grabLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // grabSays is the bottom bar's name for the mode, with how many things have no
 // letter.
 func (m *Model) grabSays() string {
+	if m.grab.save {
+		return "Save a command by letter"
+	}
 	if n := len(m.grab.texts); n < m.grab.of {
 		return "Copy by letter · " + strconv.Itoa(n) + " of " + strconv.Itoa(m.grab.of) + ", the lowest"
 	}
 	return "Copy by letter"
 }
 
-func grabHints() []Hint {
-	return []Hint{{Key: "a-z", Label: "copy"}, {Key: "A-Z", Label: "type it in"}, {Key: "esc", Label: "leave", Press: "esc"}}
+func (m *Model) grabHints() []Hint {
+	if m.grab != nil && m.grab.save {
+		return []Hint{{Key: "a-z", Label: "save as a command"}, {Key: "+", Label: "copy instead", Press: "+"}, {Key: "esc", Label: "leave", Press: "esc"}}
+	}
+	return []Hint{{Key: "a-z", Label: "copy"}, {Key: "A-Z", Label: "type it in"}, {Key: "+", Label: "save as a command", Press: "+"}, {Key: "esc", Label: "leave", Press: "esc"}}
 }

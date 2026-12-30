@@ -9,10 +9,10 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
-	"github.com/AaronMachin/inout/internal/commands"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
+	"github.com/AaronMachin/inout/internal/savedcommands"
 )
 
 const publish = "npm run publish -- --episode {number} --at {time}"
@@ -192,7 +192,7 @@ func TestAnotherCommandSaysNothingAboutASavedOne(t *testing.T) {
 func TestASavedCommandAShellWouldMisreadIsntTyped(t *testing.T) {
 	_, ts, c, _, project, ask := commandsWorld(t)
 	saved := ask(protocol.Commands{Do: protocol.CommandsSave, Name: "Say", Text: "echo {what}"}).List[0]
-	for _, filled := range []string{"echo hi!", "echo a\rb", "echo " + strings.Repeat("a", commands.MostTyped)} {
+	for _, filled := range []string{"echo hi!", "echo a\rb", "echo " + strings.Repeat("a", savedcommands.MostTyped)} {
 		c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-7", Kind: "shell", Cwd: os.Getenv("HOME"), Text: filled,
 			Commands: &protocol.Commands{Project: project, CommandID: saved.ID, From: saved.Text}})
 		tab := c.next("the shell", func(m protocol.Message) bool { return m.Type == protocol.TypeNew && m.ID == "new-7" }).Tab

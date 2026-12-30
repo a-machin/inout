@@ -1,0 +1,57 @@
+# Saved commands, with blanks
+
+An agent worked out how to release the podcast site once, and every release since starts by asking how it was done. A project now keeps a short list of commands like that, with the parts that change as blanks. The user finds one in the palette, fills the blanks and has it typed in a shell, or copies it. Agents in the project see the same list.
+
+The README's "Saved commands" says what it does and its keys. This is why it's that way.
+
+## The list
+
+`commands.json` in the project's folder, beside its forum (`internal/savedcommands`). One process, the server, writes it. A file that can't be read is never written over. A command that couldn't have been saved, such as one with a hidden character, is left out when it's read, as another program may have written it.
+
+A blank is `{name}` in small letters. What shells and other programs use the brackets for isn't one: `${HOME}`, `stash@{0}`, `{{.Name}}`, `{a,b}`, `{}` and `{ print }`. The form says which blanks it found, so a wrong one is seen before it's saved.
+
+Each change from a window says which text the user was looking at. If an agent has changed the command since, nothing is done to it.
+
+## Typed, never entered
+
+It goes through what types a go's command (`typeAtPrompt`, [from a go's card to what it made](2026-12-31-goes-own-screen-design.md)), so the same holds. It waits for the prompt, a key pressed early keeps it out, and once it's typed, keys do nothing until there have been none for half a second. Only plain keyboard characters are typed, and nothing a shell runs as something else than it reads as (`internal/shelltext`).
+
+- It's always a new shell. One that's open may have something half typed at its prompt.
+- The form has the whole command at its top. In a window too low for that, nothing is typed.
+- Enter with a blank still empty goes to the blank.
+
+## What an agent wrote
+
+A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first. An agent changes one that's there only with `--replace`, and what the user had is kept, shown and can be put back. Agents remove none.
+
+An agent can also write the file itself, as it can any file of the user's. Then nothing marks it. The user still sees all of it before it's typed, and still has to enter it.
+
+## Secrets
+
+What's typed in a blank is sent to the server to be typed, and kept nowhere by InOut. The shell keeps its own history. A command that looks like it has a password or key in it is refused, for the user and for agents, and the answer doesn't repeat it. `--token {token}` and `--token $TOKEN` are fine. This goes by how secrets look, so it can miss one.
+
+## How it last went
+
+Shells that mark their commands (zsh) say what ran and how it ended. The first command to run in the shell after one was typed there is taken to be it when its first words are the same, and its end is noted as worked or failed. If the user changed an argument, it still counts. `ctrl+c` counts as neither. If the server restarts in between, nothing is noted.
+
+## Our calls
+
+- Only the project the window is on is listed, so it stays that project's own short list.
+- The last used come first.
+- The top level has no list.
+- `+` in the letters is a switch, so all 25 letters stay as they were.
+- It has no key of its own: the palette is one already, and each new one is taken from every program in a tab.
+
+Token use: none unasked. No session is told about the list, no model is called and there's no new MCP tool. `inout commands list` answers the agent that runs it, at most 50 commands. Low changes nothing.
+
+## Limits, set before building
+
+| What | Limit | Measured |
+|---|---|---|
+| Keys to a command in a shell with two blanks filled, beside what's typed | 5 | |
+| Keys to the filled text copied | 5 | |
+| Keys to copy it as it was saved | 2 | |
+| Text added to any session unasked | 0 | |
+| File reads or timers in the window | none | |
+| From the palette opening to the rows, with 50 commands | half under 50 ms | |
+| From enter to the command being typed | half under 1 s | |

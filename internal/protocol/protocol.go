@@ -2043,7 +2043,7 @@ type Commands struct {
 	Why       string         `json:"why,omitempty"`
 }
 
-// SavedCommand is one of them (internal/commands). By is the session that wrote
+// SavedCommand is one of them (internal/savedcommands). By is the session that wrote
 // it, "" for the user, New that the user hasn't used it since, and Was what it
 // was before that. Times are unix seconds, 0 for never.
 type SavedCommand struct {

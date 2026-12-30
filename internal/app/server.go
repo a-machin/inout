@@ -314,6 +314,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finish = msg.Finish
 	case protocol.TypeGoes:
 		m.goesCame(msg.ID, msg.Goes)
+	case protocol.TypeCommands:
+		m.commandsCame(msg.ID, msg.Commands)
 	case protocol.TypeCarryAt:
 		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
@@ -352,7 +354,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, errors.New(msg.Text)) {
 			return
 		}
-		if m.agentsRefused(msg.ID) {
+		if m.agentsRefused(msg.ID) || m.commandsRefused(msg.ID, msg.Text) {
 			return
 		}
 		if m.rewindRefused(msg.ID) {

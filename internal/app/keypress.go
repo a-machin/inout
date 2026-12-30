@@ -467,6 +467,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
 		return m.finishUp()
+	case keys.SaveCommand:
+		return m.saveCommandForm("")
 	case keys.StartGoes:
 		return m.startGoes()
 	case keys.CompareGoes:

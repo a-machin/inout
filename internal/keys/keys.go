@@ -60,7 +60,10 @@ const (
 	FinishUp Action = "finish-up"
 	// StartGoes starts two to four sessions on one job, each going about it
 	// differently, and CompareGoes shows what they came to side by side.
-	StartGoes   Action = "start-goes"
+	StartGoes Action = "start-goes"
+	// SaveCommand opens the form a command is saved with. It has no key: from a
+	// session it's Grab, then +.
+	SaveCommand Action = "save-command"
 	CompareGoes Action = "compare-goes"
 	// UsageBudget asks at what share of the week's usage the project stops. It
 	// has no key.
@@ -316,6 +319,7 @@ var labels = map[Action]string{
 	UsageBudget:      "Stop project at % of account usage",
 	ClosingQuestions: "Ask this session closing questions",
 	StartGoes:        "Try a job several ways",
+	SaveCommand:      "Save a command to use again",
 	CompareGoes:      "Compare the ways a job was tried",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
@@ -475,7 +479,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, SaveCommand, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
