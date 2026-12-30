@@ -623,6 +623,15 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
+	case protocol.TypeDevServer:
+		c.srv.used(c)
+		if !c.srv.begin() {
+			return true
+		}
+		go func() {
+			defer c.srv.wg.Done()
+			c.sayHow("", func() (string, error) { return c.devServer(m) })
+		}()
 	case protocol.TypeAsk:
 		c.srv.used(c)
 		c.askAnswer(m)

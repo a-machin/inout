@@ -76,10 +76,14 @@ type devRun struct {
 	Up bool `json:"up,omitempty"`
 	// Ended is that its program has gone: Stopped when it was closed, else How
 	// says what became of it and Last is the end of what it wrote.
-	Ended   bool   `json:"ended,omitempty"`
-	Stopped bool   `json:"stopped,omitempty"`
-	How     string `json:"how,omitempty"`
-	Last    string `json:"last,omitempty"`
+	Ended   bool `json:"ended,omitempty"`
+	Stopped bool `json:"stopped,omitempty"`
+	// PID is its tab's program, which started at Began, to end it by should its
+	// tab be out of reach. Both are 0 for one from before they were kept.
+	PID   int    `json:"pid,omitempty"`
+	Began int64  `json:"began,omitempty"`
+	How   string `json:"how,omitempty"`
+	Last  string `json:"last,omitempty"`
 }
 
 // port is where r answers, 0 for nowhere.
@@ -133,6 +137,7 @@ type devSeen struct {
 	entry    devservers.Entry
 	dir, tab string
 	using    []string
+	lost     int // the program to end by its process id, its tab being out of reach
 }
 
 // devKey is what a tab that runs project's server key has as its Server.
@@ -575,7 +580,7 @@ func (s *Server) serverInfos(project string) []protocol.ServerInfo {
 	var out []protocol.ServerInfo
 	for _, d := range s.shownDev(project, list) {
 		state, r := s.devState(project, d.key)
-		info := protocol.ServerInfo{Name: d.entry.Name, State: state, Port: d.entry.Port, PerWorktree: d.entry.PerWorktree}
+		info := protocol.ServerInfo{Name: d.entry.Name, Key: d.key, State: state, Port: d.entry.Port, PerWorktree: d.entry.PerWorktree}
 		switch state {
 		case devStopped:
 			info.Why, info.Port = r.How, r.port()
@@ -645,6 +650,8 @@ type devAsk struct {
 	key         string           // what the server's run is kept by
 	tree        string           // for a server with one for each worktree: the checkout whose it is
 	away        bool             // the caller isn't in one, so tree is the project's own
+	window      bool             // from its row in the window, where one key does it
+	said        *devSeen         // what the user has said yes to there
 	noTree      bool             // there's none at all, as the project's repo isn't one any more
 }
 
@@ -690,6 +697,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	}
 	list, err := s.devServers(a.project)
 	s.adoptDev(a.project, list)
+	s.forgetDeadLost(a.project)
 	if op == "dev-list" {
 		return a, nil // which says it itself
 	}
@@ -824,6 +832,9 @@ const devAddHint = `"inout dev add web --port 5173 -- npm run dev" puts one on i
 // it to just what seen has.
 func (s *Server) devYes(a devAsk, seen devSeen, why string) error {
 	about, yes := s.saidYesTo(a.op, a.from)
+	if a.said != nil {
+		about, yes = *a.said, true
+	}
 	if !yes {
 		return needsYes{error: errors.New(why)}
 	}
@@ -839,6 +850,11 @@ func (s *Server) devSees(a devAsk) (seen devSeen, root string, err error) {
 	seen.entry = a.entry
 	if r, ok := s.dev.run(a.project, a.key); ok && (a.op == "dev-stop" || a.op == "dev-restart") && s.devLive(r) {
 		seen.tab, seen.using = r.Tab, s.devOthers(r, a.caller, a.user)
+		if s.tabs.isHeldAside(r.Tab) {
+			if seen.lost, err = lostProgram(r); err != nil {
+				return seen, "", fmt.Errorf("InOut can't reach %s's tab, and %w, so nothing was stopped. It tries again when InOut restarts", a.Name, err)
+			}
+		}
 	}
 	if a.op == "dev-stop" {
 		return seen, "", nil
@@ -1055,7 +1071,7 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 	}
 	fmt.Fprintf(&b, " by %s, %s.", r.By, s.clockText(r.At))
 	if s.tabs.isHeldAside(r.Tab) {
-		b.WriteString("\nInOut can't reach its tab, so it can't stop or restart it. It tries again when InOut restarts.")
+		b.WriteString("\nInOut can't reach its tab, so to stop or restart it InOut has to end its program itself.")
 	}
 	now := ""
 	if state != devStarting { // inout dev start asks again and again until it's up
@@ -1219,7 +1235,7 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 			return devReply{}, fmt.Errorf("nothing was stopped: %w", err)
 		}
 	}
-	if err := s.endDev(a, r, true); err != nil {
+	if err := s.endDev(a, r, seen.lost, true); err != nil {
 		return devReply{}, err
 	}
 	got, err := s.launchDev(a, seen, root, r) // they still use it, wherever it runs from
@@ -1230,12 +1246,19 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 }
 
 // devMayClose is nil when seen's server is nobody else's to lose, or the user
-// has said yes to it. One who types the call may not know who uses it.
+// has said yes to it. One who types the call may not know who uses it. One key
+// in the window stops it, so that's always asked about, and so is an agent
+// having a program ended whose tab InOut can't reach.
 func (s *Server) devMayClose(a devAsk, seen devSeen) error {
-	if len(seen.using) == 0 {
-		return nil
+	switch {
+	case len(seen.using) > 0:
+		return s.devYes(a, seen, "others are using it")
+	case a.window && a.op == "dev-stop":
+		return s.devYes(a, seen, "it's asked first")
+	case !a.user && seen.lost != 0:
+		return s.devYes(a, seen, "its tab can't be reached")
 	}
-	return s.devYes(a, seen, "others are using it")
+	return nil
 }
 
 func (s *Server) stopDev(a devAsk) (devReply, error) {
@@ -1251,7 +1274,7 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 	if err := s.devMayClose(a, seen); err != nil {
 		return devReply{}, err
 	}
-	if err := s.endDev(a, r, false); err != nil {
+	if err := s.endDev(a, r, seen.lost, false); err != nil {
 		return devReply{}, err
 	}
 	text := a.Name + " has stopped."
@@ -1263,12 +1286,14 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 
 // endDev closes r's tab and waits for its program to end. The tab must say
 // itself that it runs a's server, as what's kept of runs is a file. again is
-// that it's to be started again.
-func (s *Server) endDev(a devAsk, r devRun, again bool) error {
-	if s.tabs.isHeldAside(r.Tab) {
-		return fmt.Errorf("InOut can't reach %s's tab, so nothing was stopped. It tries again when InOut restarts", a.Name)
+// that it's to be started again. lost is its program when its tab was found out of
+// reach.
+func (s *Server) endDev(a devAsk, r devRun, lost int, again bool) error {
+	tab, ok := s.tabs.listedRecord(r.Tab)
+	if lost != 0 {
+		tab, ok = s.tabs.heldAsideRecord(r.Tab)
 	}
-	if tab, ok := s.tabs.listedRecord(r.Tab); !ok || tab.Server != devKey(a.project, a.key) {
+	if !ok || tab.Server != devKey(a.project, a.key) {
 		return fmt.Errorf("the tab noted for %s isn't its own, so nothing was closed", a.Name)
 	}
 	s.dev.change(func(d *devSaved) {
@@ -1276,7 +1301,14 @@ func (s *Server) endDev(a devAsk, r devRun, again bool) error {
 			now.Again = again
 		}
 	})
-	s.tabs.CloseFor(r.Tab, "inout "+strings.Replace(a.op, "-", " ", 1)+", by "+a.by)
+	why := "inout " + strings.Replace(a.op, "-", " ", 1) + ", by " + a.by
+	if a.window {
+		why = "its row in the sessions list"
+	}
+	if lost != 0 {
+		return s.endLost(a, r, why)
+	}
+	s.tabs.CloseFor(r.Tab, why)
 	return s.waitDevGone(a.Name, r.Tab)
 }
 
@@ -1340,6 +1372,9 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 		root = itsCheckout(root)
 	}
 	dir = a.entry.Dir(root)
+	if dir == "" && a.window {
+		return "", "", fmt.Errorf("%s has %w, as the project has no repo InOut can find: ask a session to start it from where its code is", a.Name, errNoDevFolder)
+	}
 	if dir == "" && a.entry.PerWorktree {
 		return "", "", fmt.Errorf("%s has %w: run this from one of the project's checkouts", a.Name, errNoDevFolder)
 	}
@@ -1455,7 +1490,8 @@ func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (dev
 	if err != nil {
 		return devReply{}, fmt.Errorf("%s couldn't be started: %w", a.Name, err)
 	}
-	run.Tab = tab.Record.ID
+	run.Tab, run.PID = tab.Record.ID, termPID(tab.Term)
+	run.Began = startedAt(run.PID)
 	s.dev.mu.Lock()
 	if end, ok := s.dev.early[run.Tab]; ok { // it has ended already
 		run.Ended, run.Stopped, run.How, run.Last = true, end.Stopped, end.How, end.Last
@@ -1530,28 +1566,33 @@ func devArgv(shell string, command []string) []string {
 // portHolder says which program has port, " (node, process 123, in ~/recipe)",
 // or "" when that can't be told.
 func portHolder(port int) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	field := func(letter byte, args ...string) string {
-		out, _ := exec.CommandContext(ctx, "lsof", args...).Output()
-		for _, line := range strings.Split(string(out), "\n") {
-			if line != "" && line[0] == letter {
-				return claude.OneLine(line[1:])
-			}
-		}
-		return ""
-	}
 	on := []string{"-nP", "-iTCP:" + strconv.Itoa(port), "-sTCP:LISTEN"}
-	pid := field('p', append(on, "-Fp")...)
+	pid := lsof('p', append(on, "-Fp")...)
 	if pid == "" {
 		return ""
 	}
-	text := " (" + cmp.Or(field('c', append(on, "-Fc")...), "a program") + ", process " + pid
-	if dir := field('n', "-a", "-p", pid, "-d", "cwd", "-Fn"); dir != "" {
+	text := " (" + cmp.Or(lsof('c', append(on, "-Fc")...), "a program") + ", process " + pid
+	if dir := folderOf(pid); dir != "" {
 		home, _ := os.UserHomeDir()
 		text += ", in " + tildePath(dir, home)
 	}
 	return text + ")"
+}
+
+// folderOf is the folder process pid is in, "" when that can't be told.
+func folderOf(pid string) string { return lsof('n', "-a", "-p", pid, "-d", "cwd", "-Fn") }
+
+// lsof is the first field called letter in what lsof prints for args.
+func lsof(letter byte, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "lsof", args...).Output()
+	for _, line := range strings.Split(string(out), "\n") {
+		if line != "" && line[0] == letter {
+			return claude.OneLine(line[1:])
+		}
+	}
+	return ""
 }
 
 // agreeTo keeps the user's yes to seen. One to a changed entry starts its
@@ -1660,47 +1701,66 @@ func askAboutDev(op string) func(*Server, store.TabRecord, int, json.RawMessage)
 		if err != nil {
 			return q, err
 		}
-		seen, _, err := s.devSees(a)
-		if err != nil {
-			return q, err
-		}
-		q.about = seen
-		in := s.projectWords(a.project)
-		var body []string
-		if len(seen.using) > 0 {
-			body = append(body, usingWords(seen.using))
-		}
-		// What runs is shown even when it's agreed by now, but for one that only
-		// moves.
-		runs := op != "dev-stop" && (len(seen.using) == 0 || !s.dev.agreedIn(a.project, a.entry, seen.dir))
-		if op == "dev-restart" && len(seen.using) > 0 && !runs {
-			run, _ := s.dev.run(a.project, a.key)
+		return s.devQuestion(a)
+	}
+}
+
+func (s *Server) devQuestion(a devAsk) (q questionArgs, err error) {
+	op := a.op
+	seen, _, err := s.devSees(a)
+	if err != nil {
+		return q, err
+	}
+	q.about = seen
+	in := s.projectWords(a.project)
+	run, _ := s.dev.run(a.project, a.key)
+	var body []string
+	if len(seen.using) > 0 {
+		body = append(body, usingWords(seen.using))
+	}
+	// What runs is shown even when it's agreed by now, but for one that only
+	// moves or is out of reach.
+	agreed := s.dev.agreedIn(a.project, a.entry, seen.dir)
+	runs := op != "dev-stop" && (len(seen.using) == 0 && seen.lost == 0 || !agreed)
+	if op == "dev-restart" && seen.tab != "" && !runs {
+		if run.Dir == seen.dir {
+			body = append(body, fmt.Sprintf("It runs from %s, and would again.", devservers.Quote([]string{run.Dir})))
+		} else {
 			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))
 		}
-		if run, _ := s.dev.run(a.project, a.key); op == "dev-stop" && run.Port != 0 {
-			body = append(body, fmt.Sprintf("It's the one on port %d, which runs from %s.", run.Port, devservers.Quote([]string{run.Dir})))
-		}
-		if op == "dev-add" || runs {
-			body = append(body, devWords(seen))
-		}
-		q.Body = strings.Join(body, "\n\n")
-		switch op {
-		case "dev-stop":
-			q.Title, q.Yes = fmt.Sprintf("Stop %s's dev server %s?", in, a.Name), "stop it"
-		case "dev-restart":
-			q.Title, q.Yes = fmt.Sprintf("Restart %s's dev server %s?", in, a.Name), "restart it"
-		case "dev-start":
-			why := "It isn't as you agreed to it"
-			if s.dev.agreed(a.project, a.entry) {
-				why = "It hasn't run in this folder"
-			}
-			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? %s", in, a.Name, why), "start it"
-		default:
-			q.Title, q.Yes = fmt.Sprintf("Let InOut run a dev server, %s, for %s?", a.Name, in), "let it"
-			q.Body += "\n\nAny session in the project can then start it there. InOut asks you about any other folder, and never starts it by itself."
-		}
-		return q, nil
 	}
+	switch {
+	case op == "dev-stop" && run.Port != 0:
+		body = append(body, fmt.Sprintf("It's the one on port %d, which runs from %s.", run.Port, devservers.Quote([]string{run.Dir})))
+	case op == "dev-stop" && a.window:
+		body = append(body, fmt.Sprintf("It runs from %s.", devservers.Quote([]string{run.Dir})))
+	}
+	if seen.lost != 0 {
+		body = append(body, fmt.Sprintf("InOut can't reach its tab, so it ends the program itself: process %d.", seen.lost))
+	}
+	if op == "dev-add" || runs {
+		body = append(body, devWords(seen))
+	}
+	q.Body = strings.Join(body, "\n\n")
+	switch op {
+	case "dev-stop":
+		q.Title, q.Yes = fmt.Sprintf("Stop %s's dev server %s?", in, a.Name), "stop it"
+	case "dev-restart":
+		q.Title, q.Yes = fmt.Sprintf("Restart %s's dev server %s?", in, a.Name), "restart it"
+		if seen.tab == "" {
+			q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s?", in, a.Name), "start it"
+		}
+	case "dev-start":
+		why := "It isn't as you agreed to it"
+		if s.dev.agreed(a.project, a.entry) {
+			why = "It hasn't run in this folder"
+		}
+		q.Title, q.Yes = fmt.Sprintf("Start %s's dev server %s? %s", in, a.Name, why), "start it"
+	default:
+		q.Title, q.Yes = fmt.Sprintf("Let InOut run a dev server, %s, for %s?", a.Name, in), "let it"
+		q.Body += "\n\nAny session in the project can then start it there. InOut asks you about any other folder, and never starts it by itself."
+	}
+	return q, nil
 }
 
 // devWords is what seen runs, for the user to say yes to.

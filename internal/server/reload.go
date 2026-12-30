@@ -544,7 +544,9 @@ func (c *client) sayHow(tab string, do func() (string, error)) {
 		c.send(protocol.Message{Type: protocol.TypeError, Tab: tab, Text: upperFirst(err.Error())})
 		return
 	}
-	c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: said})
+	if said != "" {
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: said})
+	}
 }
 
 // reloadSaid reloads tab id and says how that went.
