@@ -110,9 +110,7 @@ func (s *Screen) SetCell(x, y int, c *uv.Cell) {
 func (s *Screen) markUsed(y, end int) {
 	if y >= 0 && y < len(s.used) {
 		s.used[y] = max(s.used[y], end)
-		if s.cut != nil {
-			s.cut[y] = cutRow{}
-		}
+		s.forget(y, y+1)
 	}
 }
 

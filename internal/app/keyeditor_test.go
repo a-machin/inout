@@ -530,7 +530,7 @@ func TestOneClickFromOutside(t *testing.T) {
 }
 
 func TestTypingAKeyFindsWhatHasIt(t *testing.T) {
-	for _, typed := range []string{"ctrl+r", "^r"} {
+	for _, typed := range []string{"ctrl+r", "^r", "^R"} {
 		h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "ctrl+r"}}`)
 		h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
 		for _, r := range typed {
@@ -829,5 +829,59 @@ func TestEveryKeyChoiceCanBeClicked(t *testing.T) {
 				t.Errorf("at %v, clicking %q wrote %s", size, label, fileValue(t, path, "keys"))
 			}
 		}
+	}
+}
+
+func TestTypingAKeyNothingHas(t *testing.T) {
+	for typed, want := range map[string]string{
+		"^r": "Nothing has ^r.", "ctrl+r": "Nothing has ^r.", "ctrl+b ctrl+y": "Nothing has ^y after ^b.", "^b ^y": "Nothing has ^y after ^b.",
+		"^R": "Nothing has ^r.",
+	} {
+		h, _ := settingsPageHarness(t, `{"vim": false}`)
+		typeText(h, typed)
+		if text := pageText(t, h); !strings.Contains(text, want) || strings.Contains(text, "No setting is like that") {
+			t.Errorf("%s:\n%s", typed, text)
+		}
+		if n := len(h.m.settingsPage.list); n != 0 {
+			t.Errorf("%s lists %d lines", typed, n)
+		}
+	}
+	for typed, has := range map[string]string{"⌘K": "super+k", "^⇧T": "ctrl+shift+t", "^b ^R": "prefix ctrl+r", "^B ^R": "prefix ctrl+r"} {
+		h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "`+has+`"}}`)
+		typeText(h, typed)
+		if r := h.m.rowNow(); r.item != string(keys.Zoom) {
+			t.Errorf("%s finds %q", typed, r.label)
+		}
+	}
+	h, _ := settingsPageHarness(t, `{"vim": false}`)
+	typeText(h, "zzqqzz")
+	if text := pageText(t, h); !strings.Contains(text, "No setting is like that.") {
+		t.Errorf("words that find nothing:\n%s", text)
+	}
+	h.press("ctrl+u")
+	typeText(h, "^r") // and back again
+	h.press("ctrl+u")
+	typeText(h, "motion")
+	if len(h.m.settingsPage.list) == 0 {
+		t.Error("nothing is found after a key that nothing has")
+	}
+}
+
+// A password pasted where a shortcut's name goes isn't shown when its key is
+// wanted for something else.
+func TestAPastedPasswordIsntShownAsAHolder(t *testing.T) {
+	const pasted = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+	h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"`+pasted+`": "ctrl+n"}}`)
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	h.m.placeGoToItem("prefix", "")
+	h.press("enter", "ctrl+n")
+	wantSaid(t, "the first key", room(h), "You've given ^n to a name that looks like a password")
+	if text := pageText(t, h); strings.Contains(text, pasted[:12]) {
+		t.Errorf("it's shown:\n%s", text)
+	}
+	h, _ = keysPage(t, `{"vim": false, "keys": {"tally.`+pasted+`": "ctrl+n"}}`, keys.Zoom)
+	h.press("enter", "ctrl+n")
+	if text := pageText(t, h); !strings.Contains(text, "looks like a password") || strings.Contains(text, pasted[:12]) {
+		t.Errorf("for another action:\n%s", text)
 	}
 }

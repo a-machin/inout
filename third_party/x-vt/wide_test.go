@@ -46,3 +46,30 @@ func TestAWideCharacterOverAnother(t *testing.T) {
 		t.Errorf("the blank's background is %v", bg)
 	}
 }
+
+// A narrower screen's edge can cut a wide character in half. Once its other half
+// is forgotten, as something is written on the row, the first half goes too: left
+// there, it took the character beside it when it was written over.
+func TestAWideCharacterCutInHalf(t *testing.T) {
+	e := newTestTerminal(t, 7, 2)
+	e.WriteString("\x1b[1;5H世")
+	e.Resize(5, 2)
+	e.Resize(7, 2)
+	if c, half := e.CellAt(4, 0), e.CellAt(5, 0); c.Content != "世" || half.Width != 0 {
+		t.Errorf("with nothing written it came back as %+v %+v", c, half)
+	}
+	e.Resize(5, 2)
+	e.WriteString("\x1b[1;3H界")
+	if c := e.CellAt(4, 0); c.Width > 1 {
+		t.Errorf("half of %q is left", c.Content)
+	}
+	e.Resize(17, 2)
+	e.WriteString("\x1b[1;6Hk\x1b[1;5Hn")
+	got := ""
+	for x := range 7 {
+		got += e.CellAt(x, 0).Content
+	}
+	if got != "  界nk " {
+		t.Errorf("the row is %q", got)
+	}
+}

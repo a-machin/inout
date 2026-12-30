@@ -88,7 +88,7 @@ SERVERS 2
   exited with status 1
 ```
 
-`✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each has two rows whatever it's doing, so the sessions under them don't move. The rows are only to read: its tab is under SESSIONS, in the group Servers.
+`✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each has two rows whatever it's doing, so the sessions under them don't move. Enter or a click goes to its tab, which is under SESSIONS in the group Servers. `x` and `r` stop and restart it, as do `×` and `↻` at the end of its second row.
 
 ## Approaches
 
@@ -99,7 +99,7 @@ SERVERS 2
 ## Not in stage 1
 
 - **Stage 2:** one server for each worktree: `2026-12-31-dev-servers-per-worktree-design.md`.
-- **Not planned yet:** `inout wait server web`. Enter on a server's row goes to its tab, and restart and stop from the row.
+- **Not planned yet:** `inout wait server web`.
 - **Stage 3:** a session about to run a listed command itself is told of the one that's there.
 
 ## Our calls
@@ -125,3 +125,12 @@ A second reader, asked only what could run or close without a yes, led to these:
 - **The folder is looked at once more by the program that holds the tab**, which goes into it and asks the kernel where it is. Swapping the path as it starts gets nothing in.
 
 "Is it up" was measured again after these: half under 65 to 77 ms, and none of 150 over 422 ms, on a busy Mac. One of an earlier 100 took 542 ms while the tests ran. Processor use wasn't measured again: nothing was added that runs by itself.
+
+## Stop and restart from the row (added 31 December)
+
+- **The window asks InOut's server, which asks back in that window only.** What the question says, and when there is one, is decided in one place for the row and for `inout dev`. Stopping from the row always asks, as one key does it.
+- **It's about the checkout the server ran from**, not the session that's open.
+- **A server whose tab can't be reached** is ended by process id. InOut notes the program's process id and start time as it starts one. Before each signal it checks both, that the program leads its own group, that its parent is the holder of that very tab, and that it's in the folder it was started in. `dev-servers.json` alone is never enough, as the parent and the folder come from the system. It's sent a hang-up, and killed after three seconds. A holder that's stuck is ended after it, as it holds nothing then.
+- **Not covered:** a server started by an older InOut, as nothing was noted of it, and one whose program has moved to another folder.
+
+Token use: none.

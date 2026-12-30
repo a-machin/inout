@@ -343,3 +343,47 @@ func TestRepairMovesStopHooksWithoutAVersion(t *testing.T) {
 		t.Fatalf("settings: %s", b)
 	}
 }
+
+// An older InOut's uninstall doesn't know the newest hook, so it leaves it. That
+// one alone doesn't mean the user has InOut's hooks: it goes, and none come back.
+func TestRepairTakesAwayAHookAnOlderUninstallLeft(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	for _, at := range []string{"/no/such/inout", "/bin/inout"} {
+		os.WriteFile(settings, []byte(`{"hooks": {"PostToolUseFailure": [
+			{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]},
+			{"hooks": [{"type": "command", "command": "\"`+at+`\" hook"}]}]}}`), 0o600)
+		if moved, err := repairHooks("/new/inout", settings, func() bool { return true }); moved || err != nil {
+			t.Fatal(moved, err)
+		}
+		b, _ := os.ReadFile(settings)
+		if strings.Contains(string(b), "inout") || !strings.Contains(string(b), `"mine"`) || !strings.Contains(string(b), `"Bash"`) {
+			t.Errorf("the settings are now\n%s", b)
+		}
+	}
+}
+
+// The user's own PostToolUseFailure hooks stay as they are, before InOut's,
+// and one in a shape InOut doesn't know stops nothing else.
+func TestTheUsersOwnFailureHooksStay(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(settings, []byte(`{"hooks": {"PostToolUseFailure": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "one"}, {"type": "command", "command": "two"}]}]}}`), 0o600)
+	if _, err := UpdateSettings(settings, `"/new/inout" hook`, false, true); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(settings)
+	s := string(b)
+	if one, two, own := strings.Index(s, `"one"`), strings.Index(s, `"two"`), strings.Index(s[strings.Index(s, "PostToolUseFailure"):], "/new/inout"); one < 0 || two < one || own < 0 {
+		t.Errorf("the settings are now\n%s", s)
+	}
+	if _, err := UpdateSettings(settings, `"/new/inout" hook`, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = os.ReadFile(settings); strings.Contains(string(b), "inout") || !strings.Contains(string(b), `"two"`) {
+		t.Errorf("after an uninstall they are\n%s", b)
+	}
+	os.WriteFile(settings, []byte(`{"hooks": {"PostToolUseFailure": "odd"}}`), 0o600)
+	lines, err := UpdateSettings(settings, `"/new/inout" hook`, false, true)
+	if b, _ = os.ReadFile(settings); err != nil || len(lines) == 0 || !strings.Contains(string(b), `"odd"`) || !strings.Contains(string(b), "SessionStart") {
+		t.Errorf("%v, and the settings are now\n%s", err, b)
+	}
+}

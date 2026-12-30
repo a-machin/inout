@@ -3,6 +3,8 @@ package keys
 import (
 	"slices"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // GroupUnknown is the heading over names in the file that are no action of
@@ -85,7 +87,7 @@ func (u Setup) Rows() []Row {
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if _, old := oldNames[name]; !old {
-			add(GroupUnknown, Action(name), name, "", "")
+			add(GroupUnknown, Action(name), settings.Shown(name), "", "")
 		}
 	}
 	var out []Row
@@ -116,6 +118,9 @@ var commandWords = map[string]words{
 	"notes.keep":        {"Stops the tab of this quick question closing by itself.", "keep this ask stay open"},
 	"notes.refresh":     {"Writes Claude's record of this session, a short summary of it, again now.", "summary update"},
 }
+
+// OtherWords is what else people would call a, as Settings finds it by.
+func (a Action) OtherWords() string { return actionWords[a].find }
 
 var actionWords = map[Action]words{
 	TopHarness:    {"Opens the main harness, the Claude that looks after all your projects, over what you're doing. Again closes it.", "main agent top"},

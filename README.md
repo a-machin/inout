@@ -509,7 +509,11 @@ It never starts one by itself, also not after a crash or a restart of the comput
 
 A session that types the command of a server that's running, or opens or types it in a tab, doesn't get a second copy. InOut stops the command before any of it runs and says where the running one is, from which folder and commit, and how to move it to the session's own checkout. A port or a host after the command makes no difference. A session that has to run both at once puts `env INOUT_OWN_COPY=1` before the command. What InOut can't tell is the same server, it lets run: another way of writing the command, a script that starts it, other settings such as `DB_HOST=` or a `.env` file read in first, or a folder it can't work out. It can't see a variable set earlier in the same shell tab. While none is running the command runs as ever, and what you type yourself is never stopped. `stopServerCopies` turns this off. Agents other than Claude don't tell InOut before they run a command, so only what they do in InOut's tabs is seen.
 
-The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. A click on the server goes there. Closing that tab stops it. They carry on while InOut restarts.
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+
+On a server's row, enter or a click goes to its tab, `x` stops it and `r` restarts it, or starts one that isn't running. `↻`, `×` and `start` at the end of its second row do the same with the mouse. Stopping always asks you first and says who's using it. Restarting asks when somebody else is using it, or when you haven't said yes to that command in that folder. It runs again from the checkout it ran from.
+
+If InOut loses touch with a server's tab, stopping or restarting it ends the program by its process id. InOut does that only when the program still started when InOut's own did, leads its own group, is still held by that tab, and still runs in the folder it was started in. Otherwise it ends nothing and says why. It can't do it for a server started by an InOut from before this. A session that asks for it always needs your yes.
 
 A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so. One stopped from starting a second copy is told in at most 150 tokens, or 50 on `low`, which leaves out the folder and commit.
 
@@ -1576,7 +1580,7 @@ By mouse, a click on a value in the list turns over one that has two choices, an
 - **"Put all back to how InOut comes"** is in Changed too. It asks first, leaves projects' own settings and your plugins' extra ones alone, and one undo brings it all back. A setting whose value isn't kept (see the next line) stays as it is and is named there, and if the file has got one since, nothing is changed and it says which.
 - **Never kept:** a value that looks like a password or key isn't kept in the list, and neither is a plugin's text unless the plugin says it may be shown (see Plugins' own settings), so that change can't be undone.
 
-The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`.
+The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`. A change goes in it just before it's made, so if InOut is stopped in between you don't lose an undo. A change that was never made is taken out of the list when InOut next starts.
 
 If you close the window while another InOut is saving settings, it waits up to 10 seconds to save yours, says so, and tells you if it couldn't.
 
@@ -1690,7 +1694,7 @@ A script that calls itself by mistake can start thousands of programs in a few m
 
 - **The red line:** the bottom bar says which session it is and how many programs it has, such as "✗ 612 programs running in till", over a float and with focus mode on too. It stays until they've gone.
 - **`ctrl+shift+g`** (or the prefix then `g`) goes to that session, before anything else that needs you.
-- **The prefix then `k`** asks whether to stop the command, by its name, and a yes ends that one and everything it started. If it isn't running any more by then, nothing is stopped. The session's Claude or shell carries on, and so does whatever else it started. InOut never stops anything by itself.
+- **The prefix then `k`** asks whether to stop the command, by its name, and a yes ends that one and everything it started. If it isn't running any more by then, nothing is stopped. The session's Claude or shell carries on, and so does whatever else it started. InOut never stops anything by itself. A Claude whose command you stop is told so with that command's result, in about 40 tokens and with `tokenUse` on `low` too, as otherwise it only sees that the command failed and may run it again.
 - **A desktop notification** comes once, if you have those on, and not again for that session within ten minutes. When there may be no room left for the program that shows it, InOut asks the terminal to show it instead, which iTerm2, Ghostty and Warp can do.
 - **The project's main agent** is told once, in the forum, unless `tokenUse` is `low`.
 
@@ -1698,7 +1702,7 @@ A script that calls itself by mistake can start thousands of programs in a few m
 
 Sometimes InOut can't tell what to stop, and then it warns without the key to:
 
-- **A command that starts others and ends at once** leaves nothing to say which session it came from. All there is to go by is the folder they run in, so the line names that and each session with an agent there: "✗ 612 programs running in till, maybe from 1B1 or 1B2". They could also be from another app. When no session's agent works in that folder there's no warning.
+- **A command that starts others and ends at once** leaves nothing to say which session it came from. All there is to go by is the folder they run in, so the line names that and each session with an agent there: "✗ 612 programs running in till, maybe from 1B1 or 1B2". They could also be from another app. When no session's agent works in that folder it gives the folder and the program's name alone: "✗ 612 programs running in till: sh loop.sh". An app's own programs aren't counted for that, as a browser can have hundreds.
 - **Many small commands** rather than one big one, such as a loop typed straight into a shell. Go there and press `ctrl+c`.
 
 ## What's coming

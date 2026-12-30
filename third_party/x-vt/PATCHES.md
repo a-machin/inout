@@ -182,6 +182,10 @@ on its first half, keeping its background. The buffer does this only for the
 cell the new one starts at, so the old one's second half was left with no
 character, and the rest of the row was drawn a column too far left.
 
+A narrower screen can cut one in half too, and its second half is kept beside
+the row. `forget` in `narrower.go` blanks the first half when it drops that, as
+it still counted as two columns and took the character beside it with it.
+
 Covered by `wide_test.go` in this directory.
 
 ## Only the screen on show has its cells

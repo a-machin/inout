@@ -227,7 +227,7 @@
       "properties": {
         "finished": {
           "default": true,
-          "description": "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",
+          "description": "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on. Off, InOut still shows a short message in the corner of its window.",
           "title": "Notify when a session finishes",
           "type": "boolean"
         },

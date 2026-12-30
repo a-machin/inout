@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
@@ -220,8 +221,8 @@ var list = []Setting{
 		Find:  "notify needs you ping alert waiting question",
 		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
 	{Name: "notifications.finished", Group: "Notifications", Label: "Notify when a session finishes", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",
-		Find:  "notify finished ping alert done complete",
+		About: "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on. Off, InOut still shows a short message in the corner of its window.",
+		Find:  "notify finished ping alert done complete told less too many messages",
 		field: func(s *Settings) any { return &s.Notifications.Finished }},
 	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify when a session fails", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "The agent itself stopped on an error, or Claude quit without you closing it. A failing test or command doesn't count. Counts only where desktop notifications are on.",
@@ -260,7 +261,7 @@ var list = []Setting{
 	{Name: "model", Project: true, Group: "Sessions", Label: "Model for new sessions", Kind: Text, Unset: "the agent's own choice", Applies: NewTabs,
 		About: "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. \"New Claude\" uses it only while the agent for new sessions is Claude. A project or role with an agent of its own doesn't.",
 		Find:  "ai version opus sonnet haiku default",
-		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. \"New Claude\" doesn't use it.",
+		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. \"New Claude\" uses it too, while this project's sessions run Claude.",
 		field: func(s *Settings) any { return &s.Model }, check: isArgument},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Bring tabs back after a restart", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
 		About: "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in \"Closed tabs\", to open again one by one.",
@@ -425,7 +426,9 @@ func (s Setting) Check(value any) error {
 			return fmt.Errorf("%s has to be %d to %d", s.Name, s.Min, s.Max)
 		}
 	case Key:
-		if k, _ := value.(string); !validKey(k) {
+		if k, _ := value.(string); !keyname.Nearly(k) { // a password pasted here, maybe
+			return fmt.Errorf("%s has something that isn't a key InOut knows", s.Name)
+		} else if !validKey(k) {
 			return fmt.Errorf("%s can't be %q, which isn't a key InOut knows", s.Name, shown(k))
 		}
 	}

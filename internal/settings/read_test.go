@@ -137,6 +137,15 @@ func TestKeysThatAreNoKeys(t *testing.T) {
 	wantProblems(t, s, `2 prefix: "ctlr+a", which isn't a key`, `5 keys.help: has something that isn't a key`, "7 keys.forum: has to be text")
 }
 
+// Something that isn't nearly a key may be a password pasted in the wrong
+// place, so it isn't said.
+func TestAFirstKeyThatIsNoKeyAtAllIsntSaid(t *testing.T) {
+	s := load(t, `{"prefix": "hunter2-correct-horse"}`)
+	if len(s.Problems) != 1 || strings.Contains(s.Problems[0].Text, "hunter2") || !strings.Contains(s.Problems[0].Text, "isn't a key InOut knows") {
+		t.Errorf("said %+v", s.Problems)
+	}
+}
+
 func TestNumbersOutsideTheirRangeSayWhatIsUsed(t *testing.T) {
 	s := load(t, `{"scrollback": 10, "sleepAfterHours": 500, "keyPopup": {"delayMs": -1}}`)
 	if s.Scrollback != 1000 || s.SleepAfterHours != 168 || s.KeyPopup.DelayMs != 300 {

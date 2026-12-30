@@ -39,6 +39,7 @@ const (
 	lrRepoOffer                    // + No main agent yet
 	lrSession                      // a session (or an Everything row)
 	lrNote                         // a dim sentence
+	lrServer                       // a dev server, two rows, of which the keys stop on the first
 	lrCounts                       // how many are working, waiting and so on
 )
 
@@ -56,6 +57,7 @@ type listRow struct {
 	Moving                        bool   // Stage isn't the heading's it's under, so it always shows (bays.go)
 	Waiting, Leaving              int    // on a stage's heading: how many under it want A, and are waiting to move
 	Dim, Purple, Bold, Selectable bool
+	Server                        string // a dev server's key, on both its rows
 	Opens                         string // the tab a click goes to, on a row the keys pass over
 	Float                         bool   // a float's shell or pin: it opens there, and is no session
 }
