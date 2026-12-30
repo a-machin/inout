@@ -114,8 +114,9 @@ func (t *Tab) open(at time.Time, cols, rows int) *chunk {
 			at.UnixMilli()-c.steps[0].at < chunkFor.Milliseconds() {
 			return c
 		}
-		c.text, c.ends = slices.Clip(slices.Clone(c.text)), slices.Clip(slices.Clone(c.ends))
-		c.changes, c.steps = slices.Clip(slices.Clone(c.changes)), slices.Clip(slices.Clone(c.steps))
+		// Without the room they had to grow. What a clone has over is counted.
+		c.text, c.ends = slices.Clone(c.text), slices.Clone(c.ends)
+		c.changes, c.steps = slices.Clone(c.changes), slices.Clone(c.steps)
 		t.count(c, c.size())
 	}
 	c := &chunk{first: t.newest + 1, rows: rows, cols: cols, ends: []uint32{0}}

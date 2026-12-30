@@ -1676,6 +1676,7 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			tm = next
 		case <-tick.C:
+			tm.ForgetPast()
 			if ticks++; infoDue(ticks, time.Since(changed) >= ts.quietAfter) {
 				ts.looks.Add(1)
 				ts.refreshInfo(id, tm)

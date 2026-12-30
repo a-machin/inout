@@ -361,7 +361,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		case a == keys.CloseTab:
 			return m.CloseFloat()
-		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case (a == keys.CopyMode || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
@@ -488,6 +488,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			})
 	case keys.CopyMode:
 		m.startCopy()
+	case keys.Rewind:
+		m.startRewind()
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Zoom:

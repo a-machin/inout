@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/kitty"
+	"github.com/AaronMachin/inout/internal/past"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -42,10 +43,18 @@ type Plain struct {
 
 // Term is one tab's terminal on the server.
 type Term struct {
-	mu     sync.Mutex // guards emu, modes and signal
+	mu     sync.Mutex // guards emu, modes, signal and what past.go has
 	emu    *vt.Emulator
 	modes  modeState
 	signal signal
+
+	// What the screen showed (see past.go), guarded by mu too. lines is the
+	// screen as last read, nil once it has changed since.
+	past    *past.Tab
+	lines   []string
+	drawnAt time.Time // when the screen last changed
+	unkept  bool      // and it hasn't been kept since
+	keptAt  time.Time // when one was last kept
 
 	// replaying is set while the replay of a program that was already running
 	// is applied. It is only changed with mu held, so a handler that emu.Write
@@ -126,6 +135,7 @@ func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term
 	t := &Term{
 		emu:       vt.NewEmulator(cols, rows),
 		modes:     modeState{mouse: map[int]bool{}},
+		past:      pastScreens.Tab(),
 		changed:   make(chan struct{}, 1),
 		exited:    make(chan int, 1),
 		inputLost: make(chan struct{}, 1),
@@ -276,6 +286,8 @@ func (t *Term) inputSent() { t.emu.InputPipe().Write(nil) }
 // greater than the screen's wraps at the screen's edge: that takes more rows
 // than the shell knew of, which leaves an old prompt behind but hides nothing.
 func (t *Term) write(p []byte, widths []holder.Width, then func()) {
+	now := time.Now()
+	t.keepDue(now)
 	var done int64
 	for _, w := range widths {
 		at := min(max(w.At, done), int64(len(p)))
@@ -285,6 +297,7 @@ func (t *Term) write(p []byte, widths []holder.Width, then func()) {
 	}
 	t.emu.Write(p[done:])
 	t.emu.SetWrap(0)
+	t.drew(now)
 	if then != nil {
 		then()
 	}
@@ -298,6 +311,7 @@ func (t *Term) signalChanged() {
 }
 
 func (t *Term) closeEmulator() {
+	t.past.Close()
 	t.emu.Close()
 }
 
@@ -370,7 +384,10 @@ func (t *Term) ThemeTurned() {
 // Resize resizes the emulator and the program's pty.
 func (t *Term) Resize(cols, rows int) {
 	t.mu.Lock()
+	now := time.Now()
+	t.keepDue(now)
 	t.emu.Resize(cols, rows)
+	t.drew(now)
 	t.mu.Unlock()
 	if t.conn != nil {
 		p, _ := json.Marshal(struct {
@@ -532,15 +549,7 @@ func (t *Term) Screen() (lines []string, cursor uv.Position, cursorHidden bool) 
 }
 
 func (t *Term) screen() (lines []string, cursor uv.Position, cursorHidden bool) {
-	rows := t.emu.Height()
-	lines = strings.Split(t.emu.Render(), "\n")
-	if len(lines) > rows {
-		lines = lines[:rows]
-	}
-	for len(lines) < rows {
-		lines = append(lines, "")
-	}
-	return lines, t.emu.CursorPosition(), t.emu.CursorHidden()
+	return slices.Clone(t.rendered()), t.emu.CursorPosition(), t.emu.CursorHidden()
 }
 
 // SolidLines is the screen's rows as unstyled text, with what is drawn faint

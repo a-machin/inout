@@ -62,6 +62,8 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		right = termFocusNote
 		if m.mode == modeArrange {
 			right = "arranging"
+		} else if m.stepping() {
+			right = "rewinding"
 		}
 		if hidden == "" {
 			return title, mark, right

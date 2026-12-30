@@ -135,7 +135,14 @@ func (m *Model) barLead() (text, gap string) {
 		parts = append(parts, muted.Render("prefix › waiting for a key"))
 		gap = muted.Render(hintSep)
 	case modeCopy:
-		s := lipgloss.NewStyle().Foreground(t.Background).Background(t.CopyBadge).Bold(true).Render(" COPY ")
+		badge := " COPY "
+		if m.stepping() {
+			badge = " REWIND "
+		}
+		s := lipgloss.NewStyle().Foreground(t.Background).Background(t.CopyBadge).Bold(true).Render(badge)
+		if says := m.rewindSays(); says != "" {
+			s += " " + plain.Render(says)
+		}
 		if back := m.copy.base - m.viewTop(); back > 0 {
 			s += " " + muted.Render("↑ "+strconv.Itoa(back))
 		}

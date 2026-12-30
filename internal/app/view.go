@@ -230,6 +230,9 @@ func (m *Model) termCursor() (x, y int, ok bool) {
 	termW, _ := m.termArea()
 	termH := m.termShownRows()
 	if c := m.copy; c != nil {
+		if m.stepping() {
+			return 0, 0, false
+		}
 		x, y = m.gutter+c.cur.col-c.pan, c.cur.row-m.viewTop()
 		return ox + x, oy + y, y >= 0 && y < termH && x < termW
 	}

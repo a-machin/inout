@@ -46,8 +46,10 @@ const (
 	// are still stopped after a usage limit has lifted.
 	CarryOn  Action = "carry-on"
 	CopyMode Action = "copy-mode"
-	Palette  Action = "palette"
-	Zoom     Action = "zoom"
+	// Rewind steps back through what the tab's screen showed.
+	Rewind  Action = "rewind"
+	Palette Action = "palette"
+	Zoom    Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -269,6 +271,7 @@ var labels = map[Action]string{
 	ReloadAllTabs:    "Reload all tabs",
 	CarryOn:          "Carry on stopped sessions",
 	CopyMode:         "Copy mode",
+	Rewind:           "Rewind this tab",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show the columns",
 	Float:            "Project float",
@@ -364,7 +367,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -482,7 +485,7 @@ var afterPrefix = map[Group][]prefixItem{
 	GroupView: {
 		on("b", "column 2", FocusList),
 		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
-		on("[", "copy mode", CopyMode),
+		on("[ ]", "copy, rewind", CopyMode, Rewind),
 		on("z", "hide columns", Zoom),
 		on("v", "side view", SideView),
 	},

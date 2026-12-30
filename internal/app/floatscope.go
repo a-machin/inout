@@ -526,7 +526,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 			m.CloseFloat() // a permanent tab stays, and one to come isn't there to close
 		}
 		return true
-	case keys.CopyMode:
+	case keys.CopyMode, keys.Rewind:
 		if f.tab != "" {
 			return false
 		}

@@ -1,0 +1,77 @@
+package term
+
+import (
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/past"
+)
+
+// This file keeps what the screen showed, to go back to (see internal/past).
+// A screen is kept just before output changes it, so there is no timer and a
+// tab that writes nothing costs nothing. A window has usually read the screen
+// by then, and what it read is used again.
+
+const (
+	// stood is how long a screen has to stay to be kept: a program that draws
+	// in several writes leaves its half-drawn ones for less.
+	stood = 50 * time.Millisecond
+	// keepEvery is how often one is kept while none of them stay that long.
+	keepEvery = 250 * time.Millisecond
+)
+
+// pastScreens is for every tab of this process, as the cap is.
+var pastScreens = past.New(past.Usual)
+
+// keepDue keeps the screen before it changes at now, if it stood. t.mu is held.
+func (t *Term) keepDue(now time.Time) {
+	if t.unkept && (now.Sub(t.drawnAt) >= stood || now.Sub(t.keptAt) >= keepEvery) {
+		t.keep(now)
+	}
+}
+
+func (t *Term) keep(now time.Time) {
+	t.past.Keep(t.drawnAt, t.emu.Width(), t.rendered())
+	t.keptAt, t.unkept = now, false
+}
+
+// drew notes that the screen changed at now. t.mu is held.
+func (t *Term) drew(now time.Time) {
+	if t.drawnAt.IsZero() {
+		t.keptAt = now // so a first drawing isn't kept half done
+	}
+	t.lines, t.drawnAt, t.unkept = nil, now, true
+}
+
+// rendered is the screen's rows with their styles, read once for each change.
+// They're not to be changed. t.mu is held.
+func (t *Term) rendered() []string {
+	if t.lines != nil {
+		return t.lines
+	}
+	rows := t.emu.Height()
+	lines := strings.Split(t.emu.Render(), "\n")
+	if len(lines) > rows {
+		lines = lines[:rows]
+	}
+	for len(lines) < rows {
+		lines = append(lines, "")
+	}
+	t.lines = lines
+	return lines
+}
+
+// Past is the screen by steps on from number from, then what showed ago on
+// from that (see past.Tab.Move). What the screen shows now is the newest. It
+// reports false when there is none, as once the program has ended.
+func (t *Term) Past(from, by int, ago time.Duration) (past.Screen, bool) {
+	t.mu.Lock()
+	if _, newest := t.past.Held(); t.unkept || newest == 0 && !t.drawnAt.IsZero() {
+		t.keep(time.Now())
+	}
+	t.mu.Unlock()
+	return t.past.Move(from, by, ago)
+}
+
+// ForgetPast lets go of past screens that are too old to keep.
+func (t *Term) ForgetPast() { t.past.Forget(time.Now()) }

@@ -1,0 +1,288 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/past"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+var rewindStart = time.Date(2026, 1, 2, 14, 3, 0, 0, time.Local)
+
+// rewinder is a window on tab a and what the server keeps of its screens.
+type rewinder struct {
+	*harness
+	tab  *past.Tab
+	now  time.Time
+	asks int
+}
+
+func startRewinder(t *testing.T) *rewinder {
+	t.Helper()
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	r := &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}
+	h.m.now = func() time.Time { return r.now }
+	return r
+}
+
+// shows has the session draw rows, over what it showed.
+func (r *rewinder) shows(rows ...string) {
+	r.t.Helper()
+	r.fill(screenRows(rows...), protocol.Cursor{})
+	full := make([]string, testTabH)
+	copy(full, rows)
+	r.tab.Keep(r.now, r.m.screens["a"].width(r.m), full)
+}
+
+func (s *screen) width(m *Model) int { w, _ := m.termArea(); return w }
+
+// answer answers the window's asks, as the server does.
+func (r *rewinder) answer() {
+	r.t.Helper()
+	for {
+		n := 0
+		for _, q := range r.srv.take() {
+			if q.Type != protocol.TypeRewind {
+				if q.Type == protocol.TypeKey || q.Type == protocol.TypePaste || q.Type == protocol.TypeMouse || q.Type == protocol.TypeWheel {
+					r.t.Errorf("the program was sent %+v", q)
+				}
+				continue
+			}
+			n++
+			r.asks++
+			a := protocol.Message{Type: q.Type, ID: q.ID, Tab: q.Tab, Rewind: &protocol.Rewind{}}
+			if s, ok := r.tab.Move(q.Rewind.Step, q.Rewind.By, time.Duration(q.Rewind.Ms)*time.Millisecond); ok {
+				a.Rewind = &protocol.Rewind{Step: s.Step, Oldest: s.Oldest, Newest: s.Newest, At: s.At.UnixMilli(), Cols: s.Cols, Rows: s.Rows}
+			}
+			r.server(a)
+		}
+		if n == 0 {
+			return
+		}
+	}
+}
+
+func (r *rewinder) keys(names ...string) {
+	r.t.Helper()
+	for _, n := range names {
+		r.update(key(n))
+		r.answer()
+	}
+}
+
+func (r *rewinder) want(row, says string) {
+	r.t.Helper()
+	if got := strings.TrimSpace(r.tabRow(0)); got != row {
+		r.t.Errorf("shows %q, want %q", got, row)
+	}
+	if p := r.plain(); !strings.Contains(p, "REWIND  "+says) && !strings.Contains(p, "REWIND "+says) {
+		r.t.Errorf("the bar doesn't say %q:\n%s", says, p[strings.LastIndex(strings.TrimRight(p, "\n"), "\n")+1:])
+	}
+}
+
+// eleven is a rewinder whose session drew "screen 0" to "screen 10", ten
+// seconds apart.
+func eleven(t *testing.T) *rewinder {
+	r := startRewinder(t)
+	for i := range 11 {
+		r.now = rewindStart.Add(time.Duration(i) * 10 * time.Second)
+		r.shows(fmt.Sprintf("screen %d", i))
+	}
+	r.now = r.now.Add(4 * time.Second)
+	r.srv.take()
+	return r
+}
+
+func TestRewindSteps(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]")
+	r.want("screen 10", "now")
+	r.keys("left")
+	r.want("screen 9", "14 s ago, 14:04:30")
+	r.keys("left", "left")
+	r.want("screen 7", "34 s ago, 14:04:10")
+	r.keys("right")
+	r.want("screen 8", "24 s ago, 14:04:20")
+	r.keys("up")
+	r.want("screen 7", "34 s ago")
+	r.keys("pgup")
+	r.want("screen 1", "1 min 34 s ago, 14:03:10")
+	r.keys("home")
+	r.want("screen 0", "1 min 44 s ago, 14:03:00, the earliest kept")
+	r.keys("left")
+	r.want("screen 0", "1 min 44 s ago")
+	r.keys("pgdown", "down")
+	r.want("screen 7", "34 s ago")
+	r.keys("end")
+	r.want("screen 10", "now")
+	if _, _, ok := r.m.termCursor(); ok {
+		t.Error("the program's cursor shows on a past screen")
+	}
+	r.keys("esc")
+	if r.m.mode != modeTab || r.m.offLive() || strings.TrimSpace(r.tabRow(0)) != "screen 10" {
+		t.Errorf("esc left it in %v showing %q", r.m.mode, r.tabRow(0))
+	}
+}
+
+func TestRewindStaysWhileTheSessionWritesOn(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]")
+	r.now = r.now.Add(6 * time.Second)
+	r.shows("newer")
+	r.want("screen 10", "10 s ago, 14:04:40")
+	r.keys("left")
+	r.want("screen 9", "20 s ago")
+	r.keys("right", "right")
+	r.want("newer", "now")
+	r.keys("left", "esc")
+	if got := strings.TrimSpace(r.tabRow(0)); got != "newer" {
+		t.Errorf("esc shows %q", got)
+	}
+}
+
+// Nothing typed, pasted, clicked or scrolled goes to the program, one that
+// tracks the mouse included.
+func TestRewindSendsTheProgramNothing(t *testing.T) {
+	r := eleven(t)
+	s := r.m.screens["a"]
+	s.wantsWheel, s.wantsMouse = true, true
+	r.keys("ctrl+b", "]", "a", "y", "1", "space", "backspace", "tab", "ctrl+c")
+	r.update(tea.PasteMsg{Content: "rm -r recipes"})
+	r.answer()
+	r.want("screen 10", "now")
+	r.update(wheel(true, testTabX+3, testTabY+3))
+	r.answer()
+	r.want("screen 9", "14 s ago")
+	r.update(wheel(false, testTabX+3, testTabY+3))
+	r.answer()
+	r.want("screen 10", "now")
+	r.update(tea.MouseClickMsg{X: testTabX + 1, Y: testTabY, Button: tea.MouseLeft})
+	r.update(tea.MouseReleaseMsg{X: testTabX + 1, Y: testTabY, Button: tea.MouseLeft})
+	r.answer()
+	r.want("screen 10", "now")
+}
+
+// Keys held down while an answer is on its way are one ask when it comes.
+func TestRewindAddsUpHeldKeys(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]")
+	r.asks = 0
+	for range 5 {
+		r.update(key("left"))
+	}
+	r.answer()
+	r.want("screen 5", "54 s ago")
+	if r.asks != 2 {
+		t.Errorf("%d asks for five keys", r.asks)
+	}
+}
+
+func TestRewindCopiesFromAPastScreen(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left", "left")
+	r.update(tea.MouseClickMsg{X: testTabX, Y: testTabY, Button: tea.MouseLeft})
+	r.update(tea.MouseMotionMsg{X: testTabX + 7, Y: testTabY, Button: tea.MouseLeft})
+	r.update(tea.MouseReleaseMsg{X: testTabX + 7, Y: testTabY, Button: tea.MouseLeft})
+	r.answer()
+	r.wantCopied("screen 8")
+
+	r.keys("ctrl+b", "]", "left", "enter")
+	if !strings.Contains(r.plain(), " COPY ") || !strings.Contains(r.plain(), "14 s ago") {
+		t.Errorf("Enter doesn't say it's copying from then:\n%s", r.plain())
+	}
+	r.keys("g", "g", "k", "/", "n", "o", "p", "e", "enter") // nothing above it is from then
+	if r.m.copy == nil || r.m.scroll.top != r.m.copy.base {
+		t.Fatal("it went above the past screen")
+	}
+	r.keys("y", "y")
+	r.wantCopied("screen 9")
+	if r.m.offLive() {
+		t.Error("copying didn't go back to now")
+	}
+}
+
+// A screen drawn at another size shows its last rows, with nothing left over.
+func TestRewindToAnotherSize(t *testing.T) {
+	r := startRewinder(t)
+	var tall []string
+	for i := range testTabH + 5 {
+		tall = append(tall, fmt.Sprintf("tall %d", i))
+	}
+	r.tab.Keep(r.now, 300, append(tall, "", "", ""))
+	r.now = r.now.Add(time.Second)
+	r.tab.Keep(r.now, 20, []string{"short", "\x1b[31mred\x1b[m"})
+	r.now = r.now.Add(time.Second)
+	r.shows("as it is")
+	r.srv.take()
+	r.keys("ctrl+b", "]", "left")
+	r.want("short", "1 s ago")
+	if got := strings.TrimSpace(r.tabRow(2)); got != "" {
+		t.Errorf("under it: %q", got)
+	}
+	r.keys("left")
+	r.want("tall 5", "2 s ago")
+	if got := strings.TrimSpace(r.tabRow(testTabH - 1)); got != fmt.Sprintf("tall %d", testTabH+4) {
+		t.Errorf("its last row: %q", got)
+	}
+}
+
+func TestRewindEndsWithWhatItWasOn(t *testing.T) {
+	for name, do := range map[string]func(*rewinder){
+		"another tab":    func(r *rewinder) { r.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 1, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}}) },
+		"another size":   func(r *rewinder) { r.update(tea.WindowSizeMsg{Width: 100, Height: 30}) },
+		"the tab closed": func(r *rewinder) { r.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[1:]}) },
+		"nothing kept": func(r *rewinder) {
+			r.server(protocol.Message{Type: protocol.TypeRewind, ID: r.m.copy.past.asked, Tab: "a", Rewind: &protocol.Rewind{}})
+		},
+		"a server from before it": func(r *rewinder) {
+			r.server(protocol.Message{Type: protocol.TypeError, ID: r.m.copy.past.asked, Text: "unknown message"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := eleven(t)
+			r.keys("ctrl+b", "]", "left")
+			r.update(key("left")) // not answered yet
+			do(r)
+			if r.m.copy != nil || r.m.mode == modeCopy {
+				t.Fatal("still rewound")
+			}
+			r.server(protocol.Message{Type: protocol.TypeRewind, ID: "rewind-1", Tab: "a", Rewind: &protocol.Rewind{Step: 1, Oldest: 1, Newest: 1, Rows: []string{"late"}}})
+			if strings.Contains(r.plain(), "late") {
+				t.Error("a late answer shows")
+			}
+		})
+	}
+}
+
+func TestRewindLook(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left")
+	golden(t, r.harness, "rewind")
+}
+
+// BenchmarkRewind is a step back in the window: the answer to it and the
+// drawing after.
+func BenchmarkRewind(b *testing.B) {
+	m := busyWindow(b, 0)
+	m.startRewind()
+	if m.copy == nil {
+		b.Fatal("it didn't start")
+	}
+	_, h := m.termArea()
+	rows := make([]string, h)
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		for y := range rows {
+			rows[y] = fmt.Sprintf("\x1b[38;5;%dm⏺\x1b[m row %d of screen %d %s", i%200, y, i, strings.Repeat("text ", 18))
+		}
+		m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeRewind, ID: m.copy.past.asked, Tab: m.termID(),
+			Rewind: &protocol.Rewind{Step: 5, Oldest: 1, Newest: 9, At: 1, Cols: 100, Rows: rows}}})
+		m.View()
+		m.Update(key("left"))
+	}
+}

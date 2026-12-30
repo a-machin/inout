@@ -1,0 +1,69 @@
+# Rewind the screen
+
+Claude redraws its screen all the time, so scrolling back doesn't always have what you saw: something red went past, the screen was drawn again and it's gone. "Rewind this tab" steps the screen back through what it showed.
+
+Ash: "as long as it's performant, I'd be okay with this".
+
+This is stage 1: going back on one tab. A track along the bottom with marks for messages and edits, and longer history, are stage 2 and not here.
+
+## What it does
+
+`ctrl+b ]`, or "Rewind this tab" in the palette, freezes the session's screen. The bar says when the screen shown is from ("40 s ago, 14:03:22").
+
+- Left and right go a screen back and forward, and so does the wheel. Up and down go 10 seconds, `pgup` and `pgdn` a minute, `home` to the earliest kept and `end` to the newest.
+- Enter puts copy mode's cursor on that screen, and a mouse drag copies from it.
+- `esc` goes back to now.
+
+Nothing typed, pasted or clicked reaches the program meanwhile, and what it writes is there when you go back or step forward.
+
+## How it works
+
+The server has an emulator for each tab. Just before new output changes the screen, the server keeps the screen that was there, if it stood for 50 ms, or if none has been kept for 250 ms. So:
+
+- there is no timer, and a tab that writes nothing costs nothing
+- a drawing that comes in several writes is one step, not several
+- a program that prints without stopping is kept four times a second.
+
+A window that shows the tab has usually read the screen by then, and that reading is used again, so a tab on screen has nothing more to work out.
+
+`internal/past` keeps them. Each different row is stored once in a chunk of up to 64 KB or 30 seconds, and a screen is the list of rows that changed since the one before. Chunks go whole, the oldest first.
+
+The window is copy mode's frozen view with a past screen in its place. All that keeps keys, pastes and the mouse from the program in copy mode holds here too. It asks the server for one screen at a time, and keys pressed while an answer is on its way are added up into the next ask.
+
+## Never on disk
+
+A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. They go after ten minutes, when the program ends or the tab closes, and when InOut restarts. Reloading a tab onto a new build starts its history again.
+
+Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
+
+## What it may cost, and what it does
+
+Measured on an M3 Pro that was busy with other sessions' tests, with a made-up program that redraws like Claude 12 times a second at 160 by 50.
+
+| | Limit | Measured |
+| --- | --- | --- |
+FIGURES
+
+## Approaches not taken
+
+- **Keeping the program's output and playing it again.** It has every screen, but a step back plays up to 4 MB through an emulator, which is over 50 ms, and it takes about 8 MB for ten minutes of such a tab.
+- **Keeping them in the holder**, so a restart doesn't lose them. The holder would need an emulator of its own, one for each tab.
+- **Reading the screen on a timer.** It costs something for idle tabs too, and gets half-drawn screens.
+
+## Our picks
+
+For Ash to change:
+
+- Ten minutes, 4 MB a tab, 100 MB in all.
+- `]` after the prefix, beside copy mode's `[`. The prefix menu has no room for another line at 80 by 24, so the two share one.
+- It opens on now, and left goes back, rather than going back one at once.
+- Every tab is kept, shells too, and there's no setting to turn it off, as it costs too little to need one.
+- Leaving the tab, or changing the window's size, ends it, as with copy mode.
+- A past screen drawn for a bigger window shows its last rows, and is cut on the right.
+
+## Known limits
+
+- A screen that was there for less than 50 ms may not be kept.
+- The ten minutes are by the clock. A session that stopped half an hour ago has only the screen it stopped on.
+
+Token use: none, on low and high alike. The window shows what the server had already.
