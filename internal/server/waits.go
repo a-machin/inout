@@ -71,6 +71,9 @@ var (
 	enterAfter = 2 * time.Second
 	// sameStop is how far apart two hooks for one stop may come.
 	sameStop = 2 * time.Second
+	// goneFor is how long an agent has to have gone from its tab before that's
+	// taken for its having been closed: InOut may be bringing it back.
+	goneFor = 10 * time.Second
 )
 
 // The kinds of wait.
@@ -128,6 +131,8 @@ type wait struct {
 	lastAt  time.Time // when it was asked a last time, its limit being up
 	giving  time.Time // until when its end is on its way to the session
 	failed  bool      // the last look didn't work
+	done    bool      // its session's turn was over at the last look, if only just
+	goneAt  time.Time // when its session's agent was first seen to have gone
 }
 
 // waitList is every tab's.
@@ -586,16 +591,16 @@ func (s *Server) setOnSession(w *wait, r store.TabRecord, a waitArgs) (already s
 	}
 	w.On, w.Name = id, claude.OneLine(cmp.Or(t.Record.Name, "that session"))
 	w.What = w.Name + " to finish"
-	w.Agent = doing(t.Record) != nil
+	w.Agent = !plainShell(t.Record)
 	over, answer := s.sessionOver(t)
-	if t.Record.Kind == "shell" && doing(t.Record) == nil {
+	if plainShell(t.Record) {
 		w.Began = t.Busy
 		if !t.Busy {
 			w.What = "a command to end in " + w.Name
 		}
 		return "", nil // at its prompt: the next one is meant, as What says
 	}
-	w.Began = !over
+	w.Began = !over && !(a.Next && s.settling(t)) // the turn that has just ended isn't the next
 	if over && !a.Next {
 		return answer + " To wait for the next time it finishes, add --next.", nil
 	}
@@ -628,7 +633,7 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 		} else if !over {
 			return false, ""
 		}
-	case c == nil && t.Record.Kind == "shell":
+	case plainShell(t.Record):
 		return !t.Busy, "The command in " + name + " has ended. InOut can't say whether it worked: read_tab shows what it printed."
 	}
 	switch {
@@ -644,27 +649,65 @@ func (s *Server) sessionOver(t *Tab) (bool, string) {
 	return false, ""
 }
 
+// plainShell reports whether r is a shell with no agent in it. A flag on its tab
+// leaves a Claude there that says nothing.
+func plainShell(r store.TabRecord) bool {
+	c := doing(r)
+	return r.Kind == "shell" && (c == nil || r.Said == nil && c.State == "" && c.PID == 0)
+}
+
+// settling reports whether t's Claude has ended its turn and only the moment
+// that's given for a plugin to send it on is left.
+func (s *Server) settling(t *Tab) bool {
+	c := t.Record.Claude
+	return t.Record.Kind == "claude" && c != nil && c.State == claude.Done && c.Background == 0 && time.Since(c.Since) < settles &&
+		!s.waits.any(t.Record.ID) && !s.goesOn(t.Record.ID)
+}
+
 // goesOn reports whether tab's agent, which says it's done, was given something
 // since that it's taken to be going on with.
 func (s *Server) goesOn(tab string) bool { return time.Now().Before(s.wakeFactsOf(tab).GoesOn) }
 
 // lookAtSession is whether the session w waits for is over.
 func (s *Server) lookAtSession(w wait) (string, bool) {
+	if s.tabs.restarting(w.On) {
+		return "", false // its program is being started again, and it goes on after
+	}
 	t := s.tabs.Get(w.On)
 	if t == nil {
 		if _, coming := s.tabs.listedRecord(w.On); coming || s.tabs.isClosed() {
 			return "", false
 		}
+		if w.done {
+			return w.Name + " has finished, and has closed since.", true
+		}
 		return "It can't happen any more: " + w.Name + " has closed.", true
-	}
-	if s.tabs.restarting(w.On) {
-		return "", false // its program is being started again, and it goes on after
 	}
 	if t.Record.Kind == "shell" && s.waits.young() {
 		return "", false // what runs in it isn't known yet
 	}
-	if r := t.Record; w.Agent && r.Kind == "shell" && doing(r) == nil && !r.Asleep && !r.Waking && !s.wakeFactsOf(w.On).Sleeping {
+	if r := t.Record; w.Agent && plainShell(r) {
+		if r.Asleep || r.Waking || s.wakeFactsOf(w.On).Sleeping {
+			return "", false
+		}
+		if w.goneAt.IsZero() {
+			s.waits.change(w.ID, false, func(w *wait) { w.goneAt = time.Now() })
+			w.goneAt = time.Now()
+		}
+		if time.Since(w.goneAt) < goneFor {
+			return "", false
+		}
+		if w.done {
+			return w.Name + " has finished, and was closed since.", true
+		}
 		return "It can't happen any more: what ran in " + w.Name + " was closed before it said it had finished.", true
+	}
+	settling := s.settling(t)
+	if done := settling && (w.Began || w.done); done != w.done || !w.goneAt.IsZero() {
+		s.waits.change(w.ID, false, func(w *wait) { w.done, w.goneAt = done, time.Time{} })
+	}
+	if settling {
+		return "", false
 	}
 	over, answer := s.sessionOver(t)
 	since := time.Unix(w.Since, 0)
@@ -672,7 +715,7 @@ func (s *Server) lookAtSession(w wait) (string, bool) {
 	if !began { // it may have started and finished between two looks
 		c := doing(t.Record)
 		began = c != nil && c.PromptAt.After(since) ||
-			c == nil && t.Entered.After(since) && time.Since(t.Entered) > ranAfter
+			plainShell(t.Record) && t.Entered.After(since) && time.Since(t.Entered) > ranAfter
 	}
 	if began && !w.Began {
 		s.waits.change(w.ID, true, func(w *wait) { w.Began = true })

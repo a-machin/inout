@@ -732,17 +732,27 @@ func TestAWaitASilentAgentDidNotTake(t *testing.T) {
 // A session whose program is being started again hasn't ended. One whose Claude
 // was closed has, and that isn't said to be its having finished.
 func TestAWaitOnOneThatIsReloaded(t *testing.T) {
+	was := goneFor
+	t.Cleanup(func() { goneFor = was })
 	srv, ts, dir := forumServer(t)
 	srv.waits.started = time.Now().Add(-time.Hour)
 	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
 	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
 	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
-	ts.update(b, func(r *store.TabRecord) bool { r.Kind, r.Claude, r.Replacing = "shell", nil, store.ReplacingAny; return true })
+	ts.update(b, func(r *store.TabRecord) bool {
+		r.Kind, r.Claude, r.Replacing = "shell", nil, store.ReplacingAny
+		return true
+	})
 	srv.lookAtWaits(time.Now())
 	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "" {
 		t.Fatalf("1A1 is told as 1B1 reloads: %+v", w)
 	}
 	ts.update(b, func(r *store.TabRecord) bool { r.Replacing = ""; return true })
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "" {
+		t.Fatalf("1A1 is told at once, when 1B1 may be brought back: %+v", w)
+	}
+	goneFor = 0
 	srv.lookAtWaits(time.Now())
 	if w := srv.waits.of(a); len(w) != 1 || !strings.Contains(w[0].Answer, "was closed before it said it had finished") {
 		t.Fatalf("1A1 is told %+v", w)
@@ -823,4 +833,61 @@ func TestAWaitsTypedTextIsKeptAndShort(t *testing.T) {
 		next.load()
 		return len(next.list) == 4 && next.list[0].Typed+" "+next.list[1].Typed == text && next.list[2].Typed == ""
 	})
+}
+
+// The turn that has just ended isn't the next one, and one that closes just
+// after it finished did finish.
+func TestAWaitOnOneThatHasJustFinished(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	srv.waits.started = time.Now().Add(-time.Hour)
+	a, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	c, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
+	b, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	since := func(at time.Time) {
+		ts.update(b, func(r *store.TabRecord) bool {
+			s := *r.Claude
+			s.State, s.Since = claude.Done, at
+			r.Claude = &s
+			return true
+		})
+	}
+	mustWait(t, srv, c, waitArgs{Do: "session", What: b, For: 3600})
+	since(time.Now())
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600, Next: true})
+	srv.lookAtWaits(time.Now())
+	since(time.Now().Add(-time.Minute))
+	srv.lookAtWaits(time.Now())
+	if w := srv.waits.of(a); len(w) != 1 || w[0].Answer != "" {
+		t.Fatalf("the turn before is taken for the next: %+v", w)
+	}
+	if w := srv.waits.of(c); len(w) != 1 || w[0].Answer != "1B1 has finished." {
+		t.Fatalf("1C1 is told %+v", w)
+	}
+
+	srv.waits.list = nil
+	setState(ts, b, claude.Working)
+	mustWait(t, srv, a, waitArgs{Do: "session", What: b, For: 3600})
+	since(time.Now())
+	srv.lookAtWaits(time.Now())
+	ts.Close(b)
+	eventually(t, 5*time.Second, "1A1 to be told", func() bool {
+		srv.lookAtWaits(time.Now())
+		w := srv.waits.of(a)
+		return len(w) == 1 && w[0].Answer != ""
+	})
+	if got := srv.waits.of(a)[0].Answer; got != "1B1 has finished, and has closed since." {
+		t.Fatalf("1A1 is told %q", got)
+	}
+}
+
+// A flag on a shell's tab doesn't make it an agent's.
+func TestAWaitOnAFlaggedShell(t *testing.T) {
+	r := store.TabRecord{Kind: "shell", Claude: &claude.Session{Look: "sign in here"}}
+	if !plainShell(r) {
+		t.Error("a flagged shell isn't taken for a shell")
+	}
+	r.Claude.State = claude.Working
+	if plainShell(r) {
+		t.Error("a Claude at work in a shell is taken for the shell")
+	}
 }
