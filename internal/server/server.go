@@ -1005,6 +1005,7 @@ func (s *Server) addClient(nc net.Conn) bool {
 	}
 	s.nextID++
 	c := newClient(s, nc, fmt.Sprintf("client-%d", s.nextID))
+	c.order = s.nextID
 	s.clients[c] = true
 	s.wg.Add(1)
 	s.mu.Unlock()

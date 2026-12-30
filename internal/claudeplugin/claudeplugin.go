@@ -39,10 +39,15 @@ func shipped(rel string) bool {
 	return !strings.HasSuffix(base, ".test.ts") && !strings.HasSuffix(base, ".test.tsx")
 }
 
-// Installed reports whether dir holds a mod, of whichever build.
+// Installed reports whether dir holds a whole mod, of whichever build. Install
+// writes watch.ts last.
 func Installed(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".claude-plugin", "plugin.json"))
-	return err == nil
+	for _, f := range []string{".claude-plugin/plugin.json", "hooks/register.tsx", "hooks/watch.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Install makes dir hold exactly the shipped mod: files that differ are

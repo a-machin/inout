@@ -33,7 +33,8 @@ Claude Code ends a stream at 10 minutes or 4 MB, whatever is on its way. InOut e
 To the server a stream is a watcher like the program was, and goes through the same code. A delivery is only given to Claude once the mod has claimed it, and it can be claimed once.
 
 - **Across a renewal**: what was sent and not claimed is sent again on the next stream. The session's place is kept for 10 s, and what it had been sent isn't queued on the way, so a hook in between doesn't take what was meant as a prompt.
-- **Across a restart of InOut**: as before, hooks leave these deliveries alone for 35 s, and the mod remembers what it gave and hadn't heard back about.
+- **Across a restart of InOut**: as before, hooks leave these deliveries alone for 45 s (it was 35: a silent stream can now take 5 s of it), and the mod remembers what it gave and hadn't heard back about.
+- **A stream the mod gave up on** can still be on its way through the server. Connections are numbered as they come, and an earlier one never replaces a later one.
 - **A session that stops reading** is cut off after 5 s and holds up nothing else.
 
 ## When there's no stream
@@ -48,6 +49,6 @@ The program asking has to be running in the tab it names. Anything else is refus
 
 ## Replacing the mod
 
-Claude Code loads a mod again when its files change, and the mod then forgets what it had just given. So an InOut that finds an older mod replaces it 35 s after it starts, once sessions have come back and said what they were given. With no mod there at all it's written at once.
+Claude Code loads a mod again when its files change, and the mod then forgets what it had just given. So an InOut that finds an older mod replaces it 45 s after it starts, once sessions have come back and said what they were given. With no mod there at all it's written at once.
 
 Token use: none. No model is called, and Claude is given the same text as before.

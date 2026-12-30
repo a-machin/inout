@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"log"
 	"math/rand/v2"
 	"net"
@@ -43,6 +44,7 @@ var (
 	streamPlace   = 10 * time.Second // how long the place of one told to renew is kept
 	streamRequest = 5 * time.Second  // how long a request may take to come
 	streamWrite   = 5 * time.Second
+	streamAgain   = 200 * time.Millisecond // after a connection couldn't be taken
 )
 
 // streamSocket is where streams are opened, beside the server's own socket.
@@ -71,14 +73,26 @@ func (s *Server) acceptStreams(ln net.Listener) {
 	defer s.wg.Done()
 	for {
 		conn, err := ln.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if err != nil { // too many files open, say, which passes
+			select {
+			case <-time.After(streamAgain):
+				continue
+			case <-s.done:
+				return
+			}
 		}
 		if !s.begin() {
 			conn.Close()
 			return
 		}
-		go func() { defer s.wg.Done(); s.serveStream(conn) }()
+		s.mu.Lock()
+		s.nextID++
+		order := s.nextID
+		s.mu.Unlock()
+		go func() { defer s.wg.Done(); s.serveStream(conn, order) }()
 	}
 }
 
@@ -93,7 +107,8 @@ type stream struct {
 }
 
 // serveStream answers the one request made on conn, for as long as it's open.
-func (s *Server) serveStream(conn net.Conn) {
+// order is when it came (see watcher).
+func (s *Server) serveStream(conn net.Conn, order int) {
 	defer conn.Close()
 	stop := make(chan struct{})
 	defer close(stop)
@@ -128,7 +143,7 @@ func (s *Server) serveStream(conn net.Conn) {
 		return
 	}
 	st.write(map[string]any{"watching": true})
-	w := &watcher{caller: caller, session: session, claims: true, c: st}
+	w := &watcher{caller: caller, session: session, claims: true, order: order, c: st}
 	s.register(tab, w)
 	renew := time.AfterFunc(streamFor+rand.N(streamSpread), func() { st.end(endRenew, "") })
 	defer renew.Stop()

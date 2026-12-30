@@ -45,8 +45,9 @@ type watchers struct {
 }
 
 // watcherWait is how long after InOut starts a watcher may take to connect again:
-// the longest the mod waits between tries, and some.
-const watcherWait = 35 * time.Second
+// the mod's longest wait between tries is 30 s, then a stream has 5 s to begin
+// before it runs the process instead, and the rest is to spare.
+const watcherWait = 45 * time.Second
 
 // claim is a watcher's claim to text, for tab. ended says what came of it is
 // settled: it is kept, without its text, so a late ack isn't taken for another's.
@@ -64,7 +65,9 @@ type claim struct {
 type watcher struct {
 	caller, session string
 	claims          bool
-	c               listener
+	// order is when its connection came, after every lower one's.
+	order int
+	c     listener
 }
 
 // modWait is how long after a start a mod that's there already is brought up to
@@ -136,7 +139,7 @@ func (c *client) watch(m protocol.Message) bool {
 	if err != nil {
 		return refuse(err.Error())
 	}
-	w := &watcher{caller: m.Caller, session: a.Session, claims: a.Claims, c: c}
+	w := &watcher{caller: m.Caller, session: a.Session, claims: a.Claims, order: c.order, c: c}
 	c.mu.Lock()
 	c.watching = true
 	c.mu.Unlock()
@@ -175,7 +178,8 @@ func (s *Server) watchedTab(caller, session string) (string, error) {
 }
 
 // register makes w, which has been told it's watching, tab's watcher in place of
-// any other.
+// one that came before it. When one that came later is there, w is what a session
+// has given up on, and it's w that is told it was replaced.
 func (s *Server) register(tab string, w *watcher) {
 	// What the old watcher hadn't acked comes to this one, then what is queued
 	// for it. For the same session it isn't queued on the way, where a hook
@@ -187,6 +191,11 @@ func (s *Server) register(tab string, w *watcher) {
 		s.watchers.sent = map[string][]delivery{}
 	}
 	old := s.watchers.byTab[tab]
+	if old != nil && old.order > w.order {
+		s.watchers.mu.Unlock()
+		w.c.closeWith(protocol.Message{Type: protocol.TypeError, Text: watchReplaced})
+		return
+	}
 	s.watchers.byTab[tab] = w
 	if old != nil && old.session == w.session && !sleeping {
 		w.give(s.watchers.sent[tab])

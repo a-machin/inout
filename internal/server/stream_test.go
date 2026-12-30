@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,6 +348,73 @@ func TestOnlyTheTabsOwnProgramStreams(t *testing.T) {
 	}
 }
 
+// The mod gives up on a stream that is slow to begin and opens another. The slow
+// one, once InOut gets to it, doesn't put out the one that came after it.
+func TestAStreamHeldUpDoesntReplaceALaterOne(t *testing.T) {
+	for _, later := range modWays {
+		srv, tab, _, _ := watchTab(t, "s1")
+		id := tab.Record.ID
+		held, first := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		srv.mayStream = func(net.Conn, string) bool {
+			if calls.Add(1) == 1 {
+				close(first)
+				<-held
+			}
+			return true
+		}
+		takeStreams(t, srv, false)
+		slow := openStream(t, id, "s1")
+		<-first
+		var says func(id, text string)
+		if later == "stream" {
+			st := openStream(t, id, "s1")
+			st.says(t, saysWatching)
+			says = func(id, text string) { st.says(t, line(id, text)) }
+		} else {
+			c := watching(t, srv, id, "s1")
+			says = func(id, text string) {
+				if got := deliveryTo(t, c); got["text"] != text {
+					t.Errorf("the process was sent %v", got)
+				}
+			}
+		}
+		close(held)
+		slow.says(t, saysWatching)
+		slow.says(t, `{"end":"replaced"}`)
+		if got := deliver(t, srv, id, "d1", "still here", "s1", true); got != withMod {
+			t.Errorf("%s: queued as %s", later, got)
+		}
+		says("d1", "still here")
+	}
+}
+
+// failingListener fails its first Accept, as with too many files open.
+type failingListener struct {
+	net.Listener
+	failed atomic.Bool
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if !l.failed.Swap(true) {
+		return nil, errors.New("too many open files")
+	}
+	return l.Listener.Accept()
+}
+
+func TestStreamsGoOnAfterAFailedAccept(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	srv.mayStream = func(net.Conn, string) bool { return true }
+	ln, err := net.Listen("unix", streamSocket(paths.Socket()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	srv.wg.Add(1)
+	go srv.acceptStreams(&failingListener{Listener: ln})
+	openStream(t, tab.Record.ID, "s1").says(t, saysWatching)
+}
+
 // InOut's mod is written as it starts when there is none. One an older build left
 // stays until the open Claudes have come back to it: they load a changed one again,
 // and that forgets what they had just been given.
@@ -369,6 +438,14 @@ func TestAnOlderModIsReplacedLater(t *testing.T) {
 	starting(time.Hour, func() {
 		if written() == "" {
 			t.Error("there was no mod, and none was written at once")
+		}
+	})
+	if err := os.Remove(watch); err != nil {
+		t.Fatal(err)
+	}
+	starting(time.Hour, func() {
+		if written() == "" {
+			t.Error("half a mod was left as it was")
 		}
 	})
 	if err := os.WriteFile(watch, []byte("older"), 0o600); err != nil {

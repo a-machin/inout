@@ -43,6 +43,7 @@ type client struct {
 	asked spaceAsk // under mu
 	srv   *Server
 	name  string // what Tabs records as a tab's LastUser
+	order int    // of its coming, among all connections (see watcher)
 	conn  net.Conn
 	out   *countedConn // conn, as enc writes to it
 	enc   *protocol.Encoder
