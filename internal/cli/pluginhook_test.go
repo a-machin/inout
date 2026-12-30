@@ -253,6 +253,29 @@ func TestPluginHookFirstBlockWins(t *testing.T) {
 	}
 }
 
+// A reply that asks the user something waits on the plugins' hooks, so the
+// server is told how they took it, whichever way.
+func TestPluginHookSaysHowAQuestionWasTaken(t *testing.T) {
+	hook := "[[claudeHooks]]\nevent = \"Stop\"\ncommand = [\"./h.sh\"]\n"
+	ask := `{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Which port?"}`
+	for body, kept := range map[string]bool{`{}`: false, `{"decision":"block","reason":"use the pane"}`: true} {
+		installHookPlugins(t, hookPlugin{id: "one", hooks: hook, scripts: map[string]string{"h.sh": "echo '" + body + "'\n"}})
+		was := call
+		t.Cleanup(func() { call = was })
+		var said []map[string]any
+		call = func(_ context.Context, op, _ string, args, _ any) error {
+			if op == "stop-took" {
+				said = append(said, args.(map[string]any))
+			}
+			return nil
+		}
+		runPluginHook(t, ask, hookTab)
+		if len(said) != 1 || said[0]["kept"] != kept || said[0]["key"] == "" {
+			t.Errorf("with %s the server is told %v", body, said)
+		}
+	}
+}
+
 func TestPluginHookKillsAPluginOverItsTimeout(t *testing.T) {
 	hook := func(extra string) string {
 		return "[[claudeHooks]]\nevent = \"SessionStart\"\ncommand = [\"./h.sh\"]\n" + extra

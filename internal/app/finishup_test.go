@@ -215,3 +215,17 @@ func TestFinishSays(t *testing.T) {
 		}
 	}
 }
+
+// One that has ended its turn with a question has already stopped.
+func TestASessionThatAskedInChatIsntAtWork(t *testing.T) {
+	tabs := finishTabs()
+	h := col1Window(t, overviewProjects, tabs, "o")
+	before := h.m.toFinish()
+	for i := range tabs {
+		tabs[i].InChat = tabs[i].State == "needs_you"
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: overviewProjects})
+	if got := h.m.toFinish(); got != before-1 {
+		t.Errorf("%d to finish, want %d", got, before-1)
+	}
+}

@@ -541,7 +541,7 @@ func askToFlag(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArg
 		if !s.isShell(a.ID) {
 			on, _ = s.tabs.listedRecord(s.lookTab(a.ID))
 		}
-		if c := on.Claude; c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
+		if c := on.Claude; c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Asked == "" {
 			return q, errors.New(noFlag)
 		}
 		return questionArgs{Title: fmt.Sprintf("Clear the flag on %s?", tabTitle(r)), Yes: "clear it", Body: "It's " + s.tabWords(r) + "."}, nil

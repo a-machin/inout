@@ -419,7 +419,7 @@ func (s *Server) projectsList() []projectSummary {
 				continue
 			}
 			sum.Sessions++
-			if c != nil && (c.State == claude.NeedsYou || c.State == claude.Error) {
+			if c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.InChat() != "") {
 				sum.Waiting++
 			}
 		}

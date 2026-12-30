@@ -277,7 +277,7 @@ func (m *Model) drafts(msg tea.Msg) {
 			n = 0
 		case k == "backspace":
 			n = max(n-1, 0)
-		case msg.Text != "" && t.State != "needs_you":
+		case msg.Text != "" && (t.State != "needs_you" || t.InChat):
 			n += utf8.RuneCountInString(msg.Text)
 		}
 	}

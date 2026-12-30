@@ -87,10 +87,14 @@ func (s *Server) registerClaudeCalls() {
 		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
 			time.Sleep(10 * time.Millisecond)
 		}
+		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
 		ans := s.handOver(caller, a.Event)
+		if a.Event.InChat != nil {
+			go s.askedInChat(caller, a.Event, ans.Block != "")
+		}
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
@@ -277,6 +281,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
+		case effect.Became == claude.Done && after.Claude.Checking != "":
+			// Whether it has finished or needs A isn't known yet (see askedInChat).
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
 		case effect.Became == claude.Error:
@@ -708,7 +714,7 @@ const (
 var errFlagNotOwn = errors.New("a main agent raised this flag, so only a main agent can clear it: tell it if it's settled")
 
 // clearFlag puts out tab id's flag for the session in tab caller, as it is
-// settled: its own, or any for a main agent. A question the tab has up, or
+// settled: its own, or any for a main agent, and what it asked in chat. A question the tab has up, or
 // what a plugin calls for A about, stays.
 func (s *Server) clearFlag(caller, id string) (string, error) {
 	if s.tabs.Get(id) == nil {
@@ -724,7 +730,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		c := r.Claude
 		// A flag that A has seen is out, but the Session block goes on saying
 		// it until LookCleared.
-		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
+		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Asked == "" {
 			return false
 		}
 		own, told := c.Flags()
@@ -737,12 +743,13 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		switch {
 		case told != "":
 			said = flagLeft
-		case c.Look != "":
+		case c.Look != "", c.Asked != "":
 			said = flagCleared
 		}
 		next := *c
 		next.Prompts = slices.Clone(next.Prompts)
 		next.SetFlags("", told)
+		next.ClearInChat()
 		next.LookFlagged = false
 		if told == "" {
 			next.LookCleared = time.Now()
@@ -754,6 +761,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		return "", errFlagNotOwn
 	}
 	if said != noFlag {
+		s.waitOver(id, chatAsk)
 		s.waitOver(id, agentFlag) // so the next flag is told, however soon
 	}
 	return said, nil

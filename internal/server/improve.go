@@ -342,7 +342,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	if c := tab.Record.Claude; c != nil {
 		// Most states are forgotten when the program goes, but its last prompt isn't.
 		t.Begun = c.State != "" || c.LastPrompt != ""
-		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou || c.State == claude.Error
+		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou || c.State == claude.Error || c.InChat() != ""
 	}
 	return t
 }

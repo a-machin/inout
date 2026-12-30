@@ -904,7 +904,10 @@ type TabInfo struct {
 	State    string `json:"state,omitempty"`
 	Since    int64  `json:"since,omitempty"`
 	NeedsYou string `json:"needsYou,omitempty"`
-	Stopped  string `json:"stopped,omitempty"`
+	// InChat is that NeedsYou was asked in the reply that ended its turn: it's
+	// at its prompt, and what's typed there is a message.
+	InChat  bool   `json:"inChat,omitempty"`
+	Stopped string `json:"stopped,omitempty"`
 	// Lifts is when the usage limit it stopped at does (unix seconds), 0 when
 	// it isn't that or Claude didn't say.
 	Lifts         int64  `json:"lifts,omitempty"`

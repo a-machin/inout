@@ -465,9 +465,12 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `tokenUse` (`low` or `high`, see [Token use](#token-use)), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names) |
+| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `tokenUse` (`low` or `high`, see [Token use](#token-use)), `asks` (the requests a plugin can say it answers: `claude/question`), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names), `answers` (optional: those of `asks` it answers) |
 | `mcp/call` | `tool`, `args`, `tab`, `session` (the Claude session id), `project`, `projectId`, `cwd` | `content` (MCP content items, as in a `tools/call` result), `isError` |
+| `claude/question` | `tab`, `session`, `cwd`, `transcriptPath`, `promptId` (Claude Code's id for the turn's prompt, left out when it gave none), `question` (what was found), `replyEnd` (the reply's last 4,000 characters), `float` | `taken` (true when the question is the plugin's own, so InOut doesn't count the session as needing the person for it) |
 | `shutdown` | none | `null`, then the plugin exits |
+
+`claude/question` goes only to a running plugin that listed it in `answers` and has `claude.events`. InOut sends it when the reply that ended a turn [asks the person something](../README.md#a-question-in-a-reply), once every plugin's Stop hook has run and only if none sent Claude back. The plugin has 2 seconds. No answer by then, or an error, counts as `false`.
 
 ### Notifications InOut sends
 
@@ -519,6 +522,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `strip/say` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it), `visible` (optional: as a prompt) | `{"queued": true}`, or `false` when Claude had it already | `claude.deliver` |
 | `claude/takeBack` | `tab`, `id` | `{"takenBack": true, "given": false}` | `claude.deliver` |
+| `claude/questionSettled` | `tab`, `session` (optional: only what that Claude session asked) | `{}` | `claude.events` |
 | `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
 | `input/show` | `tab`, `title`, `text` (what the field starts with), `command` (optional: the command whose key closes it) | `input` (its id) | `ui.popup` |
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
@@ -544,9 +548,11 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
-A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `shown` and `spaces`.
+A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `asked`, `shown` and `spaces`.
 
 `projectId`, `projectName`, `repo`, `role` and `key` are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
+
+`asked` is an addition at API level 1 too: what the session [asked the person in its reply](../README.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still `done`, as it's at its prompt.
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. In a split, only the pane with the keys counts. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
@@ -573,6 +579,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | Name | Kind | Needs |
 | --- | --- | --- |
 | `initialize` | request InOut sends | |
+| `claude/question` | request InOut sends | `claude.events`, and to be in `answers` |
 | `mcp/call` | request InOut sends | `claude.tools` (for it to have tools) |
 | `shutdown` | request InOut sends | |
 | `command/run` | notification about its own | none |
@@ -617,6 +624,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `strip/say` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
 | `claude/takeBack` | method | `claude.deliver` |
+| `claude/questionSettled` | method | `claude.events` |
 | `popup/show` | method | `ui.popup` |
 | `input/show` | method | `ui.popup` |
 | `panel/show` | method | none |

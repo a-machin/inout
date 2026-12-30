@@ -59,12 +59,16 @@ type InitParams struct {
 	Settings      json.RawMessage   `json:"settings"`
 	TokenUse      string            `json:"tokenUse"` // "low" or "high"
 	Theme         map[string]string `json:"theme"`
+	// Asks are the requests a plugin can say it answers..
+	Asks []string `json:"asks"`
 }
 
 // InitResult is a plugin's answer to initialize.
 type InitResult struct {
 	API       int      `json:"api"`
 	Subscribe []string `json:"subscribe"`
+	// Answers are those of InitParams' Asks it answers.
+	Answers []string `json:"answers,omitempty"`
 }
 
 // Launch is everything Start needs to run one plugin.

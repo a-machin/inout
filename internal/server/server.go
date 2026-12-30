@@ -575,6 +575,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+
+	stopSaid stopSaid // how the plugins' Stop hooks took a reply that asks something
 	// waits is what sessions wait for (waits.go).
 	waits waitList
 	// saidStopped is when each tab was last given a prompt as sayStopped
@@ -800,6 +802,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerReport()
 	s.registerTests()
 	s.registerWaits()
+	s.registerInChat()
 	s.waits.load()
 	s.registerSideCalls()
 	s.registerDraft()
@@ -1545,7 +1548,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			if !c.Lifts.IsZero() {
 				info.Lifts = c.Lifts.Unix()
 			}
-			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
+			state, asks := c.Shows()
+			info.State, info.NeedsYou, info.LastAction, info.Tool = string(state), asks, c.LastAction, c.Tool
+			info.InChat = c.InChat() != ""
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
 			}
@@ -1689,7 +1694,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if c == nil {
 				continue
 			}
-			switch c.State {
+			switch state, _ := c.Shows(); state {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:

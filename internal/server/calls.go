@@ -873,7 +873,7 @@ func numberingInfos(all []*Tab, projects []work.Project) ([]protocol.TabInfo, []
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
 		if c := doing(r); c != nil {
-			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
+			tabs[i].State, tabs[i].NeedsYou = shownState(c)
 		}
 	}
 	infos := make([]protocol.ProjectInfo, len(projects))
@@ -936,10 +936,8 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		}
 	}
 	if c := doing(r); c != nil {
-		l.State, l.Stopped, l.Background = string(c.State), c.Stopped, c.Background
-		if c.State == claude.NeedsYou {
-			l.NeedsYou = c.NeedsYou
-		}
+		l.Stopped, l.Background = c.Stopped, c.Background
+		l.State, l.NeedsYou = shownState(c)
 		if r.Asleep {
 			l.State = "asleep"
 		}

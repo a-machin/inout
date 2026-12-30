@@ -498,6 +498,12 @@ func TestWhatCountsAsHalfTyped(t *testing.T) {
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: list, Projects: listProjects, Project: "pa"})
 			typeText(h, "1")
 		}, false},
+		"a reply to a question in chat": {func(h *harness) {
+			list := slices.Clone(listTabs)
+			list[tabIndex(list, "h")].State, list[tabIndex(list, "h")].InChat = "needs_you", true
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: list, Projects: listProjects, Project: "pa"})
+			typeText(h, "1")
+		}, true},
 	} {
 		h := waitWindow(t)
 		step := h.clock()

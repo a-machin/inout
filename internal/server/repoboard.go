@@ -257,7 +257,7 @@ func (s *Server) whatTheyDo(lanes []board.Lane) {
 		if c == nil {
 			continue
 		}
-		switch c.State {
+		switch state, _ := c.Shows(); state {
 		case claude.Working:
 			states[board.Ref(r.ProjectID, r.Key)] = board.OnWorking
 		case claude.NeedsYou, claude.Error:

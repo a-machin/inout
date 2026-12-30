@@ -149,6 +149,7 @@ type hosted struct {
 	// lastSubs is what its last start subscribed to, kept across a crash
 	// so a restart queues only events it will take.
 	lastSubs map[string]bool
+	answers  []string // the requests its last start said it answers
 	pending  []outgoing
 	dropped  int // pending messages dropped since it began starting
 	crashes  crashes
@@ -423,6 +424,7 @@ func (h *Host) launch(hs *hosted) bool {
 		Init: InitParams{
 			API: APILevel, APICompatible: APICompatible, InOut: h.o.Version, Plugin: id,
 			Granted: granted, PluginDir: m.Dir, DataDir: paths.PluginData(id),
+			Asks:     slices.Sorted(maps.Keys(AskPermission)),
 			Settings: s, TokenUse: tokenUse(h.o.Settings), Theme: h.o.Theme,
 		},
 		Handlers: h.handlers(m, granted),
@@ -471,6 +473,7 @@ func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch, done cha
 	}
 	subs, notes := subscriptions(l.Init.Granted, res.Subscribe)
 	hs.proc, hs.subs, hs.lastSubs, hs.state, hs.why = proc, subs, subs, StateRunning, ""
+	hs.answers = res.Answers
 	dropped := hs.dropped
 	h.flush(hs)
 	h.wg.Add(1)
@@ -688,6 +691,25 @@ func (h *Host) event(only, name string, params any) {
 	if launched {
 		h.o.Changed()
 	}
+}
+
+// Answering is the running plugins that answer method, one of AskPermission's,
+// and hold the permission it takes.
+func (h *Host) Answering(method string) []string {
+	perm, known := AskPermission[method]
+	if !known {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for _, p := range h.cat.Plugins {
+		hs := h.plugins[p.Manifest.ID]
+		if hs != nil && hs.state == StateRunning && slices.Contains(hs.answers, method) && permitted(hs.p.Installed.Granted, perm) {
+			out = append(out, p.Manifest.ID)
+		}
+	}
+	return out
 }
 
 // Send sends plugin one of its own notifications (command/run,
