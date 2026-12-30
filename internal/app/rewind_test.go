@@ -550,7 +550,7 @@ func TestRewindThatCannotStartStopsTyping(t *testing.T) {
 			for _, k := range []string{"ctrl+b", "]", "up", "enter"} {
 				r.update(key(k))
 			}
-			if !strings.Contains(r.m.notice, cantRewind) || r.m.stopped.tab != "" || !r.m.stopped.past {
+			if !strings.Contains(r.m.notice, cantRewind) || r.m.stopped.tab != "" || r.m.pastEnded.IsZero() {
 				t.Errorf("%q, held for %q", r.m.notice, r.m.stopped.tab)
 			}
 			if n := r.sent(); n != 0 {

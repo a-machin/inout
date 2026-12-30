@@ -24,7 +24,7 @@ type pastInput int
 
 const (
 	pastNo   pastInput = iota
-	pastOn             // for the past screen that's up: rewinding takes it, and no program does
+	pastOn             // for a past screen that's up, or InOut itself: InOut takes it, and no program does
 	pastOver           // for one that has gone, or never came: nothing takes it
 )
 
@@ -37,15 +37,17 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 	}
 	mouse, isMouse := msg.(tea.MouseMsg)
 	if m.copy != nil && m.copy.past != nil {
-		if isMouse && !within(m.progArea(), mouse.Mouse().X, mouse.Mouse().Y) {
-			return pastNo // another pane's, a list's
+		if isMouse {
+			if e := mouse.Mouse(); !within(m.progArea(), e.X, e.Y) && !within(m.shellLayout().Bar, e.X, e.Y) {
+				return pastNo // another pane's, a list's
+			}
 		}
 		return pastOn
 	}
-	if m.leavingStill(msg) || !m.stoppedAt.IsZero() && m.stopped.past && m.endedStill(msg) {
+	if m.leavingStill(msg) {
 		return pastOver
 	}
-	return pastNo
+	return m.endedStill(msg)
 }
 
 // leavingStill reports whether msg is the end of what Ash left rewinding with:
@@ -53,7 +55,7 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 func (m *Model) leavingStill(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case tea.MouseWheelMsg:
-		if m.now().Sub(m.leftPast.wheel) >= wheelOn {
+		if m.now().Sub(m.leftPast.wheel) >= wheelOn || !m.overSessions(msg.X, msg.Y) {
 			return false
 		}
 		m.leftPast.wheel = m.now()
@@ -77,27 +79,51 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 	return false
 }
 
-// endedStill reports whether msg comes before Ash can have seen that rewinding
-// ended by itself, or didn't start: until they pause, as typing does when it's
-// stopped. InOut's own keys that open something still work, and so do clicks on
-// its lists and pop-ups.
-func (m *Model) endedStill(msg tea.Msg) bool {
+// endedStill says what msg is just after rewinding ended by itself, or didn't
+// start, before Ash can have seen that: until they pause, as typing does when
+// it's stopped. All of it goes nowhere, except what is plainly for InOut: its
+// own keys that open something, and a click on its lists and pop-ups. Those
+// end the wait, and no program gets them either.
+func (m *Model) endedStill(msg tea.Msg) pastInput {
+	if m.pastEnded.IsZero() {
+		return pastNo
+	}
+	if m.now().Sub(m.pastEnded) >= typingPause {
+		m.pastEnded = time.Time{}
+		return pastNo
+	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		return !m.opensAnew(msg.String()) && m.typingStopped(msg)
+		if a, direct := m.keymap.Direct(msg.String()); m.opensAnew(msg.String()) && !(direct && m.keymap.IsPlugin(a)) {
+			m.pastEnded = time.Time{}
+			return pastOn
+		}
 	case tea.PasteMsg:
-		return m.typingStopped(msg)
-	case tea.MouseWheelMsg, tea.MouseClickMsg:
-		e, f := msg.(tea.MouseMsg).Mouse(), m.shell.float
-		if m.mode != modeTab || m.overToast(e.X, e.Y) || !within(m.shellLayout().Term, e.X, e.Y) && (f == nil || !within(m.slotRect(f), e.X, e.Y)) {
-			return false
+	case tea.MouseWheelMsg:
+		if !m.overSessions(msg.X, msg.Y) {
+			return pastOn
 		}
-		if _, wheel := msg.(tea.MouseWheelMsg); wheel {
-			m.stoppedAt = m.now() // it may run on
+	case tea.MouseClickMsg:
+		// The bar's buttons were rewinding's a moment ago.
+		if !within(m.shellLayout().Bar, msg.X, msg.Y) && !m.overSessions(msg.X, msg.Y) {
+			m.pastEnded = time.Time{}
+			return pastOn
 		}
-		return true
+	default:
+		return pastOn // the pointer moving, or a button let go
 	}
-	return false
+	m.pastEnded = m.now()
+	if !m.stoppedAt.IsZero() {
+		m.stoppedAt = m.pastEnded // the bar says to pause until then
+	}
+	return pastOver
+}
+
+// overSessions reports whether window cell x, y is on the sessions or a float,
+// with nothing of InOut's over them.
+func (m *Model) overSessions(x, y int) bool {
+	f := m.shell.float
+	return m.mode == modeTab && !m.overToast(x, y) && (within(m.shellLayout().Term, x, y) || f != nil && within(m.slotRect(f), x, y))
 }
 
 // toProgram gives tab id's program, "" for the focused terminal's, a key, a
@@ -140,23 +166,38 @@ func (m *Model) rewindStarted(was string) {
 	m.stopForPast(why)
 }
 
-// rewindGone follows msg, which ended rewinding. When Ash didn't, their typing
+// replay does msg, which was kept from before, as Update does one that comes.
+func (m *Model) replay(msg tea.Msg) tea.Cmd {
+	if m.past = m.forPast(msg); m.past == pastOver {
+		return nil
+	}
+	was, notice := m.copy != nil && m.copy.past != nil, m.notice
+	cmd := m.update(msg)
+	m.past = pastNo
+	if was && (m.copy == nil || m.copy.past == nil) {
+		m.rewindGone(notice, msg)
+	}
+	return cmd
+}
+
+// rewindGone follows msg, which ended rewinding, notice being the one before. When Ash didn't, their typing
 // stops, and none of it is held for the program: up and enter were for the past
 // screens, and in a shell they would run the last command again.
-func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
+func (m *Model) rewindGone(notice string, msg tea.Msg) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		m.leftPast = leftPast{key: msg.String(), at: m.now(), wheel: m.now()}
 		return
 	case tea.MouseMsg, tea.BlurMsg: // a copy dragged out, and one cut short
 		m.leftPast.wheel = m.now()
+		m.barChanged = m.now() // a double click's second isn't for what the bar has now
 		return
 	}
 	why := "Rewinding stopped: the session has redrawn"
 	if _, sized := msg.(tea.WindowSizeMsg); sized {
 		why = "Rewinding stopped: the window changed size"
 	}
-	if m.notice != "" && m.notice != was.notice {
+	if m.notice != "" && m.notice != notice {
 		why = m.notice
 	}
 	m.stopForPast(why)
@@ -168,7 +209,7 @@ func (m *Model) stopForPast(why string) {
 	if m.stoppedAt.IsZero() {
 		m.stopTyping(why)
 	}
-	m.stopped.tab, m.stopped.past = "", true
+	m.stopped.tab, m.pastEnded = "", m.now()
 }
 
 // leftPast is the key Ash left rewinding with.

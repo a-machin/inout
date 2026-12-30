@@ -26,9 +26,8 @@ import (
 type stoppedKeys struct {
 	tab   string
 	msgs  []tea.Msg
-	n     int  // bytes, up to heldMax
-	chars int  // what's been typed, less what's been rubbed out
-	past  bool // they were rewinding, so the wheel and clicks stop too (pastinput.go)
+	n     int // bytes, up to heldMax
+	chars int // what's been typed, less what's been rubbed out
 }
 
 // add holds msg, a key or a paste.

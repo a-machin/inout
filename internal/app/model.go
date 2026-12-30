@@ -346,6 +346,7 @@ type Model struct {
 
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
 	past          pastInput           // what the message in hand is to rewinding (pastinput.go)
+	pastEnded     time.Time           // when rewinding ended by itself or didn't start, or what came since was dropped
 	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
@@ -533,6 +534,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	held := m.paletteHeld(msg)
 	grabbed := m.grab != nil
 	cmd := m.update(msg)
+	m.past = pastNo // what's sent from here on was held from before
 	m.syncGrab()       // before anything asks what has the keys
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
@@ -571,7 +573,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	pastGone := func() bool { return was.past && (m.copy == nil || m.copy.past == nil) }
 	ended := pastGone()
 	if ended {
-		m.rewindGone(was, msg)
+		m.rewindGone(was.notice, msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
@@ -582,7 +584,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	typed := tea.Batch(m.typingTick(), m.stopTick(), m.pauseTick())
 	m.settleSide() // before what follows focus and the show
 	if !ended && pastGone() {
-		m.rewindGone(was, msg) // a side view that closed did it
+		m.rewindGone(was.notice, msg) // a side view that closed did it
 		typed = tea.Batch(typed, m.stopTick())
 	}
 	format := m.formatSide()
