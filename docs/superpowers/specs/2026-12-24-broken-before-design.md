@@ -72,7 +72,8 @@ Starting the tool with `go run` took 1.5 to 2 s each time, so `scripts/test` kee
 ## Limits
 
 - Work of this branch that reached the batch as other commits (cherry-picked or squashed) isn't seen, so a failure there can be said to be without its change. Nor is work from before a fast-forward once git has dropped it from the reflog, after 30 to 90 days.
-- A branch started from another that has since been merged counts that one's commits as its own, so a failure there is "it may be yours" when it isn't.
+- A branch started from another feature branch counts that one's commits as its own. Once that one is merged, a failure on the start is "it may be yours, or of one it was cut from": 13 of the 60 newest branches here. Before then, a pass says to look at your change first when it may be that one's.
+- A branch that has merged another feature branch, as most here have merged token-use, gets no firm answer from a pass on the start, only from a failure. Naming what was merged, or using runs kept of that branch, would do better.
 - A branch that a batch was fast-forwarded to, rather than merged, looks as if it started where it is now, so its own change counts as what was there. Merges here make a merge commit.
 - A run with `-race` and one without count the same.
 - The program in the tab needs an InOut that knows the call. An older one ignores it.

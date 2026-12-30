@@ -183,7 +183,7 @@ func (f finding) without(b start, at string, canRun bool, now time.Time) string 
 	on := fmt.Sprintf("%s on %s, most recently %s", count(t.ran, "run"), b.where(f.baseAway), ago(now.Sub(time.Unix(t.last, 0))))
 	switch {
 	case t.failed > 0 && f.from.mixed:
-		return fmt.Sprintf("not known. It failed, %d of %s, but some of this branch's earlier work is in there, so it may be yours.", t.failed, on)
+		return fmt.Sprintf("not known. It failed, %d of %s, but some of this branch's earlier work, or of one it was cut from, is in there, so it may be yours.", t.failed, on)
 	case t.failed == t.ran:
 		return fmt.Sprintf("it failed too, %d of %s.", t.failed, on)
 	case t.failed > 0:

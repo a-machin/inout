@@ -177,7 +177,7 @@ func (b start) where(n int) string {
 // without says what a run on b leaves out, for the end of where.
 func (b start) without() string {
 	if b.mixed {
-		return ", which has some of this branch's earlier work in it"
+		return ", which has some of this branch's earlier work, or of one it was cut from, in it"
 	}
 	return ", without your change"
 }
