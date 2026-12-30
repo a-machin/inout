@@ -255,7 +255,7 @@ func (h *harness) press(names ...string) tea.Cmd {
 	h.t.Helper()
 	var cmd tea.Cmd
 	for _, n := range names {
-		h.m.entered = lastEnter{}
+		h.m.entered, h.m.pressed = lastEnter{}, lastPress{}
 		cmd = h.update(key(n))
 	}
 	return cmd
