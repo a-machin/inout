@@ -30,7 +30,7 @@ func TestTheRedLineNamesTheTabAndItsKeys(t *testing.T) {
 	h := col1Window(t, overviewProjects, runaways("g", 612), "o")
 	g, _ := h.m.tabInfo("g")
 	row := bottomRow(h)
-	if want := cleanWhole(sessionName(h.m.projects, g)) + " has 612 programs running"; !strings.Contains(row, want) {
+	if want := "✗ 612 programs running in " + cleanWhole(sessionName(h.m.projects, g)); !strings.Contains(row, want) {
 		t.Fatalf("no %q in\n%s", want, row)
 	}
 	if !strings.Contains(row, "^⇧g go there") || !strings.Contains(row, "^b k stop them") {
@@ -62,6 +62,20 @@ func TestTheRedLineNamesTheTabAndItsKeys(t *testing.T) {
 	h.tabs(overviewProjects, catchupTabs(), "g")
 	if row := bottomRow(h); strings.Contains(row, "programs") || strings.Contains(row, "stop them") {
 		t.Errorf("still there once they've gone:\n%s", row)
+	}
+}
+
+// Short of room everything else goes before the count and the two keys.
+func TestTheRedLineKeepsItsKeysInANarrowWindow(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "a", Name: "one", Kind: "shell", Running: true},
+		{ID: "b", Name: "a session with rather a long name", Kind: "shell", Running: true, Programs: 5120},
+		{ID: "c", Name: "three", Kind: "claude", Running: true, State: "needs_you", NeedsYou: "Push?"}}
+	for _, w := range []int{70, 80, 100, 160} {
+		h := start(t, testSettings(t), w, 24, tabs)
+		row := bottomRow(h)
+		if !strings.Contains(row, "✗ 5120 programs running") || !strings.Contains(row, "^⇧g go there") || !strings.Contains(row, "^b k stop them") {
+			t.Errorf("%d columns:\n%s", w, row)
+		}
 	}
 }
 

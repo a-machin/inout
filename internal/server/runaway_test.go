@@ -39,9 +39,33 @@ func pids(list []machine.Process) (out []int) {
 
 func noSession(int) int { return 0 }
 
+func noFolder(int) string { return "" }
+
+// A command whose first program ends at once leaves programs with nothing to
+// say where they're from but the folder they're in. Only a crowd is asked about.
+func TestACrowdNobodyOwnsIsPutDownToItsFolder(t *testing.T) {
+	asked := 0
+	in, groups := programsIn(append(someTabs(), many(1000, 300, 1, 999)...), map[int]string{10: "a"}, nil, nil, noSession,
+		func(int) string { asked++; return "a" })
+	if len(in["a"]) != 305 || asked != 1 || groups[999] != "a" {
+		t.Errorf("a has %d, asked %d times", len(in["a"]), asked)
+	}
+}
+
+// An agent's launcher, as npm makes, isn't the agent.
+func TestTheAgentBehindItsLauncher(t *testing.T) {
+	has := []machine.Process{{PID: 10, Parent: 1, Group: 10}, {PID: 11, Parent: 10, Group: 11}, {PID: 12, Parent: 11, Group: 11}, {PID: 20, Parent: 12, Group: 20}}
+	if got := behindLauncher(has, 11); got != 12 {
+		t.Errorf("the agent is %d, want 12", got)
+	}
+	if got := behindLauncher(has[:2], 11); got != 11 {
+		t.Errorf("the agent is %d, want 11", got)
+	}
+}
+
 func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 	tops := map[int]string{10: "a", 30: "b"}
-	in, groups := programsIn(someTabs(), tops, tops, nil, noSession)
+	in, groups := programsIn(someTabs(), tops, tops, nil, noSession, noFolder)
 	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 20, 21}) {
 		t.Errorf("a has %v", got)
 	}
@@ -51,7 +75,7 @@ func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 	// 20 ends and leaves 21, which starts 22: known by the group they had.
 	left := append(slices.DeleteFunc(someTabs(), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 }),
 		machine.Process{PID: 21, Parent: 1, Group: 20}, machine.Process{PID: 22, Parent: 21, Group: 22})
-	in, groups = programsIn(left, tops, tops, groups, noSession)
+	in, groups = programsIn(left, tops, tops, groups, noSession, noFolder)
 	if got := pids(in["a"]); !slices.Equal(got, []int{10, 11, 12, 21, 22}) {
 		t.Errorf("a has %v once its command has gone", got)
 	}
@@ -60,7 +84,7 @@ func TestProgramsAreCountedForTheTabTheyRunIn(t *testing.T) {
 	}
 	// Never seen before, but in the terminal session of the tab's program.
 	in, _ = programsIn(append(someTabs(), machine.Process{PID: 40, Parent: 1, Group: 40}), tops, tops, nil,
-		func(pid int) int { return map[int]int{40: 30}[pid] })
+		func(pid int) int { return map[int]int{40: 30}[pid] }, noFolder)
 	if got := pids(in["b"]); !slices.Equal(got, []int{30, 31, 40}) {
 		t.Errorf("b has %v", got)
 	}
@@ -80,22 +104,38 @@ func TestOnlyWhatTheCommandStartedIsToStop(t *testing.T) {
 	a = append(a, many(2000, 200, 1, 20)...)                       // whose parents have gone
 	a = append(a, machine.Process{PID: 13, Parent: 11, Group: 13}) // another command
 	a = append(a, machine.Process{PID: 14, Parent: 1, Group: 11})  // a tool server's
-	got, root := commandPrograms(a, 11, 0)
+	got, root := commandPrograms(a, 11, command{})
 	ids := pids(got)
-	if root != 20 || len(ids) != 502 || slices.ContainsFunc(ids, func(p int) bool { return p < 20 }) {
-		t.Errorf("%d to stop from %d, first %v", len(ids), root, ids[:min(8, len(ids))])
+	if root != (command{20, 20}) || len(ids) != 502 || slices.ContainsFunc(ids, func(p int) bool { return p < 20 }) {
+		t.Errorf("%d to stop from %v, first %v", len(ids), root, ids[:min(8, len(ids))])
 	}
 	// The same command again, though another has more by now.
-	if _, root := commandPrograms(append(a, many(5000, 900, 13, 13)...), 11, 20); root != 20 {
-		t.Errorf("went on to another command, %d", root)
+	if _, root := commandPrograms(append(a, many(5000, 900, 13, 13)...), 11, root); root != (command{20, 20}) {
+		t.Errorf("went on to another command, %v", root)
 	}
 	// One whose first program has gone is known by its group.
 	gone := slices.DeleteFunc(slices.Clone(a), func(p machine.Process) bool { return p.PID == 20 || p.PID == 21 || p.Parent == 21 })
-	if got, root := commandPrograms(gone, 11, 0); root != -20 || len(got) != 200 {
-		t.Errorf("%d to stop from %d", len(got), root)
+	if got, root := commandPrograms(gone, 11, command{}); root != (command{0, 20}) || len(got) != 200 {
+		t.Errorf("%d to stop from %v", len(got), root)
+	}
+	// It went between two looks: what it left is still that command's.
+	if got, _ := commandPrograms(gone, 11, command{20, 20}); len(got) != 200 {
+		t.Errorf("%d to stop once its first program has gone", len(got))
+	}
+	// Most of them are from no one command, so a build beside them isn't it.
+	apart := slices.Clone(a)
+	for i := range 700 {
+		apart = append(apart, machine.Process{PID: 7000 + i, Parent: 1, Group: 7000 + i})
+	}
+	if got, _ := commandPrograms(apart, 11, command{}); got != nil {
+		t.Errorf("would stop %d of a command that isn't most of it", len(got))
+	}
+	// The agent isn't one of them, as when it runs in tmux.
+	if got, _ := commandPrograms(a, 99, command{}); got != nil {
+		t.Errorf("would stop %d without the agent there", len(got))
 	}
 	// Nothing much from any one command: stopping one would only be a guess.
-	if got, _ := commandPrograms(someTabs()[1:6], 11, 0); got != nil {
+	if got, _ := commandPrograms(someTabs()[1:6], 11, command{}); got != nil {
 		t.Errorf("would stop %v", pids(got))
 	}
 }
@@ -186,8 +226,13 @@ func TestATabStartingTooManyProgramsIsSaidOnce(t *testing.T) {
 		t.Errorf("still shows %d once they've gone", w.shown())
 	}
 	w.has(1500, 1) // this fast there's no time for a second look
-	if w.shown() < 1500 || w.told() != 2 {
-		t.Errorf("shows %d, told %d times", w.shown(), w.told())
+	if w.shown() < 1500 || w.told() != 1 {
+		t.Errorf("shows %d, told %d times: again so soon is only the line", w.shown(), w.told())
+	}
+	w.has(3, 1)
+	w.srv.programs.told[w.id] = time.Now().Add(-sayAgain)
+	if w.has(1500, 1); w.told() != 2 {
+		t.Errorf("told %d times, the second much later", w.told())
 	}
 }
 
@@ -267,27 +312,27 @@ func TestStoppingWhatACommandStarted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in, _ := programsIn(list, map[int]string{keeper.Process.Pid: "x"}, nil, nil, noSession)
+		in, _ := programsIn(list, map[int]string{keeper.Process.Pid: "x"}, nil, nil, noSession, noFolder)
 		return in["x"]
 	}
 	eventually(t, 20*time.Second, "sixty programs", func() bool { return len(under()) > 60 })
-	command := 0
+	first := 0
 	eventually(t, 5*time.Second, "the command's pid", func() bool {
 		b, _ := os.ReadFile(filepath.Join(dir, "pid"))
-		command, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		return command > 0
+		first, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		return first > 0
 	})
 	// They all share the test's group here, so only what's under it counts.
-	root := 0
+	var root command
 	n := stopPrograms(func() []machine.Process {
 		var set []machine.Process
 		set, root = commandPrograms(under(), keeper.Process.Pid, root)
 		return set
 	})
-	if root != command || n < 60 {
-		t.Errorf("stopped %d from %d, want those of %d", n, root, command)
+	if root.pid != first || n < 60 {
+		t.Errorf("stopped %d from %d, want those of %d", n, root.pid, first)
 	}
-	eventually(t, 5*time.Second, "them to end", func() bool { return !proc.Alive(command) && len(under()) <= 3 })
+	eventually(t, 5*time.Second, "them to end", func() bool { return !proc.Alive(first) && len(under()) <= 3 })
 	if !proc.Alive(keeper.Process.Pid) {
 		t.Error("the program above it was stopped too")
 	}

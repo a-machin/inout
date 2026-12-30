@@ -32,6 +32,15 @@ func (m *Model) runaway() (protocol.TabInfo, bool) {
 	return most, most.Programs > 0
 }
 
+// runawayTab is the tab the user goes to for t: a plugin's panel is beside its
+// tab, not a place of its own.
+func runawayTab(t *protocol.TabInfo) string {
+	if t.PanelOf != "" {
+		return ""
+	}
+	return standsFor(t)
+}
+
 // runawayLine is the red line, "" for none.
 func (m *Model) runawayLine() string {
 	t, ok := m.runaway()
@@ -39,7 +48,8 @@ func (m *Model) runawayLine() string {
 		return ""
 	}
 	name := ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 32, "…")
-	return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render("✗ " + name + " has " + strconv.Itoa(t.Programs) + " programs running")
+	// The name last, as that's what goes when there's little room.
+	return lipgloss.NewStyle().Foreground(m.theme.Red).Bold(true).Render("✗ " + strconv.Itoa(t.Programs) + " programs running in " + name)
 }
 
 // runawayHints are the red line's keys: to go there, unless the user is, and
@@ -50,7 +60,7 @@ func (m *Model) runawayHints() []Hint {
 		return nil
 	}
 	var hs []Hint
-	if k := m.rowKey(keys.GoToNeedsYou); k != "" && m.here() != standsFor(&t) {
+	if k := m.rowKey(keys.GoToNeedsYou); k != "" && runawayTab(&t) != "" && m.here() != runawayTab(&t) {
 		hs = append(hs, Hint{Key: k, Label: "go there", Action: keys.GoToNeedsYou})
 	}
 	if k := m.rowKey(keys.StopPrograms); k != "" {

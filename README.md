@@ -1667,13 +1667,13 @@ When memory has been very short for a while, a toast says so and what would free
 
 A script that calls itself by mistake can start thousands of programs in a few minutes. Then the computer refuses to start any more, in any tab, and the session can't be reached as it's still inside that command. So InOut warns you well before:
 
-- **The red line:** the bottom bar says which session it is and how many programs it has, such as "✗ till has 612 programs running", whatever else is on screen and with focus mode on too. It stays until they've gone.
+- **The red line:** the bottom bar says which session it is and how many programs it has, such as "✗ 612 programs running in till", over a float and with focus mode on too. It stays until they've gone.
 - **`ctrl+shift+g`** (or the prefix then `g`) goes to that session, before anything else that needs you.
 - **The prefix then `k`** stops the command and everything it started, once you've said yes. The session's Claude carries on, and so does a shell, where it's the same as `ctrl+c` and also ends what you'd left running in the background there. InOut never stops anything by itself.
-- **A desktop notification** comes once, if you have those on. When there may be no room left for the program that shows it, InOut asks the terminal to show it instead, which iTerm2, Ghostty and Warp can do.
+- **A desktop notification** comes once, if you have those on, and not again for that session within ten minutes. When there may be no room left for the program that shows it, InOut asks the terminal to show it instead, which iTerm2, Ghostty and Warp can do.
 - **The project's main agent** is told once, in the forum, unless `tokenUse` is `low`.
 
-500 programs in one session is too many, seen on two looks two seconds apart, or 1,000 on one. The most a real one came to when it was measured was 177, with `make -j64`. A computer that allows fewer than 2,000 warns at a quarter of what it allows, and never at fewer than 200. The looks cost next to nothing: every two seconds InOut asks only how many programs there are, and which they are when that has gone up by a hundred.
+500 programs in one session is too many, seen on two looks two seconds apart, or 1,000 on one. The most a real one came to when it was measured was 177, with `make -j64`. A computer that allows fewer than 2,000 warns at a quarter of what it allows, and never at fewer than 200. A command that starts others and ends at once leaves nothing to say which session it came from. InOut then goes by the folder they run in, so with two agents in the same folder it can't tell, and doesn't warn. The looks cost next to nothing: every two seconds InOut asks only how many programs there are, and which they are when that has gone up by a hundred.
 
 ## What's coming
 

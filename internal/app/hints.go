@@ -34,6 +34,11 @@ func (m *Model) barHints() []Hint {
 			if !m.set.KeyHints && !m.ownHints() && len(m.programHints()) == 0 {
 				return red
 			}
+			// The rest give way to them, but for a float's way out.
+			hs = slices.Clone(hs)
+			for i := range hs {
+				hs[i].Spare = i < len(hs)-1 || m.shell.float == nil
+			}
 			return append(red, hs...)
 		}
 	}
@@ -326,6 +331,9 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 			}
 		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
 			keep = []Hint{firm[0], firm[n-1]}
+		}
+		if _, moded := m.modeHints(); !moded && len(m.runawayHints()) > 0 {
+			keep = firm
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
 		// The counts stay before all but the way out, where that is what

@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -37,6 +40,9 @@ const (
 	moreToLook, quietLooks = 100, 30
 	// aCommand is the fewest programs that are clearly one command's doing.
 	aCommand = 50
+	// sayAgain is the least time between two notifications about one tab, and
+	// two posts to its main agent. The red line comes and goes with the count.
+	sayAgain = 10 * time.Minute
 )
 
 // tooMany is how many programs in one tab are too many when the system lets
@@ -54,17 +60,22 @@ type programWatch struct {
 	count func() (int, error)
 	all   func() ([]machine.Process, error)
 
+	looking sync.Mutex // held for a whole look, so an older list never comes after a newer
+
 	mu     sync.Mutex
 	base   int            // the fewest there have been since the last whole look
 	since  int            // looks since that one
 	failed bool           // the system won't say, which is logged once
 	groups map[int]string // the tab each process group was in
 	over   map[string]bool
-	warned map[string]int // the tabs with a warning up, and how many each has
+	warned map[string]int       // the tabs with a warning up, and how many each has
+	told   map[string]time.Time // when the user was last notified about each
+	ending map[string]bool      // the tabs whose programs are being stopped
 }
 
 func newProgramWatch() *programWatch {
-	return &programWatch{limit: machine.MostPrograms(), count: machine.Count, all: machine.Processes}
+	return &programWatch{limit: machine.MostPrograms(), count: machine.Count, all: machine.Processes,
+		told: map[string]time.Time{}, ending: map[string]bool{}}
 }
 
 // of is how many programs tab id has while a warning is up for it, else 0.
@@ -90,6 +101,8 @@ func (w *programWatch) due(total int) bool {
 // when it has under half.
 func (s *Server) lookAtPrograms() {
 	w := s.programs
+	w.looking.Lock()
+	defer w.looking.Unlock()
 	total, err := w.count()
 	w.mu.Lock()
 	if err != nil {
@@ -122,7 +135,8 @@ func (s *Server) lookAtPrograms() {
 		case was > 0 && n >= number/2, n >= 2*number, n >= number && w.over[id]:
 			warned[id] = n
 			changed = changed || n != was
-			if was == 0 {
+			if was == 0 && time.Since(w.told[id]) >= sayAgain {
+				w.told[id] = time.Now()
 				fresh = append(fresh, id)
 			}
 		case n >= number:
@@ -154,18 +168,49 @@ func (s *Server) programsByTab(list []machine.Process) map[string][]machine.Proc
 	}
 	w := s.programs
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	in, groups := programsIn(list, tops, programs, w.groups, proc.Session)
+	known := w.groups
+	w.mu.Unlock()
+	in, groups := programsIn(list, tops, programs, known, proc.Session, s.agentIn)
+	w.mu.Lock()
 	w.groups = groups
+	w.mu.Unlock()
 	return in
+}
+
+// agentIn is the tab with the one agent working in the folder that process pid
+// is in, or in one above it. "" when there are two as near, or when pid has a
+// terminal: an agent's commands have none, and another app's shell does.
+func (s *Server) agentIn(pid int) string {
+	dir, err := holder.ProcessCwd(pid)
+	if err != nil || proc.Front(pid) != 0 {
+		return ""
+	}
+	tab, near := "", 0
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.Kind != "claude" && r.Kind != agentKind && (r.Claude == nil || r.Claude.PID == 0) {
+			continue
+		}
+		at, err := holder.RealPath(t.Record.Cwd)
+		if err != nil || dir != at && !strings.HasPrefix(dir, at+"/") {
+			continue
+		}
+		if len(at) == near {
+			tab = ""
+		} else if len(at) > near {
+			tab, near = t.Record.ID, len(at)
+		}
+	}
+	return tab
 }
 
 // programsIn is what runs in each tab: all that comes under its top process,
 // the nearest one when there are several. One whose parent has gone comes
 // under nothing, so it's known by its process group, now or at the last look
-// (groups), or by its terminal session, which a tab's program leads. It gives
-// the groups to pass next time.
-func programsIn(list []machine.Process, tops, programs map[int]string, groups map[int]string, session func(int) int) (map[string][]machine.Process, map[int]string) {
+// (groups), or by its terminal session, which a tab's program leads. An agent
+// gives each command a session of its own, so a crowd that none of those
+// places is asked of stray, once for the group. It gives the groups to pass
+// next time.
+func programsIn(list []machine.Process, tops, programs map[int]string, groups map[int]string, session func(int) int, stray func(int) string) (map[string][]machine.Process, map[int]string) {
 	parent := parents(list)
 	// Each one's tab, or the first process above it that has no parent left.
 	type place struct {
@@ -211,6 +256,28 @@ func programsIn(list []machine.Process, tops, programs map[int]string, groups ma
 			left[p.PID] = tab
 		}
 	}
+	lost := map[int][]int{} // by group, the first processes of those still in no tab
+	size := map[int]int{}
+	for _, p := range list {
+		at := places[p.PID]
+		if at.tab != "" || left[at.top] != "" || p.PID <= 1 || p.Group <= 1 {
+			continue
+		}
+		size[p.Group]++
+		if at.top == p.PID {
+			lost[p.Group] = append(lost[p.Group], p.PID)
+		}
+	}
+	for group, tops := range lost {
+		if size[group] < aCommand {
+			continue
+		}
+		if tab := stray(tops[0]); tab != "" {
+			for _, pid := range tops {
+				left[pid] = tab
+			}
+		}
+	}
 	in := map[string][]machine.Process{}
 	for _, p := range list {
 		at := places[p.PID]
@@ -236,15 +303,15 @@ func (s *Server) warnOfPrograms(id string, n, total int) {
 	if !ok {
 		return
 	}
-	set := s.tabs.cfg()
+	set, windows := s.tabs.cfg(), s.usersWindows()
 	log.Printf("server: tab %s has %d programs running, of %d on the computer", id, n, total)
 	text := fmt.Sprintf("%s has %d programs running", newsWho(r, set.TabIcons != "off"), n)
 	s.record(protocol.NotifyInOut, id, fmt.Sprintf("%d programs running. Its command may be starting them without end", n), "InOut")
 	text += " and may be starting more without end. InOut can stop them."
-	if limit := s.programs.limit; limit > 0 && total >= limit*9/10 {
+	if limit := s.programs.limit; limit > 0 && total >= limit*9/10 && len(windows) > 0 {
 		// There may be no room for the program that shows a notification, so
 		// a window asks its terminal to. One is enough.
-		if windows := s.usersWindows(); len(windows) > 0 && s.mayTell("", set) {
+		if s.mayTell("", set) {
 			windows[0].send(protocol.Message{Type: protocol.TypeDesktop, Text: text})
 		}
 	} else {
@@ -271,16 +338,24 @@ func (s *Server) tellMainOfPrograms(r store.TabRecord, n int) {
 	}
 }
 
+// command is one an agent ran, by the first process of it, 0 when that has
+// gone, and the process group of that, 0 when it's the agent's own.
+type command struct{ pid, group int }
+
 // commandPrograms is the programs of one command that the agent with process
-// id agent started, out of has, all its tab's: the command with the most. It's
-// what the command's first process started, and what it has left with no
-// parent, known by their groups. root is that process, or minus the group when
-// it has gone, and given back it finds the same command again. None when no
-// command has aCommand of them, as which to stop would be a guess.
-func commandPrograms(has []machine.Process, agent, root int) ([]machine.Process, int) {
+// id agent started, out of has, all its tab's. It's what the command's first
+// process started, and what that left with no parent, known by its group. With
+// no command given it's the one with the most, and it gives that back to find
+// the same one again. None when no command has aCommand of them and half of
+// all there are, as which to stop would be a guess, or when the agent isn't
+// one of them.
+func commandPrograms(has []machine.Process, agent int, is command) ([]machine.Process, command) {
 	parent, group := parents(has), map[int]int{}
 	for _, p := range has {
 		group[p.PID] = p.Group
+	}
+	if _, there := group[agent]; !there {
+		return nil, is
 	}
 	// The agent's own child above pid, 0 for the agent and what's over it, or
 	// the topmost when the agent isn't above it.
@@ -330,14 +405,50 @@ func commandPrograms(has []machine.Process, agent, root int) ([]machine.Process,
 		}
 		of[at] = append(of[at], p)
 	}
-	if root == 0 {
+	if is == (command{}) {
+		all, most := 0, 0
 		for at, list := range of {
-			if len(list) >= aCommand && len(list) > len(of[root]) {
-				root = at
+			all += len(list)
+			if len(list) <= most {
+				continue
+			}
+			if most = len(list); at < 0 {
+				is = command{group: -at}
+			} else if is = (command{pid: at, group: group[at]}); group[at] == group[agent] {
+				is.group = 0
 			}
 		}
+		if most < aCommand || 2*most < all {
+			return nil, command{}
+		}
 	}
-	return of[root], root
+	list := of[is.pid]
+	if is.group != 0 {
+		list = append(slices.Clip(list), of[-is.group]...)
+	}
+	return list, is
+}
+
+// behindLauncher is the agent that a tab's program runs, which is that program
+// unless it's only a launcher, as npm makes: then it has one child, in its own
+// process group.
+func behindLauncher(has []machine.Process, program int) int {
+	for range has {
+		var under []machine.Process
+		group := 0
+		for _, p := range has {
+			if p.Parent == program {
+				under = append(under, p)
+			} else if p.PID == program {
+				group = p.Group
+			}
+		}
+		if len(under) != 1 || under[0].Group != group {
+			break
+		}
+		program = under[0].PID
+	}
+	return program
 }
 
 // stopPrograms ends every program find gives, and is how many that was. Each
@@ -358,15 +469,23 @@ func stopPrograms(find func() []machine.Process) int {
 		}
 		time.Sleep(5 * time.Millisecond) // for the signals to arrive
 	}
-	list, err := machine.Processes()
-	if err != nil {
+	var list []machine.Process
+	for range 3 {
+		var err error
+		if list, err = machine.Processes(); err == nil {
+			break
+		}
 		log.Printf("server: listing what's running: %v", err)
 	}
 	n := 0
 	for _, p := range list {
 		if began, ok := held[p.PID]; ok && began == p.Began && syscall.Kill(p.PID, syscall.SIGKILL) == nil {
+			delete(held, p.PID)
 			n++
 		}
+	}
+	for pid := range held { // not the one it was, or it can't be told: it carries on
+		syscall.Kill(pid, syscall.SIGCONT)
 	}
 	return n
 }
@@ -379,9 +498,31 @@ func (s *Server) stopRunaway(id string) (int, error) {
 	if t == nil || t.Term == nil || s.programs.of(id) == 0 {
 		return 0, errors.New("That session has no more programs than usual now, so nothing was stopped")
 	}
+	w := s.programs
+	w.mu.Lock()
+	ending := w.ending[id]
+	w.ending[id] = true
+	w.mu.Unlock()
+	if ending {
+		return 0, errors.New("Its programs are already being stopped")
+	}
+	defer func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		delete(w.ending, id)
+	}()
+	has := func() ([]machine.Process, map[int]int) {
+		list, err := w.all()
+		if err != nil {
+			log.Printf("server: listing what's running: %v", err)
+			return nil, nil
+		}
+		return s.programsByTab(list)[id], parents(list)
+	}
 	program, agent := t.Term.ProgramPID(), 0
 	if t.Record.Kind == "claude" || t.Record.Kind == agentKind {
-		agent = program
+		now, _ := has()
+		agent = behindLauncher(now, program)
 	}
 	if c := t.Record.Claude; c != nil && c.PID > 0 && s.tabOf(c.PID) == id {
 		agent = c.PID
@@ -389,25 +530,16 @@ func (s *Server) stopRunaway(id string) (int, error) {
 	if agent == 0 {
 		syscall.Kill(program, syscall.SIGINT)
 	}
-	root := 0
+	var is command
 	n := stopPrograms(func() []machine.Process {
-		list, err := s.programs.all()
-		if err != nil {
-			log.Printf("server: listing what's running: %v", err)
-			return nil
-		}
-		has := s.programsByTab(list)[id]
+		now, parent := has()
+		top := topProcess(t, parent)
 		if agent != 0 {
-			has, root = commandPrograms(has, agent, root)
-			return has
+			now, is = commandPrograms(now, agent, is)
 		}
-		top, under := topProcess(t, parents(list)), has[:0:0]
-		for _, p := range has {
-			if p.PID != program && p.PID != top {
-				under = append(under, p)
-			}
-		}
-		return under
+		return slices.DeleteFunc(slices.Clone(now), func(p machine.Process) bool {
+			return p.PID == program || p.PID == top || p.PID == agent
+		})
 	})
 	log.Printf("server: the user stopped %d programs in tab %s", n, id)
 	if n == 0 {

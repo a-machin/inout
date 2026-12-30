@@ -401,8 +401,8 @@ func (m *Model) goBackFromReview() tea.Cmd {
 
 func (m *Model) nextNeedsYou() tea.Cmd {
 	here := m.here()
-	if t, ok := m.runaway(); ok && standsFor(&t) != here {
-		return m.goToWaitingTab(standsFor(&t))
+	if t, ok := m.runaway(); ok && runawayTab(&t) != "" && runawayTab(&t) != here {
+		return m.goToWaitingTab(runawayTab(&t))
 	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
