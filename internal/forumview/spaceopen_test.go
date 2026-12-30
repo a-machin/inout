@@ -26,6 +26,7 @@ func answerOnce(t *testing.T, reply protocol.Message) chan protocol.Message {
 	}
 	t.Cleanup(func() { l.Close() })
 	t.Setenv("INOUT_SOCKET", sock)
+	t.Setenv("INOUT_CONFIG_DIR", dir) // the same InOut, or calls to it are refused
 	got := make(chan protocol.Message, 1)
 	go func() {
 		nc, err := l.Accept()

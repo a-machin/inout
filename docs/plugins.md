@@ -200,7 +200,7 @@ A key that's already taken, by InOut or a plugin installed earlier, doesn't stop
 | `~/.config/inout/plugins.json` | What's installed: source, permissions granted, and whether it's enabled |
 | `~/.config/inout/plugins.lock` | Each git install's URL, tag and commit |
 
-These follow `$INOUT_CONFIG_DIR` and `$INOUT_STATE_DIR`. Set both to temporary folders to try a plugin without touching your own InOut.
+These follow `$INOUT_CONFIG_DIR` and `$INOUT_STATE_DIR`. Set both to temporary folders to try a plugin without touching your own InOut. In one of InOut's tabs, clear `INOUT_SOCKET` and `INOUT_TAB_ID` too: with them left, a command is refused, as they're for your own.
 
 ## How it runs
 

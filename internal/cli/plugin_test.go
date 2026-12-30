@@ -1122,7 +1122,15 @@ func listeningWith(t *testing.T, reply string) <-chan protocol.Message {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "s")
+	// In the test's own InOut, or calls to it would be refused, by a link that's
+	// short enough for a socket.
+	if err := os.MkdirAll(paths.ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(paths.ConfigDir(), filepath.Join(dir, "c")); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "c", "s")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -1906,5 +1914,21 @@ func TestAPluginTurnedOffDuringItsBuildStaysOff(t *testing.T) {
 	}
 	if installed(t).Plugins["tally"].Enabled {
 		t.Error("it was turned on again")
+	}
+}
+
+// TestInstallForAnotherInOutWritesNothing: an update that asks for nothing new
+// makes no call before it's done, so it's refused before it starts.
+func TestInstallForAnotherInOutWritesNothing(t *testing.T) {
+	pluginEnv(t)
+	listening(t)
+	dir := pluginFiles{id: "other", perms: `[]`}.folder(t)
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	code, out, errOut := runPlugin(t, "", "install", dir, "--yes")
+	if code != 1 || !strings.Contains(errOut, client.ErrTwoInOuts.Error()) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if left, _ := os.ReadDir(paths.ConfigDir()); len(left) != 0 {
+		t.Fatalf("it wrote %v", left)
 	}
 }

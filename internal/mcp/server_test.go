@@ -42,6 +42,7 @@ func startFake(t *testing.T) *fakeServer {
 	}
 	t.Cleanup(func() { ln.Close() })
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", dir) // the same InOut, or calls to it are refused
 	f := &fakeServer{answers: map[string]any{}, fails: map[string]string{}}
 	go func() {
 		for {
