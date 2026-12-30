@@ -285,16 +285,38 @@ func (a confirmAnswer) width() int { return ansi.StringWidth(a.shown + " " + a.l
 const answerGap = "   "
 
 // confirmAnswers is the rows of answers under the showing question, the last
-// ones in its box: both on one, or one each when that's over limit cells.
+// ones in its box: all on one, or one each when that's over limit cells.
 func (m *Model) confirmAnswers(limit int) [][]confirmAnswer {
 	yes, no := confirmAnswer{"y", "y", m.confirm.yesLabel}, confirmAnswer{"n", "n / esc", m.confirm.noLabel}
 	if m.askCut() {
 		yes.label = typingTooBig
 	}
-	if yes.width()+len(answerGap)+no.width() > limit {
-		return [][]confirmAnswer{{yes}, {no}}
+	all := []confirmAnswer{yes, no}
+	if m.confirm.other != "" {
+		all = append(all, m.confirm.otherAnswer())
 	}
-	return [][]confirmAnswer{{yes, no}}
+	if answersWidth(all) <= limit {
+		return [][]confirmAnswer{all}
+	}
+	var out [][]confirmAnswer
+	for _, a := range all {
+		out = append(out, []confirmAnswer{a})
+	}
+	return out
+}
+
+// answersWidth is how wide all is on one row.
+func answersWidth(all []confirmAnswer) int {
+	w := (len(all) - 1) * len(answerGap)
+	for _, a := range all {
+		w += a.width()
+	}
+	return w
+}
+
+// otherAnswer shows all that a command's question is about, or less of it again.
+func (c *confirmation) otherAnswer() confirmAnswer {
+	return confirmAnswer{"v", "v", map[bool]string{false: "see all of it", true: "see less"}[c.whole]}
 }
 
 // confirmRoom is how wide a row in the question's box can be.
@@ -321,10 +343,14 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 	return ""
 }
 
-// hints are the bottom bar's buttons while the question shows: its answers
-// and nothing else.
+// hints are the bottom bar's buttons while the question shows: its answers,
+// and v when there's more to it.
 func (c *confirmation) hints() []Hint {
-	return []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
+	out := []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
+	if c.other != "" {
+		out = append(out, Hint{Key: "v", Label: c.otherAnswer().label, Press: "v"})
+	}
+	return out
 }
 
 // confirmBox draws the showing y/n question: the same box as a plugin's

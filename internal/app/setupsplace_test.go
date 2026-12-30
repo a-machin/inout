@@ -97,7 +97,7 @@ func TestSaveThenLoadASetup(t *testing.T) {
 	other.palettePick("load a setup")
 	other.update(tea.PasteMsg{Content: `'` + filepath.Join(otherHome, "from mac.json") + `'`})
 	other.press("enter")
-	if room := strings.Join(strings.Fields(other.setupRoom()), " "); !strings.Contains(room, "Nothing has yet") || !strings.Contains(room, "→ nord") {
+	if room := strings.Join(strings.Fields(other.setupRoom()), " "); !strings.Contains(room, "Nothing has yet") || !strings.Contains(room, "→ Nord") {
 		t.Fatalf("\n%s", room)
 	}
 	if fileValue(t, otherPath, "theme") != "" {
@@ -259,5 +259,40 @@ func TestSetupsByMouse(t *testing.T) {
 	clickOn(t, h, "Load it", 1)
 	if fileValue(t, path, "motion") != `"off"` {
 		t.Errorf("not loaded:\n%s", h.plain())
+	}
+}
+
+// Undoing a setup shows what's in the agent and role files that come back, but
+// for one that looks like it has a password in it.
+func TestUndoingASetupShowsTheFilesComingBack(t *testing.T) {
+	for _, tc := range []struct{ was, want, not string }{
+		{"---\nname: critic\ndescription: Mine.\n---\nRun the made-up checks first.", "Run the made-up checks first.", setupfile.NotSaid},
+		{"---\nname: critic\ndescription: Mine.\n---\nThe password: Madeup-7", setupfile.NotSaid[:9], "Madeup-7"},
+	} {
+		h, path, home := setupHarness(t, `{"motion":"on"}`)
+		role := filepath.Join(filepath.Dir(path), "roles", "critic.md")
+		if err := os.MkdirAll(filepath.Dir(role), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		putFile(t, role, tc.was)
+		putFile(t, filepath.Join(home, "s.json"), aSetup)
+		h.palettePick("load a setup")
+		typeText(h, "~/s.json")
+		h.press("enter", "end", "y")
+		if now, _ := os.ReadFile(role); string(now) == tc.was {
+			t.Fatalf("not loaded:\n%s", h.setupRoom())
+		}
+		h.palettePick("undo the last setup")
+		if said := h.setupRoom(); strings.Contains(said, tc.want) {
+			t.Errorf("it's there before r:\n%s", said)
+		}
+		h.press("end", "r")
+		if said := h.setupRoom(); !strings.Contains(said, tc.want) || strings.Contains(said, tc.not) {
+			t.Errorf("want %q and not %q:\n%s", tc.want, tc.not, said)
+		}
+		h.press("y")
+		if now, _ := os.ReadFile(role); string(now) != tc.was {
+			t.Errorf("it left %q", now)
+		}
 	}
 }

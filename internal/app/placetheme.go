@@ -38,7 +38,7 @@ func (r settingRow) listsThemes() bool {
 func (m *Model) themeRows(r settingRow) []settingRow {
 	now := m.settingsPage.set.Theme
 	both := settingRow{key: pairKey, label: "Switch with light and dark mode", kind: rowBool, choices: onOff("on", "off"), group: r.group,
-		about: "When your computer changes between light and dark, so does InOut, using a theme you pick for each. Off, one theme is used all the time.",
+		about: "When your computer changes between light and dark, so does InOut, using a theme you pick for each: once it's on, a row for each shows under this one. Off, one theme is used all the time.",
 		value: now.Pair(), changed: now.Pair(), usual: "off"}
 	both.entry = settings.Entry{Name: "theme", Label: both.label, About: both.about, Find: "follow system mac appearance auto day night"}
 	if !now.Pair() {

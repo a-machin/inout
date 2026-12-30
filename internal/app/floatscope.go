@@ -534,7 +534,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 			m.CloseFloat() // a permanent tab stays, and one to come isn't there to close
 		}
 		return true
-	case keys.CopyMode, keys.Rewind:
+	case keys.CopyMode, keys.Grab, keys.Rewind:
 		if f.tab != "" {
 			return false
 		}
@@ -549,7 +549,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		return true
 	case keys.ReloadTab:
 		if t, ok := f.reloads(m); ok {
-			m.askReload(t, "Reload "+cleanLine(t.Name)+"?", true)
+			m.askReload(t, "Update "+cleanLine(t.Name)+" to the newest InOut?", true)
 			return true
 		}
 		m.notice = notInAFloat

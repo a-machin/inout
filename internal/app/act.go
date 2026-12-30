@@ -33,7 +33,7 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 		answer, cmd = m.act(a, known.Goes)
 	}
 	answer.Name = a.Name
-	if answer.Said != "" && (answer.Undo != "" || known.Goes) && m.notice == "" {
+	if answer.Said != "" && (answer.Undo != "" || known.Goes || a.Name == acts.EvenPanes) && m.notice == "" {
 		m.notice = cleanLine(a.By) + ": " + answer.Said
 	}
 	m.send(protocol.Message{Type: protocol.TypeAct, ID: msg.ID, Act: &answer})
@@ -68,7 +68,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return true
 	}
 	if !a.Goes {
-		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
+		return m.mode == modeCopy || m.mode == modeGrab || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
 	return m.mode != modeTab || m.placeShowing() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
@@ -97,6 +97,14 @@ func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
 		splits[i] = splits[i].Swapped(a.Tab, a.Beside)
 		m.changeSplits(splits)
 		return protocol.Act{Said: "swapped " + m.actTab(a.Tab) + " and " + m.actTab(a.Beside), Undo: a.Name + " " + a.Tab + " --beside " + a.Beside}, nil
+	case acts.ResizePane:
+		return m.actResize(a), nil
+	case acts.EvenPanes:
+		return m.actEven(a.Tab), nil
+	case acts.FillPanel:
+		return m.actFill(a.Tab), nil
+	case acts.ShowPanes:
+		return m.actShowPanes(a.Tab), nil
 	case acts.Fold, acts.Unfold:
 		return m.actFold(a.Heading, a.Name == acts.Fold), nil
 	case acts.Zoom:
@@ -143,6 +151,149 @@ func (m *Model) actSplit(a protocol.Act) protocol.Act {
 		said += ", which isn't on screen now"
 	}
 	return protocol.Act{Said: said, Undo: undo}
+}
+
+// actPanes puts split in the place of split i.
+func (m *Model) actPanes(i int, split layout.Panes) {
+	splits := slices.Clone(m.splits)
+	splits[i] = split
+	m.changeSplits(splits)
+}
+
+// readingIn reports whether the user has scrolled back in a pane of split. A
+// change of its size would take them to the end.
+func (m *Model) readingIn(split layout.Panes) bool {
+	return m.offLive() && split.Has(m.focused)
+}
+
+// unseen is what an answer adds for a split that isn't on screen.
+func (m *Model) unseen(split layout.Panes) string {
+	if shown, ok := m.shownSplit(); ok && slices.Equal(shown.Tabs(), split.Tabs()) {
+		return ""
+	}
+	return ", which isn't on screen now"
+}
+
+// actResize makes a pane a tenth of the panel bigger or smaller.
+func (m *Model) actResize(a protocol.Act) protocol.Act {
+	area := m.splitArea()
+	var back string
+	var cells int
+	down := a.Side == "taller" || a.Side == "shorter"
+	switch a.Side {
+	case "wider":
+		back, cells = "narrower", max(area.W/10, 1)
+	case "narrower":
+		back, cells = "wider", -max(area.W/10, 1)
+	case "taller":
+		back, cells = "shorter", max(area.H/10, 1)
+	case "shorter":
+		back, cells = "taller", -max(area.H/10, 1)
+	default:
+		return actWhy("give side as wider, narrower, taller or shorter")
+	}
+	i := m.splitWith(a.Tab)
+	switch {
+	case i < 0:
+		return actWhy(m.actTab(a.Tab) + " isn't in a split")
+	case !m.splitFits(m.splits[i]):
+		return actWhy("the window has no room for that split now, so its sizes can't be changed")
+	case slices.ContainsFunc(m.splits[i].Tabs(), func(tab string) bool { return m.filled[tab] && m.fills(tab) }):
+		return actWhy("one pane of that split has the whole panel: " + acts.ShowPanes + " shows them all first")
+	case m.readingIn(m.splits[i]):
+		return protocol.Act{Busy: true}
+	}
+	to, edge, exact := m.splits[i].Grown(area, a.Tab, down, cells)
+	was, _ := m.splits[i].Rects(area)
+	is, _ := to.Rects(area)
+	switch {
+	case !edge:
+		return actWhy("no pane is beside " + m.actTab(a.Tab) + " that way, so it can't be " + a.Side)
+	case slices.Equal(was, is):
+		return actWhy(m.actTab(a.Tab) + " can't be any " + a.Side)
+	}
+	said := "made " + m.actTab(a.Tab) + " " + a.Side + m.unseen(to)
+	if !exact {
+		said += ". Undoing it may leave the sizes a little different"
+	}
+	m.actPanes(i, to)
+	return protocol.Act{Said: said, Undo: acts.ResizePane + " " + a.Tab + " --side " + back}
+}
+
+func (m *Model) actEven(tab string) protocol.Act {
+	i := m.splitWith(tab)
+	if i < 0 {
+		return actWhy(m.actTab(tab) + " isn't in a split")
+	}
+	to := even(m.splits[i])
+	was, _ := m.splits[i].Rects(m.splitArea())
+	is, _ := to.Rects(m.splitArea())
+	if slices.Equal(was, is) {
+		return protocol.Act{Said: "the panes of " + m.actTab(tab) + "'s split are even already"}
+	}
+	if m.readingIn(to) {
+		return protocol.Act{Busy: true}
+	}
+	said := "made the panes of " + m.actTab(tab) + "'s split even" + m.unseen(to) + ". The sizes they had aren't kept"
+	m.actPanes(i, to)
+	return protocol.Act{Said: said}
+}
+
+// actFill gives a pane the panel to itself. It doesn't hide the pane the
+// user's keys are in.
+func (m *Model) actFill(tab string) protocol.Act {
+	i := m.splitWith(tab)
+	if i < 0 {
+		return actWhy(m.actTab(tab) + " isn't in a split")
+	}
+	switch {
+	case m.filled[tab] && m.fills(tab):
+		return protocol.Act{Said: m.actTab(tab) + " has the whole panel already"}
+	case tab != m.focused && m.splits[i].Has(m.focused):
+		return actWhy("the user is in another pane of that split, which this would hide")
+	case !m.splitFits(m.splits[i]):
+		return actWhy("the window has no room for the other panes, so it has the panel already")
+	case m.readingIn(m.splits[i]):
+		return protocol.Act{Busy: true}
+	}
+	for _, other := range m.splits[i].Tabs() {
+		delete(m.filled, other)
+	}
+	if m.filled == nil {
+		m.filled = map[string]bool{}
+	}
+	m.filled[tab] = true
+	said := "gave " + m.actTab(tab) + " the whole panel"
+	if tab != m.focused {
+		said += ", which isn't on screen now"
+	}
+	m.syncShow()
+	return protocol.Act{Said: said, Undo: acts.ShowPanes + " " + tab}
+}
+
+// actShowPanes undoes actFill, whichever pane of tab's split has the panel.
+func (m *Model) actShowPanes(tab string) protocol.Act {
+	i := m.splitWith(tab)
+	if i < 0 {
+		return actWhy(m.actTab(tab) + " isn't in a split")
+	}
+	tabs := m.splits[i].Tabs()
+	at := slices.IndexFunc(tabs, func(tab string) bool { return m.filled[tab] })
+	switch {
+	case at < 0 && !m.splitFits(m.splits[i]):
+		return actWhy("the window has no room to show that split")
+	case at < 0:
+		return protocol.Act{Said: "no pane has " + m.actTab(tab) + "'s panel to itself, so they show already" + m.unseen(m.splits[i])}
+	case m.readingIn(m.splits[i]):
+		return protocol.Act{Busy: true}
+	}
+	delete(m.filled, tabs[at])
+	said := "showed every pane of " + m.actTab(tab) + "'s split again" + m.unseen(m.splits[i])
+	if !m.splitFits(m.splits[i]) {
+		said = m.actTab(tab) + "'s other panes will show again once the window has room"
+	}
+	m.syncShow()
+	return protocol.Act{Said: said, Undo: acts.FillPanel + " " + tabs[at]}
 }
 
 // actBack is the action that puts tab back in the split it's in now, beside
@@ -237,6 +388,7 @@ func (m *Model) placeNow() actPlace {
 // a key that got nowhere is why it didn't.
 func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	from, notice := m.placeNow(), m.notice
+	was := m.openScope()
 	m.notice = ""
 	cmd, why := m.actGo(a)
 	if m.placeNow() == from {
@@ -258,8 +410,23 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	switch a.Name {
 	case "settings", "project-settings", "help", "notifications", "session-timeline", "record-float":
 		answer.Undo = protocol.ActUndoEsc // going to the tab under one leaves it up
+	case acts.Float, acts.GlobalFloat:
+		answer.Said, answer.Undo = "opened the float", acts.CloseFloat
+		if was != nil { // in place of that one
+			answer.Undo = was.reopens()
+		}
+	case acts.CloseFloat:
+		answer.Said, answer.Undo = "closed the float", was.reopens()
 	}
 	return answer, cmd
+}
+
+// reopens is the action that opens f again.
+func (f *scopeFloat) reopens() string {
+	if f.scope == ProjectFloat {
+		return acts.Float + " " + f.project
+	}
+	return acts.GlobalFloat
 }
 
 func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
@@ -275,6 +442,27 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 			return nil, why // before GoToFixed closes what's open
 		}
 		return m.GoToFixed(a.Project, a.Name), ""
+	case acts.Float:
+		if a.Project == "" {
+			return nil, "the top level has no project float: global-float opens the global one"
+		}
+		if !m.scopeFits() {
+			return nil, tooSmallFor(ProjectFloat.called())
+		}
+		if m.isArchived(a.Project) {
+			return nil, m.projectName(a.Project) + " is archived"
+		}
+		if f := m.openScope(); f != nil && f.scope == ProjectFloat && f.project != a.Project {
+			m.CloseFloat()
+		}
+		return m.openScopeOf(ProjectFloat, a.Project, ""), ""
+	case acts.GlobalFloat:
+		return m.OpenScope(GlobalFloat, ""), ""
+	case acts.CloseFloat:
+		if m.openScope() == nil {
+			return nil, "neither a project's float nor the global one is open"
+		}
+		return m.CloseFloat(), ""
 	case acts.GoToProject:
 		cmd = m.SelectProject(a.Project)
 		m.Focus(BlockTerminal)

@@ -52,6 +52,7 @@ func TestTheLogOfSlowMomentsNeverHasWhatWasSaid(t *testing.T) {
 	c.send(protocol.Message{Type: word, ID: word, Text: word})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	callsFrom(t, programOf(t, id))
 	inout.Call(ctx, word, word, nil, nil)
 	inout.Call(ctx, "look", id, map[string]string{"text": word}, nil)
 	inout.Call(ctx, "hook", id, hookArgs{PID: os.Getpid(), Event: claude.Event{Name: "UserPromptSubmit", Prompt: word, Cwd: cwd}}, nil)

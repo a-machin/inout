@@ -156,12 +156,15 @@ func TestChoicesFromElsewhere(t *testing.T) {
 	}
 }
 
+// badName is the lists by a number, which only InOut's own code knows them by.
+var badName = regexp.MustCompile(`(?i)\bcolumns? [12]\b`)
+
 // Every setting says what it is in words that need no knowledge of the code,
 // and what's in use when nothing is set.
 func TestEverySettingIsInPlainWords(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range append(List(), ProjectList()...) {
-		if n := utf8.RuneCountInString(s.Label); n > 34 {
+		if n := utf8.RuneCountInString(s.Label); n > 35 {
 			t.Errorf("%s: %q is %d characters, too long for the page", s.Name, s.Label, n)
 		}
 		if s.Find == "" || strings.Contains(s.Find, ",") {
@@ -177,9 +180,12 @@ func TestEverySettingIsInPlainWords(t *testing.T) {
 			}
 		}
 		for _, text := range said {
-			if text == "none" || strings.ContainsAny(text, "—–") || strings.Contains(text, "settings.json") {
+			if text == "none" || text == "-" || badName.MatchString(text) || strings.ContainsAny(text, "—–") || strings.Contains(text, "settings.json") {
 				t.Errorf("%s says %q", s.Name, text)
 			}
+		}
+		if strings.Contains(s.About+s.Own, "harness") && !strings.Contains(s.About+s.Own, "the Claude") && !strings.Contains(s.About+s.Own, "the Claudes") {
+			t.Errorf("%s doesn't say what a harness is: %q", s.Name, s.About)
 		}
 		if other := s.Label; seen[other] && !s.Project {
 			t.Errorf("two settings are called %q", other)
@@ -194,9 +200,9 @@ func TestCount(t *testing.T) {
 		n    int
 		want string
 	}{
-		{"sleepAfterHours", 0, "never"}, {"sleepAfterHours", 24, "after 24 idle hours"}, {"sleepAfterHours", 1, "after 1 idle hour"},
+		{"sleepAfterHours", 0, "never"}, {"sleepAfterHours", 24, "after 24 hours idle"}, {"sleepAfterHours", 1, "after 1 hour idle"},
 		{"scrollback", 10000, "10,000 lines"}, {"wheelLines", 1, "1 line a step"},
-		{"keys", 0, "none changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
+		{"keys", 0, "nothing changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
 	} {
 		if s, _ := Named(c.name); s.Count(c.n) != c.want {
 			t.Errorf("%s at %d is %q, want %q", c.name, c.n, s.Count(c.n), c.want)

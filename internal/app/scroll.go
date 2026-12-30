@@ -371,6 +371,9 @@ func (m *Model) historyFailed(id string) {
 // the scrolled-back view, or copy mode's frozen view with its selection,
 // panned sideways to keep copy mode's cursor in view.
 func (m *Model) tabRows(tabH int) []string {
+	if m.grab != nil {
+		return m.grab.rows[:min(tabH, len(m.grab.rows))]
+	}
 	s := m.screens[m.termID()]
 	if !m.offLive() {
 		if s == nil {

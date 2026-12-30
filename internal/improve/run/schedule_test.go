@@ -149,7 +149,7 @@ func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.pass(5 * time.Minute)
-	if got := w.lastSaid(2); got != "Weekly improvements: 1 change to review, with ctrl+b I"+off+"M there turns them on" {
+	if got := w.lastSaid(2); got != "Weekly suggestions: 1 change to review, with ctrl+b I"+off+"M there turns them on" {
 		t.Fatal(got)
 	}
 	w.now = w.now.Add(20 * 24 * time.Hour)
@@ -164,11 +164,11 @@ func TestHowAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 		propose, answer, broken bool
 		want                    string
 	}{
-		"nothing to change": {want: "Monday runs are off (ctrl+b I, then M, turns them on). Weekly improvements: nothing to change this week"},
+		"nothing to change": {want: "Monday runs are off (ctrl+b I, then M, turns them on). Weekly suggestions: nothing to change this week"},
 		"answered before InOut looked": {propose: true, answer: true,
 			want: "Monday runs are off (ctrl+b I, then M, turns them on)"},
 		"broken settings": {propose: true, broken: true,
-			want: "Weekly improvements: 1 change to review, with ctrl+b I. No weekly run starts, as settings.json can't be read"},
+			want: "Weekly suggestions: 1 change to review, with ctrl+b I. No weekly run starts, as settings.json can't be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

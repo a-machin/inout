@@ -278,6 +278,9 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 			continue
 		}
 		s := fuzzy(q, c.Title)
+		for _, was := range keys.Action(c.ID).OldLabels() {
+			s = max(s, fuzzy(q, was))
+		}
 		if s < 0 {
 			continue
 		}

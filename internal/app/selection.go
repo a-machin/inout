@@ -326,7 +326,10 @@ func regionText(r region, rows []protocol.PlainLine) string {
 // writeClipboard has text put on the clipboard, and says so in the strip once
 // it is. A mouse copy offered for pinning is forgotten, and this one offered to
 // the tab pin, "" for none.
-func (m *Model) writeClipboard(text, pin string) {
+func (m *Model) writeClipboard(text, pin string) { m.copySaying(text, pin, "") }
+
+// copySaying is writeClipboard with what the strip says, "" for how many lines.
+func (m *Model) copySaying(text, pin, says string) {
 	m.lastCopy = nil
 	m.copyText(text, func(err error) {
 		// What's typed is being held back, and the notice has to go on saying so.
@@ -347,6 +350,9 @@ func (m *Model) writeClipboard(text, pin string) {
 		m.notice = "Copied 1 line"
 		if n := strings.Count(text, "\n") + 1; n > 1 {
 			m.notice = "Copied " + strconv.Itoa(n) + " lines"
+		}
+		if says != "" {
+			m.notice = says
 		}
 		if k := m.keymap.KeyFor(keys.Pins); k != "" && pin != "" {
 			m.notice += " · " + shortPrefixKey(k) + " then ⏎ pins it"

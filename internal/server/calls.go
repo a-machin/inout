@@ -107,6 +107,7 @@ type forumPostArgs struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects"`
 	ReplyTo string   `json:"replyTo"`
+	Later   []string `json:"later"`   // those in Affects with nothing to do about it now
 	Project string   `json:"project"` // another project's forum, by id or name
 
 	Summary   string `json:"summary"`   // the post in a sentence for A ("" from an older session)
@@ -349,8 +350,11 @@ func (s *Server) registerMCPCalls() {
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
+		if err := laterNames(a.Later, a.Affects); err != nil {
+			return nil, err
+		}
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
-			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo,
+			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo, Later: a.Later,
 			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
 		if err != nil {
 			return nil, err
@@ -474,7 +478,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	choice, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
+	choice, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +511,10 @@ func startableRole(name string) (roles.Role, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return roles.Role{}, fmt.Errorf("no role %s", name)
 	}
-	return role, err
+	if err != nil {
+		return roles.Role{}, errors.New(roleWhy(name, err))
+	}
+	return role, nil
 }
 
 // openSession opens a session started as role from tab caller, on o.Choice, or

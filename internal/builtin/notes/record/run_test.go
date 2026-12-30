@@ -131,6 +131,15 @@ func TestRunNoTurn(t *testing.T) {
 	}
 }
 
+// A session has no transcript until its first prompt.
+func TestRunNoTranscriptYet(t *testing.T) {
+	j, _ := fake(t, KindDossier, "{}")
+	j.Transcript = filepath.Join(t.TempDir(), "new.jsonl")
+	if _, err := Run(j); err != ErrNoTurn {
+		t.Errorf("err %v, want ErrNoTurn", err)
+	}
+}
+
 func TestRunStructuredOutput(t *testing.T) {
 	j, _ := fake(t, KindDossier, reply(t, map[string]any{
 		"result":            "ignored",

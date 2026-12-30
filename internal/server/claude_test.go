@@ -305,6 +305,7 @@ func TestHookAcrossRestart(t *testing.T) {
 	prog := pidScript(t, dir, "prog", "exec sleep 60")
 	id := c.newTab("command", "sh", prog)
 	pid := scriptPID(t, dir, "prog")
+	callsFrom(t, pid)
 	for _, e := range []claude.Event{
 		{Name: "SessionStart", SessionID: "s1", Cwd: dir},
 		{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"},
@@ -1163,6 +1164,7 @@ func TestOfferTwoWindowsFirstPickWins(t *testing.T) {
 	c1 := dial(t)
 	c1.hello()
 	id := c1.newTab("command", "sleep", "60")
+	callsFrom(t, programOf(t, id))
 	c2 := dial(t)
 	c2.hello()
 	c1.show(id, 80, 24, id)
@@ -1218,6 +1220,7 @@ func TestOffersSurviveRestart(t *testing.T) {
 	c := dial(t)
 	c.hello()
 	id := c.newTab("command", "sleep", "60")
+	callsFrom(t, programOf(t, id))
 	file := filepath.Join(dir, "notes.md")
 	os.WriteFile(file, []byte("x"), 0o600)
 	real, _ := filepath.EvalSymlinks(file)

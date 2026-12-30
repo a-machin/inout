@@ -36,7 +36,7 @@ func (u Setup) Rows() []Row {
 		changed = changed || len(u.unread(a)) > 0
 		r := Row{Action: a, Group: g, Label: label, About: about, Direct: km.keysOf(a, DirectKey), After: km.keysOf(a, AfterKey),
 			Changed: changed}
-		words := []string{string(a), find}
+		words := append([]string{string(a), find}, a.OldLabels()...)
 		for _, k := range km.DirectKeysOf(a) {
 			words = append(words, k, signs(k))
 		}
@@ -72,7 +72,11 @@ func (u Setup) Rows() []Row {
 				g = k.Group
 			}
 		}
-		add(g, Action(c.ID), c.Label, "From the "+c.Plugin+" plugin.", "")
+		w, ok := commandWords[c.ID]
+		if !ok {
+			w.about = "From the " + c.Plugin + " plugin."
+		}
+		add(g, Action(c.ID), c.Label, w.about, w.find)
 	}
 	names := slices.Clone(u.Written)
 	for name := range set {
@@ -99,90 +103,105 @@ func signs(k string) string {
 // words is what an action does, in a sentence, and more words that find it.
 type words struct{ about, find string }
 
+// commandWords are the words for the commands of the plugins InOut comes with.
+// Another plugin's can only be said to be its own.
+var commandWords = map[string]words{
+	"improvements.show": {"Shows what the weekly suggestions would change in the files that tell Claude how to work, to accept or reject.", "suggested weekly review improvements"},
+	"links.show":        {"Lists the links in this session, to open or pin one.", "urls web"},
+	"notes.picker":      {"Lists every note in this project, to open one.", "notes picker find search"},
+	"notes.line":        {"Adds a line you type to this tab's notes.", "write jot"},
+	"notes.selection":   {"Adds the text you've selected to this tab's notes.", "copy"},
+	"notes.ask":         {"Asks a Claude a quick question, in a tab of its own that closes by itself.", "ask a question quick chat"},
+	"notes.asks":        {"Lists the quick questions you've asked, with their answers.", "asks answers"},
+	"notes.keep":        {"Stops the tab of this quick question closing by itself.", "keep this ask stay open"},
+	"notes.refresh":     {"Writes Claude's record of this session, a short summary of it, again now.", "summary update"},
+}
+
 var actionWords = map[Action]words{
-	TopHarness:    {"Drops down the main harness, the session that looks after all your projects.", "main agent top"},
-	GlobalFloat:   {"Opens or closes the float for what belongs to no project.", "popup overlay"},
+	TopHarness:    {"Opens the main harness, the Claude that looks after all your projects, over what you're doing. Again closes it.", "main agent top"},
+	GlobalFloat:   {"Opens or closes the global float, a pop-up shell for what belongs to no project. It also has the main harness, notifications and Settings, each in its own tab.", "popup overlay terminal"},
 	Notifications: {"Lists past notifications from every tab.", "alerts history bell messages"},
 	Overview:      {"Shows every session as a card, full screen.", "all sessions cards dashboard"},
 	CatchUp:       {"Shows what waits for you, what has finished and what is in progress, full screen.", "recap summary away"},
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
-	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
-	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
-	Palette:       {"Opens the palette, which finds every command, session and project.", "search find run command menu"},
-	NextPlace:     {"Goes to the next row in column 1, such as the next project.", "step project down"},
-	PrevPlace:     {"Goes to the row before in column 1, such as the project before.", "step project up"},
+	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed or its usage limit was reached.", "login resume restart"},
+	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},
+	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},
+	NextPlace:     {"Goes to the next row in the list of projects.", "step project down"},
+	PrevPlace:     {"Goes to the row before in the list of projects.", "step project up"},
 	ProjectPicker: {"Lists your projects, to switch to one.", "change open"},
-	LastProject:   {"Goes back to the project you were in before this one.", "previous toggle"},
+	LastProject:   {"Goes back to the project you were in before this one. Again returns here.", "toggle"},
 	Help:          {"Shows the keys and what they do.", "shortcuts cheat sheet manual"},
 	Settings:      {"Opens settings.", "preferences options configuration"},
 	Detach:        {"Closes this window and leaves everything in it running.", "leave exit detach"},
 	QuitAll:       {"Ends InOut and every tab in it.", "exit quit close everything"},
 
-	Harness:         {"Goes to this project's main agent, or back from it.", "main agent"},
+	Harness:         {"Goes to the project's harness, the Claude that looks after this project, or back from it.", "main agent"},
 	Notes:           {"Opens this project's notes.", "write"},
-	Forum:           {"Opens this project's forum, where its sessions post.", "posts messages"},
-	Board:           {"Opens this project's board of cards.", "kanban todo tasks cards"},
+	Forum:           {"Opens this project's forum: messages its sessions post for each other and you, such as questions and what they decided.", "posts messages"},
+	Board:           {"Opens this project's board: cards for work to do, in progress and done.", "kanban todo tasks cards"},
 	Changes:         {"Shows what sessions have changed in this project's files.", "diff edits"},
 	ProjectSettings: {"Opens this project's own settings.", "preferences options colour"},
-	Float:           {"Opens or closes this project's float, with its shells.", "popup overlay shell terminal"},
+	Float:           {"Opens or closes this project's float, a pop-up shell. It also has the project's harness, notes and forum, each in its own tab.", "popup overlay terminal"},
 
-	NextTab:          {"Goes to the next session in the list.", "tab down switch"},
-	PrevTab:          {"Goes to the session before in the list.", "tab up switch"},
-	PrevSession:      {"Goes back to the session you were in before this one.", "last toggle"},
+	NextTab:          {"Goes to the session below in the list, or to the project's harness, notes, forum or board when that's next.", "tab down switch"},
+	PrevTab:          {"Goes to the session above in the list, or to the project's harness, notes, forum or board when that's next.", "tab up switch"},
+	PrevSession:      {"Goes back to the session you were in before this one, wherever it is in the list. Again returns here.", "toggle"},
 	NewTab:           {"Opens a new shell.", "tab terminal open create"},
 	NewClaudeTab:     {"Opens a new Claude session.", "tab agent open create"},
 	NewAgentTab:      {"Opens a new session on an agent you pick from a list.", "tab agent codex open create"},
 	CloseTab:         {"Closes the tab you're in.", "end kill stop"},
 	RenameTab:        {"Gives the tab you're in another name.", "title"},
-	ClearAgentNotes:  {"Clears the notes Claude has put in this session's summary.", "remove"},
+	ClearAgentNotes:  {"Removes the lines Claude has added to this session's block for you to read. Its summary, Claude's record, stays. They can't be brought back.", "remove"},
 	MoveTab:          {"Moves the tab you're in to another project.", ""},
 	MoveTabEarlier:   {"Moves the tab you're in up the list.", "order"},
 	MoveTabLater:     {"Moves the tab you're in down the list.", "order"},
-	ReloadTab:        {"Moves the tab you're in onto the newest InOut you have installed. It asks first.", "restart update"},
-	ReloadAllTabs:    {"Moves every tab onto the newest InOut you have installed. It asks first.", "restart update"},
+	ReloadTab:        {"After InOut is updated, sessions and shells stay on the old version until you do this. What's running in the tab carries on, except in one from a very old InOut, which starts again. So does a forum, board or notes tab, unless something is half written there, and a plugin's tab, even if nothing is newer. It asks first, and says what will happen.", "restart version"},
+	ReloadAllTabs:    {"After InOut is updated, sessions and shells stay on the old version until you do this. What's running in them carries on, except in ones from a very old InOut, which start again. So do forum, board and notes tabs, unless something is half written there, and a plugin's tab whose program has changed. It asks first, and says how many.", "restart version"},
 	TabHistory:       {"Lists tabs you closed, to reopen one.", "history recent"},
 	ReopenTab:        {"Reopens the tab you closed last.", "undo restore"},
-	RecordFloat:      {"Shows what Claude has done in this session.", "summary plan"},
+	RecordFloat:      {"Shows Claude's record: a summary of this session, its plan and its links. While InOut's token use is low they aren't written by themselves, and r in it writes one.", "summary summarise recap plan"},
 	Timeline:         {"Shows what happened in this session, in order.", "history log events"},
-	SessionDecisions: {"Goes to this session's decisions.", "questions answer"},
+	SessionDecisions: {"Goes to the decisions this session is waiting for you to make.", "questions answer"},
 	ImprovePrompt:    {"Rewrites what you've typed to Claude as a clearer request.", "brief better"},
 	Pins:             {"Lists what you've pinned in this tab.", "saved text"},
 	PinCopied:        {"Pins the text you last copied with the mouse.", "save clipboard"},
-	SideView:         {"Goes to the view beside this session, or back from it.", "panel diagram plan"},
+	SideView:         {"Goes to the side view, a page a session can open beside itself, such as a plan or a diagram, or back from it.", "panel diagram plan"},
 	SplitPane:        {"Puts another tab beside this session, or takes one out.", "pane side by side"},
 
-	SplitLast:    {"Puts the tab you were in last beside this one.", "pane side by side"},
-	SplitMain:    {"Puts this project's main agent beside this session, or takes it out again.", "pane side by side harness"},
+	SplitLast:    {"Puts the tab you were in before this one beside it.", "pane side by side"},
+	SplitMain:    {"Puts the project's harness, the Claude that looks after this project, beside this session, or takes it out again.", "pane side by side"},
 	ShellRight:   {"Opens a new shell in a pane on the right.", "split terminal vertical"},
 	ShellBelow:   {"Opens a new shell in a pane below.", "split terminal horizontal"},
 	ClaudeBeside: {"Opens a new Claude in a pane beside this session.", "split agent"},
-	ResizeLeft:   {"Moves the edge of the pane you're in to the left.", "split resize size wider narrower"},
-	ResizeDown:   {"Moves the edge of the pane you're in down.", "split resize size taller shorter"},
-	ResizeUp:     {"Moves the edge of the pane you're in up.", "split resize size taller shorter"},
-	ResizeRight:  {"Moves the edge of the pane you're in to the right.", "split resize size wider narrower"},
-	FillPanel:    {"Shows only the pane you're in, or all of them again. The columns stay.", "split maximise full"},
+	ResizeLeft:   {"In a split, moves the edge after the pane you're in to the left. In the last pane, it's the edge before it.", "split resize size wider narrower"},
+	ResizeDown:   {"In a split, moves the edge after the pane you're in down. In the last pane, it's the edge before it.", "split resize size taller shorter"},
+	ResizeUp:     {"In a split, moves the edge after the pane you're in up. In the last pane, it's the edge before it.", "split resize size taller shorter"},
+	ResizeRight:  {"In a split, moves the edge after the pane you're in to the right. In the last pane, it's the edge before it.", "split resize size wider narrower"},
+	FillPanel:    {"In a split, the pane you're in takes the room of the others. Again shows them all.", "maximise full zoom"},
 	TakeOutPane:  {"Takes the pane you're in out of the split. Its tab stays open.", "remove close"},
 	EvenPanes:    {"Makes the panes of a split the same size.", "equal balance resize"},
 	LastPane:     {"Goes to the pane you were in before this one.", "split previous toggle"},
-	SwapPrevious: {"Swaps the pane you're in with the one before it.", "split move"},
-	SwapNext:     {"Swaps the pane you're in with the one after it.", "split move"},
+	SwapPrevious: {"Swaps the pane you're in with the one before it, counting left to right and top to bottom. The first swaps with the last.", "split move"},
+	SwapNext:     {"Swaps the pane you're in with the one after it, counting left to right and top to bottom. The last swaps with the first.", "split move"},
 
-	FocusList:    {"Moves the keys to column 2, the list of sessions.", "tabs sidebar"},
-	FocusLeft:    {"Moves the keys to what is on the left.", "pane column move"},
-	FocusDown:    {"Moves the keys to what is below.", "pane column move"},
-	FocusUp:      {"Moves the keys to what is above.", "pane column move"},
-	FocusRight:   {"Moves the keys to what is on the right.", "pane column move"},
+	FocusList:    {"Moves to the list of the project's sessions, so the arrow keys work there. In a narrow window it brings out the projects list, and again puts it away.", "tabs sidebar"},
+	FocusLeft:    {"Moves to the pane or list on the left, so what you type goes there.", "pane column move"},
+	FocusDown:    {"Moves to the pane or list below, so what you type goes there.", "pane column move"},
+	FocusUp:      {"Moves to the pane or list above, so what you type goes there.", "pane column move"},
+	FocusRight:   {"Moves to the pane or list on the right, so what you type goes there.", "pane column move"},
 	CopyMode:     {"Freezes the tab, to move through what it printed and copy from it.", "scroll select text"},
-	Rewind:       {"Steps back through what the tab's screen showed in the last ten minutes, drawn over since or not.", "past earlier history undo replay time"},
-	Zoom:         {"Hides the columns so the session fills the window, or brings them back.", "zoom full screen maximise"},
-	ArrangePanes: {"Resizes, swaps or takes out the panes of a split.", "size move"},
-	ToggleMotion: {"Turns animation on or off.", "moving"},
-	ToggleTheme:  {"Changes between light and dark.", "colours mode"},
-	ChangeLayout: {"Changes how the window is laid out.", "columns"},
+	Grab:         {"Puts a letter on each link, file, branch, commit and command on screen. Press its letter to copy one, or the capital to type it into the session.", "hints pick url path hash branch labels"},
+	Rewind:       {"Freezes the tab and steps back through what its screen showed in the last ten minutes, also what has been drawn over since.", "rewind past history undo replay time"},
+	Zoom:         {"Hides the lists of projects and sessions so the session fills the window, or brings them back.", "full screen maximise"},
+	ArrangePanes: {"Resizes, swaps or takes out the panes of a split with one key each, until you press esc.", "size move"},
+	ToggleMotion: {"Whether things slide and spin in the window. It's Animation in Settings.", "motion moving"},
+	ToggleTheme:  {"Changes between light and dark now. To follow your computer instead, turn on \"Switch with light and dark mode\" in Settings.", "colours mode"},
+	ChangeLayout: {"Makes the list of projects a narrow strip, or wide again. It's Projects list in Settings.", "compact"},
 	Themes:       {"Lists the themes, to pick or change one.", "colours look"},
 
 	ReloadSettings: {"Reads settings.json again, after you've changed it by hand.", "file refresh"},
 	SaveSetup:      {"Saves your settings, themes, agents and roles as one file.", "export backup computer"},
-	LoadSetup:      {"Loads settings, themes, agents and roles from a file.", "import restore computer"},
+	LoadSetup:      {"Shows what a setup file would change, and loads its settings, themes, agents and roles if you say yes.", "import restore computer"},
 	UndoSetup:      {"Puts back what you had before the last setup you loaded.", "revert import"},
 }

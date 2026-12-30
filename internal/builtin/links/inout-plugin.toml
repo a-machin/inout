@@ -27,6 +27,7 @@ groups = [{ id = "urls", label = "URLs" }, { id = "files", label = "Files" }]
 id = "links.show"
 title = "Links"
 list = "links.list"
+agents = true
 
 [[keys]]
 key = "prefix l"

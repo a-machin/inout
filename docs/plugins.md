@@ -109,6 +109,8 @@ inputSchema = "schemas/tally_send.json"
 | `commands.space` | string | no | One of its space ids. Running the command opens that space tab on the focused tab, or hides it if it's showing, without the plugin being asked |
 | `commands.list` | string | no | One of its list ids. Running the command drops that list straight away, from rows the window already has. A command has at most one of `panel`, `space` and `list` |
 | `commands.typed` | string | no | Offers the command as the palette's last row once something is typed there, as `<typed>: “what you typed”` (`"✳ Ask Claude"`). Enter on that row, or `ctrl+s` anywhere in the palette for the first such row, runs it with what was typed as `text` in `command/run`. One line, at most 30 characters. Not with `panel`, `space` or `list` |
+| `commands.agents` | true or false | no | `true` says an agent may run the command without the person being asked, when they ask an agent for it. Installing the plugin, or an update that marks another command, says so and asks. Left out, InOut asks each time. Mark only what reads or is easily undone. With `list`, the agent gets the rows as text and the list doesn't open. Not with `panel` or `space`, which agents can't run |
+| `commands.agentsText` | string | no | What an agent has to give when it runs the command (`"the line to add"`), sent as `text` in `command/run`. An agent can't run it without. One line, at most 30 characters. Not with `panel`, `space` or `list` |
 | `[[keys]]` | array | no | Keys for its commands |
 | `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`, with the modifiers in any order) or `prefix ` and a key for after the prefix (`prefix T`). A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab. `bar ` and a key (`bar p`), for the tab bar InOut had before its columns, is still accepted and does nothing |
 | `keys.command` | string | yes | One of its own command ids |
@@ -473,13 +475,13 @@ The first twelve are about the plugin's own commands, panels, popups, lists, inp
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question) | none |
+| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question). When an agent runs it, `tab` is that agent's tab, `window` is empty and `text` is what `agentsText` asked for | none |
 | `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own Asks list: give it back in `tab/goto`) | none |
-| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
+| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` (empty when an agent is reading the list) | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for an Ask's question) | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`; `prompt` when it went as a prompt; `again` when it had gone before and was queued again) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped. `dropped`: Claude didn't take them, so they can be queued again) | none |

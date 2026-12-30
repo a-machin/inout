@@ -8,7 +8,7 @@ This is stage 1: going back on one tab. A track along the bottom with marks for 
 
 ## What it does
 
-`ctrl+b ]`, or "Rewind this tab" in the palette, freezes the session's screen. The bar says when the screen shown is from ("40 s ago, 14:03:22").
+`ctrl+b ]`, or "See what this tab showed earlier" in the palette, freezes the session's screen. The bar says when the screen shown is from ("40 s ago, 14:03:22").
 
 - Left and right go a screen back and forward, and so does the wheel. Up and down go 10 seconds, `pgup` and `pgdn` a minute, `home` to the earliest kept and `end` to the newest.
 - Enter puts copy mode's cursor on that screen, and a mouse drag copies from it.
@@ -62,7 +62,7 @@ Measured on an M3 Pro that was busy with other sessions' tests, with a made-up p
 For Ash to change:
 
 - Ten minutes, 4 MB a tab, 100 MB in all.
-- `]` after the prefix, beside copy mode's `[`. The prefix menu has no room for another line at 80 by 24, so the two share one.
+- `]` after the prefix, beside copy mode's `[`. The prefix menu has no room for another line at 80 by 24, so it shares the side view's (`v ]`), as copy mode's has the letters.
 - It opens on now, and left goes back, rather than going back one at once.
 - Every tab is kept, shells too, and there's no setting to turn it off, as it costs too little to need one.
 - Leaving the tab, or changing the window's size, ends it, as with copy mode.

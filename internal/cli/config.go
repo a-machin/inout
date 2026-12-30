@@ -317,15 +317,16 @@ func (c configCmd) agreedToLoad(plan setupfile.Plan) (own, yes bool, err error) 
 			roles.WriteString("\n\n--- " + r.What + " ---\n" + strings.TrimSpace(r.Text))
 		}
 	}
-	return c.agreed("Load this setup?", strings.TrimSpace(said.String()), roles.String(), "load it")
+	return c.agreed("Load this setup?", strings.TrimSpace(said.String()), roles.String(), "The roles show in full at v.", "load it")
 }
 
 // agreed is agreedUnlessOwn for the settings folder. more is what only shows at
-// a key.
-func (c configCmd) agreed(title, body, more, yes string) (bool, bool, error) {
+// a key, and at says so.
+func (c configCmd) agreed(title, body, more, at, yes string) (bool, bool, error) {
 	q := question{Title: title, Body: body, Yes: yes}
 	if more != "" {
 		q.Whole = body + more
+		q.Body += "\n\n" + at
 	}
 	own, ok, err := agreedUnlessOwn(context.Background(), c.tab, q, c.computer.ConfigDir)
 	if !own && !ok && strings.Count(body, "\n") > longQuestion {
@@ -387,7 +388,7 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 	}
 	for _, f := range back.Texts {
 		if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
-			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes.")
+			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes. One that mentions a password, key or token isn't shown, but InOut can miss one.")
 			break
 		}
 	}
@@ -398,9 +399,9 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 		in.heading("Changed since the setup was loaded: " + strings.Join(back.Edited, ", ") + ". Undoing it takes those changes out too.")
 	}
 	for _, f := range back.Texts {
-		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(f.Now))
+		files.WriteString("\n\n--- " + f.What + " ---\n" + strings.TrimSpace(setupfile.FileSaid(f.What, f.Now)))
 	}
-	return c.agreed("Undo the last setup loaded?", strings.TrimRight(said.String(), "\n"), files.String(), "undo it")
+	return c.agreed("Undo the last setup loaded?", strings.TrimRight(said.String(), "\n"), files.String(), "What comes back shows at v.", "undo it")
 }
 
 func (c configCmd) undo() int {

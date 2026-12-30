@@ -270,6 +270,13 @@ func (m *Model) placeGroupRow(g placeGroupLine, w int) string {
 func (m *Model) placeListLine(line placeLine, w int) string {
 	p, t := m.settingsPage, m.theme
 	base := lipgloss.NewStyle()
+	if line.note != "" {
+		say := " " + line.note
+		if first, _, more := strings.Cut(say, ". "); more && ansi.StringWidth(say) > w {
+			say = first
+		}
+		return fitStyled(base.Foreground(t.Muted).Render(ansi.Truncate(say, w, "…")), w, base)
+	}
 	if line.row < 0 {
 		heading := line.heading
 		if heading == groupProject {
@@ -690,6 +697,12 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	switch {
 	case m.canPutBack(r):
+		if !l.stacked && placeFactW+ansi.StringWidth(r.usual)+len(back)+4 > w { // the button goes under it
+			fact(usually, r.usual, "")
+			b, hit := button(placeFactW, back, func(m *Model) tea.Cmd { m.settingsBack(); return nil })
+			add(strings.Repeat(" ", placeFactW)+b, hit)
+			break
+		}
 		value := ansi.Truncate(r.usual, max(w-placeFactW-len(back)-4, 1), "…")
 		b, hit := button(placeFactW+ansi.StringWidth(value)+2, back, func(m *Model) tea.Cmd { m.settingsBack(); return nil })
 		fact(usually, value, "  "+b, hit)

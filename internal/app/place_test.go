@@ -117,7 +117,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 		t.Errorf("a click left %s", data)
 	}
 	h.m.placeGroup(groupChanged)
-	wantSaid(t, "with none changed", pageText(t, h), "MAIN SETTINGS AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
+	wantSaid(t, "with nothing changed", pageText(t, h), "MAIN SETTINGS AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
 }
 
 // Going into a setting makes letters keys, and esc comes back out.
@@ -166,7 +166,7 @@ func TestTypingANumber(t *testing.T) {
 
 func TestTypingText(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Open files to edit with")
+	goToRow(t, h, "Program for editing files")
 	h.press("enter", "ctrl+u")
 	typeText(h, "code -w")
 	h.press("enter")
@@ -181,7 +181,7 @@ func TestTypingText(t *testing.T) {
 	if v := fileValue(t, path, "edit"); v != "" {
 		t.Fatalf("empty wrote %s", v)
 	}
-	wantSaid(t, "empty", foot(t, h), `"Open files to edit with" can't be empty`)
+	wantSaid(t, "empty", foot(t, h), `"Program for editing files" can't be empty`)
 	h.press("esc", "esc", "esc") // vim: to normal, then asked, then out
 	if h.m.settingsPage.input != nil || !h.m.placeShowing() {
 		t.Error("esc should only leave the box")

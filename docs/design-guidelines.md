@@ -50,6 +50,16 @@ The rules InOut's window follows, so that something new behaves like what's alre
 20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
 21. **Nothing starts a Claude but A asking for it.** A row that offers to waits for enter or a click, and moving onto it does nothing.
 
+## Names and values
+
+Somebody who has never used InOut should know from a row in Settings, help or the palette what it is and what changing it does.
+
+- **A name says what happens**, in words from outside InOut: "Update tab to the newest InOut", not "Reload tab". Changing one keeps the old name in `oldLabels` (`internal/keys/keys.go`) or in the setting's `Find`, so it still finds the row. Names in settings.json and action names never change.
+- **Harness and float are names.** A description that uses one says what it is: the harness is the Claude that looks after a project, or all of them, and a float is a pop-up shell.
+- **Call the lists the projects list and the sessions list**, never column 1 and column 2, which only this file and the code use. A session is one running Claude or shell. Say tab only for what takes any kind of tab.
+- **A value is never "none" or "-".** Say what there isn't ("no key") or what happens ("never"), short enough to be whole at 160 columns.
+- `TestNamesMakeSenseToSomebodyNew`, `TestEverySettingIsInPlainWords` and `TestNoValueIsNone` hold these.
+
 ## Headings
 
 22. **A repo's heading in column 1 is its own project, not a label over it.** It's bold and in the repo's colour, and the project isn't listed again underneath. In any other list the project comes first in its repo and looks different from the others.

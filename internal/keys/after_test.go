@@ -121,14 +121,14 @@ func TestTheMenuFollowsTheKeys(t *testing.T) {
 		lines map[string]string // by key
 	}{
 		"one of a pair":            {map[string]string{"next-tab": "prefix j"}, map[string]string{"j": "Session: j p = next, previous"}},
-		"a pair that lost one":     {map[string]string{"forum": "prefix n"}, map[string]string{"n": "Project: n = forum", "p": "Session: p = previous tab"}},
+		"a pair that lost one":     {map[string]string{"forum": "prefix n"}, map[string]string{"n": "Project: n = forum", "p": "Session: p = previous session"}},
 		"a number moved":           {map[string]string{"go-to-tab-1": "prefix !"}, map[string]string{"!": "Session: ! 2-9 = go to session"}},
 		"a number taken":           {map[string]string{"zoom": "prefix 9"}, map[string]string{"1": "Session: 1-8 = go to session"}},
-		"an arrow moved":           {map[string]string{"focus-up": "prefix U"}, map[string]string{"U": "View: ← ↓ U → = focus a block"}},
+		"an arrow moved":           {map[string]string{"focus-up": "prefix U"}, map[string]string{"U": "View: ← ↓ U → = go to an area"}},
 		"one of two for the same":  {map[string]string{"zoom": "prefix /"}, map[string]string{":": "Global: : = palette"}},
 		"one with no key till now": {map[string]string{"toggle-theme": "prefix T"}, map[string]string{"T": "View: T = toggle light an…"}},
 		"the palette's own":        {map[string]string{"palette": "prefix ;"}, map[string]string{":": "Global: : ; = palette", ";": "Global: : ; = palette"}},
-		"shift and tab":            {map[string]string{"project-picker": "prefix j"}, map[string]string{"j": "Global: j ⇧tab = projects, last"}},
+		"shift and tab":            {map[string]string{"project-picker": "prefix j"}, map[string]string{"j": "Global: j ⇧tab = projects, back"}},
 	} {
 		km := Resolve(own(tc.own))
 		for k, want := range tc.lines {

@@ -66,7 +66,8 @@ type Options struct {
 	Now func() time.Time
 }
 
-// reconnectFor is how long the app keeps trying to reach a server that went away.
+// reconnectFor is how long the app tries to reach a server that went away before
+// it says it can't. It goes on trying (see keepTrying).
 const reconnectFor = 10 * time.Second
 
 type mode int
@@ -88,6 +89,7 @@ const (
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
+	modeGrab                      // letters are on what can be copied (grab.go)
 )
 
 type linkState int
@@ -105,7 +107,9 @@ type Model struct {
 	moves        int // A's moves on this connection (protocol.Message.Asked)
 	connect      func(context.Context) (Server, error)
 	reconnectFor time.Duration
-	link         linkState
+	// keepTryingEvery is how often it tries after that.
+	keepTryingEvery time.Duration
+	link            linkState
 
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
@@ -248,6 +252,7 @@ type Model struct {
 	// tab, those on their live screens left out.
 	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
+	grab       *grabbing  // the letters on what can be copied, while they're up
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
 	sentShrink int        // the columns the last show took off the tab for the gutter
@@ -412,6 +417,7 @@ type confirmation struct {
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
 	other             string    // the body v puts in place of this one, "" for none
+	whole             bool      // v has
 	opened            time.Time // when a command's opened, whatever has been typed at it since
 	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, or a command's was last typed at, for the dead time on its keys
@@ -442,7 +448,7 @@ func New(srv Server, o Options) *Model {
 		now = time.Now
 	}
 	m := &Model{
-		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
+		srv: srv, connect: o.Connect, reconnectFor: reconnectFor, keepTryingEvery: keepTryingEvery,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
@@ -520,7 +526,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		place.on = false // the lines of a past screen aren't a place in the history
 	}
 	held := m.paletteHeld(msg)
+	grabbed := m.grab != nil
 	cmd := m.update(msg)
+	m.syncGrab()       // before anything asks what has the keys
 	m.placeFormsBack() // whether or not there's work to start
 	follow := func() {
 		if c := m.themesFollow(); c != nil {
@@ -551,6 +559,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.boxTyped("")
 	case serverMsg, reconnectedMsg:
 		m.keysGone(was)
+	}
+	if grabbed {
+		m.grabGone(msg)
 	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
@@ -636,7 +647,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange || m.mode == modeGrab {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -687,7 +698,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			m.askTyped() // only an answer takes it away, and a paste isn't one
@@ -853,6 +864,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+		if len(m.backHeld) > 0 { // sent whenever it's back, it could be long after, and without the rest
+			m.notice = "InOut was away too long, so what you typed for it was dropped"
+		}
+		m.backHeld, m.backOver = nil, nil
+		return m.keepTrying()
 	case linkOpenedMsg:
 		m.linkOpened(msg)
 	case toastGoneMsg:

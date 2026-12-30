@@ -6,13 +6,13 @@
       "type": "string"
     },
     "agent": {
-      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
+      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. \"New Claude\" always starts Claude, and so does a project's harness, the Claude that looks after it.",
       "title": "Agent for new sessions",
       "type": "string"
     },
     "archiveAfterHours": {
       "default": 24,
-      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. The project InOut makes for each code repo never moves. 0 is \"never\".",
+      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. The project a repo gets when you add a main agent to it never moves.",
       "maximum": 720,
       "minimum": 0,
       "title": "Archive projects",
@@ -39,7 +39,7 @@
       "description": "Raise it if project names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this. It doesn't change the narrow strip, which a window under 140 wide has whatever you choose.",
       "maximum": 60,
       "minimum": 27,
-      "title": "Width of the projects column",
+      "title": "Width of the projects list",
       "type": "integer"
     },
     "column2Width": {
@@ -47,7 +47,7 @@
       "description": "The list of a project's sessions and other tabs. Raise it if names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this.",
       "maximum": 80,
       "minimum": 28,
-      "title": "Width of the sessions column",
+      "title": "Width of the sessions list",
       "type": "integer"
     },
     "contextWindows": {
@@ -56,8 +56,8 @@
         "type": "integer"
       },
       "default": {},
-      "description": "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, pick its size or type one, such as 200k or 1M. Only the percentage changes.",
-      "title": "Model sizes for the % full",
+      "description": "The percentage beside a session is how full its conversation is, out of what its model can hold. InOut assumes 200,000 tokens (short pieces of words), or 1 million where it can tell. If that's wrong for a model, pick its size or type one, such as 200k or 1M. Only the percentage changes.",
+      "title": "How much a model can hold",
       "type": "object"
     },
     "edit": {
@@ -65,12 +65,12 @@
       "items": {
         "type": "string"
       },
-      "title": "Open files to edit with",
+      "title": "Program for editing files",
       "type": "array"
     },
     "frames": {
       "default": "focused",
-      "description": "\"Every panel\" gives each one a box. Otherwise only the one you're typing in has a box, and the columns sit on a shaded background. On the settings page, focused is \"the panel in use\", all is \"every panel\".",
+      "description": "\"Every panel\" gives each one a box. Otherwise only the one you're typing in has a box, and the lists on the left sit on a shaded background. On the settings page, focused is \"the panel in use\", all is \"every panel\".",
       "enum": [
         "focused",
         "all"
@@ -83,10 +83,10 @@
       "properties": {
         "freshAfterMinutes": {
           "default": 30,
-          "description": "The harness is the Claude at the top level that you ask about all your projects. Leave it this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said. 0 is \"each time you open it\".",
+          "description": "The main harness is the Claude that looks after all your projects. Leave it alone this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said. At 0 it does that every time you open it.",
           "maximum": 1440,
           "minimum": 0,
-          "title": "Start a new harness conversation",
+          "title": "Start the harness afresh",
           "type": "integer"
         }
       },
@@ -97,7 +97,7 @@
       "properties": {
         "day": {
           "default": "monday",
-          "description": "When Claude looks back at your week. If the computer is off then, it happens when InOut next starts. Counts only while weekly improvements are on.",
+          "description": "The day Claude looks back at your week and suggests changes to its instructions. If the computer is off then, it happens when InOut next starts. Counts only while weekly suggestions are on.",
           "enum": [
             "monday",
             "tuesday",
@@ -107,25 +107,25 @@
             "saturday",
             "sunday"
           ],
-          "title": "Day for weekly improvements",
+          "title": "Day for weekly suggestions",
           "type": "string"
         },
         "enabled": {
           "default": true,
           "description": "Once a week, a Claude session looks back at your other sessions and suggests changes to the files that tell Claude how to work, such as CLAUDE.md. Nothing changes until you accept it.",
-          "title": "Weekly improvements",
+          "title": "Weekly suggestions for instructions",
           "type": "boolean"
         },
         "excerpts": {
           "default": false,
           "description": "With yes, the Claude that looks back at your week also reads short lines you typed, with names, numbers and unusual words taken out. With no, it sees counts, what kind of thing went wrong, and the names of folders, tools, commands and scripts, but none of your words.",
-          "title": "Weekly improvements use your words",
+          "title": "Weekly suggestions read your typing",
           "type": "boolean"
         },
         "time": {
           "default": "09:00",
-          "description": "When it starts that day, such as 09:00 or 17:30. Counts only while weekly improvements are on.",
-          "title": "Time for weekly improvements",
+          "description": "When Claude starts to look back at your week that day, such as 09:00 or 17:30. Counts only while weekly suggestions are on.",
+          "title": "Time for weekly suggestions",
           "type": "string"
         }
       },
@@ -154,7 +154,7 @@
         },
         "delayMs": {
           "default": 300,
-          "description": "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 is one second. 0 is \"no wait\".",
+          "description": "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 ms is one second. 0 is \"no wait\".",
           "maximum": 2000,
           "minimum": 0,
           "title": "Wait before the shortcut list",
@@ -174,17 +174,17 @@
     },
     "layout": {
       "default": "full",
-      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring out the full list (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
+      "description": "How wide the list of projects on the left is. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and the percentage that says how full each session's conversation is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring out the full list (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
       "enum": [
         "full",
         "compact"
       ],
-      "title": "Projects column",
+      "title": "Projects list",
       "type": "string"
     },
     "lineNumbers": {
       "default": "copy",
-      "description": "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"When scrolled back\" is also while you select text with the keyboard. On the settings page, copy is \"when scrolled back\", off is \"never\".",
+      "description": "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"Scrolled back\" shows them while you look back through a session or select text with the keyboard. On the settings page, copy is \"scrolled back\", off is \"never\".",
       "enum": [
         "copy",
         "always",
@@ -201,13 +201,13 @@
     },
     "model": {
       "default": "",
-      "description": "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project or role that names its own agent doesn't use this.",
+      "description": "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. \"New Claude\" uses it only while the agent for new sessions is Claude. A project or role with an agent of its own doesn't.",
       "title": "Model for new sessions",
       "type": "string"
     },
     "motion": {
       "default": "auto",
-      "description": "Whether columns slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion. On the settings page, auto is \"same as computer\".",
+      "description": "Whether the lists slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion. On the settings page, auto is \"same as computer\".",
       "enum": [
         "auto",
         "on",
@@ -227,7 +227,7 @@
         },
         "needsYou": {
           "default": true,
-          "description": "It has stopped partway: it asked you a question or for permission, called you over, or needs a decision. A question at the end of an ordinary reply usually comes as \"finishes\" instead. Counts only where desktop notifications are on.",
+          "description": "It has stopped partway: it asked you a question or for permission, turned purple in the list to call you, or needs a decision. A question at the end of an ordinary reply usually comes as \"finishes\" instead. Counts only where desktop notifications are on.",
           "title": "Notify when a session needs you",
           "type": "boolean"
         },
@@ -298,7 +298,7 @@
     },
     "scrollback": {
       "default": 10000,
-      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs already open take a change when InOut next restarts.",
+      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs that are open already get this when InOut next starts.",
       "maximum": 100000,
       "minimum": 1000,
       "title": "How far back you can scroll",
@@ -311,7 +311,7 @@
     },
     "sleepAfterHours": {
       "default": 0,
-      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. It never stops one that's working, waiting for you or still running something, nor main agents, shells and agents other than Claude. 0 is \"never\".",
+      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. Type a number of hours, or 0 for never. It never stops one that's working, waiting for you or still running something, nor harnesses (the Claudes that look after your projects), shells and agents other than Claude.",
       "maximum": 168,
       "minimum": 0,
       "title": "Put sessions to sleep",
@@ -388,7 +388,7 @@
     },
     "tokenUse": {
       "default": "high",
-      "description": "What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. You can still ask for a summary. What your own sessions use doesn't change, and that's usually far more.",
+      "description": "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
       "enum": [
         "low",
         "high"
@@ -403,11 +403,11 @@
       "type": "boolean"
     },
     "view": {
-      "description": "What opens when you choose View on a file Claude offers you, or open a piece of text you pinned to a tab. Type a program and its options, such as less. The -R in nvim -R guards against changing the file by accident.",
+      "description": "What opens when you choose View on a file Claude offers you, or open a piece of text you pinned to a tab. Type a program and its options, such as less. After vi or nvim, -R guards against changing the file by accident.",
       "items": {
         "type": "string"
       },
-      "title": "Open files to read with",
+      "title": "Program for reading files",
       "type": "array"
     },
     "vim": {
@@ -418,7 +418,7 @@
     },
     "wheelLines": {
       "default": 3,
-      "description": "Claude, and other programs that handle the mouse themselves, decide their own scrolling. This is how far InOut's lists, a shell's earlier output, and programs such as less move at each step of the wheel.",
+      "description": "How far InOut's lists, a shell's earlier output, and programs such as less move at each step of the wheel. Claude, and other programs that handle the mouse themselves, decide their own scrolling.",
       "maximum": 20,
       "minimum": 1,
       "title": "Mouse wheel speed",

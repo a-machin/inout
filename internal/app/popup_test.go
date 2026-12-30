@@ -305,7 +305,7 @@ func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 	}
 	// What's cut comes off the end: at 73x25 the first two columns are whole.
 	lines := popupLines(t, menuWindow(t, 73, 25, "", info))
-	for _, it := range []keys.MenuItem{{Shown: "I", Label: "improvements"}, {Shown: "S", Label: "project harness"}, {Shown: `\`, Label: "project float"}} {
+	for _, it := range []keys.MenuItem{{Shown: "I", Label: "suggestions"}, {Shown: "S", Label: "project harness"}, {Shown: `\`, Label: "project float"}} {
 		if !hasItem(lines, it) {
 			t.Errorf("%q isn't in the popup:\n%s", it.Label, strings.Join(lines, "\n"))
 		}

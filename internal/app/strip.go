@@ -51,7 +51,7 @@ func (m *Model) barText() (string, bool) {
 	case m.link == linkReconnecting:
 		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
-		return "Can't reach InOut's server. q closes this window, then run inout again.", true
+		return "Can't reach InOut's server. Still trying. q closes this window.", true
 	case m.dropWords() != "":
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
@@ -87,7 +87,7 @@ func (m *Model) barScrolled() string {
 // has a text in place of its hints, or a mode that takes the whole bar.
 func (m *Model) barToItself() bool {
 	switch m.mode {
-	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeArrange:
+	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide, modeArrange, modeGrab:
 		return true
 	}
 	_, ok := m.barText()
@@ -152,6 +152,8 @@ func (m *Model) barLead() (text, gap string) {
 		parts = append(parts, m.splitSideAsks(mode, plain))
 	case modeArrange:
 		parts = append(parts, mode.Render(m.arrangeSays()))
+	case modeGrab:
+		parts = append(parts, mode.Render(m.grabSays()))
 	case modeOffer:
 		parts = append(parts, mode.Render("Offer"))
 	case modePluginPopup:
@@ -351,6 +353,15 @@ func shortKey(k string) string {
 		return k // a modifier with no sign: leave it whole
 	}
 	return out + parts[len(parts)-1]
+}
+
+// keySigns says what shortKey's signs are, as the keyboard has them.
+func keySigns(goos string) string {
+	alt, super := "alt", "super"
+	if goos == "darwin" {
+		alt, super = "option", "cmd"
+	}
+	return "^ is ctrl, ⇧ shift, ⌥ " + alt + ", ⌘ " + super + ". ^b is ctrl+b."
 }
 
 // appLabel is the app's name: at the right of column 1's foot, and at

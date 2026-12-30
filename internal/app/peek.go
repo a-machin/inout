@@ -92,12 +92,8 @@ func (f *peekFloat) View(m *Model, w, h int) string {
 	now := m.now()
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
 	what := underState(t, inner)
-	a := accountOf(t)
-	if what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
-	}
 	if what == "" {
-		what = a.Summary
+		what = m.accountWords(t)
 	}
 	for _, line := range wrapTo(what, inner, 3) {
 		body = append(body, " "+text.Render(line))

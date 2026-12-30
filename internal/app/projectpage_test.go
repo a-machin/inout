@@ -121,7 +121,7 @@ func TestProjectPageSaysWhereEachValueComesFrom(t *testing.T) {
 	wantSaid(t, "the list", text, "ITS OWN", "FROM THE MAIN SETTINGS")
 	wantSaid(t, "agent", ownRow(t, h, "Agent for new sessions"), "* Agent", "codex")
 	wantSaid(t, "notify", ownRow(t, h, "Desktop notifications"), "  Desktop", "off")
-	wantSaid(t, "archive", ownRow(t, h, "Archive projects"), "after 24 idle hours")
+	wantSaid(t, "archive", ownRow(t, h, "Archive projects"), "after 24 hours idle")
 	if strings.Index(text, " Agent ") > strings.Index(text, "FROM THE MAIN") || strings.Index(text, "Desktop notifications") < strings.Index(text, "FROM THE MAIN") {
 		t.Errorf("under the wrong heading:\n%s", text)
 	}
@@ -138,11 +138,11 @@ func TestProjectPagePutsOneBack(t *testing.T) {
 	v.Main = float64(48)
 	h := projectPage(t, v)
 	goToRow(t, h, "Put sessions to sleep")
-	wantSaid(t, "under it", foot(t, h), "Without it after 48 idle hours, from the main settings")
+	wantSaid(t, "under it", foot(t, h), "Without it after 48 hours idle, from the main settings")
 	h.press("enter", "ctrl+u", "enter")
 	wantSet(t, h, "sleepAfterHours", "", true)
 	projectSays(t, h, "p", ofMain("sleepAfterHours", float64(48)))
-	wantSaid(t, "once back", ownRow(t, h, "Put sessions to sleep"), "  Put sessions to sleep", "after 48 idle hours")
+	wantSaid(t, "once back", ownRow(t, h, "Put sessions to sleep"), "  Put sessions to sleep", "after 48 hours idle")
 	h.press("u")
 	if got := h.srv.take(); len(got) != 0 {
 		t.Errorf("u on one that isn't its own sent %+v", got)
