@@ -6,6 +6,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // budgetWindow is a window on a session of project p.
@@ -63,4 +64,25 @@ func TestTheSessionBlockSaysWhyItStopped(t *testing.T) {
 		t.Errorf("it doesn't say:\n%s", out)
 	}
 	golden(t, h, "usage-budget")
+}
+
+// In a short block the budget has one row, and none while the session asks
+// something, which matters more.
+func TestTheBudgetLineGivesWay(t *testing.T) {
+	draw := func(tab protocol.TabInfo) string {
+		tab.ProjectID = "p"
+		projects := []protocol.ProjectInfo{{ID: "p", Name: "Recipe app", Budget: "The week is at 85%. Stopped by your budget."}}
+		var out []string
+		for _, l := range blockLines(theme.Default(), sessionFacts{Tab: tab, Now: sessionNow, Projects: projects}, 34, 5) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := draw(textBoxTab()); !strings.Contains(got, "The week is at 85%") || strings.Contains(got, "\nyour budget") {
+		t.Errorf("in 5 rows:\n%s", got)
+	}
+	asks := withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", "Drop the old box?" })
+	if got := draw(asks); strings.Contains(got, "The week") || !strings.Contains(got, "Drop the old box?") {
+		t.Errorf("asking, in 5 rows:\n%s", got)
+	}
 }

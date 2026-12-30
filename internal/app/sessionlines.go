@@ -532,7 +532,17 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		tail = append(tail, last)
 	}
 	if b := budgetOf(f.Projects, t.ProjectID); b != "" {
-		head = append(head, plain(b, 2, text)...)
+		// In a short block it gives way to what the session asks.
+		rows := 2
+		if h < budgetRoom {
+			rows = 1
+			if t.NeedsYou != "" || t.Look != "" {
+				rows = 0
+			}
+		}
+		if rows > 0 {
+			head = append(head, plain(b, rows, text)...)
+		}
 	}
 
 	// What it's for: its summary, else what A last asked.

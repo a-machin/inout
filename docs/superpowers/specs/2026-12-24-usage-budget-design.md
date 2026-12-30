@@ -37,7 +37,7 @@ It's built on Finish up and stop (`finish-up-and-stop`), which does the graceful
 
 - `c` on Finish up and stop's page lets them carry on, and the budget doesn't stop them again that week.
 - Raising the budget lets them carry on too, and the new figure counts. That starts only those the budget stopped, not any Ash stopped himself, and changing how it stops starts none. With "finish up first", raising it by a point or two may still leave it reached, as it stops 2 points early.
-- When the week resets nothing starts by itself. The page stays until he lets them carry on.
+- When the week resets the sessions it stopped don't start by themselves. One that was waiting for something (`inout wait`) is woken then, if what it waited for has happened. The page stays until he lets them carry on.
 
 ## Who is asked first
 
