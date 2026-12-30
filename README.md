@@ -421,6 +421,8 @@ Two goes at one job aren't marked as having [changed the same place](#claude-in-
 
 "Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
+Or tell any session "finish up and stop". It asks InOut, which asks you in its window, with how many are working and what it costs, and nobody is told until you press `y`. The session you told is one of them. "Let them carry on" works the same way.
+
 Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed to a Claude, and nothing is ever closed.
 
 Another agent, such as Codex, can't be told part way through a turn. InOut types the request there as its turn ends, and it gets one more turn to commit in. The page names any it couldn't ask: one that never says what it's doing, one with something half typed in it, or one whose turn failed or that you may have stopped with `esc`. Letting them carry on works the same way, and a session you've given something else since isn't told. A project's usage budget is for your Claude plan, so it only stops Claude sessions.
@@ -1265,7 +1267,7 @@ A terminal app started from one of InOut's tabs can count as being in that tab. 
 
 This guards against a mistake, or an agent that has been misled. It isn't a wall. An agent that can run commands runs as you, so a program that cuts itself off from its tab looks like one of your own.
 
-Updating a tab or all of them, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on leaves out sessions in a project that you or its budget asked to stop: only you can start those.
+Updating a tab or all of them, having every working session [finish up and stop](#finish-up-and-stop) or letting them carry on, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on after a sign-in or a limit leaves out sessions in a project that you or its budget asked to stop. Letting everyone carry on, which you're asked about too, starts those that had been told to finish up.
 
 ### How main agents do it
 
