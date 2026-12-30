@@ -21,7 +21,7 @@ Ash's yes had two conditions.
 
 It goes backwards by itself, as nothing is remembered but the last test run: each look works the stage out again. An edit after a pass is `build`, and a failing run after `passed` is `test`.
 
-`passed` isn't called "ready to merge", because most runs are narrowed. The block says how many tests: "Passed: the 12 tests it ran passed on what's committed · 14:02".
+`passed` isn't called "ready to merge", because most runs are narrowed. The block says how many tests: "Passed at 14:02: the 12 tests it ran passed on what's committed".
 
 ## How it knows
 

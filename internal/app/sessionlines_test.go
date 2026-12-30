@@ -570,8 +570,11 @@ func stagedTab() protocol.TabInfo {
 }
 
 func TestTheBlockSaysHowFarAlong(t *testing.T) {
-	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 80); got[2] != "Passed: the 12 tests it ran passed on what's committed · 10:02" {
+	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 80); got[2] != "Passed at 10:02: the 12 tests it ran passed on what's committed" {
 		t.Errorf("%q", got[2])
+	}
+	if got := lineTexts(sessionFacts{Tab: stagedTab(), Now: sessionNow}, 33); got[2] != "Passed at 10:02: the 12 tests it" || got[3] != "ran passed on what's committed" {
+		t.Errorf("33 wide: %q", got[2:4])
 	}
 	for _, stage := range []string{"", "a later InOut's"} {
 		tab := withTab(stagedTab(), func(t *protocol.TabInfo) { t.Stage = stage })
@@ -593,7 +596,7 @@ func TestStageGivesWayToAQuestion(t *testing.T) {
 				out = append(out, l.text())
 			}
 			got := strings.Join(out, "\n")
-			if !strings.Contains(got, "Which colour?") || strings.Contains(got, "Passed: ") != want {
+			if !strings.Contains(got, "Which colour?") || strings.Contains(got, "Passed at ") != want {
 				t.Errorf("%d rows:\n%s", h, got)
 			}
 		}

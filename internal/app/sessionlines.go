@@ -438,18 +438,28 @@ const shortBlock = 10
 // stageNames is each stage as the Session block says it.
 var stageNames = map[string]string{stage.Plan: "Planning", stage.Build: "Building", stage.Test: "Testing", stage.Passed: "Passed", stage.Batch: "In a batch", stage.In: "In main"}
 
-// stageLine is how far along a session is and why, "Building: 3 files not
-// committed, no test run seen", nil when it has no stage.
-func stageLine(th theme.Theme, f sessionFacts) styledLine {
+// stageLines is how far along a session is and why, "Building: 3 files not
+// committed, no test run seen", over at most rows rows, nil when it has no stage.
+func stageLines(th theme.Theme, f sessionFacts, w, rows int) []styledLine {
 	name := stageNames[f.Tab.Stage]
 	if name == "" {
 		return nil
 	}
-	why := cleanWhole(f.Tab.StageWhy)
+	label, why := name, cleanWhole(f.Tab.StageWhy)
 	if f.Tab.StageAt > 0 {
-		why += " · " + clockTime(f.Tab.StageAt, f.Now)
+		label += " at " + clockTime(f.Tab.StageAt, f.Now)
 	}
-	return styledLine{{text: name + ": ", style: lipgloss.NewStyle().Foreground(th.Text)}, {text: why, style: lipgloss.NewStyle().Foreground(th.Muted)}}
+	label += ": "
+	muted := lipgloss.NewStyle().Foreground(th.Muted)
+	var out []styledLine
+	for i, r := range wrapTo(label+why, w, rows) {
+		if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+			out = append(out, styledLine{{text: label, style: lipgloss.NewStyle().Foreground(th.Text)}, {text: rest, style: muted}})
+			continue
+		}
+		out = append(out, styledLine{{text: r, style: muted}})
+	}
+	return out
 }
 
 // blockLines is what the Session block says about a session, at most h
@@ -552,8 +562,11 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		head = append(head, state)
 	}
 	asks := t.NeedsYou != "" || t.Look != ""
-	if s := stageLine(th, f); len(s) > 0 && (h >= shortBlock || !asks) {
-		head = append(head, s)
+	switch {
+	case h >= shortBlock && !asks:
+		head = append(head, stageLines(th, f, w, 2)...)
+	case h >= shortBlock || !asks:
+		head = append(head, stageLines(th, f, w, 1)...)
 	}
 	// In a short block it gives way: its rows are never cut, and what the
 	// session asks would be.

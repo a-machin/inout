@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -595,15 +596,36 @@ func TestNeverFurtherThanTheEvidence(t *testing.T) {
 	}
 }
 
-// BenchmarkLook is one look at this repo's own worktree, when it's run in one.
+// BenchmarkLook is one look at the worktree it's run in, with a changed file or
+// without, and the processor time git takes for it.
 func BenchmarkLook(b *testing.B) {
-	root := Worktree(".")
+	here, err := os.Getwd()
+	if err != nil {
+		b.Fatal(err)
+	}
+	root := Worktree(here)
 	if root == "" {
 		b.Skip("not in a worktree")
 	}
-	for b.Loop() {
-		if _, err := Look(context.Background(), root, time.Time{}, true); err != nil {
+	used := func() time.Duration {
+		var r syscall.Rusage
+		if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &r); err != nil {
 			b.Fatal(err)
 		}
+		return time.Duration(r.Utime.Nano() + r.Stime.Nano())
+	}
+	for name, do := range map[string]func() error{
+		"Look": func() error { _, err := Look(context.Background(), root, time.Time{}, true); return err },
+		"Tree": func() error { _, err := Tree(context.Background(), root); return err },
+	} {
+		b.Run(name, func(b *testing.B) {
+			before := used()
+			for b.Loop() {
+				if err := do(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64((used()-before).Milliseconds())/float64(b.N), "cpu-ms/op")
+		})
 	}
 }
