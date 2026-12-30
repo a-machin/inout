@@ -15,13 +15,15 @@ function stopWatching(): void {
 
 /** In an InOut tab, (re)starts the loop for this session; outside InOut (no INOUT_TAB_ID) does nothing. */
 async function watch($: EngineInterface, session: string | undefined): Promise<void> {
-  if (!session || !(await $.env.get('INOUT_TAB_ID'))) {
+  const tab = await $.env.get('INOUT_TAB_ID')
+  if (!session || !tab) {
     return
   }
+  const socket = await $.env.get('INOUT_SOCKET')
   stopWatching()
   const controller = new AbortController()
   current = controller
-  void watchLoop($, session, turn, controller.signal)
+  void watchLoop($, session, turn, controller.signal, socket ? { socket, tab } : undefined)
 }
 
 /** Puts what InOut's pane sends this session in as a prompt. */

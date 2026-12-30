@@ -160,6 +160,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.startImprove() // before accept: it adds a call
 	srv.wg.Add(1)
 	go srv.accept(ln)
+	streams := srv.listenForStreams(socket)
 
 	how, why := stopRestart, ""
 	select {
@@ -175,6 +176,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.leaving()
 	}
 	ln.Close()
+	if streams != nil {
+		streams.Close()
+	}
 	// Every plugin is told to shut down, and has gone, before the tabs are
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
@@ -454,11 +458,12 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
-	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
-	watchersBack time.Time          // until then hooks leave visible deliveries to the watchers (see handOver)
-	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
-	ranPlugins   map[string]bool    // the plugins last seen running (startedShown); under mu
-	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
+	watchers     watchers                              // the Claude sessions waiting to be sent visible deliveries (watch.go)
+	watchersBack time.Time                             // until then hooks leave visible deliveries to the watchers (see handOver)
+	mayStream    func(conn net.Conn, tab string) error // stands in for streamsTo's check in tests
+	focusSent    map[*client]string                    // the bar tab each window was last said to be on; under mu
+	ranPlugins   map[string]bool                       // the plugins last seen running (startedShown); under mu
+	floatClaudes map[string]string                     // each float's Claude as its owner's record shows it (claudeKey); under mu
 
 	// plugMu guards what plugins have pushed: decorations by tab, plugin
 	// and slot, the popups waiting by id and by tab, the lists' rows by
@@ -1020,6 +1025,7 @@ func (s *Server) addClient(nc net.Conn) bool {
 	}
 	s.nextID++
 	c := newClient(s, nc, fmt.Sprintf("client-%d", s.nextID))
+	c.order = s.nextID
 	s.clients[c] = true
 	s.wg.Add(1)
 	s.mu.Unlock()

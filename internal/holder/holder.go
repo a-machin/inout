@@ -113,12 +113,10 @@ func programEnv(base []string, id, serverSocket string) []string {
 	for _, kv := range base {
 		switch k, v, _ := strings.Cut(kv, "="); k {
 		case "CLAUDE_CODE_PLUGIN_DIRS":
-			// Kept, with InOut's mod added once at the end.
-			if v != "" && slices.Contains(filepath.SplitList(v), pluginDirs) {
-				pluginDirs = v
-			} else if v != "" {
-				pluginDirs = v + string(os.PathListSeparator) + pluginDirs
-			}
+			// Kept, with InOut's mod added once at the end, in place of any
+			// other build's: a Claude with two would be given everything twice.
+			dirs := slices.DeleteFunc(filepath.SplitList(v), claudeplugin.Ours)
+			pluginDirs = strings.Join(append(dirs, pluginDirs), string(os.PathListSeparator))
 			continue
 		case "TERM", "COLORTERM", "FLOATTERM_TAB_ID", "NVIM", "INOUT_TAB_ID", "INOUT_SOCKET":
 			continue
@@ -155,6 +153,10 @@ func Run(o Options) error {
 	defer os.Remove(o.Socket)
 	defer ln.Close()
 
+	// The server has put it there, unless that's another build with another mod.
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		fmt.Fprintf(os.Stderr, "inout hold: couldn't write InOut's Claude mod to %s: %v\n", claudeplugin.Dir(), err)
+	}
 	cmd := exec.Command(o.Argv[0], o.Argv[1:]...)
 	cmd.Dir = o.Cwd
 	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, o.Inout)
