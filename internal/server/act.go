@@ -383,7 +383,7 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 	}
 	// A yes was to this call as it was then, and a tab's number or a name may
 	// be another's by now.
-	if agreed, yes := s.yesTo.Load(op + " " + caller); yes && !bytes.Equal(agreed.(json.RawMessage), raw) {
+	if agreed, yes := s.yesTo.Load(op + " " + caller); yes && !bytes.Equal(agreed.(givenYes).args, raw) {
 		return nil, errChangedMeanwhile
 	}
 	out, err := s.calls[op](caller, raw)

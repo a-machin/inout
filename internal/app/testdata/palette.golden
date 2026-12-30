@@ -15,6 +15,7 @@
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs you                                                                         ^⇧g │         │
 │         │ Carry on stopped sessions later                                                                  │         │
+│         │ Try a job several ways                                                                           │         │
 │         │ Stop project at % of account usage                                                               │         │
 │         │ Back from what needs you                                                                    ^b G │         │
 │         │ Decisions this session waits on                                                             ^b i │         │
@@ -22,7 +23,6 @@
 │         │ Toggle light and dark                                                                            │         │
 │         │ Wide or narrow projects list                                                                     │         │
 │         │ Group sessions by stage                                                                          │         │
-│         │ Switch project                                                                              ^b o │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

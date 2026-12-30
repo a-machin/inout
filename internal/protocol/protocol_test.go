@@ -41,6 +41,8 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeMouse, Tab: "a", Mouse: &MouseEvent{Kind: MouseMotion}},
 		{Type: TypeScreen, Tab: "a", Rows: 1, Lines: map[int]string{0: "x"}, WantsMouse: true},
 		{Type: TypeHistory, ID: "h1", Tab: "a", From: 10, Count: 50, Plain: true},
+		{Type: TypeRewind, ID: "r1", Tab: "a", Rewind: &Rewind{Step: 7, By: -1, Ms: -10000}},
+		{Type: TypeRewind, ID: "r1", Tab: "a", Rewind: &Rewind{Step: 6, Oldest: 1, Newest: 7, At: 1700000000000, Cols: 80, Rows: []string{"x", ""}}},
 		{Type: TypeNew, Kind: "shell", Argv: []string{"zsh", "-l"}, Cwd: "/tmp", Name: "x"},
 		{Type: TypeNew, ID: "f1", Kind: "shell", FloatShell: true, Project: "ab-616", Tab: "a"},
 		{Type: TypeShell, Tab: "s", Project: "ab-616"},

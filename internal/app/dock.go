@@ -591,7 +591,7 @@ func (m *Model) dockWheel(msg tea.MouseWheelMsg) bool {
 	s := m.screens[m.dock.tab]
 	up := msg.Button == tea.MouseWheelUp
 	if s != nil && s.wantsWheel && m.dockHas() && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
-		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: m.dock.tab, Up: up, X: msg.X - area.X, Y: msg.Y - area.Y, Mod: int(msg.Mod)})
+		m.toProgram(m.dock.tab, protocol.Message{Type: protocol.TypeWheel, Up: up, X: msg.X - area.X, Y: msg.Y - area.Y, Mod: int(msg.Mod)})
 	}
 	return true
 }

@@ -38,6 +38,11 @@ type questionArgs struct {
 	// now is how things stand as it's asked, put after Body. It may change
 	// before the answer without that being to something else (see callOrAsk).
 	now string
+	// about is what a yes to it is to, for a call that checks that again as it
+	// runs (see saidYesTo).
+	about any
+	// after is what Whole has below Body and now, for one with both.
+	after string
 	// stays is that it has no time limit.
 	stays bool
 	// Own has a command the user typed themselves answered askOwn, with no
@@ -332,7 +337,7 @@ func (s *Server) usersShell(id string, pid int) bool {
 		return false // it has closed, or isn't back yet after a restart
 	}
 	r := tab.Record
-	return (r.Kind == "shell" || r.Kind == "command") && !r.PluginsOwn() && r.OpenedBy == nil && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
+	return (r.Kind == "shell" || r.Kind == "command") && !r.PluginsOwn() && r.OpenedBy == nil && r.Server == "" && !r.Sent && !otherAgent(tab) && !underAnAgent(pid, tab)
 }
 
 // runners are what a script is often run with, so they say nothing of what it is.

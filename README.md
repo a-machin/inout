@@ -257,6 +257,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `h` | Put a letter on each link, file, branch, commit and command on screen, to copy it or type it in |
 | `z` | Hide or show both lists |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
+| `]` | See what the tab's screen showed earlier |
 
 #### Split
 
@@ -385,6 +386,35 @@ Closing a session that's answering, or archiving its project, waits for the answ
 
 It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these out. The cheap case hasn't been seen for real yet: the one real run cost about 60,000 after an exit and resume, and a conversation that size is reckoned at about 4,000 when it's all cached. So InOut keeps what each one used. The Session block says it under the answers ("asked at 15:40 · about 4,000 tokens"), the record has the counts, and neither says anything when they can't be read. How the weekly limit weighs cached reads isn't known. With [`tokenUse`](#settings-and-state) on `low` nobody is asked by itself, and with the setting on the block says so.
 
+## Several goes at one job
+
+For a job that could go several ways: "I don't know if I want the filter as a float, a row or a page. I'd know in five seconds if I could see all three." InOut starts two to four sessions on it, each told to go about it differently in a folder and branch of its own, and shows what they came to side by side.
+
+**It costs about as many times one session as there are goes.** So it's worth it for something small, or for something larger once you know where it should go and only the way there is open. Nothing starts a set by itself. An agent's is always asked about first, a main agent's too, and with [`tokenUse`](#settings-and-state) on `low` the question says so.
+
+**To start one yourself**, pick "Try a job several ways" in the palette. Give it a short name, the job, and the ways. Three stock ways are filled in to type over: the smallest change, the cleanest design and the boldest version. Clear one for fewer. `enter` says what it will start, what that costs, how many sessions are working already and how much of the week you've used, and `y` starts it. `esc` closes the form and keeps what you typed.
+
+**An agent** runs `inout goes start`. It has to say that one go is small, or for a large job give your own words on the direction. The question shows you which, so you can see if it's right.
+
+The goes start from the last commit of the session you're in. Work there that isn't committed isn't in them, and the question says so when there is any.
+
+"Compare the ways a job was tried" in the palette shows them, in the session panel. Each has a card with its state, lines added and taken out, its last test run and its branch. While a session works its card has the end of its screen. Once it has finished, the card has a picture in text of what it made, when there's something to look at, and then what it says is good and bad about going that way. A narrow window shows one card at a time.
+
+| Key | What it does |
+|---|---|
+| `←` `→` or `1` to `4` | goes to a card |
+| `↑` `↓` | scrolls it |
+| `p` | picks it, or takes the pick off, then asks whether to close the others |
+| `x` | asks that again |
+| `enter` | goes to the session |
+| `r` | looks at git and the replies again |
+| `tab` | goes to the next job, when there are several |
+| `esc` | closes the page |
+
+Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and the tab history opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
+
+Two goes at one job aren't marked as having [changed the same place](#claude-in-a-tab), as they do that on purpose. A set more than a week old with none of its sessions open is forgotten when the next one starts.
+
 ## Finish up and stop
 
 "Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
@@ -443,6 +473,33 @@ Every wait but a time needs `--for`, so the session is always woken: it happened
 The Session block says what it's waiting for and until when. Closing a session that waits, or that another waits for, asks first and says so. "Tell this session to stop waiting" in the palette ends it, and the session is told.
 
 "What sessions are waiting for" in the palette, or a click on that line in the Session block, shows every wait as a tree, with what frees the most sessions at the top. `enter` goes to a session and `x` ends its wait.
+
+## Dev servers
+
+Each project can have a list of the programs it needs running, such as its site. InOut runs each one once, and the project's sessions share it, so three sessions don't start three copies on three ports.
+
+| Command | What it does |
+| --- | --- |
+| `inout dev` | Lists the project's servers: whether each is up, where, and from which folder and commit |
+| `inout dev start web` | Gives the one that's running. If none is, starts it from the checkout you're in and waits up to a minute for it to answer |
+| `inout dev restart web` | Stops it, and starts it from the checkout you're in |
+| `inout dev stop web` | Stops it |
+| `inout dev add web --port 5173 -- npm run dev` | Puts it on the list, once you've said yes. `--folder site` runs it in a folder of the checkout, and `--url` is for a site that isn't at `http://localhost:<port>` |
+| `inout dev remove web` | Takes it off the list, when it isn't running |
+
+One server runs one checkout's code, and everything says which. A session in another worktree is told the server isn't running its code, and can move it there with `restart`. When others are using it, InOut asks you before it's stopped, restarted or its tab closed by an agent, and says who is. Whoever has asked for it with `start` or `restart` is using it, you too; looking at the list isn't. Archiving a project closes its servers with the rest of it.
+
+InOut only starts a command you've said yes to, exactly as it was then and in that folder. The question shows both in full. A changed command is asked about again, and so is another folder, such as another worktree, the first time the server runs there, also when you start it yourself. Adding one is always asked about, in your own shell too, as a Makefile or a git hook could be what runs it. Letters that could pass for others are shown as codes, and ones that can't be seen are refused.
+
+A yes isn't to what the files in the folder say: `npm run dev` runs whatever that folder's `package.json` has by then, and a session that can edit the folder can change it. Nor is any of this a wall: it guards against mistakes, and an agent that was talked into something, but an agent with a shell runs as you. InOut keeps your yes in `dev-servers.json`, which nothing protects from a program that runs as you: one that edits the file is believed when InOut next restarts.
+
+It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
+
+The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
+
+A session in a project with a server you've said yes to is told their names as it starts, and again after `/clear` or a compact, in at most 60 tokens. With `tokenUse` on `low` it isn't told, and SERVERS says so.
+
+The list is `servers.json` in the project's folder. What you've agreed to and what's running are in `dev-servers.json` in the state folder.
 
 ## Mouse
 
@@ -734,6 +791,43 @@ The prefix then `h` puts a letter on every link, file, branch, commit and comman
 | `esc` or `q` | Leave |
 
 The lowest things get the first letters. There are 25, so on a busy screen only the lowest 25 things have one, and the bar says how many there were. It goes by the text alone: a file that isn't there gets a letter too, and one cut short with `…` doesn't. A command takes its whole line, so a file inside one has no letter of its own. To open a link instead, use the links list (the prefix then `l`).
+
+### Rewinding the screen
+
+Scrolling back has what scrolled off the top, but not what was drawn over, and Claude draws over its screen all the time. The prefix then `]`, or "See what this tab showed earlier" in the palette, freezes the tab and steps back through what its screen showed in the last ten minutes. The bar says when each one is from ("40 s ago, 14:03:22").
+
+| Key | Action |
+| --- | --- |
+| `left` / `right`, or the wheel | A screen back or forward |
+| `up` / `down` | 10 seconds back or forward |
+| `pgup` / `pgdn` | A minute back or forward |
+| `home` / `end` | The earliest kept, the newest |
+| Enter | Copy mode's cursor, on the screen shown. A mouse drag copies from it too |
+| `esc` | Back to now, or from copy mode's cursor back to stepping |
+
+Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
+
+Only `esc` goes back to now, and no letter does, so typing at a past screen by mistake doesn't send the rest of the word to the program. Copying goes back to now too, and then typing pauses for a moment, as the next Enter may still have been for the past screen: what you type or paste in the first second goes nowhere, and the bar says so.
+
+A few things to know about leaving:
+
+- `esc` again within 750 ms of the last one is ignored, as it's probably held down or pressed twice. To send the program an `esc`, wait a moment first. That goes for another session you click straight after too.
+- If the window stalls for 750 ms while you hold `esc` down, one repeat of it can still reach the program.
+- The prefix goes back to now at once. If what you press after it leaves you at the same session or the strip under it, typing pauses for a second, as you may think the past screen is still up. So going into the strip this way and answering straight away loses the first keys.
+- The prefix pressed twice goes back to now and sends the prefix to the program, as it does at any other time. Typing pauses after that too, so in tmux, say, wait a second before the next key.
+
+How far back it goes depends on how much was drawn:
+
+| | Goes back |
+| --- | --- |
+| A quiet tab | Ten minutes |
+| One Claude at work | About nine and a half minutes |
+| 50 tabs all at work at once | Nearly eight minutes, as they share the room |
+| A program that changes every row many times a second | Half a minute or so |
+
+At the earliest screen the bar says how long ago it was, and "the end: earlier ones have gone" when there were others before it.
+
+Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when you run `clear` or `reset` on its own in a zsh that InOut started, when the tab closes, when its program ends, when you update the tab to the newest InOut and when InOut restarts. Clearing the screen another way (`ctrl+l`, `clear && something`, an alias of your own, over SSH or in another shell) leaves them for their ten minutes. So after clearing a password away, rewind to check it has gone. A window that's showing a past screen when `clear` runs in another window keeps that one up until you step or leave. If the computer's clock is put back by more than a few seconds, they all go.
 
 ## What a shell ran
 
@@ -1052,7 +1146,9 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
+| `inout goes start --name <name> --way <way> --way <way> --size small\|large "<the job>"` | Starts two to four sessions on one job, each going about it differently, once you've said yes (see [Several goes at one job](#several-goes-at-one-job)). `inout goes list` says how they're getting on and which you picked |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
+| `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |
@@ -1380,7 +1476,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 

@@ -572,6 +572,9 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 				if about := s.aboutNote(t.Record); about != "" {
 					notes = append(notes, about)
 				}
+				if dev := s.devNote(t.Record); dev != "" {
+					notes = append(notes, dev)
+				}
 				texts = append(notes, texts...)
 			}
 		}

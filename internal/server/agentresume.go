@@ -147,7 +147,7 @@ func (ts *Tabs) leftShell(rec store.TabRecord) store.TabRecord {
 	if rec.LastRan != "" {
 		rec.LastRan, rec.RanBefore = "", rec.LastRan
 	}
-	rec.Kind, rec.Argv, rec.AgentSession = "shell", ts.shellArgv(), ""
+	rec.Kind, rec.Argv, rec.AgentSession, rec.Server = "shell", ts.shellArgv(), "", ""
 	return rec
 }
 
