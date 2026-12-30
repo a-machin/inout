@@ -119,6 +119,9 @@ var commandWords = map[string]words{
 	"notes.refresh":     {"Writes Claude's record of this session, a short summary of it, again now.", "summary update"},
 }
 
+// OtherWords is what else people would call a, as Settings finds it by.
+func (a Action) OtherWords() string { return actionWords[a].find }
+
 var actionWords = map[Action]words{
 	TopHarness:    {"Opens the main harness, the Claude that looks after all your projects, over what you're doing. Again closes it.", "main agent top"},
 	GlobalFloat:   {"Opens or closes the global float, a pop-up shell for what belongs to no project. It also has the main harness, notifications and Settings, each in its own tab.", "popup overlay terminal"},

@@ -1451,3 +1451,20 @@ func TestPaletteLeavesOutWhatCantWork(t *testing.T) {
 		t.Error("the top level is offered a budget")
 	}
 }
+
+// An action is found by other words for it too, below those named that.
+func TestPaletteFindsByOtherWords(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	for query, want := range map[string]keys.Action{"dashboard": keys.Overview, "kanban": keys.GroupByStage, "do not disturb": keys.FocusProject, "holi": keys.Away} {
+		h.m.openPalette(false)
+		typeText(h, query)
+		if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == want }) {
+			t.Errorf("%q doesn't find %q", query, want.Label())
+		}
+	}
+	h.m.openPalette(false)
+	typeText(h, "away")
+	if res := h.m.paletteResults(); len(res) == 0 || !strings.Contains(strings.ToLower(res[h.m.paletteBest(res)].label), "away") {
+		t.Errorf("the best for \"away\" is %+v", res)
+	}
+}
