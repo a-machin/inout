@@ -205,6 +205,13 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
+		if a.IfEmpty { // before the user is asked about it for nothing
+			if own, err := s.projectRaw(p, a.Name); err != nil {
+				return nil, err
+			} else if own != nil {
+				return nil, errSetAlready
+			}
+		}
 		if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
 			return nil, err
 		}

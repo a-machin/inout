@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -231,16 +232,42 @@ func (s *Server) pressEsc(id string) {
 	}
 }
 
+// budgetWould is what checkBudgets would do in project once its budget is to, 0
+// for none, and finish that sessions finish up first: stop those working now, or
+// let those it has stopped carry on. unsure is that there's no usage to tell by,
+// so it may stop them.
+func (s *Server) budgetWould(project string, to int, finish bool) (stops, starts, unsure bool) {
+	u, unseen := s.usageNow()
+	now := s.now().Unix()
+	s.budgets.mu.Lock()
+	defer s.budgets.mu.Unlock()
+	st, stopped := s.budgets.stops[project]
+	if to == 0 {
+		return false, stopped && !st.Lifted, false
+	}
+	if unseen != "" {
+		return false, false, !stopped || st.Lifted || now >= st.Resets
+	}
+	reached := u.Week >= budgetAt(to, finish)
+	switch {
+	case !stopped || !sameWeek(st.Resets, u.Resets):
+		return reached, false, false
+	case st.Lifted:
+		return reached && to != st.Budget, false, false
+	}
+	return false, !reached && to > st.Budget, false
+}
+
 // askBudget puts an agent's change to p's budget to the user when it spends more
 // of their usage, which raising it or taking it away does, or can stop their
-// sessions: a first one, one the week has reached, and any change to how it
+// sessions: a first one, one that stops them now, and any change to how it
 // stops. to is the new budget, 0 for none, and finish that sessions finish up
 // first. The error is why it isn't to go ahead.
 func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error {
 	was, wasFinish := s.budgetSet(p.ID)
 	u, unseen := s.usageNow()
-	reached := to != 0 && unseen == "" && u.Week >= budgetAt(to, finish)
-	stopped := s.budgetToLetGo(p.ID)
+	stops, starts, unsure := s.budgetWould(p.ID, to, finish)
+	stay := !stops && !starts && to != 0 && unseen == "" && u.Week >= budgetAt(to, finish)
 	var q questionArgs
 	switch {
 	case was == to && (finish == wasFinish || to == 0):
@@ -254,29 +281,36 @@ func (s *Server) askBudget(ask asker, p work.Project, to int, finish bool) error
 	case to > was:
 		q = questionArgs{Title: fmt.Sprintf("Raise the budget of %s to %d%%?", p.Name, to), Yes: "raise it",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would go on until %d%%.", was, to)}
+		if stops || stay {
+			q.Body = fmt.Sprintf("Its sessions stop at %d%% of the week now. They would stop at %d%%.", was, to)
+		}
 	case to == was:
 		q = questionArgs{Title: fmt.Sprintf("Change how the budget of %s stops its sessions?", p.Name), Yes: "change it",
 			Body: fmt.Sprintf("They stop at %d%% of the week.", to)}
-	case stopped || unseen == "" && !reached:
+	case !stops && !unsure:
 		return nil // lower, and it stops nothing now
 	default:
 		q = questionArgs{Title: fmt.Sprintf("Lower the budget of %s to %d%%?", p.Name, to), Yes: "lower it",
 			Body: fmt.Sprintf("Its sessions stop at %d%% of the week now. They would stop at %d%%.", was, to)}
 	}
-	if to != 0 {
-		if finish {
-			q.Body += " Each finishes its step, commits and leaves a file."
-		} else {
-			q.Body += " Each is paused where it is, as esc does."
-		}
+	switch {
+	case to == 0:
+	case finish && to > budgetClose:
+		q.Body += fmt.Sprintf(" From %d%% each finishes its step, commits and leaves a file.", to-budgetClose)
+	case finish:
+		q.Body += " Each finishes its step, commits and leaves a file."
+	default:
+		q.Body += " Each is paused where it is, as esc does."
 	}
 	switch {
-	case stopped && (to == 0 || to > was && unseen == "" && !reached):
+	case starts:
 		q.Body += " Those it has stopped carry on."
-	case reached && !stopped:
-		q.Body += " That much has gone already, so those working now stop at once."
-	case to != 0 && unseen != "" && !stopped:
-		q.Body += " InOut can't see your usage yet, so that may be at once."
+	case stops:
+		q.Body += fmt.Sprintf(" The week is at %d%%, so those working now stop straight away.", int(u.Week))
+	case unsure:
+		q.Body += " InOut can't see your usage yet, so that may be straight away."
+	case stay && to > was:
+		q.Body += fmt.Sprintf(" The week is at %d%%, so those it has stopped stay stopped.", int(u.Week))
 	}
 	switch answer, err := ask(q); {
 	case err != nil:
@@ -319,7 +353,11 @@ func (s *Server) askBudgetChange(ask asker, p work.Project, name string, text *s
 	case strings.EqualFold(name, budgetHow):
 		how := ""
 		if text != nil {
-			how = strings.TrimSpace(*text)
+			v, err := settings.ParseProject(name, *text)
+			if err != nil {
+				return nil
+			}
+			how, _ = v.(string)
 		} else if len(raw) > 0 && json.Unmarshal(raw, &how) != nil {
 			return nil
 		}
@@ -344,15 +382,6 @@ func (s *Server) budgetStoppedAt(project string) (at time.Time, stopped bool) {
 	// With every session stopped nothing gives the new week's first figure, so
 	// the old week's end is what ends it.
 	return time.Unix(0, st.At), stopped && !st.Lifted && now < st.Resets
-}
-
-// budgetToLetGo reports whether taking project's budget away starts what it
-// stopped, which it does after its week too.
-func (s *Server) budgetToLetGo(project string) bool {
-	s.budgets.mu.Lock()
-	defer s.budgets.mu.Unlock()
-	st, stopped := s.budgets.stops[project]
-	return stopped && !st.Lifted
 }
 
 // budgetTo is the budget that text, or for an undo raw, asks for. ok is false

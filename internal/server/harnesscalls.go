@@ -1457,10 +1457,17 @@ func (s *Server) closeMains() {
 	}
 	s.closingMu.Unlock()
 	s.holdMu.Lock()
-	held := maps.Clone(s.holds)
+	ask := map[string]*closingHold{}
+	for id, h := range s.holds { // these wait no longer
+		if h.sure {
+			mains[id] = h.why
+		} else {
+			ask[id] = h
+		}
+	}
 	s.holdMu.Unlock()
-	for id, h := range held { // these wait no longer
-		if _, why := s.wentOn(id, h); why == "" || h.sure {
+	for id, h := range ask {
+		if _, why := s.wentOn(id, h); why == "" {
 			mains[id] = h.why
 		}
 	}

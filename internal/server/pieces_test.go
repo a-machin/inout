@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -150,6 +151,11 @@ func TestClosingQuestionsNeedAYesInAnothersTab(t *testing.T) {
 		t.Errorf("one stopped with esc gave %q, asked %+v", fail, asked)
 	}
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Done })
+	srv.spend.Set(spend.Low)
+	if _, asked, fail := yesCall(t, srv, "act", stranger, askYes, args); len(asked) != 0 || fail == "" {
+		t.Errorf("on low it gave %q, asked %+v", fail, asked)
+	}
+	srv.spend.Set(spend.High)
 	if _, asked, fail := yesCall(t, srv, "act", stranger, askYes, args); len(asked) != 1 || fail != "" || !srv.answering(ts.Get(id).Record) {
 		t.Errorf("a yes gave %q, asked %+v", fail, asked)
 	}
@@ -171,13 +177,19 @@ func TestANullWaitIsLeftOut(t *testing.T) {
 // user has given it something else to do.
 func TestAHeldTabWithNewWorkOutlivesTheServer(t *testing.T) {
 	srv, ts, id, hook := answeringOne(t)
-	if !srv.closeSoon(id, whyWindow, nil, false, nil) {
-		t.Fatal("closed under it")
-	}
 	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
 	hook(claude.Event{Name: "UserPromptSubmit", Prompt: "now the till"})
-	srv.closeMains()
-	if ts.Get(id) == nil {
-		t.Error("it closed under the user's new work")
+	for _, sure := range []bool{false, true} { // sure is that its project was archived
+		srv.holdMu.Lock() // as it's in the moment before its own watcher looks
+		srv.holds = map[string]*closingHold{id: {why: whyWindow, sure: sure}}
+		srv.holdMu.Unlock()
+		srv.closeMains()
+		ts.mu.Lock()
+		e := ts.tabs[id] // gone once its program has ended
+		closes := e == nil || e.hungUp
+		ts.mu.Unlock()
+		if closes != sure {
+			t.Errorf("sure %v: closes %v", sure, closes)
+		}
 	}
 }

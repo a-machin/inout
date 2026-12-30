@@ -199,12 +199,12 @@ func TestAnAgentCantStopAProjectWithABudgetUnasked(t *testing.T) {
 		args string
 		says string
 	}{
-		"a first one":            {"", "", 40, `"name":"weekBudget","value":"1"`, "stop at once"},
+		"a first one":            {"", "", 40, `"name":"weekBudget","value":"1"`, "stop straight away"},
 		"a first one, far off":   {"", "", 40, `"name":"weekBudget","value":"90"`, "Its sessions stop once 90%"},
 		"a first one, if empty":  {"", "now", 40, `"name":"weekBudget","value":"1","ifEmpty":true`, "as esc does"},
-		"lowered to where it is": {"85", "now", 40, `"name":"weekBudget","value":"40"`, "stop at once"},
+		"lowered to where it is": {"85", "now", 40, `"name":"weekBudget","value":"40"`, "stop straight away"},
 		"lowered, usage unseen":  {"85", "now", 0, `"name":"weekBudget","value":"60"`, "can't see your usage"},
-		"now it finishes sooner": {"85", "now", 84, `"name":"weekBudgetStop","value":"finish"`, "stop at once"},
+		"now it finishes sooner": {"85", "now", 84, `"name":"weekBudgetStop","value":"finish"`, "stop straight away"},
 		"how it stops":           {"85", "finish", 40, `"name":"weekBudgetStop","value":"now"`, "as esc does"},
 		"how, cleared":           {"85", "now", 84, `"name":"weekBudgetStop","clear":true`, "finishes its step"},
 	} {
@@ -233,6 +233,57 @@ func TestAnAgentCantStopAProjectWithABudgetUnasked(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What an agent's change to a budget would do is asked about as it is: after last
+// week's stop, after the user let the project carry on, and where nothing starts.
+func TestWhatTheBudgetQuestionSays(t *testing.T) {
+	later := time.Now().Add(48 * time.Hour)
+	for name, c := range map[string]struct {
+		set  func(srv *Server, project string)
+		args string
+		says string // "" for not asked
+	}{
+		"last week's stop, nothing seen since": {func(srv *Server, _ string) {
+			at := later.Add(time.Hour)
+			srv.setClock(func() time.Time { return at })
+		}, `"name":"weekBudget","value":"1"`, "may be straight away"},
+		"lower while it's stopped":  {nil, `"name":"weekBudget","value":"40"`, ""},
+		"raised, but not past it":   {nil, `"name":"weekBudget","value":"55"`, "stay stopped"},
+		"raised past it":            {nil, `"name":"weekBudget","value":"90"`, "carry on"},
+		"if empty, and it isn't":    {nil, `"name":"weekBudget","value":"90","ifEmpty":true`, ""},
+		"a way to stop there isn't": {nil, `"name":"weekBudgetStop","value":"later"`, ""},
+		"lower after carrying on": {func(srv *Server, _ string) { srv.liftBudgets(nil) },
+			`"name":"weekBudget","value":"40"`, "stop straight away"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _, project, one, _ := budgetServer(t, "50", "now")
+			week(t, srv, 60, later)
+			if !srv.budgetStopped(project) {
+				t.Fatal("it isn't stopped")
+			}
+			if c.set != nil {
+				c.set(srv, project)
+			}
+			var asked []questionArgs
+			_, err := srv.settingsCall(one, json.RawMessage(`{"project":"this",`+c.args+`}`), func(q questionArgs) (string, error) {
+				asked = append(asked, q)
+				return askNo, nil
+			})
+			if c.says == "" && len(asked) != 0 || c.says != "" && (len(asked) != 1 || err == nil || !strings.Contains(asked[0].Body, c.says)) {
+				t.Errorf("asked %+v, %v", asked, err)
+			}
+		})
+	}
+	srv, _, project, _, _ := budgetServer(t, "85", "now")
+	week(t, srv, 58, later)
+	p, _ := srv.work.Get(project)
+	srv.askBudget(func(q questionArgs) (string, error) {
+		if !strings.Contains(q.Body, "From 58%") || !strings.Contains(q.Body, "The week is at 58%, so") {
+			t.Errorf("close to it, it says %q", q.Body)
+		}
+		return askNo, nil
+	}, p, 60, true)
 }
 
 // Another project's sessions are none of a budget's business.

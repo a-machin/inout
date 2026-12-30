@@ -113,12 +113,16 @@ func (s *Server) closingRefused(t *Tab, by closingBy) error {
 		return errors.New("is answering them now")
 	case s.isClosing(t.Record.ID):
 		return errors.New("is closing")
-	case by == byAgent && t.Record.Claude.State == claude.Paused:
-		return errors.New("was stopped part way by the user. They can still ask, from the palette")
 	case by == byAgent && (s.finish.about(t.Record.ID) || s.stopsNow(s.carryProject(t.Record))):
 		return errors.New("has been asked to finish up and stop")
+	case by == byAgent && t.Record.Claude.State == claude.Paused:
+		return errors.New("was stopped part way by the user. They can still ask, from the palette")
 	case by == byAgent && sinceDone(t.Record, s.now()) >= closingLate:
 		return errors.New("has been quiet for too long, so asking would read its whole conversation again. The user can still ask, from the palette")
+	case by != byUser && s.spend.Level() == spend.Low:
+		return spend.ErrLow
+	case by != byUser && !hourCache(t.Record.Claude.Transcript):
+		return errors.New("isn't known to be on the one-hour cache, so asking would cost too much")
 	}
 	return nil
 }
@@ -142,9 +146,6 @@ func (s *Server) askClosing(tab string, by closingBy) error {
 		return err
 	}
 	defer permit.Done()
-	if by != byUser && !hourCache(t.Record.Claude.Transcript) {
-		return errors.New("isn't known to be on the one-hour cache, so asking would cost too much")
-	}
 	still := func(r store.TabRecord) bool {
 		if s.isClosing(tab) {
 			return false
