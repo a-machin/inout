@@ -8,7 +8,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // askClosing asks tab's session its closing questions. The server says how that
@@ -68,7 +67,7 @@ func closingLines(f sessionFacts, w int, muted, text lipgloss.Style) []styledLin
 		}
 	}
 	if len(out) == 0 && c.Worked && f.Low {
-		out = append(out, styledLine{{text: "Closing questions · " + spend.Off, style: muted, act: actTokenUse}}.fit(w))
+		out = append(out, styledLine{{text: "Closing questions off: token use is low", style: muted, act: actTokenUse}}.fit(w))
 	}
 	return out
 }

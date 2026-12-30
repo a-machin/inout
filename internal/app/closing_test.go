@@ -37,7 +37,7 @@ func TestClosingAnswersInTheBlock(t *testing.T) {
 	if has(f, "Closing questions") {
 		t.Errorf("says something with nothing to say: %q", lineTexts(f, 60))
 	}
-	if f.Low = true; !has(f, "Closing questions · Off: token use is low") {
+	if f.Low = true; !has(f, "Closing questions off: token use is low") {
 		t.Errorf("%q", lineTexts(f, 60))
 	}
 }
