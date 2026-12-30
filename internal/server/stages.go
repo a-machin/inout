@@ -35,6 +35,7 @@ type stages struct {
 	shown  map[string]stage.Stage
 	heard  map[string]bool // something happened in it since its last look
 	looked map[string]time.Time
+	looker stage.Looker // lookAtStages alone uses it
 }
 
 func (g *stages) of(tab string) stage.Stage {
@@ -105,6 +106,7 @@ func (s *Server) lookAtStages(now time.Time, window bool) bool {
 			}
 		}
 	}
+	g.looker.Forget(in)
 	changed := false
 	set := func(tab string, to stage.Stage) {
 		g.mu.Lock()
@@ -186,7 +188,7 @@ func (s *Server) stageOf(r store.TabRecord, root string) stage.Stage {
 	if r.TestRun != nil {
 		run = *r.TestRun
 	}
-	f, err := stage.Look(ctx, root, time.Unix(r.Created, 0), run.Tree != "")
+	f, err := s.stages.looker.Look(ctx, root, time.Unix(r.Created, 0), run.Tree != "")
 	if errors.Is(err, stage.ErrMoved) {
 		s.stages.look(r.ID) // again, soon
 		return stage.Stage{}

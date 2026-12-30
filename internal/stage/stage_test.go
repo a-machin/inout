@@ -63,6 +63,7 @@ func TestOf(t *testing.T) {
 type repo struct {
 	t          *testing.T
 	main, tree string
+	looker     *Looker // kept from look to look, as InOut's is
 }
 
 func newRepo(t *testing.T) repo {
@@ -71,7 +72,7 @@ func newRepo(t *testing.T) repo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := repo{t, filepath.Join(dir, "recipes"), filepath.Join(dir, "login")}
+	r := repo{t, filepath.Join(dir, "recipes"), filepath.Join(dir, "login"), &Looker{}}
 	if err := os.Mkdir(r.main, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func (r repo) treeNow() string {
 
 func (r repo) stage(run Run) Stage {
 	r.t.Helper()
-	f, err := Look(context.Background(), r.tree, time.Time{}, run.Tree != "")
+	f, err := r.looker.Look(context.Background(), r.tree, time.Time{}, run.Tree != "")
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func TestTheNextPieceStartsAgain(t *testing.T) {
 	r.want(Passed, run, "back on the last")
 	r.git(r.main, "merge", "-q", "--no-ff", "-m", "login", "login-page")
 	r.want(In, run, "merged")
-	f, err := Look(context.Background(), r.tree, time.Now().Add(time.Minute), true)
+	f, err := r.looker.Look(context.Background(), r.tree, time.Now().Add(time.Minute), true)
 	if got := Of(f, run); err != nil || got.Name != Plan {
 		t.Errorf("a session that began since: %+v, %v", got, err)
 	}
@@ -607,6 +608,7 @@ func BenchmarkLook(b *testing.B) {
 	if root == "" {
 		b.Skip("not in a worktree")
 	}
+	var looker Looker
 	used := func() time.Duration {
 		var r syscall.Rusage
 		if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &r); err != nil {
@@ -615,7 +617,7 @@ func BenchmarkLook(b *testing.B) {
 		return time.Duration(r.Utime.Nano() + r.Stime.Nano())
 	}
 	for name, do := range map[string]func() error{
-		"Look": func() error { _, err := Look(context.Background(), root, time.Time{}, true); return err },
+		"Look": func() error { _, err := looker.Look(context.Background(), root, time.Time{}, true); return err },
 		"Tree": func() error { _, err := Tree(context.Background(), root); return err },
 	} {
 		b.Run(name, func(b *testing.B) {

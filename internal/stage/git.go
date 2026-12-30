@@ -144,11 +144,45 @@ func workTree(ctx context.Context, root string, files []string) (string, error) 
 // ErrMoved is that the worktree was committed to as it was looked at.
 var ErrMoved = errors.New("it was committed to meanwhile")
 
+// Looker looks at worktrees, and keeps what git said of each one's commits until
+// it or a branch work is merged into moves. The zero Looker is ready to use, by
+// one goroutine at a time.
+type Looker struct{ kept map[string]*answers }
+
+// answers is what git said, by what it was asked, while a worktree and those
+// branches were at the commits in at.
+type answers struct {
+	at   string
+	said map[string]string
+}
+
+// ask is git in root, answered from a when it was asked before.
+func (a *answers) ask(ctx context.Context, root string, args ...string) (string, error) {
+	key := strings.Join(args, "\x00")
+	if out, ok := a.said[key]; ok {
+		return out, nil
+	}
+	out, err := git(ctx, root, nil, args...)
+	if err == nil {
+		a.said[key] = out
+	}
+	return out, err
+}
+
+// Forget drops what's kept of every worktree but those in roots.
+func (l *Looker) Forget(roots map[string]int) {
+	for root := range l.kept {
+		if roots[root] == 0 {
+			delete(l.kept, root)
+		}
+	}
+}
+
 // Look is what git says of the linked worktree at root, for a session that
 // began at since. The tree of files that aren't committed takes longest, so
 // it's only worked out when tested, there being a run of tests to compare it
 // with, is set.
-func Look(ctx context.Context, root string, since time.Time, tested bool) (Facts, error) {
+func (l *Looker) Look(ctx context.Context, root string, since time.Time, tested bool) (Facts, error) {
 	// The branch whole, as a tag of the same name changes a short one.
 	out, err := git(ctx, root, nil, "rev-parse", "--path-format=absolute", "--git-dir", "HEAD", "HEAD^{tree}", "--symbolic-full-name", "HEAD")
 	said := strings.Split(out, "\n")
@@ -160,6 +194,7 @@ func Look(ctx context.Context, root string, since time.Time, tested bool) (Facts
 	if trunk(f.Branch) || isBatch(f.Branch) {
 		return f, nil
 	}
+	began := moves(gitDir)
 	files, err := changed(ctx, root)
 	if err != nil {
 		return Facts{}, err
@@ -171,7 +206,7 @@ func Look(ctx context.Context, root string, since time.Time, tested bool) (Facts
 		return Facts{}, err
 	}
 	if len(made.commits) > 0 {
-		if err := f.committed(ctx, root, since, made, files); err != nil {
+		if err := f.committed(ctx, l, root, head, since, made, files); err != nil {
 			return Facts{}, err
 		}
 	} else {
@@ -186,27 +221,44 @@ func Look(ctx context.Context, root string, since time.Time, tested bool) (Facts
 		}
 	}
 	// It may have moved on meanwhile, and half of each would be neither.
-	if now, err := git(ctx, root, nil, "rev-parse", "HEAD"); err != nil {
-		return Facts{}, err
-	} else if now != head {
+	if moves(gitDir) != began {
 		return Facts{}, ErrMoved
 	}
 	return f, nil
 }
 
+// moves is the size of the reflog in gitDir, which grows each time the worktree
+// goes to another commit.
+func moves(gitDir string) int64 {
+	info, err := os.Stat(filepath.Join(gitDir, "logs", "HEAD"))
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
 // committed fills in f from the commits made here. Those that are merged count
 // for nothing once there's newer work: only what isn't merged is still going.
-func (f *Facts) committed(ctx context.Context, root string, since time.Time, made log, files []string) error {
-	into, err := gathers(ctx, root)
+func (f *Facts) committed(ctx context.Context, l *Looker, root, head string, since time.Time, made log, files []string) error {
+	into, at, err := gathers(ctx, root)
 	if err != nil {
 		return err
 	}
+	at += head
+	a := l.kept[root]
+	if a == nil || a.at != at {
+		if l.kept == nil {
+			l.kept = map[string]*answers{}
+		}
+		a = &answers{at: at, said: map[string]string{}}
+		l.kept[root] = a
+	}
 	on := func(not ...string) ([]string, error) {
-		args := []string{"rev-list", "--since=" + strconv.FormatInt(made.oldest-86400, 10), "HEAD"}
+		args := []string{"rev-list", "--since=" + strconv.FormatInt(made.oldest-86400, 10), head}
 		if len(not) > 0 {
 			args = append(append(args, "--not"), not...)
 		}
-		out, err := git(ctx, root, nil, append(args, "--")...)
+		out, err := a.ask(ctx, root, append(args, "--")...)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +281,7 @@ func (f *Facts) committed(ctx context.Context, root string, since time.Time, mad
 	}
 	if len(own) > 0 || f.Files > 0 {
 		f.Made = len(own) > 0
-		names, err := changedBy(ctx, root, own)
+		names, err := changedBy(ctx, a, root, own)
 		f.Docs = docs(append(names, files...))
 		return err
 	}
@@ -241,13 +293,13 @@ func (f *Facts) committed(ctx context.Context, root string, since time.Time, mad
 	if own, err = on(); err != nil || len(own) == 0 {
 		return err
 	}
-	names, err := changedBy(ctx, root, own)
+	names, err := changedBy(ctx, a, root, own)
 	if err != nil {
 		return err
 	}
 	f.Made, f.Docs = true, docs(names)
 	if !f.Docs {
-		f.In, err = holds(ctx, root, into)
+		f.In, err = holds(ctx, a, root, head, into)
 	}
 	return err
 }
@@ -261,21 +313,26 @@ func docs(names []string) bool {
 }
 
 // changedBy is the files commits changed. A merge among them lists none.
-func changedBy(ctx context.Context, root string, commits []string) ([]string, error) {
+func changedBy(ctx context.Context, a *answers, root string, commits []string) ([]string, error) {
 	if len(commits) == 0 {
 		return nil, nil
 	}
-	out, err := git(ctx, root, nil, append([]string{"show", "--format=", "--name-only", "--no-renames", "-z"}, commits...)...)
+	out, err := a.ask(ctx, root, append([]string{"show", "--format=", "--name-only", "--no-renames", "-z"}, commits...)...)
 	return strings.Split(out, "\x00"), err
 }
 
 // gathers is the branches finished work is merged into that root's repo has:
-// main, here and on origin as it was last fetched, and the batches.
-func gathers(ctx context.Context, root string) ([]string, error) {
-	out, err := git(ctx, root, nil, "for-each-ref", "--format=%(refname)",
+// main, here and on origin as it was last fetched, and the batches. at says which
+// commit each is at.
+func gathers(ctx context.Context, root string) (into []string, at string, err error) {
+	out, err := git(ctx, root, nil, "for-each-ref", "--format=%(refname) %(objectname)",
 		"refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/batch-*")
-	refs := strings.Fields(out)
-	return slices.DeleteFunc(refs, func(ref string) bool { return !trunk(short(ref)) && !isBatch(short(ref)) }), err
+	for line := range strings.Lines(out) {
+		if ref, _, _ := strings.Cut(line, " "); trunk(short(ref)) || isBatch(short(ref)) {
+			into = append(into, ref)
+		}
+	}
+	return into, out, err
 }
 
 func short(ref string) string {
@@ -283,11 +340,11 @@ func short(ref string) string {
 }
 
 // holds is the one of into that has everything root is on: main before a batch.
-func holds(ctx context.Context, root string, into []string) (string, error) {
+func holds(ctx context.Context, a *answers, root, head string, into []string) (string, error) {
 	if len(into) == 0 {
 		return "", nil
 	}
-	out, err := git(ctx, root, nil, append([]string{"for-each-ref", "--contains", "HEAD", "--format=%(refname)"}, into...)...)
+	out, err := a.ask(ctx, root, append([]string{"for-each-ref", "--contains", head, "--format=%(refname)"}, into...)...)
 	if err != nil {
 		return "", err
 	}
