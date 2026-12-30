@@ -79,8 +79,8 @@ type Launch struct {
 	Manifest *Manifest
 	DataDir  string
 	LogPath  string // its stderr is appended here
-	// Env is the environment it starts from; INOUT_* variables are always
-	// taken out. nil means os.Environ().
+	// Env is the environment it starts from; INOUT_* variables but
+	// INOUT_DECISIONS_DIR are always taken out. nil means os.Environ().
 	Env      []string
 	Init     InitParams
 	Handlers Handlers
@@ -204,8 +204,12 @@ func Start(l Launch) (*Process, InitResult, error) {
 	return p, res, nil
 }
 
-// pluginEnv is the launch's environment less every INOUT_* variable, plus
-// the plugin's own and its manifest's run.env.
+// decisionsDir is where decisions are kept when it isn't the user's own folder.
+// Without it, a plugin in a trial InOut would use theirs.
+const decisionsDir = "INOUT_DECISIONS_DIR="
+
+// pluginEnv is the launch's environment less every INOUT_* variable but
+// decisionsDir, plus the plugin's own and its manifest's run.env.
 func pluginEnv(l Launch) []string {
 	base := l.Env
 	if base == nil {
@@ -213,7 +217,7 @@ func pluginEnv(l Launch) []string {
 	}
 	var env []string
 	for _, kv := range base {
-		if !strings.HasPrefix(kv, "INOUT_") {
+		if !strings.HasPrefix(kv, "INOUT_") || strings.HasPrefix(kv, decisionsDir) {
 			env = append(env, kv)
 		}
 	}
