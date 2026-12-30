@@ -85,7 +85,7 @@ func TestTheDocsUseTheNamesOnScreen(t *testing.T) {
 // ownKeys is the keys the README gives that aren't InOut's own shortcuts: a
 // program's, or ones only one screen has.
 var ownKeys = map[string]string{
-	"ctrl+g": "Claude's editor", "ctrl+_": "Claude's undo", "ctrl+c": "a program's",
+	"ctrl+g": "Claude's editor", "ctrl+l": "the shell's clear", "ctrl+_": "Claude's undo", "ctrl+c": "a program's",
 	"ctrl+n": "down in a list", "ctrl+p": "up in a list, or pins a link", "ctrl+u": "half a page", "ctrl+d": "half a page",
 	"ctrl+v": "selects a block", "ctrl+s": "splits, in the palette", "ctrl+z": "undoes, in Settings",
 	"alt+t": "narrows the palette", "alt+s": "narrows the palette",
