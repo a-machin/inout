@@ -125,8 +125,8 @@ func lostProgram(r devRun) (int, error) {
 		return 0, errors.New("didn't note which program is its own, as it was started by an older InOut")
 	}
 	not := func(why string) (int, error) { return 0, fmt.Errorf("process %d %s", pid, why) }
-	// First, as it's slow, and the rest should be true as the signal is sent.
-	dir := folderOf(strconv.Itoa(pid))
+	// First, as the rest should be true as the signal is sent.
+	dir := folderOf(pid)
 	if !lostRuns(r) {
 		return not("isn't the program it started any more")
 	}
