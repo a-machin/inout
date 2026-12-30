@@ -217,6 +217,7 @@ type Model struct {
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
 	pressed    lastPress // the mouse's last press (changedUnder)
 	entered    lastEnter // the last enter (answersUnread)
+	undrawn    bool      // something has come since the canvas was drawn
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
 
@@ -492,6 +493,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Whatever the message was (a key, a click, the server), tell the
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
+		m.undrawn = true
 		m.selectionMoved()
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
