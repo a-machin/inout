@@ -39,7 +39,7 @@ Nothing pressed for a past screen reaches the program as rewinding ends either:
 - When Ash copies, pins or sends some of a past screen to a plugin, that ends rewinding and typing stops in the same way. The bar had just said that enter copies, so an enter straight after a drag would answer Claude or run what's at the prompt. If the plugin opens something to type in, that has the keys at once.
 - `esc` leaves, and no letter does. `q` did, so typing "quiche" at a past screen gave the program "uiche" and an enter. From the cursor `q` goes back to stepping, as `esc` does.
 - `esc` again within 750 ms of the last is dropped, held down or pressed again, and the bar says to pause when it was pressed. So is the wheel while it runs on. If the window stalls for 750 ms while the key is held down, one repeat can still get through.
-- A question or another pop-up can wait for rewinding to end and open as it does. In the first second no click on it, or on its buttons in the bar, does anything, also when Ash left with `esc`.
+- A question, another pop-up or a plugin's float (a decision, say) can wait for rewinding to end and open as it does. In the first second no click on it, or on its buttons in the bar, does anything, also when Ash left with `esc`.
 - The prefix leaves before Ash has said what for, and nothing shows it. So when it's let go, or what follows it leaves Ash at the same session or the strip under it (an arrow with no pane that way, say), typing stops too. What it opens or goes to has the keys at once. Pressed twice, it still sends the prefix to the program, as without rewinding, and then typing stops.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 

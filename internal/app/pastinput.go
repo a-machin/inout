@@ -31,7 +31,7 @@ const (
 
 // forPast says what msg, which has just come, is to rewinding.
 func (m *Model) forPast(msg tea.Msg) pastInput {
-	m.pastMouse, m.leftWith = pastMouse{}, leftWith{}
+	m.pastMouse, m.leftWith, m.floatThen = pastMouse{}, leftWith{}, m.shell.float
 	if m.pastPrefix {
 		m.prefixFrom = m.termID()
 	}
@@ -66,9 +66,7 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 func (m *Model) leavingStill(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
-		// A command's question that waited for rewinding to end has just opened
-		// under the pointer, and takes a click at once at any other time.
-		if m.mode != modeConfirm || m.confirm.asked == "" || m.now().Sub(m.leftPast.out) >= typingPause {
+		if m.now().Sub(m.leftPast.out) >= typingPause || !m.waitedForPast(msg.X, msg.Y) {
 			return false
 		}
 		m.leftPast.out = m.now() // or a double click's second could answer it
@@ -96,6 +94,17 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 		return true
 	}
 	return false
+}
+
+// waitedForPast reports whether window cell x, y is on what may have waited for
+// rewinding to end, and so has just opened under the pointer: a command's
+// question or a plugin's float. Both take a click at once at any other time.
+func (m *Model) waitedForPast(x, y int) bool {
+	if m.mode == modeConfirm {
+		return m.confirm.asked != ""
+	}
+	f := m.shell.float
+	return f != nil && f != m.leftPast.over && m.pluginUp() != "" && within(m.slotRect(f), x, y)
 }
 
 // endedStill says what msg is just after rewinding ended by itself, or didn't
@@ -218,7 +227,7 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 // elsewhere: a click on the screen's edge or a pane let go ends it too, by
 // changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
-	defer func() { m.leftPast.out = m.now() }()
+	defer func() { m.leftPast.out, m.leftPast.over = m.now(), m.floatThen }()
 	stop := func(why string) {
 		if m.notice != "" && m.notice != notice {
 			why = m.notice
@@ -324,6 +333,7 @@ type leftPast struct {
 	at    time.Time // when it was last pressed
 	wheel time.Time // when they left, or the wheel last ran on
 	out   time.Time // when rewinding ended, however it did
+	over  Float     // the float there was then
 }
 
 const (

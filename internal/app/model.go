@@ -358,6 +358,7 @@ type Model struct {
 	leftWith      leftWith
 	pastSent      pastSent
 	pastPrefix    bool                // the prefix was pressed at a past screen, or just after one
+	floatThen     Float               // the float there was before the message in hand
 	prefixFrom    string              // the terminal there was before the message in hand, with that prefix pending
 	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way

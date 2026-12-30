@@ -868,6 +868,63 @@ func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 	}
 }
 
+// A plugin's float, as one with a decision in it, waits for rewinding to end the
+// same way, and has no click that was for the past screen.
+func TestAClickAsRewindingEndsIsNotForAPluginsFloat(t *testing.T) {
+	for _, by := range []string{"esc", "the bar"} {
+		t.Run(by, func(t *testing.T) {
+			h := waitWindow(t)
+			p := &pastTable{rewinder: &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}}
+			h.m.now = func() time.Time { return p.now }
+			p.tab.Keep(p.now, p.now, 80, []string{"screen 0"})
+			p.tab.Keep(p.now.Add(time.Second), p.now.Add(time.Second), 80, []string{"screen 1"})
+			p.now = p.now.Add(2 * time.Second)
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+			p.rewind(false)
+			h.server(pluginOpens["panel"].open)
+			if h.m.shell.float != nil {
+				t.Fatal("it didn't wait")
+			}
+			p.now = p.now.Add(3 * time.Second)
+			if by == "esc" {
+				p.input(key("esc"))
+			} else {
+				bar := h.m.shellLayout().Bar
+				rows := strings.Split(p.plain(), "\n")
+				i := strings.Index(rows[bar.Y], "back to now")
+				if i < 0 {
+					t.Fatal(rows[bar.Y])
+				}
+				p.input(tea.MouseClickMsg{X: ansi.StringWidth(rows[bar.Y][:i]) + 1, Y: bar.Y, Button: tea.MouseLeft})
+			}
+			if p.m.copy != nil {
+				t.Fatal("it's still rewound")
+			}
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "pt", Rows: 20, Full: true, WantsMouse: true, Lines: map[int]string{0: "y yes"}, Cursor: &protocol.Cursor{}})
+			t.Logf("open as it ended: %v", h.m.shell.float != nil)
+			click := func() {
+				p.got = nil
+				r := h.m.shellLayout().Term
+				if f := h.m.shell.float; f != nil {
+					r = h.m.slotRect(f)
+				}
+				p.input(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseLeft})
+			}
+			p.now = p.now.Add(100 * time.Millisecond)
+			if click(); slices.Contains(p.got, protocol.TypeMouse+" to pt") {
+				t.Errorf("its program was given %v", p.got)
+			}
+			p.settled()
+			if h.m.shell.float == nil {
+				t.Fatal("it never opened")
+			}
+			if click(); !slices.Contains(p.got, protocol.TypeMouse+" to pt") {
+				t.Errorf("after a pause its program was given %v", p.got)
+			}
+		})
+	}
+}
+
 // The key that left, pressed again and again at any pace a held key or an
 // impatient finger has.
 func TestTheLeavingKeyPressedAgainReachesNoProgram(t *testing.T) {
