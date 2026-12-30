@@ -401,6 +401,16 @@ func (s *Server) usageBack(project string) protocol.CarryOffer {
 	return o
 }
 
+// carryOffer is usageBack, and how many sessions would start then.
+func (s *Server) carryOffer(project string) protocol.CarryOffer {
+	o, at := s.usageBack(project), s.now()
+	if o.At != 0 {
+		at = time.Unix(o.At, 0)
+	}
+	o.Start, _ = s.carryCount(project, at)
+	return o
+}
+
 // carryCount is how many sessions stopped now would start at at, a time for
 // project, and how many are at a limit that hasn't lifted by then.
 func (s *Server) carryCount(project string, at time.Time) (start, limited int) {
@@ -564,7 +574,7 @@ func (c *client) carryAt(project, text string) {
 		c.send(protocol.Message{Type: protocol.TypeInfo, Text: c.srv.setCarry(project, text)})
 		return
 	}
-	o := c.srv.usageBack(project)
+	o := c.srv.carryOffer(project)
 	c.srv.carry.sending.Lock()
 	defer c.srv.carry.sending.Unlock()
 	m := c.srv.carryMessage()

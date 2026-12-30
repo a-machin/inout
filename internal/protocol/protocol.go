@@ -1549,11 +1549,13 @@ type Carry struct {
 }
 
 // CarryOffer is when usage comes back for Project, 0 when that isn't known,
-// and What resets then.
+// and What resets then. Start is how many sessions stopped now would start then,
+// or now when At is 0.
 type CarryOffer struct {
 	Project string `json:"project,omitempty"`
 	At      int64  `json:"at,omitempty"`
 	What    string `json:"what,omitempty"`
+	Start   int    `json:"start,omitempty"`
 }
 
 // What a CarryOffer's What can be.

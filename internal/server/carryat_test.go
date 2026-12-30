@@ -272,6 +272,30 @@ func TestCarryOnAtForEverySession(t *testing.T) {
 	wantTyped(t, out)
 }
 
+// What's offered says how many would start, before anything is set.
+func TestCarryOnAtOffersTheCount(t *testing.T) {
+	srv, ts, project, one, _, noon := carryServer(t)
+	top, _ := sessionTab(t, ts, t.TempDir(), "1C1", claude.Working)
+	inThe(ts, top, "")
+	want := func(project string, n int) {
+		t.Helper()
+		if o := srv.carryOffer(project); o.Start != n {
+			t.Errorf("%q is offered %+v, want %d to start", project, o, n)
+		}
+	}
+	want(project, 0)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	hasFinished(t, srv, ts, top, "1C1")
+	want(project, 1)
+	want("", 2)
+	week(t, srv, 40, noon.Add(48*time.Hour))
+	want("", 2)
+	if len(srv.carryMessage().Carry.Set) != 0 {
+		t.Error("asking set a time")
+	}
+}
+
 func BenchmarkCarryLook(b *testing.B) {
 	s := &Server{clock: time.Now}
 	s.carry.at = map[string]int64{"p": time.Now().Add(time.Hour).Unix()}

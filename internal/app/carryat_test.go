@@ -5,14 +5,17 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // carryOffered answers the question that's up with an offer for project p.
 func carryOffered(h *harness, set map[string]int64, at int64, what string) {
-	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: set, Offer: &protocol.CarryOffer{Project: "p", At: at, What: what}}})
+	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: set, Offer: &protocol.CarryOffer{Project: "p", At: at, What: what, Start: 4}}})
 }
 
 func TestCarryOnAtATime(t *testing.T) {
@@ -118,6 +121,42 @@ func TestTheCarryOnLineGivesWay(t *testing.T) {
 	m := &Model{carrySet: map[string]int64{"": 5, "p": 0}}
 	if m.carryFor("p") != 0 || m.carryFor("q") != 5 {
 		t.Errorf("p has %d and q %d", m.carryFor("p"), m.carryFor("q"))
+	}
+}
+
+// Before he confirms, the bar says how many sessions start and what each costs,
+// with nothing typed and with a time typed, at 80 columns too.
+func TestCarryOnAtSaysWhatItCosts(t *testing.T) {
+	at := col1Now.Add(2 * time.Hour).Unix()
+	clock := timetext.Soon(time.Unix(at, 0), col1Now)
+	for _, c := range []struct {
+		w, n        int
+		what, typed string
+		want        string
+	}{
+		{170, 10, protocol.CarryFive, "", "⏎ when your five hours reset, " + clock + " · or type 18:00 or 6pm · 10 sessions, read again in full if quiet over an hour"},
+		{80, 10, protocol.CarryFive, "", "⏎ " + clock + " · 10 sessions, reread in full if quiet 1h+"},
+		{80, 10, protocol.CarryWeek, "", "⏎ " + clock + " · 10 sessions, reread in full"},
+		{170, 10, protocol.CarryFive, "6pm", "6pm · 10 sessions, read again in full if quiet over an hour"},
+		{80, 10, protocol.CarryFive, "18:00", "18:00 · 10 sessions, reread in full if quiet 1h+"},
+		{80, 100, protocol.CarryLimit, "18:00", "18:00 · up to 100 sessions, reread in full"},
+		{170, 1, protocol.CarryFive, "6pm", "6pm · 1 session, read again in full if quiet over an hour"},
+		{170, 10, protocol.CarryFive, "off", ""},
+		{170, 0, protocol.CarryFive, "6pm", ""},
+	} {
+		h := budgetWindow(t)
+		h.update(tea.WindowSizeMsg{Width: c.w, Height: 40})
+		h.m.do(keys.CarryOnAt)
+		h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Offer: &protocol.CarryOffer{Project: "p", At: at, What: c.what, Start: c.n}}})
+		typeText(h, c.typed)
+		lines := strings.Split(strings.TrimRight(h.plain(), "\n"), "\n")
+		bar := lines[len(lines)-1]
+		if c.want == "" && strings.Contains(bar, "session") || !strings.Contains(bar, c.want) {
+			t.Errorf("at %d columns with %q typed and %d to start, want %q:\n%s", c.w, c.typed, c.n, c.want, bar)
+		}
+		if strings.Contains(bar, "…") {
+			t.Errorf("at %d columns with %q typed it's cut: %s", c.w, c.typed, bar)
+		}
 	}
 }
 
