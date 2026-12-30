@@ -143,6 +143,9 @@ type TabRecord struct {
 	// conversation (/clear, /resume). What it had running or set to wake it
 	// may go on, which the transcript it is in now doesn't say.
 	SwitchedPID int `json:"switchedPid,omitempty"`
+	// SwitchedHere is SwitchedPID when the server running now heard it move, and
+	// so hears of any turn it has had since. It isn't saved.
+	SwitchedHere int `json:"-"`
 	// OutputAt is when the program last wrote anything, or was last typed
 	// in (unix seconds), less what it draws again when InOut restarts, or reloads
 	// or resizes the tab, so an idle tab doesn't look used. 0 is not known.

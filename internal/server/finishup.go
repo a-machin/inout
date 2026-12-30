@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,9 @@ type finishing struct {
 	mu   sync.Mutex
 	rows []*finishRow
 	on   map[string]string // by tab, the session to tell
+	// soon is those of on that weren't typed into only because InOut couldn't
+	// tell yet that they were idle: each is once it's found to be (carrySoon).
+	soon map[string]bool
 	// giving is what a hook in each tab has been handed and hasn't said it
 	// printed: one that gave up on the server never does.
 	giving map[string]*finishGiving
@@ -221,6 +225,11 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 			r.Hand = true
 		}
 	}
+	for tab := range f.soon { // it's idle, so it isn't asked, and mustn't start now
+		if r, ok := s.tabs.listedRecord(tab); !ok || in == nil || ofProject(in, r) {
+			delete(f.soon, tab)
+		}
+	}
 	if len(tabs) == 0 {
 		f.mu.Unlock()
 		s.finishSave()
@@ -238,6 +247,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
 			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Hand: hand, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
+		delete(f.soon, r.ID)
 	}
 	var ids []string
 	for _, t := range tabs {
@@ -375,6 +385,7 @@ func (s *Server) finishTell(tab, session, event string) string {
 	}
 	if of, ok := f.on[tab]; ok {
 		delete(f.on, tab)
+		delete(f.soon, tab)
 		s.finishSave()
 		if of == "" || of == session {
 			s.finishGive(tab, &finishGiving{of: of, atStop: event == "Stop"})
@@ -629,9 +640,9 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	switch {
 	case went.asked == 0:
 		return "No session has been asked to finish up"
-	case len(went.tabs) == 0 && went.going == 0 && went.back > 0:
+	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0 && went.back > 0:
 		return plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
-	case len(went.tabs) == 0 && went.going == 0:
+	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0:
 		return "None had been told to stop yet, so they go on as they were"
 	}
 	return s.saidStarted(went)
@@ -639,24 +650,32 @@ func (s *Server) finishLet(in func(project string) bool) string {
 
 // saidStarted says how starting those of went again went. There must be some.
 func (s *Server) saidStarted(went finishStarted) string {
-	if len(went.tabs) == 0 {
-		return plural(went.going, "session") + " still working, and told to carry on"
+	var said []string
+	if len(went.tabs) > 0 {
+		said = append(said, s.saidCarriedOn(went.tabs, went.errs))
 	}
-	said := s.saidCarriedOn(went.tabs, went.errs)
-	if went.going > 0 {
-		said += fmt.Sprintf(". %d still working, and told to carry on", went.going)
+	count := func(n int, does string) {
+		switch {
+		case n > 0 && len(said) == 0:
+			said = append(said, plural(n, "session")+does)
+		case n > 0:
+			said = append(said, fmt.Sprint(n)+does)
+		}
 	}
-	return said
+	count(went.going, " still working, and told to carry on")
+	count(went.soon, " to carry on once InOut has checked for a turn under way")
+	return strings.Join(said, ". ")
 }
 
 // finishStarted is what finishStart did: of the asked it was for, tabs were
 // typed into, errs being why not for each, going are told by their next hook,
-// and back are still being opened. asks is those of going with a question up.
+// back are still being opened, and soon are typed into once InOut can tell that
+// they're idle. asks is those of going with a question up.
 type finishStarted struct {
-	asked, going, back int
-	asks               []store.TabRecord
-	tabs               []*Tab
-	errs               []error
+	asked, going, back, soon int
+	asks                     []store.TabRecord
+	tabs                     []*Tab
+	errs                     []error
 }
 
 // finishStart lets the rows that pick is true of carry on, and leaves budgets
@@ -679,6 +698,7 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 	for tab := range f.on {
 		if _, ok := s.tabs.listedRecord(tab); !ok {
 			delete(f.on, tab)
+			delete(f.soon, tab)
 		}
 	}
 	went.asked = len(rows)
@@ -714,15 +734,68 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 	}
 	all.Wait()
 	f.mu.Lock()
+	var again []string
 	for i, t := range stopped {
 		if errs[i] != nil { // then with whatever A sends it next
 			f.on[t.Record.ID] = currentSession(t.Record)
 		}
+		if errors.Is(errs[i], errNotKnownIdle) {
+			f.typeSoon(t.Record.ID)
+			again = append(again, t.Record.ID)
+			went.soon++
+			continue
+		}
+		went.tabs, went.errs = append(went.tabs, t), append(went.errs, errs[i])
 	}
 	f.mu.Unlock()
+	for _, id := range again { // it may have been found as this went on
+		if t := s.tabs.Get(id); t != nil && !mayBeBusy(t.Record) {
+			go s.carrySoon(id)
+		}
+	}
 	s.finishNews()
-	went.tabs, went.errs = stopped, errs
 	return went
+}
+
+// typeSoon has tab, which is in f.on, typed into once it's known to be idle.
+// f.mu must be held.
+func (f *finishing) typeSoon(tab string) {
+	if f.soon == nil {
+		f.soon = map[string]bool{}
+	}
+	f.soon[tab] = true
+}
+
+// carrySoon has the session in tab carry on, now that it's known to be idle,
+// if it was to be and couldn't be typed into before. Leave to spend that turn
+// was had when it was to carry on.
+func (s *Server) carrySoon(tab string) {
+	t := s.tabs.Get(tab)
+	f := &s.finish
+	f.mu.Lock()
+	of, on := f.on[tab]
+	if !f.soon[tab] || t == nil {
+		f.mu.Unlock()
+		return
+	}
+	delete(f.soon, tab)
+	if !on || of != "" && of != currentSession(t.Record) {
+		f.mu.Unlock()
+		return
+	}
+	delete(f.on, tab) // or the prompt's own hook would tell it as well
+	f.mu.Unlock()
+	if err := s.typeCarryOn(t, finishRests); err != nil {
+		f.mu.Lock()
+		if f.row(tab) == nil { // not asked to stop again meanwhile
+			f.on[tab] = of
+			if errors.Is(err, errNotKnownIdle) {
+				f.typeSoon(tab)
+			}
+		}
+		f.mu.Unlock()
+	}
+	s.finishSave()
 }
 
 // finishRests reports whether r's Claude does nothing until it's typed into:

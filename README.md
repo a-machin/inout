@@ -1136,7 +1136,7 @@ A program says which tab it's in with `INOUT_TAB_ID`, which it could set to any 
 
 Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. It then asks you, once for each program, whether it's in that tab. Until you say yes it's refused, and a Claude is told why at its next prompt. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
 
-A plugin's own program isn't in any tab. InOut started it, so it doesn't ask you which tab it's in. A plugin allowed to read your tabs can list your projects, and it can't do anything as one of your tabs.
+A plugin's own program isn't in any tab. InOut started it, so it doesn't ask you which tab it's in. A plugin allowed to read your tabs can list your projects, and it can't do anything as one of your tabs, or as you: a command such as `inout plugin remove` is refused when a plugin runs it. So is one InOut can't trace to a program while plugins are running.
 
 `inout tab closed` and `inout tab reopen` go by the same check. In a shell of yours they cover every tab that closed, as they do for the harness and main agents. For any other session they cover the tabs it opened and those of its own project or repo.
 
@@ -1469,7 +1469,7 @@ These ask you first, in a box in InOut's window with the old value and the new o
 
 "Make me a warmer Nord" works too. An agent can make a theme from another, and change, rename or delete one of yours, with the `themes` tool. Each can be undone, InOut's own themes never change, and you aren't asked first. "Show me the light one" flips a light and dark pair until the computer next changes.
 
-A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says.
+A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says. An always-there project's prompt that has a word like password, key or token in it isn't shown either, as InOut can't tell which words are the password. The agent can't write over it by giving back what it was shown or leaving it out.
 
 A plugin may keep a password under any name, so an agent only sees a plugin's setting when the plugin says it's a switch, a number, one of a list of choices or a text that may be shown. Any other is "set, not shown", and changing one can't be undone, as the old text isn't kept. The box says so, and how long the new text is: `v` shows it, there only, and `v` again hides it.
 

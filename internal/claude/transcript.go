@@ -66,25 +66,29 @@ func windowFor(used, recorded int, messageModel, sessionModel string, windows ma
 // conversation session under home: a file <home>/.claude/projects/*/<session>.jsonl.
 // A session that isn't a plain name (empty, or with a path separator or a
 // glob character in it) has none.
-func TranscriptExists(home, session string) bool {
+func TranscriptExists(home, session string) bool { return TranscriptPath(home, session) != "" }
+
+// TranscriptPath is where that is, "" when there is none.
+func TranscriptPath(home, session string) string {
 	if home == "" || session == "" || session == "." || session == ".." ||
 		strings.ContainsAny(session, `/\*?[`) {
-		return false
+		return ""
 	}
 	projects := filepath.Join(home, ".claude", "projects")
 	dirs, err := os.ReadDir(projects)
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, d := range dirs {
 		if !d.IsDir() {
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(projects, d.Name(), session+".jsonl")); err == nil && info.Mode().IsRegular() {
-			return true
+		path := filepath.Join(projects, d.Name(), session+".jsonl")
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
 		}
 	}
-	return false
+	return ""
 }
 
 // endBytes is the most of a transcript TranscriptTurnEnded reads: what Claude
@@ -98,6 +102,25 @@ const endBytes = 1 << 20
 // (a summary for the user being away, say, or of the conversation when it is
 // compacted) don't count. A turn the user interrupted has no such line.
 func TranscriptTurnEnded(path string) (time.Time, bool) {
+	at, over := lastTurn(path)
+	if !over {
+		at = time.Time{}
+	}
+	return at, over
+}
+
+// TranscriptAtRest reports whether the transcript at path has no turn under
+// way in a Claude that was started on it at started, and when its last one
+// was: that one is over, or it's from before and went with the Claude it was
+// in.
+func TranscriptAtRest(path string, started time.Time) (time.Time, bool) {
+	at, over := lastTurn(path)
+	return at, over || !at.IsZero() && at.Before(started)
+}
+
+// lastTurn is when the transcript at path last has something of a turn, and
+// whether that is its end. The time is zero when it can't be told.
+func lastTurn(path string) (at time.Time, over bool) {
 	tail, ok := readTail(path, endBytes)
 	if !ok {
 		return time.Time{}, false
@@ -118,7 +141,7 @@ func TranscriptTurnEnded(path string) (time.Time, bool) {
 		case l.Type == "system" && (l.Subtype == "turn_duration" || l.Subtype == "stop_hook_summary"):
 			return l.Timestamp, true
 		case l.Type == "user", l.Type == "assistant":
-			return time.Time{}, false
+			return l.Timestamp, false
 		}
 	}
 	return time.Time{}, false

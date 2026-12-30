@@ -475,7 +475,7 @@ func (s *Server) registerDeliverMethods() {
 // follows, is the rule for the others. It goes with the hook, so only main
 // agents pay for it, and Claude Code can't cut it as it can the MCP server's
 // instructions.
-const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked. You can also make a project (project_create, after projects_list to see whether one covers the work already), archive one (project_close) and restore one (project_restore) yourself when the user asks, so don't pass that on to the harness. Archive your own once it's finished: just closing its main agent leaves it open.
+const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "Leave alone tabs you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked. You can also make a project (project_create, after projects_list to see whether one covers the work already), archive one (project_close) and restore one (project_restore) yourself when the user asks, so don't pass that on to the harness. Archive your own once it's finished: just closing its main agent leaves it open.
 
 Close a session you started, or one in your project, once it has finished: its work is merged or handed on, and nothing in it is running, half typed, uncommitted or waiting on the user. Read its tab first, as InOut doesn't check that for one you started. The user wants this without being asked, as each open session takes memory, and it can be reopened from Closed tabs. It takes the place of any instruction to leave finished sessions open. Leave the ones the user started: list_tabs gives each tab's parent, and yours are under you.`
 
@@ -557,10 +557,10 @@ func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
 		// the blank lines above the first heading, and a main agent before
 		// that what it may do that other sessions may not. A session in a
 		// project is told what the project is about.
+		if rules := s.rulesFor(caller, e); rules != "" {
+			texts, ans.Rules = append([]string{rules}, texts...), true
+		}
 		if e.Name == "SessionStart" {
-			if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); rules != "" {
-				texts = append([]string{rules}, texts...)
-			}
 			if t := s.tabs.Get(caller); t != nil {
 				var notes []string
 				if mainAgent(t.Record, s.mainOf) {

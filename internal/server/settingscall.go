@@ -48,6 +48,9 @@ type settingsAsked struct {
 
 const looksSecret = "something in it looks like a password or key"
 
+// promptText is why an always-there project's prompt isn't shown.
+const promptText = "a prompt with a word like password, key or token in it isn't shown, as InOut can't tell which words are the password"
+
 // listedChanges is how many changes the list gives.
 const listedChanges = 20
 
@@ -318,6 +321,23 @@ func (s *Server) projectRaw(p work.Project, name string) (json.RawMessage, error
 	return settings.RawValue(paths.ProjectSettings(p.ID), name)
 }
 
+// projectSettingLabel is what a project's page in Settings calls its setting
+// name.
+func projectSettingLabel(name string) string {
+	switch name {
+	case "name":
+		return "Name"
+	case "repo":
+		return "Git repo"
+	}
+	for _, one := range settings.ProjectList() {
+		if one.Name == name {
+			return one.Label
+		}
+	}
+	return name
+}
+
 // askForProject asks the user about moves, one change to p's settings, from a
 // session that isn't in p. same is that it would change nothing, so it wasn't
 // asked about and isn't to be made.
@@ -352,13 +372,13 @@ func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker)
 			}
 			part := "Now: " + oldValue(d, m.Name, was[i], "not set") + "\nIt would be: " + newValue(d, m.Name, m.To, "not set", whole)
 			if i > 0 {
-				part = "This changes with it: " + m.Name + "\n" + part
+				part = "This changes with it: " + projectSettingLabel(m.Name) + "\n" + part
 			}
 			parts = append(parts, part)
 		}
 		return strings.Join(parts, "\n\n")
 	}
-	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", moves[0].Name, claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
+	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", projectSettingLabel(moves[0].Name), claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
 	if whole := says(true); whole != q.Body {
 		q.Whole = whole
 	}
@@ -490,6 +510,15 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		}
 		if twice(to) {
 			return nil, fmt.Errorf("a name is in that value for %s twice, and only one would count", name)
+		}
+		if name == "standingProjects" {
+			was, err := settings.RawValue(s.settingsFile, name)
+			if err != nil {
+				return nil, err
+			}
+			if setupfile.OverHiddenPrompt(was, to) {
+				return nil, errors.New("one of those projects has a prompt that wasn't shown to you, and this would write over it: give it a new prompt, or the user can make the change in Settings")
+			}
 		}
 		if name == "theme" {
 			if err := s.themesThere(to); err != nil {
@@ -949,6 +978,13 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 	if !aPluginsSetting(name) {
 		if setupfile.LooksSecret(name, raw) {
 			return nil, looksSecret
+		}
+		if name == "standingProjects" {
+			safe, hidden := setupfile.StandingSaid(raw)
+			if hidden {
+				return safe, promptText
+			}
+			return safe, ""
 		}
 		return raw, ""
 	}
