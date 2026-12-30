@@ -249,6 +249,9 @@ func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
 	}
 	if m.stoppedAt.IsZero() {
 		why := "Rewinding stopped: the session has redrawn"
+		if _, sized := msg.(tea.WindowSizeMsg); sized {
+			why = "Rewinding stopped: the window changed size"
+		}
 		if m.notice != "" && m.notice != was.notice {
 			why = m.notice
 		}

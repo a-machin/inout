@@ -46,7 +46,7 @@ Measured on an M3 Pro that was busy with other sessions' tests, with a made-up p
 | The same: nothing printing, four tabs printing off screen, the session typed into printing flat out | within 5% | -2.7%, -4.3%, -0.3%, 6 runs of each, which differ by more than that among themselves |
 | Drawing the whole window | within 5% | 1.04 ms before, 1.05 ms after |
 | Processor, a tab redrawing steadily | under 1% of one | 0.3% off screen, at most 0.5% for a program that never stops. Nothing measurable on screen |
-| Processor, an idle tab | 0 | no timer of its own. The look at a tab every 2 seconds, which was there, also lets go of old screens |
+| Processor, idle | 0 | Eleven idle shells and an open window for ten minutes: 1.07 s in all on main, 1.06 s with this, side by side |
 | Memory, 50 tabs all redrawing for ten minutes | 100 MB | 91 MB, and they go back 7.8 minutes, not ten |
 | How far back | ten minutes | 10 for a quiet tab, 9.6 for one session at work (2.4 MB), 7.8 with 50 at work, 34 seconds for a program that changes every row twelve times a second (its 4 MB is full). At the earliest the bar says how long ago it was and that earlier ones have gone |
 | Memory, a tab | 4 MB | capped at 4 MB. Those 50 took 1.8 MB each |

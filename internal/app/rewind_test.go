@@ -386,6 +386,9 @@ func TestNoKeyForAPastScreenReachesTheProgram(t *testing.T) {
 				if r.m.copy != nil {
 					t.Fatal("still rewound")
 				}
+				if name == "a resize" && !strings.Contains(r.m.notice, "the window changed size") {
+					t.Errorf("it says %q", r.m.notice)
+				}
 				if r.m.stoppedAt.IsZero() || r.m.stopped.tab != "" {
 					t.Errorf("a key would go to %q", r.m.stopped.tab)
 				}
