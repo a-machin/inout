@@ -268,7 +268,7 @@ func (s *Server) tellStopped(o *stopsAll, k *cause) {
 		if t.Record.FloatOf != "" {
 			id = t.Record.FloatOf
 		}
-		return len(s.windowsOn(id)) == 0 && !s.paneSeen(id)
+		return len(lookedAt(s.windowsOn(id))) == 0 && !s.paneSeen(id)
 	})
 	if !unseen || !s.tabs.cfg().Notifications.Stopped {
 		return

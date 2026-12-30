@@ -542,6 +542,10 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// Behind, in show, says A is in another app, or another window of the
+	// terminal: what the window shows isn't being looked at, so A is told of
+	// its news as of any other tab's. False from a terminal that doesn't say.
+	Behind bool `json:"behind,omitempty"`
 	// SearchFrom, in show, is the tab search was opened from while it
 	// previews another: A goes back to it on leaving search.
 	SearchFrom string `json:"searchFrom,omitempty"`

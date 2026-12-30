@@ -550,7 +550,7 @@ A pane that fills the panel still does when you go to another tab and come back.
 
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
-- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
+- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you're in another app, you haven't used InOut for a minute, or something covers the pane.
 - **Decisions:** with the decisions plugin, one decisions strip runs under the whole split. It's for the pane with your keys, and its border says which that is.
 - **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 

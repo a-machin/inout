@@ -44,6 +44,11 @@ func TestNotificationsForAPane(t *testing.T) {
 				{Tab: other, Cols: 60, Rows: 20}, {Tab: id, Cols: 60, Rows: 20, Pane: true}}})
 			c.took()
 		}, 1},
+		{"behind another app", func(_ *testing.T, _ *Server, _ *Tabs, c *testClient, id, other string) {
+			c.send(protocol.Message{Type: protocol.TypeShow, Focused: other, Input: true, Behind: true, Shown: []protocol.ShownTab{
+				{Tab: other, Cols: 60, Rows: 20}, {Tab: id, Cols: 60, Rows: 20, Pane: true}}})
+			c.took()
+		}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, ts, n, id, other := notifyServer(t, true)

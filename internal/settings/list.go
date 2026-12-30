@@ -205,7 +205,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.WheelLines }},
 
 	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
+		About: "A message from your computer when a session needs you, finishes or fails. There's none for the session you're looking at, unless its Claude quits. With InOut behind another app you get that one's too. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
 		Find:  "notify ping alert beep pop-up banner message",
 		Own:   "A message from your computer when one of this project's sessions needs you, finishes or fails. Set here, it's used instead of the main on or off. Which of the three you get, and quiet hours, still come from your main settings. InOut's own notifications list has them even when this is off.",
 		field: func(s *Settings) any { return &s.Notify }},
