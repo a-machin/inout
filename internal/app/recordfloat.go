@@ -51,14 +51,19 @@ type recordFloat struct {
 	detail *protocol.RecordDetail
 }
 
-// OpenRecord opens Claude's record of tab. It does nothing when tab isn't
-// there or isn't a Claude, but says why for another agent.
+// OpenRecord opens Claude's record of tab. With none to show it says
+// why.
 func (m *Model) OpenRecord(tab string) tea.Cmd {
 	t, ok := m.tabInfo(tab)
-	if ok && otherAgent(t) {
-		m.notice = "No record: " + unread(t)
-	}
 	if !ok || !hasClaude(t) {
+		switch {
+		case !ok:
+			m.notice = "No session is open"
+		case otherAgent(t):
+			m.notice = "No record: " + unread(t)
+		default:
+			m.notice = "No record: only Claude sessions have one"
+		}
 		return nil
 	}
 	f := &recordFloat{tab: tab}
@@ -142,12 +147,22 @@ func (*recordFloat) Dims() bool                            { return true }
 func (*recordFloat) Closed(m *Model)                       {}
 
 // Hints are the record's keys, in the bottom bar and nowhere else.
-func (*recordFloat) Hints(m *Model) []Hint {
-	return []Hint{
-		{Key: "tab", Label: "links", Press: "tab"}, {Key: "⏎", Label: "open", Press: "enter"},
-		{Key: "d", Label: "decision", Press: "d"}, {Key: "y", Label: "copy", Press: "y"},
-		{Key: "esc", Label: "close", Action: keys.RecordFloat},
+func (f *recordFloat) Hints(m *Model) []Hint {
+	var hints []Hint
+	if len(f.links(m)) > 0 {
+		hints = append(hints, Hint{Key: "tab", Label: "links", Press: "tab"})
 	}
+	if f.picked(m) > 0 {
+		hints = append(hints, Hint{Key: "⏎", Label: "open", Press: "enter"})
+	}
+	if m.Selection().Tab == f.tab { // d opens the open session's
+		hints = append(hints, Hint{Key: "d", Label: "decisions", Press: "d"})
+	}
+	if m.summariesOff {
+		hints = append(hints, Hint{Key: "r", Label: "summarise once", Press: "r"})
+	}
+	return append(hints, Hint{Key: "y", Label: "copy it all", Press: "y"},
+		Hint{Key: m.dropMoves(), Label: "scroll"}, Hint{Key: "esc", Label: "close", Action: keys.RecordFloat})
 }
 
 // recordRow is one row of the record: its line, and the link it's for,
@@ -375,6 +390,18 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	}
 	facts, d := m.factsOf(t), f.detailOf(t)
 	a := accountOf(t)
+	off := summaryOff(facts)
+	if off == "" && d != nil && t.Auto.UpdatedAt > 0 && m.summariesOff { // its agent wrote the summary, and the rest is InOut's
+		off = "What InOut wrote is from " + clockTime(t.Auto.UpdatedAt, facts.Now) + ". Not updated: token use is low"
+	}
+	if off != "" {
+		for _, l := range wrapSegs([]lineSeg{{text: off + ". r summarises it once.", style: muted}}, max(w, 1)) {
+			for i := range l {
+				l[i].act = actTokenUse
+			}
+			add(l)
+		}
+	}
 	if d != nil && d.Question != "" {
 		section("QUESTION", d.Question)
 		// An Ask's answer is InOut's, whatever its agent's record says it is for.
@@ -383,7 +410,15 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("PURPOSE", a.Summary)
 	}
-	if a.Old {
+	for i, answer := range closingAnswers(t) {
+		section(strings.ToUpper(closingLabel(t, i)), answer)
+	}
+	if cost := closingCostText(t); cost != "" {
+		section("CLOSING QUESTIONS, ASKED AT "+clockTime(t.Closing.Cost.At, facts.Now), cost)
+	}
+	if summaryOff(facts) == "" && notUpdated(t, a.Now, m.summariesOff, facts.Now) != "" {
+		section(clockTime(a.At, facts.Now)+", NOT UPDATED", a.Now)
+	} else if a.Old {
 		section("AT "+clockTime(a.At, facts.Now), a.Now)
 	} else {
 		section("NOW", a.Now)
@@ -448,7 +483,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	if len(times) > 0 {
 		heading(strings.Join(times, " · "))
 	}
-	if !wrote && w > 0 {
+	if !wrote && w > 0 && off == "" {
 		out = append([]recordRow{{line: styledLine{{text: "Nothing written yet. It comes after its next turn.", style: muted}}.fit(w)}}, out...)
 	}
 	return out
@@ -645,6 +680,10 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "y":
 		m.writeClipboard(f.text(m), "")
 		return true, nil
+	case "r":
+		if m.summariesOff {
+			return true, f.summarise(m)
+		}
 	case "esc":
 		return false, nil
 	}
@@ -704,6 +743,10 @@ func (f *recordFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if r.line.actAt(e.X-2) == actDecisions {
 		return f.decisions(m)
+	}
+	if r.line.actAt(e.X-2) == actTokenUse {
+		m.unpress()
+		return m.openTokenUse()
 	}
 	return nil
 }

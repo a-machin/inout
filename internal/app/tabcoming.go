@@ -26,8 +26,8 @@ const (
 	newTabEnded   = "The new tab didn't stay open: its program ended at once"
 	reopenedLate  = "The closed tab didn't open again"
 	reopenedEnded = "The closed tab didn't stay open: its program ended at once"
-	askLate       = "The Ask didn't open"
-	askEnded      = "The Ask didn't stay open: its program ended at once"
+	askLate       = "The quick question didn't open"
+	askEnded      = "The quick question didn't stay open: its program ended at once"
 )
 
 // tabAsk is a new tab asked for with message id. The rest is what its record
@@ -101,8 +101,21 @@ func (m *Model) askReopen(id string) { m.askReopenOf(protocol.Message{Tab: id}) 
 
 // askReopenOf is askReopen for the closed tab or the conversation msg names.
 func (m *Model) askReopenOf(msg protocol.Message) {
-	msg.Type = protocol.TypeReopen
+	msg.Type, msg.AskFolder = protocol.TypeReopen, msg.Path == ""
 	m.sendReopen("reopen-", msg)
+}
+
+// folderGone asks whether the tab of the last askReopen opens in another
+// folder, as its own has gone. What was typed for it is dropped.
+func (m *Model) folderGone(msg protocol.Message) {
+	if msg.ID == "" || msg.ID != m.reopenAsked {
+		return // A has asked for something else since
+	}
+	m.reopenAsked = ""
+	m.ask("Open "+cleanLine(msg.Name)+" in another folder?", cleanLine(msg.Text), "open it there", "leave it closed", func() tea.Cmd {
+		m.askReopenOf(protocol.Message{Tab: msg.Tab, Session: msg.Session, Path: msg.Path})
+		return nil
+	})
 }
 
 // pickAsk has the notes plugin go to the Ask of row of its list, or open an
@@ -210,7 +223,7 @@ func (m *Model) forTab() bool {
 // keepForTab keeps msg, a key or a paste, for the tab that's coming, and
 // reports whether it did. With a project being made, n first names another.
 func (m *Model) keepForTab(msg tea.Msg) bool {
-	if !m.forTab() {
+	if !m.forTab() || m.past != pastNo {
 		return false
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && m.shell.focus != BlockTerminal && len(m.tabTyped) == 0 {
@@ -424,7 +437,7 @@ func (m *Model) backFrom(id string) string {
 			return from.tab
 		case from.empty:
 			return ""
-		case m.isTab(from.tab):
+		case m.mayLandOn(from.tab):
 			return from.tab
 		}
 		id = from.tab // it was new itself, and has gone as well
@@ -463,6 +476,7 @@ func (m *Model) giveUpLate() {
 	if m.forumAsked != "" && m.forumLate() {
 		m.forumAsked = "" // its answer, should it still come, moves nothing
 	}
+	m.pagesLate()
 	if m.picked && late(m.pickedAt) {
 		m.pickLate()
 	}
@@ -484,6 +498,9 @@ func (m *Model) giveUpLate() {
 func (m *Model) lateTick() tea.Cmd {
 	var ats []time.Time
 	for _, a := range m.newAsks {
+		ats = append(ats, a.at)
+	}
+	for _, a := range m.shell.places.pages {
 		ats = append(ats, a.at)
 	}
 	if m.agentsComing() {
@@ -520,7 +537,7 @@ func (m *Model) lateTick() tea.Cmd {
 // aboutOpenTab reports whether action a is about the session that's open.
 func aboutOpenTab(a keys.Action) bool {
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.ClearAgentNotes, keys.Pins, keys.SplitPane, keys.ArrangePanes,
+	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.Grab, keys.Rewind, keys.ClearAgentNotes, keys.EndWait, keys.Pins, keys.SplitPane, keys.ArrangePanes,
 		keys.SplitLast, keys.SplitMain, keys.ShellRight, keys.ShellBelow, keys.ClaudeBeside:
 		return true
 	}

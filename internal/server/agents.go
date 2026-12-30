@@ -5,6 +5,7 @@ package server
 // internal/agent's.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -24,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -106,6 +108,45 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 		return agent.Choice{}, err
 	}
 	return c, nil
+}
+
+// chooseForAgent is chooseAgent for an agent, which is told why it fails
+// without what may be a password in a file here.
+func (s *Server) chooseForAgent(asked agent.Pick, role roles.Role, project string) (agent.Choice, error) {
+	c, err := s.chooseAgent(asked, role, project)
+	if err == nil {
+		return c, nil
+	}
+	id := cmp.Or(asked.Agent, role.Agent)
+	if id == "" {
+		own, home, _ := s.projectPick(project)
+		id = cmp.Or(own.Agent, home.Agent, s.tabs.cfg().Agent, agent.Default)
+	}
+	return c, startWhy(err, id)
+}
+
+// startWhy is err, why agent id can't be started, as an agent is told it.
+func startWhy(err error, id string) error {
+	text := err.Error()
+	var p *settings.Problem
+	switch {
+	case errors.As(err, &p) && filepath.Dir(p.Path) != paths.Agents():
+		text = setupfile.Said(strings.ReplaceAll(text, p.Error(), setupfile.ProblemSaid(*p)))
+	case notInstalled(err): // it only names the program
+		text = setupfile.Said(text)
+	default:
+		text = setupfile.FileWhy(paths.ConfigDir(), "agent", id, err)
+	}
+	if text == err.Error() {
+		return err
+	}
+	return errors.New(text)
+}
+
+// roleWhy is err, why the file of the role called name can't be read, without
+// what may be a password in it.
+func roleWhy(name string, err error) string {
+	return setupfile.FileWhy(paths.ConfigDir(), "role", name, err)
 }
 
 // pickAgent is chooseAgent without looking at whether it can be started.
@@ -210,14 +251,14 @@ func (ts *Tabs) plainClaude() error {
 	_, _, wrong := agent.Open(paths.Agents()).Get(agent.Default)
 	switch {
 	case wrong != nil: // so InOut's own was tried, and isn't there
-		why = wrong.Error()
+		why = setupfile.FileWhy(paths.ConfigDir(), "agent", agent.Default, wrong)
 	case !notInstalled(err):
 	case errors.As(err, &missing) && missing.Name != "claude": // a person's own claude.json names it
 		why = fmt.Sprintf("%s runs %s, which isn't installed", c.Agent.Name(), missing.Name)
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why)
+	return errors.New(setupfile.Said(why))
 }
 
 // noClaude is that there's no Claude for a harness (the main one or a
@@ -312,7 +353,7 @@ func pickProblem(problems []settings.Problem) error {
 func (ts *Tabs) claudeChoice(role roles.Role) agent.Choice {
 	c, err := ts.pickClaude(role)
 	if err != nil {
-		log.Printf("server: the person's own claude can't be used, so InOut's is: %v", err)
+		log.Printf("server: the person's own claude can't be used, so InOut's is: %s", setupfile.FileWhy(paths.ConfigDir(), "agent", "claude", err))
 	}
 	return c
 }

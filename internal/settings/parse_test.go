@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"plugins.tally.limit", "3", "plugins.tally.limit", "3"},
 		{"plugins.tally.word", "hello there", "plugins.tally.word", `"hello there"`},
 	} {
-		as, raw, err := Parse(tc.name, tc.text)
+		as, raw, err := Parse(tc.name, tc.text, nil)
 		if err != nil || as != tc.as || !SameValue(raw, []byte(tc.want)) {
 			t.Errorf("%s %q: %s, %s, %v", tc.name, tc.text, as, raw, err)
 		}
@@ -37,7 +38,7 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 		{"plugins.", "1", "changed as a whole"},
 		{"notifications.quiet", "late", "24-hour"},
 	} {
-		if _, raw, err := Parse(tc.name, tc.text); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "is used") {
+		if _, raw, err := Parse(tc.name, tc.text, nil); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "is used") {
 			t.Errorf("%s %q gave %s, %v, want %q", tc.name, tc.text, raw, err, tc.want)
 		}
 	}
@@ -48,14 +49,16 @@ func TestParseTakesWhatAnAgentGives(t *testing.T) {
 // asksFirst when it stops agents doing something, starts a program, lets an agent
 // do more, sends more to a model, or could leave the user without their keys.
 var (
-	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "standingProjects", "plugins"}
+	asksFirst = []string{"prefix", "keys", "agent", "shell", "view", "edit", "improvements.enabled", "improvements.excerpts", "autoUpdate", "stopPkill", "standingProjects", "plugins",
+		"tokenUse", "askClosingQuestions"}
 	needntAsk = []string{"theme", "layout", "frames", "topBar", "keyHints", "motion", "tabIcons", "lineNumbers", "clock", "column1Width", "column2Width",
 		"vim", "keyPopup.corner", "keyPopup.delayMs", "wheelLines",
 		"notify", "notifications.needsYou", "notifications.finished", "notifications.stopped", "notifications.sound", "notifications.quiet", "memoryNotice",
 		"model", "reopenTabs", "scrollback", "sleepAfterHours", "archiveAfterHours", "harness.freshAfterMinutes", "contextWindows",
 		"improvements.day", "improvements.time"}
 	// Nothing in a project's own settings asks, so a new one has to be fit for that.
-	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours"}
+	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours",
+		"weekBudget", "weekBudgetStop"} // raising or clearing weekBudget asks, by what it was (the server's budget.go)
 )
 
 func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {
@@ -75,15 +78,15 @@ func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {
 	sorted("setting", List(), slices.Concat(asksFirst, needntAsk))
 	sorted("project's setting", ProjectList(), projectsNeednt)
 	for _, s := range List() {
-		if want := slices.Contains(asksFirst, s.Name); AsksFirst(s.Name) != want {
+		if want := slices.Contains(asksFirst, s.Name); AsksFirst(s.Name, nil) != want {
 			t.Errorf("%s asks: %v", s.Name, !want)
 		}
-		if s.Runs && !AsksFirst(s.Name) {
+		if s.Runs && !AsksFirst(s.Name, nil) {
 			t.Errorf("%s starts a program and doesn't ask", s.Name)
 		}
 	}
 	for _, name := range []string{"Edit", "STOPPKILL", "plugins.tally.n", "aNewSetting"} {
-		if !AsksFirst(name) {
+		if !AsksFirst(name, nil) {
 			t.Errorf("%s doesn't ask", name)
 		}
 	}
@@ -96,4 +99,23 @@ func count(names []string, name string) (n int) {
 		}
 	}
 	return n
+}
+
+// Spending less is an agent's to choose, and spending more is the user's: an
+// undo or a loaded setup back to high is asked about too.
+func TestOnlyMoreTokenUseAsksFirst(t *testing.T) {
+	for raw, want := range map[string]bool{`"low"`: false, `"high"`: true, ``: true, `null`: true, `"lots"`: true} {
+		if got := AsksFirst("tokenUse", json.RawMessage(raw)); got != want {
+			t.Errorf("tokenUse to %q asks: %v, want %v", raw, got, want)
+		}
+	}
+}
+
+// Somebody who set it and mistyped may have meant to save tokens.
+func TestTokenUseThatIsntUnderstoodIsLowAtStart(t *testing.T) {
+	for text, want := range map[string]string{`{}`: "high", `{"tokenUse": "low"}`: "low", `{"tokenUse": "Low"}`: "low", `{"tokenUse": "HIGH"}`: "high", `{"tokenUse": "lwo"}`: "low", `{"tokenUse": 3}`: "low"} {
+		if got := load(t, text).TokenUse; got != want {
+			t.Errorf("%s gives %q, want %q", text, got, want)
+		}
+	}
 }

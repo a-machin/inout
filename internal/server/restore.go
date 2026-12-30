@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	mrand "math/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,9 +19,11 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -66,6 +69,18 @@ func readExit(path string) error {
 		return errGone
 	}
 	return exitedError{*got.Code}
+}
+
+// exitOf is readExit for tab rec, whose program is remembered for what it left
+// running, as it can have ended before the server knew of it.
+func (ts *Tabs) exitOf(rec store.TabRecord) error {
+	var got struct {
+		PID int `json:"pid"` // none from an older holder, or when it couldn't be run
+	}
+	if b, err := os.ReadFile(paths.HolderExit(rec.ID)); err == nil && json.Unmarshal(b, &got) == nil {
+		ts.programs.noteEnded(got.PID)
+	}
+	return readExit(paths.HolderExit(rec.ID))
 }
 
 // onlyGone reports whether err says no more than that the program has
@@ -188,6 +203,9 @@ type restoreRun struct {
 	shown           bool // the one it's bringing back is on screen
 	reopened, fresh int
 	ended           int // tabs in the bar whose programs had ended, or that couldn't be brought back
+	// aside waits for each start that macOS held up, counts what came of it, and
+	// reports false once the Tabs is finished with.
+	aside []func() bool
 }
 
 // reopens reports whether restore starts rec's program again should it
@@ -195,7 +213,7 @@ type restoreRun struct {
 // with a float whose program still runs, which would otherwise be closed
 // with it, and for the forum, board and notes tabs, which are InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Replacing != "" || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -230,7 +248,8 @@ func (t *restoreRun) news() string {
 }
 
 // restore is the slow part of Start: it brings back the records
-// prepareStart took, one at a time, stopping once the Tabs is finished with.
+// prepareStart took, one at a time but for any macOS holds up the start of
+// (see startNext), stopping once the Tabs is finished with.
 // Windows are told once, at the end, of the tabs it put in the tab history,
 // and, when it started programs again, of how many.
 func (ts *Tabs) restore(records []store.TabRecord) {
@@ -254,15 +273,20 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 		}
 		switch {
 		case run.ended == 1:
-			ts.tellRestore("1 tab had ended: it's in the tab history")
+			ts.tellRestore("1 tab had ended. \"" + keys.TabHistory.Label() + "\" in the palette has it")
 		case run.ended > 1:
-			ts.tellRestore(fmt.Sprintf("%d tabs had ended: they're in the tab history", run.ended))
+			ts.tellRestore(fmt.Sprintf("%d tabs had ended. %q in the palette has them", run.ended, keys.TabHistory.Label()))
 		}
 	}()
 	left, starts := comebackOrder(records), map[string]bool{}
 	for len(left) > 0 {
 		rec, ok := ts.nextBack(&left, run, starts)
-		if !ok || !ts.startOne(rec, after[rec.ID], run) {
+		if !ok || !ts.startNext(rec, after[rec.ID], run) {
+			return
+		}
+	}
+	for _, wait := range run.aside {
+		if !wait() {
 			return
 		}
 	}
@@ -271,6 +295,44 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 	}
 	ts.closeOrphanFloats()
 	ts.markDirty()
+}
+
+// startNext is startOne, but when macOS holds up the start of rec's program it
+// goes on without waiting for it: every other tab would wait too. What comes of
+// it is counted once it's known (see aside).
+func (ts *Tabs) startNext(rec store.TabRecord, after string, run *restoreRun) bool {
+	one := *run // its own, as the next may be going at the same time
+	one.reopened, one.fresh, one.ended, one.aside = 0, 0, 0, nil
+	held, done := make(chan struct{}), make(chan bool, 1)
+	ts.mu.Lock()
+	ts.whenHeld[rec.ID] = held
+	ts.mu.Unlock()
+	go func() { done <- ts.startOne(rec, after, &one) }()
+	count := func() {
+		ts.mu.Lock()
+		delete(ts.whenHeld, rec.ID)
+		ts.mu.Unlock()
+		run.reopened, run.fresh, run.ended = run.reopened+one.reopened, run.fresh+one.fresh, run.ended+one.ended
+	}
+	select {
+	case ok := <-done:
+		count()
+		return ok
+	case <-held:
+		run.aside = append(run.aside, func() bool { ok := <-done; count(); return ok })
+		return true
+	}
+}
+
+// startHeld is macOS holding up the start of tab id's program.
+func (ts *Tabs) startHeld(id string) {
+	log.Printf("server: macOS is holding up the start of tab %s", id)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if held := ts.whenHeld[id]; held != nil {
+		close(held)
+		delete(ts.whenHeld, id)
+	}
 }
 
 // tellRestore has text, what a restore did, toasted; it waits for
@@ -309,9 +371,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.tellEnded(saved.ID)
 		}
 	}()
-	ts.startMu.Lock()
-	defer ts.startMu.Unlock()
-	if ts.isClosed() {
+	ts.startMu.RLock()
+	defer ts.startMu.RUnlock()
+	if ts.isClosed() || ts.isLeaving() {
 		return false
 	}
 	turn := func() { ts.claudeStarted(saved.ID, run.shown, time.Now()) } // nextBack has waited for it
@@ -344,7 +406,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true
-	case (errors.Is(err, errLost) || errors.Is(err, errShut)) && ts.closed:
+	case err != nil && !exitedItself(err) && (ts.closed || ts.detaching):
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
@@ -370,6 +432,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		ts.reachedLocked(rec.ID)
 		why := saved.ClosingWhy
 		// launch says so of a program that exited at once.
+		stuck := false
 		failed := errors.Is(err, errGone) && !onlyGone(err) && !saved.Closing && ts.triesAgain(rec)
 		switch {
 		case why != "":
@@ -382,7 +445,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			}
 		default:
 			why = "it couldn't be brought back when InOut started: " + err.Error()
-			if saved.InBar() {
+			if errors.Is(err, starting.ErrStuck) {
+				stuck = saved.InBar()
+			} else if saved.InBar() {
 				run.ended++
 			}
 		}
@@ -394,6 +459,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		ts.mu.Unlock()
 		if failed {
 			ts.sayFailed(rec, false)
+		}
+		if stuck {
+			ts.tellRestore(claude.OneLine(saved.Name) + " couldn't be started: " + err.Error() + ". It's in the tab history")
 		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
@@ -414,6 +482,9 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
 	e.atStart = launched
+	if launched {
+		e.relaunchedAt = time.Now()
+	}
 	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
@@ -499,6 +570,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	c, err := holder.Dial(socket)
 	if err == nil {
 		forgetPrompts(&rec)
+		if c := rec.Claude; c != nil && !c.Rested.IsZero() && !rec.Asleep {
+			again := *c
+			again.Rested = time.Time{} // it may have been given a prompt no server heard of
+			rec.Claude = &again
+		}
 		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false), rec, false, false, nil
 	}
 	if answers(socket) {
@@ -508,7 +584,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	ts.forgetHints(rec.ID)
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
-		gone := readExit(exit)
+		gone := ts.exitOf(rec)
 		os.Remove(exit)
 		if rec.Replacing == "" {
 			return nil, rec, false, false, gone
@@ -520,8 +596,15 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		// again the next time it is shown.
 		return nil, rec, false, false, errGone
 	}
+	if rec.Server != "" {
+		// Nor is a dev server, which starts when somebody asks for it.
+		return nil, rec, false, false, errGone
+	}
 	if ts.closing(rec.ID) {
 		return nil, rec, false, false, errShut
+	}
+	if err := ts.leaveToNext(rec.ID); err != nil {
+		return nil, rec, false, false, err
 	}
 	if !reopen {
 		return nil, rec, false, false, errLost
@@ -535,7 +618,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
 			return nil, rec, false, false, errGone
 		}
-		rec, rec.Modes = inUsableDir(rec), store.Modes{}
+		rec, rec.Modes, rec.Replacing = inUsableDir(rec), store.Modes{}, ""
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -545,7 +628,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if !plugin.SpaceInstalled(rec.Space) {
 			return nil, rec, false, false, errGone
 		}
-		rec, rec.Modes = inUsableDir(rec), store.Modes{}
+		rec, rec.Modes, rec.Replacing = inUsableDir(rec), store.Modes{}, ""
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -563,6 +646,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	if ts.closing(rec.ID) || ts.stoppedBefore(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
+	if err := ts.leaveToNext(rec.ID); err != nil {
+		return nil, rec, false, false, err
+	}
 	tm, rec, err = ts.launchAgain(rec, "reopen")
 	return tm, rec, err == nil, fresh, err
 }
@@ -574,13 +660,45 @@ func (ts *Tabs) closing(id string) bool {
 	return ts.pending[id].Closing
 }
 
+// errLeftToNext is a listed tab whose program has gone being left for the next
+// server to start again, as this one is letting go of its tabs.
+var errLeftToNext = errors.New("the server is stopping, so the next one starts it")
+
+// leaveToNext leaves listed tab id, whose program has gone, to the next server
+// when this one is letting go of its tabs, and says so with errLeftToNext. It's
+// errGone for one closed meanwhile, and nil when the program is to be started
+// here. Doing that while stopping would only hold the next server up: the
+// tabs' Claudes start one by one.
+func (ts *Tabs) leaveToNext(id string) error {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	switch {
+	case e == nil:
+		return nil
+	case e.closing():
+		return errGone
+	case !ts.detaching:
+		return nil
+	}
+	ts.leaveToNextLocked(e)
+	return errLeftToNext
+}
+
+func (ts *Tabs) leaveToNextLocked(e *entry) {
+	e.nextServers = true
+	if r := &e.tab.Record; e.restart == nil && r.Replacing == "" { // else the reload has said
+		r.Replacing = store.ReplacingAny // so it's started whatever reopenTabs says
+	}
+}
+
 // stoppedBefore is whether the server began to stop before Start had brought
 // back tab id. It is false for a listed tab getting its holder back, which
 // would be dropped for it.
 func (ts *Tabs) stoppedBefore(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	return ts.closed && ts.returning[id]
+	return (ts.closed || ts.detaching) && ts.returning[id]
 }
 
 // forgetPrompts drops r's prompt lines, for a tab getting a new terminal:
@@ -604,12 +722,19 @@ func forgetPrompts(r *store.TabRecord) {
 // runs this build's forum program, a board tab its board program and a notes
 // tab its notes editor, every other tab is a shell (which says what last ran
 // in it, and doesn't run it), and a folder that no
-// longer exists becomes $HOME. What was known of the old program's Claude (its process,
+// longer exists becomes its repo's main one, or $HOME, and is told. What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays, and so does that it had
 // stopped part way (stillStopped). A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
+	if dir, gone := insteadOf(rec); gone {
+		who, what := tabTitle(rec)+" came back in ", tildePath(rec.Cwd, os.Getenv("HOME"))+" has gone"
+		if rec.Kind == "shell" && !rec.Renamed { // its title is its folder
+			who = "a shell came back in "
+		}
+		ts.tellRestore(what + ", so " + who + inFolder(dir))
+	}
 	rec = inUsableDir(rec)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
@@ -723,7 +848,7 @@ func loadRole(role string) (roles.Role, bool) {
 	}
 	r, err := roles.Load(paths.Roles(), role)
 	if err != nil {
-		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %v", role, err)
+		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %s", role, roleWhy(role, err))
 		return roles.Role{}, false
 	}
 	return r, true
@@ -767,7 +892,7 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	}
 	c := *r.Claude
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
-	c.NeedsYou, c.Stopped, c.Lifts, c.Background = "", "", time.Time{}, 0
+	c.NeedsYou, c.Stopped, c.Lifts, c.Background, c.Rested = "", "", time.Time{}, 0, time.Time{}
 	r.Claude = &c
 }
 
@@ -797,8 +922,9 @@ func asClaude(rec store.TabRecord) store.TabRecord {
 }
 
 // waitClaudeTurn takes the next turn to start a Claude, claudeGap after the
-// last one taken, and blocks until it comes. It sleeps with claudeMu released,
-// as a hook takes that too.
+// last one taken, and blocks until it comes, or until the server lets go of its
+// tabs: the caller looks again whether it may start anything. It sleeps with
+// claudeMu released, as a hook takes that too.
 func (ts *Tabs) waitClaudeTurn() {
 	ts.claudeMu.Lock()
 	turn := time.Now()
@@ -807,24 +933,124 @@ func (ts *Tabs) waitClaudeTurn() {
 	}
 	ts.lastClaude, ts.lastClaudeTab, ts.lastUp = turn, "", false
 	ts.claudeMu.Unlock()
-	time.Sleep(time.Until(turn))
+	select {
+	case <-ts.finished:
+		ts.mu.Lock()
+		detaching := ts.detaching
+		ts.mu.Unlock()
+		if !detaching { // InOut is being quit
+			time.Sleep(time.Until(turn))
+		}
+	case <-time.After(time.Until(turn)):
+	}
 }
+
+// relaunches is how many times a tab that is brought back has its program
+// started, when each is cut short, and relaunchGap the wait between them.
+const relaunches, relaunchGap = 3, time.Second
+
+// errCutShort is a program that something ended as it was starting, or whose
+// holder it did, as when every program on the Mac is told to end. It isn't the
+// program's own doing, so its tab isn't over.
+var errCutShort = errors.New("something ended it as it started")
+
+// exitedItself is whether err, a launch's or bringBack's, is that the program
+// exited, and not because something ended it as it started.
+func exitedItself(err error) bool { return errors.Is(err, errGone) && !errors.Is(err, errCutShort) }
 
 // launch starts rec's program in a new holder, with rec.Env added to its
 // environment, and attaches to it. restarted is "reload" or "reopen" when
 // InOut is starting the program of a tab again; a Claude resumed that way
 // gets INOUT_RESTARTED set to it, for its SessionStart note. It goes to
-// this launch only, never into rec.Env, which is saved.
+// this launch only, never into rec.Env, which is saved. A program started
+// again that is cut short is tried again.
 func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error) {
+	for try := 1; ; try++ {
+		tm, err := ts.launchOnce(rec, restarted)
+		again := errors.Is(err, errCutShort) && restarted != "" && try < relaunches &&
+			(!hasFirstMessage(rec) || errors.Is(err, errHolderStopped)) // whose program never began
+		if !again || !ts.mayRelaunch(rec.ID) {
+			if err != nil && !exitedItself(err) {
+				ts.leaveToNext(rec.ID)
+			}
+			return tm, err
+		}
+		log.Printf("server: tab %s is tried again: %v", rec.ID, err)
+	}
+}
+
+// hasFirstMessage is whether rec's program is given a first message as it
+// starts, as a new Main harness is. Starting it twice could send that twice.
+func hasFirstMessage(rec store.TabRecord) bool {
+	return (rec.Kind == "claude" || rec.Kind == agentKind) && slices.Contains(rec.Argv, "--")
+}
+
+// mayRelaunch waits relaunchGap and reports whether tab id's program may be
+// tried again: not once the tab is closed or the server is stopping.
+func (ts *Tabs) mayRelaunch(id string) bool {
+	select {
+	case <-ts.finished:
+	case <-time.After(relaunchGap):
+	}
+	if ts.isClosed() || ts.closing(id) {
+		return false
+	}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e == nil || !e.closing()
+}
+
+// startAfterCut starts tab id's program again, as reconnect does for a lost
+// holder, when code says something told it to end within quickExit of InOut
+// starting it again, before anything was typed in it. After relaunches in a
+// row the tab goes, as one whose program exited does.
+func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil || !toldToEnd(code) || e.hungUp || e.restart != nil || e.typedIn || ts.closed && !ts.detaching ||
+		time.Since(e.relaunchedAt) > quickExit {
+		ts.mu.Unlock()
+		return nil, false
+	}
+	if e.cuts++; e.cuts >= relaunches {
+		ts.mu.Unlock()
+		return nil, false
+	}
+	atStart, cuts := e.atStart, e.cuts
+	ts.mu.Unlock()
+	log.Printf("server: tab %s is tried again as it had only just been started: %s", id, exitedWith(code))
+	untilHolderGone(id)
+	os.Remove(paths.HolderExit(id)) // or it says the tab is over
+	ts.mayRelaunch(id)              // for its wait: reconnect sees to a tab closed or left meanwhile
+	next, ok := ts.reconnect(id, tm)
+	ts.mu.Lock()
+	// The server's start brought it back, however many tries that took, and
+	// however long each waited for its turn.
+	e.atStart, e.cuts = atStart, cuts
+	ts.mu.Unlock()
+	return next, ok
+}
+
+func (ts *Tabs) launchOnce(rec store.TabRecord, restarted string) (*term.Term, error) {
+	if rec.Server != "" && !isRealFolder(rec.Cwd) {
+		return nil, errServerFolder(rec.Cwd)
+	}
 	env := rec.Env
 	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
-	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env)
+	env = append(slices.Clip(env), shellEnv(rec)...)
+	if rec.Server != "" {
+		env = append(env, holder.RealCwdEnv+"=1") // looked at again as it starts
+	}
+	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env, starting.Watch{Held: func() { ts.startHeld(rec.ID) }, Stop: ts.finished})
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
-			return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true), nil
+			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true)
+			ts.programs.note(tm) // now, as its tab may close before it's listed
+			return tm, nil
 		}
 	}
 	// The holder writes its exit file before it stops answering, so a
@@ -832,16 +1058,38 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	// log stays until the next Start, so the reason can be read.
 	exit := paths.HolderExit(rec.ID)
 	if _, serr := os.Stat(exit); serr == nil {
+		gone := ts.exitOf(rec)
 		os.Remove(exit)
-		return nil, fmt.Errorf("%s exited straight away (see %s): %w", rec.Argv[0], paths.HolderLog(rec.ID), errGone)
+		if e, ok := gone.(exitedError); ok && toldToEnd(e.code) {
+			err = fmt.Errorf("%s was ended straight away (see %s): %w: %w", rec.Argv[0], paths.HolderLog(rec.ID), errCutShort, errGone)
+		} else {
+			err = fmt.Errorf("%s exited straight away (see %s): %w", rec.Argv[0], paths.HolderLog(rec.ID), errGone)
+		}
+		return nil, err
 	}
 	if pid != 0 {
 		// It started but can't be spoken to (no Hello in time): stop it, as
 		// no record will point to it.
 		syscall.Kill(-pid, syscall.SIGKILL)
+		var slow net.Error
+		if !errors.As(err, &slow) || !slow.Timeout() { // it had gone
+			err = fmt.Errorf("%w: %w", errCutShort, err)
+		}
 		err = fmt.Errorf("%w (see %s)", err, paths.HolderLog(rec.ID))
+	} else if errors.Is(err, errHolderStopped) {
+		err = fmt.Errorf("%w: %w", errCutShort, err)
 	}
 	return nil, err
+}
+
+// toldToEnd is whether code, how a program exited, is one of the signals that
+// tell a program to end, rather than a crash or its own choice.
+func toldToEnd(code int) bool {
+	switch syscall.Signal(code - 128) {
+	case syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGKILL:
+		return true
+	}
+	return false
 }
 
 // dialNew connects to a holder that has just made its socket. The socket
@@ -884,11 +1132,16 @@ func pruneHolderFiles(keep map[string]bool) {
 	}
 }
 
-// inUsableDir is rec in a folder that exists. One moved to $HOME, as its own
-// has gone, is no longer known to be in a repo.
+// inUsableDir is rec in a folder that exists: its repo's main one when its own
+// has gone (see insteadOf). One moved to $HOME is no longer known to be in a
+// repo.
 func inUsableDir(rec store.TabRecord) store.TabRecord {
-	if dir := usableDir(rec.Cwd); dir != rec.Cwd {
-		rec.Cwd, rec.Repo = dir, ""
+	dir, gone := insteadOf(rec)
+	switch {
+	case gone && dir == rec.Repo:
+		rec.Cwd = dir
+	case gone || dir == "":
+		rec.Cwd, rec.Repo = usableDir(dir), ""
 	}
 	return rec
 }

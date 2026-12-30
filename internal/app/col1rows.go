@@ -206,7 +206,7 @@ func (m *Model) findCol1(all bool) []col1Row {
 			}
 		}
 	}
-	return rows
+	return m.focusRows(rows)
 }
 
 // emptyColumn is what stands where the projects would be when there are
@@ -215,7 +215,7 @@ func emptyColumn(w int) []string {
 	out := []string{"No projects yet.", ""}
 	line := ""
 	// By words: wrapping at hyphens would split AB-901.
-	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one.") {
+	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one. Or name one yourself with n here.") {
 		if line != "" && ansi.StringWidth(line+" "+word) > w {
 			out = append(out, line)
 			line = ""
@@ -309,6 +309,9 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 	c := col1Counts{Working: m.sessionsWorking()}
 	waits := func(tabs []protocol.TabInfo) {
 		for i := range tabs {
+			if !m.tabInFocus(&tabs[i]) {
+				continue
+			}
 			if tabs[i].State == "needs_you" || tabs[i].State == "error" {
 				c.NeedsYou++
 			}

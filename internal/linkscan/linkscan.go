@@ -34,50 +34,57 @@ var (
 	extRe  = regexp.MustCompile(`\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$`)
 )
 
-type found struct {
-	start int
-	link  Link
+// Span is a link and where it is in the text: from byte Start up to End, its
+// :line[:col] included.
+type Span struct {
+	Start, End int
+	Link       Link
 }
 
 // Find returns the links in s in order of appearance, duplicates kept.
 func Find(s string) []Link {
+	var out []Link
+	for _, f := range Spans(s) {
+		out = append(out, f.Link)
+	}
+	return out
+}
+
+// Spans is Find with where each link is.
+func Spans(s string) []Span {
 	urls := scanURLs(s)
-	all := append([]found(nil), urls...)
+	all := append([]Span(nil), urls...)
 
 	// Blank out URLs so paths inside them are not found a second time.
 	masked := []byte(s)
 	for _, u := range urls {
-		for i := u.start; i < u.start+len(u.link.Text); i++ {
+		for i := u.Start; i < u.End; i++ {
 			masked[i] = ' '
 		}
 	}
 	all = append(all, scanPaths(string(masked))...)
 
-	sort.SliceStable(all, func(i, j int) bool { return all[i].start < all[j].start })
-	var out []Link
-	for _, f := range all {
-		out = append(out, f.link)
-	}
-	return out
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Start < all[j].Start })
+	return all
 }
 
 // FindURLs returns only the web-kind links (URLs) in s, for tool output.
 func FindURLs(s string) []Link {
 	var out []Link
 	for _, f := range scanURLs(s) {
-		out = append(out, f.link)
+		out = append(out, f.Link)
 	}
 	return out
 }
 
-func scanURLs(s string) []found {
-	var out []found
+func scanURLs(s string) []Span {
+	var out []Span
 	for _, m := range urlRe.FindAllStringIndex(s, -1) {
 		text := trimURL(s[m[0]:m[1]])
 		if text == "" || strings.HasSuffix(text, "://") {
 			continue
 		}
-		out = append(out, found{m[0], Link{Text: text, Kind: Classify(text)}})
+		out = append(out, Span{m[0], m[0] + len(text), Link{Text: text, Kind: Classify(text)}})
 	}
 	return out
 }
@@ -98,8 +105,8 @@ func trimURL(u string) string {
 	return u
 }
 
-func scanPaths(s string) []found {
-	var out []found
+func scanPaths(s string) []Span {
+	var out []Span
 	for _, m := range pathRe.FindAllStringSubmatchIndex(s, -1) {
 		start, end := m[0], m[1]
 		pathEnd := end
@@ -112,6 +119,7 @@ func scanPaths(s string) []found {
 			for pathEnd > start && s[pathEnd-1] == '.' {
 				pathEnd--
 			}
+			end = pathEnd
 		}
 		if start > 0 {
 			p := s[start-1]
@@ -123,7 +131,7 @@ func scanPaths(s string) []found {
 		if !strings.Contains(path, "/") || !extRe.MatchString(path[strings.LastIndexByte(path, '/')+1:]) {
 			continue
 		}
-		out = append(out, found{start, Link{Text: path, Kind: File, Line: line}})
+		out = append(out, Span{start, end, Link{Text: path, Kind: File, Line: line}})
 	}
 	return out
 }

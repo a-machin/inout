@@ -20,8 +20,8 @@ func TestAFailedTurnTellsA(t *testing.T) {
 	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "boil the kettle"})
 	mustTake(t, ts, id, pid, claude.Event{Name: "Interrupt", SessionID: "s1", Source: "user"})
-	if got := n.take(); len(got) != 0 || ts.needsYou() != "" {
-		t.Fatalf("esc notified %q, and waiting is %q", got, ts.needsYou())
+	if got := n.take(); len(got) != 0 || ts.needsYou(nil) != "" {
+		t.Fatalf("esc notified %q, and waiting is %q", got, ts.needsYou(nil))
 	}
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
 	mustTake(t, ts, id, pid, claude.Event{Name: "StopFailure", SessionID: "s1", Error: "account_on_hold"})
@@ -31,11 +31,11 @@ func TestAFailedTurnTellsA(t *testing.T) {
 	if h := srv.history.list(); len(h) == 0 || h[0].Kind != protocol.NotifyStopped || h[0].Text != "account on hold" {
 		t.Fatalf("the history has %+v", h)
 	}
-	if ts.needsYou() != id {
-		t.Fatalf("waiting is %q", ts.needsYou())
+	if ts.needsYou(nil) != id {
+		t.Fatalf("waiting is %q", ts.needsYou(nil))
 	}
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
-	if c := ts.Get(id).Record.Claude; ts.needsYou() != "" || c.Stopped != "" || c.State != claude.Working {
+	if c := ts.Get(id).Record.Claude; ts.needsYou(nil) != "" || c.Stopped != "" || c.State != claude.Working {
 		t.Fatalf("after a prompt: %+v", c)
 	}
 }
@@ -174,8 +174,10 @@ func TestStoppedOverAServerRestart(t *testing.T) {
 			c.send(protocol.Message{Type: protocol.TypeRestart})
 			waitRun(t, r)
 			runServer(t, dir)
+			asTheUser()
 			c = dial(t)
 			tabs := c.helloRestored(id)
+			callsFrom(t, pid)
 			if len(tabs) != 1 || tabs[0].State != state || tabs[0].Stopped != was.Stopped || tabs[0].Since != was.Since {
 				t.Fatalf("after the restart %+v", tabs)
 			}

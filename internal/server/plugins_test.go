@@ -17,10 +17,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -1377,7 +1379,7 @@ func TestPopupReplaced(t *testing.T) {
 
 // listMessage is the tabs message a server of build would send for list.
 func listMessage(list []*Tab, build string) protocol.Message {
-	s := &Server{build: build, host: plugin.NewHost(plugin.Options{})}
+	s := &Server{build: build, clock: time.Now, host: plugin.NewHost(plugin.Options{})}
 	return s.tabsMessage(list)
 }
 
@@ -1450,8 +1452,9 @@ func TestPluginsMessage(t *testing.T) {
 			{ID: "fake.reset", Title: "Fake: reset now", When: []string{"tab.claude"}, Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.panel", Title: "Fake: panel", Panel: "fake", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:   []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
-		Panels: []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
+		Keys:      []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
+		Panels:    []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
+		Installed: []protocol.PluginName{{ID: "fake", Name: "Fake"}},
 	}
 	if !reflect.DeepEqual(first[3].Plugins, want) {
 		t.Fatalf("plugins %+v\nwant %+v", first[3].Plugins, want)
@@ -1480,6 +1483,7 @@ func TestPluginsMessage(t *testing.T) {
 // message has each plugin's spaces, lists, selections and settings, a key's
 // group, a command's space or list, and which commands are a built-in's.
 func TestPluginsMessageCarriesSpacesListsSettings(t *testing.T) {
+	long := strings.Repeat(" It says where the file is.", 12) // a page wraps it, so none of it goes
 	setup(t)
 	plugin.RegisterBuiltin(plugin.Builtin{ID: "inner", Manifest: []byte(`schema = 1
 id = "inner"
@@ -1544,7 +1548,7 @@ label = "add to notes"
 [[settings]]
 key = "record"
 title = "Claude's record"
-about = "Keeps a record."
+about = "Keeps a record.`+long+`"
 type = "bool"
 default = true
 
@@ -1581,10 +1585,11 @@ default = "haiku"
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
-			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
+			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record." + long, Type: "bool", Default: true},
 			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},
 			{Plugin: "fake", Key: "model", Title: "Model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
 		},
+		Installed: []protocol.PluginName{{ID: "inner", Name: "Inner"}, {ID: "fake", Name: "Fake"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("plugins %+v\nwant %+v", got, want)
@@ -2312,6 +2317,35 @@ func TestPluginInstructions(t *testing.T) {
 	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
 	}
+
+	// A Claude InOut started is given them by its SessionStart hook, so once is
+	// enough, but only when that hook is there.
+	file := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", file)
+	cl, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(id string) string {
+		t.Helper()
+		data, fail := rawCall(t, srv, "plugin-instructions", id, nil)
+		if fail != "" {
+			t.Fatalf("plugin-instructions: %s", fail)
+		}
+		return string(data)
+	}
+	if got := ask(cl.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with no hook, a Claude tab got %s", got)
+	}
+	if _, err := claudewire.UpdateSettings(file, `"/opt/x/inout" hook`, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(cl.Record.ID); got != `{"text":""}` {
+		t.Errorf("with the hook, a Claude tab got %s", got)
+	}
+	if got := ask(c.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with the hook, a shell tab got %s", got)
+	}
 }
 
 // perWindowContributions is fakeContributions(id) with its panel run once
@@ -2584,6 +2618,53 @@ func TestPluginToldSettingsChanged(t *testing.T) {
 	}
 	if n := len(heard(late, "settings/changed")); n != 0 {
 		t.Errorf("late, not running then, was told %d times", n)
+	}
+}
+
+// Every running plugin is told when token use changes, whatever else it hears,
+// and one started later has it from the start.
+func TestPluginsAreToldTokenUse(t *testing.T) {
+	dir := setup(t)
+	file := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(file, []byte(`{"shell": "/bin/sh"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msgs := installFake(t, "fake", nil, []string{"startup"}, map[string]any{})
+	late := installFake(t, "late", []string{"tabs.read"}, []string{"event:tab/opened"}, map[string]any{})
+	set, err := settings.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := NewTabs(set)
+	ts.claudeHome = t.TempDir()
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts, "test", withSettingsFile(file))
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	c := pipeClient(t, srv)
+	c.hello()
+	if got := heard(msgs, "initialize")[0]["tokenUse"]; got != "high" {
+		t.Fatalf("it started with %v", got)
+	}
+	if err := os.WriteFile(file, []byte(`{"shell": "/bin/sh", "tokenUse": "low"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	eventually(t, 10*time.Second, "tokenUse/changed", func() bool { return len(heard(msgs, "tokenUse/changed")) == 1 })
+	if got := heard(msgs, "tokenUse/changed")[0]["tokenUse"]; got != "low" {
+		t.Fatalf("told %v", got)
+	}
+	if srv.spend.Level() != spend.Low {
+		t.Error("the server's own is still high")
+	}
+	if _, err := ts.New("shell", dir, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "late to start", func() bool { return len(heard(late, "initialize")) == 1 })
+	if got := heard(late, "initialize")[0]["tokenUse"]; got != "low" {
+		t.Errorf("late started with %v", got)
 	}
 }
 
@@ -3469,5 +3550,16 @@ perWindow = true
 	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
 	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.strip" || got["tab"] != tab.Record.ID {
 		t.Fatalf("command/run %v", got)
+	}
+}
+
+// A setting's help is whole at any length it's likely to be, but can't fill
+// the page its value is on.
+func TestPluginProseHasALimit(t *testing.T) {
+	if s := strings.Repeat("a", 600); pluginProse(s) != s {
+		t.Error("600 characters are cut")
+	}
+	if got := pluginProse(strings.Repeat("a", 5000)); utf8.RuneCountInString(got) != 600 || !strings.HasSuffix(got, "…") {
+		t.Errorf("5000 characters gave %d", utf8.RuneCountInString(got))
 	}
 }

@@ -359,6 +359,7 @@ func (f *scopeFloat) wheel(m *Model, msg tea.MouseWheelMsg) {
 	case f.page(m) == nil:
 		m.wheel(msg)
 	case delta != 0:
+		m.hover.x, m.hover.y = msg.X, msg.Y // a page with rooms scrolls the one it's over
 		f.page(m).Wheel(m, delta)
 	}
 }
@@ -406,7 +407,7 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 	}
 	if len(f.tabs(m))+len(f.shells) > 1 {
 		add(keys.NextTab, "next tab")
-		add(keys.PrevTab, "previous")
+		add(keys.PrevTab, "previous tab")
 	}
 	if f.tab != "" {
 		add(keys.CopyMode, "copy mode")

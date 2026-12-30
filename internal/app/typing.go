@@ -64,7 +64,7 @@ func (m *Model) stopTyping(why string) {
 }
 
 // opensAnew reports whether the key called name is one of InOut's own that
-// opens something for A to type in: not typing, so it works while typing is
+// opens something for A to type in, or past screens: not typing, so it works while typing is
 // stopped, and ends that.
 func (m *Model) opensAnew(name string) bool {
 	if name == m.keymap.Prefix() {
@@ -75,7 +75,7 @@ func (m *Model) opensAnew(name string) bool {
 		return false
 	}
 	switch a {
-	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
+	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette, keys.Rewind:
 		return true
 	}
 	return m.keymap.IsPlugin(a)
@@ -89,7 +89,9 @@ func (m *Model) typingStopped(msg tea.Msg) bool {
 	}
 	if now := m.now(); now.Sub(m.stoppedAt) < typingPause {
 		m.stoppedAt = now
-		m.stopped.add(msg)
+		if m.past == pastNo {
+			m.stopped.add(msg)
+		}
 		if m.notice != "" && !strings.HasSuffix(m.notice, typeAgain) {
 			m.notice = strings.TrimSuffix(m.notice, ".") + ". " + typeAgain // it had nobody typing to tell
 		}
@@ -156,6 +158,12 @@ type textBox struct {
 func (m *Model) textBoxNow() textBox {
 	switch m.mode {
 	case modeRename:
+		if m.carrying != nil {
+			return textBox{box: m.input, name: "The time", project: m.carrying.project}
+		}
+		if m.budgeting != "" {
+			return textBox{box: m.input, name: "The budget", project: m.budgeting}
+		}
 		return textBox{box: m.input, name: "The tab's new name", tab: m.renaming}
 	case modePluginInput:
 		if p := m.plugInput; p.tab == m.focused { // else it's about to go back to waiting
@@ -165,16 +173,14 @@ func (m *Model) textBoxNow() textBox {
 		if m.copy != nil && m.copy.search != nil {
 			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
 		}
-	case modeThemes:
-		if in := m.themesField(); in != nil {
-			return textBox{box: in, name: "The theme"}
-		}
 	}
 	if m.mode != modeTab {
 		return textBox{}
 	}
 	if p := m.settingsPage; m.placeShowing() {
-		if p.box != nil {
+		if in := m.themesField(); in != nil {
+			return textBox{box: in, name: "The theme"}
+		} else if p.box != nil {
 			return textBox{box: p.box, name: "The setting"}
 		} else if p.input != nil {
 			return textBox{box: p.input, name: "The setting"}
@@ -235,7 +241,8 @@ type keysAt struct {
 	project string
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
-	copying bool       // copy mode has them, whose keys end no program
+	copying bool       // copy mode has them, or the letters (grab.go), whose keys end no program
+	past    bool       // and it's showing a past screen (rewind.go)
 	strip   string     // the strip's tab, when it has them in place of tab
 	asks    bool       // A's last key was one that asks for what comes next (enterAsks)
 }
@@ -245,8 +252,9 @@ func (m *Model) keysNow() keysAt {
 		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
 	scope := m.openScope()
 	was.program = m.openTabFloat() != nil || scope != nil ||
-		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
-	was.copying = m.mode == modeCopy
+		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy || m.mode == modeGrab)
+	was.copying = m.mode == modeCopy || m.mode == modeGrab
+	was.past = m.copy != nil && m.copy.past != nil
 	was.asks = m.enterAsks()
 	if m.dockKeys() {
 		was.strip = m.dock.tab
@@ -332,7 +340,14 @@ func (m *Model) keysGone(was keysAt) {
 		return
 	}
 	if was.copying && m.mode == modeTab && !gone && m.focused == was.focused && m.shell.float == was.in {
-		stop("Copying stopped: the session has redrawn") // its keys would be the program's
+		why := "Copying stopped: the session has redrawn"
+		if was.past {
+			why = "Rewinding stopped: the session has redrawn"
+			if m.notice != "" && m.notice != was.notice {
+				why = m.notice
+			}
+		}
+		stop(why) // its keys would be the program's
 		return
 	}
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {
@@ -552,12 +567,12 @@ func (m *Model) typingTick() tea.Cmd {
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
 // by itself, or the shell an agent goes to, is to wait: A is arranging a split,
-// is typing in InOut, in the float that's open or in the session with none, or
-// is on the way somewhere, or to a tab of a float that's still to come. From a
-// plugin's own float or strip its keys are commands, so what it opens for them
-// was asked for and doesn't wait for the typing.
+// picking a letter, typing in InOut, in the float that's open or in the session
+// with none, or on the way somewhere, or to a tab of a float that's still to
+// come. From a plugin's own float or strip its keys are commands, so what it
+// opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.mode == modeArrange || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
+	if m.mode == modeArrange || m.mode == modeGrab || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
 		return true
 	}
 	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {

@@ -79,19 +79,23 @@ func TestOwnPostComesBeforeItsAnswer(t *testing.T) {
 	}
 }
 
-// Another session's word on it doesn't settle what needs Ash. His own does, or
-// a later one from the session that asked.
+// Another session's word on it doesn't settle what needs Ash. His own does, a
+// later one from the session that asked, or a main agent's that it's settled.
 func TestWhoSettlesNeedsYou(t *testing.T) {
 	asked := busy[12].From
 	for name, c := range map[string]struct {
 		from work.From
+		text string
 		want bool
 	}{
-		"another session": {work.From{Tab: "t9", Key: "main"}, true},
-		"Ash":             {work.From{Key: "A"}, false},
-		"who asked":       {asked, false},
+		"another session":                 {work.From{Tab: "t9", Key: "main"}, "Noted.", true},
+		"a main agent, saying so":         {work.From{Tab: "t9", Key: "main"}, "Settled: it's Save.", false},
+		"another session, saying so":      {work.From{Tab: "t9", Key: "1C"}, "Settled: it's Save.", true},
+		"a main agent that isn't certain": {work.From{Tab: "t9", Key: "main"}, "Not settled yet.", true},
+		"Ash":                             {work.From{Key: "A"}, "Noted.", false},
+		"who asked":                       {asked, "Noted.", false},
 	} {
-		posts := append(slices.Clone(busy), work.Post{ID: "p15", At: at(11, 0), From: c.from, Kind: "note", Text: "Noted.", ReplyTo: "p13"})
+		posts := append(slices.Clone(busy), work.Post{ID: "p15", At: at(11, 0), From: c.from, Kind: "note", Text: c.text, ReplyTo: "p13"})
 		m := view(t, &fakeServer{posts: posts, newFrom: "p10"}, 100, 30)
 		if got := strings.Contains(plain(m), "NEEDS YOU"); got != c.want {
 			t.Errorf("after a word from %s, needs you is %v", name, got)

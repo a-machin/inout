@@ -40,6 +40,8 @@ type placesState struct {
 	// from is the project column 2 stays on when that tab comes, being the
 	// repo's main agent, "" for none.
 	from string
+	// pages is the notes, forums and boards on their way to a pane (panepage.go).
+	pages []pageAsk
 	// session is each project's last open tab that isn't a fixed one.
 	session map[string]string
 }
@@ -157,8 +159,8 @@ func (m *Model) asksToStart(project, which string) bool {
 	}
 	m.closeFloats()
 	m.ask("Start "+p.Name+"'s harness again?",
-		"An agent closed it. If the project is finished, a on its row in column 1 archives it.",
-		"start it", "leave it closed", func() tea.Cmd { return m.goToFixed(project, which) })
+		"An agent closed it. If the project is finished, a on its row in the projects list archives it.",
+		"start it", "not now", func() tea.Cmd { return m.goToFixed(project, which) })
 	return true
 }
 
@@ -241,6 +243,9 @@ func (m *Model) fixedComing() (project, which string, ok bool) {
 // whether the window went there. It doesn't when the message wasn't askFixed's,
 // or A has gone elsewhere since (letFixedGo).
 func (m *Model) fixedCame(id, tab string) bool {
+	if m.pageCame(id, tab) {
+		return false
+	}
 	if id == "" || id != m.forumAsked || tab == "" {
 		return false
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/update"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -31,7 +32,7 @@ var updateUsage = usage{
 }
 
 // cloneHint is how to make InOut's own clone when there isn't one.
-const cloneHint = "git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source"
+const cloneHint = "git clone https://github.com/a-machin/inout ~/.local/share/inout/source"
 
 // updateEnv is everything inout update reads from the machine.
 type updateEnv struct {
@@ -148,7 +149,7 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 		if asked[1] == nil {
 			return fail("there's no previous build to go back to")
 		}
-		if _, code, goOn := agreed("Put the previous InOut back?", "The build from before the last update replaces this one, and InOut restarts onto it. Tabs carry on.", "put it back"); !goOn {
+		if _, code, goOn := agreed(protocol.AskPutBack, "The build from before the last update replaces this one, and InOut restarts onto it. Tabs carry on.", "put it back"); !goOn {
 			return code
 		}
 		for i, now := range builds() {
@@ -208,7 +209,7 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 	if own {
 		body = fmt.Sprintf("This replaces your own build from %s.\n\n%s", e.source, body)
 	}
-	theirs, code, goOn := agreed("Update InOut?", body, "update it")
+	theirs, code, goOn := agreed(protocol.AskUpdate, body, "update it")
 	if !goOn {
 		return code
 	}

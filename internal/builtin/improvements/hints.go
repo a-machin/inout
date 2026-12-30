@@ -12,6 +12,9 @@ func (m *Model) Hints() []protocol.TabHint {
 	}
 	session := m.open && m.review.session() != ""
 	var hints []protocol.TabHint
+	if m.canTurnOn() && !m.busy {
+		hints = append(hints, protocol.TabHint{Key: "M", Label: "turn on", Press: "M"})
+	}
 	if len(m.list) == 0 {
 		if session {
 			hints = append(hints, protocol.TabHint{Key: "s", Label: "go to the session", Press: "s"})
@@ -19,7 +22,7 @@ func (m *Model) Hints() []protocol.TabHint {
 		return hints
 	}
 	if len(m.marks) > 0 {
-		hints = append(hints, protocol.TabHint{Key: "⏎", Label: "apply", Press: "enter"})
+		hints = append(hints, protocol.TabHint{Key: "⏎", Label: "apply what's marked", Press: "enter"})
 	}
 	if c := m.list[m.cur]; c.cant("") == "" {
 		hints = append(hints, protocol.TabHint{Key: "a", Label: "accept", Press: "a"}, protocol.TabHint{Key: "r", Label: "reject", Press: "r"})

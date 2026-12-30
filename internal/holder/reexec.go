@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
 	"github.com/AaronMachin/inout/internal/version"
@@ -39,6 +40,7 @@ type carried struct {
 	Ring      []byte    `json:"ring"`
 	Drafts    bool      `json:"drafts,omitempty"`
 	StartedBy string    `json:"startedBy,omitempty"`
+	Widths    []Width   `json:"widths,omitempty"` // At as in the holder's
 }
 
 // canResume checks that the binary at path can take over a running holder,
@@ -68,9 +70,9 @@ func probeResume(path string) error {
 // exactly as before. Output reads stop while it runs (readMu), so nothing
 // read from the pty is lost, and no new connection attaches (mu).
 func (h *holder) reexec(c *client) error {
-	bin, err := os.Executable()
-	if err != nil {
-		return err
+	bin := h.inout
+	if bin == "" {
+		return errors.New("it wasn't told which inout started it")
 	}
 	if err := canResume(bin); err != nil {
 		return err
@@ -100,7 +102,7 @@ func (h *holder) reexec(c *client) error {
 	}
 	ptyFD := int(h.ptmx.Fd())
 	st := carried{PTY: ptyFD, Listener: lnFD, PID: h.pid, Started: h.hello.Started,
-		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts, StartedBy: h.hello.StartedBy}
+		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts, StartedBy: h.hello.StartedBy, Widths: h.widths}
 	path, err := writeCarried(filepath.Dir(h.socketPath()), st)
 	if err != nil {
 		return err
@@ -122,7 +124,7 @@ func (h *holder) reexec(c *client) error {
 		}
 	}
 	log.Printf("holder: swapping for %s", bin)
-	err = execImage(bin, os.Args, env)
+	err = execImage(bin, append([]string{bin}, os.Args[1:]...), env)
 	return fmt.Errorf("couldn't start %s: %w", bin, err)
 }
 
@@ -205,9 +207,16 @@ func resume(o Options) error {
 	if !ok {
 		return fmt.Errorf("fd %d isn't a Unix socket", st.Listener)
 	}
-	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue()}
+	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue(), inout: o.Inout}
 	h.ring.Write(st.Ring)
-	h.ring.written = max(st.Written, int64(len(st.Ring)))
+	carriedBytes := len(st.Ring)
+	st.Ring = nil
+	h.ring.written = max(st.Written, int64(carriedBytes))
+	handBack(carriedBytes)
+	h.widths = st.Widths
+	if sz, err := pty.GetsizeFull(ptmx); err == nil {
+		h.noteWidth(int(sz.Cols)) // a build from before widths were kept hands on none
+	}
 	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts, StartedBy: st.StartedBy}
 	log.Printf("holder: took over tab %s's program (pid %d) as build %s", o.ID, st.PID, version.Version)
 	return h.run(o, func() int { return waitChild(st.PID) })

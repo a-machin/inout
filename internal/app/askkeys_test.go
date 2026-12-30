@@ -13,7 +13,7 @@ var asksForAnAsk = map[string]func(*harness){
 	"the Asks list": func(h *harness) { h.press("ctrl+b", "A", "j", "enter") },
 	"the Overview":  func(h *harness) { h.press("ctrl+b", "w", "tab", "down", "enter") },
 	"the question box": func(h *harness) {
-		h.server(protocol.Message{Type: protocol.TypeInput, ID: "in1", Tab: "b1", Title: "Ask a question", Name: askCommand, Plugin: "notes"})
+		h.server(protocol.Message{Type: protocol.TypeInput, ID: "in1", Tab: "b1", Title: "Ask a quick question", Name: askCommand, Plugin: "notes"})
 		typeText(h, "why is it red?")
 		h.press("enter")
 	},
@@ -27,10 +27,10 @@ var asksForAnAsk = map[string]func(*harness){
 // asksOn gives h the Asks list, with someAsks, and panels.
 func asksOn(h *harness, panels ...protocol.PluginPanel) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: askCommand, Title: "Ask a question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true}, {ID: asksList, Title: "Asks", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
+		Commands: []protocol.PluginCommand{{ID: askCommand, Title: "Ask a quick question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true}, {ID: asksList, Title: "Your quick questions", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
 		Keys:     []protocol.PluginKey{{Key: "prefix A", Command: asksList}},
 		Panels:   panels,
-		Lists:    []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
+		Lists:    []protocol.PluginList{{ID: asksList, Title: "Quick questions"}}}})
 	h.server(protocol.Message{Type: protocol.TypeListRows, List: asksList, ListRows: someAsks})
 }
 

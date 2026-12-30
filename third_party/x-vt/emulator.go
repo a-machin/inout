@@ -81,6 +81,10 @@ type Emulator struct {
 	// When true, and a character is written, the cursor is moved to the next line.
 	atPhantom bool
 
+	// wrap is the column text wraps at, when that's before the screen's edge
+	// (InOut patch, see wrap.go). 0 is the edge.
+	wrap int
+
 	// reference makes the emulator take no fast paths, for tests to compare
 	// them with the plain implementations.
 	reference bool
@@ -100,7 +104,7 @@ var _ Terminal = (*Emulator)(nil)
 func NewEmulator(w, h int) *Emulator {
 	t := new(Emulator)
 	t.scrs[0] = *NewScreen(w, h)
-	t.scrs[1] = *NewScreen(w, h)
+	t.scrs[1] = *newHiddenScreen(t.scrs[0].Bounds()) // InOut patch, see hidden.go
 	t.scr = &t.scrs[0]
 	t.scrs[0].cb = &t.cb
 	t.scrs[1].cb = &t.cb
@@ -237,6 +241,11 @@ func (e *Emulator) CursorStyle() (style CursorStyle, blink bool) {
 
 // Resize resizes the terminal.
 func (e *Emulator) Resize(width int, height int) {
+	alt := e.IsAltScreen()
+	if alt { // InOut patch, see hidden.go
+		e.scrs[0].showNew()
+	}
+	e.scrs[0].makeRoom(height) // InOut patch, see shorter.go
 	x, y := e.scr.CursorPosition()
 	if e.atPhantom {
 		if x < width-1 {
@@ -258,8 +267,14 @@ func (e *Emulator) Resize(width int, height int) {
 		x = width - 1
 	}
 
-	e.scrs[0].Resize(width, height)
-	e.scrs[1].Resize(width, height)
+	e.scrs[0].resizeKeeping(width, height) // InOut patch, see narrower.go
+	// InOut patch, see hidden.go
+	if alt {
+		e.scrs[0].hide()
+		e.scrs[1].Resize(width, height)
+	} else {
+		e.scrs[1].resizeHidden(e.scrs[0].Bounds())
+	}
 	e.tabstops = uv.DefaultTabStops(width)
 
 	e.setCursor(x, y)

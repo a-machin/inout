@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -14,7 +15,7 @@ import (
 // row no wider than the bar.
 func sweep(t *testing.T, h *harness, what string) {
 	t.Helper()
-	for _, notice := range []string{"", "That key is for a session, not a tab of a float"} {
+	for _, notice := range []string{"", "That key works on a session, not in a float"} {
 		for w := 1; w < 200; w++ {
 			h.update(windowSize(w, 30))
 			h.m.notice = notice
@@ -75,16 +76,29 @@ func TestATerminalFloatOverAPageIsLookedAt(t *testing.T) {
 	}
 }
 
+// The session behind "What sessions are waiting for" isn't being looked at.
+func TestWhoIsWaitingIsAPage(t *testing.T) {
+	h := decisionWindow(t, "b2")
+	h.m.SelectTab("b2")
+	h.m.do(keys.WhoWaits)
+	if got := h.m.looking(); !h.m.covered() || slices.Contains(got, "b2") {
+		t.Errorf("covered %v, looking at %v", h.m.covered(), got)
+	}
+	if got := shellBarText(h); !strings.Contains(got, "go to it") {
+		t.Errorf("bar under it %q", got)
+	}
+}
+
 // The session a page hides isn't one A can see, so it counts as waiting and
 // the key goes to it.
 func TestAPageDoesNotHideTheWaitingCount(t *testing.T) {
 	h := decisionWindow(t, "b2")
 	h.m.SelectTab("b2")
-	if h.m.Selection().Tab != "b2" || strings.Contains(shellBarText(h), "go there") {
+	if h.m.Selection().Tab != "b2" || strings.Contains(shellBarText(h), "go to it") {
 		t.Fatalf("on %q, bar %q", h.m.Selection().Tab, shellBarText(h))
 	}
 	h.press("ctrl+b", "w")
-	if got := shellBarText(h); !strings.Contains(got, "go there") {
+	if got := shellBarText(h); !strings.Contains(got, "go to it") {
 		t.Fatalf("bar under the overview %q", got)
 	}
 	h.press("ctrl+shift+g")

@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // sessionMinRows and sessionSteadyMax are the block's height, border
@@ -145,7 +146,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
-	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects}
+	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff, Same: m.samePlaces(t), Low: m.set.TokenUse == string(spend.Low), CarryAt: m.carryFor(t.ProjectID), AsksClosing: m.set.AskClosingQuestions}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
@@ -157,6 +158,7 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 			f.Label = lineSeg{text: cleanLine(d.Text), style: lipgloss.NewStyle().Foreground(m.decorationColour(d.Style))}
 		}
 	}
+	f.WaitedFor = m.waitedFor(t)
 	return f
 }
 
@@ -221,7 +223,7 @@ func (b *sessionBlock) View(m *Model, w, h int, focused bool) string {
 func (b *sessionBlock) Hints(m *Model) []Hint {
 	b.sync(m)
 	if b.asking {
-		return []Hint{{Key: "y", Label: "close", Action: keys.CloseTab}, {Key: "n", Label: "keep", Action: keys.ListBack}}
+		return []Hint{{Key: "y", Label: "close", Action: keys.CloseTab}, {Key: "n", Label: "keep it", Action: keys.ListBack}}
 	}
 	f, _ := b.facts(m)
 	kind := kindOf(f.Tab, f.Main)
@@ -229,24 +231,30 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell {
 		out = append(out, Hint{Key: "o", Label: "record", Action: keys.Record})
 	}
+	if kind != kindShell && len(f.Tab.Points) > 0 {
+		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
 	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
-		out = append(out, Hint{Key: key, Label: "clear notes", Action: keys.ClearAgentNotes})
+		out = append(out, Hint{Key: key, Label: "clear Claude's notes", Action: keys.ClearAgentNotes})
 	}
 	up := "k"
 	if !m.set.Vim {
 		up = "↑"
 	}
-	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "terminal", Action: keys.ListBack})
+	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "back to session", Action: keys.ListBack})
 }
 
-// Key takes every key while the close question is up: y closes, n and esc
-// keep, the rest do nothing.
+// Key opens his points, and takes every key while the close question is up: y
+// closes, n and esc keep, the rest do nothing.
 func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	b.sync(m)
 	if !b.asking {
+		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
+			return true, m.openPoints(f.Tab.ID)
+		}
 		return false, nil
 	}
 	switch k.String() {
@@ -323,6 +331,18 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actPoints:
+		m.unpress()
+		return m.openPoints(b.tab)
+	case actWaits:
+		m.unpress()
+		return m.toggleWhoWaits()
+	case actTokenUse:
+		m.unpress()
+		return m.openTokenUse()
+	case actRecord:
+		m.unpress()
+		return m.OpenRecord(b.tab)
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:
@@ -339,10 +359,11 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 func closeBody(f sessionFacts) string {
 	t := f.Tab
 	if !hasClaude(t) && t.OtherAgent == "" {
+		says := append(closeWaits(t, f.WaitedFor), "Its program stops.")
 		if startedAgent(t) {
-			return "Its program stops. " + agentCarriesOn
+			says = append(says, agentCarriesOn)
 		}
-		return "Its program stops."
+		return strings.Join(says, " ")
 	}
 	var says []string
 	span := ""
@@ -355,10 +376,11 @@ func closeBody(f sessionFacts) string {
 	case t.State == "paused":
 		says = append(says, "You stopped it part way through.")
 	case t.NeedsAttention() || t.NeedsYou != "":
-		says = append(says, "It's waiting for you"+span+".")
+		says = append(says, "It needs you"+span+".")
 	case t.State == "working":
 		says = append(says, "It's working"+span+".")
 	}
+	says = append(says, closeWaits(t, f.WaitedFor)...)
 	if n := openDecisions(f.Badge); n > 0 {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
@@ -384,7 +406,7 @@ func closeLines(m *Model, f sessionFacts, w int) []styledLine {
 		lines = append(lines, styledLine{{text: l, style: text}})
 	}
 	return append(lines, styledLine{
-		{text: "y close", style: muted, act: actClose}, {text: hintSep, style: muted}, {text: "n keep", style: muted, act: actKeep},
+		{text: "y close", style: muted, act: actClose}, {text: hintSep, style: muted}, {text: "n keep it", style: muted, act: actKeep},
 	}.fit(w))
 }
 
@@ -403,7 +425,8 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 		return nil
 	}
 	f := m.factsOf(t)
-	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0
+	_, waits := openWait(t)
+	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0
 	if t.State == "done" && !waiting || !t.Running {
 		return b.closeNow(m, tab)
 	}
@@ -446,6 +469,12 @@ func (b *sessionBlock) closeNow(m *Model, tab string) tea.Cmd {
 // one before it; "" when there's neither.
 func nextRow(m *Model, tab string) string {
 	rows := barorder.Rows(m.allTabs, m.projects, m.projectOf(tab))
+	if m.grouped() && m.projectOf(tab) == m.viewed() {
+		rows = rows[:0]
+		for _, s := range m.seated() {
+			rows = append(rows, barorder.Row{Tab: s.tab}) // as they're drawn
+		}
+	}
 	i := slices.IndexFunc(rows, func(r barorder.Row) bool { return r.Tab == tab })
 	switch {
 	case i < 0:

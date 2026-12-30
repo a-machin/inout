@@ -42,6 +42,7 @@ func startFake(t *testing.T) *fakeServer {
 	}
 	t.Cleanup(func() { ln.Close() })
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", dir) // the same InOut, or calls to it are refused
 	f := &fakeServer{answers: map[string]any{}, fails: map[string]string{}}
 	go func() {
 		for {
@@ -124,20 +125,14 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 	return strings.Join(text, "\n"), res.IsError
 }
 
-// boardListSays is board_list's description, the one that takes more
-// than a sentence: what it can list, and that a big board is too long to read
-// whole.
-const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word."
-
-// sessionNotesSays is session_notes' description, the one that has to say
-// what counts, so the agent needs no more than the tool list.
-const sessionNotesSays = "Puts up to 5 short notes in your session's summary in the user's window: what they need to know about this session and can't see elsewhere, such as a choice you made that they may want to change, something you left out on purpose, a risk, or what to check first. Each call replaces the whole list, so send every note that's still true; an empty list clears them. Not for progress, what you're doing now, your plan, links or questions: those have their own places. Main session only, not a subagent."
-
-// boardParagraph is what the instructions say of the board.
-const boardParagraph = "\nIn a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. " +
-	"Add a card for an idea or task you found but aren't doing now, or something the user wants later. " +
-	"When you start one, move it to doing; when it's finished and checked, move it to done. " +
-	"Never move a card the user added (its \"by\" key is A) to done unless you did the work.\n"
+// Every session pays for these, whether it uses InOut or not: with the tools
+// loaded whole all of them, and loaded when needed the instructions and names.
+// Before one goes up, look for what a refusal could say instead.
+const (
+	mostTools        = 19000 // characters of the whole tool list
+	mostTool         = 1200  // of one tool in it
+	mostInstructions = 2000  // over about this, some versions of Claude Code cut them short
+)
 
 func TestToolsAndInstructions(t *testing.T) {
 	cs := connect(t, "tab1")
@@ -146,36 +141,29 @@ func TestToolsAndInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var names []string
+	all := 0
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if d := tool.Description; tool.Name == "board_list" {
-			if d != boardListSays {
-				t.Errorf("board_list's description is %q", d)
-			}
-		} else if tool.Name == "open_side_view" {
-			// Several sentences, and worded in TestSideToolDescriptions.
-		} else if tool.Name == "session_notes" {
-			if d != sessionNotesSays {
-				t.Errorf("session_notes' description is %q", d)
-			}
-		} else if d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
-			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
+		if d := tool.Description; d == "" || !strings.HasSuffix(d, ".") {
+			t.Errorf("%s's description is %q", tool.Name, d)
 		}
-		if tool.Name == "board_update" {
-			schema, err := json.Marshal(tool.InputSchema)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, says := range []string{`"a new title"`, `"new notes, in place of the old ones: include what should stay"`} {
-				if !strings.Contains(string(schema), `"description":`+says) {
-					t.Errorf("board_update's arguments don't say %s: %s", says, schema)
-				}
-			}
+		whole, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if all += len(whole); len(whole) > mostTool {
+			t.Errorf("%s takes %d characters, over %d", tool.Name, len(whole), mostTool)
+		}
+		if strings.Contains(string(whole), `"additionalProperties":false`) || strings.Contains(string(whole), `"null"`) {
+			t.Errorf("%s is sent with more than an agent needs: %s", tool.Name, whole)
+		}
+	}
+	if all > mostTools {
+		t.Errorf("the tools take %d characters, over %d", all, mostTools)
 	}
 	slices.Sort(names)
 	want := []string{"agents_list", "board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
-		"notes_path", "notifications_list", "offer_file", "open_side_view", "project_close", "project_create", "project_grow", "project_path", "project_restore", "project_set_repo", "project_status", "projects_list", "read_tab",
+		"notes_path", "notifications_list", "offer_file", "open_side_view", "pins", "project_close", "project_create", "project_grow", "project_path", "project_restore", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"repo_home_create", "repo_memory", "role_write", "roles_list", "run_action", "send_to_tab", "session_notes", "session_open", "sessions_find", "settings", "start_session", "themes", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
@@ -183,30 +171,33 @@ func TestToolsAndInstructions(t *testing.T) {
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
 	}
-	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
-		t.Error("the instructions don't say when to use open_side_view and when offer_file")
+	if len(Instructions) > mostInstructions {
+		t.Errorf("the instructions take %d characters, over %d", len(Instructions), mostInstructions)
 	}
-	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
-		t.Errorf("instructions lack the session_notes line after flag's")
-	}
-	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
-		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
-		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") ||
-		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, boardParagraph) || !strings.Contains(Instructions, `post status with affects ["main"]`) {
-		t.Fatalf("instructions aren't the brief's: %q", Instructions)
-	}
-	// The same as the SessionStart note (internal/cli/hook_test.go).
 	for _, want := range []string{
-		"send_to_tab only works on a tab this session opened",
-		"Never give the user a command to type or paste, not even \"run this in any terminal\".",
-		"Send it with enter, so all they do is answer the prompt.",
-		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
-		"tell them the tab's number and project",
-		"Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id.",
+		"Never give the user a command to type or paste.",
+		"open a shell tab with new_tab and type it in with send_to_tab, with enter, so all they do is answer",
+		"Leave enter out only if it's a security risk or they haven't OK'd it.",
+		"Use flag only when you're stuck on the user", "Clear it once it's settled.",
+		"Never use pkill or killall", "by process id",
+		"Run inout wait (its --help says how) and end your turn",
+		"Leave alone tabs you didn't open", // a main agent's note takes this back by these words (internal/server/deliver.go)
+		"open_side_view", "offer_file", "session_notes", "start_session", "board_add",
+		`status with affects ["main"]`,
 	} {
 		if !strings.Contains(Instructions, want) {
-			t.Errorf("instructions lack %q", want)
+			t.Errorf("the instructions lack %q", want)
 		}
+	}
+}
+
+// A field that isn't one of a tool's is refused by name, though the tool list
+// leaves out that no other is taken.
+func TestUnknownFieldIsRefused(t *testing.T) {
+	f := startFake(t)
+	got, isErr := callTool(t, connect(t, "tab1"), "forum_post", map[string]any{"kind": "note", "text": "x", "to": "main"})
+	if !isErr || !strings.Contains(got, `"to"`) || len(f.got()) != 0 {
+		t.Errorf("gave %q (error %v), and the server got %+v", got, isErr, f.got())
 	}
 }
 
@@ -473,21 +464,21 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["board-add"] = "b12"
 	f.answers["board-list"] = []map[string]any{{"id": "b12", "column": "todo"}}
 	f.answers["board-update"] = "b12"
-	f.answers["project-path"] = "/state/projects/sd-616"
-	f.answers["projects-list"] = []map[string]any{{"id": "sd-616"}}
-	f.answers["project-status"] = map[string]any{"id": "sd-616"}
-	f.answers["project-set-repo"] = map[string]any{"project": "sd-616", "repo": "/src/control-plane"}
+	f.answers["project-path"] = "/state/projects/ab-616"
+	f.answers["projects-list"] = []map[string]any{{"id": "ab-616"}}
+	f.answers["project-status"] = map[string]any{"id": "ab-616"}
+	f.answers["project-set-repo"] = map[string]any{"project": "ab-616", "repo": "/src/kitchen-timer"}
 	f.answers["repo-home-create"] = "made"
 	f.answers["repo-memory"] = "## For good"
-	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
+	f.answers["project-create"] = map[string]any{"project": "ab-901", "tab": "t10"}
 	f.answers["move-tab"] = "moved 1 tabs"
 	f.answers["themes"] = "made"
 	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
 	f.answers["role-write"] = "/roles/tester.md"
 	f.answers["project-grow"] = "t11"
-	f.answers["harness-history"] = "2026-12-01 A: SD-616"
-	f.answers["project-restore"] = "restored sd-616"
-	f.answers["project-close"] = "closed sd-616: 3 tabs"
+	f.answers["harness-history"] = "2026-12-01 A: AB-616"
+	f.answers["project-restore"] = "restored ab-616"
+	f.answers["project-close"] = "closed ab-616: 3 tabs"
 	dir := t.TempDir()
 	t.Chdir(dir)
 	cs := connect(t, "tab1")
@@ -517,28 +508,28 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		{"board_update", map[string]any{"id": "b12", "title": "New", "notes": "More", "take": true}, "b12",
 			"board-update", `{"id":"b12","title":"New","notes":"More","take":true}`},
 		{"board_update", map[string]any{"id": "b12", "take": false}, "b12", "board-update", `{"id":"b12"}`},
-		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
-		{"projects_list", nil, `[{"id":"sd-616"}]`, "projects-list", ``},
-		{"project_status", map[string]any{"project": "sd-616"}, `{"id":"sd-616"}`, "project-status", `{"project":"sd-616"}`},
-		{"project_set_repo", map[string]any{"repo": "control-plane"}, `{"project":"sd-616","repo":"/src/control-plane"}`,
-			"project-set-repo", `{"repo":"control-plane"}`},
-		{"repo_home_create", map[string]any{"repo": "control-plane"}, "made",
-			"repo-home-create", `{"repo":"control-plane"}`},
-		{"repo_home_create", map[string]any{"repo": "./sub", "project": "sd-616"}, "made",
-			"repo-home-create", `{"repo":"` + filepath.Join(dir, "sub") + `","project":"sd-616"}`},
+		{"project_path", nil, "/state/projects/ab-616", "project-path", ``},
+		{"projects_list", nil, `[{"id":"ab-616"}]`, "projects-list", ``},
+		{"project_status", map[string]any{"project": "ab-616"}, `{"id":"ab-616"}`, "project-status", `{"project":"ab-616"}`},
+		{"project_set_repo", map[string]any{"repo": "kitchen-timer"}, `{"project":"ab-616","repo":"/src/kitchen-timer"}`,
+			"project-set-repo", `{"repo":"kitchen-timer"}`},
+		{"repo_home_create", map[string]any{"repo": "kitchen-timer"}, "made",
+			"repo-home-create", `{"repo":"kitchen-timer"}`},
+		{"repo_home_create", map[string]any{"repo": "./sub", "project": "ab-616"}, "made",
+			"repo-home-create", `{"repo":"` + filepath.Join(dir, "sub") + `","project":"ab-616"}`},
 		{"repo_memory", nil, "## For good", "repo-memory", ``},
-		{"project_create", map[string]any{"name": "SD-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
-			`{"project":"sd-901","tab":"t10"}`, "project-create",
-			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
+		{"project_create", map[string]any{"name": "AB-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
+			`{"project":"ab-901","tab":"t10"}`, "project-create",
+			`{"name":"AB-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
 		{"move_tab", map[string]any{"id": "t3", "project": ""}, "moved 1 tabs", "move-tab", `{"id":"t3","project":""}`},
 		{"themes", map[string]any{"action": "make", "id": "nord", "colours": map[string]any{"accent": "#d08770"}}, "made", "themes", `{"action":"make","id":"nord","colours":{"accent":"#d08770"}}`},
 		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
 		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},
 		{"project_grow", map[string]any{"brief": "Bigger."}, "t11", "project-grow", `{"brief":"Bigger."}`},
-		{"project_restore", map[string]any{"project": "sd-616"}, "restored sd-616", "project-restore", `{"project":"sd-616"}`},
-		{"project_close", map[string]any{"project": "sd-616"}, "closed sd-616: 3 tabs", "project-close", `{"project":"sd-616"}`},
-		{"project_close", nil, "closed sd-616: 3 tabs", "project-close", `{}`},
-		{"harness_history", map[string]any{"query": "SD-616"}, "2026-12-01 A: SD-616", "harness-history", `{"query":"SD-616"}`},
+		{"project_restore", map[string]any{"project": "ab-616"}, "restored ab-616", "project-restore", `{"project":"ab-616"}`},
+		{"project_close", map[string]any{"project": "ab-616"}, "closed ab-616: 3 tabs", "project-close", `{"project":"ab-616"}`},
+		{"project_close", nil, "closed ab-616: 3 tabs", "project-close", `{}`},
+		{"harness_history", map[string]any{"query": "AB-616"}, "2026-12-01 A: AB-616", "harness-history", `{"query":"AB-616"}`},
 	} {
 		before := len(f.got())
 		if got, isErr := callTool(t, cs, tc.tool, tc.args); got != tc.answer || isErr {

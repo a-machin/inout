@@ -95,6 +95,19 @@ func pluginText(s string) string {
 	return claude.OneLine(ansi.Strip(s))
 }
 
+// proseMost is the most of a plugin's prose that's shown, so that it can't fill
+// the page its setting's value is on.
+const proseMost = 600
+
+// pluginProse is pluginText for a box that wraps it, cut only at proseMost.
+func pluginProse(s string) string {
+	s = claude.OneLineWhole(ansi.Strip(s))
+	if r := []rune(s); len(r) > proseMost {
+		return string(r[:proseMost-1]) + "…"
+	}
+	return s
+}
+
 // pluginName is plugin id's name, as the strip says it.
 func (s *Server) pluginName(id string) string {
 	if p := s.host.Catalogue().Find(id); p != nil && p.Manifest.Name != "" {
@@ -206,7 +219,7 @@ func (s *Server) registerDecorationMethods() {
 		if text == "" && changed {
 			s.waitOver(p.Tab, c.Plugin)
 		}
-		if began && len(s.windowsOn(p.Tab)) == 0 {
+		if began && len(lookedAt(s.windowsOn(p.Tab))) == 0 {
 			s.waitsNews(p.Tab, c.Plugin, text)
 		}
 		return nil, nil
@@ -600,6 +613,7 @@ func (s *Server) pluginGone(id string) {
 // of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
 	s.told.forget(id)
+	s.stopSaid.forget(id)
 	s.plugMu.Lock()
 	delete(s.decorations, id)
 	delete(s.attention, id)

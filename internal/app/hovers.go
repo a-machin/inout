@@ -127,6 +127,9 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 		}
 		return hoverSpot{}
 	}
+	if y == 2 && p.finishedLine(m) != "" {
+		return rowSpot(1, y, m.slotRect(p).W-2)
+	}
 	i, ok := p.cardAt(m, x, y)
 	if !ok {
 		return p.pickHover(m, x, y)
@@ -140,6 +143,9 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 func (p *catchupPage) HoverAt(m *Model, x, y int) hoverSpot {
 	if y == 0 {
 		return m.pageCloseHover(p, x, y)
+	}
+	if y == catchupTop {
+		return rowSpot(1, y, m.slotRect(p).W-2)
 	}
 	i := p.rowAt(m, y)
 	if i < 0 {

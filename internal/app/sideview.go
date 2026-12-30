@@ -251,7 +251,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 // come, or holds the mouse in the program. Resizing the session would end
 // the first three and move what's under the pointer in the last.
 func (m *Model) sideHeld() bool {
-	return m.offLive() || m.pendingCopy != nil || m.progPress != nil
+	return m.offLive() || m.grab != nil || m.pendingCopy != nil || m.progPress != nil
 }
 
 // openSide is the open session's view as the window draws it, nil for none.
@@ -417,14 +417,26 @@ func (m *Model) toSide(a keys.Action) bool {
 // while the view is hidden.
 func (m *Model) sideKey() string { return shortPrefixKey(m.keymap.KeyFor(keys.SideView)) }
 
-// sideTitle is the session's title in two parts, w cells wide at most with a
-// space between: its own, and the view's while that's hidden, else "".
-func (m *Model) sideTitle(title string, w int) (head, mark string) {
+// sideTitle is the session's title for w cells, in two parts with a space
+// between: its own, and the view's while that's hidden, else "". Its own loses
+// its repo, then its project, before any of the session's name is cut.
+func (m *Model) sideTitle(w int) (head, mark string) {
 	tab, ok := m.openTab()
-	if !ok || !m.sideViewHidden(tab.ID) {
-		return title, ""
+	if !ok {
+		return m.frameTitle(), ""
 	}
-	return withSideMark(title, cleanWhole(tab.Side.Title), m.sideKey(), w)
+	for parts := m.titleParts(tab); ; parts = parts[1:] {
+		title, fits := strings.Join(parts, crumbSep), false
+		if m.sideViewHidden(tab.ID) {
+			head, mark = withSideMark(title, cleanWhole(tab.Side.Title), m.sideKey(), w)
+			fits = head == title
+		} else {
+			head, fits = title, ansi.StringWidth(title) <= w
+		}
+		if fits || len(parts) == 1 {
+			return head, mark
+		}
+	}
 }
 
 // onSideMark reports whether window cell x, y is on the view's part of the
@@ -434,9 +446,10 @@ func (m *Model) onSideMark(x, y int) bool {
 	if !m.framed() || y != t.Y {
 		return false
 	}
-	head, mark, _ := m.frameEdge(t.W - 2)
+	room := t.W - 2 - ansi.StringWidth(m.unsplitButton(m.focused, t.W-2))
+	head, mark, _ := m.frameEdge(room)
 	from := t.X + 2 + ansi.StringWidth(head) + 1 // after the corner and a space
-	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+t.W-1)
+	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+1+room)
 }
 
 // withSideMark is head, and the mark with title and key to go after it. When

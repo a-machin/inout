@@ -154,6 +154,25 @@ func TestAnySessionChangesATabOnceTheUserSaysYes(t *testing.T) {
 	askedOnce(t, asked, "Close eggs?", "in Kitchen timer")
 }
 
+// Moving a session says its project goes to the archive only when it would.
+func TestMovingATabSaysWhenItsProjectIsArchived(t *testing.T) {
+	const archived = "Kitchen timer is archived"
+	srv, ts, ids, _, _ := harnessServer(t, "agent", "bell", "clock")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	inProject(ts, ids["bell"], p.ID, "", "", "")
+	inProject(ts, ids["clock"], p.ID, "", "", "")
+	move := map[string]any{"id": ids["bell"], "project": ""}
+	_, asked, _ := yesCall(t, srv, "move-tab", ids["agent"], askNo, move)
+	askedOnce(t, asked, "Move bell to the top level?")
+	if strings.Contains(asked[0].Body, "archived") {
+		t.Errorf("with another session left there it says %q", asked[0].Body)
+	}
+	inProject(ts, ids["clock"], "", "", "", "")
+	_, asked, _ = yesCall(t, srv, "move-tab", ids["agent"], askNo, move)
+	askedOnce(t, asked, "Move bell to the top level?", archived)
+}
+
 // An action that changes a tab asks as the tool for it does.
 func TestAnActionAsksAboutTheCallItMakes(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "agent", "bell")
@@ -260,7 +279,7 @@ func TestAnotherCallDoesntUseTheYes(t *testing.T) {
 	}
 	done := make(chan bool, 2)
 	run := func(raw, op string) {
-		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op, json.RawMessage(raw))
+		_, _ = srv.runFor(protocol.Message{Op: "role-write", Caller: ids["agent"], Args: json.RawMessage(raw)}, op, json.RawMessage(raw), nil)
 		done <- true
 	}
 	go run(`"agreed"`, "role-write")
@@ -319,7 +338,7 @@ func TestAnySessionChangesAnotherProjectsSettingOnceTheUserSaysYes(t *testing.T)
 	if v, _ := srv.projectSettings(p.ID).OwnText("about"); fail == "" || v != "" {
 		t.Fatalf("a no gave %q, %q", fail, v)
 	}
-	askedOnce(t, asked, `Change "about" in the settings of Kitchen timer?`, "Now: not set", "Rings when the eggs are done.")
+	askedOnce(t, asked, `Change "What it's for" in the settings of Kitchen timer?`, "Now: not set", "Rings when the eggs are done.")
 	got, _, fail := call(askYes, set)
 	if v, _ := srv.projectSettings(p.ID).OwnText("about"); fail != "" || v != "Rings when the eggs are done." || got.Change == "" {
 		t.Fatalf("a yes gave %q, %q, %+v", fail, v, got)
@@ -400,9 +419,9 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 		t.Errorf("the value it has gave %q, asked %+v", fail, asked)
 	}
 	asked, _ := call(map[string]any{"project": p.ID, "name": "agent", "value": "claude"})
-	askedOnce(t, asked, `Change "agent" in the settings of Kitchen timer?`, "This changes with it: model", "large")
+	askedOnce(t, asked, `Change "Agent for new sessions" in the settings of Kitchen timer?`, "This changes with it: Model for new sessions", "large")
 	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
-	askedOnce(t, asked, `Change "notify" in the settings of Kitchen timer?`, "It would be: false")
+	askedOnce(t, asked, `Change "Desktop notifications" in the settings of Kitchen timer?`, "It would be: false")
 }
 
 // Reloading and carrying on are asked about for the harness too.
@@ -414,15 +433,15 @@ func TestReloadingIsAlwaysAskedAbout(t *testing.T) {
 	if fail != "the user said no, so nothing was changed" || ts.Get(ids["bell"]).Gen != gen {
 		t.Fatalf("a no gave %q", fail)
 	}
-	askedOnce(t, asked, "Reload bell?", "keeps running")
-	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Reloaded bell") || ts.Get(ids["bell"]).Gen == gen {
+	askedOnce(t, asked, "Update bell to the newest InOut?", "keeps running")
+	if said, _, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail != "" || !strings.Contains(said, "Updated bell") || ts.Get(ids["bell"]).Gen == gen {
 		t.Fatalf("a yes gave %q, %q", said, fail)
 	}
 	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, actArgs{"action": "reload-all-tabs"})
-	if fail != "" || !strings.Contains(said, "Reloaded 2 tabs") {
+	if fail != "" || !strings.Contains(said, "Updated 2 tabs") {
 		t.Fatalf("all of them gave %q, %q", said, fail)
 	}
-	askedOnce(t, asked, "Reload every tab?")
+	askedOnce(t, asked, "Update every tab to the newest InOut?")
 }
 
 func TestCarryingOnIsAskedAboutAndTakesInOneThatStopsMeanwhile(t *testing.T) {
@@ -461,7 +480,7 @@ func TestClearingAWorkedOutRepoIsAskedAbout(t *testing.T) {
 	if got, _ := srv.work.Get(p.ID); err == nil || got.LastRepo != dir {
 		t.Fatalf("a no gave %v, and the repo is %q", err, got.LastRepo)
 	}
-	askedOnce(t, asked, `Change "repo" in the settings of Kitchen timer?`, dir)
+	askedOnce(t, asked, `Change "Git repo" in the settings of Kitchen timer?`, dir)
 }
 
 // An undo that would be refused isn't asked about.

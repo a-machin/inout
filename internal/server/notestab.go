@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/notesview"
@@ -173,9 +174,10 @@ func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
 
 // notesOf is the id of project's notes tab, open or waiting to be brought
 // back, or "" when it has none. One that's on its way out is waited for, so
-// that the next editor reads what it saved. ts.notesMu must be held.
+// that the next editor reads what it saved. lockNotes(project) must be held.
 func (ts *Tabs) notesOf(project string) (string, error) {
 	ts.endExtraNotes(project)
+	last := false
 	for until := time.Now().Add(ts.notesAskWait()); ; {
 		id, ending, err := ts.lookForNotes(project)
 		if id != "" || err == nil || err == errNotesHeld {
@@ -184,9 +186,16 @@ func (ts *Tabs) notesOf(project string) (string, error) {
 		select {
 		case <-ending:
 		case <-time.After(100 * time.Millisecond): // it may be given up on (see stillHere)
-			if time.Now().After(until) && !ts.giveUpOnExtraNotes() {
+			if !time.Now().After(until) {
+				continue
+			}
+			// Another project's ask may have given up on it since this one
+			// looked, so it always looks once more.
+			if last {
 				return "", err
 			}
+			ts.giveUpOnExtraNotes()
+			last = true
 		}
 	}
 }
@@ -211,18 +220,17 @@ func (ts *Tabs) endExtraNotes(project string) {
 // giveUpOnExtraNotes has the notes no longer wait for an editor that may have
 // any project's open and hasn't ended when told to, or no project's would open
 // until InOut restarts. One that's known to have a project's is still waited
-// for by that project. It reports whether there was one.
-func (ts *Tabs) giveUpOnExtraNotes() (gaveUp bool) {
+// for by that project.
+func (ts *Tabs) giveUpOnExtraNotes() {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for id, of := range ts.extraNotes {
 		if of.any && ts.tabs[id] != nil {
-			of.any, gaveUp = false, true
+			of.any = false
 			ts.extraNotes[id] = of
 			log.Printf("server: the notes open in tab %s were told to close and haven't, and whose they are isn't known, so other notes open without waiting for it", id)
 		}
 	}
-	return gaveUp
 }
 
 // lookForNotes is the id of project's notes tab, "" for none. With an error
@@ -273,13 +281,29 @@ func (ts *Tabs) lookForNotes(project string) (id string, ending chan struct{}, e
 	return "", nil, nil
 }
 
+// lockNotes holds project's notes until unlock is called, so one ask at a time
+// finds or opens its tab.
+func (ts *Tabs) lockNotes(project string) (unlock func()) {
+	ts.mu.Lock()
+	l := ts.notesLocks[project]
+	if l == nil {
+		if ts.notesLocks == nil {
+			ts.notesLocks = map[string]*sync.Mutex{}
+		}
+		l = &sync.Mutex{}
+		ts.notesLocks[project] = l
+	}
+	ts.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
 // ensureNotesTab is the id of project's notes tab ("" is the top level),
-// opened when it has none. Asks are taken one at a time, so two never open
-// two. It can wait for an editor that's closing, so it's never called on a
+// opened when it has none. A project's asks are taken one at a time, so two
+// never open two, and another project's don't wait for them. It can wait for an editor that's closing, so it's never called on a
 // window's reader.
 func (s *Server) ensureNotesTab(project string) (string, error) {
-	s.tabs.notesMu.Lock()
-	defer s.tabs.notesMu.Unlock()
+	defer s.tabs.lockNotes(project)()
 	if id, err := s.tabs.notesOf(project); id != "" || err != nil {
 		return id, err
 	}

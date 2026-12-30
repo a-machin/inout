@@ -158,6 +158,19 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	left += m.listText(r, base.Bold(open))
 
 	right = ansi.Truncate(right, most, "…")
+	// How far along it is goes furthest left, so what's clicked at the right
+	// stays where it is without it, and only where the name is whole beside it.
+	if s := r.Stage; s != "" {
+		if right != "" {
+			s += " "
+		}
+		taken := ansi.StringWidth(s) + ansi.StringWidth(right)
+		if r.Moving {
+			right = ansi.Truncate(muted.Render(s)+right, most, "…") // the name is cut for it
+		} else if taken <= most && 1+ansi.StringWidth(left)+1+taken <= w {
+			right = muted.Render(s) + right
+		}
+	}
 	room := w - 1
 	if n := ansi.StringWidth(right); n > 0 {
 		room -= n + 1
@@ -180,7 +193,11 @@ func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	if rows > rect.H-2 {
 		w-- // scrollbar
 	}
-	right := ansi.Truncate(r.Right, max(w-listRightMin, 0), "…")
+	most := max(w-listRightMin, 0)
+	right := ansi.Truncate(r.Right, most, "…")
+	if r.Moving {
+		right = ansi.Truncate(r.Stage+" "+right, most, "…") // as drawListRow cuts it
+	}
 	at := x - (w - ansi.StringWidth(right))
 	if at < 0 {
 		return false
@@ -232,6 +249,11 @@ func (m *Model) listLead(r listRow, numbered, open bool, base lipgloss.Style) (m
 func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open bool) string {
 	base := lipgloss.NewStyle().Background(m.theme.Selected)
 	mark, left := m.listLead(r, numbered, open, base)
+	word := ""
+	if r.Moving { // its heading may say too much
+		word = base.Foreground(m.theme.Muted).Render(" " + r.Stage)
+		w -= ansi.StringWidth(word)
+	}
 	if r.Group != "sessions" && r.Symbol != "" {
 		left += base.Foreground(m.symbolColour(r.Symbol, m.theme.Text)).Render(r.Symbol) + base.Render(" ")
 	}
@@ -243,7 +265,7 @@ func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open
 		left, room = "", w-1
 	}
 	field := lipgloss.NewStyle().Reverse(true)
-	return mark + left + fitStyled(field.Render(ansi.Strip(box.View(room))), room, field)
+	return mark + left + fitStyled(field.Render(ansi.Strip(box.View(room))), room, field) + word
 }
 
 // listText is row r's text in its colour.
@@ -320,13 +342,13 @@ func (m *Model) stateText(s string, base lipgloss.Style) string {
 }
 
 // symbolColour is the colour of the state whose symbol s starts with:
-// working amber, waiting on A, flagged and decisions purple, done green, stopped on an error red;
+// working amber, waiting on A, flagged and decisions purple, done green, stopped on an error red, sameMark and points with no answer as a warning;
 // other for anything else.
 func (m *Model) symbolColour(s string, other color.Color) color.Color {
 	for _, c := range []struct {
 		symbols string
 		colour  color.Color
-	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}} {
+	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}, {sameMark + pointsMark, m.theme.Running}, {waitMark, m.theme.Muted}} {
 		if s != "" && strings.ContainsRune(c.symbols, []rune(s)[0]) {
 			return c.colour
 		}

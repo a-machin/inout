@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -35,6 +36,8 @@ type fakeServer struct {
 	old, silent bool
 	// finds is a server that finds old sessions, which a test answers for.
 	finds bool
+	// finishes is a server that says which sessions are finished.
+	finishes bool
 	// splits is a server that keeps splits.
 	splits bool
 }
@@ -42,6 +45,8 @@ type fakeServer struct {
 func (f *fakeServer) TakesSplits() bool { return f.splits }
 
 func (f *fakeServer) TakesFind() bool { return f.finds }
+
+func (f *fakeServer) TakesFinished() bool { return f.finishes }
 
 func (f *fakeServer) AnswersNew() bool { return !f.old }
 
@@ -250,10 +255,12 @@ func (h *harness) answerMoves() {
 	}
 }
 
+// press presses keys one after the other, with time to read in between.
 func (h *harness) press(names ...string) tea.Cmd {
 	h.t.Helper()
 	var cmd tea.Cmd
 	for _, n := range names {
+		h.m.entered, h.m.pressed = lastEnter{}, lastPress{}
 		cmd = h.update(key(n))
 	}
 	return cmd
@@ -294,13 +301,13 @@ func (h *harness) view() []string {
 	return strings.Split(h.m.View().Content, "\n")
 }
 
-// arm lets the y/n question showing take keys, as if offerArm had passed.
+// arm lets the y/n question showing take keys, as if its wait had passed.
 func (h *harness) arm() {
 	h.t.Helper()
 	if h.m.confirm == nil {
 		h.t.Fatal("no question showing")
 	}
-	h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+	h.m.confirm.shown = h.m.confirm.shown.Add(-typingPause)
 }
 
 func (h *harness) plain() string { return ansi.Strip(h.m.View().Content) }
@@ -607,7 +614,7 @@ func TestTabsWithoutTheFocusedTab(t *testing.T) {
 		t.Fatalf("with no next, the previous: %+v", s)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs}) // no tabs field: no tabs
-	if !strings.Contains(h.plain(), "No tabs. Ctrl+t for a new tab, ctrl+b c for Claude, or ctrl+b C for another agent.") {
+	if !strings.Contains(h.plain(), "Nothing open. ^t for a shell, ^b c for Claude, ^b C for another agent.") {
 		t.Fatalf("no empty state:\n%s", h.plain())
 	}
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "" || len(s.Shown) != 0 {
@@ -720,7 +727,7 @@ func TestReconnectGivesUp(t *testing.T) {
 	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
 	cmd := h.update(serverGoneMsg{gen: h.m.gen})
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "Couldn't reach the InOut server. q to quit.") {
+	if !strings.Contains(h.plain(), "Can't reach InOut's server. Still trying. q closes this window.") {
 		t.Fatalf("strip:\n%s", h.plain())
 	}
 	if quits(h.press("j")) {
@@ -729,6 +736,67 @@ func TestReconnectGivesUp(t *testing.T) {
 	step(typingPause)
 	if !quits(h.press("q")) {
 		t.Fatal("q should quit")
+	}
+}
+
+// A window that has said it can't reach the server goes on looking for one, and
+// carries on with the one that answers.
+func TestReconnectKeepsTrying(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.m.reconnectFor, h.m.keepTryingEvery = 30*time.Millisecond, time.Millisecond
+	tries := 0
+	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
+	gone := h.update(serverGoneMsg{gen: h.m.gen})()
+	h.m.connect = func(context.Context) (Server, error) {
+		if tries++; tries < 20 {
+			return nil, client.ErrNotStarted
+		}
+		return h.m.srv, nil
+	}
+	again := h.update(gone)
+	if again == nil || h.m.link != linkUnreachable {
+		t.Fatalf("it gave up: link %v", h.m.link)
+	}
+	h.update(again())
+	if tries != 20 || h.m.link != linkUp || strings.Contains(h.plain(), "Can't reach") {
+		t.Fatalf("after %d tries the link is %v:\n%s", tries, h.m.link, h.plain())
+	}
+}
+
+// What was typed while it reconnected isn't sent once that has failed: the
+// server may be back much later.
+func TestTypedBeforeItGaveUpIsntSentLater(t *testing.T) {
+	h := waitWindow(t)
+	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("gone") }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "se")
+	if len(h.m.backHeld) == 0 {
+		t.Fatal("nothing was held")
+	}
+	h.update(cmd())
+	if len(h.m.backHeld) != 0 || !strings.Contains(h.m.notice, "dropped") {
+		t.Fatalf("%d still held, and it says %q", len(h.m.backHeld), h.m.notice)
+	}
+}
+
+// A window that keeps trying starts a server less and less often, and a try
+// that started none doesn't count.
+func TestStartsAreSpacedOut(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := newStarts(now)
+	var gaps []time.Duration
+	last := now
+	for len(gaps) < 6 {
+		now = now.Add(time.Second)
+		if !s.due(now) {
+			s.failed(client.ErrNotStarted, now)
+			continue
+		}
+		gaps, last = append(gaps, now.Sub(last)), now
+		s.failed(errors.New("it didn't answer"), now)
+	}
+	if want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute}; !slices.Equal(gaps, want) {
+		t.Fatalf("started after %v, want %v", gaps, want)
 	}
 }
 

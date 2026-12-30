@@ -18,7 +18,15 @@ func release(x, y int) tea.MouseReleaseMsg {
 }
 
 // clicked is a press and release at x, y.
+// Clicks one after the other have time to read in between: clickedAgain is the
+// second of a double click.
 func (h *harness) clicked(x, y int) {
+	h.t.Helper()
+	h.m.pressed, h.m.entered = lastPress{}, lastEnter{}
+	h.clickedAgain(x, y)
+}
+
+func (h *harness) clickedAgain(x, y int) {
 	h.t.Helper()
 	h.update(click(x, y))
 	h.update(release(x, y))
@@ -96,7 +104,7 @@ func TestClickHelpRowDoesNothing(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.m.openHelp()
 	h.srv.take()
-	x, y := at(t, h, "MOVING BETWEEN BLOCKS")
+	x, y := at(t, h, "MOVING BETWEEN AREAS")
 	h.clicked(x, y)
 	if !h.m.helpUp() || h.m.help == nil {
 		t.Fatal("a click closed help")

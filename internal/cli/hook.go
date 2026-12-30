@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/shellcmd"
 	"github.com/AaronMachin/inout/internal/work"
@@ -36,10 +37,12 @@ const postLines = 40
 // an InOut tab, naming inout by its full path so Claude can run it without
 // ~/.local/bin on its PATH. restarted is "reload" or "reopen" when InOut has
 // just started this session's program again, and "" otherwise; the note then
-// says so. Every piece of text InOut gives Claude about
-// flagging says the same as this (and the MCP server's instructions).
+// says so. The rules themselves are in the MCP server's instructions
+// (internal/mcp/instructions.go) and nowhere else, so that a session is sent
+// them once.
 func sessionStartNote(inout, restarted string) string {
-	note := `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. Never use pkill or killall: what they match can be the user's own sessions, and on a Mac an option after the pattern counts as another pattern. To stop programs you started, list them, check each one is running from your own folder, and stop those by process id. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run ` + shellQuote(inout) + ` tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and ` + shellQuote(inout) + ` help lists the rest.`
+	inout = shellQuote(inout)
+	note := `You're in a tab of InOut, the user's terminal app. The inout MCP server's instructions say how to work in one. If its tools aren't there, ` + inout + ` look "<one short line>" flags this tab, only when you're stuck on the user (look --clear once it's settled), and ` + inout + ` help lists the rest. Even then, never give the user a command to type or paste: run it yourself, and first ask about one that needs their OK.`
 	switch restarted {
 	case "reload":
 		note += "\n\nInOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
@@ -122,9 +125,12 @@ type hookArgs struct {
 // to Claude's context; Block, on a Stop, keeps Claude going with that as the
 // reason.
 type hookAnswer struct {
-	Taken   bool   `json:"taken"`
-	Context string `json:"context,omitempty"`
-	Block   string `json:"block,omitempty"`
+	Taken   bool     `json:"taken"`
+	Context string   `json:"context,omitempty"`
+	Block   string   `json:"block,omitempty"`
+	Waits   []string `json:"waits,omitempty"`  // the waits whose ends are in there
+	Finish  bool     `json:"finish,omitempty"` // Finish up and stop is in there
+	Rules   bool     `json:"rules,omitempty"`  // the plugins' instructions are in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -133,7 +139,8 @@ type hookAnswer struct {
 // plugins have queued for Claude, or a reason to keep going on a Stop. On
 // SessionStart it also prints the note telling Claude how to flag the tab,
 // and, when InOut started its program again, that it did; the note goes out
-// even when the server can't be reached. A command that stops programs by
+// even when the server can't be reached. Before an edit what comes back can be
+// that another session has changed the same place, which never stops the edit. A command that stops programs by
 // matching their names is refused before it runs (see refusal). It always
 // returns 0, gives up on the server after a second, never starts one, and
 // prints nothing else: anything on stdout changes what Claude does.
@@ -162,13 +169,14 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if ev.Name == "SessionStart" && ev.Source == "resume" {
 		restarted = env("INOUT_RESTARTED")
 	}
+	ev.Edit = editOf(ev.Input)
 	var answer hookAnswer
 	if err := call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, &answer); err != nil {
 		answer = hookAnswer{}
 	}
 	// Posts are for the main conversation's Claude, not a subagent's.
 	var given []string
-	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") {
+	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") && !claude.IsClosingAsk(ev.Prompt) {
 		var text string
 		if text, given = forumText(tab); text != "" {
 			if answer.Context != "" {
@@ -178,6 +186,28 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
+	if answer.Finish {
+		// As for the waits below: the page only says it was told if it was.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "finish-given", tab, nil, nil)
+	}
+	if answer.Rules {
+		// Until this they're offered again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "rules-given", tab, struct {
+			Session string `json:"session"`
+		}{ev.SessionID}, nil)
+	}
+	if len(answer.Waits) > 0 {
+		// Only now has the session been told: without this it's told again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "waits-given", tab, struct {
+			IDs []string `json:"ids"`
+		}{answer.Waits}, nil)
+	}
 	if len(given) > 0 {
 		// Only now are the posts the tab's: a failure here leaves them on
 		// offer for the next hook.
@@ -188,6 +218,38 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}{given}, nil)
 	}
 	return 0
+}
+
+// mostRead is the biggest file an edit's lines are looked up in.
+const mostRead = 4 << 20
+
+// editOf is where in its file an edit is, nil when there's none, it changes
+// nothing, or the file can't be read.
+func editOf(in *claude.EditInput) *claude.Edit {
+	if in == nil || !filepath.IsAbs(in.File) {
+		return nil
+	}
+	info, err := os.Stat(in.File)
+	if os.IsNotExist(err) && in.Content != nil {
+		return &claude.Edit{File: in.File} // a new file
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > mostRead {
+		return nil
+	}
+	data, err := os.ReadFile(in.File)
+	if err != nil {
+		return nil
+	}
+	var spans []sameplace.Span
+	if in.Content != nil {
+		spans = sameplace.Rewritten(in.File, string(data), *in.Content)
+	} else {
+		spans = sameplace.Replaced(in.File, string(data), in.Old, in.New, in.All)
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	return &claude.Edit{File: in.File, Spans: spans}
 }
 
 // refusal is why Claude may not run the command in ev, "" when it may. The
@@ -251,12 +313,15 @@ func forumText(tab string) (string, []string) {
 		if cut {
 			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
+		if p.From.HomeID != "" {
+			b.WriteString("\n(an answer reaches them only with forum_post's project set to " + p.From.HomeID + ")")
+		}
 	}
 	return b.String(), ids
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note
-// followed by any queued text, queued text for a PostToolUse or
+// followed by any queued text, text for a PreToolUse, PostToolUse or
 // UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
@@ -268,7 +333,7 @@ func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 			text += "\n\n" + a.Context
 		}
 		out = specificOutput(event, text)
-	case (event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
+	case (event == "PreToolUse" || event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
 		out = specificOutput(event, a.Context)
 	case event == "Stop" && a.Block != "":
 		out = struct {

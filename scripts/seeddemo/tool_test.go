@@ -111,12 +111,13 @@ func serveSocket(t *testing.T, answers map[string]any) (string, *socketServer) {
 	return socket, s
 }
 
-// A main agent's call comes from its own tab, as the server checks that it
-// does: the fake there makes it and hands the answer back.
+// A tab's call comes from that tab, as the server checks that it does: the
+// fake there makes it and hands the answer back.
 func TestCallFromATab(t *testing.T) {
 	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]any{"project": "garden", "tab": "t8"}})
 	state := t.TempDir()
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", filepath.Dir(socket)) // the same InOut, or calls to it are refused
 	t.Setenv("INOUT_STATE_DIR", state)
 	f := &fake{out: io.Discard, dir: filepath.Join(state, "demo"), s: fakeSession{Tab: "t7"}}
 	go f.listen()
@@ -124,9 +125,12 @@ func TestCallFromATab(t *testing.T) {
 	if err := callFrom("t7", "project-create", map[string]any{"name": "Garden\nplot"}, &made); err != nil {
 		t.Fatal(err)
 	}
+	if err := callFrom("t7", "session-notes", map[string]any{"notes": []string{"x"}}, nil); err != nil {
+		t.Errorf("a call whose answer isn't wanted: %v", err)
+	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	if made.Tab != "t8" || len(srv.calls) != 1 || srv.calls[0].Caller != "t7" || string(srv.calls[0].Args) != `{"name":"Garden\nplot"}` {
+	if made.Tab != "t8" || len(srv.calls) != 2 || srv.calls[0].Caller != "t7" || string(srv.calls[0].Args) != `{"name":"Garden\nplot"}` {
 		t.Fatalf("got %+v, the server %+v", made, srv.calls)
 	}
 }
@@ -144,6 +148,7 @@ func TestFakeCallsATool(t *testing.T) {
 		"side-close": map[string]any{"closed": ""},
 	})
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", filepath.Dir(socket)) // the same InOut, or calls to it are refused
 	t.Setenv("INOUT_TAB_ID", "t7")
 	var out bytes.Buffer
 	f := &fake{inout: bin, out: &out, dir: t.TempDir(), s: fakeSession{Tab: "t7"}}

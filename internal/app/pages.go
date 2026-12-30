@@ -45,7 +45,7 @@ func (m *Model) pageShowing() (listRowKind, bool) {
 	switch m.shell.float.(type) {
 	case *overviewPage:
 		return lrOverview, true
-	case *catchupPage:
+	case *catchupPage, *awayPage:
 		return lrCatchUp, true
 	}
 	return 0, false
@@ -83,8 +83,12 @@ func pageRows(m *Model) []listRow {
 	if len(m.sessionIDs()) == 0 {
 		return nil
 	}
+	catchUp := "Catch me up"
+	if been := m.beenAway(); been != "" {
+		catchUp = been
+	}
 	return []listRow{
 		{Kind: lrOverview, Symbol: "▦", Left: "Overview", Right: m.rowKey(keys.Overview), Selectable: true},
-		{Kind: lrCatchUp, Symbol: "◎", Left: "Catch me up", Right: m.rowKey(keys.CatchUp), Selectable: true},
+		{Kind: lrCatchUp, Symbol: "◎", Left: catchUp, Right: m.rowKey(keys.CatchUp), Selectable: true},
 	}
 }

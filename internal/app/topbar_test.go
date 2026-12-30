@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestTopBarSaysWhatOpensFromAnywhere(t *testing.T) {
 		t.Errorf("%d wide", ansi.StringWidth(row))
 	}
 	bottom := ansi.Strip(h.view()[43])
-	if strings.Contains(bottom, "palette") || strings.Contains(bottom, "help") || !strings.Contains(bottom, "waiting") {
+	if strings.Contains(bottom, "palette") || strings.Contains(bottom, "help") || !strings.Contains(bottom, "needs you") {
 		t.Errorf("bottom bar %q", bottom)
 	}
 	if strings.Contains(h.plain(), "InOut Term") || strings.Contains(h.plain(), "new notification") {
@@ -104,6 +105,56 @@ func TestTopBarButtons(t *testing.T) {
 	}
 }
 
+// Settings goes beside Help, in what's spare: nothing else moves for it.
+func TestTopBarSettings(t *testing.T) {
+	h := topWindow(t, 160, 44)
+	h.clickTop("⚙")
+	if !h.m.placeShowing() {
+		t.Fatal("no settings")
+	}
+	h.clickTop("⚙")
+	if h.m.shell.float != nil {
+		t.Fatal("a second click left them open")
+	}
+	for w := 60; w <= 220; w += 4 {
+		h := topWindow(t, w, 24)
+		for name, change := range map[string]func(){
+			"quiet": func() {}, "a lot working": func() {
+				for i := range h.m.allTabs {
+					if h.m.allTabs[i].State != "" {
+						h.m.allTabs[i].State = "working"
+					}
+				}
+			},
+		} {
+			change()
+			has := h.m.topButtons(w)
+			at := slices.IndexFunc(has, func(b topButton) bool { return b.name == "settings" })
+			if at < 0 {
+				if w >= 80 {
+					t.Errorf("%d columns, %s: no Settings in %q", w, name, ansi.Strip(h.m.topRow(w)))
+				}
+				continue
+			}
+			if at+1 < len(has) && (has[at+1].name != "help" || has[at+1].x+has[at+1].w != w) {
+				t.Errorf("%d columns, %s: Help moved: %q", w, name, ansi.Strip(h.m.topRow(w)))
+			}
+		}
+	}
+}
+
+func TestTopBarSaysTheSettingsWontRead(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	h.m.set.TopBar = true
+	h.press("ctrl+shift+,")
+	h.resize(160, 44)
+	writeSettings(t, path, `{`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if row := ansi.Strip(h.m.topRow(160)); !strings.Contains(row, "! Settings") && !strings.Contains(row, "!  ^") {
+		t.Errorf("%q", row)
+	}
+}
+
 // A click between buttons does nothing, and keeps what's open.
 func TestTopBarBetweenButtons(t *testing.T) {
 	h := topWindow(t, 160, 44)
@@ -123,7 +174,7 @@ func TestTopBarFits(t *testing.T) {
 			t.Errorf("%d columns: %d wide", w, got)
 		}
 		plain := ansi.Strip(row)
-		if strings.Contains(plain, "…") || !strings.Contains(plain, "Overview") || !strings.Contains(plain, "Search") || !strings.Contains(plain, "🔔") {
+		if strings.Contains(plain, "…") || !strings.Contains(plain, "Overview") || !strings.Contains(plain, "⌕") || !strings.Contains(plain, "🔔") {
 			t.Errorf("%d columns: %q", w, plain)
 		}
 		at := 0

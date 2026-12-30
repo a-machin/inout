@@ -128,6 +128,9 @@ func (b *everythingBlock) findRows(m *Model) []evRow {
 	if decisions > 0 {
 		all.right = addSeg(all.right, seg{text: "◆" + strconv.Itoa(decisions), fg: t.NeedsYou})
 	}
+	if m.focusOn != nil {
+		all.right = nil // the counts are one project's, on its own row
+	}
 	rows := []evRow{all}
 	waiting := m.waitingSessions()
 	more := 0
@@ -153,7 +156,7 @@ func (b *everythingBlock) findRows(m *Model) []evRow {
 		rows = append(rows, evRow{kind: evMore, name: seg{text: "+ " + strconv.Itoa(more) + " more", fg: t.Muted}, right: m.keySegs(keys.GoToNeedsYou)})
 	}
 	if len(rows) == 1 {
-		rows = append(rows, evRow{kind: evNothing, name: seg{text: "Nothing waiting on you", fg: t.Muted}})
+		rows = append(rows, evRow{kind: evNothing, name: seg{text: "Nothing needs you", fg: t.Muted}})
 	}
 	if decisions > 0 {
 		text := strconv.Itoa(decisions) + " decisions"
@@ -231,7 +234,7 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 	if t.ProjectID == "" {
 		return t.Role == "harness"
 	}
-	return slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.ID == t.ProjectID })
+	return slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return t.ID != "" && p.Main == t.ID && p.ID == t.ProjectID })
 }
 
 // nameAndProject is "name · project" in w cells: the project gives way

@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setups"
 	"github.com/AaronMachin/inout/internal/update"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -232,7 +233,7 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 	if rest := names[:len(names)-1]; len(rest) > 0 {
 		list = strings.Join(rest, ", ") + " and " + list
 	}
-	say("Found %s. To start a session on one, choose \"New session on an agent\" in InOut's palette.", list)
+	say("Found %s. To start a session on one, choose \"New session, pick the agent\" in InOut's palette.", list)
 	if !isDefault {
 		say("To have new sessions run %s unless you pick another, set \"Agent for new sessions\" to %s in InOut's settings.", found[0].Name, found[0].ID)
 	}
@@ -281,7 +282,7 @@ func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
 		return 0
 	}
 	if !have {
-		say("No colour emoji font found, so tabs' emoji may not draw. Install one: %s. Or set \"tabIcons\": \"symbols\".", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
+		say("No colour emoji font found, so tabs' emoji may not draw. Install one: %s. Or pick shapes for icons in Settings.", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
 		return 0
 	}
 	configHome := e.getenv("XDG_CONFIG_HOME")
@@ -342,12 +343,7 @@ func appendLine(path, line string) error {
 }
 
 // tilde is path with home at its start written as ~.
-func tilde(path, home string) string {
-	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
-		return "~" + strings.TrimPrefix(path, home)
-	}
-	return path
-}
+func tilde(path, home string) string { return setups.Tilde(path, home) }
 
 // cloneOrigin is the URL of origin in the git clone at dir, or "" when it
 // can't be found.
@@ -414,7 +410,7 @@ var setupFlags = []flagDoc{
 }
 
 var setupUsage = usage{
-	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server (without Claude Code, it says which other agents it found), PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time. inout install-claude is another name for it.",
+	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server (without Claude Code, it says which other agents it found), PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time, and worth it after moving inout. inout install-claude is another name for it.",
 	forms:    []string{"inout setup " + synopsis(setupFlags)},
 	flags:    setupFlags,
 	examples: []string{"inout setup", "inout setup --uninstall"},

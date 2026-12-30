@@ -90,15 +90,15 @@ func TestStripCountsTabsWaitingOnYou(t *testing.T) {
 	h := claudeHarness(t, 120, 30)
 	lines := strings.Split(h.plain(), "\n")
 	last := lines[len(lines)-1]
-	if !strings.Contains(last, "● 2 waiting") {
-		t.Errorf("the strip doesn't say ● 2 waiting: %q", last)
+	if !strings.Contains(last, "● 2 need you") {
+		t.Errorf("the strip doesn't say ● 2 need you: %q", last)
 	}
-	x, y := at(t, h, "● 2 waiting")
+	x, y := at(t, h, "● 2 need you")
 	wantCell(t, screenOfView(h), "the waiting count", x, y, theme.Default().NeedsYou, nil)
 
 	h2 := start(t, testSettings(t), 120, 30, lookTabs)
-	if strings.Contains(h2.plain(), "waiting") {
-		t.Error("the strip shows waiting with nothing waiting")
+	if strings.Contains(h2.plain(), "need you") {
+		t.Error("the strip says some need you when none do")
 	}
 }
 
@@ -122,7 +122,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 		lines := strings.Split(h.plain(), "\n")
 		return lines[len(lines)-1]
 	}
-	if !strings.Contains(last(), "prefix") {
+	if !strings.Contains(last(), "more keys") {
 		t.Fatalf("hints are missing by default: %q", last())
 	}
 	s := h.m.set
@@ -130,7 +130,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 	h.m.applySettings(s)
 	h.m.notice = "something happened"
 	got := last()
-	for _, hint := range []string{"prefix", "palette", "next"} {
+	for _, hint := range []string{"more keys", "palette", "go to"} {
 		if strings.Contains(got, hint) {
 			t.Errorf("strip still has %q: %q", hint, got)
 		}

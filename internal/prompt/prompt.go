@@ -4,7 +4,6 @@
 package prompt
 
 import (
-	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/oneshot"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // Timeout is how long the model has before it's stopped.
@@ -40,6 +40,7 @@ type Job struct {
 	Model  string
 	Claude string
 	Cwd    string
+	Permit *spend.Permit // leave to spend the tokens
 }
 
 // Shown is what the session already shows, each "" when there's none. Recent
@@ -63,8 +64,9 @@ var schema = []byte(`{"type":"object","properties":{"brief":{"type":"string"}},"
 // command is a slash command at the start of a draft, with the space after.
 var command = regexp.MustCompile(`^\s*/[A-Za-z][\w:-]*(\s+|$)`)
 
-// Improve asks the model for the job's draft as a brief.
-func Improve(ctx context.Context, j Job) (Brief, error) {
+// Improve asks the model for the job's draft as a brief. It stops when the
+// job's Permit ends.
+func Improve(j Job) (Brief, error) {
 	head := command.FindString(j.Draft)
 	draft := j.Draft[len(head):]
 	if strings.TrimSpace(draft) == "" {
@@ -89,7 +91,7 @@ func Improve(ctx context.Context, j Job) (Brief, error) {
 	}
 	in.WriteString("</draft>\n")
 
-	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, Model: j.Model, Prompt: "Rewrite the draft as a brief.",
+	data, err := oneshot.Run(oneshot.Ask{Permit: j.Permit, Claude: j.Claude, From: oneshot.NotesSetting, Model: j.Model, Prompt: "Rewrite the draft as a brief.",
 		System: instructions, Schema: schema, Input: in.String(), Cwd: j.Cwd, Timeout: Timeout})
 	if err != nil {
 		return Brief{}, err

@@ -3,9 +3,11 @@ package notes
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // settle is how long after a turn the record's run starts: Stop can come
@@ -40,11 +43,65 @@ var labels = map[string][2]string{
 // its last hook said.
 type session struct{ transcript, cwd string }
 
+// turn counts the turns of a tab's Claude that the user began, and says whether
+// they've sent a prompt since the last one ended.
+type turn struct {
+	n        int
+	prompted bool
+}
+
+// flagged is a line a tab was flagged with, and the turn it was for.
+type flagged struct {
+	line string
+	turn int
+}
+
+// notUsers starts a prompt that isn't the user's: a background task or another
+// session reporting back. Text an agent typed into the tab can't be told from
+// theirs.
+var notUsers = regexp.MustCompile(`^(<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]|Another Claude session sent a message)`)
+
+// prompted is a prompt sent to a tab's Claude. One of the user's makes the next
+// turn to end a new one, so that a question asked again in it flags again. Only
+// once it has ended: until then a record is still of the turn before.
+func (p *plugin) prompted(tab, prompt string) {
+	own := strings.TrimSpace(prompt)
+	if tab == "" || own == "" || conversation.FromInOut(own) || notUsers.MatchString(own) {
+		return
+	}
+	p.recMu.Lock()
+	defer p.recMu.Unlock()
+	if p.turns == nil {
+		p.turns = map[string]turn{}
+	}
+	p.turns[tab] = turn{p.turns[tab].n, true}
+}
+
 // startRecords sets up the record's runs, which end when ctx does.
 func (p *plugin) startRecords(ctx context.Context) {
 	p.ctx = ctx
 	p.sched = record.NewScheduler(settle, p.update)
 	p.sched.MayWrite = p.mayWrite
+	p.spend = spend.New(spend.High)
+}
+
+// setTokenUse takes the token use setting. On low the runs the user didn't ask
+// for go: one waiting never starts, and one going is killed, its reply unread.
+// Back on high each session gets its next after its next turn, so they never
+// all come at once.
+func (p *plugin) setTokenUse(l spend.Level) {
+	p.spend.Set(l)
+	if p.spend.Level() == spend.Low {
+		p.sched.DropUnasked()
+		p.recMu.Lock()
+		ids := slices.Collect(maps.Keys(p.refreshing))
+		p.recMu.Unlock()
+		for _, id := range ids {
+			if !p.sched.Running(id) { // or its own end says so
+				p.doneRefreshing(id) // what was dropped may be all it waited for
+			}
+		}
+	}
 }
 
 // endWait is the longest the built-in waits, as it ends, for a killed run.
@@ -83,11 +140,17 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 		p.sessions = map[string]session{}
 	}
 	p.sessions[tab] = session{transcript, cwd}
+	if t := p.turns[tab]; stop && t.prompted {
+		p.turns[tab] = turn{t.n + 1, false}
+	}
 	p.recMu.Unlock()
 	// The setting covers ordinary tabs' records; an Ask always gets its
 	// answer card.
 	if !stop || (!p.options().Record && p.kindOf(tab) != record.KindAsk) {
 		return
+	}
+	if p.spend.Level() == spend.Low {
+		return // InOut sees for itself what a reply asks
 	}
 	if j, ok := p.job(tab, transcript, cwd); ok {
 		p.sched.Stop(j)
@@ -96,11 +159,16 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 
 // refreshRecord runs an update of the tab's record now, showing so in the
 // strip until it's done. A tab whose Claude's transcript can't be found has
-// nothing to update it from, and the strip says so.
+// nothing to update it from, and the strip says so. Asked for again before
+// it's done, nothing more runs.
 func (p *plugin) refreshRecord(id string) {
 	p.recMu.Lock()
 	s, ok := p.sessions[id]
+	going := p.refreshing[id]
 	p.recMu.Unlock()
+	if going {
+		return
+	}
 	if !ok {
 		t, found := p.tab(id)
 		if !found {
@@ -120,6 +188,7 @@ func (p *plugin) refreshRecord(id string) {
 	if !ok {
 		return
 	}
+	j.Asked = true
 	// The line goes on first, then the run is queued and marked as the
 	// refresh's under one hold of recMu, so a run ending meanwhile can't
 	// clear the line ahead of it (doneRefreshing reads Pending under it).
@@ -147,8 +216,11 @@ func (p *plugin) job(id, transcript, cwd string) (record.Job, bool) {
 	if !ok {
 		return record.Job{}, false
 	}
+	p.recMu.Lock()
+	turn := p.turns[id].n
+	p.recMu.Unlock()
 	o := p.options()
-	return record.Job{Kind: p.kindOf(id), Tab: id, NotePath: path, Reader: reader(), Transcript: transcript,
+	return record.Job{Turn: turn, Kind: p.kindOf(id), Tab: id, NotePath: path, Reader: reader(), Transcript: transcript,
 		Cwd: cwd, Model: o.Model, Claude: o.Claude}, true
 }
 
@@ -163,7 +235,8 @@ func (p *plugin) kindOf(id string) record.Kind {
 
 // update is one run of the record, on the scheduler's goroutine: written,
 // the tab's label, its flag and the picker follow it. A failure is only
-// logged; no turn in the transcript, or shutting down, isn't one.
+// logged, unless the user asked for the run: then the strip says so. No turn in
+// the transcript, or shutting down, isn't one.
 func (p *plugin) update(j record.Job) error {
 	p.recMu.Lock()
 	if p.ending {
@@ -181,16 +254,34 @@ func (p *plugin) update(j record.Job) error {
 		}
 		p.recMu.Unlock()
 	}()
-	v, wrote, err := p.sched.Update(p.ctx, j)
+	leave := p.spend.Start
+	if j.Asked {
+		leave = p.spend.Asked
+	}
+	var v any
+	var wrote bool
+	permit, err := leave(p.ctx, j.Use())
+	if err == nil {
+		defer permit.Done()
+		j.Permit = permit
+		v, wrote, err = p.sched.Update(j)
+	}
 	switch {
-	case err == nil, errors.Is(err, record.ErrNoTurn), p.ctx.Err() != nil:
+	case err == nil, errors.Is(err, record.ErrNoTurn), errors.Is(err, spend.ErrLow), p.ctx.Err() != nil:
 	default:
 		p.log.Printf("updating tab %s's record: %v", j.Tab, err)
 	}
 	if wrote {
-		p.after(j.Tab, v)
+		p.after(j.Tab, v, j.Turn)
 	}
 	p.doneRefreshing(j.Tab)
+	if j.Asked && err != nil && p.ctx.Err() == nil { // whoever asked is waiting for it
+		if errors.Is(err, record.ErrNoTurn) {
+			p.say(j.Tab, "Nothing to summarise yet: this session hasn't been asked anything")
+		} else {
+			p.say(j.Tab, "The summary wasn't written: "+err.Error())
+		}
+	}
 	return err
 }
 
@@ -223,7 +314,7 @@ func (p *plugin) doneRefreshing(id string) {
 // after shows a record just written: the tab's label, the purple flag with
 // Claude's line for A when Claude should have flagged and didn't, and the
 // picker and badges again.
-func (p *plugin) after(id string, v any) {
+func (p *plugin) after(id string, v any, turn int) {
 	var mark, forYou string
 	switch r := v.(type) {
 	case *record.Dossier:
@@ -233,7 +324,7 @@ func (p *plugin) after(id string, v any) {
 		p.showAnswer(id, r.Answer)
 	}
 	p.label(id, mark)
-	p.flag(id, forYou)
+	p.flag(id, forYou, turn)
 	p.refresh()
 }
 
@@ -245,24 +336,27 @@ func (p *plugin) label(id, mark string) {
 }
 
 // flag lights the tab up with line, unless it's empty, the tab is lit up
-// already (Claude flagged it itself) or it's the line last flagged for the
-// tab.
-func (p *plugin) flag(id, line string) {
+// already (Claude flagged it itself, or asked in chat), it's the line last flagged for the tab and
+// the user hasn't begun a turn since, or a later turn has flagged: this one's
+// record was slow.
+func (p *plugin) flag(id, line string, turn int) {
 	line = cleanLook(line)
 	if line == "" {
 		return
 	}
 	t, ok := p.tab(id)
-	if !ok || t.Look != "" {
+	if !ok || t.Look != "" || t.Asked != "" {
 		return
 	}
 	p.recMu.Lock()
-	same := p.flagged[id] == line
+	now := flagged{line, turn}
+	last := p.flagged[id]
+	same := last == now || turn < last.turn
 	if !same {
 		if p.flagged == nil {
-			p.flagged = map[string]string{}
+			p.flagged = map[string]flagged{}
 		}
-		p.flagged[id] = line
+		p.flagged[id] = now
 	}
 	p.recMu.Unlock()
 	if same {
@@ -295,6 +389,7 @@ func (p *plugin) forgetTab(id string) {
 	p.sched.Forget(id)
 	p.recMu.Lock()
 	delete(p.sessions, id)
+	delete(p.turns, id)
 	delete(p.flagged, id)
 	delete(p.refreshing, id)
 	p.recMu.Unlock()

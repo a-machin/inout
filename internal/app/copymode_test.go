@@ -586,10 +586,14 @@ func TestSelectionKeySendsText(t *testing.T) {
 	h.srv.take()
 	h.fill(rows, protocol.Cursor{})
 	h.copyKeys("ctrl+x")
+	if strings.Contains(h.plain(), "Y add the selection") {
+		t.Errorf("copy mode's strip lists Y with nothing selected:\n%s", h.plain())
+	}
+	h.copyKeys("k", "k", "V", "j", "j", "j", "j")
 	if !strings.Contains(h.plain(), "p pin · Y add the selection to the notes") {
 		t.Errorf("copy mode's strip doesn't list Y after pin:\n%s", h.plain())
 	}
-	h.copyKeys("k", "k", "V", "j", "j", "j", "j", "Y")
+	h.copyKeys("Y")
 	got := commands(h)
 	want := "first half of a long second half\n" + strings.Repeat("x", testTabW) + "y\nown line"
 	if len(got) != 1 || got[0].Name != "builtin-notes.add" || got[0].Tab != "a" || got[0].Text != want || got[0].Source != "zsh" {
@@ -620,7 +624,7 @@ func TestSelectionShortLabel(t *testing.T) {
 	h := start(t, testSettings(t), 120, testWinH, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
 	h.fill(screenRows("one"), protocol.Cursor{})
-	h.copyKeys("ctrl+x")
+	h.copyKeys("ctrl+x", "V")
 	if !strings.Contains(h.plain(), "p pin · Y add to notes · ") {
 		t.Errorf("copy mode's strip doesn't use the short label:\n%s", h.plain())
 	}

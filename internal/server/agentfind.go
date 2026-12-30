@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/said"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -136,7 +137,7 @@ func (s *Server) registerFindCalls() {
 		s.reopened(got)
 		out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
 		if got.Moved != "" {
-			out["moved"] = got.Moved
+			out["moved"], out["folder"] = got.Moved, got.Tab.Record.Cwd
 		}
 		return out, nil
 	}
@@ -183,7 +184,17 @@ func (s *Server) registerFindCalls() {
 		if err != nil {
 			return nil, err
 		}
-		return s.agentChoices(from.ProjectID), nil
+		list := s.agentChoices(from.ProjectID)
+		for i, a := range list { // the window's has all of it
+			if a.Why != "" {
+				list[i].Why = startWhy(errors.New(a.Why), a.ID).Error()
+			}
+			list[i].Name = setupfile.Said(a.Name)
+			for j, m := range a.Models {
+				a.Models[j] = protocol.AgentModel{ID: setupfile.Said(m.ID), Name: setupfile.Said(m.Name)}
+			}
+		}
+		return list, nil
 	}
 }
 

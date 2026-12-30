@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -96,6 +97,7 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 	s.notTold, s.notToldAt = from, time.Now()
 	s.tabs.setSettings(set)
 	s.tabs.giveEmoji()
+	s.spend.Set(spend.Level(set.TokenUse))
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {

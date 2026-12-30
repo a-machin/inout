@@ -44,7 +44,7 @@ func (f *peekFloat) Hints(m *Model) []Hint {
 	if !m.set.Vim {
 		move = "↑/↓"
 	}
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "next"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (f *peekFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -92,12 +92,8 @@ func (f *peekFloat) View(m *Model, w, h int) string {
 	now := m.now()
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
 	what := underState(t, inner)
-	a := accountOf(t)
-	if what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
-	}
 	if what == "" {
-		what = a.Summary
+		what = m.accountWords(t)
 	}
 	for _, line := range wrapTo(what, inner, 3) {
 		body = append(body, " "+text.Render(line))

@@ -27,6 +27,7 @@ type Change struct {
 	What     string // "Theme", "role critic"
 	Was, Now string // for a file, Was is "" when it's new
 	Applies  settings.Applies
+	Costs    string // what turning it on uses of the user's plan, "" for nothing
 }
 
 // Run is something a setup would have InOut start, or tell what it starts.
@@ -89,10 +90,25 @@ func (c Computer) Plan(f File) (Plan, error) {
 			why = c.misfit(p, staged)
 		}
 		if why != "" {
-			plan.Left = append(plan.Left, Left{label(p), clean(why)})
+			plan.Left = append(plan.Left, Left{label(p), Said(clean(why))})
 			continue
 		}
 		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
+		inFile, kept := p, false
+		if f.promptLeft(p) {
+			mine, err := settings.RawValue(c.settingsFile(), "standingProjects")
+			if err != nil {
+				return Plan{}, err
+			}
+			if p, kept = keepPrompt(p, mine); p.Wrong != "" {
+				plan.Left = append(plan.Left, Left{label(inFile), "the one here has a prompt InOut can't read, which this would write over"})
+				continue
+			} else if kept {
+				plan.Kept = append(plan.Kept, Change{What: promptOf(p), Now: "the file doesn't have it, as it may have a password in it"})
+			} else {
+				plan.Left = append(plan.Left, Left{promptOf(p), "the file doesn't have it, as it may have a password in it, and there is none here to keep. Write one in Settings here"})
+			}
+		}
 		now := p.Default()
 		if at >= 0 && here[at].Wrong == "" {
 			now = here[at].Value()
@@ -101,12 +117,18 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		use = append(use, p)
-		change := changed(p, now, p.Value(), declared)
+		change := changed(p, showHere(p, now, declared), show(p, p.Value(), declared))
+		if p.Setting.Name == "theme" && !change.unsaid() {
+			change = themeChange(p, now, p.Value(), nameIn(c.ConfigDir), nameIn(staged))
+		}
 		plan.Settings = append(plan.Settings, change)
-		plan.Runs = addRuns(plan.Runs, p, change)
+		plan.Runs = addRuns(plan.Runs, inFile, change, declared, false)
+		if kept { // the prompt itself isn't said, as it may have a password in it
+			plan.Runs[len(plan.Runs)-1].Does += ". It's first told what it is now"
+		}
 	}
 	for _, name := range unknown {
-		plan.Left = append(plan.Left, Left{clean(name), "this InOut has no setting called that"})
+		plan.Left = append(plan.Left, Left{Said(clean(name)), "this InOut has no setting called that"})
 	}
 	for _, name := range f.Unknown {
 		plan.Left = append(plan.Left, Left{clean(name), "this InOut doesn't know what that is, so a newer one may have saved it"})
@@ -116,7 +138,11 @@ func (c Computer) Plan(f File) (Plan, error) {
 			continue
 		}
 		if !reflect.DeepEqual(h.Value(), h.Default()) {
-			plan.Kept = append(plan.Kept, Change{What: label(h), Now: show(h, h.Value(), declared)})
+			kept := Change{What: label(h), Now: showHere(h, h.Value(), declared)}
+			if h.Setting.Name == "theme" && !kept.unsaid() {
+				kept.Now = themeWords(h.Value(), nameIn(c.ConfigDir))
+			}
+			plan.Kept = append(plan.Kept, kept)
 		}
 	}
 	if len(use) > 0 {
@@ -130,21 +156,65 @@ func (c Computer) Plan(f File) (Plan, error) {
 	return plan, nil
 }
 
+// nameIn is what the theme with an id is called, going by the files in dir, a
+// config folder. One that can't be read has only its id.
+func nameIn(dir string) func(id string) string {
+	return func(id string) string {
+		if r, err := theme.Load(dir, id); err == nil {
+			return clean(Said(theme.CleanName(r.Name))) // an agent reads this too
+		}
+		return clean(id)
+	}
+}
+
+// themeWords is the theme setting's value v with the themes' own names.
+func themeWords(v any, name func(id string) string) string {
+	c, _ := v.(settings.ThemeChoice)
+	if c.Pair() {
+		return name(c.For(true)) + " when it's light, " + name(c.For(false)) + " when it's dark"
+	}
+	return name(c.For(false))
+}
+
+// unsaid reports whether a value of c's isn't shown, as it could be a password.
+func (c Change) unsaid() bool { return c.Was == NotSaid || c.Now == NotSaid || c.Now == anotherValue }
+
+// themeChange is changed for the theme p. Two themes with one name have their
+// ids too.
+func themeChange(p settings.Part, was, now any, nameWas, nameNow func(id string) string) Change {
+	before, after := themeWords(was, nameWas), themeWords(now, nameNow)
+	if before == after {
+		id := func(name func(string) string) func(string) string {
+			return func(id string) string { return name(id) + " (" + clean(id) + ")" }
+		}
+		before, after = themeWords(was, id(nameWas)), themeWords(now, id(nameNow))
+	}
+	return changed(p, before, after)
+}
+
 // hiddenValue is said for a plugin's value that could be a secret, as what a
 // setup would change is printed where others may see it.
 const hiddenValue = "set, not shown"
+
+// anotherValue is what one that isn't shown becomes, when that isn't either.
+const anotherValue = "another, not shown"
 
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
 var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings say, the ones not shown here too, which can include starting a program. They're in the file, if you want to read them first"}
 
-// addRuns is runs with what p, set as change says, can start.
-func addRuns(runs []Run, p settings.Part, change Change) []Run {
+// addRuns is runs with what p, set as change says, can start. declared is nil
+// for one that's taken out, as the program it has isn't one that will run. back
+// is for an undo, where p was on this computer before.
+func addRuns(runs []Run, p settings.Part, change Change, declared settings.PluginSettings, back bool) []Run {
 	if p.Setting.Runs {
 		runs = append(runs, Run{What: change.What, Does: change.Now})
 	}
 	if p.Setting.Name == "standingProjects" {
-		runs = append(runs, standingRun(p))
+		runs = append(runs, standingRun(p, back))
+	}
+	if p.Setting.Name == "plugins" {
+		runs = append(runs, pluginPrograms(p, declared, back)...)
 	}
 	if p.Setting.Name == "plugins" && !slices.Contains(runs, pluginsRun) {
 		runs = append(runs, pluginsRun)
@@ -152,11 +222,14 @@ func addRuns(runs []Run, p settings.Part, change Change) []Run {
 	return runs
 }
 
-// changed is setting p going from was to now, in words.
-func changed(p settings.Part, was, now any, declared settings.PluginSettings) Change {
-	change := Change{What: label(p), Was: show(p, was, declared), Now: show(p, now, declared), Applies: p.Setting.Applies}
-	if change.Was == change.Now && change.Now == hiddenValue {
-		change.Now = "another, not shown"
+// changed is setting p going from was to now, both in words.
+func changed(p settings.Part, was, now string) Change {
+	change := Change{What: label(p), Was: was, Now: now, Applies: p.Setting.Applies}
+	if on, _ := p.Value().(bool); on && p.Setting.Costs {
+		change.Costs = p.Setting.About
+	}
+	if change.Was == change.Now && (change.Now == hiddenValue || change.Now == NotSaid) {
+		change.Now = anotherValue
 	} else if change.Was == change.Now { // a standing project's prompt, say
 		change.Now += ", with other details than here"
 	}
@@ -224,7 +297,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 				if err == nil {
 					continue
 				}
-				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, clean(reason(err))})
+				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, c.whyNot(err, staged, kind, item.ID)})
 				if err := restage(item.ID); err != nil {
 					return err
 				}
@@ -307,7 +380,7 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		chosen, _ := p.Value().(settings.ThemeChoice)
 		for _, light := range []bool{true, false} {
 			if _, err := theme.Load(staged, chosen.For(light)); err != nil {
-				return reason(err)
+				return c.whyNot(err, staged, folders[0], chosen.For(light))
 			}
 		}
 	case "plugins":
@@ -335,10 +408,38 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 	return ""
 }
 
-func standingRun(p settings.Part) Run {
+// pluginPrograms are the programs in p, a plugin's setting or all of one's,
+// each whole: whoever says yes has to see what would run. back is for an undo,
+// which says one that looks like it has a password is there but not what it is.
+func pluginPrograms(p settings.Part, declared settings.PluginSettings, back bool) (out []Run) {
+	add := func(name, what string, raw json.RawMessage) {
+		var program string
+		if declared[name].Runs && json.Unmarshal(raw, &program) == nil && program != "" {
+			does := "the plugin runs " + quoted(program)
+			if back && LooksSecret(name, raw) {
+				does = "the plugin runs a program that's " + NotSaid
+			}
+			out = append(out, Run{What: what, Does: does})
+		}
+	}
+	name := dotted(p)
+	add(name, label(p), p.Raw)
+	if len(p.Entry) == 1 {
+		inside, _ := settings.Entries(p.Raw)
+		for _, one := range inside {
+			add(name+"."+one.Name, label(p)+" "+clean(one.Name), one.Value)
+		}
+	}
+	return out
+}
+
+func standingRun(p settings.Part, back bool) Run {
 	var e settings.StandingProject
 	_ = json.Unmarshal(p.Raw, &e)
 	does := "each time InOut's server starts, it starts a Claude session for this if there isn't one"
+	if back && LooksSecret(dotted(p), p.Raw) {
+		return Run{What: label(p), Does: does + ". The rest is " + NotSaid}
+	}
 	if e.Cwd != "" {
 		does += ", in " + clean(e.Cwd)
 	}
@@ -348,7 +449,11 @@ func standingRun(p settings.Part) Run {
 	if e.Role != "" {
 		does += ", as the role " + clean(e.Role)
 	}
-	if e.Prompt != "" {
+	switch {
+	case e.Prompt == "":
+	case back && mayHaveSecret(e.Prompt):
+		does += ". What the session is first told is " + PromptNotSaid
+	default:
 		does += ". The session is first told: " + quoted(e.Prompt)
 	}
 	return Run{What: label(p), Does: does}
@@ -360,14 +465,14 @@ func label(p settings.Part) string {
 	if p.Entry == nil {
 		return p.Setting.Label
 	}
-	entry := clean(strings.Join(p.Entry, " "))
+	entry := Said(clean(strings.Join(p.Entry, " ")))
 	switch p.Setting.Name {
 	case "keys":
 		return "Shortcut for " + entry
 	case "contextWindows":
 		return "How much " + entry + " can hold"
 	case "plugins":
-		return "Plugin " + clean(strings.Join(p.Entry, ", "))
+		return "Plugin " + Said(clean(strings.Join(p.Entry, ", ")))
 	case "standingProjects":
 		return "Always-there project " + entry
 	}
@@ -393,7 +498,7 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 	case nil: // a table's entry that isn't there
 		switch p.Setting.Name {
 		case "standingProjects":
-			return "none"
+			return "no such project"
 		case "plugins":
 			return "the plugin's default"
 		}
@@ -426,10 +531,7 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 		}
 		return strings.Join(quoted, " ")
 	case settings.ThemeChoice:
-		if v.Pair() {
-			return clean(v.For(true)) + " when it's light, " + clean(v.For(false)) + " when it's dark"
-		}
-		return clean(v.For(false))
+		return themeWords(v, clean)
 	}
 	if p.Setting.Name == "standingProjects" {
 		var e settings.StandingProject
@@ -448,23 +550,23 @@ func show(p settings.Part, v any, declared settings.PluginSettings) string {
 }
 
 // keyWords is an entry of the keys setting, with a key it takes away said
-// rather than written "none".
+// rather than written "none", which is the file's word for it.
 func keyWords(text string) string {
 	o, err := keyname.ParseOwn(text)
 	switch {
 	case err != nil:
 		return text
 	case o.HasDirect && o.HasAfter && o.Direct == "" && o.After == "":
-		return "none"
+		return "no key"
 	case !o.HasAfter && o.Direct == "":
-		return "none at any time"
+		return "no key at any time"
 	}
 	var out []string
 	if o.HasDirect {
-		out = append(out, cmp.Or(o.Direct, "none at any time"))
+		out = append(out, cmp.Or(o.Direct, "no key at any time"))
 	}
 	if o.HasAfter && o.After == "" {
-		out = append(out, "none after the prefix")
+		out = append(out, "no key after the prefix")
 	} else if o.HasAfter {
 		out = append(out, "prefix "+o.After)
 	}

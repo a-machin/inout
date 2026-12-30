@@ -12,13 +12,13 @@ func (p *plugin) followUp(id, text string) {
 	t, ok := p.tab(id)
 	switch {
 	case !open || !ok:
-		p.say(id, "This Ask has closed")
+		p.say(id, "This quick question has closed")
 	case t.State != "done":
-		p.say(id, "Claude hasn't finished answering this Ask yet")
+		p.say(id, "Claude hasn't finished answering this question yet")
 	default:
-		if err := p.c.call("tab/send", map[string]any{"tab": id, "text": text, "enter": true, "as": "Asks"}, nil); err != nil {
+		if err := p.c.call("tab/send", map[string]any{"tab": id, "text": text, "enter": true, "as": "A quick question"}, nil); err != nil {
 			p.log.Printf("asking a follow-up in tab %s: %v", id, err)
-			p.say(id, "Couldn't type into the Ask")
+			p.say(id, "Couldn't type into the quick question's tab")
 		}
 	}
 }

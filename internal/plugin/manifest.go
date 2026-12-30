@@ -88,6 +88,24 @@ type Command struct {
 	// typed there ("✳ Ask Claude: “what you typed”"), and command/run then
 	// has what was typed as text.
 	Typed string `toml:"typed"`
+	// Agents says an agent may run it without the user being asked, once the
+	// user has agreed to that (see Plugin.AgentsMayRun).
+	Agents bool `toml:"agents"`
+	// AgentsText is what an agent has to give as text ("the line to add"),
+	// which command/run then has. An agent can't run the command without it,
+	// or give text to one that doesn't have this.
+	AgentsText string `toml:"agentsText"`
+}
+
+// ForAgents is the ids of the commands m says agents may run unasked.
+func (m *Manifest) ForAgents() []string {
+	var out []string
+	for _, c := range m.Commands {
+		if c.Agents {
+			out = append(out, c.ID)
+		}
+	}
+	return out
 }
 
 // MaxTyped is how many characters a command's typed row title may have.
@@ -224,6 +242,11 @@ type Setting struct {
 	Min     int      `toml:"min"`
 	Max     int      `toml:"max"`
 	Default any      `toml:"default"`
+	// Shown says a text's value may be shown and kept, as a folder's may.
+	// Without it the text could be a password, so it isn't. Runs says a text
+	// is a program the plugin runs, so whoever approves a change is shown it.
+	Shown bool `toml:"shown"`
+	Runs  bool `toml:"runs"`
 }
 
 // SettingTypes are the kinds of settings row.
@@ -778,6 +801,17 @@ func (m *Manifest) checkCommands() error {
 		if (c.Panel != "" && c.Space != "") || (c.Panel != "" && c.List != "") || (c.Space != "" && c.List != "") {
 			return fmt.Errorf("command %q: give it one of panel, space and list, not more", c.ID)
 		}
+		if c.Agents && (c.Panel != "" || c.Space != "") {
+			return fmt.Errorf("command %q: agents is for a command an agent can run, not one that opens a panel or a space", c.ID)
+		}
+		if c.AgentsText != "" {
+			if c.Panel != "" || c.Space != "" || c.List != "" {
+				return fmt.Errorf("command %q: agentsText is for a command the plugin runs itself, not one with panel, space or list", c.ID)
+			}
+			if strings.ContainsFunc(c.AgentsText, unicode.IsControl) || utf8.RuneCountInString(c.AgentsText) > MaxTyped {
+				return fmt.Errorf("command %q: agentsText %q: give it one line of at most %d characters", c.ID, c.AgentsText, MaxTyped)
+			}
+		}
 		if c.Typed != "" {
 			if c.Panel != "" || c.Space != "" || c.List != "" {
 				return fmt.Errorf("command %q: typed is for a command the plugin runs itself, not one with panel, space or list", c.ID)
@@ -885,6 +919,13 @@ func (m *Manifest) checkSettings() error {
 
 // checkType checks a setting's choices, range and default against its type.
 func (s Setting) checkType() error {
+	switch {
+	case s.Type == "text" || !slices.Contains(SettingTypes, s.Type):
+	case s.Shown:
+		return errors.New("shown is only for a text")
+	case s.Runs:
+		return errors.New("runs is only for a text")
+	}
 	switch s.Type {
 	case "bool":
 		if len(s.Choices) != 0 && len(s.Choices) != 2 {

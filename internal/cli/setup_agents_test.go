@@ -198,7 +198,7 @@ func TestSetupFindsAPersonsOwnAgents(t *testing.T) {
 func TestSetupSaysHowToMakeAnAgentTheDefault(t *testing.T) {
 	r := withPrograms(t, "codex")
 	const says = `To have new sessions run Codex unless you pick another, set "Agent for new sessions" to codex in InOut's settings.`
-	if out, _ := r.run(t); !strings.Contains(out, says) || !strings.Contains(out, `choose "New session on an agent" in InOut's palette`) {
+	if out, _ := r.run(t); !strings.Contains(out, says) || !strings.Contains(out, `choose "New session, pick the agent" in InOut's palette`) {
 		t.Errorf("%s", out)
 	}
 	r.env.agent = "codex"

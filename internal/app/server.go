@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settingslog"
@@ -86,6 +87,60 @@ func (m *Model) reconnect() tea.Cmd {
 	}
 }
 
+// Once it can't be reached for reconnectFor, the window says so and goes on
+// trying: every keepTryingEvery it looks for one that answers, and it starts
+// one itself after startAgain, then twice as long each time up to
+// startAgainMax, so one that can't start isn't started over and over.
+const (
+	keepTryingEvery           = 3 * time.Second
+	startAgain, startAgainMax = 5 * time.Second, time.Minute
+)
+
+// starts is when a window that keeps trying may next start a server.
+type starts struct {
+	gap  time.Duration
+	next time.Time
+}
+
+func newStarts(now time.Time) *starts { return &starts{startAgain, now.Add(startAgain)} }
+
+func (s *starts) due(now time.Time) bool { return !now.Before(s.next) }
+
+// failed notes a try that ended with err. Only one that started a server
+// counts.
+func (s *starts) failed(err error, now time.Time) {
+	if !errors.Is(err, client.ErrNotStarted) {
+		s.gap = min(s.gap*2, startAgainMax)
+		s.next = now.Add(s.gap)
+	}
+}
+
+// keepTrying is reconnect once that has given up. It ends when a server
+// answers.
+func (m *Model) keepTrying() tea.Cmd {
+	connect, every, wait := m.connect, m.keepTryingEvery, m.reconnectFor
+	if connect == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		starts, last := newStarts(time.Now()), ""
+		for {
+			time.Sleep(every)
+			ctx, cancel := context.WithTimeout(context.Background(), wait)
+			srv, err := connect(client.Sparing(ctx, starts.due(time.Now())))
+			cancel()
+			if err == nil {
+				return reconnectedMsg{srv}
+			}
+			starts.failed(err, time.Now())
+			if said := err.Error(); said != last {
+				log.Printf("app: still reconnecting: %v", err) // once, not each time
+				last = said
+			}
+		}
+	}
+}
+
 // outOfDate reports whether the server said where the window is, in msg, before
 // it had taken the last move A made here: that move stands.
 func (m *Model) outOfDate(msg protocol.Message) bool {
@@ -98,6 +153,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	}
 	switch msg.Type {
 	case protocol.TypeTabs:
+		defer m.goesFollow()
 		m.topbar = msg.Topbar
 		if !m.notesAsked {
 			// With the list closed, so the 🔔 row counts what came before this window.
@@ -110,9 +166,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.noteMoved(msg.Projects)
 		m.project, m.projects = msg.Project, msg.Projects
+		m.focusTold(msg.FocusMode) // first: it says whose news the list has
 		m.applyTabs(msg.Tabs, was)
 		m.programHintsChanged(hints)
 		m.recordTabs()
+		m.pointsTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
@@ -224,13 +282,19 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeRewind:
+		m.rewound(msg)
 	case protocol.TypeImprove:
 		m.improveArrived(msg)
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
+	case protocol.TypeFinished:
+		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypePoints:
+		m.pointsArrived(msg)
 	case protocol.TypeToast:
 		if msg.Name == "InOut" && m.reopenTab == "" && !strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.reopenAsked = "" // how the server says there's nothing to open again
@@ -246,6 +310,12 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.popupArrived(msg)
 	case protocol.TypeAsk:
 		m.askArrived(msg)
+	case protocol.TypeFinishUp:
+		m.finish = msg.Finish
+	case protocol.TypeGoes:
+		m.goesCame(msg.ID, msg.Goes)
+	case protocol.TypeCarryAt:
+		m.carryArrived(msg.Carry)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
@@ -258,14 +328,21 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.harnessArrived(msg)
 	case protocol.TypeSpaceTab:
 		m.scopeArrived(msg.ID, msg.Tab)
+	case protocol.TypeAway:
+		m.awayCame(msg.Away)
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
+	case protocol.TypeFolderGone:
+		m.folderGone(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+	case protocol.TypeClosingHold:
+		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
+		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
@@ -274,6 +351,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return
 		}
 		if m.agentsRefused(msg.ID) {
+			return
+		}
+		if m.rewindRefused(msg.ID) {
+			return
+		}
+		if f := m.goesDraft; f != nil && msg.ID != "" && msg.ID == f.asked { // an older server
+			f.asked, f.why = "", upperFirst(msg.Text)
 			return
 		}
 		m.historyFailed(msg.ID)
@@ -348,7 +432,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			added = append(added, t.ID)
 		}
 	}
-	if m.mode == modeRename && !has(m.tabs, m.renaming) {
+	if m.mode == modeRename && m.budgeting == "" && m.carrying == nil && !has(m.tabs, m.renaming) {
 		m.mode, m.input = modeTab, nil
 	}
 	start, on := m.startTab(), m.focused
@@ -377,6 +461,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)
+	m.openedChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
 	m.followScopes()
@@ -402,26 +487,50 @@ func (m *Model) wentTo(id string) { m.searchBackTo(m.projectOf(id), id) }
 // picks (its neighbour and vanished), so the two agree and the screen in
 // which the server names it changes nothing. The project is the window's as
 // it was, was, or the tab's own under a float whose tab has the server's
-// focus, which then picks nothing.
+// focus, which then picks nothing. Once focus mode has left the window with
+// nothing open (m.nothing) it stays so, in it or out of it, until the user goes
+// somewhere or their project has a tab that isn't waiting: otherwise leaving
+// focus mode would open a session that waits elsewhere.
 func (m *Model) neighbour(old []protocol.TabInfo, was string) string {
 	gone := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 	project := was
 	if gone >= 0 && m.floatHasFocus() {
 		project = old[gone].ProjectID
 	}
-	return m.neighbourOf(m.focused, old, project)
+	if m.focused == "" && (m.focusOn != nil || m.nothing) {
+		m.nothing, project = true, m.project
+		if m.picked {
+			project = m.pickedTo // on its way there
+		}
+		if in := m.landsOn(tabsOf(m.allTabs, project)); len(in) > 0 {
+			return in[0].ID
+		}
+		return ""
+	}
+	next := m.neighbourOf(m.focused, old, project)
+	m.nothing = next == "" && m.focusOn != nil
+	return next
 }
 
 // neighbourOf is the tab to go to from tab id of project, gone from old: the
 // next of the project's that's still here, else the previous, else the
-// first, else with none left there the next by Order of any of old.
+// first, else with none left there the next by Order of any of old. With focus
+// mode on it's never one that waits in another project (landsOn), and with none
+// left it's the first of the focused project, "" for none. The server picks the
+// same (nextInFocus).
 func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
-	if now := tabsOf(m.allTabs, project); len(now) > 0 {
+	if now := m.landsOn(tabsOf(m.allTabs, project)); len(now) > 0 {
 		before := slices.DeleteFunc(slices.Clone(old), func(t protocol.TabInfo) bool { return t.ProjectID != project })
 		if next := nextTo(before, now, id); next != "" {
 			return next
 		}
 		return now[0].ID
+	}
+	if m.focusOn != nil {
+		if in := tabsOf(m.allTabs, m.focusOn.Project); len(in) > 0 {
+			return in[0].ID
+		}
+		return ""
 	}
 	byOrder := slices.Clone(old)
 	slices.SortStableFunc(byOrder, func(a, b protocol.TabInfo) int {

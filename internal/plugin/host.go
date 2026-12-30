@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,6 +97,27 @@ type Host struct {
 	// host's is held.
 	openMu sync.Mutex
 	open   map[string]map[int64]*MCPCall
+
+	// programs is every plugin process running, by process id. One is here
+	// from before it has answered initialize until it has gone.
+	programsMu sync.Mutex
+	programs   map[int]Program
+}
+
+// Program is the plugin a process belongs to.
+type Program struct {
+	ID, Name string
+	granted  []string
+}
+
+// May is whether the plugin has been granted perm.
+func (p Program) May(perm string) bool { return permitted(p.granted, perm) }
+
+// Programs is the plugin of each plugin process running, by process id.
+func (h *Host) Programs() map[int]Program {
+	h.programsMu.Lock()
+	defer h.programsMu.Unlock()
+	return maps.Clone(h.programs)
 }
 
 // MCPCall is a Claude's call to a plugin's tool: mcp/call's params. Tab is
@@ -127,6 +149,7 @@ type hosted struct {
 	// lastSubs is what its last start subscribed to, kept across a crash
 	// so a restart queues only events it will take.
 	lastSubs map[string]bool
+	answers  []string // the requests its last start said it answers
 	pending  []outgoing
 	dropped  int // pending messages dropped since it began starting
 	crashes  crashes
@@ -169,7 +192,7 @@ func NewHost(o Options) *Host {
 	if o.Gone == nil {
 		o.Gone = func(string) {}
 	}
-	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}}
+	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}, programs: map[int]Program{}}
 }
 
 func readInstalled(id string) (*Manifest, error) { return Read(paths.PluginDir(id)) }
@@ -198,14 +221,24 @@ func (h *Host) SetReserved(r Reserved) {
 
 // SetSettings replaces the settings plugins start with, and tells each
 // running plugin whose plugins.<id> object changed its whole object again
-// with settings/changed. One still starting has it queued, as it started
-// with the old object. Never blocks.
+// with settings/changed, and every one when token use changed, with
+// tokenUse/changed. One still starting has it queued, as it started with the
+// old ones. Never blocks.
 func (h *Host) SetSettings(s settings.Settings) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	old := h.o.Settings.Plugins
+	old, was := h.o.Settings.Plugins, tokenUse(h.o.Settings)
 	h.o.Settings = s
 	for id, hs := range h.plugins {
+		if use := tokenUse(s); use != was {
+			params := map[string]any{"tokenUse": use}
+			switch hs.state {
+			case StateRunning:
+				_ = hs.proc.Peer().Notify("tokenUse/changed", params)
+			case StateStarting:
+				h.queue(hs, outgoing{method: "tokenUse/changed", params: params})
+			}
+		}
 		now := pluginSettings(s.Plugins, id)
 		if sameJSON(pluginSettings(old, id), now) {
 			continue
@@ -218,6 +251,14 @@ func (h *Host) SetSettings(s settings.Settings) {
 			h.queue(hs, outgoing{method: "settings/changed", params: params})
 		}
 	}
+}
+
+// tokenUse is the setting as plugins are told it, high when it isn't set.
+func tokenUse(s settings.Settings) string {
+	if s.TokenUse == "low" {
+		return "low"
+	}
+	return "high"
 }
 
 // SetTheme replaces the colours plugins start with, and tells each running
@@ -383,9 +424,20 @@ func (h *Host) launch(hs *hosted) bool {
 		Init: InitParams{
 			API: APILevel, APICompatible: APICompatible, InOut: h.o.Version, Plugin: id,
 			Granted: granted, PluginDir: m.Dir, DataDir: paths.PluginData(id),
-			Settings: s, Theme: h.o.Theme,
+			Asks:     slices.Sorted(maps.Keys(AskPermission)),
+			Settings: s, TokenUse: tokenUse(h.o.Settings), Theme: h.o.Theme,
 		},
 		Handlers: h.handlers(m, granted),
+		Began: func(pid int) {
+			h.programsMu.Lock()
+			defer h.programsMu.Unlock()
+			h.programs[pid] = Program{ID: id, Name: displayName(m), granted: granted}
+		},
+		Ended: func(pid int) {
+			h.programsMu.Lock()
+			defer h.programsMu.Unlock()
+			delete(h.programs, pid)
+		},
 	}
 	done := make(chan struct{})
 	hs.started = done
@@ -421,6 +473,7 @@ func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch, done cha
 	}
 	subs, notes := subscriptions(l.Init.Granted, res.Subscribe)
 	hs.proc, hs.subs, hs.lastSubs, hs.state, hs.why = proc, subs, subs, StateRunning, ""
+	hs.answers = res.Answers
 	dropped := hs.dropped
 	h.flush(hs)
 	h.wg.Add(1)
@@ -638,6 +691,25 @@ func (h *Host) event(only, name string, params any) {
 	if launched {
 		h.o.Changed()
 	}
+}
+
+// Answering is the running plugins that answer method, one of AskPermission's,
+// and hold the permission it takes.
+func (h *Host) Answering(method string) []string {
+	perm, known := AskPermission[method]
+	if !known {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for _, p := range h.cat.Plugins {
+		hs := h.plugins[p.Manifest.ID]
+		if hs != nil && hs.state == StateRunning && slices.Contains(hs.answers, method) && permitted(hs.p.Installed.Granted, perm) {
+			out = append(out, p.Manifest.ID)
+		}
+	}
+	return out
 }
 
 // Send sends plugin one of its own notifications (command/run,

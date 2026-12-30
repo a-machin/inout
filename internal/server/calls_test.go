@@ -253,7 +253,7 @@ func TestNewTabRefuses(t *testing.T) {
 	}{
 		{"", map[string]any{"kind": "shell"}, "a new tab has to come from an InOut tab"},
 		{"nope", map[string]any{"kind": "shell"}, "no tab has the id nope"},
-		{ids["a"], map[string]any{"kind": "boat"}, `unknown kind of tab "boat"`},
+		{ids["a"], map[string]any{"kind": "boat"}, `unknown kind of tab "boat": it's claude, shell, command or agent`},
 		{ids["a"], map[string]any{"kind": "command"}, "a command tab needs a program to run"},
 	} {
 		if _, fail := opCall(t, srv, "new-tab", tc.caller, tc.args); fail != tc.want {
@@ -670,7 +670,7 @@ func TestListAndWhoami(t *testing.T) {
 // whole list, and one at the top level every tab.
 func TestListOwnProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "top", "one", "two", "other")
-	for name, project := range map[string]string{"one": "sd-616", "two": "sd-616", "other": "sd-430"} {
+	for name, project := range map[string]string{"one": "ab-616", "two": "ab-616", "other": "ab-430"} {
 		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID = project; return true })
 	}
 	names := func(caller string, args any) (out []string) {
@@ -1000,7 +1000,7 @@ func TestStartSessionRefuses(t *testing.T) {
 		{map[string]any{"role": "harness"}, "only InOut starts the harness"},
 		{map[string]any{"role": "builder", "key": "main"}, "a project's main agent is made with project_create, not start_session"},
 		{map[string]any{"role": "builder", "key": " Main\n"}, "a project's main agent is made with project_create, not start_session"},
-		{map[string]any{}, "start-session needs a role"},
+		{map[string]any{}, "start_session needs a role"},
 		{map[string]any{"role": "nobody"}, "no role nobody"},
 		{map[string]any{"role": "builder", "cwd": dir, "worktree": "x"}, "give a cwd or a worktree, not both"},
 	} {
@@ -1203,7 +1203,7 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 	if _, fail := opCall(t, srv, "forum-post", f.Record.ID, map[string]any{"kind": "question", "text": "Which way?", "replyTo": "p1"}); fail != "" {
 		t.Fatalf("forum-post from a float failed: %s", fail)
 	}
-	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "gossip", "text": "x"}); fail != `unknown post kind "gossip"` {
+	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "gossip", "text": "x"}); fail != `unknown post kind "gossip": it's decision, contract, status, question, challenge or note` {
 		t.Fatalf("an unknown kind failed with %q", fail)
 	}
 	var posts []work.Post

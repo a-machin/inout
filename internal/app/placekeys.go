@@ -1,10 +1,13 @@
 package app
 
 // This file is the settings place's keys and mouse. In the list a letter types
-// into the finding line, so nothing has to be pressed to find a setting. Once
-// a setting has been gone into, with enter or a click, letters are keys.
+// into the finding line, so nothing has to be pressed to find a setting. Going
+// into one that's typed, with enter or a click, opens its box. Into any other,
+// letters are keys. None of them opens settings.json.
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -19,7 +22,7 @@ import (
 // a key is being chosen, or an editor has the keys.
 func (settingsPlace) Grabs(m *Model) bool {
 	p := m.settingsPage
-	return p.capture || p.inside && m.editorNow() != nil
+	return p.inside && m.editorNow() != nil
 }
 
 // editorNow is the editor of the selected setting, nil for one with none.
@@ -32,25 +35,29 @@ func (m *Model) editorNow() placeEditor {
 
 func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	p, name := m.settingsPage, k.String()
-	leaving := p.leaving
+	leaving, asked := p.leaving, p.said
 	p.said, p.kept, p.leaving, p.news = "", false, false, ""
 	r, ok := p.row()
 	switch {
-	case name == "ctrl+z" && !p.capture && !p.typing() && !(p.inside && m.editorNow() != nil):
+	case name == "ctrl+z" && !p.typing() && !(p.inside && m.editorNow() != nil):
 		m.placeUndo("")
 		return true, nil
-	case p.aside:
+	case p.aside && !(p.inside && m.stripEditor() != nil):
 		m.placeStripKey(name)
 		return true, nil
-	case p.capture:
-		m.placeCapture(r, name)
+	case name == "tab" && m.tabPutsBack(r):
+		p.input, p.box = nil, nil
+		m.settingsBack()
 		return true, nil
 	case p.box != nil:
-		if name == "esc" || name == "tab" || name == "shift+tab" {
-			p.leaving = leaving
+		if leaving && (name == "esc" || name == "tab" || name == "shift+tab") {
+			p.leaving, p.said = true, asked
 		}
 		return true, m.placeBoxKey(r, k)
 	case p.input != nil:
+		if leaving && name == "esc" {
+			p.leaving, p.said = true, asked
+		}
 		m.placeInputKey(r, name, k.Text)
 		return true, nil
 	case p.inside && m.editorNow() != nil:
@@ -60,13 +67,21 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			p.leaving = false
 			return true, cmd
 		}
+		if leaving && p.said == "" {
+			p.said = asked // as it counts for only as long as it can be read
+		}
 		if name == "esc" {
-			if m.mayLeave() {
+			if m.mayLeave("esc") {
 				p.inside, p.leaving, p.said = false, false, ""
+				m.placeGone() // without what wasn't saved
 			}
 			return true, cmd
 		}
 		return false, cmd
+	case p.inside && ok && r.typed() && k.Text != "":
+		// Its box was closed, by a save say: typing starts it again.
+		m.placeAct(r)
+		return settingsPlace{}.Key(m, k)
 	case p.inside && ok:
 		return true, m.placeInsideKey(r, name)
 	}
@@ -87,12 +102,6 @@ func (m *Model) placeMoveKey(k string) {
 		case "i", "a", "/":
 			p.moving = false
 			return
-		case "u":
-			m.settingsBack()
-			return
-		case "e":
-			m.settingsEditFile()
-			return
 		}
 	}
 	move, count, ok := p.nav.Feed(k)
@@ -110,7 +119,16 @@ func (m *Model) placeMoveKey(k string) {
 	case keys.Bottom:
 		m.placeMove(len(p.rows))
 	case keys.Left, keys.Right:
-		if r, ok := p.row(); ok {
+		if k != "left" && k != "right" {
+			return // no letter goes in or changes one: somebody may think they're typing
+		}
+		if m.editorNow() != nil {
+			if k == "right" {
+				m.placeIntoBy(k)
+			}
+			return
+		}
+		if r, ok := p.row(); ok && !r.typed() { // the arrows do step a number
 			m.placeSide(r, move == keys.Right, count)
 		}
 	}
@@ -161,7 +179,9 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 	case "shift+tab":
 		m.placeStep(-1)
 	case "left", "right":
-		if r, ok := p.row(); ok {
+		if m.editorNow() != nil && k == "right" {
+			m.placeIntoBy(k)
+		} else if r, ok := p.row(); ok {
 			m.placeSide(r, k == "right", 1)
 		}
 	default:
@@ -203,9 +223,8 @@ func (m *Model) placeEnter() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	p.justType = true // so that no refused form comes back over it
 	switch {
-	case r.listsThemes():
-		m.openThemesFor(r)
 	case r.key == brokenKey:
 		m.settingsEditFile()
 	case r.key == projectKey:
@@ -216,7 +235,9 @@ func (m *Model) placeEnter() tea.Cmd {
 		m.placeSelect(settingRow{key: changeKey + p.moves[placeLatest].ID}.id())
 		m.placeScroll()
 	default:
-		m.placeInto()
+		if m.placeIntoBy("enter"); r.typed() && m.editorNow() == nil {
+			m.placeAct(r)
+		}
 	}
 	return nil
 }
@@ -232,13 +253,12 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 				return nil
 			}
 		case "u":
-			m.settingsBack()
-			return nil
-		case "e":
-			m.settingsEditFile()
+			if m.uPutsBack(r) {
+				m.settingsBack()
+			}
 			return nil
 		case "space", " ":
-			p.aside = m.placeCanSee(r)
+			p.aside = m.placeCanSee(r) && !p.mixed
 			return nil
 		case "tab", "shift+tab":
 			by := 1
@@ -276,7 +296,13 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 		}
 		// Nothing to choose between, so it's on to the next setting.
 		if m.placeMove(count); p.sel != r.id() {
-			if next, ok := p.row(); ok && !next.listsThemes() && next.kind != rowOpens {
+			next, ok := p.row()
+			switch {
+			case ok && next.typed():
+				// Its box would take the keys that go on past it, so the list
+				// has them. With vim keys j goes on there.
+				p.moving = p.moving || len(k) == 1
+			case ok && !next.listsThemes() && next.kind != rowOpens:
 				m.placeEnter()
 			}
 		}
@@ -288,7 +314,7 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 // placeOn moves the keys by n of r's choices, when there's one there.
 func (m *Model) placeOn(r settingRow, n int) {
 	if to := m.settingsPage.on + n; to >= 0 && to < m.placeChoices(r) {
-		m.settingsPage.on = to
+		m.settingsPage.on, m.settingsPage.mixed = to, false
 	}
 }
 
@@ -305,7 +331,17 @@ func (m *Model) placeChoices(r settingRow) int {
 func (m *Model) placeAct(r settingRow) {
 	p := m.settingsPage
 	v := p.now(r)
-	defer func() { p.opened, p.leaving = p.typed(), false }()
+	defer func() {
+		p.opened, p.leaving = p.typed(), false
+		if a, ok := p.refusedText[r.id()]; ok && p.typing() { // so what was typed counts as not saved
+			delete(p.refusedText, r.id())
+			if a.box != nil {
+				p.box = aboutBox(a.box.Value())
+			} else {
+				p.input = NewInput(a.input.Value(), m.set.Vim)
+			}
+		}
+	}()
 	switch r.kind {
 	case rowChange:
 		if c, ok := p.moveOf(r); ok && !c.Undone {
@@ -317,6 +353,7 @@ func (m *Model) placeAct(r settingRow) {
 	case rowColour:
 		if p.on >= len(r.choices) {
 			m.mixOpen(v.(string))
+			p.mixed = true
 			return
 		}
 		m.placePick(r, p.on)
@@ -334,26 +371,48 @@ func (m *Model) placeAct(r settingRow) {
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowLong:
 		p.box = aboutBox(v.(string))
-	case rowKey:
-		p.capture = true
 	case rowShown:
 		m.settingsEditFile()
 	}
 }
 
-// placePick gives r its choice i.
+// What's said when one that spends the user's plan isn't turned on, as what it
+// costs isn't all in view.
+const (
+	costUnread = "Not turned on: make the window bigger to read what it costs first"
+	costFirst  = "Not turned on: press ⏎ to read what it costs first"
+)
+
+// placePick gives r its choice i. One that spends the user's plan is only turned
+// on with what it costs in view.
 func (m *Model) placePick(r settingRow, i int) {
+	if r.costs && i < len(r.choices) && r.choices[i].value == true && !m.costShown() {
+		m.notice = costUnread
+		if !m.settingsPage.inside {
+			m.notice = costFirst
+		}
+		return
+	}
 	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
-		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" && name != "off" {
-			playSound(name) // so that A hears what was chosen
-		}
+		soundChosen(r, r.choices[i].value)
+	}
+}
+
+// soundChosen plays v when it's the sound chosen for notifications, so that
+// Ash hears it.
+func soundChosen(r settingRow, v any) {
+	if name, _ := v.(string); r.key == "notifications.sound" && name != "" && name != "off" {
+		playSound(name)
 	}
 }
 
 // placeSide is left or right on r, count times: the next choice that way,
 // stopping at the ends, or a step, kept in bounds.
 func (m *Model) placeSide(r settingRow, right bool, count int) {
+	if r.id() == m.settingsPage.sel && !m.shutBox(fmt.Sprint("another choice ", right)) {
+		return
+	}
 	v := m.settingsPage.now(r)
 	if !right {
 		count = -count
@@ -372,21 +431,6 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 	}
 }
 
-// placeCapture is the key chosen for r, or esc for none.
-func (m *Model) placeCapture(r settingRow, k string) {
-	p := m.settingsPage
-	p.capture = false
-	switch other := m.directKeyOf(k); {
-	case k == "esc":
-	case !keys.ValidName(k) || !strings.Contains(k, "ctrl+") && !strings.Contains(k, "alt+"):
-		p.said = "It needs ctrl or alt in it, as ctrl+b does."
-	case other != "":
-		p.said = k + " is " + other + "'s key"
-	default:
-		m.settingsSave(r, k)
-	}
-}
-
 // placeInputKey is a key in the text box of r.
 func (m *Model) placeInputKey(r settingRow, k, text string) {
 	p := m.settingsPage
@@ -397,7 +441,10 @@ func (m *Model) placeInputKey(r settingRow, k, text string) {
 	case Accepted:
 		m.settingsTyped(r)
 	case Cancelled:
-		p.input = nil
+		if m.mayLeave("esc") {
+			p.input, p.leaving, p.said = nil, false, ""
+			p.inside = !r.typed() // a colour's goes back to its choices
+		}
 	default:
 		m.mixTyped(r)
 	}
@@ -411,8 +458,8 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 		m.projectTyped(r, strings.TrimSpace(p.box.Value()))
 		return nil
 	case "esc":
-		if m.mayLeave() {
-			p.box, p.leaving, p.said = nil, false, ""
+		if m.mayLeave("esc") {
+			p.box, p.inside, p.leaving, p.said = nil, false, false, ""
 		}
 		return nil
 	}
@@ -434,7 +481,12 @@ func (settingsPlace) Paste(m *Model, text string) tea.Cmd {
 		}
 	case p.inside && e != nil:
 		e.Paste(m, text)
-	case !p.inside && !p.capture:
+	case p.inside:
+		if r, ok := p.row(); ok && r.typed() {
+			m.placeAct(r)
+			return settingsPlace{}.Paste(m, text)
+		}
+	default:
 		one := strings.Join(strings.FieldsFunc(text, unicode.IsControl), " ")
 		m.placeFind(func() { p.find.Insert(one) })
 	}
@@ -457,8 +509,14 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		e.Wheel(m, delta)
 		return
 	}
-	if p.typing() || p.capture || l.list.H == 0 {
-		return
+	m.placeScrollBy(l, delta)
+}
+
+// placeScrollBy scrolls the list by delta lines, and selects one that shows.
+func (m *Model) placeScrollBy(l placeLayout, delta int) {
+	p := m.settingsPage
+	if p.typing() || m.unsaved() != "" || l.list.H == 0 {
+		return // a turn of the wheel is no answer about what's typed
 	}
 	top := max(min(p.top+delta, len(p.list)-l.list.H), 0)
 	at := p.at(p.sel)
@@ -467,7 +525,11 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		step, from = -1, top+l.list.H-1
 	}
 	for ; from >= top && from < min(top+l.list.H, len(p.list)); from += step {
-		if row := p.list[from].row; row >= 0 {
+		head := from // with its heading, which is always shown too
+		for head > 0 && p.list[head-1].row < 0 {
+			head--
+		}
+		if row := p.list[from].row; row >= 0 && head >= top {
 			m.placeSelect(p.rows[row].id())
 			break
 		}
@@ -490,21 +552,27 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
 		room := l.editor(m)
-		if e.Kind == MousePress && !p.inside {
-			p.inside = true
+		p.entering = e.Kind == MousePress && !p.inside
+		if p.entering {
+			m.placeIntoBy("")
 		}
 		e.X, e.Y = e.X-room.X, e.Y-room.Y
-		return ed.Mouse(m, e)
+		cmd := ed.Mouse(m, e)
+		p.entering = false
+		p.justType = p.justType || e.Kind == MousePress // so that no refused form comes back over it
+		return cmd
 	}
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
 	defer m.placeScroll()
 	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {
-		keep := p.leaving
-		p.said, p.kept, p.news = "", false, ""
-		p.leaving = keep
-		return hit.do(m)
+		if p.kept, p.news = false, ""; !p.leaving {
+			p.said = ""
+		}
+		cmd := hit.do(m)
+		p.justType = true // so that no refused form comes back over what was clicked
+		return cmd
 	}
 	return nil
 }
@@ -530,16 +598,29 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			}
 		}
 		return placeHit{}, false
+	case y == l.list.Y+l.list.H && x >= l.list.X && x < l.list.X+l.list.W && !(l.stacked && p.inside) && m.placeMore(l) != "":
+		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd {
+			if m.mayLeave("more") {
+				m.settingsPage.drop()
+				m.placeGone()
+				m.placeScrollBy(l, l.list.H)
+			}
+			return nil
+		}}, true
 	case y == 0:
 		return placeHit{0, l.w, func(m *Model) tea.Cmd {
-			if p := m.settingsPage; m.mayLeave() {
+			if p := m.settingsPage; m.mayLeave("find") {
 				p.drop()
+				m.placeGone() // without what wasn't saved
 			}
 			return nil
 		}}, true
 	case within(l.groups, x, y):
 		if g := m.placeGroupLines(l)[y-l.groups.Y]; g.group != "" {
-			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd { m.placeGroup(g.group); return nil }}, true
+			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd {
+				m.placeGroup(g.group)
+				return nil
+			}}, true
 		}
 	case within(l.list, x, y):
 		i := m.placeTop(l.list.H) + y - l.list.Y
@@ -561,13 +642,14 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
 		}
 		return placeHit{l.list.X, max(l.list.W-1-wide, 1), func(m *Model) tea.Cmd {
-			if r.key == olderKey {
+			if r.key == olderKey || r.item == addItem {
 				return m.placeValueClick(r.id()) // it isn't a setting to read about
 			}
 			if p := m.settingsPage; r.id() != p.sel {
 				m.placeSelect(r.id())
-			} else if !p.typing() {
+			} else if !p.typing() && m.mayLeave("esc") {
 				p.drop() // the keys come back to the list
+				m.placeGone()
 			}
 			return nil
 		}}, true
@@ -586,19 +668,25 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 
 // placeValueClick is a click on a setting's value in the list. One of two turns
 // over. Any other is gone into, where every choice shows, so that nobody
-// clicks through them to find one.
+// clicks through them to find one. So is one that spends the user's plan, until
+// what it costs shows.
 func (m *Model) placeValueClick(id string) tea.Cmd {
 	p := m.settingsPage
+	read := id == p.sel && m.costShown()
 	if id == p.sel && p.typing() || !m.placeSelect(id) {
 		return nil
 	}
 	r := m.rowNow()
+	if r.costs && !read {
+		return m.placeEnter()
+	}
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
 	}
-	if r.item == "" && (r.kind == rowNumber || r.kind == rowText || r.kind == rowWords || r.kind == rowLong) {
-		return m.placeType()
+	if r.item != "" { // which of its values it was on isn't known, so it's only gone into
+		m.placeIntoBy("")
+		return nil
 	}
 	return m.placeEnter()
 }
@@ -612,7 +700,12 @@ func (settingsPlace) HoverAt(m *Model, x, y int) hoverSpot {
 		}
 		return hoverSpot{}
 	}
-	if m.editorNow() != nil && within(l.editor(m), x, y) {
+	if e := m.editorNow(); e != nil && within(l.editor(m), x, y) {
+		if e, ok := e.(placeHover); ok {
+			room := l.editor(m)
+			spot := e.Hover(m, x-room.X, y-room.Y)
+			return spot.moved(room.X, room.Y)
+		}
 		return hoverSpot{}
 	}
 	if h, ok := m.placeHitAt(l, x, y); ok {
@@ -630,21 +723,22 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if c, ok := p.toUndo(); ok && p.canUndo(c) {
 		undo = []Hint{{Key: "^z", Label: "undo", Press: "ctrl+z"}}
 	}
-	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
-	if narrow {
-		esc.Label = "back"
-	}
+	esc := Hint{Key: "esc", Label: "back", Press: "esc"}
 	switch {
-	case p.aside:
+	case p.aside && !(p.inside && m.stripEditor() != nil):
 		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
-	case p.capture:
-		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
 	case p.mixing(r):
-		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, m.fieldTyping(p.input, "save")...)
+	case p.box != nil:
+		return slices.Insert(fieldHints("save"), 1, Hint{Key: "⇧⏎", Label: "new line", Press: "shift+enter"})
 	case p.typing():
-		return fieldHints("save")
+		return m.fieldTyping(p.input, "save")
 	case p.inside && m.editorNow() != nil:
-		return append(m.editorNow().Hints(m), esc)
+		out := m.editorNow().Hints(m)
+		if !slices.ContainsFunc(out, func(h Hint) bool { return h.Key == "esc" || h.Key == escTwice }) {
+			out = append(out, esc)
+		}
+		return out
 	case p.inside && r.kind == rowChange:
 		var out []Hint
 		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden && p.canUndo(c) {
@@ -660,21 +754,21 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		switch {
 		case p.stuck(r):
 		case r.picks():
-			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
+			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "move"}}
 		case r.kind == rowNumber:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}, {Key: "←/→", Label: "change"}}
-		case r.kind == rowKey:
-			out = []Hint{{Key: "⏎", Label: "set a new key", Press: "enter"}}
-		case r.kind != rowFixed && r.kind != rowShown:
+		case r.kind == rowShown:
+			out = []Hint{{Key: "⏎", Label: "open settings.json", Press: "enter"}}
+		case r.kind != rowFixed:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
 		}
-		if m.canPutBack(r) {
+		if m.uPutsBack(r) {
 			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
-		if m.placeCanSee(r) {
+		if m.placeCanSee(r) && !p.mixed {
 			out = append(out, Hint{Key: "space", Label: "see the window", Press: "space"})
 		}
-		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
+		return append(out, esc)
 	}
 	// A narrow bar leaves out what moves, for what can't be guessed.
 	out := []Hint{{Key: "type", Label: "to find"}}
@@ -684,35 +778,55 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if !narrow {
 		out = append(out, Hint{Key: map[bool]string{true: "j/k", false: "↑/↓"}[p.moving], Label: "move"})
 	}
-	if p.moving && !narrow {
-		if ok && m.canPutBack(r) {
-			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
-		}
-	}
 	if ok && r.item == "" && !r.listsThemes() && !p.stuck(r) && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
 	}
-	if ok {
-		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
+	var into []Hint
+	if e, has := m.editorNow().(placeEntered); has {
+		into = e.EnterHints(m)
 	}
-	out = append(out, undo...)
-	shut := Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings}
-	if narrow && !p.moving && p.find.Value() == "" {
-		return append(out, shut)
-	}
-	if m.set.Vim && !p.moving {
-		if narrow {
-			return append(out, Hint{Key: "esc", Label: "stop typing", Press: "esc"})
+	if ok && into == nil {
+		into = []Hint{{Key: "⏎", Label: "go into it", Press: "enter"}}
+		if r.typed() {
+			into[0].Label = "type it"
 		}
-		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"}, shut)
 	}
+	out = append(out, into...)
+	out = append(out, undo...)
+	if !narrow {
+		out = append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"})
+	}
+	esc.Label = "close"
 	if p.find.Value() != "" {
-		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})
+		esc.Label = "clear"
 	}
-	if narrow {
-		return append(out, Hint{Key: "esc", Label: "close", Press: "esc"})
+	if m.set.Vim && !p.moving { // the first stops the typing
+		esc.Key, esc.Press = escTwice, escTwice
 	}
-	return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+	return append(out, esc)
+}
+
+// escTwice is how a way out that takes two escs is said, and what a click on
+// it presses.
+const escTwice = "esc esc"
+
+// escStops reports whether esc only stops the typing in in, as it does the
+// first time with vim keys.
+func (m *Model) escStops(in *Input) bool { return in != nil && m.set.Vim && !in.Normal() }
+
+// escTyping is esc, the way out of in, as many presses as it takes now.
+func (m *Model) escTyping(in *Input, esc Hint) Hint {
+	if m.escStops(in) {
+		esc.Key, esc.Press = escTwice, escTwice
+	}
+	return esc
+}
+
+// fieldTyping is fieldHints for in.
+func (m *Model) fieldTyping(in *Input, do string) []Hint {
+	hs := fieldHints(do)
+	hs[len(hs)-1] = m.escTyping(in, hs[len(hs)-1])
+	return hs
 }
 
 // placeBack is what putting r back is called.
@@ -722,6 +836,8 @@ func (m *Model) placeBack(r settingRow) string {
 		return "use default"
 	case r.usual == r.empty && r.usual != "":
 		return "take it off"
+	case r.key == "repo": // the main settings have none
+		return "use that"
 	}
 	return "use main settings"
 }
@@ -735,6 +851,33 @@ func (p *settingsPage) stuck(r settingRow) bool {
 // canPutBack reports whether putting r back would do anything.
 func (m *Model) canPutBack(r settingRow) bool {
 	return r.item == "" && !m.settingsPage.stuck(r) && (r.back || r.project == "" && (r.changed || r.wrong != ""))
+}
+
+// uPutsBack reports whether u puts r back: only where there's a list of choices,
+// and not on a colour that's typed, or just was. Anywhere else somebody may think they're
+// typing, and there's its button, or emptying its box.
+func (m *Model) uPutsBack(r settingRow) bool {
+	p := m.settingsPage
+	return r.picks() && m.canPutBack(r) && !(p.inside && (p.mixed || r.kind == rowColour && p.on >= len(r.choices)))
+}
+
+// emptyPutsBack reports whether enter on nothing puts r back, which is so for
+// one that can't be empty.
+func (m *Model) emptyPutsBack(r settingRow) bool {
+	if !m.canPutBack(r) || r.misfit || hides(r, m.settingsPage.now(r)) {
+		return false
+	}
+	if r.project != "" {
+		return r.key != "name" && r.key != "model" && r.kind != rowLong
+	}
+	return r.kind == rowNumber || r.kind == rowWords || r.empty == ""
+}
+
+// tabPutsBack reports whether tab puts r back. It does in the empty box of a
+// project's setting that can be empty, where enter means that it's to have none.
+func (m *Model) tabPutsBack(r settingRow) bool {
+	p := m.settingsPage
+	return p.typing() && r.project != "" && (r.key == "model" || r.kind == rowLong) && strings.TrimSpace(p.typed()) == "" && m.canPutBack(r)
 }
 
 // colourNames are what the short set of colours are called.

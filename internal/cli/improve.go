@@ -73,7 +73,7 @@ func Improve(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		return c.run(ctx, args[1:], stdout, stderr)
 	}
-	return refuse(stderr, "improve", "no subcommand "+args[0], improveUsage())
+	return refuse(stderr, "improve", "don't know "+args[0], improveUsage())
 }
 
 // improveArgs reads args against flags, in any order: the values given for
@@ -88,7 +88,7 @@ func improveArgs(args []string, flags []flagDoc) (given map[string][]string, res
 		}
 		f, ok := findFlag(flags, args[i])
 		if !ok {
-			return nil, nil, fmt.Errorf("unknown flag %s", args[i])
+			return nil, nil, fmt.Errorf("don't know %s", args[i])
 		}
 		value := ""
 		if f.value != "" {
@@ -197,7 +197,7 @@ var improveApplyFlags = []flagDoc{
 }
 
 var improveApplyUsage = usage{
-	what: "Writes the changes you accept from a weekly run to your real files, as one commit. Your own edits are committed first. A change that no longer fits its file is skipped and named, never forced. --reject on its own only records the verdict. --file, --hunks and --reject can be given more than once. InOut's window asks you first, unless you chose the changes on its Improvements page: nothing else can say yes for you.\n\n" +
+	what: "Writes the changes you accept from a weekly run to your real files, as one commit. Your own edits are committed first. A change that no longer fits its file is skipped and named, never forced. --reject on its own only records the verdict. --file, --hunks and --reject can be given more than once. InOut's window asks you first, unless you chose the changes on its Weekly suggestions page: nothing else can say yes for you.\n\n" +
 		"Exit codes:\n" +
 		"  exit 0  done, also when some changes were skipped\n" +
 		"  exit 1  it failed, or the answer was no\n" +
@@ -289,7 +289,7 @@ func applyQuestion(plan repo.Applied) question {
 	case reject > 0:
 		q.Body += "\n\nIt also turns down:\n" + list(plan.Rejected)
 	}
-	q.Body += "\n\nThe Improvements page shows each change in full."
+	q.Body += "\n\nThe Weekly suggestions page shows each change in full."
 	return q
 }
 

@@ -207,7 +207,7 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 		})
 	}
 	t.Log("drawings from kept columns with each, and what the keys did:", seen)
-	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project", "arranging", "a pane filling the panel", "a pane scrolled back"} {
+	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project", "arranging", "a pane filling the panel", "a pane scrolled back", "the pointer on unsplit"} {
 		if !testing.Short() && ran == runs && seen[what] < 50 {
 			t.Errorf("%s came up %d times: too few to show anything", what, seen[what])
 		}
@@ -318,6 +318,15 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		case n < 19:
 			return spinTickMsg{}
 		case n < 26:
+			if panes := kept.panes(); len(panes) > 0 && look.Intn(4) > 0 {
+				// Along the right end of a pane's title, where its button is, and off it.
+				p := panes[look.Intn(len(panes))]
+				for range 3 {
+					soon = append(soon, tea.MouseMotionMsg{X: p.X + p.W - 2 - look.Intn(5), Y: p.Y})
+				}
+				soon = append(soon, tea.MouseMotionMsg{X: p.X + p.W/2, Y: p.Y + p.H/2})
+				return tea.MouseMotionMsg{X: p.X + p.W - 2 - look.Intn(8), Y: p.Y}
+			}
 			return tea.MouseMotionMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h)}
 		case n < 28:
 			i := r.Intn(len(tabs))
@@ -509,6 +518,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 				"a split": split, "a side view": kept.mainSplit().Side.W > 0, "the light theme": theme.IsLight(kept.theme),
 				"a repo's own project": slices.ContainsFunc(kept.projects, func(p protocol.ProjectInfo) bool { return isHome(p) && !p.Archived }),
 				"arranging":            kept.mode == modeArrange, "a pane filling the panel": kept.hiddenPanes() != "", "a pane scrolled back": len(kept.parked) > 0,
+				"the pointer on unsplit": kept.hover.on && kept.unsplitPointed(kept.hover.x, kept.hover.y) != "",
 			} {
 				if on {
 					seen[what]++

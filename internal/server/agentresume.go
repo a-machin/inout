@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -54,7 +55,7 @@ func claudeCommand(rec store.TabRecord, role roles.Role, resume bool) []string {
 		if err == nil {
 			return argv
 		}
-		log.Printf("server: the person's own claude can't be started, so tab %s runs InOut's: %v", rec.ID, err)
+		log.Printf("server: the person's own claude can't be started, so tab %s runs InOut's: %s", rec.ID, setupfile.FileWhy(paths.ConfigDir(), "agent", "claude", err))
 	}
 	// The choice names no model, so that the role is given with its own, and
 	// rec.ClaudeArgs has the one chosen for the session.
@@ -130,7 +131,7 @@ func (ts *Tabs) agentAgain(rec store.TabRecord) store.TabRecord {
 	role, _ := loadRole(rec.Role)
 	argv, err := resumeCommand(rec, role)
 	if err != nil {
-		log.Printf("server: tab %s can't be resumed, so it's a shell: %v", rec.ID, err)
+		log.Printf("server: tab %s can't be resumed, so it's a shell: %s", rec.ID, setupfile.Said(err.Error()))
 		return ts.leftShell(rec)
 	}
 	rec.Argv = argv
@@ -146,7 +147,7 @@ func (ts *Tabs) leftShell(rec store.TabRecord) store.TabRecord {
 	if rec.LastRan != "" {
 		rec.LastRan, rec.RanBefore = "", rec.LastRan
 	}
-	rec.Kind, rec.Argv, rec.AgentSession = "shell", ts.shellArgv(), ""
+	rec.Kind, rec.Argv, rec.AgentSession, rec.Server = "shell", ts.shellArgv(), "", ""
 	return rec
 }
 
@@ -155,7 +156,7 @@ func (ts *Tabs) leftShell(rec store.TabRecord) store.TabRecord {
 // a shell instead. The record is what now runs.
 func (ts *Tabs) launchAgain(rec store.TabRecord, restarted string) (*term.Term, store.TabRecord, error) {
 	tm, err := ts.launch(rec, restarted)
-	if errors.Is(err, errGone) && agentConversation(rec) != "" {
+	if errors.Is(err, errGone) && !errors.Is(err, errCutShort) && agentConversation(rec) != "" {
 		untilHolderGone(rec.ID)
 		ts.sayNotResumed(rec)
 		rec = ts.leftShell(rec)

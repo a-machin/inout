@@ -7,6 +7,7 @@
 //
 //	api            the level it answers initialize with (default 1)
 //	subscribe      the events it answers initialize with
+//	answers        its answer to each request it says it answers, by method
 //	initDelayMs    how long it waits before answering initialize
 //	exitAfterInit  exit with exitCode straight after answering initialize
 //	exitCode       the status it exits with
@@ -36,8 +37,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,20 +58,21 @@ type onEntry struct {
 }
 
 type script struct {
-	API            *int            `json:"api"`
-	Subscribe      []string        `json:"subscribe"`
-	InitDelayMs    int             `json:"initDelayMs"`
-	ExitAfterInit  bool            `json:"exitAfterInit"`
-	ExitCode       int             `json:"exitCode"`
-	IgnoreShutdown bool            `json:"ignoreShutdown"`
-	IgnoreTerm     bool            `json:"ignoreTerm"`
-	NoRead         bool            `json:"noRead"`
-	ReadDelayMs    int             `json:"readDelayMs"`
-	Garbage        bool            `json:"garbage"`
-	AnswerDelayMs  int             `json:"answerDelayMs"`
-	ToolResult     json.RawMessage `json:"toolResult"`
-	On             []onEntry       `json:"on"`
-	AfterInit      []onEntry       `json:"afterInit"`
+	API            *int                       `json:"api"`
+	Subscribe      []string                   `json:"subscribe"`
+	Answers        map[string]json.RawMessage `json:"answers"`
+	InitDelayMs    int                        `json:"initDelayMs"`
+	ExitAfterInit  bool                       `json:"exitAfterInit"`
+	ExitCode       int                        `json:"exitCode"`
+	IgnoreShutdown bool                       `json:"ignoreShutdown"`
+	IgnoreTerm     bool                       `json:"ignoreTerm"`
+	NoRead         bool                       `json:"noRead"`
+	ReadDelayMs    int                        `json:"readDelayMs"`
+	Garbage        bool                       `json:"garbage"`
+	AnswerDelayMs  int                        `json:"answerDelayMs"`
+	ToolResult     json.RawMessage            `json:"toolResult"`
+	On             []onEntry                  `json:"on"`
+	AfterInit      []onEntry                  `json:"afterInit"`
 }
 
 type message struct {
@@ -227,7 +231,7 @@ func handle(m message) {
 		if sub == nil {
 			sub = []string{}
 		}
-		answer(m.ID, map[string]any{"api": api, "subscribe": sub})
+		answer(m.ID, map[string]any{"api": api, "subscribe": sub, "answers": slices.Sorted(maps.Keys(sc.Answers))})
 		for _, after := range sc.AfterInit {
 			after.NoWait = true
 			run(after, m)
@@ -250,7 +254,7 @@ func handle(m message) {
 		answer(m.ID, res)
 	default:
 		time.Sleep(time.Duration(sc.AnswerDelayMs) * time.Millisecond)
-		answer(m.ID, nil)
+		answer(m.ID, sc.Answers[m.Method])
 	}
 }
 

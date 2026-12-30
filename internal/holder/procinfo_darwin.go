@@ -3,6 +3,7 @@ package holder
 import (
 	"bytes"
 	"errors"
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -38,5 +39,21 @@ func processCwd(pid int) (string, error) {
 	if len(path) == 0 {
 		return "", errors.New("proc_info returned no folder")
 	}
+	return string(path), nil
+}
+
+// RealPath is the path the kernel has for the folder that dir leads to: with
+// no link in it, and each letter as it is on the disk. It looks dir up once.
+func RealPath(dir string) (string, error) {
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return "", &os.PathError{Op: "open", Path: dir, Err: err}
+	}
+	defer syscall.Close(fd)
+	var buf [maxPathLen]byte
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETPATH, uintptr(unsafe.Pointer(&buf[0]))); errno != 0 {
+		return "", &os.PathError{Op: "look up", Path: dir, Err: errno}
+	}
+	path, _, _ := bytes.Cut(buf[:], []byte{0})
 	return string(path), nil
 }

@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/kitty"
+	"github.com/AaronMachin/inout/internal/past"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -42,10 +43,18 @@ type Plain struct {
 
 // Term is one tab's terminal on the server.
 type Term struct {
-	mu     sync.Mutex // guards emu, modes and signal
+	mu     sync.Mutex // guards emu, modes, signal and what past.go has
 	emu    *vt.Emulator
 	modes  modeState
 	signal signal
+
+	// What the screen showed (see past.go), guarded by mu too. lines is the
+	// screen as last read, nil once it has changed since.
+	past    *past.Tab
+	lines   []string
+	drawnAt time.Time // when the screen last changed
+	unkept  bool      // and it hasn't been kept since
+	keptOr  time.Time // when it first changed after the last one kept
 
 	// replaying is set while the replay of a program that was already running
 	// is applied. It is only changed with mu held, so a handler that emu.Write
@@ -126,6 +135,7 @@ func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term
 	t := &Term{
 		emu:       vt.NewEmulator(cols, rows),
 		modes:     modeState{mouse: map[int]bool{}},
+		past:      pastScreens.Tab(),
 		changed:   make(chan struct{}, 1),
 		exited:    make(chan int, 1),
 		inputLost: make(chan struct{}, 1),
@@ -169,6 +179,7 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 	defer close(t.done)
 	gotExit := false
 	replayed := false
+	widths := t.conn.Hello().Widths
 	for f := range t.conn.Frames() {
 		switch f.Type {
 		case holder.Output:
@@ -182,9 +193,9 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 				then = func() { t.modes.restoreKitty(kittyAfterReplay) }
 			}
 			if justStarted {
-				t.apply(f.Payload, then)
+				t.apply(f.Payload, widths, then)
 			} else {
-				t.applySaved(f.Payload, then)
+				t.applySaved(f.Payload, widths, then)
 			}
 		case holder.Info:
 			t.keepInfo(f.Payload)
@@ -232,13 +243,14 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 // the holder's replay, whose ring may have cut a character in two at its
 // start; x/vt's parser drops the leftover continuation bytes rather than
 // drawing them, so the rest of the row stays where it was.
-func (t *Term) output(p []byte) { t.apply(p, nil) }
+func (t *Term) output(p []byte) { t.apply(p, nil, nil) }
 
-// apply is output, with then (if not nil) run under the same lock straight
-// after the output is written.
-func (t *Term) apply(p []byte, then func()) {
+// apply is output, wrapped at the widths it was drawn for when they're given
+// (see write), with then (if not nil) run under the same lock straight after
+// the output is written.
+func (t *Term) apply(p []byte, widths []holder.Width, then func()) {
 	t.mu.Lock()
-	t.write(p, then)
+	t.write(p, widths, then)
 	t.mu.Unlock()
 	t.signalChanged()
 }
@@ -248,11 +260,11 @@ func (t *Term) apply(p []byte, then func()) {
 // none can come out of the emulator while this has it: all that does is
 // answers. The first inputSent keeps what was sent just before from being
 // dropped, and the second keeps the last answer from getting through.
-func (t *Term) applySaved(p []byte, then func()) {
+func (t *Term) applySaved(p []byte, widths []holder.Width, then func()) {
 	t.mu.Lock()
 	t.inputSent()
 	t.replaying.Store(true)
-	t.write(p, then)
+	t.write(p, widths, then)
 	t.inputSent()
 	t.replaying.Store(false)
 	t.mu.Unlock()
@@ -266,8 +278,26 @@ func (t *Term) applySaved(p []byte, then func()) {
 func (t *Term) inputSent() { t.emu.InputPipe().Write(nil) }
 
 // write is for apply and applySaved, with t.mu held.
-func (t *Term) write(p []byte, then func()) {
-	t.emu.Write(p)
+//
+// A shell draws its prompt again when its width changes, first going up the
+// rows the last one took at the width it had then. So each part of a replay
+// wraps at its own width, or it would go up too far, over the last of the
+// output. The screen isn't resized for it, as that cuts the ends of lines. A width
+// greater than the screen's wraps at the screen's edge: that takes more rows
+// than the shell knew of, which leaves an old prompt behind but hides nothing.
+func (t *Term) write(p []byte, widths []holder.Width, then func()) {
+	now := time.Now()
+	t.keepDue(now)
+	var done int64
+	for _, w := range widths {
+		at := min(max(w.At, done), int64(len(p)))
+		t.emu.Write(p[done:at])
+		t.emu.SetWrap(w.Cols)
+		done = at
+	}
+	t.emu.Write(p[done:])
+	t.emu.SetWrap(0)
+	t.drew(now)
 	if then != nil {
 		then()
 	}
@@ -281,6 +311,7 @@ func (t *Term) signalChanged() {
 }
 
 func (t *Term) closeEmulator() {
+	t.past.Close()
 	t.emu.Close()
 }
 
@@ -353,7 +384,10 @@ func (t *Term) ThemeTurned() {
 // Resize resizes the emulator and the program's pty.
 func (t *Term) Resize(cols, rows int) {
 	t.mu.Lock()
+	now := time.Now()
+	t.keepDue(now)
 	t.emu.Resize(cols, rows)
+	t.drew(now)
 	t.mu.Unlock()
 	if t.conn != nil {
 		p, _ := json.Marshal(struct {
@@ -515,15 +549,7 @@ func (t *Term) Screen() (lines []string, cursor uv.Position, cursorHidden bool) 
 }
 
 func (t *Term) screen() (lines []string, cursor uv.Position, cursorHidden bool) {
-	rows := t.emu.Height()
-	lines = strings.Split(t.emu.Render(), "\n")
-	if len(lines) > rows {
-		lines = lines[:rows]
-	}
-	for len(lines) < rows {
-		lines = append(lines, "")
-	}
-	return lines, t.emu.CursorPosition(), t.emu.CursorHidden()
+	return slices.Clone(t.rendered()), t.emu.CursorPosition(), t.emu.CursorHidden()
 }
 
 // SolidLines is the screen's rows as unstyled text, with what is drawn faint
@@ -669,13 +695,13 @@ func (t *Term) plainLines(from, count int) []Plain {
 	var out []Plain
 	var held uv.Line
 	for i := max(from, 0); i < from+count && i < total; i++ {
-		var line uv.Line
 		if i < history {
 			held = sb.AppendLine(held[:0], i)
-			line = held
-		} else {
-			line = t.screenLine(i - history)
+			// The pane may have been another width then.
+			out = append(out, Plain{Text: held.String(), Wrapped: sb.Full(i)})
+			continue
 		}
+		line := t.screenLine(i - history)
 		out = append(out, Plain{Text: line.String(), Wrapped: continues(line, width)})
 	}
 	return out
@@ -691,7 +717,7 @@ func (t *Term) screenLine(y int) uv.Line {
 	return line
 }
 
-// continues reports whether a row runs on into the next. uv.Line has no wrap
+// continues reports whether a row on the screen runs on into the next. uv.Line has no wrap
 // marker, so a row counts as wrapped when its last column holds something:
 // a non-blank character, or the second half of a wide one.
 func continues(l uv.Line, width int) bool {
@@ -824,6 +850,7 @@ func (t *Term) Reexec(within time.Duration) error {
 		}
 		t.reexecMu.Unlock()
 	}()
+	t.inputSent() // the holder drops what comes during the swap
 	if err := t.conn.Send(holder.Reexec, nil); err != nil {
 		return err
 	}

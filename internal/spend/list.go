@@ -1,0 +1,101 @@
+package spend
+
+// This file is the list of what spends tokens. Something new goes on it with
+// what it is and what it does on low, and calls Start, Asked, Text or MayWake
+// before it spends any. source_test.go fails until it does.
+
+// Use is one thing that spends tokens: a model call, a turn started in a
+// session, or text added to one.
+type Use string
+
+const (
+	Records       Use = "records"
+	AskCards      Use = "ask-cards"
+	ImprovePrompt Use = "improve-prompt"
+	Weekly        Use = "weekly-improvements"
+	FirstMessage  Use = "first-message"
+	AboutAsk      Use = "about-ask"
+	ForumWake     Use = "forum-wake"
+	Stopped       Use = "stopped-part-way"
+	SamePlace     Use = "same-place"
+	PointsNote    Use = "points-note"
+	FinishUp      Use = "finish-up"
+	CarryOnAt     Use = "carry-on-at"
+	Closing       Use = "closing-questions"
+	WaitEnded     Use = "wait-ended"
+	DevServers    Use = "dev-servers"
+	Goes          Use = "goes"
+)
+
+// OnLow is what low does to a Use.
+type OnLow string
+
+const (
+	Stops   OnLow = "stops"
+	Shorter OnLow = "shorter"
+	Held    OnLow = "held"
+	Kept    OnLow = "kept" // for text and wakes alone: Start and Asked refuse it
+)
+
+// Entry is a Use on the list.
+type Entry struct {
+	Use  Use
+	What string // what it is, in plain words
+	Low  OnLow
+	Why  string // what low does in more words, or why it's kept
+}
+
+var list = []Entry{
+	{Records, "A small Claude writes what each session is about, after each of its turns", Stops,
+		"The last one stays, with when it was written. The user can ask for one."},
+	{AskCards, "A small Claude writes up the answer to a quick question, after each of its turns", Stops,
+		"The answer is in the question's own tab. The user can ask for a card."},
+	{ImprovePrompt, "A Claude rewrites what the user has typed as a clearer request", Stops,
+		"It's only ever asked for, so it always goes ahead."},
+	{Weekly, "A Claude session looks back at the week and suggests changes to the user's instruction files", Stops,
+		"None starts by itself. The user can start one."},
+	{FirstMessage, "The first message InOut sends the harness and a standing project's main agent", Stops,
+		"The session opens and waits for the user."},
+	{AboutAsk, "A main agent is asked once to write what its project is about", Stops,
+		"The user can write it in the project's settings."},
+	{ForumWake, "A forum post starts a turn in the session it names", Held,
+		"A post marked as able to wait comes with the session's next turn, and never wakes it. The others still do."},
+	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
+		"The work would stay stopped, with nobody told."},
+	{SamePlace, "A session about to edit what another has changed is told so, in a line of about 50 tokens", Stops,
+		"No session is told. The rows are still marked, as that comes from git."},
+	{PointsNote, "A session is asked to answer each point of a message that has several, by its number", Stops,
+		"The points are still listed, and ticked off when the session happens to answer by number."},
+	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
+		"Only the user asks for it, and stopping is what saves tokens."},
+	{CarryOnAt, "Stopped sessions are started again at a time the user picked", Kept,
+		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
+	{Closing, "With askClosingQuestions on, which it isn't until the user turns it on, a session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
+		"Nothing is sent. The user can ask a session by hand."},
+	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
+		"The session asked for it, and would otherwise use more by looking again and again."},
+	{DevServers, "A session starting in a project with dev servers is told their names and how to get the one that's running, in at most 60 tokens", Stops,
+		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
+	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
+		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
+}
+
+// List is everything that spends tokens.
+func List() []Entry { return append([]Entry(nil), list...) }
+
+func find(u Use) (Entry, bool) {
+	for _, e := range list {
+		if e.Use == u {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
+// Listed is u's entry, one that stops when it isn't on the list.
+func Listed(u Use) Entry {
+	if e, ok := find(u); ok {
+		return e
+	}
+	return Entry{Use: u, Low: Stops}
+}

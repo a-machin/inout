@@ -534,7 +534,7 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	if err := json.NewDecoder(nc).Decode(&reply); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.Error, "can't tell whether this program is running in tab") {
+	if !strings.Contains(reply.Error, "can't tell whether this program is running in the tab main,") {
 		t.Fatalf("answered %+v", reply)
 	}
 	if ts.Get(id) == nil {
@@ -544,6 +544,104 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	if !srv.runsIn(pid, main) || srv.runsIn(pid, id) || srv.runsIn(os.Getpid(), main) || srv.runsIn(0, main) {
 		t.Error("runsIn is wrong about whose program a process is")
 	}
+}
+
+// listenAt serves srv on a socket in dir, and gives its path.
+func listenAt(t *testing.T, srv *Server, dir string) string {
+	t.Helper()
+	sock := filepath.Join(dir, "s.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			srv.addClient(nc)
+		}
+	}()
+	return sock
+}
+
+// callOver sends op to sock from this program, as caller, and gives why it was refused.
+func callOver(t *testing.T, sock, op, caller, args string) string {
+	t.Helper()
+	nc, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, ID: "1", Op: op, Caller: caller, Args: json.RawMessage(args)}); err != nil {
+		t.Fatal(err)
+	}
+	nc.SetReadDeadline(time.Now().Add(busy))
+	var reply protocol.Message
+	if err := json.NewDecoder(nc).Decode(&reply); err != nil {
+		t.Fatal(err)
+	}
+	return reply.Error
+}
+
+// A board is changed only by a program in the tab the call says it's from: the
+// board tab's own, or the session that added the card.
+func TestABoardIsChangedFromItsTab(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	sock := listenAt(t, srv, dir)
+	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	if fail := boardCall(t, srv, "board-add", session, map[string]any{"title": "x"}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	other, _ := sessionTab(t, ts, dir, "1C1", claude.Done)
+	callsFrom(t, ts.Get(other).Term.ProgramPID())
+	for _, caller := range []string{boardTab(t, ts, dir), session} {
+		for _, op := range []string{"board-add", "board-update", "board-delete", "board-restore", "board-move", "board-send", "board-fold"} {
+			if fail := callOver(t, sock, op, caller, `{"id":"b1","title":"y"}`); !strings.Contains(fail, "came from a program running in tab") {
+				t.Errorf("%s: %q", op, fail)
+			}
+		}
+	}
+	if todo, _ := srv.boardFacts(forumProject); todo != 1 {
+		t.Errorf("%d cards to do, want 1", todo)
+	}
+	// Just after a restart a tab isn't back yet, which is no fault of the caller's.
+	ts.mu.Lock()
+	ts.pending = map[string]store.TabRecord{"coming": {ID: "coming", Kind: "claude", ProjectID: forumProject}}
+	ts.returning["coming"] = true
+	ts.mu.Unlock()
+	if fail := callOver(t, sock, "board-add", "coming", `{"title":"y"}`); !strings.Contains(fail, "still bringing it back") {
+		t.Errorf("a tab on its way back: %q", fail)
+	}
+	ts.mu.Lock()
+	delete(ts.pending, "coming")
+	delete(ts.returning, "coming")
+	ts.mu.Unlock()
+}
+
+// The tools an agent has, run in its tab, do change it.
+func TestAnAgentsToolsChangeTheBoard(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	sock := listenAt(t, srv, dir)
+	in, ready := filepath.Join(dir, "in"), filepath.Join(dir, "go")
+	rpc := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"board_add","arguments":{"title":"from its tab"}}}
+`
+	must(t, os.WriteFile(in, []byte(rpc), 0o600))
+	script := `while [ ! -f "$1" ]; do sleep 0.05; done; (cat "$2"; sleep 30) | INOUT_SOCKET="$3" "$4" mcp`
+	tab, err := ts.New("command", dir, "", []string{"/bin/sh", "-c", script, "sh", ready, in, sock, os.Getenv("INOUT_BIN")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(tab.Record.ID, func(r *store.TabRecord) bool {
+		r.Kind, r.ProjectID, r.Key = "claude", forumProject, "1B2"
+		return true
+	})
+	must(t, os.WriteFile(ready, nil, 0o600))
+	eventually(t, busy, "the card", func() bool { todo, _ := srv.boardFacts(forumProject); return todo == 1 })
 }
 
 // Only the harness and main agents are told, as they start, that the rule

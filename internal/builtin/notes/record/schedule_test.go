@@ -1,7 +1,6 @@
 package record
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -131,7 +130,7 @@ func scheduled(t *testing.T, j Job, mayWrite func(Job) bool, during func()) {
 	var s *Scheduler
 	s = NewScheduler(10*time.Millisecond, func(j Job) error {
 		close(started)
-		_, _, err := s.Update(context.Background(), j)
+		_, _, err := s.Update(j)
 		done <- err
 		return err
 	})

@@ -16,6 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -167,7 +168,7 @@ func (m *Model) sendTyped(id string, msg tea.Msg) {
 		}
 		m.sendKeyTo(id, msg)
 	case tea.PasteMsg:
-		m.sendTo(id, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+		m.toProgram(id, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 	}
 }
 
@@ -182,6 +183,9 @@ func (m *Model) typedOffline(msg tea.Msg) {
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		if m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
+			if a, _ := m.keymap.AfterPrefix(k.String()); a == keys.Rewind {
+				m.stopForPast(cantRewind)
+			}
 			return
 		}
 		if m.mode == modeArrange {
@@ -190,11 +194,29 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return
 		}
+		if m.mode == modeGrab {
+			if k.String() == "esc" || k.String() == "q" {
+				m.leaveGrab()
+			}
+			return // a letter for something on screen, never the program's
+		}
+		if m.copy != nil && m.copy.past != nil {
+			switch k := k.String(); {
+			case (k == "esc" || k == "q") && m.copy.past.reading:
+				m.copy.stepOn()
+			case k == "esc":
+				m.leaveCopy()
+			}
+			return // a step through what's past, never the program's
+		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
-			m.mode, m.popupShown = modePrefix, true // it may be a while
+			m.mode, m.popupShown, m.pastPrefix = modePrefix, true, m.past == pastOn // it may be a while
 			return
 		}
-		if _, ok := m.direct(k.String()); ok {
+		if a, ok := m.direct(k.String()); ok {
+			if a == keys.Rewind {
+				m.stopForPast(cantRewind)
+			}
 			return
 		}
 		if f := m.openScope(); f != nil && f.onNotes() && k.String() == "esc" {
@@ -271,7 +293,7 @@ func (m *Model) drafts(msg tea.Msg) {
 			n = 0
 		case k == "backspace":
 			n = max(n-1, 0)
-		case msg.Text != "" && t.State != "needs_you":
+		case msg.Text != "" && (t.State != "needs_you" || t.InChat):
 			n += utf8.RuneCountInString(msg.Text)
 		}
 	}

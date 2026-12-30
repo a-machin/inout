@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -81,6 +80,7 @@ func (m *Model) View() tea.View {
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
+	layers = m.grabLayers(layers)
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -98,6 +98,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modeOpened {
+		// As the tab history: over the tab and any toast.
+		if box, x, y := m.openedBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modePluginList {
 		// As the tab history: over the tab and any toast.
 		if box, x, y := m.pluginListBox(); box != "" {
@@ -110,12 +116,7 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
-	if m.mode == modeThemes {
-		// Over the tab and any toast, and never dimming what it changes.
-		if box, x, y := m.themesBox(); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
-		}
-	}
+
 	if m.mode == modePins {
 		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
@@ -137,7 +138,7 @@ func (m *Model) View() tea.View {
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	m.canvas = m.paint(m.canvas, layers)
+	m.canvas, m.undrawn = m.paint(m.canvas, layers), false
 	m.hoverLit()
 	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()
@@ -169,7 +170,7 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	switch m.mode {
-	case modeRename, modeThemes, modePluginInput:
+	case modeRename, modePluginInput:
 		return c // in a box of their own, drawn over the overlays
 	}
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
@@ -195,16 +196,15 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if m.mode == modeRename {
-		_, _, at := m.barField(m.input, renamePrefixWidth)
-		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
+		before := len(m.fieldWords())
+		_, _, at := m.barField(m.input, before)
+		return tea.NewCursor(min(before+at, m.w-1), m.h-1)
 	}
-	if m.mode == modeThemes {
-		return m.themesCursor()
-	}
+
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {
@@ -231,6 +231,9 @@ func (m *Model) termCursor() (x, y int, ok bool) {
 	termW, _ := m.termArea()
 	termH := m.termShownRows()
 	if c := m.copy; c != nil {
+		if m.stepping() {
+			return 0, 0, false
+		}
 		x, y = m.gutter+c.cur.col-c.pan, c.cur.row-m.viewTop()
 		return ox + x, oy + y, y >= 0 && y < termH && x < termW
 	}
@@ -271,7 +274,21 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 
 // noTabsText is what an empty window says: how to open something in it.
 func (m *Model) noTabsText() string {
-	key := func(a keys.Action) string { return cmp.Or(m.keymap.KeyFor(a), "the palette") }
-	k := []rune(key(keys.NewTab))
-	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, " + key(keys.NewClaudeTab) + " for Claude, or " + key(keys.NewAgentTab) + " for another agent."
+	var ways []string
+	for _, w := range []struct {
+		action keys.Action
+		opens  string
+	}{{keys.NewTab, "a shell"}, {keys.NewClaudeTab, "Claude"}, {keys.NewAgentTab, "another agent"}} {
+		if k := m.rowKey(w.action); k != "" {
+			ways = append(ways, k+" for "+w.opens)
+		}
+	}
+	switch says := "Nothing open. " + strings.Join(ways, ", "); len(ways) {
+	case 0:
+		return "Nothing open. The palette opens a shell, Claude or another agent."
+	case 3:
+		return says + "."
+	default:
+		return says + ". The palette has the rest."
+	}
 }

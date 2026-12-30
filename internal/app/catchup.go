@@ -17,6 +17,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // catchupRow is a session listed, or, with no id, a section's heading or a
@@ -35,7 +36,14 @@ type catchupPage struct {
 	top int    // the first row drawn
 }
 
-func (m *Model) openCatchUp() tea.Cmd { return m.OpenFloat(&catchupPage{}) }
+// openCatchUp shows the page, or, the first time after a long break, what
+// happened meanwhile (away.go).
+func (m *Model) openCatchUp() tea.Cmd {
+	if m.awayOffer != nil {
+		return m.openAway()
+	}
+	return m.OpenFloat(&catchupPage{})
+}
 
 // catchupRows is the page's lines, its headline aside.
 func (m *Model) catchupRows() []catchupRow {
@@ -52,6 +60,9 @@ func (m *Model) catchupRows() []catchupRow {
 		case ok && listed[id] && t.State == "working":
 			above++
 		case !ok || listed[id]:
+		case waitsNow(t):
+			w, _ := openWait(t)
+			working = append(working, catchupRow{id: id, mark: waitMark, since: w.Since, tab: t})
 		case t.State == "done" && t.Role == "harness": // it finishes each time it is talked to
 		case t.State == "done" && t.Since*1000 > m.reads.Visited[id]:
 			finished = append(finished, catchupRow{id: id, mark: "✓", since: t.Since, tab: t})
@@ -65,7 +76,7 @@ func (m *Model) catchupRows() []catchupRow {
 	for _, g := range []struct {
 		title, mark string
 		rows        []catchupRow
-	}{{"WAITING FOR YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}, {"PAUSED", "‖", paused}} {
+	}{{"NEEDS YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}, {"PAUSED", "‖", paused}} {
 		if len(g.rows) == 0 {
 			continue
 		}
@@ -85,7 +96,7 @@ func (m *Model) catchupRows() []catchupRow {
 
 // catchupDoes is what opening a session with each mark is for, as its row's
 // button says.
-var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →", "✗": "Look →", "‖": "Open →"}
+var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →", waitMark: "Open →", "✗": "Look →", "‖": "Open →"}
 
 // lines is the page's rows as they're drawn: two lines for each session, the
 // second what it says, while they all fit, else one.
@@ -172,6 +183,8 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		if id != "" {
 			return true, m.openPeek(catchupIDs(m.catchupRows()), id)
 		}
+	case "w":
+		return true, m.openAway()
 	case "t":
 		if id != "" {
 			return true, m.openTimeline(id)
@@ -191,13 +204,18 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (p *catchupPage) Hints(*Model) []Hint {
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "t", Label: "timeline", Press: "t"}, {Key: "c", Label: "changes", Press: "c"}, {Key: "esc", Label: "close", Press: "esc"}}
+func (p *catchupPage) Hints(m *Model) []Hint {
+	n := 0
+	if p.selected(m) != "" {
+		n = 1
+	}
+	hints := m.dropHints("open", n, Hint{Key: "space", Label: "peek", Press: "space"},
+		Hint{Key: "t", Label: "timeline", Press: "t"}, Hint{Key: "c", Label: "changes", Press: "c"})
+	return slices.Insert(hints, len(hints)-1, Hint{Key: "w", Label: "while you were away", Press: "w"})
 }
 
-// catchupTop is the lines of the page above its rows: the headline and a
-// blank one.
+// catchupTop is the lines of the page above its rows: the headline, and the
+// way to what happened while Ash was away.
 const catchupTop = 2
 
 func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
@@ -206,6 +224,9 @@ func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	if m.onPageClose(p, e.X, e.Y) {
 		return m.CloseFloat()
+	}
+	if e.Y == catchupTop {
+		return m.openAway()
 	}
 	if i := p.rowAt(m, e.Y); i >= 0 {
 		return m.openSession(p.lines(m)[i].id)
@@ -228,20 +249,20 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	if s := waitingFor(t); s != "" {
 		return s
 	}
-	a := accountOf(t)
-	switch {
-	case a.Now != "" && a.Old:
-		return nowLabel(a, m.now()) + a.Now
-	case a.Now != "":
-		return a.Now
-	case a.Summary != "":
-		return a.Summary
+	if w, ok := openWait(t); ok && waitsNow(t) {
+		return "Waiting for " + cleanWhole(w.What)
+	}
+	if a := accountOf(t); a.Now != "" || a.Summary != "" {
+		return strings.TrimPrefix(m.accountWords(t), "Now: ")
 	}
 	if p := cleanWhole(t.LastPrompt); p != "" {
 		return "\"" + p + "\"" // as the Session block has it
 	}
 	if otherAgent(t) {
 		return "No summary: " + unread(t)
+	}
+	if m.summariesOff {
+		return spend.Off
 	}
 	return "No summary yet"
 }
@@ -253,13 +274,16 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		"●": lipgloss.NewStyle().Foreground(m.theme.NeedsYou), "✦": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
-		"✗": lipgloss.NewStyle().Foreground(m.theme.Red), "‖": muted,
+		"✗": lipgloss.NewStyle().Foreground(m.theme.Red), "‖": muted, waitMark: muted,
 	}
 	rows, sel := p.lines(m), p.selected(m)
 	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })
-	headline := "Nothing blocking your agents."
+	headline := "Nothing needs you."
+	if m.set.TokenUse == string(spend.Low) { // then only a plain rule looks for them
+		headline = "Nothing needs you, but InOut can miss a question while token use is low."
+	}
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
-		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
+		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " " + needYou(len(waiting)) + "."
 	}
 	headline = cmp.Or(m.togetherHeadline(keys.CarryOn.Label()), headline)
 	inner := max(w-2, 1)
@@ -267,7 +291,8 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	if two {
 		nameW = max(inner-32, 12)
 	}
-	body := []string{" " + text.Bold(true).Render(ansi.Truncate(headline, inner-1, "…")), ""}
+	body := []string{" " + text.Bold(true).Render(ansi.Truncate(headline, inner-1, "…")),
+		" " + muted.Render(ansi.Truncate("While you were away  w", inner-1, "…"))}
 	room := p.room(m)
 	at := slices.IndexFunc(rows, func(r catchupRow) bool { return r.id == sel })
 	if at >= 0 {

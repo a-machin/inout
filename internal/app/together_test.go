@@ -145,7 +145,7 @@ func blockedTabs() []protocol.TabInfo {
 func TestBlockedOnADecisionSaysSo(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
 	h.press("ctrl+b", "y")
-	inTurn(t, h.plain(), "WAITING FOR YOU · 3", "older", "10m", "blocked on a decision", "newer", "1m", "blocked on a decision", "asker", "5m", "Push to main?")
+	inTurn(t, h.plain(), "NEEDS YOU · 3", "older", "10m", "blocked on a decision", "newer", "1m", "blocked on a decision", "asker", "5m", "Push to main?")
 	if strings.Contains(h.plain(), "wiring vim keys") {
 		t.Errorf("a waiting row says what it's doing, not what it waits for:\n%s", h.plain())
 	}
@@ -195,7 +195,7 @@ func TestBarCountOnAWaitingSession(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "ask")
 	for _, keys := range [][]string{nil, {"ctrl+b", "N"}} {
 		h.press(keys...)
-		if row := shellBarText(h); !strings.Contains(row, "◆ 2 waiting") {
+		if row := shellBarText(h); !strings.Contains(row, "◆ 2 need you") {
 			t.Errorf("after %q: %q", keys, row)
 		}
 	}
@@ -323,7 +323,7 @@ func TestBlockedWithNoTimeShowsNone(t *testing.T) {
 // when some are blocked on a decision and some ask.
 func TestBarCountsEveryKindOfWaiting(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
-	if row := shellBarText(h); !strings.Contains(row, "◆ 3 waiting") {
+	if row := shellBarText(h); !strings.Contains(row, "◆ 3 need you") {
 		t.Fatalf("bar %q", row)
 	}
 }
@@ -331,8 +331,8 @@ func TestBarCountsEveryKindOfWaiting(t *testing.T) {
 // A count in a float's list stays whole: a long name is cut, not its number.
 func TestFloatCountIsNeverCut(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
-	r := floatRow{Key: notesTab, N: 2, Mark: "🔔", Title: "Notifications", Count: 110, Hint: "^b N"}
-	if got := ansi.Strip(h.m.drawFloatRow(r, false, floatColW)); !strings.Contains(got, "… 110 ") || !strings.Contains(got, "^b N") {
+	r := floatRow{Key: notesTab, N: 2, Mark: "🔔", Title: "Notifications", Count: 1100, Hint: "^b N"}
+	if got := ansi.Strip(h.m.drawFloatRow(r, false, floatColW)); !strings.Contains(got, "… 1100 ") || !strings.Contains(got, "^b N") {
 		t.Errorf("row %q", got)
 	}
 	r.Count = 4
@@ -345,7 +345,7 @@ func TestFloatCountIsNeverCut(t *testing.T) {
 func TestBarCountKeepsItsMarkUnderAFloat(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
 	h.press("ctrl+b", "N")
-	if row := shellBarText(h); !strings.Contains(row, "◆ 3 waiting") {
+	if row := shellBarText(h); !strings.Contains(row, "◆ 3 need you") {
 		t.Fatalf("bar %q", row)
 	}
 }

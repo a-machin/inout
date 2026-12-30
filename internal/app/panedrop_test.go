@@ -430,7 +430,7 @@ func TestDragBesideAFloat(t *testing.T) {
 		}
 	} else {
 		// The float covers the list, as here: a drag begun before it opened.
-		h.m.shell.list.held = &heldPress{tab: "c", dragging: true}
+		h.m.shell.list.held = &heldPress{paneTab: paneTab{tab: "c"}, dragging: true}
 		h.m.shell.drag = BlockList
 	}
 	h.update(drag(r.X+r.W/2, r.Y+r.H/2))
@@ -488,6 +488,10 @@ func TestADragEndsWithTheWindowsFocus(t *testing.T) {
 	was := h.before()
 	h.dragTab("b", 120, 20)
 	h.update(tea.BlurMsg{})
+	// The server is told only that the user has gone to another app.
+	if sent := h.srv.take(); len(sent) != 1 || sent[0].Type != protocol.TypeShow || !sent[0].Behind || sent[0].Focused != "a" || len(sent[0].Shown) != 1 || sent[0].Shown[0].Tab != "a" {
+		t.Fatalf("as the window lost focus the server was sent %+v", sent)
+	}
 	h.update(release(120, 20))
 	h.wantAsBefore("the window lost focus", was)
 }
@@ -619,14 +623,6 @@ func TestDraggingAPaneByItsTitle(t *testing.T) {
 	if h.m.focused != "b" {
 		t.Fatalf("a click on b's title: the keys are with %s", h.m.focused)
 	}
-	// On Projects it goes nowhere.
-	h.srv.take()
-	was = h.before()
-	p, _ := h.m.blockRect(BlockProjects)
-	h.update(click(rightPane.X+4, 0))
-	h.update(drag(p.X+4, p.Y+1))
-	h.update(release(p.X+4, p.Y+1))
-	h.wantAsBefore("a pane on Projects", was)
 }
 
 func TestATitleOutsideASplitIsAsItWas(t *testing.T) {

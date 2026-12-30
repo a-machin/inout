@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +26,15 @@ var testRun *testprocs.Run
 
 func TestMain(m *testing.M) {
 	testRun = testprocs.Guard()
-	testRun.Exit(m.Run())
+	// Where a holder looks for Claude's mod, and puts it if it isn't there.
+	state, err := os.MkdirTemp("", "io")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_STATE_DIR", state)
+	code := m.Run()
+	os.RemoveAll(state)
+	testRun.Exit(code)
 }
 
 // shortDir returns a temp dir short enough for a Unix socket path on macOS.
@@ -60,7 +71,7 @@ func start(t *testing.T, cwd string, argv ...string) *running {
 	o := Options{
 		ID: "t1", Argv: argv, Cwd: cwd, Env: baseEnv(dir), Cols: 80, Rows: 24,
 		Socket: filepath.Join(dir, "h.sock"), ServerSocket: filepath.Join(dir, "server.sock"),
-		ExitFile: filepath.Join(dir, "h.exit"),
+		ExitFile: filepath.Join(dir, "h.exit"), Inout: os.Args[0],
 	}
 	r := &running{opts: o, finished: make(chan struct{})}
 	go func() { r.err = Run(o); close(r.finished) }()
@@ -251,7 +262,7 @@ func TestProgramEnvironmentRules(t *testing.T) {
 	got := programEnv([]string{"TERM=dumb", "NVIM=/tmp/n", "INOUT_SOCKET=/old.sock", "FLOATTERM_TAB_ID=3",
 		"COLORTERM=no", "KEEP=1", "INOUT_TAB_ID=parent"}, "t2", "/s/inout.sock")
 	want := []string{"KEEP=1", "TERM=xterm-256color", "COLORTERM=truecolor", "INOUT_TAB_ID=t2", "INOUT_SOCKET=/s/inout.sock",
-		"CLAUDE_CODE_PLUGIN_DIRS=" + filepath.Join(state, "claude-plugin")}
+		"CLAUDE_CODE_PLUGIN_DIRS=" + claudeplugin.Dir()}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -273,9 +284,17 @@ func TestHelloSaysDrafts(t *testing.T) {
 	}
 }
 
+// The server that started it may be another build, which has written another mod.
+func TestAProgramFindsTheModItIsPointedAt(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", shortDir(t))
+	c := dial(t, start(t, "", "sh", "-c", `[ -f "$CLAUDE_CODE_PLUGIN_DIRS/hooks/watch.ts" ] && echo there || echo missing; sleep 5`).opts.Socket)
+	readUntil(t, c, "there")
+}
+
 func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "claude-plugin")
-	t.Setenv("INOUT_STATE_DIR", filepath.Dir(dir))
+	state := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", state)
+	dir := claudeplugin.Dir()
 	find := func(env []string) []string {
 		var out []string
 		for _, kv := range env {
@@ -292,6 +311,12 @@ func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
 	got = find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=/a:" + dir}, "t1", "/s"))
 	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
 		t.Fatalf("already there: got %v", got)
+	}
+	// Another build's isn't kept beside it, as in a tab started from a tab.
+	older := filepath.Join(state, "claude-plugin")
+	got = find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=" + older + ":/a:" + older + "-0123456789ab"}, "t1", "/s"))
+	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
+		t.Fatalf("beside another build's: got %v", got)
 	}
 }
 
@@ -310,7 +335,7 @@ func TestExitWithNobodyConnected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(b)) != `{"code":4}` {
+	if !strings.HasPrefix(string(b), `{"code":4,"pid":`) {
 		t.Fatalf("exit file is %q", b)
 	}
 	if _, err := os.Stat(r.opts.Socket); !os.IsNotExist(err) {
@@ -326,7 +351,7 @@ func TestExitWithServerConnected(t *testing.T) {
 	}
 	for f := range c.Frames() {
 		if f.Type == Exit {
-			if string(f.Payload) != `{"code":7}` {
+			if !strings.HasPrefix(string(f.Payload), `{"code":7,"pid":`) {
 				t.Fatalf("exit frame %q", f.Payload)
 			}
 			return
@@ -742,4 +767,59 @@ func TestNewestAcceptedWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, newer, "still\r\n")
+}
+
+func TestHelloSaysHowWideThePtyWas(t *testing.T) {
+	r := start(t, "", "sh", "-c", "stty raw -echo; echo ready; exec cat")
+	c := dial(t, r.opts.Socket)
+	readUntil(t, c, "ready")
+	for _, w := range []struct {
+		cols, rows int
+		say        string
+	}{{30, 24, "narrow"}, {30, 10, "shorter"}, {50, 10, ""}, {120, 10, "wide"}} {
+		if err := c.Send(Resize, fmt.Appendf(nil, `{"cols":%d,"rows":%d}`, w.cols, w.rows)); err != nil {
+			t.Fatal(err)
+		}
+		if w.say != "" {
+			c.Send(Input, []byte(w.say))
+			readUntil(t, c, w.say)
+		}
+	}
+	again := dial(t, r.opts.Socket)
+	replay := string(nextOutput(t, again))
+	want := []Width{{0, 80}, {int64(strings.Index(replay, "narrow")), 30}, {int64(strings.Index(replay, "wide")), 120}}
+	if got := again.Hello().Widths; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v, for %q", got, want, replay)
+	}
+}
+
+// A program can change the pty's size itself, as stty does.
+func TestHelloSaysTheWidthAProgramSet(t *testing.T) {
+	r := start(t, "", "sh", "-c", "stty cols 200; echo ready; exec cat")
+	readUntil(t, dial(t, r.opts.Socket), "ready")
+	h := dial(t, r.opts.Socket).Hello()
+	if n := len(h.Widths); h.Cols != 200 || n == 0 || h.Widths[n-1].Cols != 200 {
+		t.Fatalf("%d wide, with widths %v", h.Cols, h.Widths)
+	}
+}
+
+func TestWidthsGoWithTheOutputTheyWereFor(t *testing.T) {
+	h := &holder{ring: NewRing(10)}
+	h.noteWidth(80)
+	h.ring.Write([]byte("12345"))
+	h.noteWidth(30)
+	h.ring.Write([]byte("67890"))
+	h.noteWidth(120)
+	h.ring.Write([]byte("123"))
+	if got, want := h.replayWidths(), []Width{{0, 80}, {2, 30}, {7, 120}}; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v", got, want)
+	}
+	h.ring.Write([]byte("4567"))
+	if got, want := h.replayWidths(), []Width{{0, 30}, {3, 120}}; !slices.Equal(got, want) {
+		t.Fatalf("widths %v, want %v once the first has gone from the ring", got, want)
+	}
+	h.noteWidth(40)
+	if len(h.widths) != 3 {
+		t.Fatalf("the holder still has %v", h.widths)
+	}
 }

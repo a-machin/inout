@@ -21,7 +21,7 @@ import (
 )
 
 // The overview's filters.
-var overviewFilters = [...]string{"All", "Waiting", "Working", "Done"}
+var overviewFilters = [...]string{"All", "Needs you", "Working", "Done"}
 
 // overviewWorking is where the sessions at work are in overviewFilters.
 const overviewWorking = 2
@@ -41,6 +41,7 @@ type overviewPage struct {
 	sel   string   // the session highlighted
 	at    int      // its place in cards(), for when its card goes
 	picks overviewPicks
+	done  finishedSessions
 	// lent is that the top bar's working button set the filter, which goes
 	// back to was as the page closes.
 	lent bool
@@ -50,6 +51,7 @@ type overviewPage struct {
 func (m *Model) openOverview() tea.Cmd {
 	p := &overviewPage{order: m.overviewOrder()}
 	p.askClosed(m)
+	p.askFinished(m, nil)
 	return m.OpenFloat(p)
 }
 
@@ -136,7 +138,7 @@ func (p *overviewPage) cards(m *Model) []string {
 // the sessions at work has it.
 func (m *Model) overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 	switch overviewFilters[filter] {
-	case "Waiting":
+	case "Needs you":
 		return slices.Contains(waits, t.ID)
 	case "Working":
 		return t.State == "working" && m.isTab(t.ID)
@@ -262,6 +264,8 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		p.filter(m, m.overviewFilter+1)
 	case "F":
 		p.filter(m, m.overviewFilter-1)
+	case "x":
+		return true, p.openFinished(m)
 	case "enter":
 		if id := p.selected(m); id != "" {
 			return true, m.openSession(id)
@@ -280,9 +284,23 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 	if list, _ := p.picked(m); list != pickNone {
 		return p.listHints(m, list)
 	}
-	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
-	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)
+	var hints []Hint
+	if p.selected(m) != "" {
+		hints = []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"}}
+	}
+	hints = append(hints, Hint{Key: "f/F", Label: "next, previous filter", Press: "f"})
+	if len(p.cards(m)) > p.perPage(m) {
+		hints = append(hints, Hint{Key: "pgdn", Label: "next page", Press: "pgdown"})
+	}
+	move := "arrows"
+	if m.set.Vim {
+		move = "hjkl"
+	}
+	hints = append(append(hints, p.pickHints(m)...), p.finishedHints(m)...)
+	if p.selected(m) != "" {
+		hints = append(hints, Hint{Key: move, Label: "move"})
+	}
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 // filterNames is what each filter's button says: its name, and how many
@@ -334,6 +352,9 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			}
 		}
 		return nil
+	}
+	if y == 1 && p.finishedLine(m) != "" {
+		return p.openFinished(m)
 	}
 	i, ok := p.cardAt(m, e.X, e.Y)
 	if !ok {
@@ -406,9 +427,9 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 	cols, pages := p.columns(m), p.pageNumber(m)
 	inner := max(w-2, 1)
 	top := fitStyled(head.String(), max(inner-ansi.StringWidth(pages), 0), lipgloss.NewStyle()) + muted.Render(pages)
-	body := []string{top, ""}
+	body := []string{top, p.finishedLine(m)}
 	if len(cards) == 0 {
-		body = append(body, muted.Render(" No sessions"+map[bool]string{true: "", false: " that are " + strings.ToLower(overviewFilters[m.overviewFilter])}[m.overviewFilter == 0]))
+		body = append(body, muted.Render(" "+map[string]string{"All": "No sessions", "Needs you": "Nothing needs you", "Working": "Nothing is working", "Done": "Nothing is done"}[overviewFilters[m.overviewFilter]]))
 	}
 	cardW := inner / cols
 	list, _ := p.picked(m)
@@ -440,11 +461,8 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 	}
 	a := accountOf(t)
 	what := underState(t, inner)
-	if what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
-	}
 	if what == "" {
-		what = a.Summary
+		what = m.accountWords(t)
 	}
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
 	says := 2

@@ -62,7 +62,7 @@ func TestPrefixLetters(t *testing.T) {
 		"space": {TopHarness, GroupGlobal}, "S": {Harness, GroupProject}, "B": {Board, GroupProject},
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
 		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
-		"v": {"side-view", GroupSession},
+		"v": {"side-view", GroupView}, "h": {Grab, GroupView},
 		"s": {"split-pane", GroupSplit}, "Z": {"arrange-panes", GroupSplit}, "z": {Zoom, GroupView},
 		"-": {"split-with-last", GroupSplit}, "M": {"split-with-main", GroupSplit},
 		"%": {"new-shell-right", GroupSplit}, `"`: {"new-shell-below", GroupSplit}, "+": {"new-claude-beside", GroupSplit},
@@ -89,7 +89,7 @@ func TestMenuItemsWithSeveralKeys(t *testing.T) {
 		"<":  {"< >", []string{"<", ">"}, "move up, down"},
 		"/":  {": /", []string{":", "/"}, "palette"},
 		"7":  {"1-9", []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, "go to session"},
-		"up": {"arrows", []string{"left", "down", "up", "right"}, "focus a block"},
+		"up": {"arrows", []string{"left", "down", "up", "right"}, "go to an area"},
 	} {
 		if it := menuItem(t, km, k); it.Shown != want.Shown || it.Label != want.Label || !slices.Equal(it.Keys, want.Keys) {
 			t.Errorf("%s is in %+v, want %+v", k, it, want)
@@ -257,8 +257,8 @@ func TestPlaceKeys(t *testing.T) {
 		want  Action
 		label string
 	}{
-		"ctrl+shift+super+n": {"J", NextPlace, "Next in column 1"},
-		"ctrl+shift+super+p": {"K", PrevPlace, "Previous in column 1"},
+		"ctrl+shift+super+n": {"J", NextPlace, "Go to the project below"},
+		"ctrl+shift+super+p": {"K", PrevPlace, "Go to the project above"},
 	} {
 		km := Resolve(defaults(t))
 		if a, _ := km.Direct(key); a != c.want {

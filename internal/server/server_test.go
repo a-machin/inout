@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -64,13 +65,34 @@ func runServerWith(t *testing.T, dir string, s settings.Settings) *running {
 	return r
 }
 
+// callsAs is the process every call counts as made by, 0 for the one that made
+// it. A server can still be answering a call as its test ends, so what it reads
+// is set once, here, and only this changes.
+var callsAs atomic.Int64
+
+func init() {
+	peer := peerPID
+	peerPID = func(c net.Conn) int {
+		if pid := callsAs.Load(); pid != 0 {
+			return int(pid)
+		}
+		if _, ok := c.(syscall.Conn); !ok {
+			return os.Getpid() // a pipe's other end is the test
+		}
+		return peer(c)
+	}
+}
+
+// asTheUser has what connects from here on count as outside the tabs again, as the
+// user's window is.
+func asTheUser() { callsAs.Store(0) }
+
 // callsFrom has the calls made over a connection here count as made by process
 // pid, as a program in its tab would.
 func callsFrom(t *testing.T, pid int) {
 	t.Helper()
-	was := peerPID
-	peerPID = func(net.Conn) int { return pid }
-	t.Cleanup(func() { peerPID = was })
+	was := callsAs.Swap(int64(pid))
+	t.Cleanup(func() { callsAs.Store(was) })
 }
 
 // programOf is the pid of the program in tab id, of a server the test can't

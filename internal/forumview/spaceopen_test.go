@@ -26,6 +26,7 @@ func answerOnce(t *testing.T, reply protocol.Message) chan protocol.Message {
 	}
 	t.Cleanup(func() { l.Close() })
 	t.Setenv("INOUT_SOCKET", sock)
+	t.Setenv("INOUT_CONFIG_DIR", dir) // the same InOut, or calls to it are refused
 	got := make(chan protocol.Message, 1)
 	go func() {
 		nc, err := l.Accept()
@@ -62,7 +63,7 @@ func TestOpenSpaceSendsTheCall(t *testing.T) {
 }
 
 // The server's reason comes back as the error, which the view answers with
-// "open it with ^⇧d".
+// where to find it.
 func TestOpenSpaceReturnsTheServersError(t *testing.T) {
 	answerOnce(t, protocol.Message{Error: "no window is showing that tab"})
 	err := (socketServer{tab: "t7"}).OpenSpace("decisions", "decisions.overlay", "d201")

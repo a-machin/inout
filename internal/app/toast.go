@@ -94,11 +94,21 @@ func toastRect(term Rect) Rect {
 
 // Rect is empty, so nothing is drawn and the mouse goes past, with no toast
 // to show or the notifications in view, which have what it says.
+// Over a page that starts under it, which has its title and search box there, it
+// goes to the bottom, just above the bar. A float with a terminal in it keeps
+// it at the top, as what's being typed is at the bottom, and so does the prefix
+// menu.
 func (toastOverlay) Rect(m *Model, _, term Rect) Rect {
 	if m.shownToast() == nil || m.notesShowing() {
 		return Rect{}
 	}
-	return toastRect(term)
+	r := toastRect(term)
+	if f := m.shell.float; f != nil && (m.openTabFloat() == nil || m.termID() == "") && !(m.mode == modePrefix && m.popupShown) {
+		if over := clip(r, m.slotRect(f)); over.W > 0 && over.H > 0 {
+			r.Y = max(m.shellLayout().Bar.Y-toastHeight, r.Y)
+		}
+	}
+	return r
 }
 
 func (toastOverlay) View(m *Model, w, h int) string {
@@ -139,6 +149,7 @@ func (m *Model) clearToast() {
 // session that has just come on screen has done its job. A note is about
 // the open session, and a plugin's toast shows whatever is open.
 func (m *Model) toastOnSelect(prev, now Selection) {
+	m.openedSeen(now.Tab)
 	t := m.toast
 	if t == nil || now.Tab == prev.Tab || t.tab != now.Tab || t.kind == toastNote || t.kind == toastPlugin {
 		return
@@ -149,6 +160,7 @@ func (m *Model) toastOnSelect(prev, now Selection) {
 // toastSeen takes down the toast when it's about tab id of the floating
 // space, which is about to show: no change of selection says so.
 func (m *Model) toastSeen(id string) {
+	m.openedSeen(id)
 	if t := m.toast; t != nil && t.tab == id && t.kind != toastNote && t.kind != toastPlugin {
 		m.clearToast()
 	}
@@ -203,13 +215,18 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok || t.Replayed && t.Look == before.Look {
+		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look {
 			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
 		case t.Look != "" && t.Look != before.Look:
 			kind = toastFlagged
+		case t.State == "needs_you" && t.InChat:
+			if t.AskedAt == before.AskedAt {
+				continue // told already, before a permission prompt, say
+			}
+			kind = toastNeedsYou
 		case t.State == "needs_you" && (before.State != "needs_you" || before.NeedsYou != t.NeedsYou):
 			kind = toastNeedsYou
 		case t.State == "done" && before.State != "done":
@@ -249,7 +266,7 @@ func (m *Model) lookingAt(t protocol.TabInfo) bool {
 // pluginToast shows a plugin's toast (the toast message), replacing any showing.
 func (m *Model) pluginToast(msg protocol.Message) {
 	text := cleanLine(msg.Text)
-	if text == "" {
+	if t, ok := m.toastTab(msg.Tab); text == "" || ok && !m.tabInFocus(&t) {
 		return
 	}
 	m.startToast(&toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)})
@@ -336,13 +353,19 @@ func (m *Model) inFloat(id string) bool {
 // showing, which hides the toast) to the top unread row of its NEEDS YOU, else
 // to the next tab waiting on A, longest first, going round from the one A is
 // on: the one the open float shows, else the one the terminal shows. From a tab
-// that isn't waiting it's the one waiting longest. With no other it does
-// nothing.
+// that isn't waiting it's the one waiting longest. With none waiting,
+// that one included, it goes to what an agent has just opened, if anything.
 // The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
+	return m.awayFromHere(m.nextNeedsYou)
+}
+
+// awayFromHere runs goes, keeping where A was for going back when it moved
+// them and no run of hops has kept it already.
+func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
-	cmd := m.nextNeedsYou()
+	cmd := goes()
 	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
 	}
@@ -408,6 +431,16 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 		if id := order[(at+1+i)%len(order)]; id != here {
 			return m.goToWaitingTab(id)
 		}
+	}
+	if m.openedKeyed() && len(m.openedNow()) > 0 {
+		return m.goToOpened()
+	}
+	m.notice = "Nothing needs you"
+	if len(order) > 0 {
+		m.notice = "Nothing else needs you"
+	}
+	if m.focusOn != nil {
+		m.notice += " in this project" // the bar has the others
 	}
 	return nil
 }
@@ -641,7 +674,7 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 	}
 	message = t.line
 	if message == "" {
-		message = "Waiting on you"
+		message = "It can't go on without you"
 	}
 	return glyph, colour, word, message
 }

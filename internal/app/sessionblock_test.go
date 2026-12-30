@@ -269,6 +269,12 @@ func TestSessionBlockGoldens(t *testing.T) {
 			tabs[3].State, tabs[3].Since, tabs[3].NeedsYou = "needs_you", ago(5*time.Minute), "Shall I drop the old answer box, or keep it behind a flag until the vim keys are in?"
 			return tabs
 		}, nil},
+		{"session-sameplace", "k", 200, 50, func() []protocol.TabInfo {
+			tabs := sessionTabs()
+			tabs[2].SamePlace = []protocol.SamePlace{{Tab: "k", File: "pane/text.go", Func: "drawBox"}}
+			tabs[3].SamePlace = []protocol.SamePlace{{Tab: "a", File: "pane/text.go", Func: "drawBox"}}
+			return tabs
+		}, nil},
 		{"session-norecord", "a", 200, 50, sessionTabs, nil},
 		{"session-shell", "z", 200, 50, func() []protocol.TabInfo {
 			tabs := sessionTabs()
@@ -361,9 +367,9 @@ func TestSessionBlockHasNoHints(t *testing.T) {
 		}
 	}
 	for on, want := range map[string]string{
-		"k": "⏎ open · o record · x close · k back to list · esc terminal",
-		"a": "⏎ open · o record · x close · k back to list · esc terminal",
-		"z": "⏎ open · x close · k back to list · esc terminal", "main": "⏎ open · o record · k back to list · esc terminal",
+		"k": "⏎ open · o record · x close · k back to list · esc back to session",
+		"a": "⏎ open · o record · x close · k back to list · esc back to session",
+		"z": "⏎ open · x close · k back to list · esc back to session", "main": "⏎ open · o record · k back to list · esc back to session",
 	} {
 		h := sessionWindow(t, on, sessionTabs())
 		h.m.Focus(BlockSession)
@@ -379,7 +385,7 @@ func TestCloseQuestionFits(t *testing.T) {
 	h := sessionWindow(t, "a", tabs)
 	h.m.Focus(BlockSession)
 	h.press("x")
-	want := "Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep"
+	want := "Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep it"
 	if got := strings.TrimRight(sessionText(h), "\n"); got != want {
 		t.Fatalf("the question is cut:\n%s", got)
 	}
@@ -407,12 +413,12 @@ func TestCloseKeepClick(t *testing.T) {
 	if !strings.Contains(sessionText(h), "Close 5K1") {
 		t.Fatalf("no question:\n%s", sessionText(h))
 	}
-	clickSession(h, "n keep")
+	clickSession(h, "n keep it")
 	if strings.Contains(sessionText(h), "Close 5K1") {
 		t.Error("the question is still up")
 	}
 	if n := closes(h.srv.take(), "k"); n != 0 {
-		t.Errorf("n keep closed the session %d times", n)
+		t.Errorf("n keep it closed the session %d times", n)
 	}
 }
 
@@ -487,15 +493,15 @@ func TestAskCloseText(t *testing.T) {
 		want     string
 	}{
 		{"working", "k", func(t *protocol.TabInfo) { t.Decorations = nil },
-			"Close 5K1 Text box?\nIt's working (2m). Claude stops;\nits record stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt's working (2m). Claude stops;\nits record stays.\ny close · n keep it"},
 		{"an open decision", "k", func(*protocol.TabInfo) {},
-			"Close 5K1 Text box?\nIt's working (2m). It has 1 open\ndecision. Claude stops; its\nrecord stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt's working (2m). It has 1 open\ndecision. Claude stops; its\nrecord stays.\ny close · n keep it"},
 		{"needs you", "k", func(t *protocol.TabInfo) { t.Decorations, t.State, t.Since = nil, "needs_you", ago(5*time.Minute) },
-			"Close 5K1 Text box?\nIt's waiting for you (5m). Claude\nstops; its record stays.\ny close · n keep"},
+			"Close 5K1 Text box?\nIt needs you (5m). Claude stops;\nits record stays.\ny close · n keep it"},
 		{"no record", "a", func(*protocol.TabInfo) {},
-			"Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep"},
+			"Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep it"},
 		{"shell", "z", func(*protocol.TabInfo) {},
-			"Close zsh?\nIts program stops.\ny close · n keep"},
+			"Close zsh?\nIts program stops.\ny close · n keep it"},
 	} {
 		tabs := sessionTabs()
 		c.set(&tabs[slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == c.on })])
@@ -505,7 +511,7 @@ func TestAskCloseText(t *testing.T) {
 		if got := strings.TrimRight(sessionText(h), "\n"); got != c.want {
 			t.Errorf("%s: the block says\n%s\nwant\n%s", c.name, got, c.want)
 		}
-		if got := shellBarText(h); !strings.HasPrefix(got, "y close · n keep") {
+		if got := shellBarText(h); !strings.HasPrefix(got, "y close · n keep it") {
 			t.Errorf("%s: the bar is %q", c.name, got)
 		}
 	}
@@ -692,7 +698,7 @@ func TestAskCloseDoneWaiting(t *testing.T) {
 		want string
 	}{
 		"an open decision": {func(*protocol.TabInfo) {}, "It has 1 open"},
-		"flagged":          {func(t *protocol.TabInfo) { t.Decorations, t.Look = nil, "which colour?" }, "It's waiting for you"},
+		"flagged":          {func(t *protocol.TabInfo) { t.Decorations, t.Look = nil, "which colour?" }, "It needs you"},
 	} {
 		tabs := sessionTabs()
 		tabs[3].State = "done"
@@ -813,5 +819,38 @@ func TestFocusLeavesWithLastSession(t *testing.T) {
 		if m.Type == protocol.TypeKey {
 			t.Errorf("k was typed into %q", m.Tab)
 		}
+	}
+}
+
+// One that waits for something isn't finished: closing it loses the wait, and
+// ends those of the sessions that wait for it.
+func TestAskCloseWaiting(t *testing.T) {
+	tabs := waitingTabs()
+	h := sessionWindow(t, "m", tabs)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if n := closes(h.srv.take(), "m"); n != 0 {
+		t.Fatal("it closed without asking")
+	}
+	got := strings.Join(strings.Fields(sessionText(h)), " ")
+	if !strings.Contains(got, "It's waiting for Photo upload to finish. 1 session is waiting for it.") {
+		t.Errorf("it asks %q", got)
+	}
+	// Finished, and waited for by another: that one's wait would end too.
+	tabs[2].Waits = nil
+	h = sessionWindow(t, "m", tabs)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if n := closes(h.srv.take(), "m"); n != 0 {
+		t.Error("one that another waits for closed without asking")
+	}
+	h.press("n")
+	h.m.do(keys.CloseTab)
+	if out := strings.Join(strings.Fields(h.plain()), " "); !strings.Contains(out, "1 session is waiting for it.") {
+		t.Errorf("the prefix then x asks:\n%s", h.plain())
+	}
+	shell := protocol.TabInfo{ID: "z", Kind: "shell", Name: "zsh", Running: true}
+	if got := closeBody(sessionFacts{Tab: shell, WaitedFor: 2}); got != "2 sessions are waiting for it. Its program stops." {
+		t.Errorf("a shell: %q", got)
 	}
 }

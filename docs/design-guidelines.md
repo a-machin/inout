@@ -36,10 +36,10 @@ The rules InOut's window follows, so that something new behaves like what's alre
 9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. With the project float open, they change its tab instead. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
 10. **The key that opens a float, or the tab it's showing, closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
 11. **Everything that opens can be closed from the keyboard**, whether it was opened by a key or a click. Closing puts the keys back where they were.
-12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings that open nothing, folded groups and a row that would start something (a repo's offer of a main agent). `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project, a repo's heading being its own project.
+12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings that open nothing, folded groups and a row that would start something (a repo's offer of a main agent). `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: All projects, the main harness, Top level and each project, a repo's heading being its own project.
 13. **The same letter means the same thing at every level.** `x` closes, `n`/`p` is next and previous, `\` and `|` are the two floats, and space is the main harness.
 14. **`x` asks first** when closing would end something running or lose something. The question names it.
-15. **Every direct key has a prefix key too.** A terminal or macOS can take a direct key before InOut sees it, and the prefix always arrives.
+15. **Every direct key has a prefix key too**, or a mode after the prefix that does the same, as `Z` does for moving a pane's edge. A terminal or macOS can take a direct key before InOut sees it, and the prefix always arrives.
 
 ## Showing keys
 
@@ -49,6 +49,16 @@ The rules InOut's window follows, so that something new behaves like what's alre
 19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO. A repo's own project is called what the repo is, in every list.
 20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
 21. **Nothing starts a Claude but A asking for it.** A row that offers to waits for enter or a click, and moving onto it does nothing.
+
+## Names and values
+
+Somebody who has never used InOut should know from a row in Settings, help or the palette what it is and what changing it does.
+
+- **A name says what happens**, in words from outside InOut: "Update tab to the newest InOut", not "Reload tab". Changing one keeps the old name in `oldLabels` (`internal/keys/keys.go`) or in the setting's `Find`, so it still finds the row. Names in settings.json and action names never change.
+- **Harness and float are names.** A description that uses one says what it is: the harness is the Claude that looks after a project, or all of them, and a float is a pop-up shell.
+- **Call the lists the projects list and the sessions list**, never column 1 and column 2, which only this file and the code use. A session is one running Claude or shell. Say tab only for what takes any kind of tab.
+- **A value is never "none" or "-".** Say what there isn't ("no key") or what happens ("never"), short enough to be whole at 160 columns.
+- `TestNamesMakeSenseToSomebodyNew`, `TestEverySettingIsInPlainWords` and `TestNoValueIsNone` hold these.
 
 ## Headings
 
@@ -78,7 +88,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 36. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key A presses. The wheel is the one thing that goes by the pointer.
 37. **On screen and having the keys are different.** Ask which one a feature means. A forum post can wake a session that's only on screen. A pop-up, an offer or a flag's line waits until the keys get there, and until then the pane's title shows the mark its row does.
 38. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout, zooms, opens that box or resizes the window, and when a pane goes. Going to another pane from one that fills the panel shows them all again, so that counts as a change of layout.
-39. **Going to a tab shows its split, as it was left.** Taking a tab out, or closing the window, never ends a session or loses the rest of the split. When panes can't all show, the border says how many are hidden.
+39. **Going to a tab shows its split, as it was left.** Taking a tab out, or closing the window, never ends a session or loses the rest of the split. When panes can't all show, the border says how many are hidden. Every pane has the button that takes it out, `▯ ▯ unsplit`, at the right end of its title. It's never a `×`, which closes things, and in a narrow title the word goes first and the boxes never do.
 40. **With no split, nothing shows that panes exist** but their keys in the menus, and the drop area while a tab is dragged. Something new for panes changes nothing for someone who never splits. A direct key for panes is InOut's only while the keys are in a split, and the program's everywhere else, including in a terminal that may send another key as it.
 
 ## Before calling a change done

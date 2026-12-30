@@ -47,7 +47,9 @@ type Conn struct {
 	light    bool   // a pair of themes shows its light side, from welcome
 	active   bool   // the server takes active messages, from welcome
 	find     bool   // and find messages
+	finished bool   // and finished messages
 	splits   bool   // and keeps splits
+	shows    string // why the window can only show things, from welcome
 	msgs     chan protocol.Message
 }
 
@@ -65,8 +67,14 @@ func (c *Conn) TakesActive() bool { return c.active }
 // TakesFind says the server understands find messages.
 func (c *Conn) TakesFind() bool { return c.find }
 
+// TakesFinished says the server understands finished messages.
+func (c *Conn) TakesFinished() bool { return c.finished }
+
 // TakesSplits says the server keeps splits.
 func (c *Conn) TakesSplits() bool { return c.splits }
+
+// ShowsOnly is why this window can only show things, "" when it can do them all.
+func (c *Conn) ShowsOnly() string { return c.shows }
 
 // AnswersNew says the server answers a new message with the tab it made:
 // one of this build does, and there's no telling with another.
@@ -90,6 +98,7 @@ const (
 	SaysNew      = "Starting the new InOut"
 
 	saysRunning = "Your sessions keep running"
+	saysSlow    = "macOS is slow to start it. InOut is still trying"
 )
 
 // Connect connects to the server, starting one if nothing answers. A server
@@ -101,7 +110,7 @@ func Connect(ctx context.Context) (*Conn, error) { return ConnectSaying(ctx, fun
 // what to add to that.
 func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, error) {
 	starting := func() { say(SaysStarting, "") }
-	c, err := startAndDial(ctx, starting)
+	c, err := startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	deadline := time.Now().Add(refusedWait)
 	// Once refused, the server is on its way out, and a later try can as
 	// well find it hanging up, so any failure is waited out.
@@ -115,12 +124,12 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		c, err = startAndDial(ctx, starting)
+		c, err = startAndDial(ctx, starting, func() { say(SaysStarting, saysSlow) })
 	}
 	if err != nil {
 		return nil, err
 	}
-	if c.build == version.Version || !canReplace(ctx, c.build) {
+	if c.build == version.Version || c.shows != "" || !canReplace(ctx, c.build) {
 		go c.read()
 		return c, nil
 	}
@@ -133,7 +142,8 @@ func ConnectSaying(ctx context.Context, say func(what, more string)) (*Conn, err
 		return nil, err
 	}
 	say(SaysNew, saysRunning)
-	c, err = startAndDial(ctx, func() {})
+	ctx = context.WithValue(ctx, sparingKey{}, nil) // it has just stopped one
+	c, err = startAndDial(ctx, func() {}, func() { say(SaysNew, saysSlow) })
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +221,12 @@ func (c *Conn) restartAndWait() error {
 // protocol.
 type errRefused struct{ text string }
 
+// ErrNoWindow is a server that gives this program no window, and why. Asking
+// again gets the same.
+type ErrNoWindow struct{ text string }
+
+func (e ErrNoWindow) Error() string { return e.text }
+
 func (e errRefused) Error() string { return "the server refused hello: " + e.text }
 
 // errNoServer wraps a failure to reach the socket, as opposed to a server
@@ -263,11 +279,14 @@ func (c *Conn) handshake(ctx context.Context) error {
 		}
 		switch m.Type {
 		case protocol.TypeWelcome:
-			c.build, c.needsYou, c.active, c.find = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind
-			c.light = m.Light
+			c.build, c.needsYou, c.active, c.find, c.finished = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind, m.TakesFinished
+			c.light, c.shows = m.Light, m.ShowsOnly
 			c.splits = m.TakesSplits
 			return nil
 		case protocol.TypeError:
+			if m.NoWindow {
+				return ErrNoWindow{m.Text}
+			}
 			return errRefused{m.Text}
 		}
 	}

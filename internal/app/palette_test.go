@@ -60,7 +60,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab := indexOfRow(rows, "New shell tab")
+	newTab := indexOfRow(rows, "New shell")
 	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
@@ -70,10 +70,10 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	h.m.paletteWheel(10) // further down than the box shows at first
+	h.m.paletteWheel(16) // further down than the box shows at first
 	below := rowsOf(h)
-	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form, after New shell tab:\n%s", h.plain())
+	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form, after New shell:\n%s", h.plain())
 	}
 	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
@@ -87,7 +87,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 func TestPaletteScrollsToTheSelection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 20, threeTabs)
 	h.press("ctrl+alt+p", "esc", "G")
-	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Quit InOut") {
+	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Stop InOut and every tab") {
 		t.Fatalf("the last row scrolls into view:\n%s", h.plain())
 	}
 	h.press("g", "g")
@@ -102,7 +102,7 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 	h := start(t, s, 120, 40, threeTabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
-	if r := rows[indexOfRow(rows, "New shell tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
+	if r := rows[indexOfRow(rows, "New shell")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
 		t.Fatalf("the user's key: %q", r)
 	}
 }
@@ -156,13 +156,13 @@ func TestPaletteEnterRunsAction(t *testing.T) {
 	typeText(h, "new tab")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
-		t.Fatalf("New shell tab: %+v", n)
+		t.Fatalf("New shell: %+v", n)
 	}
 	h.press("ctrl+alt+p")
 	typeText(h, "new cl")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "claude" {
-		t.Fatalf("New Claude tab: %+v", n)
+		t.Fatalf("New Claude: %+v", n)
 	}
 }
 
@@ -224,11 +224,13 @@ func TestPaletteArgumentsOnlyFromTheColon(t *testing.T) {
 	}
 	h.press("enter")
 	h.srv.none(t, protocol.TypeRename)
+	h.m.CloseFloat()
 	// With the : key, a first word that isn't the start of the action's name isn't a command.
 	h.press("ctrl+b", ":")
 	typeText(h, "tab left")
 	h.press("enter")
 	h.srv.none(t, protocol.TypeRename)
+	h.m.CloseFloat()
 	// And a prefix of it is.
 	h.press("ctrl+b", ":")
 	typeText(h, "ren x")
@@ -773,7 +775,7 @@ func TestPaletteQuery(t *testing.T) {
 		"Open AB-616's board|^b B",
 		"Open AB-616's notes|^⇧e",
 		"Open AB-616's changes|^b V",
-		"Open AB-616's settings|^b .",
+		"Open AB-616's project settings|^b .",
 		"✳ Ask Claude: “ab616”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -1175,7 +1177,7 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close") {
 		t.Fatalf("bar %q", bar)
 	}
 }
@@ -1302,8 +1304,8 @@ func TestPaletteKeysShowCmdKSecond(t *testing.T) {
 			t.Errorf("%s: the bar's hint is %+v, want %q", name, got, c.bar)
 		}
 		_, by := helpGroups(helpKeyLines(h.m.keymap, nil, true))
-		if !slices.Contains(by["FLOATS"], helpRow{Keys: c.help, What: "palette"}) {
-			t.Errorf("%s: help lacks %q: %+v", name, c.help, by["FLOATS"])
+		if !slices.Contains(by["FLOATS (WHAT OPENS OVER THE REST)"], helpRow{Keys: c.help, What: "palette, which has every action"}) {
+			t.Errorf("%s: help lacks %q: %+v", name, c.help, by["FLOATS (WHAT OPENS OVER THE REST)"])
 		}
 		h.press("ctrl+b", ":")
 		row := slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.action == keys.Palette })
@@ -1410,5 +1412,18 @@ func TestPaletteOverFloatDoesNotOpenTheHiddenPins(t *testing.T) {
 	h.press("enter")
 	if h.m.pins != nil || h.m.mode == modePins {
 		t.Errorf("the hidden session's pins opened, mode %v", h.m.mode)
+	}
+}
+
+// Words from an action's name before it changed still find it.
+func TestPaletteFindsActionsByTheirOldNames(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	for words, want := range map[string]keys.Action{"zoom": keys.Zoom, "detach": keys.Detach, "quit": keys.QuitAll, "tab history": keys.TabHistory} {
+		h.press("ctrl+alt+p")
+		typeText(h, words)
+		if !slices.ContainsFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == want }) {
+			t.Errorf("%q doesn't find %s", words, want.Label())
+		}
+		h.press("esc", "esc")
 	}
 }

@@ -12,8 +12,9 @@ import (
 // it: off for a switch, 24 for a number, and JSON for a list, a table or a
 // theme for each side. name comes back as the list has it. It's checked by
 // reading a file with only that in it, so by just what reading yours does,
-// but for whether there is such a theme.
-func Parse(name, text string) (string, json.RawMessage, error) {
+// but for whether there is such a theme. One inside plugins is what declared
+// says it is, and one it doesn't have is JSON, or else text.
+func Parse(name, text string, declared PluginSettings) (string, json.RawMessage, error) {
 	s, ok := Named(name)
 	if ok {
 		name = s.Name
@@ -47,9 +48,20 @@ func Parse(name, text string) (string, json.RawMessage, error) {
 			return name, nil, err
 		}
 	}
+	if set, there := declared[name]; there {
+		var err error
+		if v, err = set.parse(name, text); err != nil {
+			return name, nil, err
+		}
+	}
 	raw, err := marshal(v)
 	if err != nil {
 		return name, nil, err
+	}
+	if name == "plugins" || strings.HasPrefix(name, "plugins.") {
+		if err := declared.misfit(name, raw); err != nil {
+			return name, nil, err
+		}
 	}
 	if string(raw) == "null" {
 		return name, nil, errors.New("clear it to take it out")
@@ -98,11 +110,17 @@ var atOnce = map[string]bool{
 }
 
 // AsksFirst is whether an agent's change to InOut's own setting called name is
-// put to the user first. Every one is that isn't in atOnce, so a new one is
-// until someone says it needn't be.
-func AsksFirst(name string) bool {
+// put to the user first, to being what it would be and nil when it's taken out.
+// Every one is that isn't in atOnce, so a new one is until someone says it
+// needn't be. Token use asks for anything but low, as that spends the user's
+// plan.
+func AsksFirst(name string, to json.RawMessage) bool {
 	if s, ok := Named(name); ok {
 		name = s.Name
+	}
+	if name == "tokenUse" {
+		var level string
+		return json.Unmarshal(to, &level) != nil || !strings.EqualFold(strings.TrimSpace(level), "low")
 	}
 	return !atOnce[name]
 }

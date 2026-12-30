@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,9 @@ var (
 	errHeldDraft  = errors.New("has something typed and not sent")
 	errHeldAsking = errors.New("is waiting on an answer from the user")
 	errNoPrompt   = errors.New("isn't at a prompt")
+	// errNotKnownIdle is for a Claude that mayBeBusy, which InOut may soon find
+	// at rest (findClaudes).
+	errNotKnownIdle = errors.New("may be in a turn InOut didn't see start")
 )
 
 // typeFor is sendFor without why Enter was left out.
@@ -70,7 +74,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 				why = untypable(tab, text)
 			}
 			if why != nil {
-				err = fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), why)
+				err = fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
 			}
 		}
 		if err != nil {
@@ -79,7 +83,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {
-			done <- answer{err: fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), err)}
+			done <- answer{err: fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), err)}
 			return
 		}
 		done <- answer{noEnter: held}
@@ -258,19 +262,30 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 		return "", err
 	}
 	confirmed = quoted(confirmed)
-	if s.hasYes("close-tab", caller) {
+	about, yes := s.saidYesTo("close-tab", caller)
+	if yes {
 		confirmed = yesInWindow
+	}
+	if using := s.devTabUsers(tab.Record, caller); len(using) > 0 && (!yes || !reflect.DeepEqual(about, any(using))) {
+		if yes {
+			return "", errChangedMeanwhile
+		}
+		return "", needsYes{error: errors.New("others are using the dev server in it")}
 	}
 	if confirmed == "" {
 		if why := s.closeHeld(id, openedBy(from, tab.Record)); why != nil {
-			return "", fmt.Errorf("tab %s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.numberOf(id), why)
+			return "", fmt.Errorf("%s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.calledTab(id), why)
 		}
 	}
-	s.acted(caller, id, "closed", confirmed) // while its record is there
-	answer := s.closesMain(tab.Record)
-	s.tabs.CloseFor(id, s.closedBy(caller))
+	answer := "ok"
+	if s.closeSoon(id, s.closedBy(caller), nil, false, func() {
+		s.acted(caller, id, "closed", confirmed) // while its record is there
+		answer = s.closesMain(tab.Record)
+	}) {
+		return "closing: it's giving its closing answers first, which takes a minute at most. It stays open if the user gives it something else to do meanwhile", nil
+	}
 	if !tab.Record.InBar() || ownKind(tab.Record) {
-		return "closed, and the tab history doesn't keep this kind of tab, so it can't be reopened from there", nil
+		return "closed, and Closed tabs doesn't keep this kind of tab, so it can't be reopened from there", nil
 	}
 	return answer, nil
 }
@@ -318,7 +333,7 @@ func (s *Server) closeHeld(id string, opened bool) error {
 			if claudeState(r) == claude.Working && asking(tab) {
 				return errHeldAsking
 			}
-		case asking(tab), r.Claude != nil && r.Claude.Look != "":
+		case asking(tab), r.Claude != nil && (r.Claude.Look != "" || r.Claude.InChat() != "" || r.Claude.Pending != ""):
 			return errHeldAsking
 		}
 	}

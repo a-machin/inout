@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,9 +36,12 @@ var sendTimeout = 10 * time.Second
 
 // Options says what a holder runs and where it listens.
 type Options struct {
-	ID           string
-	Argv         []string
-	Cwd          string
+	ID   string
+	Argv []string
+	Cwd  string
+	// RealCwd has the program started only when Cwd is still a folder with no
+	// link in its path (see enterReal).
+	RealCwd      bool
 	Env          []string // base environment; programEnv's rules are applied on top
 	Cols, Rows   int
 	Socket       string // where this holder listens
@@ -47,11 +51,32 @@ type Options struct {
 	// build left (see reexec.go): when set, the holder carries on with
 	// that holder's program, pty and socket instead of starting anything.
 	Carried string
+	// Inout is the inout this holder swaps itself for on a reload, and that
+	// the program's editor script runs: not this program, for a small holder.
+	Inout string
+}
+
+// RealCwdEnv, when set, is Options.RealCwd.
+const RealCwdEnv = "INOUT_HOLDER_REAL_CWD"
+
+// enterReal makes dir this process's folder, and fails unless it's then in the
+// folder that path names with no link followed: another can have been put
+// there since the user agreed to a program running in it. What this process
+// starts is in the folder looked at, whatever the path becomes.
+func enterReal(dir string) error {
+	if err := os.Chdir(dir); err != nil {
+		return err
+	}
+	if in, err := RealPath("."); err != nil || in != dir {
+		return fmt.Errorf("%s isn't the folder it was", dir)
+	}
+	return nil
 }
 
 type holder struct {
 	ptmx  *os.File
 	pid   int
+	inout string    // see Options.Inout
 	hello HelloInfo // sent on attach, with Wrapped filled in then
 	ln    *net.UnixListener
 	input *inputQueue // what waits to be written to the pty
@@ -63,10 +88,16 @@ type holder struct {
 
 	mu      sync.Mutex
 	ring    *Ring
+	widths  []Width // At counts every byte ever written to the ring
 	client  *client
 	exited  bool
 	closing bool   // a hangup was sent: the program is on its way out
 	newest  uint64 // seq of the newest connection that has attached
+
+	// first is closed once a server has connected to a holder that was just
+	// started; nil for one carried over from an older build.
+	first     chan struct{}
+	firstOnce sync.Once
 
 	done     chan struct{} // closed once the program has exited and been reaped
 	killOnce sync.Once     // one SIGKILL timer, however many Close frames arrive
@@ -102,12 +133,10 @@ func programEnv(base []string, id, serverSocket string) []string {
 	for _, kv := range base {
 		switch k, v, _ := strings.Cut(kv, "="); k {
 		case "CLAUDE_CODE_PLUGIN_DIRS":
-			// Kept, with InOut's mod added once at the end.
-			if v != "" && slices.Contains(filepath.SplitList(v), pluginDirs) {
-				pluginDirs = v
-			} else if v != "" {
-				pluginDirs = v + string(os.PathListSeparator) + pluginDirs
-			}
+			// Kept, with InOut's mod added once at the end, in place of any
+			// other build's: a Claude with two would be given everything twice.
+			dirs := slices.DeleteFunc(filepath.SplitList(v), claudeplugin.Ours)
+			pluginDirs = strings.Join(append(dirs, pluginDirs), string(os.PathListSeparator))
 			continue
 		case "TERM", "COLORTERM", "FLOATTERM_TAB_ID", "NVIM", "INOUT_TAB_ID", "INOUT_SOCKET":
 			continue
@@ -144,11 +173,21 @@ func Run(o Options) error {
 	defer os.Remove(o.Socket)
 	defer ln.Close()
 
+	// The server has put it there, unless that's another build with another mod.
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		fmt.Fprintf(os.Stderr, "inout hold: couldn't write InOut's Claude mod to %s: %v\n", claudeplugin.Dir(), err)
+	}
 	cmd := exec.Command(o.Argv[0], o.Argv[1:]...)
 	cmd.Dir = o.Cwd
-	inout, _ := os.Executable()
-	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, inout)
+	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, o.Inout)
 	cmd.Env = env
+	if o.RealCwd {
+		if err := enterReal(o.Cwd); err != nil {
+			writeExitFile(o.ExitFile, []byte(`{"code":126}`))
+			return err
+		}
+		cmd.Dir, cmd.Env = "", append(env, "PWD="+o.Cwd) // the holder's own folder now
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(o.Cols), Rows: uint16(o.Rows)})
 	if err != nil {
 		writeExitFile(o.ExitFile, []byte(`{"code":127}`)) // as a shell reports a program it can't run
@@ -156,13 +195,19 @@ func Run(o Options) error {
 	}
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
-		ln: ln.(*net.UnixListener), input: newInputQueue()}
+		ln: ln.(*net.UnixListener), input: newInputQueue(), inout: o.Inout, first: make(chan struct{})}
+	h.noteWidth(o.Cols)
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
 		cmd.Wait()
 		return exitCode(cmd.ProcessState)
 	})
 }
+
+// firstWait is how long a holder whose program ended before any server had
+// connected waits for the one that started it, which looks every 20 ms or, on a
+// busy Mac, a good deal later. Swapped by tests.
+var firstWait = 2 * time.Second
 
 // run serves the program until wait (which reaps it) returns, then writes
 // the exit file and tells the connected server. The caller closes the pty
@@ -183,9 +228,18 @@ func (h *holder) run(o Options, wait func() int) error {
 	}
 	result, _ := json.Marshal(struct {
 		Code int `json:"code"`
-	}{code})
+		PID  int `json:"pid"` // for what it left running, when the server never had it from the hello
+	}{code, h.pid})
 	// The exit file comes first, so a server that gets Exit can clean it up.
 	werr := writeExitFile(o.ExitFile, result)
+	if h.first != nil {
+		// A program that ends at once is over before the server that started
+		// it connects, which then has what it printed and how it ended.
+		select {
+		case <-h.first:
+		case <-time.After(firstWait):
+		}
+	}
 
 	h.mu.Lock()
 	h.exited = true
@@ -302,12 +356,19 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 	h.newest = seq
 	old := h.client
 	h.client = c
+	if h.first != nil {
+		h.firstOnce.Do(func() { close(h.first) })
+	}
 	replay := h.ring.Bytes()
 	hello := h.hello
 	wrapped := h.ring.Wrapped()
 	hello.Wrapped = &wrapped
+	hello.Widths = h.replayWidths()
 	if sz, err := pty.GetsizeFull(h.ptmx); err == nil {
 		hello.Cols, hello.Rows = int(sz.Cols), int(sz.Rows)
+		if n := len(hello.Widths); n > 0 {
+			hello.Widths[n-1].Cols = hello.Cols // the program can have changed it, as stty does
+		}
 	}
 	c.wmu.Lock()
 	h.mu.Unlock()
@@ -320,11 +381,28 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 		err = c.write(Output, replay)
 	}
 	c.wmu.Unlock()
+	handBack(len(replay))
 	if err != nil {
 		h.drop(c)
 		return
 	}
 	go h.serve(c)
+}
+
+// handBackFrom is how much a copy of the output has to be for its memory to be
+// given back at once: Go would otherwise keep it for as long as the tab runs,
+// and each server that connects has a copy made.
+const handBackFrom = 256 << 10
+
+// freeMemory is debug.FreeOSMemory, counted by tests.
+var freeMemory = debug.FreeOSMemory
+
+// handBack gives macOS back what a copy of n bytes of output took, once it's
+// finished with.
+func handBack(n int) {
+	if n >= handBackFrom {
+		go freeMemory()
+	}
 }
 
 func (h *holder) drop(c *client) {
@@ -461,9 +539,41 @@ func (h *holder) foreground() int {
 func (h *holder) resize(cols, rows int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.exited {
-		pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if !h.exited && pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}) == nil {
+		h.noteWidth(cols)
 	}
+}
+
+// noteWidth notes that output from here on is for a pty cols wide, and forgets
+// the widths of output the ring no longer has. Called with mu held, or before
+// anything else has the holder.
+func (h *holder) noteWidth(cols int) {
+	if n := len(h.widths); n > 0 && h.widths[n-1].At == h.ring.written {
+		h.widths = h.widths[:n-1] // nothing came out at that one
+	}
+	if n := len(h.widths); n > 0 && h.widths[n-1].Cols == cols {
+		return
+	}
+	h.widths = append(h.widths, Width{h.ring.written, cols})
+	start := h.ring.Start()
+	for len(h.widths) > 1 && h.widths[1].At <= start {
+		h.widths = h.widths[1:]
+	}
+}
+
+// replayWidths is widths with At counted from the start of what the ring
+// holds. Called with mu held.
+func (h *holder) replayWidths() []Width {
+	start := h.ring.Start()
+	var out []Width
+	for _, w := range h.widths {
+		w.At = max(w.At-start, 0)
+		if n := len(out); n > 0 && out[n-1].At == w.At {
+			out = out[:n-1]
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // info describes the pty's foreground process: its pid, command name and

@@ -57,9 +57,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.secondEnter(k) {
 		return nil
 	}
-	m.notice = ""
+	if m.closeHeldNow(k) {
+		return nil
+	}
+	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	unread := m.answersUnread(k)
+	m.pressed.keyed = true
+	if unread {
+		return nil
+	}
 	if m.keepForAgents(msg) {
 		return nil
 	}
@@ -86,6 +94,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
+	case modeOpened:
+		return m.openedKey(k)
 	case modeAgentPicker:
 		m.agentPickerKey(k)
 		return nil
@@ -95,8 +105,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePluginList:
 		m.pluginListKey(k, msg.Text)
 		return nil
-	case modeThemes:
-		return m.themesKey(k, msg.Text)
 	case modePins:
 		return m.pinsKey(k)
 	case modePluginPopup:
@@ -108,12 +116,21 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeRename:
 		switch m.input.Feed(k, msg.Text) {
 		case Accepted:
-			if name := strings.TrimSpace(m.input.Value()); name != "" {
+			typed, refused := m.input.Value(), ""
+			if m.carrying != nil {
+				refused = m.setCarry(typed)
+			} else if m.budgeting != "" {
+				refused = m.setBudget(m.budgeting, typed)
+			} else if name := strings.TrimSpace(m.input.Value()); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
 			}
-			m.mode, m.input = modeTab, nil
+			if refused != "" {
+				m.refused = refusal{typed, refused}
+				return nil
+			}
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		case Cancelled:
-			m.mode, m.input = modeTab, nil
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		}
 		return nil
 	case modeSplitSide:
@@ -122,6 +139,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeArrange:
 		m.arrangeKey(k)
 		return nil
+	case modeGrab:
+		cmd := m.grabKey(k)
+		if m.mode == modeGrab {
+			m.nowTyping(k) // as in copy mode
+		}
+		return cmd
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
@@ -130,7 +153,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		if !ok {
 			if k != "esc" { // esc is how you let go of the prefix
-				m.notice = "Prefix then " + k + " does nothing"
+				m.notice = shortKey(m.keymap.Prefix()) + " " + shortKey(k) + " does nothing. " + m.keyOr(keys.Help) + " shows every key"
 			}
 			return nil
 		}
@@ -227,7 +250,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 
 // startPrefix goes into prefix mode, with the key popup after its delay.
 func (m *Model) startPrefix() tea.Cmd {
-	m.mode = modePrefix
+	m.mode, m.pastPrefix = modePrefix, m.past == pastOn
 	m.prefixSeq++
 	if m.set.KeyPopup.DelayMs <= 0 {
 		m.popupShown = true
@@ -254,7 +277,9 @@ func (m *Model) keepsScroll(k string) bool {
 		return k == m.keymap.Prefix() || jumps || ok && (a == keys.CopyMode || m.toSide(a))
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
-		return ok && (a == keys.CopyMode || m.toSide(a))
+		return ok && (a == keys.CopyMode || a == keys.Grab || m.toSide(a))
+	case modeGrab:
+		return true // they're on the rows Ash is reading
 	}
 	return false
 }
@@ -274,16 +299,7 @@ func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
 	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
-	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
-}
-
-// sendTo sends a key or paste to tab id, "" for the focused terminal.
-func (m *Model) sendTo(id string, msg protocol.Message) {
-	if id == "" {
-		m.toTerm(msg)
-		return
-	}
-	m.toTab(id, msg)
+	m.toProgram(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both
@@ -334,6 +350,10 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if a == keys.Rewind {
+		notice := m.notice
+		defer func() { m.rewindStarted(notice) }()
+	}
 	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}
@@ -361,7 +381,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		case a == keys.CloseTab:
 			return m.CloseFloat()
-		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case (a == keys.CopyMode || a == keys.Grab || a == keys.Rewind) && m.openTabFloat() != nil, a == keys.MoveTab && picker:
 		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
@@ -407,6 +427,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.togglePage(lrOverview)
 	case keys.CatchUp:
 		return m.togglePage(lrCatchUp)
+	case keys.Away:
+		return m.openAway()
+	case keys.WhoWaits:
+		return m.toggleWhoWaits()
 	case keys.PrevSession:
 		return m.previousSession()
 	case keys.NextPlace:
@@ -433,12 +457,26 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.renameTab(at)
 	case keys.ClearAgentNotes:
 		return m.clearAgentNotes(m.aboutTab())
+	case keys.EndWait:
+		return m.endWaits(m.aboutTab(), "")
 	case keys.ReloadTab:
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
 	case keys.CarryOn:
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
+	case keys.FinishUp:
+		return m.finishUp()
+	case keys.StartGoes:
+		return m.startGoes()
+	case keys.CompareGoes:
+		return m.compareGoes()
+	case keys.CarryOnAt:
+		m.askCarry()
+	case keys.UsageBudget:
+		m.askBudget()
+	case keys.ClosingQuestions:
+		m.askClosing(m.aboutTab())
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made
@@ -481,18 +519,29 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return tea.Quit
 	case keys.QuitAll:
 		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
-			"stop everything", "cancel", func() tea.Cmd {
+			"stop everything", "keep it", func() tea.Cmd {
 				m.send(protocol.Message{Type: protocol.TypeShutdown})
 				m.shell.list.quit(m)
 				return tea.Quit
 			})
 	case keys.CopyMode:
 		m.startCopy()
+	case keys.Rewind:
+		m.startRewind()
+	case keys.Grab:
+		m.startGrab()
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Zoom:
 		m.stopSlide()
+		had := m.shellLayout().Mode
 		m.zoomed = !m.zoomed
+		if m.zoomed && !m.zoomSaid && m.shellLayout().Mode != had {
+			m.zoomSaid = true // once a window: after that they know
+			m.notice = m.columnsHidden()
+		} else if m.notice == m.columnsHidden() {
+			m.notice = ""
+		}
 		m.refocus()   // zoomed, the columns go
 		m.takeSides() // as for a resize
 		m.syncShow()
@@ -518,6 +567,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.FocusProject:
+		m.focusProject()
+	case keys.LeaveFocus:
+		m.leaveFocus()
+	case keys.GroupByStage:
+		m.groupByStage()
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {
@@ -544,7 +599,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectSettings:
 		return m.openProjectSettings(m.pageProject())
 	case keys.Themes:
-		m.openThemes()
+		return m.openThemes()
 	case keys.ReopenTab:
 		m.askReopen("")
 	case keys.Pins:
@@ -560,11 +615,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		}})
 	case keys.SaveSetup:
-		m.setupTab("save")
+		return m.openPlaceOn(settingRow{key: saveSetupKey}.id(), true)
 	case keys.LoadSetup:
-		m.setupTab("load")
+		return m.openPlaceOn(settingRow{key: loadSetupKey}.id(), true)
 	case keys.UndoSetup:
-		m.setupTab("undo")
+		return m.openPlaceOn(settingRow{key: undoSetupKey}.id(), true)
 	}
 	return nil
 }
@@ -611,7 +666,7 @@ func (m *Model) closeTab(at int) {
 			if tab.Kind == "notes" {
 				it = "them"
 			}
-			m.notice += ". " + key + " starts " + it + " again"
+			m.notice += ". " + shortPrefixKey(key) + " starts " + it + " again"
 		}
 		return
 	}
@@ -619,7 +674,7 @@ func (m *Model) closeTab(at int) {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
 	}
-	if !tab.Running {
+	if !tab.Running || closesSoon(tab) {
 		close()
 		return
 	}
@@ -639,6 +694,7 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	} else if startedAgent(tab) {
 		body = "Its program stops. " + agentCarriesOn
 	}
+	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
@@ -650,7 +706,7 @@ func (m *Model) reloadTab(at int) {
 		return
 	}
 	tab := m.tabs[at]
-	m.askReload(tab, "Reload tab "+strconv.Itoa(m.tabNumber(tab.ID))+"?", false)
+	m.askReload(tab, "Update tab "+strconv.Itoa(m.tabNumber(tab.ID))+" to the newest InOut?", false)
 }
 
 // askReload is reloadTab for tab, with title as its question. plugins is
@@ -671,7 +727,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	} else if startedAgent(tab) && tab.OldHolder {
 		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
-	m.ask(title, body, "reload", "keep it", func() tea.Cmd {
+	m.ask(title, body, "update it", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -702,7 +758,7 @@ func (m *Model) reloadAll() {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "cancel", func() tea.Cmd {
+	m.ask("Update "+count+" to the newest InOut?", upperFirst(what)+".", "update them", "not now", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})
@@ -724,7 +780,7 @@ func (m *Model) renameTab(at int) {
 		return
 	}
 	m.mode = modeRename
-	m.renaming = m.tabs[at].ID
+	m.renaming, m.budgeting, m.carrying, m.refused = m.tabs[at].ID, "", nil, refusal{}
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 
@@ -746,20 +802,11 @@ func upperFirst(s string) string {
 // already being typed can't answer it, then y says yes, n and Esc say no and
 // anything else does nothing.
 func (m *Model) confirmKey(k string) tea.Cmd {
-	if m.now().Sub(m.confirm.shown) < offerArm {
+	if m.confirm.asked != "" {
+		m.askKey(k)
 		return nil
 	}
-	if m.confirm.asked != "" {
-		switch k {
-		case "y":
-			m.answerAsk("y")
-		case "n", "esc":
-			m.answerAsk("n")
-		case "v":
-			if c := m.confirm; c.other != "" {
-				c.body, c.other = c.other, c.body
-			}
-		}
+	if m.now().Sub(m.confirm.shown) < offerArm {
 		return nil
 	}
 	switch k {

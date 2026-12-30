@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
@@ -244,7 +245,7 @@ func (m *Model) newer() string {
 	case r.done():
 		return "A newer run, " + clean(r.ID) + ", is ready. It shows once your marks here are applied or taken off."
 	case r.State == "failed":
-		s := "The run that started " + whenOf(r.Started) + " failed"
+		s := "The run that started " + whenOf(r.Started) + " " + improve.EndedAs(r.Error)
 		if r.Error != "" {
 			s += ": " + clean(r.Error)
 		}
@@ -339,7 +340,7 @@ func (m *Model) title(r *Run) string {
 		parts = append(parts, "all decided")
 	}
 	right := strings.Join(parts, " · ") + " "
-	name, date := " Weekly improvements "+clean(r.ID), ""
+	name, date := " Weekly suggestions "+clean(r.ID), ""
 	if r.Finished != "" {
 		date = " · ready " + whenOf(r.Finished)
 	}

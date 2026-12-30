@@ -48,6 +48,9 @@ type settingsAsked struct {
 
 const looksSecret = "something in it looks like a password or key"
 
+// promptText is why an always-there project's prompt isn't shown.
+const promptText = "a prompt with a word like password, key or token in it isn't shown, as InOut can't tell which words are the password"
+
 // listedChanges is how many changes the list gives.
 const listedChanges = 20
 
@@ -205,6 +208,16 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		if a.Value != nil {
 			text, did = *a.Value, "set "
 		}
+		if a.IfEmpty { // before the user is asked about it for nothing
+			if own, err := s.projectRaw(p, a.Name); err != nil {
+				return nil, err
+			} else if own != nil {
+				return nil, errSetAlready
+			}
+		}
+		if err := s.askBudgetChange(ask, p, a.Name, a.Value, nil); err != nil {
+			return nil, err
+		}
 		var c settingslog.Change
 		if a.IfEmpty {
 			c, err = noted(s.fillProjectSetting(p.ID, a.Name, text, who))
@@ -308,6 +321,23 @@ func (s *Server) projectRaw(p work.Project, name string) (json.RawMessage, error
 	return settings.RawValue(paths.ProjectSettings(p.ID), name)
 }
 
+// projectSettingLabel is what a project's page in Settings calls its setting
+// name.
+func projectSettingLabel(name string) string {
+	switch name {
+	case "name":
+		return "Name"
+	case "repo":
+		return "Git repo"
+	}
+	for _, one := range settings.ProjectList() {
+		if one.Name == name {
+			return one.Label
+		}
+	}
+	return name
+}
+
 // askForProject asks the user about moves, one change to p's settings, from a
 // session that isn't in p. same is that it would change nothing, so it wasn't
 // asked about and isn't to be made.
@@ -342,13 +372,13 @@ func (s *Server) askForProject(p work.Project, moves []settings.Move, ask asker)
 			}
 			part := "Now: " + oldValue(d, m.Name, was[i], "not set") + "\nIt would be: " + newValue(d, m.Name, m.To, "not set", whole)
 			if i > 0 {
-				part = "This changes with it: " + m.Name + "\n" + part
+				part = "This changes with it: " + projectSettingLabel(m.Name) + "\n" + part
 			}
 			parts = append(parts, part)
 		}
 		return strings.Join(parts, "\n\n")
 	}
-	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", moves[0].Name, claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
+	q := questionArgs{Title: fmt.Sprintf("Change %q in the settings of %s?", projectSettingLabel(moves[0].Name), claude.OneLine(p.Name)), Yes: "change it", Body: says(false)}
 	if whole := says(true); whole != q.Body {
 		q.Whole = whole
 	}
@@ -411,13 +441,19 @@ func (s *Server) projectAnswer(id, name string, made changeMade) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, Problems: problemTexts(s.projectSettings(p.ID)), changeMade: made}
+	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, changeMade: made}
+	for _, problem := range s.projectSettings(p.ID).Problems {
+		out.Problems = append(out.Problems, setupfile.ProblemSaid(problem))
+	}
 	for _, v := range s.settingsOf(p) {
 		if name == "" || v.Name == name {
 			if made != (changeMade{}) {
 				v.About = ""
 			}
-			if raw, err := settings.Raw(v.Value.Value); err == nil && setupfile.LooksSecret(v.Name, raw) {
+			if slices.ContainsFunc([]any{v.Value.Value, v.Main, v.Project}, func(one any) bool { // the main one can be, and not the project's
+				raw, err := settings.Raw(one)
+				return err == nil && setupfile.LooksSecret(v.Name, raw)
+			}) {
 				v.Value.Value, v.Main, v.Project, v.NotShown = nil, nil, nil, looksSecret
 			}
 			out.Settings = append(out.Settings, v)
@@ -468,12 +504,21 @@ func (s *Server) ownSettings(a settingsAsked, who by, ask asker) (any, error) {
 		if _, err := ownName(a.Name); err != nil {
 			return nil, err
 		}
-		name, to, err := settings.Parse(a.Name, *a.Value)
+		name, to, err := settings.Parse(a.Name, *a.Value, c.Declared)
 		if err != nil {
 			return nil, err
 		}
 		if twice(to) {
 			return nil, fmt.Errorf("a name is in that value for %s twice, and only one would count", name)
+		}
+		if name == "standingProjects" {
+			was, err := settings.RawValue(s.settingsFile, name)
+			if err != nil {
+				return nil, err
+			}
+			if setupfile.OverHiddenPrompt(was, to) {
+				return nil, errors.New("one of those projects has a prompt that wasn't shown to you, and this would write over it: give it a new prompt, or the user can make the change in Settings")
+			}
 		}
 		if name == "theme" {
 			if err := s.themesThere(to); err != nil {
@@ -520,7 +565,7 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 		case settingslog.Returns(settings.Move{Name: name}, had, d):
 			names = append(names, name)
 		default:
-			stay = append(stay, visible(name))
+			stay = append(stay, setupfile.Said(visible(name)))
 		}
 	}
 	for _, v := range settings.List() {
@@ -539,12 +584,12 @@ func (s *Server) clearSettings(who by, ask asker) (any, error) {
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		var its map[string]json.RawMessage
 		if json.Unmarshal(plugins[id], &its) != nil {
-			stay = append(stay, visible("plugins."+id))
+			stay = append(stay, setupfile.Said(visible("plugins."+id)))
 			continue
 		}
 		for _, key := range slices.Sorted(maps.Keys(its)) {
 			if strings.Contains(id+key, ".") { // a name with one can't be said
-				stay = append(stay, visible("plugins."+id+"."+key))
+				stay = append(stay, setupfile.Said(visible("plugins."+id+"."+key)))
 				continue
 			}
 			add("plugins." + id + "." + key)
@@ -606,7 +651,7 @@ func ownName(name string) (string, error) {
 	if strings.Count(name, ".") == 1 { // a whole plugin's
 		any = "{}"
 	}
-	name, _, err := settings.Parse(name, any) // one inside plugins
+	name, _, err := settings.Parse(name, any, nil) // one inside plugins
 	return name, err
 }
 
@@ -619,7 +664,7 @@ func (s *Server) withoutModel(c *settingslog.Change) error {
 			return err
 		}
 		if _, _, err := agent.Open(paths.Agents()).Get(id); id != "" && err != nil {
-			return err
+			return errors.New(setupfile.FileWhy(paths.ConfigDir(), "agent", id, err))
 		}
 	}
 	was, err := settings.RawValue(s.settingsFile, "agent")
@@ -638,7 +683,7 @@ func (s *Server) themesThere(to json.RawMessage) error {
 	}
 	for _, light := range []bool{true, false} {
 		if _, err := theme.Load(s.themeDir(), c.For(light)); err != nil {
-			return err
+			return errors.New(setupfile.FileWhy(s.themeDir(), "theme", c.For(light), err))
 		}
 	}
 	return nil
@@ -651,7 +696,9 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 	was := make([]json.RawMessage, len(moves))
 	var parts, wholes, shorts []string
 	var one settings.Setting
+	costs := ""                                // what those that spend the user's plan say of it
 	asks, text, secret := always, false, false // the last two are why it can't be undone
+	var prompts []string                       // whose, that aren't shown, would go
 	for i, m := range moves {
 		var err error
 		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
@@ -660,13 +707,19 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		if settings.SameValue(was[i], m.To) {
 			continue
 		}
-		asks = asks || settings.AsksFirst(m.Name)
+		asks = asks || settings.AsksFirst(m.Name, m.To)
+		if m.Name == "standingProjects" {
+			prompts = setupfile.HiddenPromptsGone(was[i], m.To)
+		}
 		set, known := settings.Named(m.Name)
-		label := visible(m.Name)
+		label := setupfile.Said(visible(m.Name)) // a name in the file can be one too
 		if known {
 			label = fmt.Sprintf("%s (%s)", set.Label, m.Name)
 		}
 		one = set
+		if known && set.Costs && settings.SameValue(m.To, json.RawMessage("true")) {
+			costs += "\n\n" + set.Label + ": " + set.About
+		}
 		part, whole := label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, false), label+"\n"+wasAndWouldBe(d, m.Name, was[i], m.To, true)
 		if !settingslog.Keeps(settings.Move{Name: m.Name, From: was[i], To: m.To}, d) {
 			text, secret = text || aPluginsSetting(m.Name), secret || !aPluginsSetting(m.Name)
@@ -697,12 +750,18 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 			q.Body, q.Whole = q.Body+"\n\n"+one.About, q.Whole+"\n\n"+one.About
 		}
 	}
+	if len(parts) > 1 {
+		q.Body, q.Whole = q.Body+costs, q.Whole+costs
+	}
 	kept := ""
+	if len(prompts) > 0 {
+		kept = "\n\nThis takes away the prompt " + strings.Join(prompts, " and the one ") + " has now, which isn't shown as it may have a password in it."
+	}
 	switch {
 	case secret:
-		kept = "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
+		kept += "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
 	case text:
-		kept = "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
+		kept += "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
 	}
 	q.Body, q.Whole = q.Body+kept, q.Whole+kept
 	if q.Whole == q.Body {
@@ -739,7 +798,7 @@ func wasAndWouldBe(d settings.PluginSettings, name string, was, to json.RawMessa
 			if settings.SameValue(before[key], after[key]) {
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", visible(key), oldValue(d, name+"."+key, before[key], "not there now"),
+			lines = append(lines, fmt.Sprintf("%s: %s, and would be %s", setupfile.Said(visible(key)), oldValue(d, name+"."+key, before[key], "not there now"),
 				newValue(d, name+"."+key, after[key], "taken out", whole)))
 		}
 		return strings.Join(lines, "\n")
@@ -845,7 +904,7 @@ func (s *Server) newMistakes(c settingslog.Change) error {
 	}
 	for _, text := range mistakes(next) {
 		if !slices.Contains(before, text) {
-			return errors.New(text)
+			return errors.New(setupfile.Said(text))
 		}
 	}
 	return nil
@@ -863,7 +922,7 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 	set, err := settings.Load(s.settingsFile)
 	out := ownSettingsAnswer{Settings: []ownSetting{}, changeMade: made}
 	for _, p := range set.Problems {
-		out.Problems = append(out.Problems, p.Error())
+		out.Problems = append(out.Problems, setupfile.ProblemSaid(p))
 	}
 	if err != nil && len(out.Problems) == 0 {
 		return nil, err
@@ -873,7 +932,7 @@ func (s *Server) ownAnswer(name string, made changeMade) (any, error) {
 			continue
 		}
 		raw, _ := settings.RawValue(s.settingsFile, v.Name)
-		row := ownSetting{Name: v.Name, Label: v.Label, Value: v.Value(set), Set: raw != nil, AsksFirst: settings.AsksFirst(v.Name)}
+		row := ownSetting{Name: v.Name, Label: v.Label, Value: v.Value(set), Set: raw != nil, AsksFirst: settings.AsksFirst(v.Name, nil)}
 		row.hide(d, raw)
 		if name != "" && made == (changeMade{}) {
 			row.About, row.Applies = v.About, string(v.Applies)
@@ -934,18 +993,31 @@ func showable(d settings.PluginSettings, name string, raw json.RawMessage) (safe
 		if setupfile.LooksSecret(name, raw) {
 			return nil, looksSecret
 		}
+		if name == "standingProjects" {
+			safe, hidden := setupfile.StandingSaid(raw)
+			if hidden {
+				return safe, promptText
+			}
+			return safe, ""
+		}
 		return raw, ""
 	}
 	const pluginText = "only a switch, a number or a choice of a plugin's is shown, and changing any other can't be undone"
 	var table map[string]json.RawMessage
 	if !insideAPlugin(name) && !twice(raw) && json.Unmarshal(raw, &table) == nil && table != nil {
-		for key, v := range table {
+		hidden := 0 // how many names are
+		for key, v := range maps.Clone(table) {
 			part, left := showable(d, name+"."+key, v)
 			if left != "" {
 				why = pluginText
 			}
 			if part == nil {
 				part, _ = settings.Raw(notShown)
+			}
+			delete(table, key)
+			if setupfile.Said(key) != key {
+				why, hidden = pluginText, hidden+1
+				key = fmt.Sprintf("name %d, %s", hidden, setupfile.NotSaid)
 			}
 			table[key] = part
 		}
@@ -1090,6 +1162,11 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 		if err != nil {
 			return nil, err
 		}
+		if !c.Undone {
+			if err := s.askBudgetChange(ask, p, c.Name, nil, c.From); err != nil {
+				return nil, err
+			}
+		}
 		back, err := noted(s.undoForProjectAs(p.ID, c, who))
 		if err != nil {
 			return nil, err
@@ -1102,6 +1179,9 @@ func (s *Server) undoSetting(r store.TabRecord, id string, who by, ask asker) (a
 	if !c.Undone && !c.Hidden { // else Undo says why not
 		back := append([]settings.Move{c.Move}, c.With...)
 		for i, m := range back {
+			if !aPluginsSetting(m.Name) && !settingslog.Keeps(m, s.declared()) {
+				return nil, errors.New("that change can't be undone, as what was there looks like it has a password in it, and InOut doesn't keep those now")
+			}
 			back[i].From, back[i].To = m.To, m.From
 			now, err := settings.RawValue(s.settingsFile, m.Name)
 			if err != nil {

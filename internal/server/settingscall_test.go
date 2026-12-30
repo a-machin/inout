@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
 // ownServer is a harnessServer with a settings file of its own that has text.
@@ -614,5 +618,231 @@ func TestTurningOffASafeguardAsks(t *testing.T) {
 	}
 	if _, asked, fail = ownCall(t, srv, ids["agent"], askNo, settingsAsked{Undo: on.Change}); len(asked) != 1 || fail == "" || inFile(t, srv, "stopPkill") != "" {
 		t.Errorf("undoing it gave %+v, %q", asked, fail)
+	}
+}
+
+// On is a switch's true, and not a new text of 2 characters. What doesn't fit is
+// refused before anyone is asked.
+func TestAPluginsSwitchTakesOnAndOff(t *testing.T) {
+	srv, _, ids := ownServer(t, `{}`, "agent")
+	withTally(t, srv)
+	got, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "plugins.tally.loud", Value: value("on")})
+	if fail != "" || len(asked) != 1 || !strings.Contains(asked[0].Body, "It would be: true") || asked[0].Whole != "" || inFile(t, srv, "plugins.tally.loud") != "true" || got.Change == "" {
+		t.Errorf("on asked %+v and gave %+v, %q", asked, got, fail)
+	}
+	for name, v := range map[string]string{"plugins.tally.loud": "made-up-word", "plugins.tally.limit": "10", "plugins.tally.mode": "made-up-word", "plugins.tally": `{"loud": "on"}`} {
+		if _, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: name, Value: value(v)}); fail == "" || len(asked) != 0 || strings.Contains(fail, "made-up-word") {
+			t.Errorf("%s as %s asked %+v, %q", name, v, asked, fail)
+		}
+	}
+}
+
+// A password in one of InOut's own settings is never in an answer, an error,
+// a question, the list of changes or the log.
+func TestAPasswordInASettingIsNeverSaid(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	srv, _, ids := ownServer(t, `{"edit": ["env", "NOTES_TOKEN=Madeup-1", "vi"], "view": ["less", "--password", "Madeup-2"], "shell": "PGPASS=Madeup-3 zsh",
+		"standingProjects": [{"name": "Garden", "prompt": "The password: Madeup-4"}]}`, "agent")
+	said := ""
+	call := func(a settingsAsked) (ownSettingsAnswer, string) {
+		t.Helper()
+		got, asked, fail := ownCall(t, srv, ids["agent"], askYes, a)
+		out, _ := json.Marshal(got)
+		shown, _ := json.Marshal(asked)
+		said += fmt.Sprintf("%+v: %s, %s, %s\n", a.Name, out, shown, fail)
+		return got, fail
+	}
+	call(settingsAsked{})
+	for name, v := range map[string]string{"edit": `["vi"]`, "view": `["less"]`, "shell": "zsh", "standingProjects": `[]`} {
+		call(settingsAsked{Name: name})
+		call(settingsAsked{Name: name, Value: value(`{"not": "right"`)})
+		got, _ := call(settingsAsked{Name: name, Value: value(v)})
+		call(settingsAsked{Undo: got.Change})
+		call(settingsAsked{Name: name, Clear: true})
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	must(t, err)
+	out, _ := json.Marshal(list)
+	changes, _ := os.ReadFile(paths.SettingChanges())
+	for what, text := range map[string]string{"what's said": said, "the list": string(out), "the list's file": string(changes), "the log": logged.String()} {
+		if strings.Contains(text, "Madeup") {
+			t.Errorf("%s has one:\n%s", what, text)
+		}
+	}
+	if !strings.Contains(said, looksSecret) {
+		t.Errorf("nothing was held back:\n%s", said)
+	}
+}
+
+// Nor in what's wrong with one, the name of an entry, or what a project has in
+// place of the main one.
+func TestAPasswordInAMistakeIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"prefix": "sk-Madeup-12345678", "API_TOKEN=Madeup-1": true, "model": "sk-Madeup-22345678", "contextWindows": {"sk-Madeup-32345678": 1000000}, "notifications": {"sound": "sk-Madeup-42345678"},
+		"plugins": {"tally": {"token: Madeup-5": 1}}}`, "agent")
+	withTally(t, srv)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	must(t, err)
+	must(t, os.MkdirAll(srv.themeDir()+"/themes", 0o700))
+	must(t, os.WriteFile(srv.themeDir()+"/themes/mine.json", []byte(`{"extends": "nord", "colours": {"accent": "sk-Madeup-62345678"}}`), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{}, {Name: "prefix"}, {Name: "contextWindows"}, {Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "contextWindows", Value: value(`{}`)}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	for _, raw := range []string{`{"project": "` + p.ID + `", "name": "model", "value": "opus"}`, `{"project": "` + p.ID + `"}`} {
+		got, err := srv.settingsCall(ids["harness"], []byte(raw), nil)
+		out, _ := json.Marshal(got)
+		said += string(out) + fmt.Sprint(err) + "\n"
+	}
+	if strings.Contains(said, "Madeup") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "what's wrong is "+setupfile.NotSaid) {
+		t.Errorf("nothing is said to be wrong:\n%s", said)
+	}
+}
+
+// Nor the first letter of a file that can't be read, a name with nothing in
+// it, or what a change noted by an older InOut had.
+func TestAPasswordInAnOddPlaceIsNeverSaid(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"edit": ["vi"], "keys": {"ghp_Madeup1234567890.x": "ctrl+x"},
+		"plugins": {"ghp_Madeup2234567890": {}, "ghp_Madeup3234567890": {}, "tally": {"ghp_Madeup4234567890": null}}}`, "agent")
+	withTally(t, srv)
+	for _, dir := range []string{srv.themeDir() + "/themes", paths.Agents()} {
+		must(t, os.MkdirAll(dir, 0o700))
+		must(t, os.WriteFile(dir+"/mine.json", []byte(`{"extends": "nord", "apiKey": Madeup-5}`), 0o600))
+	}
+	old := settingslog.Change{ID: "s1", At: time.Now(), Move: settings.Move{Name: "edit", From: json.RawMessage(`["env", "GPG_PASSPHRASE=Madeup-6", "vi"]`), To: json.RawMessage(`["vi"]`)}}
+	line, err := json.Marshal(old)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Dir(paths.SettingChanges()), 0o700))
+	must(t, os.WriteFile(paths.SettingChanges(), append(line, '\n'), 0o600))
+	said := ""
+	for _, a := range []settingsAsked{{Name: "plugins"}, {Name: "theme", Value: value("mine")}, {Name: "agent", Value: value("mine")}, {Name: "prefix", Value: value("ctrl+x")}, {Undo: "s1"}} {
+		got, asked, fail := ownCall(t, srv, ids["agent"], askNo, a)
+		out, _ := json.Marshal([]any{got, asked})
+		said += string(out) + fail + "\n"
+	}
+	if strings.Contains(said, "Madeup") || strings.Contains(said, "'M'") {
+		t.Errorf("one is said:\n%s", said)
+	}
+	if !strings.Contains(said, "name 2, not shown") || !strings.Contains(said, "can't be undone, as what was there") {
+		t.Errorf("a name went, or the old change isn't known:\n%s", said)
+	}
+}
+
+// A prompt with a word like password in it isn't shown at all, as there are too
+// many ways to write one down. The rest of the setting is.
+func TestAnAlwaysThereProjectsPromptIsntShownWhenItMentionsAPassword(t *testing.T) {
+	for _, prompt := range []string{`"prompt": "Log in with the password Madeup-1"`, `"prompt": "Use token Madeup-1 there"`, `"prompt": "log in with the pass\u0077ord Madeup-1"`,
+		`"Prompt": "Log in with the password Madeup-1"`, `"promt": "Log in with the password Madeup-1"`, `"prompt": ["the password", "Madeup-1"]`,
+		`"prompt": "Log in with the password Madeup-1", "prompt": "Weed it."`} {
+		srv, _, ids := ownServer(t, `{"standingProjects": [{"name": "Garden", "cwd": "/tmp", `+prompt+`}, {"name": "Kitchen", "prompt": "Wash up."}]}`, "agent")
+		for _, a := range []settingsAsked{{}, {Name: "standingProjects"}} {
+			got, _, fail := ownCall(t, srv, ids["agent"], askNo, a)
+			out, _ := json.Marshal(got)
+			if fail != "" || strings.Contains(string(out), "Madeup") {
+				t.Errorf("%s is said (%s):\n%s", prompt, fail, out)
+			}
+			if !strings.Contains(string(out), "Garden") || !strings.Contains(string(out), "Wash up.") {
+				t.Errorf("the rest isn't, with %s:\n%s", prompt, out)
+			}
+		}
+	}
+	// One that isn't laid out as it should be isn't shown at all.
+	srv, _, ids := ownServer(t, `{"standingProjects": {"name": "Garden", "prompt": "Log in with the password Madeup-1"}}`, "agent")
+	got, _, _ := ownCall(t, srv, ids["agent"], askNo, settingsAsked{Name: "standingProjects"})
+	if out, _ := json.Marshal(got); strings.Contains(string(out), "Madeup") {
+		t.Errorf("said: %s", out)
+	}
+}
+
+// Nor in the list of changes, and an agent that gives back what it was shown
+// doesn't write that over the prompt.
+func TestAPromptNotShownIsKept(t *testing.T) {
+	const was = `[{"name": "Garden", "prompt": "Log in with the password Madeup-1"}]`
+	srv, _, ids := ownServer(t, `{"standingProjects": `+was+`}`, "agent")
+	call := func(a settingsAsked) (ownSettingsAnswer, []questionArgs, string) {
+		t.Helper()
+		return ownCall(t, srv, ids["agent"], askYes, a)
+	}
+	got, _, _ := call(settingsAsked{Name: "standingProjects"})
+	shown, _ := json.Marshal(got.Settings[0].Value)
+	if _, asked, fail := call(settingsAsked{Name: "standingProjects", Value: value(string(shown))}); !strings.Contains(fail, "wasn't shown") || len(asked) > 0 {
+		t.Errorf("what was shown, given back: %q, asked %+v", fail, asked)
+	}
+	for what, v := range map[string]string{
+		"the first letter as its number": strings.Replace(string(shown), "not shown", `\u006eot shown`, 1),
+		"the prompt left out":            `[{"name": "Garden"}, {"name": "Kitchen"}]`,
+		"a space after its name":         `[{"name": "Garden "}]`,
+		"its name in capitals":           `[{"Name": "GARDEN"}]`,
+		"an empty prompt":                `[{"name": "Garden", "prompt": " "}]`,
+		"a prompt that's null":           `[{"name": "Garden", "prompt": null}]`,
+	} {
+		if _, asked, fail := call(settingsAsked{Name: "standingProjects", Value: value(v)}); !strings.Contains(fail, "wasn't shown") || len(asked) > 0 {
+			t.Errorf("%s: %q, asked %+v", what, fail, asked)
+		}
+	}
+	if now, err := settings.RawValue(srv.settingsFile, "standingProjects"); err != nil || !settings.SameValue(now, json.RawMessage(was)) {
+		t.Errorf("it's now %s (%v)", now, err)
+	}
+	got, _, fail := call(settingsAsked{Name: "standingProjects", Value: value(`[{"name": "Garden", "prompt": "Weed it."}]`)})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	must(t, err)
+	if out, _ := json.Marshal([]any{list, got}); strings.Contains(string(out), "Madeup") || !strings.Contains(string(out), "Weed it.") {
+		t.Errorf("the changes: %s", out)
+	}
+	if _, _, fail := call(settingsAsked{Undo: got.Change}); fail != "" {
+		t.Errorf("putting it back: %s", fail)
+	}
+	if now, _ := settings.RawValue(srv.settingsFile, "standingProjects"); !settings.SameValue(now, json.RawMessage(was)) {
+		t.Errorf("put back it's %s", now)
+	}
+}
+
+// Whoever says yes is told whose prompt goes, as the old value doesn't show it.
+func TestTheQuestionSaysWhosePromptGoes(t *testing.T) {
+	const garden, shed = `{"name": "Garden", "prompt": "Log in with the password Madeup-1"}`, `{"name": "Shed", "prompt": "Tidy up."}`
+	for what, c := range map[string]struct {
+		a    settingsAsked
+		goes bool
+	}{
+		"renamed":           {settingsAsked{Value: value(`[{"name": "Allotment"}, ` + shed + `]`)}, true},
+		"taken out":         {settingsAsked{Value: value(`[` + shed + `]`)}, true},
+		"a new prompt":      {settingsAsked{Value: value(`[{"name": "garden ", "prompt": "Weed it."}, ` + shed + `]`)}, true},
+		"cleared":           {settingsAsked{Clear: true}, true},
+		"another's changed": {settingsAsked{Value: value(`[` + garden + `, {"name": "Shed", "prompt": "Sweep."}]`)}, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, _, ids := ownServer(t, `{"standingProjects": [`+garden+`, `+shed+`]}`, "agent")
+			c.a.Name = "standingProjects"
+			_, asked, fail := ownCall(t, srv, ids["agent"], askNo, c.a)
+			if len(asked) != 1 {
+				t.Fatalf("asked %+v, %q", asked, fail)
+			}
+			if got := strings.Contains(asked[0].Body, "takes away the prompt Garden has now"); got != c.goes || strings.Contains(asked[0].Body, "prompt Shed") {
+				t.Errorf("asked %q", asked[0].Body)
+			}
+		})
+	}
+}
+
+// A prompt that's there twice is in the list of changes as it's written in the
+// file, and only the last would be read.
+func TestAPromptThereTwiceIsntInTheListOfChanges(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup-1", "prompt": "Weed it."}]}`, "agent")
+	if _, _, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "standingProjects", Value: value(`[{"name": "Garden", "prompt": "Dig."}]`)}); fail != "" {
+		t.Fatal(fail)
+	}
+	list, err := srv.settingsCall(ids["agent"], []byte(`{"changes": true}`), nil)
+	must(t, err)
+	if out, _ := json.Marshal(list); strings.Contains(string(out), "Madeup") || !strings.Contains(string(out), "Dig.") {
+		t.Errorf("the changes: %s", out)
 	}
 }

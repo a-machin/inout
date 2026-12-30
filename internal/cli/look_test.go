@@ -76,6 +76,7 @@ func TestLookFails(t *testing.T) {
 		"floatterm tab":  {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, notInTab},
 		"no server":      {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3"}, fmt.Errorf("%w (dial)", client.ErrNoServer), notTaken},
 		"server refused": {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3"}, errors.New("no such tab"), notTaken},
+		"two InOuts":     {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3"}, fmt.Errorf("%w. HOME is for another", client.ErrTwoInOuts), "inout look: " + client.ErrTwoInOuts.Error() + ". HOME is for another\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := answering(t, "", tc.err)

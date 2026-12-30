@@ -4,9 +4,9 @@ This document is for anyone writing a plugin for InOut. It covers what a plugin 
 
 ## What a plugin is
 
-A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on a session's row, in the Session block and in the bottom bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change. Below, "in the bar" means a tab in its own right, which column 2 lists, and not a float, a panel or a space tab. "The strip" is the bottom bar. Both names are from before the window had columns, and are still the ones the API uses.
+A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on a session's row, in the Session block and in the bottom bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change. Below, "in the bar" means a tab in its own right, which the sessions list has, and not a float, a panel or a space tab. "The strip" is the bottom bar. Both names are from before the window had columns, and are still the ones the API uses.
 
-Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab.
+Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab. If it finds InOut's socket another way, it can ask for the projects (`projects-list`, with `tabs.read`). It's in no tab, so a call that gives a tab as its `caller` and does or reads anything as that tab is refused, with a reason. So is one that gives none, which InOut would otherwise take for the person running a command outside it, and it can't connect as a window. The same goes for what it starts, unless that runs apart from it, as in tmux. A program in the plugin's panel, in its page, or in a tab it opened can't connect as a window either, as what's typed and answered in one counts as the person's. None of this is a wall: a plugin's program runs as the person, and one that cuts itself off from InOut looks like any other program of theirs.
 
 A key the person using InOut presses for a plugin goes from the app (which looks the key up) to the server (a `command` message) to the plugin (a `command/run` notification). A Claude tool call goes from Claude to `inout mcp` to the server to the plugin (an `mcp/call` request) and back the same way.
 
@@ -14,7 +14,7 @@ A plugin's panel is a separate program again: a hidden tab the server opens thro
 
 ## The manifest
 
-`inout-plugin.toml` at the root of the plugin's folder. Every path in it is relative to that folder. Tally's, in full:
+`inout-plugin.toml` at the root of the plugin's folder. Every path in it is relative to that folder. Tally's, without its popover:
 
 ```toml
 schema = 1
@@ -109,6 +109,8 @@ inputSchema = "schemas/tally_send.json"
 | `commands.space` | string | no | One of its space ids. Running the command opens that space tab on the focused tab, or hides it if it's showing, without the plugin being asked |
 | `commands.list` | string | no | One of its list ids. Running the command drops that list straight away, from rows the window already has. A command has at most one of `panel`, `space` and `list` |
 | `commands.typed` | string | no | Offers the command as the palette's last row once something is typed there, as `<typed>: “what you typed”` (`"✳ Ask Claude"`). Enter on that row, or `ctrl+s` anywhere in the palette for the first such row, runs it with what was typed as `text` in `command/run`. One line, at most 30 characters. Not with `panel`, `space` or `list` |
+| `commands.agents` | true or false | no | `true` says an agent may run the command without the person being asked, when they ask an agent for it. Installing the plugin, or an update that marks another command, says so and asks. Left out, InOut asks each time. Mark only what reads or is easily undone. With `list`, the agent gets the rows as text and the list doesn't open, and choosing a row always asks. Not with `panel` or `space`, which agents can't run |
+| `commands.agentsText` | string | no | What an agent has to give when it runs the command (`"the line to add"`), sent as `text` in `command/run`. An agent can't run it without. One line, at most 30 characters. Not with `panel`, `space` or `list` |
 | `[[keys]]` | array | no | Keys for its commands |
 | `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`, with the modifiers in any order) or `prefix ` and a key for after the prefix (`prefix T`). A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab. `bar ` and a key (`bar p`), for the tab bar InOut had before its columns, is still accepted and does nothing |
 | `keys.command` | string | yes | One of its own command ids |
@@ -127,9 +129,10 @@ inputSchema = "schemas/tally_send.json"
 | `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
 | `spaces.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
 | `spaces.title` | string | yes | Its name in the space's row, at most 20 characters |
-| `spaces.kind` | string | no | `space` (the default), `popover` for a small float of `width` by `height` cells, or `tab` for a permanent tab of one of the two floats |
+| `spaces.kind` | string | no | `space` (the default), `popover` for a small float, or `tab` for a permanent tab of one of the two floats |
 | `spaces.scope` | string | for a tab | `global` or `project`: the float it's a tab of |
-| `spaces.icon` | string | yes | One character, one or two columns wide (`✎`, `📌`), shown before the title |
+| `spaces.width`, `spaces.height` | integer | for a popover | Its size in cells: 20 to 200 wide, 3 to 60 high. Not for the others |
+| `spaces.icon` | string | not for a popover | One character, one or two columns wide (`✎`, `📌`), shown before the title |
 | `spaces.command` | list of strings | yes | The program, looked up like `run.command` |
 | `[[lists]]` | array | no | Lists its commands drop, drawn by InOut like its own lists |
 | `lists.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
@@ -151,6 +154,8 @@ inputSchema = "schemas/tally_send.json"
 | `settings.choices` | list of strings | no | A `choice`'s values, at least two. A `bool` may give two, its off and on words |
 | `settings.min`, `settings.max` | integer | no | A `number`'s range. `min` must be less than `max` |
 | `settings.default` | bool, string or integer | no | What the row shows when it isn't set: `true` or `false` for a `bool`, one of the `choices` for a `choice`, a whole number from `min` to `max` for a `number`, a string for a `text` |
+| `settings.shown` | bool | no | Only for a `text`. `true` says its value may be shown, kept in the list of changes and undone. Left out, the person sees "set, not shown", as any text could be a password |
+| `settings.runs` | bool | no | Only for a `text`. `true` says it's a program or command the plugin runs, so a person asked to approve a change to it is shown all of it |
 | `[[claudeHooks]]` | array | no | Claude Code hooks it runs itself (see Claude Code hooks). Needs `claude.hooks` |
 | `claudeHooks.event` | string | yes | `PreToolUse`, `Stop` or `SessionStart` |
 | `claudeHooks.matcher` | string | no | The tool's name, as Claude Code gives it in `tool_name` (`AskUserQuestion`). The hook runs only for that tool. Left out, it runs for every tool. Only a PreToolUse has a tool, so a matcher on the others never matches |
@@ -171,8 +176,10 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 - a key name the `keys` setting wouldn't accept, or a direct key without ctrl, alt or cmd (`enter`, `a`, `shift+a`, `f5`), or `ctrl+c`;
 - a selection key that isn't one character, or is one copy mode uses itself (`y`), or a `keys.group` other than `Global`, `Project`, `Session`, `View` and the old `Tabs` and `Claude`;
 - a `keys.label` or `selections.label` over 16 characters or on more than one line;
-- a space whose icon isn't one printable character one or two columns wide, whose title is over 20 characters or that has no command;
-- a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, or a default that doesn't fit its type;
+- a popover with no `width` or `height`, or a space or tab with either;
+- an `event:` activation whose permission it doesn't declare, or a panel with `dock = "below"` and no `perWindow`;
+- a space, not a popover, whose icon isn't one printable character one or two columns wide, whose title is over 20 characters or that has no command;
+- a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, a default that doesn't fit its type, or `shown` or `runs` on one that isn't a `text`;
 - a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
 
 ## Installing it while you work on it
@@ -181,9 +188,9 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 
 The server reads the manifest again every time it loads plugins, because a linked folder's manifest can change without an install. A manifest that now declares a permission that wasn't granted is refused until `inout plugin install` is run again.
 
-A key that's already taken, by InOut or a plugin installed earlier, doesn't stop an install. Install says who holds it and asks for another key, which goes into their `keys` setting under the command's id, or leaves the command with no key. `--yes` leaves it with none. The key works straight away, in windows already open too, as the server and windows read the `keys` setting again when told the plugins changed. A command or tool name that clashes does stop the install, as two of those can't both work.
+A key that's already taken, by InOut or a plugin installed earlier, doesn't stop an install. Install says who holds it and, if the command has no other key, asks for one, which goes into their `keys` setting under the command's id, or leaves the command with no key. `--yes` leaves it with none. The key works straight away, in windows already open too, as the server and windows read the `keys` setting again when told the plugins changed. A command or tool name that clashes does stop the install, as two of those can't both work.
 
-`inout plugin doctor [<id>]` is the health check to run while developing. For each plugin it checks the manifest, the API level, that every permission is granted, clashes, the input schemas, that a git install is still at its locked commit, and that the program starts and answers `initialize` within 5 s. It runs the plugin on its own with an empty temporary data folder, so it never disturbs the real one. `inout plugin list` shows what's installed and, with a server running, whether each is running, not started yet, stopped after crashes, or refused and why.
+`inout plugin doctor [<id>]` is the health check to run while developing. For each plugin it checks the manifest, the API level, that every permission is granted, clashes, the input schemas, that a git install is still at its locked commit, and that the program starts and answers `initialize` within 5 s. It runs the plugin on its own with an empty temporary data folder, so it never disturbs the real one. `inout plugin off <id>` and `on <id>` turn one off and on, and `remove <id>` takes it out (`--data` its data folder too). `inout plugin install` with no source installs what `plugins.lock` names. `inout plugin list` shows what's installed and, with a server running, whether each is running, not started yet, stopped after crashes, or refused and why.
 
 | Path | What |
 | --- | --- |
@@ -193,7 +200,7 @@ A key that's already taken, by InOut or a plugin installed earlier, doesn't stop
 | `~/.config/inout/plugins.json` | What's installed: source, permissions granted, and whether it's enabled |
 | `~/.config/inout/plugins.lock` | Each git install's URL, tag and commit |
 
-These follow `$INOUT_CONFIG_DIR` and `$INOUT_STATE_DIR`. Set both to temporary folders to try a plugin without touching your own InOut.
+These follow `$INOUT_CONFIG_DIR` and `$INOUT_STATE_DIR`. Set both to temporary folders to try a plugin without touching your own InOut. In one of InOut's tabs, clear `INOUT_SOCKET` and `INOUT_TAB_ID` too: with them left, a command is refused, as they're for your own.
 
 ## How it runs
 
@@ -211,6 +218,36 @@ The process is started in its folder with the server's environment, less every `
 
 A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page or by hand), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
 
+What a person sees of a `text` depends on two marks. With neither, Settings, the list of changes and `inout config` say "set, not shown", and changing it can't be undone, as InOut doesn't keep the old one. Never mark a password, key or token.
+
+| `shown` | `runs` | In Settings | Undo | When a loaded setup changes it |
+| --- | --- | --- | --- | --- |
+| | | "set, not shown" | no | "set, not shown" |
+| yes | | The value | yes | The value |
+| | yes | "set, not shown" | no | The whole new command, before they say yes |
+| yes | yes | The value | yes | The whole new command, before they say yes |
+
+```toml
+[[settings]]
+key = "folder"
+title = "Folder for exports"
+type = "text"
+shown = true
+
+[[settings]]
+key = "exporter"
+title = "Program that exports"
+type = "text"
+runs = true
+
+[[settings]]
+key = "token"
+title = "Token for the export site"
+type = "text"
+```
+
+A `shown` text that looks like a password, key or token is still "set, not shown". An InOut from before these marks refuses a manifest that has one (`unknown field settings.shown`), so say in your README which InOut your plugin needs.
+
 The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 5 s counts as a crash.
 
 Messages to a plugin wait in a queue of their own, so a slow plugin never holds up the server or anything else. A plugin that stops reading until 1,000 messages are waiting is stopped, and that counts as a crash. The server waits 10 s for an answer to `mcp/call` (counted from Claude's call, so starting the plugin is included) and 2 s for anything else. Past that the caller gets an error ("Tally didn't answer in time") and a late answer is dropped. A plugin isn't told when Claude cancels a tool call, so the call stays open for it until that 10 s is up: it can still answer, and still type with `tab/send` under it, into tabs that Claude session opened.
@@ -219,19 +256,31 @@ A plugin that exits when it wasn't asked to, fails `initialize` or fills its que
 
 When the server stops (a new build, `inout restart`, quitting, or the plugin being removed) it sends `shutdown`. The plugin answers and exits. After 2 s the server sends SIGTERM, and after another 2 s SIGKILL. A new server starts plugins from scratch, so anything a plugin needs to keep belongs in its data folder. Its panels keep running, as they're tabs, unless the plugin was removed.
 
+### Token use
+
+`tokenUse` is InOut's setting for what is spent of the person's plan without them asking: `high`, or `low` when they want to save it. A plugin is given it in `initialize`, and in `tokenUse/changed` each time it changes. Nothing enforces it in a plugin, so one that calls a model, queues text for Claude or wakes a session goes by it itself. On `low`:
+
+- Don't call a model unless the person has just asked for it. End a call that's going.
+- Say "Off: token use is low" where they would miss what it makes.
+- Keep what guards something. A check that a model makes waits for the person rather than letting it through.
+
+An InOut from before the setting sends neither, which means `high`.
+
+The calls and tokens a day that Settings shows beside the setting are InOut's own. A plugin's calls aren't in them, and Settings says so.
+
 ## Permissions
 
 A plugin declares its permissions in the manifest. Install lists them and asks, and asks again when an update adds one. The server checks them on every method a plugin calls and every event it would send. A method without its permission gets `-32001` naming what's missing. An event the plugin isn't allowed is never sent, and leaving it out of what `initialize` confirms is logged in the plugin's log.
 
 | Permission | Lets a plugin |
 | --- | --- |
-| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes |
+| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes. Also ask for every project, archived ones too: its name, ticket, what it's about and the repo it's the home of |
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule below |
 | `tabs.type` | Ask to type into any tab with `tab/send` without `call`: the person is taken to the tab and says yes or no first |
 | `tabs.decorate` | Write text on a session's row, in the Session block and in the bottom bar, in the slots its manifest declares |
-| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
+| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included), and say that a question a session asked in chat is settled, or is one of the plugin's own |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work (see Claude Code hooks) |
@@ -244,7 +293,7 @@ Panels, spaces, lists, selections, settings, commands and keys need no permissio
 
 `tab/send` has one more rule. A plugin can only type into a tab while it's answering a Claude's tool call: it passes `call`, the id of an `mcp/call` it has been sent and not yet answered, and the server takes that call's tab as the caller. The server then applies the same check as Claude's own `send_to_tab`, so only a tab that Claude session opened is allowed, or any session or shell when it's the main harness or a project's main agent. Nothing is typed while a permission prompt or question is up there or, in a tab that Claude didn't open, while something is half typed or a program is running in the shell. Anything refused gets `-32003` with the reason ("tab 4 wasn't opened by this session"). So a plugin can't type into a tab because of something the person did in its panel or with one of its commands.
 
-A plugin with `tabs.type` can also type into a tab on its own, with `tab/send` and no `call`, but only once the person says yes. The window they last used goes to the tab, which can be any tab in the bar, and a popup there shows "The <name> plugin wants to type here" and the exact text. Its edge is in the needs-you colour with "InOut asks first" on its bottom edge, which a `popup/show` popup can't have. Each line break shows as ⏎ at the end of its line (a program that doesn't take pastes reads one as Enter), other control characters as symbols (␛ for ESC, ⇥ for a tab), and characters that hide or turn the text around them as �. Nothing is cut: when the window is too small to show all of it, or too narrow for the yes row to say in full whether Enter follows, `y` does nothing and its row says to make the window bigger. The choices are `n` Don't type it, highlighted first, and `y` Type it, or "Type it, then press Enter" when `enter` is set. As with any popup the keys do nothing for its first moment, so a key the person was already pressing can't answer it. `tab/send` returns `{"popup": id}` straight away, and the answer arrives later as `popup/answered`: `y` once the text has been typed, `n` for no, and `""` for Esc, the tab closing, the tab not taking input, or no answer within 10 minutes. It works like a `popup/show` popup otherwise (the prefix gets past it, the first answer from any window wins, it closes without an answer if the plugin stops), except that it waits beside the plugin's own popup on the tab rather than replacing it, and a `popup/show` title with "wants to type" in it is refused with `-32602`. A plugin can have one waiting at a time: another `tab/send` while it waits gets `-32003`. It counts towards the same allowance as toasts and popups (`-32003`, "too many notifications"). Text over 2,000 characters, or no text and no `enter`, gets `-32602`, a tab that isn't in the bar `-32002`, and with no InOut window open it's `-32003`. A built-in can pass `as`, the name the popup shows ("Asks wants to type here", with no "plugin"); any other plugin passing it gets `-32602`. With `call` the rule above applies instead, with no popup, and needs `tabs.input` (`-32001` without it).
+A plugin with `tabs.type` can also type into a tab on its own, with `tab/send` and no `call`, but only once the person says yes. The window they last used goes to the tab, which can be any tab in the bar, and a popup there shows "The <name> plugin wants to type here" and the exact text. Its edge is in the needs-you colour with "InOut asks first" on its bottom edge, which a `popup/show` popup can't have. Each line break shows as ⏎ at the end of its line (a program that doesn't take pastes reads one as Enter), other control characters as symbols (␛ for ESC, ⇥ for a tab), and characters that hide or turn the text around them as �. Nothing is cut: when the window is too small to show all of it, or too narrow for the yes row to say in full whether Enter follows, `y` does nothing and its row says to make the window bigger. The choices are `n` Don't type it, highlighted first, and `y` Type it, or "Type it, then press Enter" when `enter` is set. As with any popup the keys do nothing for its first moment, so a key the person was already pressing can't answer it. `tab/send` returns `{"popup": id}` straight away, and the answer arrives later as `popup/answered`: `y` once the text has been typed, `n` for no, and `""` for Esc, the tab closing, the tab not taking input, or no answer within 10 minutes. It works like a `popup/show` popup otherwise (the prefix gets past it, the first answer from any window wins, it closes without an answer if the plugin stops), except that it waits beside the plugin's own popup on the tab rather than replacing it, and a `popup/show` title with "wants to type" in it is refused with `-32602`. A plugin can have one waiting at a time: another `tab/send` while it waits gets `-32003`. It counts towards the same allowance as toasts and popups (`-32003`, "too many notifications"). Text over 2,000 characters, or no text and no `enter`, gets `-32602`, a tab that isn't in the bar `-32002`, and with no InOut window open it's `-32003`. A built-in can pass `as`, the name the popup shows ("A quick question wants to type here", with no "plugin"); any other plugin passing it gets `-32602`. With `call` the rule above applies instead, with no popup, and needs `tabs.input` (`-32001` without it).
 
 ## What a plugin can add
 
@@ -252,7 +301,7 @@ A plugin with `tabs.type` can also type into a tab on its own, with `tab/send` a
 
 Each `[[commands]]` entry shows in the palette under its title, with its key beside it. Running it, from the palette or a key, sends `command/run` to the plugin, starting it first if needed. A command with `panel` set shows or hides that panel instead, and the plugin hears `panel/opened` or `panel/closed`.
 
-A direct key is added to InOut's keymap, and works whichever block has focus. A plugin's keys, direct and after the prefix, are listed in help under PLUGIN KEYS, labelled with the command's title, and its commands are in the palette with their keys. The prefix menu shows every key after the prefix, a plugin's in the group its `group` names, else under Plugins, with its `label`. A command's id is its name in the `keys` setting, so the person using InOut can rebind it like a built-in key (`{"tally.reset": "ctrl+shift+r"}`) or set it to `""` to leave it with none. The setting's key replaces the command's direct keys, and `""` takes them away. A `"bar <k>"` left in the setting does nothing. Its keys after the prefix stay. If InOut later gains a key a plugin already uses, InOut's wins and the plugin's is dropped, with a line in `server.log`, in `inout plugin doctor` and once in the bottom bar. When two plugins want the same key, the one installed first has it, after the `keys` setting is applied (so moving the first one's command to another key frees it for the second). The later one's command keeps any other key it has, and `inout plugin doctor` notes the key it lost.
+A direct key is added to InOut's keymap, and works whichever block has focus. A plugin's keys, direct and after the prefix, are listed in help under PLUGIN KEYS, labelled with the command's title, and its commands are in the palette with their keys. The prefix menu shows every key after the prefix, a plugin's in the group its `group` names, else under Plugins, with its `label`. A command's id is its name in the `keys` setting, so the person using InOut can change it in Settings, under Keys, like a built-in key. In the file, `{"tally.reset": "ctrl+shift+r"}` replaces the command's direct keys and `""` takes them away. `"prefix U"` changes its key after the prefix, and `"prefix none"` takes that away. A `"bar <k>"` left in the setting does nothing. If InOut later gains a key a plugin already uses, InOut's wins and the plugin's is dropped, with a line in `server.log`, in `inout plugin doctor` and once in the bottom bar. When two plugins want the same key, the one installed first has it, after the `keys` setting is applied (so moving the first one's command to another key frees it for the second). The later one's command keeps any other key it has, and `inout plugin doctor` notes the key it lost.
 
 `when` is one context, or a list that must all hold. A key whose `when` doesn't hold goes to the tab, as any key InOut doesn't use does.
 
@@ -270,7 +319,7 @@ A `[[selections]]` key works in copy mode while something is selected: it sends 
 
 ### Panels
 
-A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of column 2, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window closes its float and says so in the bottom bar, and showing it again starts it again. That isn't a plugin crash.
+A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the sessions list, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window closes its float and says so in the bottom bar, and showing it again starts it again. That isn't a plugin crash.
 
 The window opens it as a float the size of the project float and the global float. It's up at once with a starting line and shows the panel's tab when the server has made it; keys typed before then are held. While it's up every key goes to it, Esc included: Esc goes to the panel's program first, and the window closes the float if it's still open 250 ms later. The command's key closes it, and so does showing another float, which closes this one. Opened over the project float or the global float, it goes back to that when it closes. A panel that was open when the window last ran isn't opened again at start-up. Whether a panel is open belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in. `panel/show` with `focus` true opens it (or leaves it open). While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished. It also waits while they type in an open float, or in a session with no float up, until they've stopped for 5 seconds, and then opens, over the project float or the global float, or in place of any other. What they asked for doesn't wait: a command they run, what a plugin opens from its own float, or what a program opens after they pressed Enter in the session, once they've typed nothing for a second. With a tab they've asked for still to come, it waits until they're on it. If several panels and spaces wait, only the last to ask opens. `panel/show` with `focus` false, and `panel/focus` with `focused` false, close it if it's open. If it's shut they don't open it, as a float would take the person's keys while they type: the bottom bar says the panel wants to show itself and which key opens it. `panel/hide` closes it.
 
@@ -288,7 +337,7 @@ Those are the colours as the panel starts. To follow a change while it runs, a p
 
 ### Space tabs
 
-A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float the size of the project float and the global float, with the space's title on its top border, and isn't one of their tabs. A panel opens the same way. Opened over one of those two, it goes back to it when it closes. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of column 2, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
+A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float the size of the project float and the global float, with the space's title on its top border, and isn't one of their tabs. A panel opens the same way. Opened over one of those two, it goes back to it when it closes. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of the sessions list, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
 
 It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float. When its plugin is removed or turned off, or no longer has that space, it closes, and isn't started again after a restart.
 
@@ -322,9 +371,9 @@ Every key but InOut's own goes to the program, Esc included. When Esc has nothin
 
 ### Lists
 
-A list is dropped from the top centre of the tab area by a command with `list`, and drawn by InOut exactly like its own lists (the tab history, the notification list): the same box, colours and footer, moved through with the same keys (`j`/`k` or the arrows, counts, `gg`/`G`, `ctrl+u`/`ctrl+d`), and closed with Esc, a click outside it, or the prefix then the command's key again. The window drops it straight away from rows it already has, without asking the plugin.
+A list is dropped from the top centre of the tab area by a command with `list`, and drawn by InOut exactly like its own lists (Closed tabs, the notification list): the same box, colours and footer, moved through with the same keys (`j`/`k` or the arrows, counts, `gg`/`G`, `ctrl+u`/`ctrl+d`), and closed with Esc, a click outside it, or the prefix then the command's key again. The window drops it straight away from rows it already has, without asking the plugin.
 
-The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix seconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). `new`, an addition at API level 1, draws the whole row (its time, text and detail) in the text colour, as the notifications list draws an entry not yet seen. Give the read rows of such a list `style` `muted` and they're muted whole, as seen entries are. Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. `note`, an addition at API level 1, goes after the list's title the way the notifications list shows its count (`Asks · 2 new`): one line, escape codes taken out, at most 30 characters. Each `list/set` gives it again, and leaving it out or `""` shows the title alone. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
+The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix seconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). `new`, an addition at API level 1, draws the whole row (its time, text and detail) in the text colour, as the notifications list draws an entry not yet seen. Give the read rows of such a list `style` `muted` and they're muted whole, as seen entries are. Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. `note`, an addition at API level 1, goes after the list's title the way the notifications list shows its count (`Quick questions · 2 new`): one line, escape codes taken out, at most 30 characters. Each `list/set` gives it again, and leaving it out or `""` shows the title alone. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
 
 Three row fields are an addition at API level 1. `tab` (a tab id) shows the row only when the list is dropped on that tab, or on a plugin's space that belongs to it. `mark` is up to 2 cells (`📌`) drawn at the row's right edge, with escape codes taken out and anything wider cut. `markStyle` is one of the decoration styles for it, or empty for the text colour; another is refused with `-32602`. When any row that shows has a mark, every row keeps a column for one, so the marks line up. With the list's `mark_key`, a click on a row's mark picks the row with that key (and keeps the list open if the key has `stay`), while a click on the rest of the row is Enter as before.
 
@@ -340,10 +389,10 @@ A plugin pushes text into a slot with `tab/decorate`, and the server keeps it an
 
 | Slot | Where it shows | Room |
 | --- | --- | --- |
-| `tab.badge` | On the session's row in column 2, before its state and time | 6 columns per plugin |
+| `tab.badge` | On the session's row in the sessions list, before its state and time | 6 columns per plugin |
 | `tab.label` | A word after the session's state in the Session block, while its Claude isn't working. One per tab: a later plugin's label replaces an earlier one's, and clearing only clears a label the plugin still has | 8 columns |
 | `strip` | At the right of the bottom bar while the tab is the open one | 40 columns per plugin |
-| `topbar` | At the right of the bottom bar, whichever tab is open. The decisions plugin's is column 1's ◆ row instead. It belongs to the window, so `tab/decorate` takes no `tab` for it | 8 columns per plugin |
+| `topbar` | At the right of the bottom bar, whichever tab is open. The decisions plugin's is the projects list's ◆ row instead. It belongs to the window, so `tab/decorate` takes no `tab` for it | 8 columns per plugin |
 
 Empty text clears a slot. Text is cut to one line, with escape codes taken out, then to the slot's room. The style is one of `muted`, `accent`, `needs-you`, `working`, `done` and `running`, drawn in the theme's colour of that name, so a plugin can't clash with InOut's look. Several plugins' items show in install order. Only tabs in the bar take decorations, so a float or a panel gets `-32003`. A decoration is cleared when its tab closes, or when its plugin stops or is removed.
 
@@ -359,7 +408,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 `strip/say` is InOut's own one-off line in the bottom bar, the kind that says "Pinned 1 line": in each window on the tab it shows at the bar's left end in the text colour, until the next key. A window not on the tab doesn't show it, then or later. Use it to say what came of something the person just did, such as a selection key; use the `strip` decoration for something that stays.
 
-These five share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast, flag and strip line text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`. An input's title is one line cut to 80 characters, and its text is made one line; text over 2,000 characters is refused with `-32602`.
+`toast/show`, `tab/flag`, `popup/show`, `input/show`, `strip/say` and `tab/send` without `call` share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast, flag and strip line text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`. An input's title is one line cut to 80 characters, and its text is made one line; text over 2,000 characters is refused with `-32602`.
 
 ### Claude tools
 
@@ -367,17 +416,21 @@ When `inout mcp` starts it asks the server for the plugins' tools and lists them
 
 ### Instructions for Claude
 
-A plugin's `instructions` file is read when its manifest loads, and its text is given to Claude under a heading with the plugin's name (`## Tally`), plugins in install order. It goes two ways: in the server instructions `inout mcp` sends when it starts (it asks the server through `plugin-instructions`), and at the start of the context `inout hook` adds on SessionStart, ahead of any delivered text. A manifest whose file is missing, outside the plugin's folder or over 8 KiB is refused.
+A plugin's `instructions` file is read when its manifest loads, and its text is given to Claude under a heading with the plugin's name (`## Tally`), plugins in install order. It goes one of two ways, so that a session isn't sent it twice. A Claude in a tab gets it at the start of the context `inout hook` adds on SessionStart, ahead of any delivered text, or with its next prompt or tool call if that didn't get through. Any other agent, and a Claude without that hook, gets it in the server instructions `inout mcp` sends when it starts (it asks the server through `plugin-instructions`), where Claude Code can cut it short. A Claude typed into a shell can get both. A subagent gets neither, though it can call the tools, and nor does a `claude -p` that a Claude runs in its own tab, so put a rule that has to hold for one in the tool's description or its refusal. A manifest whose file is missing, outside the plugin's folder or over 8 KiB is refused.
 
 ### Delivering text to Claude
 
 A plugin with `claude.deliver` calls `claude/deliver` to leave text for a tab's Claude. The server holds it in memory (a restart of InOut forgets it) until `inout hook` next runs in that tab, and `inout hook` hands it to Claude at the hook it is running for. PostToolUse, UserPromptSubmit and SessionStart add it to Claude's context (`additionalContext`), after the instructions on a SessionStart. Stop doesn't take context, so there it keeps Claude going instead: the text is the reason of a block. Any other hook takes nothing, and text stays queued until one of those four comes. Several entries go out together, oldest first, separated by a blank line.
 
-A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
+A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. The very same entry again (`id`, `session` and `text`, with nothing else given under that `id` since) is not handed over twice: while InOut's mod in that Claude has it nothing is added, and once it has gone the reply is `"queued": false` and the plugin is sent `claude/delivered` again, with the event `again`. So a plugin that restarted can queue what it isn't sure of, and one that wants to say the same thing twice gives it a new `id`. InOut remembers the last 256 handed over for each tab, until the tab closes or InOut restarts. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
+
+With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't (not in the first 45 seconds after InOut starts, while the mod may be on its way back). The mod asks InOut for it just before giving it to Claude.
+
+`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. One queued in the first 45 seconds after InOut starts counts as given, as Claude may have had it before the restart. Both false means InOut knows of none. A session whose mod is older than this counts what it has as given.
 
 ### Claude Code hooks
 
-A plugin with `claude.hooks` can run its own program for three Claude Code events: PreToolUse, Stop and SessionStart. `inout install-claude` registers `inout plugin-hook` for those events beside `inout hook` (`inout install-claude --uninstall` takes both out), and it does the work. When the server starts it re-points both at the running `inout` if the one they name has gone, and adds `plugin-hook` where the settings have `inout hook` but not `plugin-hook` (set up before plugins had hooks), so `install-claude` needn't be run again. Where `inout hook` only hands the event to the server and never waits on a plugin, `plugin-hook` runs the plugins' programs and waits for them, up to each one's timeout.
+A plugin with `claude.hooks` can run its own program for three Claude Code events: PreToolUse, Stop and SessionStart. `inout setup` registers `inout plugin-hook` for those events beside `inout hook` (`inout setup --uninstall` takes both out), and it does the work. When the server starts it re-points both at the running `inout` if the one they name has gone, and adds `plugin-hook` where the settings have `inout hook` but not `plugin-hook` (set up before plugins had hooks), so `inout setup` needn't be run again. Where `inout hook` only hands the event to the server and never waits on a plugin, `plugin-hook` runs the plugins' programs and waits for them, up to each one's timeout.
 
 In an InOut tab (`INOUT_TAB_ID` set and not `FLOATTERM_TAB_ID`), `inout plugin-hook` reads `plugins.json` and each manifest from disk, without calling the server. It takes the plugins that are turned on and were granted `claude.hooks`, and from them each `[[claudeHooks]]` entry for the event whose `matcher` is empty or equals `tool_name`. It runs the commands at the same time, in the plugin's folder, with Claude Code's event JSON on stdin, and with `INOUT_PLUGIN_ID`, `INOUT_PLUGIN_DIR`, `INOUT_PLUGIN_DATA` (the plugin's data folder) and `INOUT_TAB_ID` set. A command still running at its timeout is killed, along with anything it started, and gives nothing. Anything it prints that isn't one JSON object is dropped, and so is the output of a command that exits with an error.
 
@@ -415,33 +468,37 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names) |
+| `initialize` | `api` (the level the server speaks), `apiCompatible` (the oldest it still supports), `inout` (the build's version), `plugin` (its id), `granted` (permissions), `pluginDir`, `dataDir`, `settings` (`plugins.<id>` from `settings.json`, or `{}`), `tokenUse` (`low` or `high`, see [Token use](#token-use)), `asks` (the requests a plugin can say it answers: `claude/question`), `theme` (the panel colours, keyed by the variable's name less `INOUT_COLOUR_`, in lower case: `accent`, `needs_you`) | `api` (the level it'll speak), `subscribe` (event names), `answers` (optional: those of `asks` it answers) |
 | `mcp/call` | `tool`, `args`, `tab`, `session` (the Claude session id), `project`, `projectId`, `cwd` | `content` (MCP content items, as in a `tools/call` result), `isError` |
+| `claude/question` | `tab`, `session`, `cwd`, `transcriptPath`, `promptId` (Claude Code's id for the turn's prompt, left out when it gave none), `question` (what was found), `replyEnd` (the reply's last 4,000 characters), `float` | `taken` (true when the question is the plugin's own, so InOut doesn't count the session as needing the person for it) |
 | `shutdown` | none | `null`, then the plugin exits |
+
+`claude/question` goes only to a running plugin that listed it in `answers` and has `claude.events`. InOut sends it when the reply that ended a turn [asks the person something](../README.md#a-question-in-a-reply), once every plugin's Stop hook has run and only if none sent Claude back. The plugin has 2 seconds. No answer by then, or an error, counts as `false`.
 
 ### Notifications InOut sends
 
-The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
+The first twelve are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings, and the token use setting. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question) | none |
+| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for a quick question). When an agent runs it, `tab` is that agent's tab, `window` is empty and `text` is what `agentsText` asked for | none |
 | `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
-| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own Asks list: give it back in `tab/goto`) | none |
-| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
-| `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for an Ask's question) | none |
-| `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
-| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own list of quick questions: give it back in `tab/goto`) | none |
+| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` (empty when an agent is reading the list) | none |
+| `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for a quick question) | none |
+| `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`; `prompt` when it went as a prompt; `again` when it had gone before and was queued again) | none |
+| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped. `dropped`: Claude didn't take them, so they can be queued again) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
+| `tokenUse/changed` | `tokenUse` (`low` or `high`) | none |
 | `theme/changed` | `theme` (every colour, as in `initialize`), `light` (true for dark words on a light background) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
 | `window/focus` | `window`, `tab` (the tab the window moved to, under any float) | `tabs.read` |
-| `space/shown` | `space`, `window`, `tab` (the tab under the float, `""` with nothing open), `projectId` (`""` for a global one) | `tabs.read` |
+| `space/shown` | `space`, `window`, `tab` (the tab under the float, `""` with nothing open), `projectId` (`""` for a global one), and `arg`, `argProject` and `argRepo` when it was opened on something | `tabs.read` |
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`, `error` for a turn that stopped without finishing, `paused` for one the user stopped), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
@@ -464,10 +521,12 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
-| `tab/attention` | `tab`, `text` (empty clears) | `null` | `ui.notify` |
+| `tab/attention` | `tab`, `text` (empty clears), `mark` (optional: one character for its row, `◇` when left out) | `null` | `ui.notify` |
 | `strip/say` | `tab`, `text` | `null` | `ui.notify` |
-| `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
-| `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
+| `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it), `visible` (optional: as a prompt) | `{"queued": true, "watching": false}`. `queued` is `false` when Claude had it already, and `watching` is `true` when InOut's mod in that session has it | `claude.deliver` |
+| `claude/takeBack` | `tab`, `id` | `{"takenBack": true, "given": false}` | `claude.deliver` |
+| `claude/questionSettled` | `tab`, `session` (optional: only what that Claude session asked) | `{}` | `claude.events` |
+| `popup/show` | `tab`, `title`, `body`, `choices` (one or more, each a `key` of its own and a `label`) | `popup` (its id) | `ui.popup` |
 | `input/show` | `tab`, `title`, `text` (what the field starts with), `command` (optional: the command whose key closes it) | `input` (its id) | `ui.popup` |
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
@@ -478,7 +537,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
 | `space/hide` | `tab`, `space` | `null` | none (its own) |
-| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`, `tab`, `mark`, `markStyle`), `note` (optional: shown after the list's title) | `null` | none (its own) |
+| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`, `tab`, `mark`, `markStyle`, `group`), `note` (optional: shown after the list's title) | `null` | none (its own) |
 | `list/close` | `list` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
 
@@ -492,9 +551,11 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
-A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `shown` and `spaces`.
+A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `asked`, `shown` and `spaces`.
 
-The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
+`projectId`, `projectName`, `repo`, `role` and `key` are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
+
+`asked` is an addition at API level 1 too: what the session [asked the person in its reply](../README.md#a-question-in-a-reply) and nobody has answered, or empty. Its `state` is still what Claude itself is doing: `done` as a rule, as it's at its prompt, or `working` in a turn it started by itself.
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. In a split, only the pane with the keys counts. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
@@ -521,6 +582,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | Name | Kind | Needs |
 | --- | --- | --- |
 | `initialize` | request InOut sends | |
+| `claude/question` | request InOut sends | `claude.events`, and to be in `answers` |
 | `mcp/call` | request InOut sends | `claude.tools` (for it to have tools) |
 | `shutdown` | request InOut sends | |
 | `command/run` | notification about its own | none |
@@ -534,6 +596,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
 | `settings/changed` | notification about its own | none |
+| `tokenUse/changed` | notification about its own | none |
 | `theme/changed` | event | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |
@@ -563,6 +626,8 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/attention` | method | `ui.notify` |
 | `strip/say` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
+| `claude/takeBack` | method | `claude.deliver` |
+| `claude/questionSettled` | method | `claude.events` |
 | `popup/show` | method | `ui.popup` |
 | `input/show` | method | `ui.popup` |
 | `panel/show` | method | none |
@@ -582,24 +647,25 @@ The slots (`tab.badge`, `tab.label`, `strip`, `topbar`), the styles, the `when` 
 
 ## Built-in plugins
 
-InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. A built-in can have other programs besides its main process, each run as `inout builtin <id> <program> [args]`. In its manifest, a space's or panel's `command` is the words after `inout builtin <id>`: `["record"]` runs `inout builtin <id> record`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. The first is `notes`: each tab's notes, Claude's record of each session, and Asks. Its manifest, `internal/builtin/notes/inout-plugin.toml`, is the fullest example of space tabs, lists, selections, settings and `tab.label`. The second is `links`: every link seen in a tab (web links, pull requests, artifacts and files that exist), opened from a list with the prefix then `l`, filtered by typing, split into URLs and Files with `tab`, and pinned with `ctrl+p`. It reads the tab's links with `tab/links` and, in a Claude tab, Claude's transcript. Its manifest, `internal/builtin/links/inout-plugin.toml`, is the smallest example of a list with a `mark_key`, `filter`, `groups` and a space tab. The third is `improvements`: what the latest weekly run suggests changing in your instruction files, to accept or reject, opened with the prefix then `I`. Its manifest, `internal/builtin/improvements/inout-plugin.toml`, is the smallest example of a tab in the global float.
+InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off, with `inout plugin off <id>`. A built-in can have other programs besides its main process, each run as `inout builtin <id> <program> [args]`. In its manifest, a space's or panel's `command` is the words after `inout builtin <id>`: `["record"]` runs `inout builtin <id> record`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. The first is `notes`: a project's notes, Claude's record of each session, and quick questions. Its manifest, `internal/builtin/notes/inout-plugin.toml`, is the fullest example of lists, selections, settings and `tab.label`. The second is `links`: every link seen in a tab (web links, pull requests, artifacts and files that exist), opened from a list with the prefix then `l`, filtered by typing, split into URLs and Files with `tab`, and pinned with `ctrl+p`. It reads the tab's links with `tab/links` and, in a Claude tab, Claude's transcript. Its manifest, `internal/builtin/links/inout-plugin.toml`, is the smallest example of a list with a `mark_key`, `filter`, `groups` and a space tab. The third is `improvements` (Weekly suggestions): what the latest weekly run suggests changing in your instruction files, to accept or reject, opened with the prefix then `I`. Its manifest, `internal/builtin/improvements/inout-plugin.toml`, is the smallest example of a tab in the global float.
 
 ## Tally, the worked example
 
-Tally counts Claude's turns on each tab. It's small enough to read in one sitting and uses every kind of contribution, so it's the place to start a new plugin from. It's its own Go module (`go test ./...` at the root doesn't reach it), and `make build` and `make test` build and test it too. To try it: `inout plugin install ./plugins/tally`.
+Tally counts Claude's turns on each tab. It's small enough to read in one sitting and uses most kinds of contribution, so it's the place to start a new plugin from. It's its own Go module (`go test ./...` at the root doesn't reach it), and `make build` and `make test` build and test it too. To try it: `inout plugin install ./plugins/tally`.
 
 | What | How tally uses it |
 | --- | --- |
 | Activation | `event:claude/stop`, so it starts the first time any Claude finishes a turn |
 | Events | `claude/stop` adds one to the tab's count, `tab/closed` forgets the tab, and `window/focus` and `panel/opened` tell its panel which tab the person is on |
 | Decorations | `tab.badge` shows `#4` on Claude tabs, and `strip` shows "4 turns · prefix T resets" on the focused one ("1 turn" for one) |
-| Commands | "Tally: reset this tab" (`when = "tab.claude"`) and "Tally: show panel" (`panel = "tally"`) |
-| Keys | `prefix T` resets, `ctrl+shift+y` shows the panel |
+| Commands | "Tally: reset this tab" (`when = "tab.claude"`), "Tally: show panel" (`panel = "tally"`) and "Peek at turn counts" (`space = "tally.peek"`) |
+| Keys | `prefix T` resets, `ctrl+shift+y` shows the panel and `ctrl+alt+y` shows the counts in a popover |
 | Popup | Reset asks "Reset the count for this tab?" with `y` and `n` |
 | Claude tools | `tally_get` answers how many turns this tab has had. `tally_send` types "4 turns so far" into a tab, which the server allows only for a tab that Claude could type into itself |
 | Toast | When a tab reaches 20 turns |
 | Panel | `tally pane`, a Bubble Tea list of every Claude tab and its count in InOut's colours, `j`/`k` to move and Enter to go to the tab through `INOUT_SOCKET`'s `goto` call |
-| Permissions | All nine, so each one's check is exercised |
+| Space | `tally.peek`, a popover with the counts, 40 columns by 8 rows |
+| Permissions | Nine of the twelve: not `tabs.type`, `claude.deliver` or `claude.hooks` |
 | Data on disk | Counts in `counts.json` in its data folder, so they survive a server restart. At start it puts back the badges of tabs that are still open and forgets the rest |
 
 `serve.go` is the plugin's main process. Its `handle` never waits on InOut: events go through a queue handled in order, and tool calls each get a goroutine, as `tally_send` makes a request of its own (`tab/send`) while it answers one. That pattern is worth copying, since a plugin that blocks its reading loop on a request to InOut will never read the answer.

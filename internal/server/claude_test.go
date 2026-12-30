@@ -325,8 +325,10 @@ func TestHookAcrossRestart(t *testing.T) {
 	}
 
 	runServer(t, dir)
+	asTheUser()
 	c = dial(t)
 	tabs := c.helloRestored(id)
+	callsFrom(t, pid)
 	if len(tabs) != 1 || tabs[0].State != "needs_you" || tabs[0].NeedsYou != "Allow?" || tabs[0].Kind != "claude" {
 		t.Fatalf("after the restart %+v", tabs)
 	}
@@ -435,7 +437,7 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
 	m := c.next("the notice", isType(protocol.TypeInfo))
-	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
+	if m.Text != "Ctrl+Z can't pause this tab, so it was carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}
 	c.waitScreen(id, "the program continued", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "woke up") })
@@ -468,7 +470,7 @@ func TestCtrlZCarriesOnMoreThanOnce(t *testing.T) {
 	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
 	m := c.next("the notice", isType(protocol.TypeInfo))
-	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
+	if m.Text != "Ctrl+Z can't pause this tab, so it was carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}
 	c.waitScreen(id, "the program continued twice", func(rows []string) bool { return hasRow(rows, "continued 2") })
@@ -1164,9 +1166,9 @@ func TestOfferTwoWindowsFirstPickWins(t *testing.T) {
 	c1 := dial(t)
 	c1.hello()
 	id := c1.newTab("command", "sleep", "60")
-	callsFrom(t, programOf(t, id))
 	c2 := dial(t)
 	c2.hello()
+	callsFrom(t, programOf(t, id))
 	c1.show(id, 80, 24, id)
 	c2.show(id, 80, 24, id)
 	c1.next("window 1's screen", isType(protocol.TypeScreen))
@@ -1236,6 +1238,7 @@ func TestOffersSurviveRestart(t *testing.T) {
 	waitRun(t, r)
 
 	runServer(t, dir)
+	asTheUser()
 	c = dial(t)
 	tabs := c.helloRestored(id)
 	if len(tabs) != 1 || !tabs[0].Offering || tabs[0].Found != 1 || len(tabs[0].FoundItems) != 1 || tabs[0].FoundItems[0].Path != real {

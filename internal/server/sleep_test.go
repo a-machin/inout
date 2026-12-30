@@ -1,12 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -606,12 +611,38 @@ func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, 
 		return true
 	})
 	slept = make(chan struct{})
+	var put []string // what sleepIdle gave, once slept is closed
 	go func() {
-		srv.sleepIdle(later2h())
+		put = srv.sleepIdle(later2h())
 		close(slept)
 	}()
-	eventually(t, 10*time.Second, "its Claude to be told to end", func() bool { b, _ := os.ReadFile(told); return len(b) > 0 })
-	return srv, ts, id, slept
+	// This has timed out twice, on 24 December, and nobody knows why. So it says
+	// what it can: its processes are looked at before the holder would kill them.
+	asked, early := time.Now(), ""
+	for {
+		if b, _ := os.ReadFile(told); len(b) > 0 {
+			return srv, ts, id, slept
+		}
+		if early == "" && time.Since(asked) > 2*time.Second {
+			out, err := exec.Command("ps", "-o", "pid,ppid,stat,etime,command", "-g", strconv.Itoa(tab.Term.ProgramPID())).CombinedOutput()
+			early = fmt.Sprintf("after %.1f s its record had replacing %q, and its processes were (%v)\n%s", time.Since(asked).Seconds(), ts.Get(id).Record.Replacing, err, out)
+		}
+		if time.Since(asked) > 10*time.Second {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	went := "sleepIdle is still going"
+	select {
+	case <-slept:
+		went = fmt.Sprintf("sleepIdle put %v to sleep", put)
+	default:
+	}
+	_, err = os.Stat(told)
+	var stacks bytes.Buffer
+	pprof.Lookup("goroutine").WriteTo(&stacks, 1)
+	t.Fatalf("its Claude wasn't told to end in 10 s: %s; the file it writes is there: %v; asleep %v\n%s\n%s", went, err == nil, asleep(ts, id), early, stacks.String())
+	return nil, nil, "", nil
 }
 
 // InOut stopping while a session is going to sleep leaves it for the next
@@ -960,6 +991,25 @@ func dropWhileEnding(t *testing.T, ts *Tabs, id string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { nc.Close() })
+}
+
+// One asleep whose worktree has gone wakes in the repo's main folder, and says
+// so: it can wake for a forum post, with nobody there to ask.
+func TestWakingInTheMainFolder(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; exec cat")
+	srv.sleepIdle(later2h())
+	repo, gone := goneWorktree(t, t.TempDir())
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
+	c := pipeClient(t, srv)
+	c.hello()
+	srv.wakeAsleep(id)
+	c.next("where it woke", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeToast && strings.HasSuffix(m.Text, "kiln-fix has gone, so it woke in "+tildePath(repo, os.Getenv("HOME")))
+	})
+	if r := ts.Get(id).Record; r.Cwd != repo || r.Repo != repo {
+		t.Errorf("it woke in %q of %q, want %q", r.Cwd, r.Repo, repo)
+	}
 }
 
 // A holder's connection that drops while its Claude is ending doesn't leave

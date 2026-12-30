@@ -13,6 +13,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -37,6 +38,12 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	ts.mu.Unlock()
 	mine := []string{paths.ConfigDir()}
 	enter := uv.Key{Code: uv.KeyEnter}
+	// What a session types waits its turn: this is once it has been.
+	typed := func(text string, enter bool) error {
+		err := srv.typeInto(own, text, enter)
+		srv.holdInput(own)()
+		return err
+	}
 	check := func(what string, want bool, pid int, claimed string, changes []string) {
 		t.Helper()
 		if got := srv.usersOwn(pid, claimed, changes); got != want {
@@ -52,7 +59,7 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 	check("nothing said about what it changes", false, pid(helper), helper, nil)
 
 	// Enter pressed there by the user is theirs, whoever opened it or not.
-	if err := srv.typeInto(own, "echo hello", true); err != nil {
+	if err := typed("echo hello", true); err != nil {
 		t.Fatal(err)
 	}
 	check("a line a session sent to the user's shell", false, pid(own), own, mine)
@@ -62,35 +69,35 @@ func TestAskIsLeftToTheUsersOwnShell(t *testing.T) {
 		return srv.usersOwn(pid(own), own, mine)
 	}
 	eventually(t, busy, "the user's enter at the prompt makes it theirs", pressed)
-	if err := srv.typeInto(own, "echo one\necho two", false); err != nil {
+	if err := typed("echo one\necho two", false); err != nil {
 		t.Fatal(err)
 	}
 	check("two lines sent without enter", false, pid(own), own, mine)
 	eventually(t, busy, "it's theirs again", pressed)
 
 	// "Press enter to go on" is still the session's line.
-	if err := srv.typeInto(own, "\nread answer", true); err != nil {
+	if err := typed("\nread answer", true); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	srv.keyTyped(own, enter)
 	check("a bare enter that a session's line waits for", false, pid(own), own, mine)
-	if err := srv.typeInto(own, "x", true); err != nil {
+	if err := typed("x", true); err != nil {
 		t.Fatal(err)
 	}
 
 	// In a shell a session began there, what the user types is theirs.
-	if err := srv.typeInto(own, "/bin/sh -i", true); err != nil {
+	if err := typed("/bin/sh -i", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "what they type in an inner shell is theirs", pressed)
-	if err := srv.typeInto(own, "\nexit", true); err != nil {
+	if err := typed("\nexit", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the inner shell has gone", func() bool { return shellAtPrompt(ts.Get(own).Record, ts.Get(own).Term) })
 
 	// An enter while the session's line still runs doesn't make that theirs.
-	if err := srv.typeInto(own, "\nsleep 60", true); err != nil {
+	if err := typed("\nsleep 60", true); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, busy, "the line is running", func() bool { return slices.Contains(proc.Args(proc.Front(pid(own))), "sleep") })
@@ -153,5 +160,64 @@ func TestAskKnowsAnAgentThatHasSaidNothing(t *testing.T) {
 	})
 	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
 		t.Error("what an agent runs is the user's own")
+	}
+}
+
+// A plugin's program isn't the user, in a page of its own, one over a tab or a
+// panel, and no agent types in one.
+func TestAPluginsPageIsntTheUsersShell(t *testing.T) {
+	srv, ts, ids, _, _ := askServer(t)
+	dir := t.TempDir()
+	sp := plugin.Space{ID: "page", Title: "Page", Command: []string{"sleep", "60"}}
+	over, err := ts.OpenSpace(ids["agent"], "fake", dir, sp, nil)
+	must(t, err)
+	own, err := ts.OpenSpaceTab("", "fake", dir, sp, nil)
+	must(t, err)
+	panel, err := ts.OpenPanel("fake/side", dir, []string{"sleep", "60"}, nil, "Side")
+	must(t, err)
+	shell, err := ts.Open("", Opening{Kind: "shell", Cwd: dir})
+	must(t, err)
+	harness, _ := ts.listedRecord(ids["harness"])
+	for what, c := range map[string]struct {
+		tab  *Tab
+		user bool
+	}{"over a tab": {over, false}, "a page of its own": {own, false}, "a panel": {panel, false}, "the user's shell": {shell, true}} {
+		r, pid := c.tab.Record, c.tab.Term.ProgramPID()
+		if got := srv.usersOwn(pid, r.ID, []string{paths.ConfigDir()}); got != c.user {
+			t.Errorf("%s: usersOwn %v", what, got)
+		}
+		if got := srv.seesEveryClosed(r, pid); got != c.user {
+			t.Errorf("%s: seesEveryClosed %v", what, got)
+		}
+		if err := mayTouch("send-tab", harness, r, srv.mainOf); (err == nil) != c.user {
+			t.Errorf("%s: typing in it: %v", what, err)
+		}
+	}
+}
+
+// A program an agent started and that outlived what started it is still in the
+// tab's terminal, and nothing says the user ran it.
+func TestAProgramLeftBehindIsntTheUser(t *testing.T) {
+	srv, ts, _, _, _ := askServer(t)
+	tab, err := ts.Open("", Opening{Kind: "shell", Cwd: t.TempDir()})
+	must(t, err)
+	at := filepath.Join(t.TempDir(), "pid")
+	srv.typeInto(tab.Record.ID, "/bin/sh -c 'sleep 60 & echo $! > "+at+"'", true)
+	srv.holdInput(tab.Record.ID)()      // once it has been typed
+	srv.tabs.sent(tab.Record.ID, false) // as if the user had typed it
+	var pid int
+	eventually(t, busy, "it's left behind", func() bool {
+		data, _ := os.ReadFile(at)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0 && proc.Parent(pid) == 1
+	})
+	if srv.tabOf(pid) != tab.Record.ID {
+		t.Fatal("it isn't in the tab")
+	}
+	if srv.usersOwn(pid, tab.Record.ID, []string{paths.ConfigDir()}) {
+		t.Error("it's taken for the user's own")
+	}
+	if !srv.usersOwn(tab.Term.ProgramPID(), tab.Record.ID, []string{paths.ConfigDir()}) {
+		t.Error("the user's own shell isn't theirs")
 	}
 }

@@ -177,7 +177,7 @@ func (m *Model) everythingStrip() []evRow {
 	working, needsYou, flagged, decisions := m.everythingCounts()
 	c := col1Counts{Working: working, NeedsYou: needsYou, Flagged: flagged}
 	for _, t := range m.allTabs {
-		if t.State == "done" {
+		if t.State == "done" && m.tabInFocus(&t) {
 			c.Done++
 		}
 	}
@@ -280,7 +280,7 @@ func (m *Model) unfoldFor(r col1Row) {
 // backHint is what esc's hint says in column 1: shorter in the strip,
 // whose bar is short.
 func (m *Model) backHint() Hint {
-	h := Hint{Key: "esc", Label: "back to terminal", Action: keys.ListBack}
+	h := Hint{Key: "esc", Label: "back to session", Action: keys.ListBack}
 	if m.narrow() {
 		h.Label = "back"
 	}

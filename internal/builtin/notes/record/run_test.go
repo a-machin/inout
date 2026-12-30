@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // fake is a job whose claude is testdata/fakeclaude.sh, with its note in a temp
@@ -33,7 +34,13 @@ func fake(t *testing.T, kind Kind, reply string) (Job, string) {
 	t.Setenv("FAKE_EXIT", "")
 	t.Setenv("FAKE_SLEEP", "")
 	t.Setenv("FAKE_STDERR", "")
+	p, err := spend.New(spend.High).Asked(context.Background(), spend.Records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Done)
 	return Job{
+		Permit:     p,
 		Kind:       kind,
 		Tab:        "7",
 		NotePath:   filepath.Join(notes, "20261205-abcd.md"),
@@ -71,7 +78,7 @@ func TestRunArgvAndStdin(t *testing.T) {
 		t.Setenv("INOUT_SOCKET", "/tmp/inout.sock")
 		t.Setenv("FLOATTERM_TAB_ID", "9")
 
-		if _, err := Run(context.Background(), j); err != nil {
+		if _, err := Run(j); err != nil {
 			t.Fatalf("kind %d: %v", kind, err)
 		}
 
@@ -102,7 +109,7 @@ func TestRunArgvAndStdin(t *testing.T) {
 func TestRunEmptyRecordAndModel(t *testing.T) {
 	j, logs := fake(t, KindDossier, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T"}}))
 	j.Model = "opus"
-	if _, err := Run(context.Background(), j); err != nil {
+	if _, err := Run(j); err != nil {
 		t.Fatal(err)
 	}
 	if stdin := readLog(t, logs, "stdin"); !strings.HasPrefix(stdin, "Current dossier:\n(empty)\n\nLatest turn:\n") {
@@ -116,11 +123,20 @@ func TestRunEmptyRecordAndModel(t *testing.T) {
 func TestRunNoTurn(t *testing.T) {
 	j, logs := fake(t, KindDossier, "{}")
 	j.Transcript, _ = filepath.Abs("testdata/noprompt.jsonl")
-	if _, err := Run(context.Background(), j); err != ErrNoTurn {
+	if _, err := Run(j); err != ErrNoTurn {
 		t.Errorf("err %v, want ErrNoTurn", err)
 	}
 	if _, err := os.Stat(filepath.Join(logs, "argv")); err == nil {
 		t.Error("claude ran with no turn")
+	}
+}
+
+// A session has no transcript until its first prompt.
+func TestRunNoTranscriptYet(t *testing.T) {
+	j, _ := fake(t, KindDossier, "{}")
+	j.Transcript = filepath.Join(t.TempDir(), "new.jsonl")
+	if _, err := Run(j); err != ErrNoTurn {
+		t.Errorf("err %v, want ErrNoTurn", err)
 	}
 }
 
@@ -129,7 +145,7 @@ func TestRunStructuredOutput(t *testing.T) {
 		"result":            "ignored",
 		"structured_output": map[string]any{"summary": "Sign-in.\nTests next.", "hashtags": []string{"auth"}, "tasks": []map[string]any{{"name": "Build", "state": "in_progress"}}, "mark": "review"},
 	}))
-	v, err := Run(context.Background(), j)
+	v, err := Run(j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +158,7 @@ func TestRunStructuredOutput(t *testing.T) {
 	}
 
 	j, _ = fake(t, KindAsk, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"question": "where\nis it?", "answer": "Here: docs", "follow_ups": []string{"a", "b", "c"}}}))
-	v, err = Run(context.Background(), j)
+	v, err = Run(j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +177,7 @@ func TestRunFallsBackToResult(t *testing.T) {
 		"  {\"title\":\"From result\"}\n",
 	} {
 		j, _ := fake(t, KindDossier, reply(t, map[string]any{"result": result}))
-		v, err := Run(context.Background(), j)
+		v, err := Run(j)
 		if err != nil {
 			t.Fatalf("%q: %v", result, err)
 		}
@@ -187,7 +203,7 @@ func TestRunErrors(t *testing.T) {
 		j, _ := fake(t, KindDossier, c.reply)
 		t.Setenv("FAKE_EXIT", c.exit)
 		t.Setenv("FAKE_STDERR", c.stderr)
-		v, err := Run(context.Background(), j)
+		v, err := Run(j)
 		if err == nil {
 			t.Errorf("%s: no error, got %#v", c.name, v)
 			continue
@@ -210,7 +226,7 @@ func TestRunEmptyReply(t *testing.T) {
 			"fenced {} in result":  {"result": "```json\n{}\n```"},
 		} {
 			j, _ := fake(t, kind, reply(t, r))
-			if v, err := Run(context.Background(), j); err == nil {
+			if v, err := Run(j); err == nil {
 				t.Errorf("kind %d, %s: no error, got %#v", kind, name, v)
 			}
 		}
@@ -220,7 +236,7 @@ func TestRunEmptyReply(t *testing.T) {
 func TestRunMissingClaude(t *testing.T) {
 	j, _ := fake(t, KindDossier, "{}")
 	j.Claude = filepath.Join(t.TempDir(), "no-such-claude")
-	if _, err := Run(context.Background(), j); err == nil {
+	if _, err := Run(j); err == nil {
 		t.Error("no error for a missing claude")
 	}
 }
@@ -256,7 +272,7 @@ func TestRunTimeout(t *testing.T) {
 	t.Cleanup(func() { Timeout = old })
 
 	start := time.Now()
-	_, err := Run(context.Background(), j)
+	_, err := Run(j)
 	if err == nil {
 		t.Fatal("no error for a run past the time limit")
 	}
@@ -273,7 +289,13 @@ func TestRunCancelled(t *testing.T) {
 	time.AfterFunc(200*time.Millisecond, cancel)
 
 	start := time.Now()
-	_, err := Run(ctx, j)
+	p, err := spend.New(spend.High).Asked(ctx, spend.Records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Done()
+	j.Permit = p
+	_, err = Run(j)
 	if err == nil {
 		t.Fatal("no error for a cancelled run")
 	}
@@ -343,7 +365,7 @@ func TestRunSaysItsSession(t *testing.T) {
 		}
 
 		before := time.Now().Unix()
-		v, err := Run(context.Background(), j)
+		v, err := Run(j)
 		after := time.Now().Unix()
 		if err != nil {
 			t.Fatal(err)

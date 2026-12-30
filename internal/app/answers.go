@@ -18,8 +18,9 @@ type oneLook struct {
 	sessions []waitingSession
 	unread   int
 	atWork   int
+	outside  int // waitingOutside
 
-	hasOrder, hasSessions, hasUnread, hasAtWork bool
+	hasOrder, hasSessions, hasUnread, hasAtWork, hasOutside bool
 
 	stacks     []stackAnswer
 	list       []listAnswer
@@ -113,7 +114,7 @@ func (m *Model) waitingOrder() []string {
 
 func (m *Model) findWaitingOrder() []string {
 	m.working(askWaitingOrder)
-	ids := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats))
+	ids := waitingIDs(tabRefs(m.focusTabs(m.allTabs), m.focusTabs(m.openSpaceTabs())), tabRefs(m.focusTabs(m.floats)))
 	// A Claude blocked on a decision is the one to go to first.
 	var blocked, rest []string
 	for _, id := range ids {
@@ -208,7 +209,7 @@ func (m *Model) countSessionsWorking() int {
 	m.working(askSessionsWorking)
 	n := 0
 	for i := range m.allTabs {
-		if t := &m.allTabs[i]; t.State == "working" && isSession(t.Kind) {
+		if t := &m.allTabs[i]; t.State == "working" && isSession(t.Kind) && m.tabInFocus(t) {
 			n++
 		}
 	}

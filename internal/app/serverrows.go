@@ -1,0 +1,47 @@
+package app
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
+)
+
+// serverRows is a project's dev servers (inout dev) in the sessions list, over
+// the sessions, nothing for a project with none. They're only to read: each
+// one's tab is with the sessions. Each has two rows whatever it's doing, so the
+// sessions under them stay where they are as one starts or stops.
+func serverRows(m *Model, p protocol.ProjectInfo) []listRow {
+	if len(p.Servers) == 0 {
+		return nil
+	}
+	rows := []listRow{{Kind: lrText}, {Kind: lrHeading, Group: "servers", Left: "SERVERS " + strconv.Itoa(len(p.Servers)), Selectable: true}}
+	for _, s := range p.Servers {
+		row := listRow{Kind: lrNote, Left: cleanLine(s.Name)}
+		if s.Port != 0 {
+			row.Left += " :" + strconv.Itoa(s.Port)
+		}
+		from := fmt.Sprintf("%s, by %s", s.Commit, s.By)
+		if s.Commit == "" {
+			from = "by " + s.By
+		}
+		switch s.State {
+		case "up":
+			row.Symbol, row.Right = "✓", cleanLine(s.Where)
+		case "starting":
+			row.Symbol, row.Right, from = "◌", cleanLine(s.Where), "starting, "+from
+		case "silent":
+			row.Symbol, row.Right, from = "✗", cleanLine(s.Where), "not answering, "+from
+		case "stopped":
+			row.Symbol, row.Right, from = "✗", "stopped", s.Why
+		default:
+			row.Symbol, row.Dim, from = "○", true, "not running"
+		}
+		rows = append(rows, row, listRow{Kind: lrNote, Left: "  " + cleanLine(from), Dim: true})
+	}
+	if m.set.TokenUse == string(spend.Low) {
+		rows = append(rows, listRow{Kind: lrNote, Left: "Telling sessions: " + spend.Off, Dim: true})
+	}
+	return rows
+}

@@ -882,7 +882,7 @@ func TestScopeHints(t *testing.T) {
 	window := h.m.terminalHints()
 	h.press("ctrl+|")
 	newShell := Hint{Key: "^t", Label: "new shell", Action: keys.NewTab}
-	next, previous := Hint{Key: "^⇧n", Label: "next tab", Action: keys.NextTab}, Hint{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}
+	next, previous := Hint{Key: "^⇧n", Label: "next tab", Action: keys.NextTab}, Hint{Key: "^⇧p", Label: "previous tab", Action: keys.PrevTab}
 	if got, want := h.m.barHints(), append(append([]Hint{newShell, next, previous}, window...), Hint{Key: "^|", Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}
@@ -898,7 +898,7 @@ func TestScopeHints(t *testing.T) {
 		switch r.Label {
 		case "close":
 			wantNone(t, h, "a click on close")
-		case "previous":
+		case "previous tab":
 			wantScope(t, h, "a click on previous", ProjectFloat, "board")
 		default:
 			wantScope(t, h, "a click on "+r.Label, ProjectFloat, "harness")
@@ -913,7 +913,7 @@ func TestSessionKeysInAFloatSaySo(t *testing.T) {
 		h := listWindow(t, "a1")
 		h.press(`ctrl+\`, "ctrl+b", k)
 		wantScope(t, h, k, ProjectFloat, "harness")
-		if h.m.notice != "That key is for a session, not a tab of a float" {
+		if h.m.notice != "That key works on a session, not in a float" {
 			t.Errorf("%s: notice %q", k, h.m.notice)
 		}
 	}

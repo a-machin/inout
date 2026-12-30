@@ -22,6 +22,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -75,6 +76,14 @@ func (s *Server) themesCall(caller string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
+	out, err := s.themesDone(caller, a)
+	if err != nil { // it can quote a theme's file
+		return nil, errors.New(setupfile.FileWhy(s.themeDir(), "theme", cmp.Or(a.ID, s.tabs.cfg().Theme.For(s.lightSide())), err))
+	}
+	return out, nil
+}
+
+func (s *Server) themesDone(caller string, a themesAsked) (any, error) {
 	r, err := s.callerRecord("themes", caller)
 	if err != nil {
 		return nil, err
@@ -198,7 +207,13 @@ func makeTheme(files configfile.Folder, from, name string, colours map[string]st
 		if err != nil {
 			return "", err
 		}
-		id, err := copied.Save(cmp.Or(theme.CleanName(name), "My "+d.Name))
+		called := "My " + d.Name
+		for _, e := range files.List() {
+			if e.ID == from && themeNamed(e.Name) == setupfile.NotSaid {
+				called = "My theme" // its id comes from it
+			}
+		}
+		id, err := copied.Save(cmp.Or(theme.CleanName(name), called))
 		if err != nil || len(colours) == 0 {
 			return id, err
 		}
@@ -239,10 +254,26 @@ func (s *Server) themeInUse(id string) bool {
 	return set.For(true) == id || set.For(false) == id
 }
 
+// themeNamed is a theme's name as an agent is told it, which looks at all of it
+// before it's cut short.
+func themeNamed(name string) string {
+	if said := setupfile.Said(name); said != name {
+		return said
+	}
+	return theme.CleanName(name)
+}
+
 // themeNeeded is why the user's file for theme id can't go.
 func (s *Server) themeNeeded(files configfile.Folder, id string) error {
 	if by := theme.Users(files, id); len(by) > 0 {
-		return fmt.Errorf("%s is made from it, so it has to stay", by[0])
+		name := by[0]
+		for _, e := range files.List() {
+			if e.Own && theme.CleanName(e.Name) == name {
+				name = themeNamed(e.Name)
+				break
+			}
+		}
+		return fmt.Errorf("%s is made from it, so it has to stay", name)
 	}
 	if _, err := files.ReadShipped(id); err != nil && s.themeInUse(id) {
 		return errors.New("it's the theme in use: change the theme setting first")
@@ -253,9 +284,9 @@ func (s *Server) themeNeeded(files configfile.Folder, id string) error {
 func (s *Server) themeList(files configfile.Folder) []themeListed {
 	out := []themeListed{}
 	for _, e := range files.List() {
-		t := themeListed{ID: e.ID, Name: theme.CleanName(e.Name), Own: e.Own, InUse: s.themeInUse(e.ID)}
+		t := themeListed{ID: e.ID, Name: themeNamed(e.Name), Own: e.Own, InUse: s.themeInUse(e.ID)}
 		if e.Err != nil {
-			t.Wrong = e.Err.Error()
+			t.Wrong = setupfile.FileWhy(s.themeDir(), "theme", e.ID, e.Err)
 		}
 		out = append(out, t)
 	}
@@ -273,9 +304,9 @@ func (s *Server) themeSaid(files configfile.Folder, id, change, said string) (th
 	case err != nil:
 		return out, err
 	}
-	out.Name, out.Own, out.Colours = theme.CleanName(t.Name), t.Own, theme.Keys(t.Theme)
+	out.Name, out.Own, out.Colours = themeNamed(t.Name), t.Own, theme.Keys(t.Theme)
 	for _, w := range t.Warnings {
-		out.Notes = append(out.Notes, w.Text)
+		out.Notes = append(out.Notes, setupfile.Said(w.Text))
 	}
 	return out, nil
 }

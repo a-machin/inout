@@ -22,7 +22,7 @@ const callWait = 5 * time.Second
 func tabProgram(_ []string, _ io.Reader, _, stderr io.Writer) int {
 	tab := os.Getenv("INOUT_TAB_ID")
 	if tab == "" {
-		fmt.Fprintln(stderr, "inout builtin improvements tab runs in the Improvements tab, which InOut opens")
+		fmt.Fprintln(stderr, "inout builtin improvements tab runs in the Weekly suggestions tab, which InOut opens")
 		return 1
 	}
 	bin, err := inoutBin()

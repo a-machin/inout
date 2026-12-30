@@ -63,6 +63,8 @@ type toSave struct {
 	archived *bool
 	// folds2 is column 2's, by foldKey, the same way.
 	folds2 map[string]bool
+	// byStage is whether column 2 groups sessions by stage.
+	byStage *bool
 
 	everythingSeen int64
 
@@ -87,6 +89,9 @@ func (w toSave) under(older *toSave) *toSave {
 	w.folds, w.folds2 = foldsUnder(w.folds, older.folds), foldsUnder(w.folds2, older.folds2)
 	if w.archived == nil {
 		w.archived = older.archived
+	}
+	if w.byStage == nil {
+		w.byStage = older.byStage
 	}
 	w.everythingSeen = max(w.everythingSeen, older.everythingSeen)
 	w.lastDark, w.lastLight = cmp.Or(w.lastDark, older.lastDark), cmp.Or(w.lastLight, older.lastLight)
@@ -135,6 +140,9 @@ func (w *toSave) on(st *appState) {
 	st.Col1Folded, st.Col2Folded = foldsOn(st.Col1Folded, w.folds), foldsOn(st.Col2Folded, w.folds2)
 	if w.archived != nil {
 		st.ArchivedOpen = *w.archived
+	}
+	if w.byStage != nil {
+		st.ByStage = *w.byStage
 	}
 	st.EverythingSeen = max(st.EverythingSeen, w.everythingSeen)
 	st.LastDark, st.LastLight = cmp.Or(w.lastDark, st.LastDark), cmp.Or(w.lastLight, st.LastLight)
@@ -191,7 +199,7 @@ func (s *stateSaver) save() {
 		// Not the folds: by then another window may have changed the same
 		// heading, and nothing says which was later. Of the times, the later
 		// is always kept, and the sessions visited go after any since.
-		w.folds, w.archived, w.recentOld = nil, nil, true
+		w.folds, w.archived, w.byStage, w.recentOld = nil, nil, nil, true
 		s.mu.Lock()
 		if s.want == nil {
 			s.want = w

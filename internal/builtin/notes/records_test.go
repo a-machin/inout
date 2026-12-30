@@ -66,6 +66,16 @@ func (h *fakeHost) stop(tab, cwd, float string) {
 	h.notify("claude/stop", params)
 }
 
+// prompt tells Main a prompt was sent to tab's Claude, in the tab's own Claude
+// unless float is given.
+func (h *fakeHost) prompt(tab, text, float string) {
+	params := map[string]any{"tab": tab, "session": "s1", "transcriptPath": transcript(h.t), "prompt": text}
+	if float != "" {
+		params["float"] = float
+	}
+	h.notify("claude/userPromptSubmit", params)
+}
+
 // recordTitle is the title in the .claude.json beside the note, or "".
 func recordTitle(project, note string) string {
 	b, err := os.ReadFile(filepath.Join(notesDir(project), note+".claude.json"))
@@ -260,6 +270,20 @@ func TestNoFlagWhenAlreadyFlagged(t *testing.T) {
 	}
 }
 
+// What the session asked in its reply is on its row already.
+func TestNoFlagWhenItAskedInItsReply(t *testing.T) {
+	project := t.TempDir()
+	settings, _ := fakeClaude(t, dossier(t, map[string]any{"title": "Held", "for_you": "Needs your OK"}))
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project, Asked: "Shall I push?"})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.stop("t1", project, "")
+	h.rowDetail("the record", "Held")
+	if h.count("tab/flag", nil) != 0 {
+		t.Fatal("a session that asked in its reply was flagged as well")
+	}
+}
+
 func TestNoFlagSameLineTwice(t *testing.T) {
 	project := t.TempDir()
 	settings, _ := fakeClaude(t, dossier(t, map[string]any{"title": "One", "for_you": "Needs your OK"}))
@@ -279,6 +303,73 @@ func TestNoFlagSameLineTwice(t *testing.T) {
 	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Three", "for_you": "Sign in, please"}))
 	h.stop("t1", project, "")
 	h.wait("the new line's flag", "tab/flag", func(p map[string]any) bool { return p["text"] == "Sign in, please" })
+}
+
+// saysNext makes the next record one with title that asks question.
+func saysNext(t *testing.T, title, question string) {
+	t.Helper()
+	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": title, "for_you": question}))
+}
+
+func TestTheSameQuestionAskedAgainFlagsAgain(t *testing.T) {
+	project := t.TempDir()
+	settings, _ := fakeClaude(t, "")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+	flags := func(what string, want int) {
+		t.Helper()
+		if n := h.count("tab/flag", nil); n != want {
+			t.Fatalf("%d flags %s, want %d", n, what, want)
+		}
+	}
+
+	saysNext(t, "One", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the first record", "One")
+	flags("for the question", 1)
+
+	// The turn's record made again.
+	saysNext(t, "One again", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the first turn's second record", "One again")
+	flags("with the turn's record made twice", 1)
+
+	// A turn begun by something other than the user.
+	for i, prompt := range []string{
+		"", // Claude's own, as when something in the background is done
+		"<task-notification>\n<task-id>b1</task-id>", "Another Claude session sent a message:\nhello",
+		"<cross-session-message from=\"x\">hello</cross-session-message>",
+	} {
+		h.prompt("t1", prompt, "")
+		title := "Notice " + string(rune('a'+i))
+		saysNext(t, title, "Shall I push?")
+		h.stop("t1", project, "")
+		h.rowDetail("the record after a notice", title)
+		flags("after "+prompt, 1)
+	}
+	// Nor is what's asked in the tab's floating terminal.
+	h.prompt("t1", "what is this?", "f1")
+	saysNext(t, "Float", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the record after the float's prompt", "Float")
+	flags("after a prompt in the float", 1)
+
+	// The user answers, and the last turn's record is made again before the
+	// new turn has ended.
+	h.prompt("t1", "not yet", "")
+	saysNext(t, "Refreshed", "Shall I push?")
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+	h.rowDetail("the refreshed record", "Refreshed")
+	flags("for the old turn, with a new one going", 1)
+
+	saysNext(t, "Two", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the second turn's record", "Two")
+	flags("once it's asked again", 2)
+	saysNext(t, "Two again", "Shall I push?")
+	h.stop("t1", project, "")
+	h.rowDetail("the second turn's second record", "Two again")
+	flags("with the second turn's record made twice", 2)
 }
 
 func TestLabelsBackAfterRestart(t *testing.T) {
@@ -361,7 +452,12 @@ func TestFailedRunShowsNothing(t *testing.T) {
 					t.Errorf("a failed run called %s", m)
 				}
 			}
-			if log := h.logged(); strings.Contains(strings.ToLower(log), "plugin") {
+			log := h.logged()
+			if c.name == "missing" { // where to put it right, and never the path, which can hold anything
+				if !strings.Contains(log, `in the notes plugin's "claude" setting`) || strings.Contains(log, "no-claude-here") {
+					t.Errorf("the log says %s", log)
+				}
+			} else if strings.Contains(strings.ToLower(log), "plugin") {
 				t.Errorf("the log names a plugin: %s", log)
 			}
 		})
@@ -449,6 +545,32 @@ func TestRefreshRunsNow(t *testing.T) {
 	})
 	if h.count("tab/decorate", func(p map[string]any) bool { return p["tab"] == "t2" && p["slot"] == "strip" }) != 0 {
 		t.Fatal("a tab without a Claude showed the refreshing line")
+	}
+}
+
+// Whoever asked for a summary is told when there won't be one: the window has
+// said it's coming.
+func TestAnAskedSummaryThatFailsSaysSo(t *testing.T) {
+	project, home := t.TempDir(), t.TempDir()
+	settings, _ := fakeClaude(t, "")
+	t.Setenv("FAKE_EXIT", "1")
+	t.Setenv("FAKE_STDERR", "Not logged in")
+	t.Setenv("HOME", home)
+	kept := filepath.Join(home, ".claude", "projects", "-work")
+	os.MkdirAll(kept, 0o755)
+	b, _ := os.ReadFile(transcript(t))
+	os.WriteFile(filepath.Join(kept, "sess-1.jsonl"), b, 0o644)
+	os.WriteFile(filepath.Join(kept, "sess-2.jsonl"), []byte(`{"type":"assistant","message":{}}`+"\n"), 0o644)
+	h := startHostWith(t, settings,
+		fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project, Session: "sess-1"},
+		fakeTab{ID: "t2", Name: "not asked yet", Cwd: project, Project: project, Session: "sess-2"})
+	h.wait("the picker's rows", "list/set", nil)
+	for tab, want := range map[string]string{
+		"t1": "The summary wasn't written: claude failed: Not logged in",
+		"t2": "Nothing to summarise yet: this session hasn't been asked anything",
+	} {
+		h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": tab, "window": "w1"})
+		h.wait("the strip to say why", "strip/say", func(p map[string]any) bool { return p["tab"] == tab && p["text"] == want })
 	}
 }
 

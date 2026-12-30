@@ -77,7 +77,7 @@ func (m *Model) agentsTyped() tea.Cmd {
 	m.agents.typed = nil
 	var cmds []tea.Cmd
 	for _, msg := range typed {
-		cmds = append(cmds, m.update(msg))
+		cmds = append(cmds, m.replay(msg))
 		if keyName(msg) == "enter" && m.mode == modeAgentPicker {
 			m.stopTyping(m.notice)
 			break

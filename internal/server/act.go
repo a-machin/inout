@@ -76,7 +76,7 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	if a.Action = strings.TrimSpace(a.Action); a.Action == "" {
-		return actList(), nil
+		return actList() + s.pluginActs(), nil
 	}
 	what, ok := acts.Find(a.Action)
 	if !ok {
@@ -88,7 +88,7 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 	if what.On == acts.Nothing && a.On != "" {
 		return nil, fmt.Errorf("%s is about no tab or project, so leave out %q", what.Name, a.On)
 	}
-	ask := protocol.Act{Name: what.Name, By: claude.OneLine(from.Name), Side: a.Side}
+	ask := protocol.Act{Name: what.Name, By: tabTitle(from), Side: a.Side}
 	switch what.On {
 	case acts.Tab:
 		if ask.Tab = from.ID; a.On == "" && what.Name == acts.RenameTab {
@@ -124,7 +124,8 @@ func (s *Server) act(caller string, pid int, raw json.RawMessage) (any, error) {
 		}
 		if got, err = s.actHere(from, pid, &ask, a); err == nil {
 			if w := s.lastUsed(); w != nil {
-				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + got.Said})
+				said := strings.Replace(got.Said, ", as tab "+ask.Tab, "", 1) // the id is for the agent
+				w.send(protocol.Message{Type: protocol.TypeInfo, Text: ask.By + ": " + said})
 			}
 		}
 	} else {
@@ -177,7 +178,7 @@ func actList() string {
 		fmt.Fprintf(b, "  %-32s %s\n", usage, a.What)
 	}
 	return "These leave the user's keys and screen where they are:\n" + stay.String() +
-		"\nThese take the user somewhere, so only when they asked to go:\n" + goes.String() +
+		"\nThese take the user somewhere or change what shows, so only when they asked:\n" + goes.String() +
 		"\nA tab is its id, its number in your project or its name. A tab or project left out is your own."
 }
 
@@ -268,7 +269,7 @@ func (s *Server) actProject(from store.TabRecord, named string) (string, error) 
 // have for it.
 func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a actRequest) (protocol.Act, error) {
 	was, _ := s.tabs.listedRecord(ask.Tab)
-	name := claude.OneLine(was.Name)
+	name := tabTitle(was)
 	var got protocol.Act
 	switch ask.Name {
 	case acts.RenameTab:
@@ -279,7 +280,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if _, err := s.asCall("update-tab", from.ID, map[string]string{"id": ask.Tab, "name": to}); err != nil {
 			return got, err
 		}
-		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(name))}
+		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(claude.OneLine(was.Name)))}
 	case acts.MoveTab:
 		to, err := s.actProject(store.TabRecord{}, a.Project)
 		if err != nil {
@@ -295,6 +296,11 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if now, _ := s.tabs.listedRecord(ask.Tab); was.Key != now.Key {
 			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
 		}
+	case acts.ClosingQuestions:
+		if _, err := s.asCall("closing-questions", from.ID, tabNamed{ID: ask.Tab}); err != nil {
+			return got, err
+		}
+		got = protocol.Act{Said: "asked " + name + " its closing questions"}
 	case acts.CloseTab:
 		said, err := s.asCall("close-tab", from.ID, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
 		if err != nil {
@@ -306,6 +312,27 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		}
 		if was.InBar() && !ownKind(was) {
 			got.Undo = "act " + acts.ReopenTab + " " + ask.Tab
+		}
+	case acts.FloatShell:
+		if (ask.Project == "" || ask.Project != from.ProjectID) && !mainAgent(from, s.mainOf) {
+			return got, errors.New("only the harness and a project's main agent may start a shell in another project's float, or the global one")
+		}
+		cwd := from.Cwd
+		if ask.Project != "" {
+			cwd = paths.ProjectDir(ask.Project)
+		}
+		tab, err := s.tabs.newFloatShell(ask.Project, cwd, openerFor(from))
+		if err != nil {
+			return got, err
+		}
+		ask.Tab = tab.Record.ID
+		where := "the global float"
+		if ask.Project != "" {
+			where = s.projectName(ask.Project) + "'s float"
+		}
+		got = protocol.Act{Said: "started a shell in " + where + ", as tab " + ask.Tab}
+		if mayTouch("close-tab", from, tab.Record, s.mainOf) == nil {
+			got.Undo = "act " + acts.CloseTab + " " + ask.Tab
 		}
 	case acts.ToggleTheme:
 		said, err := s.turnSide()
@@ -335,7 +362,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		}
 		ask.Tab = b["id"].(string)
 		r, _ := s.tabs.listedRecord(ask.Tab)
-		if name = claude.OneLine(r.Name); b["existing"] == true {
+		if name = tabTitle(r); b["existing"] == true {
 			return protocol.Act{Said: name + " is open already, as tab " + ask.Tab}, nil
 		}
 		got = protocol.Act{Said: name + " is open again, as tab " + ask.Tab}
@@ -343,7 +370,7 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 			got.Undo = "act " + acts.CloseTab + " " + ask.Tab
 		}
 		if moved, ok := b["moved"].(string); ok {
-			got.Said += ", in the home folder as " + moved + " has gone"
+			got.Said += fmt.Sprintf(", in %s as %s has gone", b["folder"], moved)
 		}
 	}
 	return got, nil
@@ -357,7 +384,7 @@ func (s *Server) asCall(op, caller string, args any) (any, error) {
 	}
 	// A yes was to this call as it was then, and a tab's number or a name may
 	// be another's by now.
-	if agreed, yes := s.yesTo.Load(op + " " + caller); yes && !bytes.Equal(agreed.(json.RawMessage), raw) {
+	if agreed, yes := s.yesTo.Load(op + " " + caller); yes && !bytes.Equal(agreed.(givenYes).args, raw) {
 		return nil, errChangedMeanwhile
 	}
 	out, err := s.calls[op](caller, raw)

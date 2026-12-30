@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -9,13 +10,20 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/client"
 )
 
+var lookFlags = []flagDoc{
+	{"--clear", "", "Put this tab's flag out, on its own with no line"},
+}
+
 var lookUsage = usage{
-	what:  "Lights this tab up purple in the user's list of tabs with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. With --clear it puts that out again: do it as soon as it is settled some other way. It never starts a server.",
+	what:  "Flags this tab for the user: it lights up purple in their list of tabs, with your line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. With --clear it puts that out again: do it as soon as it is settled some other way. It prints flagged, or shown when the user is on the tab already. With --clear it prints cleared, or that no flag is up. It never starts a server.",
 	forms: []string{`inout look "<one short line on what it is>"`, `inout look --clear`},
+	flags: lookFlags,
 	examples: []string{
 		`inout look "Need your OK to delete the old migrations"`,
+		`inout look --clear`,
 	},
 }
 
@@ -62,6 +70,9 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 	err := call(ctx, "look", tab, lookArgs{Text: text}, &answer)
 	if clear && err != nil {
 		return fail("the flag isn't cleared: " + err.Error())
+	}
+	if errors.Is(err, client.ErrTwoInOuts) {
+		return fail(err.Error())
 	}
 	if err != nil || answer == "" {
 		return fail("InOut didn't take it: say it in your reply")

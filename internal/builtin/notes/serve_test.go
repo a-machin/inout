@@ -26,6 +26,7 @@ type fakeTab struct {
 	Session string   `json:"session"`
 	Note    string   `json:"note"`
 	Look    string   `json:"look"`
+	Asked   string   `json:"asked"`
 	Spaces  []string `json:"spaces"`
 	Kind    string   `json:"kind"`
 	Number  int      `json:"number"`
@@ -580,6 +581,16 @@ func TestBadgeWhenContent(t *testing.T) {
 	b, _ := os.ReadFile(notePath(one, note))
 	if want := "# none\n\n- 09:07 remember the flag\n"; string(b) != want {
 		t.Fatalf("got %q, want %q", b, want)
+	}
+
+	// With the line given, as an agent gives it, no text field opens.
+	h.notify("command/run", map[string]any{"command": "notes.line", "tab": "t3", "window": "", "text": "from an\nagent"})
+	eventually(t, "the agent's line", func() bool {
+		b, _ := os.ReadFile(notePath(one, note))
+		return strings.HasSuffix(string(b), "- 09:07 from an agent\n")
+	})
+	if n := h.count("input/show", nil); n != 2 {
+		t.Fatalf("%d text fields, want the 2 from before", n)
 	}
 
 	// Emptied by hand, the badge goes at the next refresh.

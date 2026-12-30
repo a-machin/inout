@@ -86,7 +86,7 @@ func (m *Model) sendProgMouse(kind string, e tea.Mouse) {
 	if kind == protocol.MousePress && m.isPluginProgram(p.tab) {
 		m.asksForJump()
 	}
-	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &ev})
+	m.toProgram(p.tab, protocol.Message{Type: protocol.TypeMouse, Mouse: &ev})
 }
 
 // progPressWhileDown notes a release that comes while the server is away,
@@ -112,7 +112,7 @@ func (m *Model) endProgPress() {
 		return
 	}
 	p.last.Kind = protocol.MouseRelease
-	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &p.last})
+	m.toProgram(p.tab, protocol.Message{Type: protocol.TypeMouse, Mouse: &p.last})
 	m.progPress = nil
 }
 
@@ -176,7 +176,7 @@ func (m *Model) moveProgram(e tea.MouseMotionMsg) {
 		return
 	}
 	m.overProg = is
-	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: is.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: is.x, Y: is.y, Mod: int(e.Mod)}})
+	m.toProgram(is.tab, protocol.Message{Type: protocol.TypeMouse, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: is.x, Y: is.y, Mod: int(e.Mod)}})
 }
 
 // leaveProgram tells the program the pointer was over that it has gone: a move
@@ -185,6 +185,6 @@ func (m *Model) leaveProgram() {
 	p := m.overProg
 	m.overProg = nil
 	if p != nil && m.link == linkUp {
-		m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: -1, Y: -1}})
+		m.toProgram(p.tab, protocol.Message{Type: protocol.TypeMouse, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: -1, Y: -1}})
 	}
 }

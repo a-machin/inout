@@ -23,6 +23,10 @@ import (
 // timeout, for anything it started to let go of its output.
 const hookKillWait = 200 * time.Millisecond
 
+// tookWait is how long a busy server has to take in how the hooks took a reply
+// that asks something: without it, one sent back is flagged as well.
+const tookWait = 2 * time.Second
+
 // hookReply is the part of a plugin hook's output InOut reads.
 type hookReply struct {
 	HookSpecificOutput struct {
@@ -45,7 +49,9 @@ type hookReply struct {
 // reason. What isn't one JSON object is dropped, and what the event can't use
 // is left out: a Stop takes a block, a SessionStart takes context, a
 // PreToolUse takes context and a deny. It reads plugins.json and the
-// manifests from disk and never calls the server. It always returns 0 and
+// manifests from disk. It calls the server only after a Stop: to say that a
+// block has the session go on, or whoever waits for it would be told it has
+// finished, and how a reply that asks the user something was taken. It always returns 0 and
 // prints nothing else: anything on stdout changes what Claude does.
 func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	tab := env("INOUT_TAB_ID")
@@ -75,6 +81,19 @@ func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int 
 	}
 	wg.Wait()
 	writePluginHookOutput(stdout, ev.Name, replies)
+	if ev.Name == "Stop" && ev.AgentID == "" {
+		kept := slices.ContainsFunc(replies, func(r *hookReply) bool { return r != nil && r.Decision == "block" })
+		if ev.InChat != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), tookWait)
+			defer cancel()
+			call(ctx, "stop-took", tab, map[string]any{"key": ev.InChat.Key, "kept": kept}, nil)
+		}
+		if kept {
+			ctx, cancel := context.WithTimeout(context.Background(), forumWait)
+			defer cancel()
+			call(ctx, "goes-on", tab, nil, nil)
+		}
+	}
 	return 0
 }
 

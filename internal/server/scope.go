@@ -19,6 +19,7 @@ var (
 	// it shares neither the project nor the repo.
 	errOtherProjectAndRepo = errors.New("is in another project and repo")
 	errNotOpenedHere       = errors.New("wasn't opened by this session")
+	errServersTab          = errors.New("runs a dev server, which only the user types in")
 	errItself              = errors.New("is this session's own tab")
 	errUsersPage           = errors.New("is a plugin's own page, which only the user types in")
 	errNotMain             = errors.New("can only be moved by the harness or a main agent")
@@ -33,7 +34,7 @@ var (
 //
 //   - read-tab: see canRead. mainOf is the id of a project's main agent
 //     tab, "" when it has none (nil when there are no projects).
-//   - send-tab, close-tab: only a tab this session opened, which is the
+//   - send-tab, close-tab, closing-questions: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
 //     a /clear was opened by another session.
 //   - update-tab: that, or the caller itself. A float is its own caller:
@@ -41,8 +42,9 @@ var (
 //     names that tab.
 //   - flag-tab: only itself. move-tab: none.
 //
-// Nobody types into a plugin's own tab, such as Improvements, where a key can
-// be the user's yes. Nobody types into or closes its own tab, and no main agent but the
+// Nobody types into a plugin's own tab, page over a tab or panel, such as
+// Improvements, where a key can
+// be the user's yes, nor into a dev server's. Nobody types into or closes its own tab, and no main agent but the
 // harness (which moveTab keeps where it is) moves its own. What is typed or
 // waiting in the target is for typingHeld and closeHeld.
 func mayTouch(op string, caller, target store.TabRecord, mainOf func(project string) string) error {
@@ -50,12 +52,15 @@ func mayTouch(op string, caller, target store.TabRecord, mainOf func(project str
 	switch op {
 	case "read-tab":
 		return canRead(caller, target, mainOf)
-	case "send-tab", "close-tab":
+	case "send-tab", "close-tab", "closing-questions":
 		if self {
 			return errItself
 		}
-		if op == "send-tab" && target.SpaceTab() {
+		if op != "close-tab" && target.PluginsOwn() {
 			return errUsersPage
+		}
+		if op != "close-tab" && target.Server != "" {
+			return errServersTab // a key can end it, with nobody asked
 		}
 	case "update-tab", "flag-tab":
 		if self {
@@ -131,11 +136,11 @@ var (
 	errNotClaude    = errors.New("isn't an agent's session")
 	errStateUnknown = errors.New("hasn't said what it's doing")
 	errOwnPost      = errors.New("wrote the post")
-	errWaitsOnA     = errors.New("is waiting on A")
+	errWaitsOnA     = errors.New("is waiting on the user")
 	errNotStopped   = errors.New("hasn't stopped")
 	errStarting     = errors.New("was just woken and hasn't started yet")
 	errHeld         = errors.New("is in use in a window")
-	errDraft        = errors.New("has something A typed and didn't send")
+	errDraft        = errors.New("has something the user typed and didn't send")
 	errWokenAlready = errors.New("was already woken for this post")
 )
 
@@ -164,6 +169,14 @@ type wakeFacts struct {
 	// being given its Claude back, and Settling that one, up again, being
 	// given a moment before anything is typed (see sleep.go).
 	Sleeping, Rousing, Settling bool
+	// GoesOn is until when its Claude, which reads as done, is taken to be going
+	// on: a hook gave it something as it stopped, and it has said nothing since.
+	GoesOn time.Time
+	// KeptAt is when a plugin's hook last kept it going. Claude's Stop hooks run
+	// side by side, so InOut's own for that same stop may come just after.
+	KeptAt time.Time
+	// Left is when the user last ended the conversation in it (exit, /resume).
+	Left time.Time
 	// Looking is lookLater being about to see whether it can be typed into.
 	Looking bool
 }

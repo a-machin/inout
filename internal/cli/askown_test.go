@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/setups"
 	"github.com/AaronMachin/inout/internal/update"
 )
 
@@ -27,7 +28,7 @@ func TestConfigLoadAsksInTheWindow(t *testing.T) {
 	if code, out := a.run(nil, "save"); code != 0 {
 		t.Fatal(out)
 	}
-	file := filepath.Join(a.computer.Home, setupName)
+	file := filepath.Join(a.computer.Home, setups.Name)
 	for answer, loaded := range map[string]bool{"yes": true, "no": false, "late": false, "": false} {
 		b := newConfigRun(t)
 		b.tab = "t1"
@@ -44,6 +45,9 @@ func TestConfigLoadAsksInTheWindow(t *testing.T) {
 		}
 		if strings.Contains(q.Body, "Be blunt.") || !strings.Contains(q.Whole, "Be blunt.") || !strings.Contains(q.Whole, "pkill") {
 			t.Errorf("the role is in %q, or not in %q", q.Body, q.Whole)
+		}
+		if !strings.HasSuffix(q.Body, "The roles show in full at v.") {
+			t.Errorf("the question doesn't say how to read the role: %q", q.Body)
 		}
 		if !q.Own || !slices.Equal(q.Changes, []string{b.computer.ConfigDir}) {
 			t.Errorf("asked %+v", q)
@@ -70,7 +74,7 @@ func TestALongSetupSaysWhereToLoadIt(t *testing.T) {
 	a.run(nil, "save")
 	b.tab = "t1"
 	inWindow(t, "late")
-	if code, out := b.run(nil, "load", filepath.Join(a.computer.Home, setupName)); code != 1 || !strings.Contains(out, "run this in a shell you opened") {
+	if code, out := b.run(nil, "load", filepath.Join(a.computer.Home, setups.Name)); code != 1 || !strings.Contains(out, "run this in a shell you opened") {
 		t.Errorf("exit %d: %s", code, out)
 	}
 }
@@ -81,7 +85,7 @@ func TestConfigUndoAsksInTheWindow(t *testing.T) {
 	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"stopPkill": false}`)
 	r.write(filepath.Join(r.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Says what is weak.\n---\nBe blunt.\n")
 	r.run(nil, "save")
-	file := filepath.Join(r.computer.Home, setupName)
+	file := filepath.Join(r.computer.Home, setups.Name)
 	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{}`)
 	r.write(filepath.Join(r.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Kind.\n---\nBe kind.\n")
 	if code, out := r.run([]string{"y"}, "load", file); code != 0 {
@@ -95,6 +99,9 @@ func TestConfigUndoAsksInTheWindow(t *testing.T) {
 	q := (*asked)[0]
 	if !strings.Contains(q.Body, "Stop agents using pkill: off → on") || !strings.Contains(q.Body, "roles/critic.md put back") || !strings.Contains(q.Body, "before you say yes") || !strings.Contains(q.Whole, "Be kind.") || strings.Contains(q.Body, "Be kind.") {
 		t.Errorf("asked %q, whole %q", q.Body, q.Whole)
+	}
+	if !strings.HasSuffix(q.Body, "What comes back shows at v.") {
+		t.Errorf("the question doesn't say how to read the role: %q", q.Body)
 	}
 	inWindow(t, "yes")
 	if code, out := r.run(nil, "undo"); code != 0 || strings.Contains(r.settings(), "stopPkill") {
@@ -215,7 +222,7 @@ func TestConfigUndoSaysWhatItStarts(t *testing.T) {
 	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"stopPkill": false}`)
 	r.run(nil, "save")
 	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Garden", "cwd": "~/garden", "prompt": "Water it."}], "plugins": {"tally": {"note": "made-up-word"}}, "notASetting": 3}`)
-	if code, out := r.run([]string{"y"}, "load", filepath.Join(r.computer.Home, setupName)); code != 0 {
+	if code, out := r.run([]string{"y"}, "load", filepath.Join(r.computer.Home, setups.Name)); code != 0 {
 		t.Fatal(out)
 	}
 	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{}`)

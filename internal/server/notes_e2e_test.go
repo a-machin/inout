@@ -328,7 +328,7 @@ func TestNotesE2EAsk(t *testing.T) {
 
 	w.send(protocol.Message{Type: protocol.TypeCommand, Name: "notes.ask", Tab: float})
 	in := w.next("the text field", isType(protocol.TypeInput))
-	if in.Title != "Ask a question" || in.Text != "" {
+	if in.Title != "Ask a quick question" || in.Text != "" {
 		t.Fatalf("the text field %+v", in)
 	}
 	question := "Which PR fixed the sign-in redirect?"
@@ -337,7 +337,7 @@ func TestNotesE2EAsk(t *testing.T) {
 	var ask string
 	eventually(t, 10*time.Second, "the Ask's tab", func() bool {
 		for _, tab := range ts.List() {
-			if tab.Record.Group == "Asks" {
+			if tab.Record.Group == "Quick questions" {
 				ask = tab.Record.ID
 				return true
 			}
@@ -378,7 +378,7 @@ func TestNotesE2EAsk(t *testing.T) {
 	var again string
 	eventually(t, 10*time.Second, "the Ask to open again", func() bool {
 		for _, tab := range ts.List() {
-			if tab.Record.Group == "Asks" {
+			if tab.Record.Group == "Quick questions" {
 				again = tab.Record.ID
 				return true
 			}

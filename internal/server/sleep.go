@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -60,6 +61,7 @@ func (s *Server) runSleep() {
 		case <-s.done:
 			return
 		case <-tick.C:
+			s.askQuiet(s.now()) // before one sleeps, which would lose what's cached
 			s.sleepIdle(s.now())
 		}
 	}
@@ -73,10 +75,11 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	afterOf := func(t *Tab) time.Duration {
 		id := t.Record.ProjectID
 		if _, known := own[id]; !known {
-			own[id] = time.Duration(s.ownOr(id, "sleepAfterHours", main)) * time.Hour
-			if s.ownUnsure(id, "sleepAfterHours") {
-				own[id] = 0 // it may say never
+			hours, unsure := s.ownOr(id, "sleepAfterHours", main)
+			if unsure {
+				hours = 0 // it may say never
 			}
+			own[id] = time.Duration(hours) * time.Hour
 		}
 		return own[id]
 	}
@@ -110,6 +113,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		s.typedOut(id)
 		if t = s.tabs.Get(id); t == nil || !s.maySleep(t, now, afterOf(t)) {
 			s.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
+			s.feed(id) // what came meanwhile
 			s.wakeWaiting(id)
 			continue
 		}
@@ -126,6 +130,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		}
 		if err != nil {
 			log.Printf("server: couldn't put tab %s to sleep: %v", id, err)
+			s.feed(id)
 		} else {
 			slept = append(slept, id)
 		}
@@ -190,7 +195,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 		return false
 	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false
-	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || r.Draft:
+	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || c.InChat() != "" || c.Pending != "" || r.Draft:
 		return false
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell
@@ -209,14 +214,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 // or set to wake it before that may go on, with nothing in its transcript to
 // say so. Its state, none, is then no sign that it is idle either: one with
 // no state in its first conversation was resumed and not used since.
-func firstConversation(r store.TabRecord) bool {
-	for i, a := range r.Argv[:max(len(r.Argv)-1, 0)] {
-		if (a == "--resume" || a == "--session-id") && r.Argv[i+1] == r.Claude.ID {
-			return true
-		}
-	}
-	return false
-}
+func firstConversation(r store.TabRecord) bool { return startedOn(r.Argv, r.Claude.ID) }
 
 // asleepRecord is r with the waiting program in place of its Claude. Its
 // Claude keeps its state (done, or none), in no process.
@@ -263,10 +261,14 @@ func (s *Server) wakeAsleep(id string) {
 		defer s.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
 		var err error
 		for range 90 { // a reload of the tab may be under way
-			if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
+			t := s.tabs.Get(id)
+			if t == nil || !t.Record.Asleep {
 				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
+				if dir, gone := insteadOf(t.Record); gone {
+					s.toast(s.whichTab(t.Record) + ": " + tildePath(t.Record.Cwd, os.Getenv("HOME")) + " has gone, so it woke in " + inFolder(dir))
+				}
 				s.watchWaking(id)
 				return
 			}
@@ -300,8 +302,12 @@ func (s *Server) screen(id string) []string {
 	if t == nil {
 		return nil
 	}
-	lines, _, _ := t.Term.Screen()
-	solid := t.Term.SolidLines()
+	return plainScreen(t.Term)
+}
+
+func plainScreen(tm *term.Term) []string {
+	lines, _, _ := tm.Screen()
+	solid := tm.SolidLines()
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		out[i] = strings.TrimSpace(ansi.Strip(l))

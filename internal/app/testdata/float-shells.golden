@@ -37,4 +37,4 @@
 │        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │        ││                                   ││                                                                                 │
 ╰────────╯╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
-^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^\ close           ● 2 waiting ^⇧g next
+^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous tab · ^x copy mode · ^\ close            ● 2 need you ^⇧g go to next

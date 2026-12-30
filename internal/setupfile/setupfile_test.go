@@ -191,7 +191,7 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	pc.has(t, "settings.json", `{"shell": "/usr/bin/zsh"}`)
 	p := load(t, pc, data)
 	for what, why := range map[string]string{
-		"Program for a shell tab": "/opt/fish isn't on this computer", "Open files to edit with": "mate isn't on this computer",
+		"Program for a shell tab": "/opt/fish isn't on this computer", "Program for editing files": "mate isn't on this computer",
 		"Always-there project Ops": "there is no folder ~/ops here", "Always-there project Lab": "there is no role chemist here",
 		"Plugin tally, step": "that plugin isn't installed here",
 	} {
@@ -214,6 +214,31 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	}
 	if strings.Contains(runs, "mate") {
 		t.Errorf("says it would run what it leaves out:\n%s", runs)
+	}
+}
+
+// What a setup would change, and what undo puts back, say a theme's name.
+func TestAThemeIsSaidByItsName(t *testing.T) {
+	a := computer(t, "darwin")
+	a.has(t, "settings.json", `{"theme": "x1"}`)
+	a.has(t, "themes/x1.json", `{"name": "Sea", "extends": "nord"}`)
+	data, _ := save(t, a)
+	b := computer(t, "linux")
+	b.has(t, "settings.json", `{"theme": {"light": "x1", "dark": "x2"}}`)
+	b.has(t, "themes/x1.json", `{"name": "Sand", "extends": "light"}`)
+	b.has(t, "themes/x2.json", `{"name": "Night", "extends": "nord"}`)
+	p := load(t, b, data)
+	i := slices.IndexFunc(p.Settings, func(c Change) bool { return c.What == "Theme" })
+	if i < 0 || p.Settings[i].Was != "Sand when it's light, Night when it's dark" || p.Settings[i].Now != "Sea" {
+		t.Fatalf("settings: %+v", p.Settings)
+	}
+	k, err := b.Back()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i = slices.IndexFunc(k.Settings, func(c Change) bool { return c.What == "Theme" })
+	if i < 0 || k.Settings[i].Was != "Sea" || k.Settings[i].Now != "Sand when it's light, Night when it's dark" {
+		t.Errorf("undo: %+v", k.Settings)
 	}
 }
 
@@ -266,7 +291,7 @@ func TestAFileThatIsntRightChangesNothing(t *testing.T) {
 		"more after it":   {string(good) + "{}", "JSON"},
 		"a theme":         {`{"extends": "nord"}`, "isn't a setup"},
 		"a list":          {`[]`, "isn't a setup"},
-		"newer":           {`{"inoutSetup": 2, "from": {"inout": "v9.0.0"}, "settings": {"vim": false}}`, "newer InOut (v9.0.0)"},
+		"newer":           {`{"inoutSetup": 3, "from": {"inout": "v9.0.0"}, "settings": {"vim": false}}`, "newer InOut (v9.0.0)"},
 		"settings a list": {`{"inoutSetup": 1, "settings": []}`, "has to be an object"},
 		"role as text":    {`{"inoutSetup": 1, "settings": {"vim": false}, "roles": {"critic": "x"}}`, "list of its lines"},
 		"up a folder":     {`{"inoutSetup": 1, "roles": {"../critic": ["x"]}}`, "can't be the name of a file"},
@@ -509,6 +534,25 @@ func TestWhatWasLeftOutStaysWhereItsLoaded(t *testing.T) {
 	}
 }
 
+// A plugin's table that it doesn't declare is left out and named, empty or not,
+// and never the names in it. Where the setup is loaded, its own stays.
+func TestAPluginsTableItDoesntDeclareIsLeftOut(t *testing.T) {
+	for _, table := range []string{`{}`, `{"Qwerty-1": {}}`, `{"Qwerty-1": {"Qwerty-2": 3}}`} {
+		a, b := computer(t, "darwin"), computer(t, "linux")
+		a.has(t, "settings.json", `{"plugins": {"notes": {"accounts": `+table+`, "step": 5}}}`)
+		data, left := save(t, a)
+		if len(left) != 1 || left[0] != (Left{"notes.accounts", MayBeSecret}) || strings.Contains(string(data), "accounts") || strings.Contains(string(data), "Qwerty") {
+			t.Fatalf("%s: saved %s, and left %+v", table, data, left)
+		}
+		b.has(t, "settings.json", `{"plugins": {"notes": {"accounts": {"theirs": {}}, "step": 2}}}`)
+		load(t, b, data)
+		s, _ := settings.Load(b.settingsFile())
+		if got := string(s.Plugins["notes"]); !strings.Contains(got, `"theirs"`) || !strings.Contains(got, "5") {
+			t.Errorf("%s: loaded as %s", table, got)
+		}
+	}
+}
+
 // A key taken away goes along, and is said in words.
 func TestKeysTakenAwayGoAlong(t *testing.T) {
 	a := computer(t, "darwin")
@@ -520,8 +564,8 @@ func TestKeysTakenAwayGoAlong(t *testing.T) {
 	for _, c := range p.Settings {
 		got[c.What] = c.Now
 	}
-	want := map[string]string{"Shortcut for new-tab": "none at any time, prefix T", "Shortcut for zoom": "none after the prefix", "Shortcut for board": "none",
-		"Shortcut for help": "none at any time", "Shortcut for forum": "f1"}
+	want := map[string]string{"Shortcut for new-tab": "no key at any time, prefix T", "Shortcut for zoom": "no key after the prefix", "Shortcut for board": "no key",
+		"Shortcut for help": "no key at any time", "Shortcut for forum": "f1"}
 	if !maps.Equal(got, want) {
 		t.Errorf("said %v, want %v", got, want)
 	}

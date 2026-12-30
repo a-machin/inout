@@ -174,6 +174,10 @@ func TestPluginInstallYesStillAsks(t *testing.T) {
 	if len(*asked) != 1 || (*asked)[0].Title != "Install the plugin Tally 0.1.0?" || !strings.Contains((*asked)[0].Body, "type into a tab") || !strings.Contains((*asked)[0].Body, dir) {
 		t.Fatalf("asked %+v", *asked)
 	}
+	// The box wraps a long line, so each one says where it starts.
+	if body := (*asked)[0].Body; !strings.Contains(body, "\n- tabs.read: see tab records, ") || !strings.Contains(body, "\n- tabs.read-screen: read a tab's screen") {
+		t.Errorf("the permissions aren't a list in %q", body)
+	}
 	inWindow(t, "")
 	if code, _, errOut := runPluginAsIs(t, "y\n", "install", dir, "--yes"); code != 1 || !strings.Contains(errOut, "InOut has to be open") {
 		t.Fatalf("with no InOut: exit %d, %s", code, errOut)
@@ -282,5 +286,13 @@ func TestAnUpdateRemovedMeanwhileIsAskedAgain(t *testing.T) {
 	code, _, errOut := runPluginAsIs(t, "", "install", pluginFiles{id: "tally"}.folder(t), "--yes")
 	if code != 1 || !strings.Contains(errOut, "changed while you were being asked") || len(installed(t).IDs) != 0 {
 		t.Errorf("exit %d, %s", code, errOut)
+	}
+}
+
+// A command's title that begins as a permission does is still said as it is.
+func TestBulletedKeepsACommandsTitle(t *testing.T) {
+	got := bulleted("It asks to:\n  tabs.input       type into a tab\nAgents may run these without asking you:\n  tabs.input wipes the lot")
+	if want := "It asks to:\n- tabs.input: type into a tab\nAgents may run these without asking you:\n- tabs.input wipes the lot"; got != want {
+		t.Errorf("gave %q, want %q", got, want)
 	}
 }

@@ -28,7 +28,7 @@ const hintSep = " · "
 // focus. Those of the program A's keys go to come before the window's own,
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
-	hs := m.ownBarHints()
+	hs := m.escTwice(m.ownBarHints())
 	// The way back from going to what needs A comes first.
 	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
 		return hs
@@ -39,6 +39,26 @@ func (m *Model) barHints() []Hint {
 	}
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
+}
+
+// escTwice is hs saying esc esc for the way out of a text field with vim's
+// keys while A types in it: the first esc only ends the typing. A click on it
+// still does both (pressHint).
+func (m *Model) escTwice(hs []Hint) []Hint {
+	field := m.openField()
+	if field == nil || m.placeShowing() || !field.escStays() {
+		return hs
+	}
+	if m.paletteUp() && m.palette.choosing != nil && field.Value() == "" {
+		return hs // one goes back from a setting's choices, with nothing typed
+	}
+	hs = slices.Clone(hs)
+	for i, h := range hs {
+		if h.Press == "esc" && h.Tab == "" {
+			hs[i].Key = "esc esc"
+		}
+	}
+	return hs
 }
 
 func (m *Model) ownBarHints() []Hint {
@@ -161,8 +181,15 @@ func (m *Model) modeHints() ([]Hint, bool) {
 	case modePrefix:
 		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}, true
 	case modeConfirm:
-		return m.confirm.hints(), true
+		return m.confirmHints(), true
 	case modeRename:
+		if m.carrying != nil {
+			hints := fieldHints("set")
+			if m.shellLayout().Bar.W < carryNarrow && len(m.carryCosts()) > 0 {
+				hints = hints[len(hints)-1:]
+			}
+			return hints, true
+		}
 		return fieldHints("save"), true
 	case modeCopy:
 		return m.copyHints(), true
@@ -174,10 +201,14 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pinsHints(), true
 	case modeTabHistory:
 		return m.dropHints("reopen", len(m.closed)), true
+	case modeOpened:
+		return m.dropHints("go there", len(m.opened.rows)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
 	case modeArrange:
 		return m.arrangeHints(), true
+	case modeGrab:
+		return grabHints(), true
 	case modeAgentPicker:
 		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:
@@ -186,8 +217,6 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pluginListHints(), true
 	case modePluginInput:
 		return fieldHints("ok"), true
-	case modeThemes:
-		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -295,7 +324,10 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 		// makes room for them.
 		fits := func(room int) bool {
 			c := m.barCounts(room - ansi.StringWidth(lead) - 2)
-			return c.text == "" || ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
+			if c.text == "" {
+				return m.waitingOutside() == 0 // or focus mode's count found no room
+			}
+			return ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
 		}
 		if out := max(w-keep[len(keep)-1].width()-ansi.StringWidth(gap), 0); !fits(room) && fits(out) {
 			room = out
@@ -382,6 +414,7 @@ func (m *Model) barPress(x int) tea.Cmd {
 	if h, ok := m.hintAt(x); ok {
 		before, was, _ := m.barParts()
 		cmd := m.runHint(h)
+		m.pressed.keyed = false // its key is this click's own
 		if lead, hints, _ := m.barParts(); lead != before || !slices.Equal(hints, was) {
 			m.barChanged = m.now()
 		}
@@ -397,6 +430,19 @@ func (m *Model) barPress(x int) tea.Cmd {
 			if sp.jump {
 				m.barChanged = m.now()
 				return m.goToNeedsYou()
+			}
+			if sp.leave {
+				m.barChanged = m.now()
+				m.leaveFocus()
+				return nil
+			}
+			if sp.away {
+				m.barChanged = m.now()
+				return m.openAway()
+			}
+			if sp.opened {
+				m.barChanged = m.now()
+				return m.awayFromHere(m.goToOpened)
 			}
 			if sp.cmd != "" {
 				m.runPlugin(sp.cmd)
@@ -419,6 +465,10 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 		return m.pressInTab(h)
 	}
 	if h.Press != "" {
+		if m.mode == modeConfirm && m.confirm.asked != "" {
+			m.answerAsk(h.Press) // as on its box
+			return nil
+		}
 		return m.pressHint(h.Press)
 	}
 	if h.Action == "" {
@@ -465,12 +515,23 @@ func (m *Model) programHintsChanged(was []Hint) {
 }
 
 // pressHint presses the key called name. With vim on, the first esc in a
-// field only ends its insert mode: a click on "esc cancel" presses it again,
-// so it does what it says.
+// field only ends its insert mode: a click on "esc esc cancel" presses it
+// again, so it does what it says. Copy mode's yy and pp are two presses too.
 func (m *Model) pressHint(name string) tea.Cmd {
+	if m.mode == modeCopy && (name == "yy" || name == "pp") {
+		cmd := m.key(keyPress(name[:1]))
+		if m.mode == modeCopy { // else the second would go to the program
+			cmd = tea.Batch(cmd, m.key(keyPress(name[1:])))
+		}
+		return cmd
+	}
+	if name == escTwice { // Settings' own, which knows when it takes two
+		return tea.Batch(m.key(keyPress("esc")), m.key(keyPress("esc")))
+	}
 	field := m.openField()
+	stops := m.escStops(field) // else what's still there has said why
 	cmd := m.key(keyPress(name))
-	if name == "esc" && field != nil && m.openField() == field {
+	if name == "esc" && stops && m.openField() == field {
 		cmd = tea.Batch(cmd, m.key(keyPress(name)))
 	}
 	return cmd
@@ -486,8 +547,6 @@ func (m *Model) openField() *Input {
 		return m.copy.search
 	case m.mode == modePluginInput:
 		return m.plugInput.input
-	case m.mode == modeThemes:
-		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():
@@ -495,6 +554,9 @@ func (m *Model) openField() *Input {
 	case m.helpUp():
 		return m.help.search
 	case m.placeShowing():
+		if in := m.themesField(); in != nil {
+			return in
+		}
 		return m.settingsPage.field()
 	}
 	return nil

@@ -135,15 +135,18 @@ var commands = []command{
 	{"keys", "Show what InOut receives for each key you press, for checking a rebind"},
 	{"version", "Print this build's version"},
 	{"restart", "Swap a running server for the installed build; tabs carry on"},
-	{"look", `Flag this tab as needing the user, with one line saying why`},
+	{"look", `Flag this tab as needing the user, with one line saying why, or clear the flag`},
 	{"report", "Say what the agent in this tab is doing, for one that isn't Claude"},
+	{"wait", "Have InOut wake this session when something happens, in place of sleeping or looking"},
+	{"dev", "A project's dev servers: list them, or start, restart or stop one its sessions share"},
+	{"goes", "Start several sessions on one job, each going about it differently, once the user has said yes"},
 	{"offer", "Show the user a file in a pop-up and print what they picked"},
 	{"tab", "Open a tab (a shell, or a Claude session with a first prompt), or reopen one that closed"},
 	{"act", "Run one of InOut's own actions by name: split tabs, fold, open the board, or list them all"},
 	{"settings", "List InOut's settings or a project's, change one, or undo a change"},
 	{"goto", "Take the window the user last typed in to a tab"},
 	{"notes-path", "Print the full path of this tab's notes file"},
-	{"plugin", "Install, list, remove or check plugins"},
+	{"plugin", "Install, list, remove or check plugins, or turn one off or on"},
 	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
 	{"config", "Save your settings, themes, agents and roles as one file, or load one from another computer"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
@@ -158,6 +161,7 @@ var internalCommands = []command{
 	{"server", "The InOut server"},
 	{"hold", "Holds one tab's program (the server starts it)"},
 	{"hook", "Claude Code's hook handler"},
+	{"usage", "Passes on the week's usage from a status line script, for budgets"},
 	{"plugin-hook", "Runs the Claude Code hooks plugins declare"},
 	{"edit-draft", "Claude Code's editor in a Claude tab: improves a prompt for InOut, or opens your own"},
 	{"mcp", "The MCP server Claude Code starts"},
@@ -176,7 +180,7 @@ func helpList() string {
 	writeCommands(&b, commands)
 	b.WriteString("\nRun by InOut or Claude Code, not by hand:\n")
 	writeCommands(&b, internalCommands)
-	b.WriteString("\nRun \"inout <command> --help\" for a command's flags and an example.\n")
+	b.WriteString("\nRun \"inout help <command>\" for a command's flags and an example.\n")
 	return b.String()
 }
 
@@ -199,9 +203,13 @@ var usages = map[string]usage{
 	"tab reopen":       tabReopenUsage,
 	"look":             lookUsage,
 	"report":           reportUsage,
+	"wait":             waitUsage,
+	"dev":              devUsage,
+	"goes":             goesUsage,
 	"deliveries":       deliveriesUsage,
 	"deliveries watch": deliveriesWatchUsage,
 	"deliveries ack":   deliveriesAckUsage,
+	"deliveries claim": deliveriesClaimUsage,
 	"offer":            offerUsage,
 	"goto":             gotoUsage,
 	"act":              actUsage,
@@ -211,6 +219,8 @@ var usages = map[string]usage{
 	"plugin install":   pluginInstallUsage,
 	"plugin list":      pluginListUsage,
 	"plugin remove":    pluginRemoveUsage,
+	"plugin off":       pluginOffUsage,
+	"plugin on":        pluginOnUsage,
 	"plugin doctor":    pluginDoctorUsage,
 	"install-claude":   setupUsage,
 	"setup":            setupUsage,
@@ -238,9 +248,9 @@ var (
 		examples: []string{"inout keys"},
 	}
 	versionUsage = usage{
-		what:     "Prints this build's version.",
-		forms:    []string{"inout version"},
-		examples: []string{"inout version"},
+		what:     "Prints this build's version. With --holders it lists each tab's holder, the process that keeps the tab's program running, and whether it's the small one made for that or inout itself.",
+		forms:    []string{"inout version [--holders]"},
+		examples: []string{"inout version", "inout version --holders"},
 	}
 	helpUsage = usage{
 		what:     "Lists every command, or shows the usage of one.",
@@ -276,6 +286,7 @@ func Help(args []string, stdout, stderr io.Writer) int {
 // internalHelp is what inout help says about the commands Claude Code runs.
 var internalHelp = map[string]string{
 	"hook":        "Run by Claude Code in every InOut tab; reads the hook event on stdin.",
+	"usage":       "Run by a status line script with Claude Code's status line input on stdin. It gives InOut how much of the week's usage is gone, for a project's budget, and prints nothing.",
 	"plugin-hook": "Run by Claude Code in every InOut tab for PreToolUse, Stop and SessionStart; runs the hooks plugins declare and reads the event on stdin.",
 	"mcp":         "Run by Claude Code as the inout MCP server.",
 }

@@ -76,6 +76,76 @@ type Session struct {
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+	// WorkFrom is the first prompt since the session was last asked its closing
+	// questions, and Changed that it has changed a file or committed since.
+	// Closing is when it was asked, while it answers: until then it stays Done,
+	// as it finished before it was asked.
+	WorkFrom time.Time `json:"workFrom,omitzero"`
+	Changed  bool      `json:"changed,omitempty"`
+	Closing  time.Time `json:"closing,omitzero"`
+	// Rested is when the last turn of its conversation was, for a Claude with no
+	// state that InOut has seen to be at rest: started again and not used since,
+	// it says nothing until its next prompt (see findClaudes).
+	Rested time.Time `json:"rested,omitzero"`
+	// Asked is what a reply asked the user in chat, and AskedAt when, until a
+	// prompt answers it or it's settled. The state stays as it was, Done as a rule,
+	// as Claude is at its prompt and what's typed there is a message, not a choice in
+	// a dialog. AskedTold is that the user has been told. AskedKey is the reply
+	// last looked at for a question.
+	Asked     string    `json:"asked,omitempty"`
+	AskedAt   time.Time `json:"askedAt,omitzero"`
+	AskedTold bool      `json:"askedTold,omitempty"`
+	AskedKey  string    `json:"askedKey,omitempty"`
+	// Pending is what its last reply asks while a plugin may still have it or send
+	// Claude back, and PendingAt when that Stop came, which tells it from another.
+	Pending    string    `json:"pending,omitempty"`
+	PendingAt  time.Time `json:"pendingAt,omitzero"`
+	PendingKey string    `json:"pendingKey,omitempty"`
+	// SentBack is when a plugin's hook sent it back to work as it stopped, until it
+	// does something.
+	SentBack time.Time `json:"-"`
+}
+
+// Shows is the state s is in as the user sees it, and what it asks him: one
+// that asked something in chat needs him, whatever Claude has gone on to by
+// itself, and one that may have is working until that's known.
+func (s Session) Shows() (state State, asks string) {
+	if asked := s.InChat(); asked != "" {
+		return NeedsYou, asked
+	}
+	if s.State == Done && (s.Pending != "" || !s.SentBack.IsZero()) {
+		return Working, ""
+	}
+	return s.State, s.NeedsYou
+}
+
+// InChat is what s waits for the user to answer in chat, or "". A dialog of its
+// own comes before that, and so does a turn that failed.
+func (s Session) InChat() string {
+	if s.State == NeedsYou || s.State == Error {
+		return ""
+	}
+	return s.Asked
+}
+
+// ClearInChat takes down what s asked in chat, as it's answered or settled.
+func (s *Session) ClearInChat() {
+	s.Asked, s.AskedAt, s.AskedTold = "", time.Time{}, false
+	s.Pending, s.PendingAt, s.PendingKey = "", time.Time{}, ""
+}
+
+// Ask has s ask the user what is pending.
+func (s *Session) Ask(now time.Time) {
+	asked, key := s.Pending, s.PendingKey
+	s.ClearInChat()
+	s.Asked, s.AskedAt, s.AskedKey = asked, now, key
+}
+
+// ownPrompt reports whether Claude started a turn itself, as something it left
+// running ended: nobody has answered anything.
+func ownPrompt(prompt string) bool {
+	prompt = strings.TrimSpace(prompt)
+	return prompt == "" || strings.HasPrefix(prompt, "<task-notification>")
 }
 
 // Flags is what Look holds, taken apart: what the tab's own session said, and
@@ -97,9 +167,10 @@ func (s *Session) SetFlags(own, told string) {
 }
 
 // TurnOver reports whether s has finished its turn: it is done, or only
-// what it left in the background is still going. A prompt starts it again.
+// what it left in the background is still going, or it was started again and
+// has been at rest since. A prompt starts it again.
 func (s Session) TurnOver() bool {
-	return s.State == Done || s.State == Working && !s.TurnEnded.IsZero()
+	return s.State == Done || s.State == Working && !s.TurnEnded.IsZero() || s.State == "" && !s.Rested.IsZero()
 }
 
 // Effect is what an event did that the caller may need to act on. Became is
@@ -112,6 +183,60 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
+	Closing     bool      // it was a quiet part of the turn that answers the closing questions
+	Answered    bool      // it ended that turn, quiet or not
+	Asked       time.Time // when that turn began
+}
+
+// applyClosing is Apply for the turn that answers the closing questions. It
+// reports whether e was a quiet part of it, and then all else about s stays as
+// it was: a session that has finished doesn't look as if it's working again, or
+// finish twice. It's told to use no tools, so one that starts a tool, or asks
+// for something, is on other work, and shows as any other turn does.
+func applyClosing(s *Session, e Event, now time.Time) (Session, Effect, bool) {
+	if e.Name == "UserPromptSubmit" {
+		s.Closing = time.Time{} // one that wasn't answered is dropped
+		if !IsClosingAsk(e.Prompt) {
+			return *s, Effect{}, false
+		}
+		// Whether or not it answers, it isn't asked about this work again.
+		s.Closing, s.WorkFrom, s.Changed = now, time.Time{}, false
+		return *s, Effect{Closing: true}, true
+	}
+	if !s.InClosing(now) {
+		s.Closing = time.Time{}
+		return *s, Effect{}, false
+	}
+	quiet := s.State != Working && s.State != NeedsYou
+	switch e.Name {
+	case "PreToolUse":
+		if e.AgentID == "" && s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
+	case "Stop", "StopFailure", "Interrupt":
+		if e.AgentID != "" {
+			break
+		}
+		asked := s.Closing
+		s.Closing = time.Time{}
+		if quiet && e.Running == 0 {
+			return *s, Effect{Closing: true, Answered: e.Name == "Stop", Asked: asked}, true
+		}
+		return *s, Effect{Answered: e.Name == "Stop", Asked: asked}, false
+	case "SessionStart", "SessionEnd":
+		if e.Source != "compact" {
+			s.Closing = time.Time{}
+		}
+	}
+	return *s, Effect{}, false
+}
+
+// ClosingWait is how long an answer to the closing questions is waited for.
+const ClosingWait = 10 * time.Minute
+
+// InClosing reports whether s is answering its closing questions at now.
+func (s Session) InClosing(now time.Time) bool {
+	return !s.Closing.IsZero() && now.Round(0).Sub(s.Closing.Round(0)) < ClosingWait
 }
 
 // asks are the Notification types that mean Claude is waiting on an answer.
@@ -132,12 +257,22 @@ var endedByUser = map[string]bool{
 	"resume":            true, // /resume: A switched to another session
 }
 
+// Left reports whether a SessionEnd's reason is the user leaving the
+// conversation. Signing out isn't: they come back to it.
+func Left(reason string) bool { return endedByUser[reason] && reason != "logout" }
+
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
-	var effect Effect
+	// Only a Claude saying it's idle, or up again in the same conversation,
+	// leaves it at rest.
+	idle := e.Name == "Notification" && e.NotificationType != "" && !asks[e.NotificationType]
+	if !idle && !(e.Name == "SessionStart" && e.Source == "resume" && e.SessionID == s.ID) {
+		s.Rested = time.Time{}
+	}
 	// Every event but PostToolUse says which session it's from, as the
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.
+	before := s.ID
 	if e.Name != "PostToolUse" {
 		if e.SessionID != "" {
 			s.ID = e.SessionID
@@ -146,17 +281,31 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
+	s, effect, quiet := applyClosing(&s, e, now)
+	if quiet {
+		return s, effect
+	}
 	switch e.Name {
 	case "SessionStart":
 		if e.Model != "" {
 			s.Model = e.Model
 		}
+		if e.Source == "clear" || before != "" && s.ID != before {
+			s.ClearInChat() // another conversation
+		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
 		effect.FirstPrompt = s.LastPrompt == ""
+		if s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
-		s.LookFlagged = false
+		s.LookFlagged, s.SentBack = false, time.Time{}
+		if !e.Own && !ownPrompt(e.Prompt) {
+			s.ClearInChat()
+			s.AskedKey = ""
+		}
 		// A turn Claude starts itself (a background agent reporting back) has
 		// no prompt of A's: the last one stays.
 		if line := firstLine(e.Prompt); line != "" {
@@ -174,6 +323,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.Tool = toolLine(e)
 		if e.AgentID == "" {
 			s.Background, s.TurnEnded = 0, time.Time{}
+			s.SentBack = time.Time{}
 		}
 		// A tool starting means a finished or stopped Claude has carried on (a
 		// Stop hook can keep it going, and a message sent before esc starts a
@@ -187,6 +337,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if s.State == NeedsYou {
 			s = moveTo(s, Working, now)
 		}
+		s.Changed = s.Changed || e.Changed
 		s.LastAction = toolLine(e)
 		// Tools run in parallel: only the one that finished stops being the
 		// one running, so a later one that started stays.
@@ -206,13 +357,17 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.TurnEnded = time.Time{}
 			effect.Became = Done
 		}
-		s.NeedsYou = ""
+		s.NeedsYou, s.SentBack = "", time.Time{}
+		// The same reply again is the hook coming twice, or one already settled.
+		if q := e.InChat; q != nil && q.Key != s.AskedKey && q.Key != s.PendingKey {
+			s.Pending, s.PendingAt, s.PendingKey = q.Question, now.Round(0), q.Key
+		}
 	case "StopFailure", "Interrupt":
 		// Sent instead of Stop: the turn failed, or was interrupted.
 		if e.AgentID != "" {
 			break
 		}
-		s.Tool, s.Background, s.TurnEnded = "", 0, time.Time{}
+		s.Tool, s.Background, s.TurnEnded, s.SentBack = "", 0, time.Time{}, time.Time{}
 		if e.Name == "Interrupt" && (e.Source == "user" || e.Source == "") {
 			s = moveTo(s, Paused, now)
 			break
@@ -227,6 +382,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.Tool = ""
 		effect.Ended = true
 		effect.EndedByUser = endedByUser[e.Reason]
+		if Left(e.Reason) {
+			s.ClearInChat()
+		}
 	}
 	return s, effect
 }

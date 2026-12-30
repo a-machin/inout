@@ -15,6 +15,14 @@ import (
 // terminal it is the program's when that tracks the mouse (progmouse.go),
 // else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	switch e := msg.(type) {
+	case tea.MouseMotionMsg:
+		if e.Button != tea.MouseNone {
+			m.pressMoved(e.X, e.Y)
+		}
+	case tea.MouseReleaseMsg:
+		m.pressMoved(e.X, e.Y)
+	}
 	if m.afterAnswer(msg) {
 		return nil
 	}
@@ -26,6 +34,14 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}()
 	}
 	c, press := msg.(tea.MouseClickMsg)
+	if e := m.waitingEditor(); press && e != nil {
+		waits := e.waits
+		defer func() {
+			if e.step == keyWait && e.waits == waits {
+				e.back() // a click anywhere stops it, unless it asked for another key
+			}
+		}()
+	}
 	if press {
 		// The last press's release never came: this is a new press.
 		m.endDrag()
@@ -51,8 +67,16 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if press && m.holdUnsplit(c) {
+		return nil // while arranging too, for its release
+	}
 	if m.popupMode() {
 		return nil
+	}
+	if press && e.Button == tea.MouseRight {
+		if cmd, on := m.rightPress(c); on {
+			return cmd
+		}
 	}
 	if press {
 		if cmd, on := m.topPress(c); on {
@@ -106,14 +130,21 @@ func (m *Model) offerTop() int {
 	return 3
 }
 
-// afterAnswer reports whether the mouse does nothing as a click has just
-// answered a y/n question: the rest of that click, and any press within
-// doubleClick with what follows it, as it may be the second of one. The first
-// took the box away, so they'd be on whatever was under it.
+// afterAnswer reports whether the mouse does nothing: the rest of a click that
+// has just answered a y/n question or taken a pane out of its split, any press
+// within doubleClick of it, and the second press of a double click on what the
+// first put there (changedUnder), each with what follows it.
 func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
-	switch msg.(type) {
+	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
 		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < doubleClick
+		last := m.pressed.at
+		if m.changedUnder(msg) {
+			m.deadPress = true
+		}
+		if m.mode == modeConfirm && m.confirm.asked != "" && !last.IsZero() && !last.After(m.confirm.opened) && m.now().Sub(last) < doubleClick {
+			m.deadPress = true // the second of a double-click that a command's question opened in the middle of
+		}
 		return m.deadPress
 	case tea.MouseReleaseMsg:
 		dead := m.deadPress
@@ -136,7 +167,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeThemes, modeConfirm, modePins, modeSplitSide, modeArrange:
+	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeArrange, modeGrab:
 		return true
 	}
 	return false
@@ -158,6 +189,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)
 		return nil, true
+	case modeOpened:
+		return m.openedClick(x, y), true
 	case modeAgentPicker:
 		m.agentPickerClick(x, y)
 		return nil, true
@@ -169,8 +202,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modePluginInput:
 		return nil, true // the field waits for its own keys, as the rename does
-	case modeThemes:
-		return m.themesClick(x, y), true
+	case modeGrab:
+		m.leaveGrab() // a click anywhere puts the letters away, and does no more
+		return nil, true
 	case modePins:
 		m.pinsClick(x, y)
 		return nil, true
@@ -192,6 +226,13 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 			return m.confirmKey("n"), true
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
+			if m.confirm.asked != "" {
+				m.answerAsk(k) // no wait, as a click on it can't be typing
+				if k == "v" {
+					m.clickedAt = m.now() // the answers have moved, so a second click could be on one
+				}
+				return nil, true
+			}
 			return m.confirmKey(k), true
 		}
 		return nil, true

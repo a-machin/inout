@@ -34,7 +34,7 @@ const (
 	lrNotes                        // ✎ Notes
 	lrOverview                     // ▦ Overview, in Everything's lists
 	lrCatchUp                      // ◎ Catch me up, with it
-	lrHeading                      // SESSIONS, WAITING ON YOU: folds
+	lrHeading                      // SESSIONS, NEEDS YOU: folds
 	lrRepoAgent                    // ✳ <repo> main agent
 	lrRepoOffer                    // + No main agent yet
 	lrSession                      // a session (or an Everything row)
@@ -46,12 +46,15 @@ const (
 type listRow struct {
 	Kind                          listRowKind
 	Tab                           string // session / harness / forum / board / notes tab id; "" for text and headings
-	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished"
+	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished", or a stage's (bayGroup)
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
+	Stage                         string // how far along a session is, left of Right where there is room
+	Moving                        bool   // Stage isn't the heading's it's under, so it always shows (bays.go)
+	Waiting, Leaving              int    // on a stage's heading: how many under it want A, and are waiting to move
 	Dim, Purple, Bold, Selectable bool
 	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
@@ -159,11 +162,23 @@ func foldKey(m *Model, group string) string { return listing(m) + "/" + group }
 // next heading), the heading itself marked ▸.
 func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 	var out []listRow
-	hide := false
+	hide, under := false, false // under is that the heading over a stage's is folded
 	for _, r := range rows {
 		if r.Kind == lrHeading {
+			if r.isBay() && under {
+				continue
+			}
 			if hide = b.folded[foldKey(m, r.Group)]; hide {
 				r.Symbol = "▸"
+				if r.Leaving > 0 {
+					r.Right = strconv.Itoa(r.Leaving) + " moving"
+				}
+				if r.Waiting > 0 {
+					r.Right = strings.TrimSpace(r.Right + " ●" + strconv.Itoa(r.Waiting))
+				}
+			}
+			if !r.isBay() {
+				under = hide
 			}
 		} else if hide {
 			continue
@@ -203,7 +218,14 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if harness != nil && len(list) == 0 && harness.State != "working" && !harness.NeedsAttention() && accountOf(*harness) == (account{}) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
-		rows = append(rows, wrapRows(lrText, mainAgentLine(harness, now), w, doing, true)...)
+		line := mainAgentLine(harness, now)
+		if harness != nil {
+			text, _ := doingNow(*harness, now)
+			if off := m.offLabel(*harness, text); off != "" {
+				line = off + text
+			}
+		}
+		rows = append(rows, wrapRows(lrText, line, w, doing, true)...)
 	}
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
@@ -228,6 +250,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, boardRowOf(m, proj))
 	}
 
+	rows = append(rows, serverRows(m, proj)...)
 	rows = append(rows, listRow{Kind: lrText})
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
@@ -235,9 +258,13 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	}
 	rows = append(rows, heading)
 	if len(list) == 0 {
-		return append(rows, wrapRows(lrNote, "Nothing yet. The harness starts the first ones.", w, 0, true)...)
+		return append(rows, wrapRows(lrNote, "No sessions yet. The harness starts the first ones, or "+m.keyOr(keys.NewTab)+" opens a shell.", w, 0, true)...)
 	}
-	return append(rows, listSessionRows(m, list, now)...)
+	sessions := listSessionRows(m, list, now)
+	if m.grouped() {
+		sessions = m.bayRows(sessions, list)
+	}
+	return append(rows, sessions...)
 }
 
 // What the harnesses are called wherever both can show.
@@ -301,7 +328,7 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 	case a.Summary != "":
 		return a.Summary, false
 	case t.State == "needs_you" || t.NeedsYou != "":
-		return "waiting on you", false
+		return "needs you", false
 	case t.State == "error":
 		return stoppedText(t), false
 	case t.State == "paused":
@@ -344,7 +371,7 @@ func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	case set:
 		return nil
 	}
-	return wrapRows(lrText, noAbout+" "+m.rowKey(keys.ProjectSettings)+" adds one", w, lines, true)
+	return wrapRows(lrText, noAbout+" "+m.keyOr(keys.ProjectSettings)+" adds one", w, lines, true)
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them
@@ -462,9 +489,16 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 	rows := make([]listRow, len(tabs))
 	for i, t := range tabs {
 		sym, state := stateRight(t, now)
+		name := tabLabel(t) + ranBefore(t)
+		if run := shellRun(t); run != nil {
+			name, state = shellRow(t, run, state, now)
+		}
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
-			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
+			Left: name, Right: sessionRight(m, t, state), Selectable: true,
 			Purple: wantsYou(sym), Dim: sym == "✓"}
+		if !m.narrow() {
+			r.Stage = cleanLine(t.Stage)
+		}
 		if i < 9 {
 			r.Num = i + 1
 		}
@@ -511,7 +545,7 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 }
 
 // sessionRight is what is at the right of a session row: sideMark while its
-// side view isn't on screen, the plugins' badges as they draw them, then the state with its time, then how full
+// side view isn't on screen, the plugins' badges as they draw them, sameMark, his points with no answer, then the state with its time, then how full
 // the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
@@ -520,6 +554,12 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	}
 	badges, state := badgesAndState(m, t, state)
 	parts = append(parts, badges...)
+	if same := sameRight(m, t); same != "" {
+		parts = append(parts, same)
+	}
+	if left := pointsRight(t); left != "" {
+		parts = append(parts, left)
+	}
 	if state != "" {
 		parts = append(parts, state)
 	}
@@ -647,6 +687,9 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "◌", "◌" + workingFor(now.Sub(time.Unix(t.Since, 0)))
 	case t.Look != "":
 		return "✦", "✦"
+	case waitsNow(t):
+		w, _ := openWait(t)
+		return waitMark, waitMark + workingFor(now.Sub(time.Unix(w.Since, 0)))
 	case t.State == "done":
 		return "✓", "✓"
 	case t.State == "paused":
@@ -668,9 +711,8 @@ func stoppedText(t protocol.TabInfo) string {
 // newShellClick ends the SESSIONS heading; a click on it opens a new shell.
 const newShellClick = "+new"
 
-// globalFloatRow is Top level's row that opens the global float, with its key
-// after the prefix.
-const globalFloatRow = "| Global float"
+// globalFloatRow is Top level's row that opens the global float.
+const globalFloatRow = "Global float"
 
 // topLevelRows is its notes, the loose tabs, numbered, then Global float when
 // it has any shells or pins.
@@ -687,7 +729,7 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 	}
 	rows = append(rows, listSessionRows(m, tabs, m.now())...)
 	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
-		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
+		r := listRow{Kind: lrText, Left: globalFloatRow, Right: m.rowKey(keys.GlobalFloat), Selectable: true}
 		for _, t := range shells {
 			if t.State == "working" {
 				r.Symbol = "◌"
@@ -699,13 +741,13 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 }
 
 // everythingNote is the board's sentence for an empty Everything.
-const everythingNote = "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
+const everythingNote = "Once there is work, this lists what needs you, what is working and what finished since you last looked."
 
 // everythingRows is what is waiting on A, working and finished since A
 // last looked, across every project. Text is wrapped to w cells.
 func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	now := m.now()
-	rows := []listRow{{Kind: lrText, Left: "Everything", Bold: true}}
+	rows := []listRow{{Kind: lrText, Left: "All projects", Bold: true}}
 	repos := map[string]bool{}
 	n := 0
 	for _, p := range m.projects {
@@ -725,10 +767,10 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				break
 			}
 		}
-		line := "No harness running."
+		line := "No harness running. " + m.keyOr(keys.TopHarness) + " starts it."
 		if top != nil {
 			text, _ := doingNow(*top, now)
-			line = "Harness: " + text
+			line = "Harness: " + m.offLabel(*top, text) + text
 		}
 		if !strings.HasSuffix(line, ".") {
 			line += "."
@@ -757,7 +799,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			waiting = append(waiting, t)
 		}
 	}
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 			continue
 		}
@@ -792,7 +834,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	for _, g := range []struct {
 		id, title string
 		tabs      []protocol.TabInfo
-	}{{"waiting", "WAITING ON YOU", waiting}, {"working", "WORKING", working}, {"finished", "FINISHED SINCE YOU LOOKED", finished}} {
+	}{{"waiting", "NEEDS YOU", waiting}, {"working", "WORKING", working}, {"finished", "FINISHED SINCE YOU LOOKED", finished}} {
 		if len(g.tabs) == 0 {
 			continue
 		}

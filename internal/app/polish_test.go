@@ -75,7 +75,7 @@ func TestThemeAndLayoutSettings(t *testing.T) {
 	}
 	h := sessionWindow(t, "a", sessionTabs())
 	h.m.settingsFile = path
-	for _, a := range []string{"Toggle light and dark", "Change layout", "Toggle motion"} {
+	for _, a := range []string{"Toggle light and dark", "Wide or narrow projects list", "Animation on or off"} {
 		h.press("ctrl+alt+p")
 		typeInto(h, a)
 		h.press("enter")

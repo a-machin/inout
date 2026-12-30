@@ -97,7 +97,7 @@ func TestCarryOnAfterALimit(t *testing.T) {
 		outs[key] = out
 		return id
 	}
-	stop("1B1", time.Hour)
+	first := stop("1B1", time.Hour)
 	stop("1C1", time.Minute) // it may be about to
 	stop("1D1", -time.Hour)
 	unknown := stop("1E1", 0)
@@ -111,6 +111,9 @@ func TestCarryOnAfterALimit(t *testing.T) {
 		t.Fatalf("it says %q", got)
 	}
 	eventually(t, busy, "carry on", func() bool { return typed(outs["1B1"]) == "carry on\n" })
+	if ts.isHis(first, "carry on") {
+		t.Error("it's taken for a message of the user's")
+	}
 	if s := typed(outs["1C1"]) + typed(outs["1D1"]) + typed(outs["1E1"]); s != "" {
 		t.Errorf("typed %q into the others", s)
 	}
@@ -156,7 +159,7 @@ func TestToldAfterAServerRestart(t *testing.T) {
 		})
 	}
 	for kind, c := range map[string]struct{ why, want string }{
-		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one of them"},
+		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one, then \"Carry on stopped sessions\" in the palette"},
 		protocol.NotifyLimit:     {"usage limit until 9pm", "InOut: Usage limit until 9pm: 1 session stopped so far. They should carry on by themselves when it lifts"},
 	} {
 		writeTelling(kind, []string{c.why})

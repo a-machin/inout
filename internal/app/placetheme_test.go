@@ -61,6 +61,7 @@ func TestSwitchingWithLightAndDark(t *testing.T) {
 	if v := fileValue(t, path, "theme"); v != `{"light":"light","dark":"dark"}` {
 		t.Fatalf("choosing the dark side's wrote %s", v)
 	}
+	h.press("esc")
 	if h.m.themes != nil || !h.m.placeShowing() {
 		t.Error("it should be back in the settings")
 	}
@@ -151,7 +152,7 @@ func TestEachWayOutKeepsWhatsTyped(t *testing.T) {
 					h.m.placeSelect(r.id())
 				}
 			}
-			h.press("enter", "enter")
+			h.press("enter")
 			h.typed(typed)
 			c.do(h)
 			if c.back != nil && !h.m.placeShowing() || c.back != nil && strings.Contains(c.way, "another tab") {

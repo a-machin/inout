@@ -59,6 +59,7 @@ func Filter(model tea.Model, msg tea.Msg) tea.Msg {
 	}
 	defer m.keepAnswers()() // where the pointer is depends on them, asked here twice
 	m.moveProgram(move)
+	m.bayUsed(move)
 	if m.hover.on && m.hoverAt(move.X, move.Y) == m.hover.spot {
 		return nil
 	}
@@ -110,9 +111,15 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if m.w <= 0 || m.h <= 0 || m.link != linkUp || m.overPrefixMenu(x, y) {
 		return hoverSpot{}
 	}
+	if _, out := m.unsplitDrop(); out {
+		return hoverSpot{} // the whole column is lit
+	}
 	sh := m.shellLayout()
 	if within(sh.Bar, x, y) {
 		return m.barHover(x)
+	}
+	if s := m.unsplitHover(x, y); s.W > 0 {
+		return s
 	}
 	if m.popupMode() {
 		return m.popupHover(x, y)
@@ -192,7 +199,7 @@ func (m *Model) barHover(x int) hoverSpot {
 	}
 	_, spans := m.barRow()
 	for _, sp := range spans {
-		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.cmd != "") {
+		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.away || sp.opened || sp.leave || sp.cmd != "") {
 			return rowSpot(from, bar.Y, sp.w)
 		}
 	}
@@ -220,6 +227,9 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 	case modeTabHistory:
 		box, bx, by := m.tabHistoryBox()
 		return dropped(box, bx, by, m.tabHist.top, len(m.closed))
+	case modeOpened:
+		box, bx, by := m.openedBox()
+		return dropped(box, bx, by, m.opened.list.top, len(m.opened.rows))
 	case modeAgentPicker:
 		box, bx, by := m.agentPickerBox()
 		return dropped(box, bx, by, m.agents.list.top, len(m.agents.rows))
@@ -233,8 +243,6 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 		box, bx, by := m.pinsBox()
 		n := len(m.pinRows())
 		return rows(box, bx, by+1, min(m.pinsShown(n), n-m.pins.top))
-	case modeThemes:
-		return m.themesHover(x, y)
 	case modePluginPopup:
 		box := m.pluginPopupBox()
 		bx, by := m.centred(box)

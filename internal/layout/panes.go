@@ -256,6 +256,62 @@ func (p Panes) Resized(area Rect, at string, side Side, cells int) (Panes, bool)
 	return p, true
 }
 
+// Grown is p, shown in area, with the pane at cells bigger, or smaller when
+// that's under 0: taller when down, else wider. The room comes from the pane
+// after it, then the one before, then from round the group it's in, as far as
+// their minimums allow. Edge is whether there's any pane beside it that way.
+// Back is whether the same the other way undoes it: not when it took less than
+// cells, or took it from further off than the first place.
+func (p Panes) Grown(area Rect, at string, down bool, cells int) (to Panes, edge, back bool) {
+	i := slices.IndexFunc(p.Kids, func(k Panes) bool { return k.Has(at) })
+	if w, h := p.Least(); i < 0 || area.W < w || area.H < h {
+		return p, false, false
+	}
+	rooms, kids := p.rooms(area), slices.Clone(p.Kids)
+	width := func(q Panes, r Rect) int {
+		panes, _ := q.Rects(r)
+		for _, one := range panes {
+			if one.Tab == at && down {
+				return one.H
+			} else if one.Tab == at {
+				return one.W
+			}
+		}
+		return 0
+	}
+	kid, inner, back := kids[i].Grown(rooms[i], at, down, cells)
+	if inner && width(kid, rooms[i]) != width(kids[i], rooms[i]) {
+		kids[i], p.Kids = kid, kids
+		return p, true, back
+	}
+	if p.Stacked != down {
+		return p, inner, false
+	}
+	size := func(i int) int { return p.along(rooms[i].W, rooms[i].H) }
+	spare := func(i int) int { return size(i) - p.along(kids[i].Least()) }
+	first := true
+	for _, by := range []int{i + 1, i - 1} {
+		if by < 0 || by >= len(kids) {
+			continue
+		}
+		move := min(cells, spare(by))
+		if cells < 0 {
+			move = -min(-cells, spare(i))
+		}
+		if move != 0 {
+			for j := range kids {
+				kids[j].Share = size(j)
+			}
+			kids[i].Share += move
+			kids[by].Share -= move
+			p.Kids = kids
+			return p, true, first && !inner && move == cells
+		}
+		first = false
+	}
+	return p, inner || len(kids) > 1, false
+}
+
 // Swapped is p with the tabs a and b in each other's place, or p as it was
 // unless it has both.
 func (p Panes) Swapped(a, b string) Panes {

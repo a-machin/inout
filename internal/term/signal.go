@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/vt"
 
 	"github.com/AaronMachin/inout/internal/progstatus"
+	"github.com/AaronMachin/inout/internal/shellmarks"
 )
 
 // Signal is what the program has said it's doing. Seq goes up each time that
@@ -26,6 +27,9 @@ type signal struct {
 	ends    []progstatus.End // turns that have ended, until TurnEnds takes them
 	answer  answering
 	pending string // the answer to a question asked before answer was settled
+
+	run    shellmarks.Run // the shell's last command, from the marks it prints
+	runSeq uint64         // goes up with each of them
 }
 
 type answering int
@@ -65,6 +69,13 @@ func (t *Term) registerSignalHandlers(emu *vt.Emulator) {
 			t.signal.tracker.Prompt()
 			t.signal.seq++
 		}
+		if run, ok := shellmarks.Parse(data); ok {
+			t.signal.run = t.signal.run.Then(run)
+			t.signal.runSeq++
+			if clears(t.signal.run) {
+				t.past.Clear()
+			}
+		}
 		return false
 	})
 	emu.RegisterEscHandler('c', func() bool {
@@ -79,6 +90,15 @@ func (t *Term) Signal() Signal {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return Signal{Status: t.signal.tracker.Status(), Seq: t.signal.seq}
+}
+
+// ShellRun is the last command of the shell in the terminal, as of the last
+// output applied, and how many marks it came from: 0 for a shell that prints
+// none.
+func (t *Term) ShellRun() (run shellmarks.Run, seq uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.signal.run, t.signal.runSeq
 }
 
 // TurnEnds is how each turn that ended since the last call did, oldest first.

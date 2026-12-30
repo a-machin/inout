@@ -204,6 +204,75 @@ func TestAProjectWithAMistakeInItsArchiveTimeStays(t *testing.T) {
 	}
 }
 
+// keepsBreaking has project's file swap between good and bad, each whole, until
+// the test ends.
+func keepsBreaking(t *testing.T, project, good, bad string) {
+	t.Helper()
+	file := paths.ProjectSettings(project)
+	must(t, os.MkdirAll(filepath.Dir(file), 0o700))
+	put := func(text string) error {
+		if err := os.WriteFile(file+".new", []byte(text), 0o600); err != nil {
+			return err
+		}
+		return os.Rename(file+".new", file)
+	}
+	must(t, put(good))
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if err := put([]string{bad, good}[i%2]); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop); <-stopped })
+}
+
+// A mistake that comes into a project's file while it's being looked at doesn't
+// pass for having nothing set: its budget still stops it, and it's neither
+// archived nor put to sleep on the main setting's say.
+func TestAFileThatBreaksWhileItsReadLiftsNothing(t *testing.T) {
+	const looks = 1500
+	t.Run("budget", func(t *testing.T) {
+		srv, _, project, _, _ := budgetServer(t, "50", "now")
+		week(t, srv, 60, time.Now().Add(48*time.Hour))
+		keepsBreaking(t, project, `{"weekBudget": 50}`, `{"weekBudget": "50%"}`)
+		for i := range looks {
+			if srv.checkBudgets(); !srv.budgetStopped(project) {
+				t.Fatalf("look %d let its sessions carry on", i)
+			}
+		}
+	})
+	t.Run("archive", func(t *testing.T) {
+		srv, ts, ids, _, at, p := lifeServer(t, "w")
+		inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+		withState(ts, ids["w"], "s1", claude.Done)
+		quietFor(at, 25*time.Hour)
+		keepsBreaking(t, p.ID, `{"archiveAfterHours": 0}`, `{"archiveAfterHours": "never"}`)
+		for i := range looks {
+			if got := srv.autoArchive(srv.now()); len(got) != 0 {
+				t.Fatalf("look %d archived it", i)
+			}
+		}
+	})
+	t.Run("sleep", func(t *testing.T) {
+		srv, ts, id, _ := sleeper(t)
+		keepsBreaking(t, ts.Get(id).Record.ProjectID, `{"sleepAfterHours": 0}`, `{"sleepAfterHours": "never"}`)
+		for i := range looks {
+			if got := srv.sleepIdle(later2h()); len(got) != 0 {
+				t.Fatalf("look %d put it to sleep", i)
+			}
+		}
+	})
+}
+
 // What a project's page changes can be taken back, its name and repo too, once.
 func TestProjectSetUndoes(t *testing.T) {
 	srv, _, _, c := projectWindow(t)

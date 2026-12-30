@@ -36,6 +36,13 @@ func (f *scopeFloat) frame(m *Model, window Rect) Rect {
 	return r
 }
 
+// stripEditor is the selected setting's editor when it can be used from the
+// strip, or nil.
+func (m *Model) stripEditor() placeStrip {
+	e, _ := m.editorNow().(placeStrip)
+	return e
+}
+
 // placeStripView is the strip: the setting, its choices, and what was said.
 func (m *Model) placeStripView(w, h int) string {
 	p, t := m.settingsPage, m.theme
@@ -56,6 +63,13 @@ func (m *Model) placeStripView(w, h int) string {
 	}
 	place := strconv.Itoa(at) + " of " + strconv.Itoa(n) + " "
 	name := " " + mark + text.Bold(true).Render(ansi.Truncate(r.label, max(w-len(place)-4, 1), "…"))
+	if e := m.stripEditor(); e != nil && p.inside {
+		lines := e.Strip(m, w)
+		for i, l := range lines {
+			lines[i] = cut(l, w)
+		}
+		return boxed(strings.Join(lines, "\n"), w, h)
+	}
 	lines := []string{fitStyled(name, max(w-len(place), 0), plain) + muted.Render(place)}
 	row := "   "
 	for _, h := range m.placeStripChoices(r, w) {
@@ -132,18 +146,17 @@ func (m *Model) placeStripChoices(r settingRow, w int) []stripChoice {
 	return out
 }
 
-// placeStripKey is a key while the window shows over the strip.
+// placeStripKey is a key while the window shows over the strip. No letter
+// changes a setting there, as space in a sentence is what brought it up.
 func (m *Model) placeStripKey(k string) {
 	p := m.settingsPage
 	r, ok := p.row()
 	switch k {
 	case "space", " ", "esc", "enter":
 		p.aside = false
-	case "u":
-		m.settingsBack()
-	case "left", "right", "h", "l":
-		if ok && (m.set.Vim || len(k) > 1) {
-			m.placeSide(r, k == "right" || k == "l", 1)
+	case "left", "right":
+		if ok {
+			m.placeSide(r, k == "right", 1)
 		}
 	case "up", "down", "k", "j", "ctrl+p", "ctrl+n":
 		if len(k) == 1 && !m.set.Vim {
@@ -272,7 +285,7 @@ func (m *Model) previewWindow(w int, boxes, strip, top, hints bool) []string {
 		out = append(out, a[i]+b[i]+c[i])
 	}
 	if hints {
-		out = append(out, plain.Foreground(t.Muted).Render(ansi.Truncate(" ^b prefix · ^t new shell", w, "")))
+		out = append(out, plain.Foreground(t.Muted).Render(ansi.Truncate(" "+m.settingsPage.barKeys, w, "…")))
 	}
 	return out
 }

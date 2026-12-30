@@ -81,6 +81,15 @@ func (e *entry) endRestartLocked(err error) {
 	e.restart = nil
 }
 
+// startsAgain reports whether tab id's program is being started again, or a
+// plugin is putting another conversation in its place.
+func (ts *Tabs) startsAgain(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && (e.restart != nil || e.tab.Record.Replacing != "")
+}
+
 // ReloadSplit is how a reload of every tab went: how many swapped, how
 // many had their program started again, and why any couldn't be reloaded.
 type ReloadSplit struct {
@@ -121,7 +130,7 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 		ts.mu.Unlock()
 	}()
 	if !tm.HasHolder() {
-		return "", errors.New("it has no holder")
+		return "", errors.New("InOut isn't connected to its program")
 	}
 	program := tm.ProgramPID()
 	tab := ts.Get(id)
@@ -130,7 +139,7 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 		// One that has never sent its keys can't be told, and would have no
 		// other way to a new build.
 		if begun && len(tab.Record.Hints) > 0 {
-			return "", errors.New("something is half written in it, and its holder is too old to leave it running. Send it or clear it first")
+			return "", errors.New("something is half written in it, and it would be lost. Send it or clear it first")
 		}
 		return ts.restart(e, tm, program, restartRecord)
 	}
@@ -209,7 +218,7 @@ func (ts *Tabs) Renew(id string, next func(store.TabRecord) store.TabRecord) err
 		ts.mu.Unlock()
 	}()
 	if !tm.HasHolder() {
-		return errors.New("it has no holder")
+		return errors.New("InOut isn't connected to its program")
 	}
 	_, err := ts.restart(e, tm, tm.ProgramPID(), next)
 	return err
@@ -303,7 +312,7 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 			switch {
 			case err != nil:
 				log.Printf("server: reloading tab %s: %v", tab.Record.ID, err)
-				split.Failed = append(split.Failed, tab.Record.Name+": "+err.Error())
+				split.Failed = append(split.Failed, tabTitle(tab.Record)+": "+err.Error())
 			case outcome == Unsent:
 				split.Swapped++
 				split.Unsent++
@@ -374,6 +383,11 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
+	// Until the tabs are let go of it's started still: a Claude being woken has
+	// what was typed at it waiting (see takeLastKeys).
+	if ts.isClosed() && ts.leaveToNext(id) != nil {
+		return nil, false // the exit drops it, which keeps it listed for that
+	}
 	rec = withRole(rec)
 	switch rec.Kind {
 	case agentKind:
@@ -472,7 +486,9 @@ var restartLaunched func(id string)
 // starts, not here: restart calls this with ts.mu held, and reading a role
 // can mean asking claude for its plugins.
 func restartRecord(rec store.TabRecord) store.TabRecord {
-	rec.Cwd = usableDir(rec.Cwd)
+	if rec.Server == "" { // the user agreed to a dev server in its folder only
+		rec.Cwd = usableDir(rec.Cwd)
+	}
 	rec.Modes = store.Modes{}
 	session := ""
 	switch {
@@ -528,16 +544,16 @@ func (c *client) sayHow(tab string, do func() (string, error)) {
 func (s *Server) reloadSaid(id string) (string, error) {
 	name := id
 	if tab := s.tabs.Get(id); tab != nil {
-		name = tab.Record.Name
+		name = tabTitle(tab.Record)
 	}
 	outcome, err := s.tabs.Reload(id)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("couldn't reload %s: %w", name, err)
+		return "", fmt.Errorf("couldn't update %s: %w", name, err)
 	case outcome == Unsent:
 		return "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first", nil
 	case outcome == Swapped:
-		return "Reloaded " + name + " - it kept running", nil
+		return "Updated " + name + " - it kept running", nil
 	}
 	return "Started " + name + "'s program again on this build", nil
 }
@@ -546,7 +562,7 @@ func (s *Server) reloadSaid(id string) (string, error) {
 // couldn't be.
 func (s *Server) reloadAllSaid() (said string, failed bool) {
 	split := s.tabs.ReloadAll()
-	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
+	text := "Updated " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
 		text += " (" + strconv.Itoa(split.Restarted) + " started their program again)"
 	}

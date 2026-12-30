@@ -5,23 +5,30 @@ package oneshot
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // Ask is one question. Model is haiku or sonnet, anything else being haiku;
 // Claude is the claude program, "" for the one on PATH; Input goes on its
-// stdin and Cwd is the folder it runs in.
+// stdin and Cwd is the folder it runs in. From is where Claude was named, for
+// saying it can't be started.
 type Ask struct {
 	Claude  string
+	From    string
 	Model   string
 	Prompt  string
 	System  string
@@ -29,7 +36,15 @@ type Ask struct {
 	Input   string
 	Cwd     string
 	Timeout time.Duration
+	// Permit is leave to spend the tokens, from the spend.Gate of whoever
+	// asks: Start for InOut's own idea, Asked for the user's. Run refuses
+	// without one, and stops when it ends.
+	Permit *spend.Permit
 }
+
+// NotesSetting is the setting that session records and improving a prompt take
+// their claude program from.
+const NotesSetting = `in the notes plugin's "claude" setting`
 
 // killWait is how long a killed claude's output is waited for, in case something
 // it started still holds it open.
@@ -39,8 +54,17 @@ var models = map[string]bool{"haiku": true, "sonnet": true}
 
 // Run gives claude the ask and returns its answer's JSON: its
 // structured_output, or its result without a code fence when a reply somehow
-// came back without one. claude is killed at the timeout, or when ctx ends.
-func Run(ctx context.Context, a Ask) ([]byte, error) {
+// came back without one. claude is killed at the timeout, or when the ask's
+// Permit ends: the error is spend.ErrLow when that's because token use became
+// low. What it used is counted.
+func Run(a Ask) ([]byte, error) {
+	if a.Permit == nil {
+		return nil, errors.New("a model call needs leave to spend tokens: ask a spend.Gate for a Permit, with Start or Asked")
+	}
+	ctx := a.Permit.Context()
+	if errors.Is(context.Cause(ctx), spend.ErrLow) {
+		return nil, spend.ErrLow
+	}
 	model := a.Model
 	if !models[model] {
 		model = "haiku"
@@ -73,6 +97,10 @@ func Run(ctx context.Context, a Ask) ([]byte, error) {
 	cmd.WaitDelay = killWait
 
 	err := cmd.Run()
+	count(a.Permit, model, stdout.Bytes())
+	if errors.Is(context.Cause(ctx), spend.ErrLow) {
+		return nil, spend.ErrLow
+	}
 	if ctx.Err() != nil {
 		return nil, errors.New("claude was stopped")
 	}
@@ -81,9 +109,54 @@ func Run(ctx context.Context, a Ask) ([]byte, error) {
 	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		return nil, fmt.Errorf("couldn't start claude: %w", err)
+		return nil, notStarted(a, err)
 	}
 	return answer(err != nil, stdout.Bytes(), stderr.Bytes())
+}
+
+// notStarted says why the program couldn't be started, and which setting names
+// it, but never its name: that's a text from the settings, which could be a
+// password put in the wrong box.
+func notStarted(a Ask, err error) error {
+	which := "claude"
+	if a.Claude != "" {
+		which = "The program " + cmp.Or(a.From, "InOut was given for claude")
+	}
+	why := "it couldn't be run"
+	var errno syscall.Errno
+	st, dirErr := os.Stat(a.Cwd)
+	switch {
+	case a.Cwd != "" && (dirErr != nil || !st.IsDir()):
+		why = "the folder it was to work in isn't there"
+	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		why = "there's no such program"
+	case errors.Is(err, fs.ErrPermission):
+		why = "it isn't allowed to run"
+	case errors.As(err, &errno):
+		why = errno.Error() // the reason alone
+	}
+	return fmt.Errorf("%s couldn't be started: %s", which, why)
+}
+
+// count adds what the call used, as claude reported it. One that said nothing
+// of it isn't counted, and a count that can't be kept is no reason to lose the
+// answer.
+func count(p *spend.Permit, model string, stdout []byte) {
+	var said struct {
+		Usage struct {
+			In         int `json:"input_tokens"`
+			Out        int `json:"output_tokens"`
+			CacheRead  int `json:"cache_read_input_tokens"`
+			CacheWrite int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(stdout, &said) != nil {
+		return
+	}
+	u := said.Usage
+	if err := p.Count(model, spend.Tokens{In: u.In, Out: u.Out, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}); err != nil {
+		log.Printf("oneshot: counting a call's tokens: %v", err)
+	}
 }
 
 // output is the part of claude's --output-format json that's used.

@@ -7,18 +7,21 @@ package server
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
 
 var (
-	ranProgram = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-	ranWord    = regexp.MustCompile(`^[a-z][a-z:_-]*$`)
-	ranScript  = regexp.MustCompile(`^[A-Za-z][A-Za-z_-]*\.(sh|bash|zsh|py|rb|pl|php|js|mjs|ts)$`)
+	ranProgram = onUse(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	ranWord    = onUse(`^[a-z][a-z:_-]*$`)
+	ranScript  = onUse(`^[A-Za-z][A-Za-z_-]*\.(sh|bash|zsh|py|rb|pl|php|js|mjs|ts)$`)
 	// ranSecret is a word that what follows may be the secret of.
-	ranSecret = regexp.MustCompile(`pass|pwd|secret|token|auth|login|key|cred`)
+	ranSecret = onUse(`pass|pwd|secret|token|auth|login|key|cred|unlock|unseal|crypt|phrase`)
 )
+
+// ranSays are the programs whose words are often a secret on its way into a
+// pipe, so none after one of them are kept, wherever it comes ("time echo").
+var ranSays = []string{"echo", "print", "printf"}
 
 // ranWords is how many words are kept after the program's name.
 const ranWords = 2
@@ -41,17 +44,20 @@ func ranCommand(args []string) string {
 		return ""
 	}
 	name := strings.TrimPrefix(filepath.Base(args[0]), "-")
-	if !ranProgram.MatchString(name) {
+	if !ranProgram().MatchString(name) {
 		return ""
 	}
 	out, more := []string{name}, false
 	for _, a := range args[1:] {
-		if script := filepath.Base(a); len(out) == 1 && ranScript.MatchString(script) {
+		if more = slices.Contains(ranSays, out[len(out)-1]); more {
+			break
+		}
+		if script := filepath.Base(a); len(out) == 1 && ranScript().MatchString(script) {
 			a = script
-		} else if !ranWord.MatchString(a) {
+		} else if !ranWord().MatchString(a) {
 			more = true
 		}
-		if more = more || len(out) > ranWords || ranSecret.MatchString(out[len(out)-1]); more {
+		if more = more || len(out) > ranWords || ranSecret().MatchString(out[len(out)-1]); more {
 			break
 		}
 		out = append(out, a)

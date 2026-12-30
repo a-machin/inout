@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -17,6 +19,21 @@ import (
 
 // Version is the protocol version sent in hello and welcome.
 const Version = 1
+
+// Rewind is a move through what a tab's screen showed, and the past screen it
+// comes to. Screens are numbered as they came.
+type Rewind struct {
+	Step int   `json:"step,omitempty"` // the screen to move from, 0 for what shows now
+	By   int   `json:"by,omitempty"`   // that many screens on, less than 0 for back
+	Ms   int64 `json:"ms,omitempty"`   // and that much time on from there
+
+	// In the answer Step is the screen come to. Oldest is 0 when there are none.
+	Oldest int      `json:"oldest,omitempty"`
+	Newest int      `json:"newest,omitempty"`
+	At     int64    `json:"at,omitempty"` // when it was drawn, in Unix milliseconds
+	Cols   int      `json:"cols,omitempty"`
+	Rows   []string `json:"rows,omitempty"`
+}
 
 // MaxLine is the longest line a Decoder accepts.
 const MaxLine = 16 << 20
@@ -33,6 +50,9 @@ const (
 	TypeWheel   = "wheel"
 	TypeMouse   = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
 	TypeHistory = "history" // also server to client
+	// TypeRewind asks for what tab Tab's screen showed earlier: ID and Rewind,
+	// answered with the same. Only a window that shows the tab is answered.
+	TypeRewind = "rewind"
 	// TypeNew asks for a new tab, with ID naming the ask. The server answers
 	// the window that asked, and no other, with {Type: new, ID: the ask's,
 	// Tab: the new tab's id}, after the list that has the tab. A tab that
@@ -40,12 +60,14 @@ const (
 	// main agent's tab) and a reopen in the same way, before it moves the
 	// window there. One it can't do is answered with an error with that ID.
 	// A server from before this never answers.
-	TypeNew      = "new"
-	TypeClose    = "close"
-	TypeRename   = "rename"
-	TypeMove     = "move"
-	TypeRestart  = "restart"
-	TypeShutdown = "shutdown"
+	TypeNew    = "new"
+	TypeClose  = "close"
+	TypeRename = "rename"
+	// focus-mode, from a window: focus mode goes on Project, or off for "".
+	TypeFocusMode = "focus-mode"
+	TypeMove      = "move"
+	TypeRestart   = "restart"
+	TypeShutdown  = "shutdown"
 	// TypeReload swaps the holder of tab Tab for the build now installed,
 	// keeping its program running; a holder too old to swap has its program
 	// started again. TypeReloadAll does every tab. The window hears how it
@@ -56,6 +78,34 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeCarryAt has the stopped sessions of Project, "" for every session,
+	// carry on at the time in Text: "18:00", "6pm" or "usage", for when the
+	// user's usage comes back. "off" clears it, and the window hears how that
+	// went as an info. With no Text it asks what "usage" would be. From the
+	// server it's what is set, in Carry: sent to every window when that
+	// changes, and to one that asked, with the Offer.
+	TypeCarryAt = "carry-at"
+	// TypeClosing asks the session in tab Tab its closing questions. The
+	// window hears how that went as an info.
+	TypeClosing = "closing-questions"
+	// TypeClosingHold, from the server, is Text for the window's strip while
+	// what it closed waits for closing answers, and "" once that's over. From
+	// the window it closes them at once.
+	TypeClosingHold = "closing-hold"
+	// TypeFinishUp asks every working session to finish the step it's on,
+	// commit and stop. From the server it's how that is going, in Finish: sent
+	// to every window when it changes, with no Finish once nobody is on it.
+	// TypeFinishLook says the page has opened, so git is looked at again, and
+	// TypeFinishUndo lets them all carry on. The window hears how that went as
+	// an info.
+	TypeFinishUp   = "finish-up"
+	TypeFinishLook = "finish-look"
+	TypeFinishUndo = "finish-undo"
+	// TypeGoes is about several sessions on one job, in Goes. From a window it
+	// asks for what Goes.Do says, with the Tab or Project a new set is for.
+	// From the server it's every set, when that changes, or with an ID the
+	// answer to what the window asked.
+	TypeGoes = "goes"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -96,11 +146,20 @@ const (
 	TypeUnpin = "unpin"
 	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
 	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeEndWaits ends what tab Tab's session waits for: the wait with ID, or
+	// all of them without one. The session is told.
+	TypeEndWaits = "end-waits"
 	// TypeRecord asks for the long parts of tab Tab's record, which the
 	// tabs list leaves out: Message{ID, Tab}. The server answers the window
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypePoints asks for tab Tab's Points in full: Message{ID, Tab}. The
+	// server answers the window that asked with the same ID and Tab, and the
+	// Points. TypePointsDismiss takes point Index (from 1) of the list called
+	// Name off tab Tab, or with no Index the whole list.
+	TypePoints        = "points"
+	TypePointsDismiss = "points-dismiss"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -115,11 +174,19 @@ const (
 	TypeActive = "active"
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
-	// moves the window to it, or says in a toast that there is none.
+	// moves the window to it, or answers with an error that there is none.
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.
+	//
+	// With AskFolder, a tab whose folder has gone isn't opened: the answer is
+	// folder-gone. Without it, it opens where folder-gone would offer.
 	TypeReopen = "reopen"
+	// TypeFolderGone answers a reopen: the folder of the closed tab Tab, or
+	// of the conversation Session, has gone. Name is the tab's, Text says so
+	// and Path is the folder it can open in instead: its repo's main folder, or
+	// the home folder. A reopen with that Path, and no AskFolder, opens it.
+	TypeFolderGone = "folder-gone"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
 	// those only, and "closed" with no Text for the last closed. Kind "recent"
@@ -132,6 +199,14 @@ const (
 	// the window's last ask again if that finds more. Only sent to a server
 	// whose welcome has TakesFind.
 	TypeFind = "find"
+	// TypeFinished asks for the sessions that may be closed (ID pairs the
+	// reply), which can take seconds. The reply, to the window that asked, has
+	// the same type, with Finished. With Finished set the window asks to close
+	// those, as it showed them: each is looked at again and only closed if
+	// nothing is left to do in it that wasn't shown. The reply is then what's
+	// still open, with Text saying how it went. Only sent to a server whose
+	// welcome has TakesFinished.
+	TypeFinished = "finished"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -218,6 +293,14 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
+	// TypeAway, to a window, says Ash has been away: Away has from when to
+	// when, with Read false. It comes after a window's hello, and to every
+	// window at the first key or click after the break. Once a window has
+	// asked, the others get it with no Away: there's nothing to offer. From a window it asks what happened, and
+	// the answer, to that window only, has the same type, with Read true. With no
+	// fields Ash is opening the page. With Away it's about Away's time, for a
+	// page that opened or is read again by itself, which isn't Ash being back.
+	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open.
 	TypeBoard = "board"
@@ -356,6 +439,17 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// What inout restart and inout update ask first. A yes to one lets the program
+// that asked restart the server, so InOut keeps knowing what older ones ask.
+const (
+	AskRestart = "Restart InOut?"
+	AskUpdate  = "Update InOut?"
+	AskPutBack = "Put the previous InOut back?"
+)
+
+// RestartQuestions is those.
+var RestartQuestions = []string{AskRestart, AskUpdate, AskPutBack}
+
 // Theme is InOut's colours as a program is told them: #rrggbb by the names a
 // plugin knows them by (accent, needs_you), and whether they're dark words on
 // a light background.
@@ -451,8 +545,18 @@ type Message struct {
 	TakesActive bool `json:"takesActive,omitempty"`
 	// TakesFind, in welcome, says the server understands find messages.
 	TakesFind bool `json:"takesFind,omitempty"`
+	// TakesFinished, in welcome, says the server understands finished messages.
+	TakesFinished bool `json:"takesFinished,omitempty"`
+	// finished: the sessions that may be closed, or to close.
+	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// ShowsOnly, in welcome, is why the window can only show things, for one
+	// opened in a shell in one of InOut's own tabs, "" when it can do them all.
+	ShowsOnly string `json:"showsOnly,omitempty"`
+	// NoWindow, in the error that answers hello, says the program won't be given
+	// a window however often it asks.
+	NoWindow bool `json:"noWindow,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
@@ -468,6 +572,13 @@ type Message struct {
 	// side.
 	Light bool `json:"light,omitempty"`
 
+	// finish-up, from the server.
+	Finish *Finish `json:"finish,omitempty"`
+	// Goes goes with a goes message.
+	Goes *Goes `json:"goes,omitempty"`
+	// carry-at, from the server.
+	Carry *Carry `json:"carry,omitempty"`
+
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
 	Focused string     `json:"focused,omitempty"`
@@ -482,6 +593,10 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// Behind, in show, says A is in another app, or another window of the
+	// terminal: what the window shows isn't being looked at, so A is told of
+	// its news as of any other tab's. False from a terminal that doesn't say.
+	Behind bool `json:"behind,omitempty"`
 	// SearchFrom, in show, is the tab search was opened from while it
 	// previews another: A goes back to it on leaving search.
 	SearchFrom string `json:"searchFrom,omitempty"`
@@ -524,6 +639,9 @@ type Message struct {
 	From  int  `json:"from,omitempty"`
 	Count int  `json:"count,omitempty"`
 	Plain bool `json:"plain,omitempty"`
+
+	// rewind, and its answer
+	Rewind *Rewind `json:"rewind,omitempty"`
 
 	// new
 	Kind string   `json:"kind,omitempty"`
@@ -633,10 +751,15 @@ type Message struct {
 	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
+	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
+	FocusMode *Focus `json:"focusMode,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
 	ForumAll []ProjectPost `json:"forumAll,omitempty"`
+
+	// away: what happened while Ash was away.
+	Away *Away `json:"away,omitempty"`
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
@@ -654,12 +777,17 @@ type Message struct {
 	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
+	// AskFolder, in reopen, says the window can ask about a folder that has
+	// gone.
+	AskFolder bool `json:"askFolder,omitempty"`
 	// find: the sessions found.
 	Found   []FoundSession `json:"found,omitempty"`
 	Reading bool           `json:"reading,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
+	// points: the tab's lists.
+	Points []PointList `json:"points,omitempty"`
 
 	// improve: what to do, or how it went.
 	Improve *Improve `json:"improve,omitempty"`
@@ -733,6 +861,40 @@ type ShownTab struct {
 	Pane bool `json:"pane,omitempty"`
 }
 
+// SamePlace is another session that has changed the same place as a tab's:
+// the same function, or lines near each other.
+type SamePlace struct {
+	Tab  string `json:"tab"`            // the other session's tab
+	File string `json:"file"`           // the first file they share, from the repo's root
+	Func string `json:"func,omitempty"` // the function both change, "" when it's only lines near each other
+	More int    `json:"more,omitempty"` // how many more files
+}
+
+// Closing is a session's closing questions: Answers, one for each question ("" for
+// nothing) or one alone when it didn't answer by number, and when it gave them.
+// Asking is that it's answering now, Worked that it has done work it hasn't
+// been asked about.
+type Closing struct {
+	Answers []string `json:"answers,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Asking  bool     `json:"asking,omitempty"`
+	Worked  bool     `json:"worked,omitempty"`
+	Ends    bool     `json:"ends,omitempty"` // it closes once it has answered
+	// Cost is what answering used, nil when that isn't known.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is the tokens answering used: read from the cache, written to it
+// and in the reply, and what they come to in tokens of new input, 0 for a model
+// whose prices InOut doesn't know. At is when it was asked.
+type ClosingCost struct {
+	Read   int   `json:"read,omitempty"`
+	Write  int   `json:"write,omitempty"`
+	Output int   `json:"output,omitempty"`
+	About  int   `json:"about,omitempty"`
+	At     int64 `json:"at,omitempty"`
+}
+
 // TabInfo is one tab record in a tabs message.
 type TabInfo struct {
 	ID      string `json:"id"`
@@ -766,6 +928,8 @@ type TabInfo struct {
 	// AgentNotesAt when it set them (unix seconds).
 	AgentNotes   []string `json:"agentNotes,omitempty"`
 	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
+	// Closing is what there is to say of the closing questions, nil for nothing.
+	Closing *Closing `json:"closing,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
@@ -784,7 +948,16 @@ type TabInfo struct {
 	State    string `json:"state,omitempty"`
 	Since    int64  `json:"since,omitempty"`
 	NeedsYou string `json:"needsYou,omitempty"`
-	Stopped  string `json:"stopped,omitempty"`
+	// InChat is that NeedsYou was asked in a reply, not in a dialog: what's
+	// typed there is a message, whether it's at its prompt or in a turn Claude
+	// started itself.
+	InChat bool `json:"inChat,omitempty"`
+	// AskedAt is when it asked in chat (unix milliseconds), whatever State is
+	// now, 0 with nothing asked. InTurn is that Claude is working though State
+	// says it needs the user for that.
+	AskedAt int64  `json:"askedAt,omitempty"`
+	InTurn  bool   `json:"inTurn,omitempty"`
+	Stopped string `json:"stopped,omitempty"`
 	// Lifts is when the usage limit it stopped at does (unix seconds), 0 when
 	// it isn't that or Claude didn't say.
 	Lifts         int64  `json:"lifts,omitempty"`
@@ -803,6 +976,12 @@ type TabInfo struct {
 	// flag as "agent", and each plugin by its id. The tab needs attention
 	// while any is set (NeedsAttention).
 	Attention []Attention `json:"attention,omitempty"`
+	// SamePlace is the other sessions with unmerged changes in the same place
+	// as this one's, by their order.
+	SamePlace []SamePlace `json:"samePlace,omitempty"`
+	// SameUntold is set with SamePlace while token use is low, when no session
+	// is told of it as it edits.
+	SameUntold bool `json:"sameUntold,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
 	// LookCleared is when a session last put the tab's flag out, as it was
@@ -835,6 +1014,22 @@ type TabInfo struct {
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
 	// out), until something else runs in it.
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Tests is what's known of the failures in the tab's last run of
+	// scripts/test ("TestX failed, and passes without its change"), and TestsAt
+	// when that ended (unix seconds). "" when it had none.
+	Tests   string `json:"tests,omitempty"`
+	TestsAt int64  `json:"testsAt,omitempty"`
+	// Stage is how far along the session's work is (internal/stage has the
+	// words), "" for one that has none, StageWhy why, and StageAt when the
+	// tests it goes by ended (unix seconds), 0 when it goes by none.
+	Stage    string `json:"stage,omitempty"`
+	StageWhy string `json:"stageWhy,omitempty"`
+	StageAt  int64  `json:"stageAt,omitempty"`
+	// Waits is what the tab's session waits for with inout wait, oldest first.
+	Waits []Wait `json:"waits,omitempty"`
+	// Ran is the last command of a shell that marks where each starts and
+	// ends, nil when it has run none or doesn't.
+	Ran *ShellRun `json:"ran,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -855,6 +1050,10 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
+	// ByAgent is true for a tab an agent's session opened, whether or not that
+	// session may close it; false for one the user or a plugin opened, and for
+	// a closed tab that was reopened.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Branch is the git branch checked out in Cwd (a detached HEAD's
 	// short hash), "" outside git. Tool is the tool the tab's Claude is
 	// running now ("Edit pane/text.go"), "" between tools; LastAction is
@@ -895,9 +1094,58 @@ type TabInfo struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
+	// Points is what the user said to the tab's Claude in messages that had
+	// several things in them, oldest first. Here each text has only its start,
+	// and there is no Message or Intro (see TypePoints).
+	Points []PointList `json:"points,omitempty"`
 	// Agent is the name of the agent the tab runs ("Codex"), only when that
 	// isn't the default one.
 	Agent string `json:"agent,omitempty"`
+}
+
+// PointList is one message as the separate things it said.
+type PointList struct {
+	ID      string  `json:"id"`
+	At      int64   `json:"at"`                // when it was sent (unix seconds)
+	Message string  `json:"message,omitempty"` // all of it
+	Intro   string  `json:"intro,omitempty"`   // what came before the first point
+	Points  []Point `json:"points"`
+	// Asked is that the session was asked to answer each point. It isn't while
+	// token use is low.
+	Asked bool `json:"asked,omitempty"`
+	// Current is that the user has sent nothing since the session answered it.
+	Current bool `json:"current,omitempty"`
+	// Tag is the letter its session names its points with ("Point B2: done").
+	Tag string `json:"tag,omitempty"`
+	// Named is that only an answer that names its point counts from now on: a
+	// numbered list in a later reply may be about anything.
+	Named bool `json:"named,omitempty"`
+	// Answered is that the first reply after it has come, or its turn stopped
+	// without one.
+	Answered bool `json:"answered,omitempty"`
+	// Ended is that the turn it started has ended.
+	Ended bool `json:"ended,omitempty"`
+}
+
+// Point is one of the things a message said. Its number is its place, from 1.
+type Point struct {
+	Text  string `json:"text"`
+	State string `json:"state,omitempty"` // a points.State
+	Said  string `json:"said,omitempty"`  // what the session said of it
+	Gone  bool   `json:"gone,omitempty"`  // the user dismissed it
+}
+
+// ShellRun is a command in a shell: one still running, or how it ended.
+type ShellRun struct {
+	// Command is the command cut down as TabInfo.RanBefore is, "" when it
+	// can't be said safely.
+	Command string `json:"command,omitempty"`
+	// Named is whether the tab has a name A gave it, which its row keeps.
+	Named   bool  `json:"named,omitempty"`
+	Started int64 `json:"started"` // unix milliseconds
+	Ended   bool  `json:"ended,omitempty"`
+	Exit    int   `json:"exit,omitempty"`
+	Took    int64 `json:"took,omitempty"` // milliseconds, once ended
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or
@@ -1027,6 +1275,20 @@ type SessionLink struct {
 	State string `json:"state,omitempty"`
 }
 
+// ServerInfo is one of a project's dev servers. State is off, starting, up,
+// silent (it runs and its port doesn't answer) or stopped (it ended by itself,
+// and Why says how). Where is the branch or folder it runs from and Commit what
+// that was at as By started it.
+type ServerInfo struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Port   int    `json:"port,omitempty"`
+	Where  string `json:"where,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	By     string `json:"by,omitempty"`
+	Why    string `json:"why,omitempty"`
+}
+
 // ProjectInfo is one project in a tabs message: Main is its main agent's
 // tab ("" when it has none), and Waiting how many of its tabs have a
 // Claude that needs A or has flagged A (purple).
@@ -1041,6 +1303,8 @@ type ProjectInfo struct {
 
 	Archived bool `json:"archived,omitempty"`
 	Waiting  int  `json:"waiting,omitempty"`
+	// Servers are its dev servers, in its list's order.
+	Servers []ServerInfo `json:"servers,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last
@@ -1070,6 +1334,11 @@ type ProjectInfo struct {
 	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
+	// Budget is what the project's usage budget has done, in words, "" for
+	// nothing.
+	Budget string `json:"budget,omitempty"`
+	// BudgetStops says the budget has the project stopped now.
+	BudgetStops bool `json:"budgetStops,omitempty"`
 }
 
 // ProjectSettings is a project's settings: each one a project can have, with
@@ -1080,6 +1349,53 @@ type ProjectSettings struct {
 	Name     string           `json:"name"`
 	Settings []settings.Value `json:"settings"`
 	Problems []string         `json:"problems,omitempty"`
+}
+
+// Away is a time Ash was away, From to To in unix seconds, and, once Read,
+// what happened in it. None is that no such time is on record, or it's long
+// past, so From to To is the last few days.
+type Away struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+	Read bool  `json:"read,omitempty"`
+	None bool  `json:"none,omitempty"`
+
+	Projects []AwayProject `json:"projects,omitempty"`
+	// Repos has the commits that couldn't be tied to one project, by repo.
+	Repos []AwayProject `json:"repos,omitempty"`
+	// Loose is how many open questions are from sessions there's no record of.
+	Loose int `json:"loose,omitempty"`
+	// Shelved is how many are in projects archived before this time or since.
+	Shelved int `json:"shelved,omitempty"`
+	// Missing says, a sentence each, what couldn't be read.
+	Missing []string `json:"missing,omitempty"`
+}
+
+// AwayProject is what happened in a project (Facts), what is left in it and
+// the questions it has open, those that no longer matter with Why.
+type AwayProject struct {
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name"`
+	About    string `json:"about,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+	// Finished is that nothing is left in it that InOut can see.
+	Finished  bool       `json:"finished,omitempty"`
+	Facts     []AwayItem `json:"facts,omitempty"`
+	Left      []AwayItem `json:"left,omitempty"`
+	Questions []AwayItem `json:"questions,omitempty"`
+}
+
+// AwayItem is one thing on record. Source says where, in lines. Tab, Post and
+// Card are what to go to for it: an open tab, a forum post or a card.
+type AwayItem struct {
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	At     int64  `json:"at,omitempty"`
+	Source string `json:"source,omitempty"`
+	Why    string `json:"why,omitempty"`
+	Tab    string `json:"tab,omitempty"`
+	Post   string `json:"post,omitempty"`
+	Card   string `json:"card,omitempty"`
 }
 
 // ProjectPost is a forum post and the id of the project whose forum it is in.
@@ -1164,6 +1480,28 @@ type Notification struct {
 	Lifts int64  `json:"lifts,omitempty"`
 }
 
+// Focus is the project focus mode is on, and since when (unix seconds).
+type Focus struct {
+	Project string `json:"project"`
+	Since   int64  `json:"since"`
+}
+
+// Wait is one thing a session waits for: What ("offline-mode to reach main"),
+// and the tab On or the Branch that's about, when it's about one. Since and
+// Until are unix seconds. Ended is that it's over and the session is still to be
+// told, and Held that this waits until A lets its project carry on.
+type Wait struct {
+	ID     string `json:"id"`
+	What   string `json:"what"`
+	On     string `json:"on,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Since  int64  `json:"since"`
+	Until  int64  `json:"until"`
+	Ended  bool   `json:"ended,omitempty"`
+	Held   bool   `json:"held,omitempty"`
+	Time   bool   `json:"time,omitempty"` // it's for a time, which What and Until both are
+}
+
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
 // the id it had (a reopen names it by this), At when it closed, in unix
 // milliseconds, and Reason why, "" for one an older build closed.
@@ -1180,6 +1518,17 @@ type ClosedTab struct {
 	LastRan string `json:"lastRan,omitempty"`
 }
 
+// FinishedSession is an open session with nothing left to do in it, as far as
+// InOut can tell: Unsure is what may be left and it can't, "" for nothing.
+// Memory is what closing it frees, in bytes, and Last when its conversation
+// last gained anything (unix seconds).
+type FinishedSession struct {
+	Tab    string `json:"tab"`
+	Memory uint64 `json:"memory,omitempty"`
+	Last   int64  `json:"last,omitempty"`
+	Unsure string `json:"unsure,omitempty"`
+}
+
 // PluginsInfo is what the accepted plugins add, each list in the order the
 // plugins were installed.
 type PluginsInfo struct {
@@ -1190,6 +1539,15 @@ type PluginsInfo struct {
 	Lists      []PluginList      `json:"lists,omitempty"`
 	Selections []PluginSelection `json:"selections,omitempty"`
 	Settings   []PluginSetting   `json:"settings,omitempty"`
+	// Installed is every one of them, with or without anything to set.
+	Installed []PluginName `json:"installed,omitempty"`
+}
+
+// PluginName is a plugin, what it's called and what it does.
+type PluginName struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"`
 }
 
 // PluginCommand is one plugin command for the palette: When is the contexts
@@ -1305,7 +1663,8 @@ type PluginSelection struct {
 }
 
 // PluginSetting is a row a plugin adds to the settings page, saved under
-// plugins.<Plugin>.<Key>. Type is bool, choice, number or text.
+// plugins.<Plugin>.<Key>. Type is bool, choice, number or text. A text's value
+// is only shown with Shown, and with Runs it's a program the plugin runs.
 type PluginSetting struct {
 	Plugin  string   `json:"plugin"`
 	Key     string   `json:"key"`
@@ -1316,6 +1675,8 @@ type PluginSetting struct {
 	Min     int      `json:"min,omitempty"`
 	Max     int      `json:"max,omitempty"`
 	Default any      `json:"default,omitempty"`
+	Shown   bool     `json:"shown,omitempty"`
+	Runs    bool     `json:"runs,omitempty"`
 }
 
 // PluginPanel is one plugin panel: Width is columns ("48") or a share of
@@ -1445,4 +1806,177 @@ func (d *Decoder) Next() (Message, error) {
 		return Message{}, err
 	}
 	return Message{}, io.EOF
+}
+
+// What a session asked to finish up is doing (FinishRow.Does), and what git
+// says of its folder (FinishRow.Git).
+const (
+	FinishWorking    = "working"
+	FinishNeedsYou   = "needs-you"
+	FinishBackground = "background" // its turn is over, with work of its own still running
+	FinishStopped    = "stopped"
+	FinishError      = "error"
+	FinishPaused     = "paused"
+	FinishClosed     = "closed"
+
+	GitClean   = "clean"
+	GitDirty   = "dirty"
+	GitNone    = "none"    // the folder is in no checkout
+	GitUnknown = "unknown" // git didn't answer
+)
+
+// Carry is when stopped sessions carry on, in unix seconds, by project, "" for
+// every one. Offer is only there for a window that asked.
+type Carry struct {
+	Set   map[string]int64 `json:"set,omitempty"`
+	Offer *CarryOffer      `json:"offer,omitempty"`
+}
+
+// CarryOffer is when usage comes back for Project, 0 when that isn't known,
+// and What resets then. Start is how many sessions stopped now would start then,
+// or now when At is 0.
+type CarryOffer struct {
+	Project string `json:"project,omitempty"`
+	At      int64  `json:"at,omitempty"`
+	What    string `json:"what,omitempty"`
+	Start   int    `json:"start,omitempty"`
+}
+
+// What CarryWord gives.
+const (
+	CarryOff   = "off"
+	CarryUsage = "usage" // when usage comes back
+)
+
+// CarryWord is what text asks of a CarryAt where it's a word and not a time,
+// "" where it isn't one.
+func CarryWord(text string) string {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "off", "none", "no", "never", "0":
+		return CarryOff
+	case "usage", "reset", "when my usage comes back":
+		return CarryUsage
+	}
+	return ""
+}
+
+// What a CarryOffer's What can be.
+const (
+	CarryFive  = "five"
+	CarryWeek  = "week"
+	CarryLimit = "limit" // one that a session is stopped at
+)
+
+// Finish is the sessions asked to finish up and stop, in the order they were
+// asked.
+type Finish struct {
+	Rows []FinishRow `json:"rows"`
+	// Missed is the open sessions that couldn't be asked, though they may be
+	// working.
+	Missed []FinishMissed `json:"missed,omitempty"`
+}
+
+// FinishMissed is one of those, and why.
+type FinishMissed struct {
+	Tab  string `json:"tab"`
+	Name string `json:"name"`
+	Why  string `json:"why"`
+}
+
+// FinishRow is one of them. Name and Project are for a tab that has closed.
+// Times are unix seconds: Until ends the time it was given, Told is when it
+// was told (0 before that), and Stopped when it last stopped, which stays if it
+// starts again. Git is "" until it has been looked at. Files is how many files
+// aren't committed and Mid what the checkout is in the middle of, "merge" say.
+// Cant is why it stopped without being told, "" when it was.
+type FinishRow struct {
+	Tab     string `json:"tab"`
+	Name    string `json:"name"`
+	Project string `json:"project,omitempty"`
+	Asked   int64  `json:"asked"`
+	Until   int64  `json:"until"`
+	Told    int64  `json:"told,omitempty"`
+	Stopped int64  `json:"stopped,omitempty"`
+	Does    string `json:"does"`
+	Git     string `json:"git,omitempty"`
+	Files   int    `json:"files,omitempty"`
+	Mid     string `json:"mid,omitempty"`
+	Cant    string `json:"cant,omitempty"`
+}
+
+// Over reports whether the session has stopped, for whatever reason.
+func (r FinishRow) Over() bool {
+	switch r.Does {
+	case FinishStopped, FinishError, FinishPaused, FinishClosed:
+		return true
+	}
+	return false
+}
+
+// finishOld is how long after it was asked a session counts as asked: after
+// that it's from another day.
+const finishOld = 12 * time.Hour
+
+// Old reports whether the session was asked on another day, so it's asked
+// again when it's working.
+func (r FinishRow) Old(now time.Time) bool { return now.Sub(time.Unix(r.Asked, 0)) > finishOld }
+
+// What Goes.Do asks.
+const (
+	GoesCheck = "check" // what starting Name, Job and Ways would do, answered with Title, Body and Yes
+	GoesStart = "start" // starts them, once the user has said yes to that. The answer has the Set
+	GoesLook  = "look"  // git and the last replies are read again for Set
+	GoesPick  = "pick"  // go N of Set is the one to keep, 0 for none
+	GoesClose = "close" // Tabs, sessions of Set that weren't picked, are closed
+)
+
+// Goes is what a window asks about goes at a job, or is told. Why is why the
+// server didn't do it.
+type Goes struct {
+	Do    string   `json:"do,omitempty"`
+	Name  string   `json:"name,omitempty"`
+	Job   string   `json:"job,omitempty"`
+	Ways  []string `json:"ways,omitempty"`
+	Set   string   `json:"set,omitempty"`
+	N     int      `json:"n,omitempty"`
+	Tabs  []string `json:"tabs,omitempty"`
+	Title string   `json:"title,omitempty"`
+	Body  string   `json:"body,omitempty"`
+	Yes   string   `json:"yes,omitempty"`
+	Plan  string   `json:"plan,omitempty"` // what a check showed, which a start gives back
+	Why   string   `json:"why,omitempty"`
+	Sets  []GoSet  `json:"sets,omitempty"`
+}
+
+// GoSet is two to four sessions on one job, each going about it differently.
+// Picked is the go the user is keeping, counted from 1, 0 for none yet.
+type GoSet struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Job     string `json:"job"`
+	Project string `json:"project,omitempty"`
+	Made    int64  `json:"made"` // unix seconds
+	Picked  int    `json:"picked,omitempty"`
+	Goes    []Go   `json:"goes"`
+}
+
+// Go is one of them. The rest is only there once it's been Looked at: Known is
+// that git answered, about what has changed since it started, New is files
+// git doesn't have yet, and Gone that its folder has been taken away. Picture is
+// the code block its last reply had, and Reply the rest of that.
+type Go struct {
+	Tab     string   `json:"tab,omitempty"`
+	Way     string   `json:"way"`
+	Branch  string   `json:"branch"`
+	Dir     string   `json:"dir"`
+	Looked  bool     `json:"looked,omitempty"`
+	Gone    bool     `json:"gone,omitempty"`
+	Known   bool     `json:"known,omitempty"`
+	Commits int      `json:"commits,omitempty"`
+	Files   int      `json:"files,omitempty"`
+	New     int      `json:"new,omitempty"`
+	Add     int      `json:"add,omitempty"`
+	Del     int      `json:"del,omitempty"`
+	Picture []string `json:"picture,omitempty"`
+	Reply   string   `json:"reply,omitempty"`
 }

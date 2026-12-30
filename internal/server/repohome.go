@@ -215,7 +215,7 @@ func (s *Server) homeAsked(repo, project, name string) (string, string, string, 
 	project, name = strings.TrimSpace(project), claude.OneLine(name)
 	switch {
 	case strings.TrimSpace(repo) == "":
-		return "", "", "", errors.New("repo-home-create needs a repo")
+		return "", "", "", errors.New("repo_home_create needs a repo")
 	case project != "" && name != "":
 		return "", "", "", errors.New("give project for one that's there or name for a new one, not both")
 	}
@@ -333,9 +333,9 @@ func (s *Server) repoStatus(home work.Project, named string, now time.Time) (any
 		if i < 0 {
 			return nil, errors.New("a repo's main agent can read only its own repo's open projects, by the ids in repoProjects")
 		}
-		return s.projectStatus(list[i], now), nil
+		return s.withLeftovers(s.projectStatus(list[i], now)), nil
 	}
-	st := s.projectStatus(home, now)
+	st := s.withLeftovers(s.projectStatus(home, now))
 	st.Repo = home.Home
 	for _, p := range list {
 		if p.ID != home.ID {

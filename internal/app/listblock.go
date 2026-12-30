@@ -25,6 +25,7 @@ type listBlock struct {
 	listed string          // what column 2 listed when the cursor was put there (listing)
 	top    int             // the first row drawn
 	folded map[string]bool // the folded headings, by foldKey
+	bays   bays            // the sessions grouped by stage (bays.go)
 	// gone is whether the row the cursor was on has gone, and it's on the one
 	// that took its place: with above the one over it, as it went from the end.
 	gone, above bool
@@ -142,7 +143,7 @@ func nearest(rows []listRow, i int) int {
 }
 
 // openRow is the place of the open session's row (the forum's, the board's
-// and the notes' too), -1 for none. The Changes page leaves it as it was. A
+// and the notes' too), or of the stage's heading it's folded under, -1 for none. The Changes page leaves it as it was. A
 // harness, forum, board or notes A has asked for that isn't here yet counts
 // as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
@@ -162,7 +163,10 @@ func openRow(m *Model, rows []listRow) int {
 	if open == "" {
 		return -1
 	}
-	return slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && r.Tab == open })
+	if i := slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && r.Tab == open }); i >= 0 {
+		return i
+	}
+	return m.bayRow(rows, open)
 }
 
 // home puts the cursor on the open session's row, else the first session,
@@ -309,12 +313,12 @@ func (b *listBlock) Hints(m *Model) []Hint {
 			}
 		}
 		hints = append(hints, act)
-		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && ok && kindOf(t, false) != kindShell {
+		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && !r.Float && ok && kindOf(t, false) != kindShell {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
 		if r.Kind == lrSession && !r.Float {
 			hints = append(hints, peekHint, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
-				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
+				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "to project", Action: keys.MoveTab})
 		}
 	}
 	if m.narrow() {
@@ -322,9 +326,9 @@ func (b *listBlock) Hints(m *Model) []Hint {
 		if !m.set.Vim {
 			left = "←"
 		}
-		hints = append(hints, Hint{Key: left, Label: "strip", Action: keys.FocusLeft})
+		hints = append(hints, Hint{Key: left, Label: "projects", Action: keys.FocusLeft})
 	}
-	return append(hints, Hint{Key: m.dropMoves(), Label: "switch"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
+	return append(hints, Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
 }
 
 // startRename turns session tab's row into a field holding its title. The
@@ -620,21 +624,22 @@ func foldGone(m *Model, k string) bool {
 		!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 }
 
-// dragAt is the tab of the row at x, y, "" for one that can't be dragged: any
-// with an open tab can go in a pane, and a session to another project too. The
-// mark of a decision is a button, a row being renamed takes its own clicks,
-// and a float's shell stays in its float.
-func (b *listBlock) dragAt(m *Model, x, y int) (tab string, session bool) {
+// dragAt is what the row at x, y drags, nothing for one that can't be: any but
+// a heading goes in a pane, or says why it can't (draggedRow), and a session goes
+// to another project too. The mark of a decision is a button, and a row being
+// renamed takes its own clicks.
+func (b *listBlock) dragAt(m *Model, x, y int) (p paneTab, session bool, why string) {
 	rows, i := b.rows(m), b.top+y
 	if y < 0 || i >= len(rows) {
-		return "", false
+		return paneTab{}, false, ""
 	}
 	r := rows[i]
-	session = r.Kind == lrSession
-	if !r.Selectable || r.Float || !m.isTab(r.Tab) || b.edit != nil && r.Tab == b.editing || session && b.decisionAt(m, r, len(rows), x) {
-		return "", false
+	session = r.Kind == lrSession && !r.Float
+	if !r.Selectable || r.Kind == lrHeading || b.edit != nil && r.Tab == b.editing || r.Kind == lrSession && b.decisionAt(m, r, len(rows), x) {
+		return paneTab{}, false, ""
 	}
-	return r.Tab, session
+	p, why = b.draggedRow(m, r)
+	return p, session, why
 }
 
 // Mouse is a press on a row, which does what enter does there. On a row that

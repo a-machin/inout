@@ -202,7 +202,8 @@ func (s *Server) restoreMissed() {
 // at either end. The weekly runs' project is one without being in them, by its
 // name or by the id the runs keep.
 func (s *Server) isStanding(p work.Project) bool {
-	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weekly.ProjectName) {
+	name := strings.TrimSpace(p.Name)
+	if p.Standing || strings.EqualFold(name, weekly.ProjectName) || strings.EqualFold(name, weekly.OldProjectName) {
 		return true
 	}
 	for _, sp := range s.tabs.cfg().StandingProjects {
@@ -234,7 +235,7 @@ func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, er
 		}
 	}
 	if a.Project == "" {
-		return nil, errors.New("project-restore needs a project")
+		return nil, errors.New("project_restore needs a project")
 	}
 	p, err := s.projectNamed(a.Project, true)
 	if err != nil {
@@ -328,7 +329,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 			// One with no state is idle: brought back after its program had
 			// gone (forgetClaudeProcess), or never given a prompt. One that
 			// had stopped part way still has its state (stillStopped).
-			if c.State != claude.Done && c.State != "" || c.Look != "" {
+			if c.State != claude.Done && c.State != "" || c.Look != "" || c.InChat() != "" {
 				busy[r.ProjectID] = true
 			}
 		case r.Kind == "claude" && r.Resume == "":
@@ -359,7 +360,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 	for tab := range s.calledFor() {
 		busy[projectOf[tab]] = true
 	}
-	for _, c := range s.windows() {
+	for _, c := range s.usersWindows() {
 		busy[c.projectNow()] = true // A is in it, if with nothing open
 		busy[c.viewingNow()] = true // from its repo's main agent
 	}
@@ -372,11 +373,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if out := latest[p.ID]; out.After(last) {
 			last = out
 		}
-		if s.ownUnsure(p.ID, "archiveAfterHours") {
-			continue
-		}
-		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)) * time.Hour
-		if after <= 0 || now.Sub(last) < after {
+		hours, unsure := s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)
+		after := time.Duration(hours) * time.Hour
+		if unsure || after <= 0 || now.Sub(last) < after {
 			continue
 		}
 		if s.beforeArchive != nil {

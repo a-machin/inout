@@ -6,6 +6,7 @@ package app
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,7 +15,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -211,13 +211,13 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if ks := km.ListKeys(keys.ListBack); len(ks) > 0 {
 		back = joinKeys(" / ", ks...) + " (in a list)"
 	}
-	group("MOVING BETWEEN BLOCKS",
-		helpRow{Keys: between, What: "the block in that direction"},
-		helpRow{Keys: inList, What: "the same, without ctrl+shift"},
-		helpRow{Keys: back, What: "back to the terminal"},
-		helpRow{Keys: direct(keys.FocusList), What: "column 2, or the projects when they're hidden"})
+	group("MOVING BETWEEN AREAS",
+		helpRow{Keys: between, What: "the area in that direction"},
+		helpRow{Keys: inList, What: "the same, from inside a list"},
+		helpRow{Keys: back, What: "back to the session"},
+		helpRow{Keys: direct(keys.FocusList), What: "the sessions list, or the projects when they're hidden"})
 
-	group("HARNESSES",
+	group("HARNESSES (THE CLAUDES THAT LOOK AFTER PROJECTS)",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
 		helpRow{Keys: direct(keys.Harness), What: "this project's harness (again: back)"},
 		// With no direct key they have the one after the prefix.
@@ -236,18 +236,22 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if vim {
 		move, fold = "j k / arrows", append(fold, "za")
 	}
-	group("IN COLUMNS 1 AND 2",
-		helpRow{Keys: move, What: "move (into the next block at the end)"},
+	group("IN THE PROJECTS AND SESSIONS LISTS",
+		helpRow{Keys: move, What: "move (into the next area at the end)"},
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
-		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group"},
-		helpRow{Keys: numbered, What: "that project or session"},
+		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group, or peek at a session"},
+		helpRow{Keys: numbered, What: "go to the row with that number"},
 		helpRow{Keys: list(keys.Search), What: "search"},
-		helpRow{Keys: list(keys.NewProject), What: "new project"},
-		helpRow{Keys: joinKeys(" ", list(keys.MoveTab), list(keys.Archive), list(keys.CloseTab), list(keys.RenameTab)), What: "move, archive, close, rename"},
-		helpRow{Keys: list(keys.Restore), What: "restore (Archived)"},
-		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move a session"},
-		helpRow{Keys: list(keys.Record), What: "Claude's record"},
-		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in Claude's record"})
+		helpRow{Keys: list(keys.NewProject), What: "new project (projects list)"},
+		helpRow{Keys: list(keys.ProjectSettings), What: "the project's settings"},
+		helpRow{Keys: list(keys.RenameTab), What: "rename"},
+		helpRow{Keys: list(keys.CloseTab), What: "close the session (from projects, the open one)"},
+		helpRow{Keys: list(keys.MoveTab), What: "move it to another project (the same)"},
+		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move it down or up the list"},
+		helpRow{Keys: list(keys.Archive), What: "archive the project"},
+		helpRow{Keys: list(keys.Restore), What: "restore a project, in Archived"},
+		helpRow{Keys: list(keys.Record), What: "Claude's record (sessions list)"},
+		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links, once Claude's record is open"})
 
 	var moves []string
 	for _, a := range []keys.Action{keys.MoveTabEarlier, keys.MoveTabLater} {
@@ -257,11 +261,11 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 	}
 	group("SESSIONS",
-		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in column 2"),
-		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in column 1"),
+		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in the sessions list"),
+		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in the projects list"),
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
-		helpRow{Keys: direct(keys.NewTab), What: "new session (shell) in this project"},
-		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
+		helpRow{Keys: direct(keys.NewTab), What: "new shell in this project"},
+		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed tab"},
 		helpRow{Keys: arrowsOf(moves), What: "move a session"})
 
 	var edges []string
@@ -273,7 +277,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	}
 	group("IN A SPLIT",
 		helpRow{Keys: joinKeys(" ", edges...), What: "move the pane's edge (hold it)"},
-		helpRow{Keys: direct(keys.FillPanel), What: "fill the panel, and back"})
+		helpRow{Keys: direct(keys.FillPanel), What: "show only this pane, or all"})
 
 	// The view's own keys are sideBlock's: the moves, and z, x and esc.
 	scroll, across := "up down", "left right"
@@ -281,7 +285,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		scroll, across = "j k / arrows", "h l / arrows"
 	}
 	group("SIDE VIEW",
-		helpRow{Keys: direct(keys.SideView), What: "go to it, and back to the session"},
+		helpRow{Keys: keyOf(keys.SideView), What: "go to it, and back to the session"},
 		helpRow{Keys: scroll, What: "scroll"},
 		helpRow{Keys: across, What: "sideways, when it's cut off"},
 		helpRow{Keys: "z", What: "bigger, and back"},
@@ -319,21 +323,28 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	for _, k := range palette {
 		shown[k] = true
 	}
-	// With the strip, the direct key is this session's and the prefix one all
-	// of them.
-	overlayWhat, bigWhat := "decisions overlay", "decisions, big picture"
-	if slices.ContainsFunc(plugins, func(c protocol.PluginCommand) bool { return c.ID == "decisions.session" }) {
-		overlayWhat, bigWhat = "this session's decisions", "all decisions"
-	}
-	group("FLOATS",
+	group("FLOATS (WHAT OPENS OVER THE REST)",
 		helpRow{Keys: tab, What: "decisions"},
-		helpRow{Keys: overlay, What: overlayWhat},
-		helpRow{Keys: bigPicture, What: bigWhat},
-		helpRow{Keys: direct(keys.Float), What: "project float"},
-		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
+		helpRow{Keys: overlay, What: "this session's decisions"},
+		helpRow{Keys: bigPicture, What: "all decisions"},
+		helpRow{Keys: direct(keys.Float), What: "project float: its harness, notes, forum and shells"},
+		helpRow{Keys: direct(keys.GlobalFloat), What: "global float: main harness, notifications, Settings and shells"},
 		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},
-		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
+		helpRow{Keys: joinKeys(" / ", palette...), What: "palette, which has every action"},
 		helpRow{Keys: direct(keys.Help), What: "help"})
+
+	// Copy mode's own keys are copyKey's, and [ and ] work scrolled back too.
+	selecting, taking := "shift+arrows", "enter"
+	if vim {
+		selecting, taking = "v V ctrl+v", "y"
+	}
+	group("COPY MODE AND SCROLLING BACK",
+		helpRow{Keys: direct(keys.CopyMode), What: "copy mode, and out of it"},
+		helpRow{Keys: "[ ]", What: "your prompt before / after, when scrolled back too"},
+		helpRow{Keys: selecting, What: "select"},
+		helpRow{Keys: taking, What: "copy what's selected"},
+		helpRow{Keys: "p", What: "pin what's selected"},
+		helpRow{Keys: "/ n N", What: "search, next, previous"})
 
 	// unshown is a's direct keys that no row has yet.
 	unshown := func(a keys.Action) string {
@@ -346,12 +357,12 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		}
 		return joinKeys(" / ", ks...)
 	}
-	// Copy mode and the prefix, then every direct key of InOut's not shown
-	// above, with its action's name.
+	// The prefix, then every direct key of InOut's not shown above, with its
+	// action's name.
 	prefix := km.Prefix()
-	rest := []helpRow{{Keys: direct(keys.CopyMode), What: "copy mode"}}
+	var rest []helpRow
 	if prefix != "" {
-		rest = append(rest, helpRow{Keys: prefix, What: "prefix (" + prefix + " twice sends it)"})
+		rest = append(rest, helpRow{Keys: prefix, What: "then one of the keys below (twice sends " + prefix + " itself)"})
 	}
 	for _, a := range keys.All() {
 		rest = append(rest, helpRow{Keys: unshown(a), What: a.Label()})
@@ -513,7 +524,7 @@ func (m *Model) helpLines() *helpPage {
 	add("")
 	add(title.Render("…then the README"))
 	add("")
-	for _, l := range readmeLines(inout.Readme, heading, keyStyle, text) {
+	for _, l := range readmeLines(m.readme(), heading, keyStyle, text) {
 		add(l)
 	}
 	for len(out) > 0 && out[len(out)-1] == "" {
@@ -527,19 +538,32 @@ func (m *Model) helpLines() *helpPage {
 	return p
 }
 
+// readmeLink is a markdown link, and readmeNumbered the start of a numbered
+// list's item.
+var (
+	readmeLink     = regexp.MustCompile(`\[([^\]]+)\]\([^)\s]+\)`)
+	readmeNumbered = regexp.MustCompile(`^\d+\. `)
+)
+
 // readmeLines turns the README's markdown into styled lines, one per
-// paragraph, heading or table row: headings in the heading style, `code`
-// in the key style, tables as aligned columns. The title, its intro and
-// the sections in helpSkips are left out.
+// paragraph, heading, list item, table row or line of a fenced block:
+// headings in the heading style, `code` in the key style, **bold** bold, a
+// link as its text, tables as aligned columns. The title, its intro and the
+// sections in helpSkips are left out.
 func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 	inline := func(s string) string {
-		parts := strings.Split(s, "`")
 		var b strings.Builder
-		for i, part := range parts {
+		style := text // text's, or bold between two **
+		for i, part := range strings.Split(readmeLink.ReplaceAllString(s, "$1"), "`") {
 			if i%2 == 1 {
-				b.WriteString(code.Render(part))
-			} else {
-				b.WriteString(text.Render(part))
+				b.WriteString(code.Render(strings.ReplaceAll(part, backtick, "`")))
+				continue
+			}
+			for j, words := range strings.Split(part, "**") {
+				if j > 0 {
+					style = style.Bold(!style.GetBold())
+				}
+				b.WriteString(style.Render(words))
 			}
 		}
 		return b.String()
@@ -560,7 +584,7 @@ func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 		for _, r := range rows {
 			for i, c := range r {
 				if i < len(widths) {
-					widths[i] = max(widths[i], len(strings.ReplaceAll(c, "`", "")))
+					widths[i] = max(widths[i], ansi.StringWidth(inline(c)))
 				}
 			}
 		}
@@ -577,17 +601,33 @@ func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 		}
 		rows = nil
 	}
+	gap := func() {
+		if len(out) > 0 && out[len(out)-1] != "" {
+			out = append(out, "")
+		}
+	}
+	fenced := false
 	skip := true // until the first section heading: the title and intro
 	for _, line := range strings.Split(md, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			flushPara()
+			flushTable()
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			if !skip {
+				out = append(out, code.Render(line))
+			}
+			continue
+		}
 		if name, ok := strings.CutPrefix(trimmed, "## "); ok {
 			flushPara()
 			flushTable()
 			skip = helpSkips[name]
 			if !skip {
-				if len(out) > 0 && out[len(out)-1] != "" {
-					out = append(out, "")
-				}
+				gap()
 				out = append(out, heading.Render(name), "")
 			}
 			continue
@@ -596,11 +636,17 @@ func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 			continue
 		}
 		switch {
+		case strings.HasPrefix(trimmed, "### "):
+			flushPara()
+			flushTable()
+			gap()
+			out = append(out, heading.Render(strings.TrimPrefix(trimmed, "### ")), "")
 		case strings.HasPrefix(trimmed, "|"):
 			flushPara()
-			cells := strings.Split(strings.Trim(trimmed, "|"), "|")
+			const bar = "\x00" // a | in a cell, written \|
+			cells := strings.Split(strings.Trim(strings.ReplaceAll(trimmed, `\|`, bar), "|"), "|")
 			for i := range cells {
-				cells[i] = strings.TrimSpace(cells[i])
+				cells[i] = strings.ReplaceAll(strings.TrimSpace(cells[i]), bar, "|")
 			}
 			if strings.Trim(strings.Join(cells, ""), "-: ") == "" {
 				continue // the row under the header
@@ -609,14 +655,15 @@ func readmeLines(md string, heading, code, text lipgloss.Style) []string {
 		case trimmed == "":
 			flushPara()
 			flushTable()
-			if len(out) > 0 && out[len(out)-1] != "" {
-				out = append(out, "")
-			}
+			gap()
 		case strings.HasPrefix(trimmed, "- "):
 			flushPara()
 			flushTable()
 			para = append(para, "• "+strings.TrimPrefix(trimmed, "- "))
+		case readmeNumbered.MatchString(trimmed):
 			flushPara()
+			flushTable()
+			para = append(para, trimmed)
 		default:
 			flushTable()
 			para = append(para, trimmed)

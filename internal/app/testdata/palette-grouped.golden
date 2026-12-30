@@ -23,7 +23,7 @@
 │                              ││                                   ││              │ Open AB-616's board                                                                         ^b B │               │
 │                              ││                                   ││              │ Open AB-616's notes                                                                          ^⇧e │               │
 │                              ││                                   ││              │ Open AB-616's changes                                                                       ^b V │               │
-│                              ││                                   ││              │ Open AB-616's settings                                                                      ^b . │               │
+│                              ││                                   ││              │ Open AB-616's project settings                                                              ^b . │               │
 │                              ││                                   ││              │ ✳ Ask Claude: “ab616”                                                                         ^s │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close                                                                                                                ● 2 waiting
+⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc esc close                                                                                                           ● 2 need you

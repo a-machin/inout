@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1058,7 +1059,7 @@ func TestRemove(t *testing.T) {
 		}
 		before, _ := os.ReadFile(paths.Settings())
 		code, out, _ := runPlugin(t, "", "remove", "tally", "--yes")
-		if code != 0 || !strings.Contains(out, "Your keys setting still names tally.show; take it out if you don't want it.") {
+		if code != 0 || !strings.Contains(out, "Your shortcuts still name tally.show. Settings, under Keys, can take it out.") {
 			t.Fatalf("exit %d, stdout:\n%s", code, out)
 		}
 		if strings.Contains(out, "tallyho") || strings.Contains(out, "new-tab") {
@@ -1090,7 +1091,7 @@ func TestRemove(t *testing.T) {
 				}
 			}
 			code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
-			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
+			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off with inout plugin off notes instead") {
 				t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
 			}
 		}
@@ -1121,7 +1122,15 @@ func listeningWith(t *testing.T, reply string) <-chan protocol.Message {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "s")
+	// In the test's own InOut, or calls to it would be refused, by a link that's
+	// short enough for a socket.
+	if err := os.MkdirAll(paths.ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(paths.ConfigDir(), filepath.Join(dir, "c")); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "c", "s")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -1625,14 +1634,14 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 	}
 	t.Run("another key was given", func(t *testing.T) {
 		out := setup(t, "ctrl+shift+y\n")
-		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel uses ctrl+shift+y\n"
+		want := "    ctrl+shift+g is InOut's Go to what needs you, so Show panel uses ctrl+shift+y\n"
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	})
 	t.Run("it was left without one", func(t *testing.T) {
 		out := setup(t, "\n")
-		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel has no key\n"
+		want := "    ctrl+shift+g is InOut's Go to what needs you, so Show panel has no key\n"
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
@@ -1795,5 +1804,131 @@ func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 	}
 	if a, _ := km.AfterPrefix("@"); a != "tally.show" {
 		t.Errorf("prefix @ is %q", a)
+	}
+}
+
+// What agents may run unasked is said and agreed to, once for each command.
+func TestInstallingSaysWhatAgentsMayRun(t *testing.T) {
+	pluginEnv(t)
+	command := func(name string, agents bool) string {
+		return fmt.Sprintf("\n[[commands]]\nid = \"tally.%s\"\ntitle = \"Tally: %s\"\nagents = %t\n", name, name, agents)
+	}
+	dir := pluginFiles{id: "tally", extra: command("show", true) + command("reset", false)}.folder(t)
+	code, out, errOut := runPlugin(t, "y\n", "install", dir)
+	if code != 0 || !strings.Contains(out, "Agents may run these without asking you:\n  Tally: show\n") || strings.Contains(out, "Tally: reset") {
+		t.Fatalf("exit %d, %s\n%s", code, errOut, out)
+	}
+	if got := installed(t).Plugins["tally"].Agents; !slices.Equal(got, []string{"tally.show"}) {
+		t.Fatalf("agreed to %v", got)
+	}
+
+	update := pluginFiles{id: "tally", extra: command("show", true) + command("reset", true)}.files()[plugin.ManifestFile]
+	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(update), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const now = "Agents may now also run these without asking you:\n  Tally: reset\n"
+	code, out, _ = runPlugin(t, "n\n", "install", dir)
+	if code != 0 || !strings.Contains(out, now) || !strings.Contains(out, "[y/N]") {
+		t.Fatalf("the update: exit %d\n%s", code, out)
+	}
+	if got := installed(t).Plugins["tally"].Agents; !slices.Equal(got, []string{"tally.show"}) {
+		t.Fatalf("after a no it's %v", got)
+	}
+	if code, _, errOut = runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	if got := installed(t).Plugins["tally"].Agents; len(got) != 2 {
+		t.Fatalf("after a yes it's %v", got)
+	}
+	if code, out, _ = runPlugin(t, "", "install", dir); code != 0 || strings.Contains(out, "[y/N]") {
+		t.Errorf("with nothing new: exit %d\n%s", code, out)
+	}
+}
+
+func TestTurningAPluginOffAndOn(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally"}.folder(t)
+	if code, _, errOut := runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	was := installed(t).Plugins["tally"]
+
+	// A session's is asked about in the window.
+	asked := inWindow(t, "no")
+	if code, out, _ := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "Nothing changed") || !installed(t).Plugins["tally"].Enabled {
+		t.Fatalf("a no: exit %d, %s", code, out)
+	}
+	if len(*asked) != 1 || (*asked)[0].Title != "Turn the plugin Tally off?" || !(*asked)[0].Own {
+		t.Fatalf("asked %+v", *asked)
+	}
+	inWindow(t, "yes")
+	if code, out, errOut := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "inout plugin on tally") {
+		t.Fatalf("off: exit %d, %s%s", code, out, errOut)
+	}
+	if installed(t).Plugins["tally"].Enabled {
+		t.Error("it's still on")
+	}
+	if code, out, _ := runPluginAsIs(t, "", "off", "tally"); code != 0 || !strings.Contains(out, "off already") {
+		t.Errorf("off again: exit %d, %s", code, out)
+	}
+	// Installing it again would turn it on, so that asks too.
+	asked = inWindow(t, "no")
+	if code, out, _ := runPluginAsIs(t, "", "install", dir); code != 0 || len(*asked) != 1 || !strings.Contains((*asked)[0].Body, "turns it on") || installed(t).Plugins["tally"].Enabled {
+		t.Errorf("installed while off: exit %d, asked %+v\n%s", code, *asked, out)
+	}
+	inWindow(t, "yes")
+	if code, _, errOut := runPluginAsIs(t, "", "on", "tally"); code != 0 {
+		t.Fatal(errOut)
+	}
+	if got := installed(t).Plugins["tally"]; !reflect.DeepEqual(got, was) {
+		t.Errorf("off and on left %+v, want %+v", got, was)
+	}
+	if code, _, errOut := runPluginAsIs(t, "", "off", "nope"); code != 1 || !strings.Contains(errOut, "no plugin") {
+		t.Errorf("one that isn't installed: exit %d, %s", code, errOut)
+	}
+}
+
+// One turned off while its update builds, which nothing was asked about, stays
+// off.
+func TestAPluginTurnedOffDuringItsBuildStaysOff(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally"}.folder(t)
+	if code, _, errOut := runPlugin(t, "y\n", "install", dir); code != 0 {
+		t.Fatal(errOut)
+	}
+	off := filepath.Join(t.TempDir(), "off.json")
+	b, err := os.ReadFile(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(off, bytes.Replace(b, []byte(`"enabled": true`), []byte(`"enabled": false`), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	update := pluginFiles{id: "tally", build: fmt.Sprintf(`["cp", %q, %q]`, off, paths.PluginsFile())}.files()[plugin.ManifestFile]
+	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(update), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runPlugin(t, "", "install", dir)
+	if code != 1 || !strings.Contains(errOut, "changed during the install") || strings.Contains(out, "[y/N]") {
+		t.Errorf("exit %d, %s\n%s", code, errOut, out)
+	}
+	if installed(t).Plugins["tally"].Enabled {
+		t.Error("it was turned on again")
+	}
+}
+
+// TestInstallForAnotherInOutWritesNothing: an update that asks for nothing new
+// makes no call before it's done, so it's refused before it starts.
+func TestInstallForAnotherInOutWritesNothing(t *testing.T) {
+	pluginEnv(t)
+	listening(t)
+	dir := pluginFiles{id: "other", perms: `[]`}.folder(t)
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	code, out, errOut := runPlugin(t, "", "install", dir, "--yes")
+	if code != 1 || !strings.Contains(errOut, client.ErrTwoInOuts.Error()) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if left, _ := os.ReadDir(paths.ConfigDir()); len(left) != 0 {
+		t.Fatalf("it wrote %v", left)
 	}
 }

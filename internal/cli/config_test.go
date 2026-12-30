@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/setups"
 )
 
 // configRun is a computer to run inout config on, with somebody to answer.
@@ -76,7 +77,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes, no agents and 1") {
 		t.Fatalf("%d %s", code, out)
 	}
-	file := filepath.Join(a.computer.Home, setupName)
+	file := filepath.Join(a.computer.Home, setups.Name)
 	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v", st, err)
 	}
@@ -92,7 +93,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	if code, out = b.run([]string{"r", "y"}, "load", file); code != 0 || !strings.Contains(b.settings(), `"vim": false`) {
 		t.Errorf("%d %s", code, out)
 	}
-	for _, want := range []string{"Open files to edit with: code --wait", "Role critic: Claude can be started as this. \"Says", "Be blunt.", "Loaded."} {
+	for _, want := range []string{"Program for editing files: code --wait", "Role critic: Claude can be started as this. \"Says", "Be blunt.", "Loaded."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -212,6 +213,23 @@ func TestConfigPrintsNothingFromABrokenFile(t *testing.T) {
 	}
 }
 
+// Nor is a shortcut that isn't nearly one, though the file can be read.
+func TestConfigDoesntPrintWhatIsntAShortcut(t *testing.T) {
+	r := newConfigRun(t)
+	const text = `{"vim": false, "keys": {"zoom": "Qwerty", "help": "ctrl+y"}}`
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), text)
+	bad := r.write(filepath.Join(r.computer.Home, "bad.json"), `{"inoutSetup": 1, "settings": `+text+`}`)
+	_, saved := r.run(nil, "save")
+	_, loaded := r.run([]string{"y"}, "load", bad)
+	if all := saved + loaded; strings.Contains(all, "Qwerty") {
+		t.Errorf("it's printed:\n%s", all)
+	}
+	slip := r.write(filepath.Join(r.computer.Home, "slip.json"), `{"inoutSetup": 1, "settings": {"keys": {"zoom": "ctlr+g"}}}`)
+	if _, out := r.run([]string{"y"}, "load", slip); !strings.Contains(out, "ctlr+g") {
+		t.Errorf("the slip isn't said:\n%s", out)
+	}
+}
+
 // What was left out is named, so it can be set on the other computer.
 func TestConfigSaveNamesWhatItLeftOut(t *testing.T) {
 	r := newConfigRun(t)
@@ -220,7 +238,7 @@ func TestConfigSaveNamesWhatItLeftOut(t *testing.T) {
 	if code != 0 || !strings.Contains(strings.Join(strings.Fields(out), " "), "Left out, as they could be passwords: notes.token, tally.note.") {
 		t.Errorf("%d %s", code, out)
 	}
-	saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setupName))
+	saved, _ := os.ReadFile(filepath.Join(r.computer.Home, setups.Name))
 	if all := out + string(saved); strings.Contains(all, "Qwerty") || strings.Contains(all, "hello-there") {
 		t.Errorf("a value is in %s", all)
 	}

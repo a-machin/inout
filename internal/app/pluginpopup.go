@@ -285,16 +285,38 @@ func (a confirmAnswer) width() int { return ansi.StringWidth(a.shown + " " + a.l
 const answerGap = "   "
 
 // confirmAnswers is the rows of answers under the showing question, the last
-// ones in its box: both on one, or one each when that's over limit cells.
+// ones in its box: all on one, or one each when that's over limit cells.
 func (m *Model) confirmAnswers(limit int) [][]confirmAnswer {
 	yes, no := confirmAnswer{"y", "y", m.confirm.yesLabel}, confirmAnswer{"n", "n / esc", m.confirm.noLabel}
 	if m.askCut() {
 		yes.label = typingTooBig
 	}
-	if yes.width()+len(answerGap)+no.width() > limit {
-		return [][]confirmAnswer{{yes}, {no}}
+	all := []confirmAnswer{yes, no}
+	if m.confirm.other != "" {
+		all = append(all, m.confirm.otherAnswer())
 	}
-	return [][]confirmAnswer{{yes, no}}
+	if answersWidth(all) <= limit {
+		return [][]confirmAnswer{all}
+	}
+	var out [][]confirmAnswer
+	for _, a := range all {
+		out = append(out, []confirmAnswer{a})
+	}
+	return out
+}
+
+// answersWidth is how wide all is on one row.
+func answersWidth(all []confirmAnswer) int {
+	w := (len(all) - 1) * len(answerGap)
+	for _, a := range all {
+		w += a.width()
+	}
+	return w
+}
+
+// otherAnswer shows all that a command's question is about, or less of it again.
+func (c *confirmation) otherAnswer() confirmAnswer {
+	return confirmAnswer{"v", "v", map[bool]string{false: "see all of it", true: "see less"}[c.whole]}
 }
 
 // confirmRoom is how wide a row in the question's box can be.
@@ -321,10 +343,18 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 	return ""
 }
 
-// hints are the bottom bar's buttons while the question shows: its answers
-// and nothing else.
-func (c *confirmation) hints() []Hint {
-	return []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
+// confirmHints are the bottom bar's buttons while the question shows: its
+// answers, y only once all of it can be read, and v when there's more to it.
+func (m *Model) confirmHints() []Hint {
+	c := m.confirm
+	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
+	if !m.askCut() {
+		out = slices.Insert(out, 0, Hint{Key: "y", Label: c.yesLabel, Press: "y"})
+	}
+	if c.other != "" {
+		out = append(out, Hint{Key: "v", Label: c.otherAnswer().label, Press: "v"})
+	}
+	return out
 }
 
 // confirmBox draws the showing y/n question: the same box as a plugin's
@@ -337,12 +367,29 @@ func (m *Model) confirmBox() string {
 	room := m.confirmRoom()
 	answers := m.confirmAnswers(room)
 	rows := bodyRows(c.body, text, min(popupBodyWidth, room), tabH-3-len(answers))
+	if c.asked != "" && len(rows) == 0 {
+		rows = []string{""}
+	}
+	gap := len(rows) - 1
+	keyLook, words := keyStyle.Background(t.KeyCap), text.Background(t.Button)
+	if m.askPausing() { // no key gives one yet
+		keyLook, words = muted.Background(t.KeyCap), muted.Background(t.Button)
+	}
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
-			parts = append(parts, keyStyle.Background(t.KeyCap).Render(a.shown)+text.Background(t.Button).Render(" "+a.label))
+			parts = append(parts, keyLook.Render(a.shown)+words.Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
+	}
+	if m.askPausing() {
+		// In the gap over the answers and no wider than the rest, so nothing
+		// moves when it goes.
+		wide := 0
+		for _, row := range rows {
+			wide = max(wide, ansi.StringWidth(row))
+		}
+		rows[gap] = muted.Render(ansi.Truncate(pauseToAnswer, wide, "…"))
 	}
 	return m.raisedBox(" "+cutQuestion(c.title, room)+" ", "", rows)
 }

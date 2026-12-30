@@ -135,39 +135,87 @@ func TestBoardTabActsAsA(t *testing.T) {
 	}
 }
 
-// Only the board tab itself deletes: a session, or a float over the board
-// tab, is refused and the card stays.
-func TestOnlyBoardTabDeletes(t *testing.T) {
+// The board tab deletes any card, and a session one it added. A float over the
+// board tab isn't the board, and another session's card or the user's stays.
+// A deleted card can be brought back by whoever could delete it.
+func TestDeletingAndBringingBack(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab := boardTab(t, ts, dir)
 	session, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
-	if fail := boardCall(t, srv, "board-add", session, map[string]any{"title": "Keep me"}, nil); fail != "" {
-		t.Fatal(fail)
-	}
-	if fail := boardCall(t, srv, "board-delete", session, map[string]any{"id": "b1"}, nil); fail != "Only A can delete cards, from the board." {
-		t.Fatalf("a session's delete gave %q", fail)
-	}
+	other, _ := sessionTab(t, ts, dir, "1C1", claude.Done)
 	float, _ := sessionTab(t, ts, dir, "", claude.Done)
 	ts.update(float, func(r *store.TabRecord) bool { r.Claude, r.FloatOf = nil, tab; return true })
-	if fail := boardCall(t, srv, "board-delete", float, map[string]any{"id": "b1"}, nil); fail != "Only A can delete cards, from the board." {
-		t.Fatalf("a float's delete gave %q", fail)
+	call := func(op, caller, id string, out any) string {
+		t.Helper()
+		return boardCall(t, srv, op, caller, map[string]any{"id": id}, out)
 	}
-	var cards []board.Card
-	if fail := boardCall(t, srv, "board-list", session, map[string]any{}, &cards); fail != "" || len(cards) != 1 {
-		t.Fatalf("after refused deletes: %+v, %q", cards, fail)
+	boardCall(t, srv, "board-add", session, map[string]any{"title": "Its own"}, nil)
+	boardCall(t, srv, "board-add", tab, map[string]any{"title": "The user's"}, nil)
+	for _, c := range []struct{ caller, id string }{{other, "b1"}, {float, "b1"}, {session, "b2"}} {
+		if fail := call("board-delete", c.caller, c.id, nil); fail != errNotItsCard.Error() {
+			t.Errorf("deleting %s gave %q", c.id, fail)
+		}
 	}
-	if fail := boardCall(t, srv, "board-delete", tab, map[string]any{"id": "b1"}, nil); fail != "" {
+	var gone struct {
+		Deleted board.Card
+		Undo    string
+	}
+	if fail := call("board-delete", session, "b1", &gone); fail != "" || gone.Deleted.Title != "Its own" || !strings.Contains(gone.Undo, "do restore") {
+		t.Fatalf("deleted %+v, %q", gone, fail)
+	}
+	if fail := call("board-delete", tab, "b2", nil); fail != "" {
 		t.Fatal(fail)
 	}
-	if fail := boardCall(t, srv, "board-list", session, map[string]any{}, &cards); fail != "" || len(cards) != 0 {
-		t.Fatalf("after delete: %+v, %q", cards, fail)
+	if todo, _ := srv.boardFacts("ab-616"); todo != 0 {
+		t.Errorf("%d still counted", todo)
+	}
+	var kept []board.Gone
+	if fail := boardCall(t, srv, "board-list", other, map[string]any{"deleted": true}, &kept); fail != "" || len(kept) != 2 {
+		t.Fatalf("deleted cards %+v, %q", kept, fail)
+	}
+	for _, c := range []struct{ caller, id string }{{other, "b1"}, {session, "b2"}} {
+		if fail := call("board-restore", c.caller, c.id, nil); fail != errNotItsCard.Error() {
+			t.Errorf("bringing back %s gave %q", c.id, fail)
+		}
+	}
+	var back board.Card
+	if fail := call("board-restore", session, "b1", &back); fail != "" || back.ID != "b1" || back.Title != "Its own" {
+		t.Fatalf("back %+v, %q", back, fail)
+	}
+	if fail := call("board-restore", session, "b1", nil); fail != board.ErrNotDeleted.Error() {
+		t.Errorf("back twice: %q", fail)
+	}
+	if todo, _ := srv.boardFacts("ab-616"); todo != 1 {
+		t.Errorf("%d counted", todo)
+	}
+}
+
+// A session comes off a card it's on, and not off another's.
+func TestSessionLeavesACard(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	on, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	other, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	keyless, _ := sessionTab(t, ts, dir, "", claude.Done)
+	var c board.Card
+	boardCall(t, srv, "board-add", on, map[string]any{"title": "x", "column": "doing"}, &c)
+	for caller, want := range map[string]string{other: "1B1 is on that card, and you're not", keyless: "this tab has no key, so it isn't on a card"} {
+		if fail := boardCall(t, srv, "board-update", caller, map[string]any{"id": c.ID, "take": false}, nil); fail != want {
+			t.Errorf("%q, want %q", fail, want)
+		}
+	}
+	if fail := boardCall(t, srv, "board-update", on, map[string]any{"id": c.ID, "take": false}, &c); fail != "" || c.On != "" {
+		t.Errorf("left %+v, %q", c, fail)
+	}
+	boardCall(t, srv, "board-update", on, map[string]any{"id": c.ID, "take": true}, nil)
+	if fail := boardCall(t, srv, "board-update", boardTab(t, ts, dir), map[string]any{"id": c.ID, "take": false}, &c); fail != "" || c.On != "" {
+		t.Errorf("the board took it off: %+v, %q", c, fail)
 	}
 }
 
 // A tab at the top level has no board.
 func TestBoardTopLevelRefused(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "top")
-	for _, op := range []string{"board-add", "board-list", "board-update", "board-delete", "board-send"} {
+	for _, op := range []string{"board-add", "board-list", "board-update", "board-delete", "board-restore", "board-move", "board-send"} {
 		if fail := boardCall(t, srv, op, ids["top"], map[string]any{"id": "b1", "title": "x"}, nil); fail != errNotInProject.Error() {
 			t.Errorf("%s gave %q", op, fail)
 		}
@@ -335,7 +383,7 @@ func TestBoardKeylessTab(t *testing.T) {
 func TestBoardListUnknownColumn(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
-	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"column": "later"}, nil); fail != `unknown column "later"` {
+	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"column": "later"}, nil); fail != `unknown column "later": it's todo, doing or done` {
 		t.Fatalf("an unknown column gave %q", fail)
 	}
 }
@@ -652,6 +700,7 @@ func TestSendRefusesSuspendedClaude(t *testing.T) {
 		t.Fatalf("a Claude typed in a shell: %q", fail)
 	}
 	eventually(t, 10*time.Second, "the card to be typed", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+	knownAsInOuts(t, ts, main, boardPrompt(card))
 
 	second := addCard(t, srv, tab, map[string]any{"title": "Another"})
 	time.Sleep(2 * time.Second) // so Info asks again, and its answer is new
@@ -836,7 +885,7 @@ func TestSendOnlyFromBoardTab(t *testing.T) {
 	ts.update(float, func(r *store.TabRecord) bool { r.Claude, r.FloatOf = nil, tab; return true })
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 	for _, from := range []string{session, main, float} {
-		if fail := boardCall(t, srv, "board-send", from, map[string]any{"id": card.ID}, nil); fail != "Only A can send cards, from the board." {
+		if fail := boardCall(t, srv, "board-send", from, map[string]any{"id": card.ID}, nil); fail != "Only the user can send cards, from the board." {
 			t.Errorf("a send from another tab gave %q", fail)
 		}
 	}
@@ -1411,6 +1460,7 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 		args []map[string]any
 	}{
 		{"deleted", "board-delete", []map[string]any{{}}},
+		{"moved to another project", "board-move", []map[string]any{{"project": "one"}}},
 		{"moved", "board-update", []map[string]any{{"column": "doing"}}},
 		{"moved and back", "board-update", []map[string]any{{"column": "done"}, {"column": "todo"}}},
 		{"taken", "board-update", []map[string]any{{"take": true}}},
@@ -1418,6 +1468,14 @@ func TestHeldCardStopsWaiting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, ts, tab, main, out := heldServer(t)
+			if tc.op == "board-move" { // to another project of the same repo
+				for _, name := range []string{"AB-616", "One"} {
+					p, err := srv.work.Create(name, "", time.Unix(1, 0))
+					must(t, err)
+					must(t, os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
+					must(t, srv.work.SetRepo(p.ID, "/r"))
+				}
+			}
 			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 			holdsCard(t, srv, tab, card)
 			for _, args := range tc.args {
@@ -1651,11 +1709,40 @@ func TestArchivingDropsHeldCards(t *testing.T) {
 	}
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 	holdsCard(t, srv, tab, card)
-	if err := srv.archiveProject(forumProject); err != nil {
+	if err := srv.archiveProject(forumProject, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "its tabs to close", func() bool { return ts.Get(main) == nil && ts.Get(tab) == nil })
 	if again := boardTab(t, ts, t.TempDir()); cardNow(t, srv, again, card.ID).Waiting {
 		t.Fatal("the card still waits")
+	}
+}
+
+// A card that waits for main still goes to it after a restart, once, and one
+// that has gone isn't sent again.
+func TestHeldCardsLastThroughARestart(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	first := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Search"})
+	holdsCard(t, srv, tab, first)
+	holdsCard(t, srv, tab, second)
+
+	again := newServer(ts, "")
+	if !cardNow(t, again, tab, first.ID).Waiting || !cardNow(t, again, tab, second.ID).Waiting {
+		t.Fatal("a card stopped waiting over the restart")
+	}
+	setState(ts, main, claude.Done) // while no server listened
+	again.cameBackAsleep(main)
+	eventually(t, 10*time.Second, "main to get the first", func() bool { return typed(out) == boardPrompt(first)+"\n" })
+	again.close()
+
+	last := newServer(ts, "")
+	t.Cleanup(last.close)
+	if cardNow(t, last, tab, first.ID).Waiting || !cardNow(t, last, tab, second.ID).Waiting {
+		t.Fatal("after another restart the wrong card waits")
+	}
+	last.dropHeld(forumProject, second.ID)
+	if _, err := os.Stat(heldFile()); !os.IsNotExist(err) {
+		t.Fatalf("the file is still there with none waiting: %v", err)
 	}
 }

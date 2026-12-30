@@ -140,9 +140,17 @@ func (f *scopeFloat) Name() string {
 func (f *scopeFloat) Tab() string { return f.tab }
 func (f *scopeFloat) Dims() bool  { return true }
 
-// Closed has nothing to do: the show that follows tells the server its tab
-// isn't shown, and the tab's program keeps running.
-func (f *scopeFloat) Closed(m *Model) {}
+// Closed only says that something typed in Settings is kept: the show that
+// follows tells the server its tab isn't shown, and the tab's program keeps
+// running.
+func (f *scopeFloat) Closed(m *Model) {
+	if p := m.settingsPage; p != nil {
+		p.closedOn = p.presses
+	}
+	if f.scope == GlobalFloat && f.on == settingsTab && m.settingsPage != nil && (m.unsaved() != "" || len(m.settingsPage.formsBack) > 0) {
+		m.notice = "What you typed in Settings is kept, and isn't saved yet."
+	}
+}
 
 // tabs is its permanent tabs: InOut's own, then the plugins'.
 func (f *scopeFloat) tabs(m *Model) []FloatTab {
@@ -445,7 +453,7 @@ func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 // notInAFloat is what the keys about a session's tab say in a float.
-const notInAFloat = "That key is for a session, not a tab of a float"
+const notInAFloat = "That key works on a session, not in a float"
 
 // reloads is the tab showing when a reload starts its program again: a view
 // of InOut's own, or a plugin's permanent tab.
@@ -526,7 +534,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 			m.CloseFloat() // a permanent tab stays, and one to come isn't there to close
 		}
 		return true
-	case keys.CopyMode:
+	case keys.CopyMode, keys.Grab, keys.Rewind:
 		if f.tab != "" {
 			return false
 		}
@@ -541,7 +549,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		return true
 	case keys.ReloadTab:
 		if t, ok := f.reloads(m); ok {
-			m.askReload(t, "Reload "+cleanLine(t.Name)+"?", true)
+			m.askReload(t, "Update "+cleanLine(t.Name)+" to the newest InOut?", true)
 			return true
 		}
 		m.notice = notInAFloat

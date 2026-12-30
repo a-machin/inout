@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -77,6 +78,8 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
+	// ClosingAnswers isn't about Closing, the tab closing.
+	ClosingAnswers *ClosingAnswers `json:"closingAnswers,omitempty"`
 	// Agent is the agent and model the tab's session was started with, as they
 	// were then. It is never changed. nil is a tab no agent was started in, or
 	// a Claude from before it was kept. One that came back as a shell keeps
@@ -95,7 +98,11 @@ type TabRecord struct {
 	Said *Said `json:"-"`
 	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
 	// too, for an older build to find it by, so check the Kind first.
-	Space      string   `json:"space,omitempty"`
+	Space string `json:"space,omitempty"`
+	// Server is the project's dev server a command tab runs, by its name on
+	// the project's list. Its program is never started again as the tab comes
+	// back, and no call from it counts as the user's.
+	Server     string   `json:"server,omitempty"`
 	ClaudeArgs []string `json:"claudeArgs,omitempty"`
 	// First puts the tab first among its project's tabs, at the root,
 	// after the project's forum (a plugin's tab/open with first: an Ask).
@@ -107,6 +114,10 @@ type TabRecord struct {
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
+	// ByAgent is set when an agent's session opened the tab, also where
+	// OpenedBy is left empty. A closed tab doesn't keep it, as it's the user
+	// who reopens one.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Hints are the keys the tab's program has sent for the bottom bar. They
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.
@@ -136,6 +147,9 @@ type TabRecord struct {
 	// conversation (/clear, /resume). What it had running or set to wake it
 	// may go on, which the transcript it is in now doesn't say.
 	SwitchedPID int `json:"switchedPid,omitempty"`
+	// SwitchedHere is SwitchedPID when the server running now heard it move, and
+	// so hears of any turn it has had since. It isn't saved.
+	SwitchedHere int `json:"-"`
 	// OutputAt is when the program last wrote anything, or was last typed
 	// in (unix seconds), less what it draws again when InOut restarts, or reloads
 	// or resizes the tab, so an idle tab doesn't look used. 0 is not known.
@@ -143,6 +157,12 @@ type TabRecord struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing. It is replaced, never changed.
 	Acted *protocol.Acted `json:"acted,omitempty"`
+	// Points is what the user said to the tab's Claude in messages that had
+	// several things in them, oldest first, less anything that looks like a
+	// secret. It is replaced, never changed.
+	Points []protocol.PointList `json:"points,omitempty"`
+	// PointsMade is how many there have been, which the next one's Tag goes by.
+	PointsMade int `json:"pointsMade,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`
@@ -153,6 +173,16 @@ type TabRecord struct {
 	// lost, until something runs in the shell it came back as.
 	LastRan   string `json:"lastRan,omitempty"`
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Tests is what's known of the failures in the last run of scripts/test in
+	// the tab, "" with none, and TestsAt when that ended (unix seconds).
+	Tests   string `json:"tests,omitempty"`
+	TestsAt int64  `json:"testsAt,omitempty"`
+	// TestRun is the last run of scripts/test in the tab that says how its
+	// files did, nil for none. It is replaced, never changed.
+	TestRun *stage.Run `json:"testRun,omitempty"`
+	// Ran is the shell's last command and how it went, nil for a shell that
+	// doesn't mark them. It is replaced, never changed.
+	Ran *protocol.ShellRun `json:"ran,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
@@ -190,6 +220,24 @@ type AgentNotes struct {
 	Cleared []string `json:"cleared,omitempty"`
 }
 
+// ClosingAnswers is a session's answers to its closing questions, the conversation
+// they're from and when it gave them, and how often InOut has asked by itself.
+// It is replaced, never changed.
+type ClosingAnswers struct {
+	Session string   `json:"session,omitempty"`
+	Answers []string `json:"answers,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Asked   int      `json:"asked,omitempty"`
+	// Cost is what that turn used, nil when it couldn't be read.
+	Cost *ClosingCost `json:"cost,omitempty"`
+}
+
+// ClosingCost is what the turn asked at At used.
+type ClosingCost struct {
+	claude.ClosingCost
+	At int64 `json:"at,omitempty"`
+}
+
 // Said is what an agent other than Claude says it's doing: with the signal it
 // prints (internal/progstatus) or with inout report.
 type Said struct {
@@ -212,6 +260,12 @@ type Said struct {
 // its space, belonging to no tab. With a ProjectID it's in that project's
 // float, and without in the global one.
 func (r TabRecord) SpaceTab() bool { return r.Space != "" && r.FloatOf == "" && r.Kind != "notes" }
+
+// PluginsOwn reports whether what runs in the tab is a plugin's: a page of its,
+// in a float of its own or over a tab, or a panel.
+func (r TabRecord) PluginsOwn() bool {
+	return r.PanelOf != "" || r.Space != "" && r.Kind != "notes"
+}
 
 // InBar reports whether the tab shows in the bar: it is neither a floating
 // terminal, whether a tab's or a float's own, nor a plugin's panel.

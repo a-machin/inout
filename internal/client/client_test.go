@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -177,8 +178,26 @@ func TestTwoConnectsShareOneServer(t *testing.T) {
 		defer r.c.Close()
 	}
 	server := os.Getenv("INOUT_BIN") + " server"
-	if n := len(testprocs.Matching(func(c string) bool { return c == server })); n != 1 {
-		t.Errorf("%d servers running, want 1", n)
+	// A server that is starting a program is there twice for a moment, as its
+	// copy has its command line until the program takes over: that's its child.
+	running := func() []testprocs.Proc {
+		all := testprocs.Matching(func(c string) bool { return c == server })
+		return slices.DeleteFunc(slices.Clone(all), func(p testprocs.Proc) bool {
+			return slices.ContainsFunc(all, func(o testprocs.Proc) bool { return o.PID == p.PPID })
+		})
+	}
+	// Each window may have started one. The one that didn't get the lock leaves
+	// by itself, which takes a while on a busy Mac.
+	began, procs := time.Now(), running()
+	for ; len(procs) != 1 && time.Since(began) < 10*time.Second; procs = running() {
+		t.Logf("after %v: %+v", time.Since(began).Round(time.Millisecond), procs)
+		time.Sleep(50 * time.Millisecond)
+	}
+	for end := time.Now().Add(500 * time.Millisecond); len(procs) == 1 && time.Now().Before(end); procs = running() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(procs) != 1 {
+		t.Errorf("%d servers running, want 1: %+v", len(procs), procs)
 	}
 }
 
@@ -478,6 +497,46 @@ func TestConnectOutlastsAnOldServerSlowToStop(t *testing.T) {
 	}
 	defer c.Close()
 	next(t, c, protocol.TypeTabs)
+}
+
+// A window that has looked for a while starts nothing while another server holds
+// the lock, nor while it's too soon for another try, and connects to one that
+// answers. Without a lock held it starts one.
+func TestSparingStartsOneOnlyWhenItCanRun(t *testing.T) {
+	setup(t)
+	if err := os.MkdirAll(filepath.Dir(paths.Socket()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	try := func(start bool) (*Conn, error) { return Connect(Sparing(ctx(t), start)) }
+	if _, err := try(false); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("too soon: %v", err)
+	}
+	lock, err := os.OpenFile(paths.Socket()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	fd := int(lock.Fd())
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := try(true); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("with the lock held: %v", err)
+	}
+	if _, err := os.Stat(paths.ServerLog()); err == nil {
+		t.Fatal("a server was started")
+	}
+	syscall.Flock(fd, syscall.LOCK_UN)
+	c, err := try(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	again, err := try(false)
+	if err != nil {
+		t.Fatalf("with a server there: %v", err)
+	}
+	again.Close()
 }
 
 // A build that can't run at all isn't started over and over.

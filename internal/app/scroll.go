@@ -129,6 +129,9 @@ func (m *Model) oldest() int {
 // clears its scrollback (CSI 3 J) drops lines the server no longer has but
 // copy mode still shows.
 func (m *Model) floor() int {
+	if m.copy != nil && m.copy.past != nil {
+		return m.copy.base // the history above isn't from then
+	}
 	if m.copy != nil {
 		return min(m.oldest(), m.copy.base)
 	}
@@ -157,7 +160,7 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) {
 	if s := m.screens[m.termID()]; !m.offLive() && s != nil && s.wantsWheel {
 		ox, oy := m.termOrigin()
 		x, y := max(msg.X-ox-m.gutter, 0), max(msg.Y-oy, 0)
-		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: id, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
+		m.toProgram(id, protocol.Message{Type: protocol.TypeWheel, Up: up, X: x, Y: y, Mod: int(msg.Mod)})
 		return
 	}
 	if up {
@@ -171,7 +174,7 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) {
 // screen). In copy mode the cursor stays in view.
 func (m *Model) scrollBy(n int) {
 	s := m.screens[m.termID()]
-	if s == nil {
+	if s == nil || m.rewindWheel(n) {
 		return
 	}
 	sb := &m.scroll
@@ -197,6 +200,9 @@ func (m *Model) screenChanged() {
 	if !m.scroll.on {
 		return
 	}
+	if m.copy != nil && m.copy.past != nil {
+		m.copy.past.gone = true
+	}
 	floor := m.floor()
 	m.scroll.top = max(m.scroll.top, floor)
 	if m.copy != nil {
@@ -220,7 +226,7 @@ func (m *Model) window(sb *scrollback) (lo, hi int) {
 // first on its screen, the frozen one in copy mode.
 func (m *Model) histRows(sb *scrollback) (from, to int) {
 	if sb == &m.scroll {
-		return m.oldest(), m.screenTop()
+		return max(m.oldest(), min(m.floor(), m.screenTop())), m.screenTop()
 	}
 	if s := m.screens[sb.tab]; s != nil {
 		return s.dropped, s.top()
@@ -365,6 +371,9 @@ func (m *Model) historyFailed(id string) {
 // the scrolled-back view, or copy mode's frozen view with its selection,
 // panned sideways to keep copy mode's cursor in view.
 func (m *Model) tabRows(tabH int) []string {
+	if m.grab != nil {
+		return m.grab.rows[:min(tabH, len(m.grab.rows))]
+	}
 	s := m.screens[m.termID()]
 	if !m.offLive() {
 		if s == nil {

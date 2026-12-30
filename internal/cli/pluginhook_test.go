@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,9 +241,46 @@ func TestPluginHookFirstBlockWins(t *testing.T) {
 		hookPlugin{id: "one", hooks: hook, scripts: out(`{}`)},
 		hookPlugin{id: "two", hooks: hook, scripts: out(`{"decision":"block","reason":"answer d4 first"}`)},
 		hookPlugin{id: "three", hooks: hook, scripts: out(`{"decision":"block","reason":"answer d9 first"}`)})
+	was := call
+	t.Cleanup(func() { call = was })
+	var said []string
+	call = func(_ context.Context, op, tab string, _, _ any) error { said = append(said, op+" "+tab); return nil }
 	h := parseHookOutput(t, runPluginHook(t, stopEvent, hookTab))
 	if h.Decision != "block" || h.Reason != "answer d4 first" {
 		t.Errorf("output %+v", h)
+	}
+	if !slices.Equal(said, []string{"goes-on " + hookTab["INOUT_TAB_ID"]}) { // so nobody is told it has finished
+		t.Errorf("the server is told %q", said)
+	}
+}
+
+// A reply that asks the user something waits on the plugins' hooks, so the
+// server is told how they took it, whichever way.
+func TestPluginHookSaysHowAQuestionWasTaken(t *testing.T) {
+	hook := "[[claudeHooks]]\nevent = \"Stop\"\ncommand = [\"./h.sh\"]\n"
+	ask := `{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Which port?"}`
+	for body, kept := range map[string]bool{`{}`: false, `{"decision":"block","reason":"use the pane"}`: true} {
+		installHookPlugins(t, hookPlugin{id: "one", hooks: hook, scripts: map[string]string{"h.sh": "echo '" + body + "'\n"}})
+		was := call
+		t.Cleanup(func() { call = was })
+		var said []map[string]any
+		goesOn, took := false, error(nil)
+		call = func(ctx context.Context, op, _ string, args, _ any) error {
+			if op == "stop-took" {
+				said = append(said, args.(map[string]any))
+				time.Sleep(forumWait + 50*time.Millisecond) // the server is slow
+			}
+			goesOn = goesOn || op == "goes-on"
+			took = cmp.Or(took, ctx.Err())
+			return ctx.Err()
+		}
+		runPluginHook(t, ask, hookTab)
+		if len(said) != 1 || said[0]["kept"] != kept || said[0]["key"] == "" {
+			t.Errorf("with %s the server is told %v", body, said)
+		}
+		if goesOn != kept || took != nil {
+			t.Errorf("with %s it's told Claude goes on: %v, and the first call ended with %v", body, goesOn, took)
+		}
 	}
 }
 

@@ -31,6 +31,8 @@ const queueMost = 64
 // keys to reach the board again (see typed).
 const lateKeys = 400 * time.Millisecond
 
+const notReadYet = "A card can't be added until the board has been read."
+
 // Server is how the view reaches the board. List gives the lanes, with those
 // of archived projects when asked. A card is named by its ref: "one/b1", or
 // "b1" for one of the project the board was opened from. Move gives the card
@@ -243,7 +245,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.follow()
 			}
 		}
-		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
+		tick := tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
+		if !m.busy && len(m.lanes) > 0 {
+			return m, tea.Batch(tick, m.runQueue()) // what was typed before it could be read
+		}
+		return m, tick
 	case tickMsg:
 		m.stale = was
 		return m, m.read()
@@ -296,24 +302,28 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// typed does what a key or a paste does. While a call is out it is dropped,
-// as the cursor may be on another card once the board is read again, but for
-// a key that opens a box on no card, and all that comes after that: those are
-// kept for runQueue. Once a key has been dropped A may be typing for a box
-// that isn't there, so the keys after it are too, until none has been typed
-// for lateKeys. A box that is up still takes them. An esc with nothing to
-// leave is InOut's whatever is out, as it's only of use at once.
+// typed does what a key or a paste does. While a call is out, or until the
+// board has first been read, it is dropped, as the cursor may be on another
+// card once the board is read again, but for a key that opens a box on no
+// card, and all that comes after that: those are kept for runQueue. Once a
+// key has been dropped A may be typing for a box that isn't there, so the
+// keys after it are too, until none has been typed for lateKeys. A box that
+// is up still takes them. An esc with nothing to leave is InOut's whatever is
+// out, as it's only of use at once.
 func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	key, isKey := msg.(tea.KeyPressMsg)
+	out := m.busy || len(m.lanes) == 0 // or the board hasn't been read yet
 	late := !m.dropped.IsZero() && m.now().Sub(m.dropped) < lateKeys
 	switch {
 	case isKey && key.String() == "ctrl+c":
 		return m.interrupt()
 	case m.reading != "" && !m.typing() && !m.asking() && isKey && m.onlyReads(key.String()):
 		return m.act(msg)
-	case m.busy && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && m.reading == "" && opensBox(msg)):
-		m.queue = append(m.queue, msg)
-	case m.busy, late && !m.typing():
+	case out && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && m.reading == "" && opensBox(msg)):
+		if m.queue = append(m.queue, msg); !m.busy && m.failed == "" {
+			m.status = notReadYet
+		}
+	case out, late && !m.typing():
 		if isKey {
 			m.dropped = m.now()
 		}

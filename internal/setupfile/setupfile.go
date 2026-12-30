@@ -26,7 +26,12 @@ import (
 // Format is the version of the file. It goes up only when an InOut that
 // knows the one before would get the file wrong: what it merely doesn't know
 // it leaves out and says.
-const Format = 1
+const Format = 2
+
+// everyPrompt is the version of a file with no prompt left out, which an InOut
+// from before those can load too. It would take away the prompt that's there
+// for one that was.
+const everyPrompt = 1
 
 // maxSize is the biggest setup read.
 const maxSize = 8 << 20
@@ -44,7 +49,10 @@ type File struct {
 	From     From
 	Settings json.RawMessage
 	Folders  map[string][]Item // by the folder's name
-	Unknown  []string          // what else was in it
+	// PromptsLeft are the always-there projects saved without their prompt, as
+	// it may have a password in it.
+	PromptsLeft []string
+	Unknown     []string // what else was in it
 }
 
 // Item is one file of a folder.
@@ -276,7 +284,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			continue
 		}
 		if err := f.check(c.ConfigDir, id, data); err != nil {
-			left = append(left, Left{what, reason(err)})
+			left = append(left, Left{what, c.whyNot(err, c.ConfigDir, f, id)})
 			continue
 		}
 		if line := secretLine(string(data)); line > 0 {
@@ -336,7 +344,7 @@ func secretPart(p settings.Part) bool {
 // secretish is a program's option or variable that is likely to be given a
 // secret, such as --access-key abc or PGPASS=abc, a password in an address,
 // and a key by its usual start.
-var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+var secretish = onUse(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|passphrase|token|secret|credentials?|auth|_pwd|_pat)=|\bpassphrase:\s*)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]*:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
 
 // secretArg is whether a command line looks like it has a secret in it.
 // Codex's env_key is the name of a variable, not what's in it.
@@ -364,7 +372,11 @@ func allOf(dec *json.Decoder) any {
 		}
 	case json.Delim('['):
 		for dec.More() {
+			at := dec.InputOffset()
 			list = append(list, allOf(dec))
+			if dec.InputOffset() == at {
+				return list // it can't be read, and there would always be more
+			}
 		}
 	default:
 		return t
@@ -393,7 +405,7 @@ func secretIn(v any) bool {
 		return secretLine(line) > 0 || secretArg(line)
 	case map[string]any:
 		for key, item := range v {
-			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(item) {
+			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(key) || secretIn(item) {
 				return true
 			}
 		}
@@ -416,23 +428,32 @@ func (c Computer) Save() (data []byte, f File, left []Left, err error) {
 		return nil, File{}, nil, err
 	}
 	for _, name := range unknown {
-		left = append(left, Left{clean(name), "it isn't a setting this InOut knows"})
+		left = append(left, Left{Said(clean(name)), "it isn't a setting this InOut knows"})
+	}
+	parts, prompts := withoutPrompts(parts)
+	for _, p := range prompts {
+		left = append(left, Left{promptOf(p), "it has a word like password, key or token in it. Loading the file keeps the prompt that computer has"})
 	}
 	declared := c.declared()
 	parts = slices.DeleteFunc(parts, func(p settings.Part) bool {
 		switch {
 		case p.Setting.Name == "plugins" && !declared.Shows(dotted(p), p.Raw):
-			left = append(left, Left{clean(strings.TrimPrefix(dotted(p), "plugins.")), MayBeSecret})
-		case p.Wrong != "":
-			left = append(left, Left{label(p), clean(p.Wrong)})
-		case secretPart(p):
+			left = append(left, Left{Said(clean(strings.TrimPrefix(dotted(p), "plugins."))), MayBeSecret})
+		case secretPart(p) || secretHere(p, p.Value()) || slices.ContainsFunc(p.Entry, func(name string) bool { return secretIn(name) }) || p.Wrong != "" && LooksSecret(dotted(p), p.Raw):
 			left = append(left, Left{label(p), "it looks like it has a password, key or token in it"})
+		case p.Wrong != "":
+			left = append(left, Left{label(p), Said(clean(p.Wrong))})
 		default:
 			return false
 		}
 		return true
 	})
 	f = File{From: From{OS: osName(c.OS), InOut: c.Version, Saved: c.Now().Format("2006-01-02")}, Folders: map[string][]Item{}}
+	for _, p := range prompts {
+		if slices.ContainsFunc(parts, func(q settings.Part) bool { return samePart(p, q) }) {
+			f.PromptsLeft = append(f.PromptsLeft, p.Entry[0])
+		}
+	}
 	if f.Settings, err = settings.Join(nil, parts); err != nil {
 		return nil, File{}, nil, err
 	}
@@ -464,7 +485,15 @@ func (f File) text() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(&b, `{"inoutSetup":%d,"from":%s,"settings":%s`, Format, from, f.Settings)
+	version, leftOut := everyPrompt, ""
+	if len(f.PromptsLeft) > 0 {
+		names, err := marshal(f.PromptsLeft)
+		if err != nil {
+			return nil, err
+		}
+		version, leftOut = Format, `,"promptsLeftOut":`+string(names)
+	}
+	fmt.Fprintf(&b, `{"inoutSetup":%d,"from":%s%s,"settings":%s`, version, from, leftOut, f.Settings)
 	for _, kind := range folders {
 		fmt.Fprintf(&b, `,%q:{`, kind.name)
 		for i, item := range f.Folders[kind.name] {
@@ -526,7 +555,10 @@ func Parse(data []byte) (File, error) {
 		}
 		f.Settings = raw
 	}
-	known := []string{"inoutSetup", "from", "settings"}
+	if raw := top["promptsLeftOut"]; raw != nil && json.Unmarshal(raw, &f.PromptsLeft) != nil {
+		return File{}, errors.New(`"promptsLeftOut" has to be a list of names, [ ... ]`)
+	}
+	known := []string{"inoutSetup", "from", "settings", "promptsLeftOut"}
 	for _, kind := range folders {
 		known = append(known, kind.name)
 		raw := top[kind.name]

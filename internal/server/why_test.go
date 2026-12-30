@@ -100,7 +100,7 @@ func TestWhyAnArchivedProjectsTabsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.update(ids["a"], func(r *store.TabRecord) bool { r.ProjectID = p.ID; return true })
-	if err := srv.archiveProject(p.ID); err != nil {
+	if err := srv.archiveProject(p.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the tab in the history", func() bool { return len(ts.ClosedTabs()) == 1 })
@@ -369,7 +369,7 @@ func TestMoreThanFiftyEndedTabsAllComeBack(t *testing.T) {
 					t.Fatalf("%s: %q", c.Record.Name, c.Reason)
 				}
 			}
-			if got := said(); !slices.Contains(got, "54 tabs had ended: they're in the tab history") {
+			if got := said(); !slices.Contains(got, "54 tabs had ended. \"Closed tabs\" in the palette has them") {
 				t.Fatalf("said %q", got)
 			}
 			ask := slices.Clone(wantIDs)

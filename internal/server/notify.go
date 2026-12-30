@@ -229,7 +229,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 	if news != newsDone {
 		s.told.goesOn(id)
 	}
-	if wanted {
+	if wanted && !s.outOfFocus(project) {
 		s.tellDesktop(project, text)
 	}
 }
@@ -237,7 +237,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 // agentFlag is whose call a flag is, in waitsNews; a plugin's is its id.
 const agentFlag = "agent"
 
-// waitsNews tells A that tab id, which no window is on, is waiting on A, as
+// waitsNews tells A that tab id, which A is not looking at, is waiting on A, as
 // by called for A on it with why, unless A can see it in another pane. Just
 // after another such call it's left out.
 func (s *Server) waitsNews(id, by, why string) {
@@ -249,7 +249,7 @@ func (s *Server) waitsNews(id, by, why string) {
 	if owner := s.tabs.Get(r.FloatOf); owner != nil && r.ProjectID == "" {
 		r.ProjectID = owner.Record.ProjectID
 	}
-	if !set.Notifications.NeedsYou || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
+	if !set.Notifications.NeedsYou || s.outOfFocus(r.ProjectID) || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
 		return
 	}
 	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
@@ -260,7 +260,7 @@ func (s *Server) waitsNews(id, by, why string) {
 // it that's still there, a plugin's before a flag.
 func (s *Server) waitOver(id, by string) {
 	left := s.told.over(id, by)
-	if len(left) == 0 || len(s.windowsOn(id)) > 0 {
+	if len(left) == 0 || len(lookedAt(s.windowsOn(id))) > 0 {
 		return
 	}
 	s.plugMu.Lock()
@@ -278,6 +278,8 @@ func (s *Server) waitOver(id, by string) {
 		own, told := tab.Record.Claude.Flags()
 		if line := left[agentFlag]; line != "" && (line == own || line == told) {
 			s.waitsNews(id, agentFlag, line)
+		} else if line := left[chatAsk]; line != "" && line == tab.Record.Claude.InChat() {
+			s.waitsNews(id, chatAsk, line)
 		}
 	}
 }
@@ -308,7 +310,18 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	}
 	if news == newsGoesOn {
 		s.told.goesOn(about)
+		if rec.Claude == nil || rec.Claude.InChat() == "" {
+			s.waitOver(about, chatAsk)
+		}
 		s.waitOver(about, agentFlag)
+		return
+	}
+	if news == newsDone && rec.Claude != nil && rec.Claude.InChat() != "" {
+		s.askedNews(id, rec)
+		return
+	}
+	if news == newsDone && s.waits.any(id) {
+		s.told.goesOn(about) // it ended its turn to wait, and isn't finished
 		return
 	}
 	if o := s.causeOf(rec); news == newsFailed && o != nil {
@@ -317,8 +330,8 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		return
 	}
 	s.recordNews(about, news, rec)
-	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
-		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
+	seen := len(lookedAt(s.windowsOn(tab))) > 0 || s.paneSeen(tab) ||
+		len(lookedAt(s.windowsIn(id))) > 0
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see
 	}
@@ -375,7 +388,7 @@ func (ts *Tabs) listen(f func(id string, news claudeNews, rec store.TabRecord)) 
 // waitsOnA reports whether c needs A: it asked something, stopped on an error
 // or lit the tab up.
 func waitsOnA(c *claude.Session) bool {
-	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "")
+	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "" || c.InChat() != "")
 }
 
 // waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
@@ -422,19 +435,25 @@ func (ts *Tabs) waitingOrder() []string {
 // waitingSince is when c started waiting on A: when it asked or stopped, or when it
 // lit the tab up, whichever came first.
 func waitingSince(c *claude.Session) time.Time {
-	switch {
-	case c.State != claude.NeedsYou && c.State != claude.Error:
-		return c.LookAt
-	case c.Look != "" && c.LookAt.Before(c.Since):
-		return c.LookAt
+	var first time.Time
+	for _, w := range []struct {
+		waits bool
+		since time.Time
+	}{{c.State == claude.NeedsYou || c.State == claude.Error, c.Since}, {c.Look != "", c.LookAt}, {c.InChat() != "", c.AskedAt}} {
+		if w.waits && (first.IsZero() || w.since.Before(first)) {
+			first = w.since
+		}
 	}
-	return c.Since
+	return first
 }
 
-// needsYou is the tab waiting longest on A, or "".
-func (ts *Tabs) needsYou() string {
-	if order := ts.waitingOrder(); len(order) > 0 {
-		return order[0]
+// needsYou is the tab waiting longest on A, or "", leaving out those of a
+// project hidden reports, as focus mode has them; nil leaves out none.
+func (ts *Tabs) needsYou(hidden func(project string) bool) string {
+	for _, id := range ts.waitingOrder() {
+		if tab := ts.Get(id); hidden == nil || tab != nil && !hidden(tab.Record.ProjectID) {
+			return id
+		}
 	}
 	return ""
 }

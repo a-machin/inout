@@ -18,6 +18,9 @@ type Installed struct {
 	Tag     string   `json:"tag,omitempty"`
 	Granted []string `json:"granted"`
 	Enabled bool     `json:"enabled"`
+	// Agents is the commands agents may run without the user being asked, as
+	// the user agreed when it was installed or updated.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // Registry is plugins.json: what is installed, in install order (badges are

@@ -29,6 +29,7 @@ func aProgramApart(t *testing.T) int {
 	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	must(t, err)
 	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	eventually(t, 10*time.Second, "the sleep", func() bool { return proc.Name(pid) == "sleep" }) // it's a copy of sh at first
 	return pid
 }
 
@@ -102,7 +103,7 @@ func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 		t.Error("the question holds up an update")
 	}
 	q := answerApart(t, win, "y")
-	if q.Name != "Is this program in agent?" || !strings.Contains(q.Text, "sleep") {
+	if q.Name != "Is this program in the tab agent?" || !strings.Contains(q.Text, "sleep") {
 		t.Errorf("asked %q: %s", q.Name, q.Text)
 	}
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })

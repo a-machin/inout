@@ -107,6 +107,7 @@ type forumPostArgs struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects"`
 	ReplyTo string   `json:"replyTo"`
+	Later   []string `json:"later"`   // those in Affects with nothing to do about it now
 	Project string   `json:"project"` // another project's forum, by id or name
 
 	Summary   string `json:"summary"`   // the post in a sentence for A ("" from an older session)
@@ -335,7 +336,7 @@ func (s *Server) registerMCPCalls() {
 			if r.Kind == "forum" {
 				return nil, errors.New("the forum tab only posts to its own project's forum")
 			}
-			from.Home = s.homeName(r.ProjectID)
+			from.Home, from.HomeID = s.homeName(r.ProjectID), r.ProjectID
 			// From outside, a post is for the project's main agent and no
 			// one else (it wakes it, and it decides what to do): affects is
 			// main, whether given or not.
@@ -349,8 +350,13 @@ func (s *Server) registerMCPCalls() {
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
+		records := projectRecords(s.tabs.List(), target.ID)
+		if err := laterNames(records, a.Later, a.Affects); err != nil {
+			return nil, err
+		}
+		affects, tabs, none := addressed(records, a.Affects)
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
-			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo,
+			Kind: a.Kind, Text: a.Text, Affects: affects, Tabs: tabs, ReplyTo: a.ReplyTo, Later: laterFor(records, a.Later),
 			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
 		if err != nil {
 			return nil, err
@@ -364,14 +370,16 @@ func (s *Server) registerMCPCalls() {
 			line = "(from " + from.Home + ") " + line
 		}
 		s.recordIn(target.ID, protocol.NotifyForum, caller, line, "")
-		if none := namedNobody(projectRecords(s.tabs.List(), target.ID), a.Affects); len(none) > 0 {
+		if len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
-			where := "this project"
+			where, who := "this project", ""
 			if target.ID != r.ProjectID {
 				where = target.Name
+			} else if r.Kind != "forum" { // whose @ takes only a key
+				who = whoThereIs(records, r.ID)
 			}
-			return fmt.Sprintf("%s, but no open session in %s is named %s, so nobody was woken for it", posted.ID, where, strings.Join(none, " or ")), nil
+			return posted.ID + ", but " + namedNobody(records, none, where) + who, nil
 		}
 		return posted.ID, nil
 	}
@@ -408,24 +416,6 @@ func (s *Server) registerMCPCalls() {
 	}
 }
 
-// namedNobody is the names in affects that name no session among records,
-// as a key ("1B1", "main") or a workstream with a session open ("1B").
-// "all" names everyone.
-func namedNobody(records []store.TabRecord, affects []string) []string {
-	var out []string
-	for _, a := range affects {
-		if a == "" || a == "all" {
-			continue
-		}
-		if !slices.ContainsFunc(records, func(r store.TabRecord) bool {
-			return r.Key != "" && work.Names([]string{a}, r.Key, true)
-		}) {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
 // startSession is start-session: a session started as a role, on the agent
 // chosen for it, under the
 // caller (a float's tab, for a float), in the caller's project, opened by
@@ -443,16 +433,16 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	}
 	switch {
 	case a.Role == "":
-		return nil, errors.New("start-session needs a role")
+		return nil, errors.New("start_session needs a role")
 	case strings.EqualFold(claude.OneLine(a.Key), "main"):
 		// Key main is what makes a tab its project's main agent.
 		return nil, errors.New("a project's main agent is made with project_create, not start_session")
 	case strings.EqualFold(claude.OneLine(a.Key), aKey):
 		// Key A is who A's forum posts come from.
-		return nil, errors.New("key A is A's own")
+		return nil, errors.New("key A is the user's own")
 	case claude.OneLine(a.Key) == "" && strings.EqualFold(strings.TrimSpace(claude.OneLine(a.Title)), aKey):
 		// With no key, the title is the session's name in the forum.
-		return nil, errors.New("a session with no key can't be titled A, A's own name")
+		return nil, errors.New("a session with no key can't be titled A, the user's own name in the forum")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
@@ -474,7 +464,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	choice, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
+	choice, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +474,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 			repo = t.Record.Repo
 		}
-		if cwd, err = addWorktree(repo, a.Worktree); err != nil {
+		if cwd, err = addWorktree(repo, a.Worktree, ""); err != nil {
 			return nil, err
 		}
 		// Open refuses a caller (or a float's tab) that closed while git ran,
@@ -507,7 +497,10 @@ func startableRole(name string) (roles.Role, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return roles.Role{}, fmt.Errorf("no role %s", name)
 	}
-	return role, err
+	if err != nil {
+		return roles.Role{}, errors.New(roleWhy(name, err))
+	}
+	return role, nil
 }
 
 // openSession opens a session started as role from tab caller, on o.Choice, or
@@ -535,10 +528,10 @@ func (s *Server) openSession(caller string, role roles.Role, o Opening) (*Tab, e
 var worktreeWait = 60 * time.Second
 
 // addWorktree runs `git worktree add <repo>-<branch> -b <branch>` in repo
-// and gives the new folder. A name git wouldn't take as a branch is refused
+// and gives the new folder, at commit from, or at repo's HEAD with "". A name git wouldn't take as a branch is refused
 // before anything is made; git's own refusal is the error. Git is killed
 // after worktreeWait.
-func addWorktree(repo, branch string) (string, error) {
+func addWorktree(repo, branch, from string) (string, error) {
 	if repo == "" {
 		return "", errors.New("this tab's repo isn't known yet")
 	}
@@ -551,7 +544,11 @@ func addWorktree(repo, branch string) (string, error) {
 	dir := repo + "-" + branch
 	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "add", dir, "-b", branch)
+	args := []string{"-C", repo, "worktree", "add", dir, "-b", branch}
+	if from != "" {
+		args = append(args, from)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
 	defer perflog.Ran("git")()
 	cmd.WaitDelay = time.Second // a child holding git's output open doesn't hold the call
 	out, err := cmd.CombinedOutput()
@@ -585,7 +582,7 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 		return work.From{}, errors.New("the notes don't post to the forum")
 	}
 	if strings.EqualFold(r.Key, aKey) {
-		return work.From{}, errors.New("only A posts as A")
+		return work.From{}, errors.New("only the user posts as A")
 	}
 	return work.From{Tab: r.ID, Key: r.Key, Title: r.Title}, nil
 }
@@ -729,6 +726,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err e
 			s.tabs.sent(in.id, true) // before a shell can start on it
 		}
 		if text != "" {
+			s.tabs.typedFor(in.id, text)
 			tm.Paste(text)
 		}
 		if enter {
@@ -808,13 +806,33 @@ func mainIn(list []*Tab, project string) string {
 }
 
 // numberOf is tab id's number in its list on screen (a float's is its
-// tab's), or its id when it isn't in one.
+// tab's), "" when it isn't in one, as a main agent isn't.
 func (s *Server) numberOf(id string) string {
 	id = s.lookTab(id)
 	if n := s.numbering()(id); n > 0 {
 		return fmt.Sprint(n)
 	}
-	return id
+	return ""
+}
+
+// calledTab is tab id in a refusal: "tab 3", or "the tab kitchen" for one with
+// no number.
+func (s *Server) calledTab(id string) string {
+	if n := s.numberOf(id); n != "" {
+		return "tab " + n
+	}
+	if r, ok := s.tabs.listedRecord(id); ok {
+		return "the tab " + tabTitle(r)
+	}
+	return "tab " + id
+}
+
+// andNumber is ", tab 3" to follow tab id's name, "" for one with no number.
+func (s *Server) andNumber(id string) string {
+	if n := s.numberOf(id); n != "" {
+		return ", tab " + n
+	}
+	return ""
 }
 
 // numbering is a tab's number as the window's list shows it: its place in
@@ -859,7 +877,7 @@ func numberingInfos(all []*Tab, projects []work.Project) ([]protocol.TabInfo, []
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
 		if c := doing(r); c != nil {
-			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
+			tabs[i].State, tabs[i].NeedsYou = shownState(c)
 		}
 	}
 	infos := make([]protocol.ProjectInfo, len(projects))
@@ -922,10 +940,8 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		}
 	}
 	if c := doing(r); c != nil {
-		l.State, l.Stopped, l.Background = string(c.State), c.Stopped, c.Background
-		if c.State == claude.NeedsYou {
-			l.NeedsYou = c.NeedsYou
-		}
+		l.Stopped, l.Background = c.Stopped, c.Background
+		l.State, l.NeedsYou = shownState(c)
 		if r.Asleep {
 			l.State = "asleep"
 		}
