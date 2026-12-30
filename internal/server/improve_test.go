@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -120,15 +121,20 @@ func TestTheWeeklyProjectOfBefore(t *testing.T) {
 		known    bool   // the runs keep its id
 		archived bool
 		standing bool
-		taken    bool // the user has another project by the new name
+		marked   bool   // it was in standingProjects, which can't be read now
+		listed   bool   // standingProjects has the new name
+		start    string // what a start leaves it called, "" for want
+		taken    bool   // the user has another project by the new name
 		want     string
 	}{
 		"none yet":                       {want: weekly.ProjectName},
 		"the old name":                   {made: old, known: true, want: weekly.ProjectName},
-		"the old name, its id lost":      {made: old, want: weekly.ProjectName},
+		"the old name, its id lost":      {made: old, start: old, want: weekly.ProjectName},
 		"renamed by the user":            {made: "My week", known: true, want: "My week"},
 		"the old name, archived":         {made: old, known: true, archived: true, want: weekly.ProjectName},
-		"archived, its id lost":          {made: old, archived: true, want: weekly.ProjectName},
+		"archived, its id lost":          {made: old, archived: true, start: old, want: weekly.ProjectName},
+		"it was in standingProjects":     {made: old, known: true, marked: true, want: old},
+		"the new name is in them":        {made: old, known: true, listed: true, want: weekly.ProjectName},
 		"in standingProjects":            {made: old, known: true, standing: true, want: old},
 		"the new name is another's":      {made: old, known: true, taken: true, want: old},
 		"the new name, from a run since": {made: weekly.ProjectName, known: true, want: weekly.ProjectName},
@@ -157,15 +163,25 @@ func TestTheWeeklyProjectOfBefore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if c.standing {
+			if c.standing || c.listed {
+				name := old
+				if c.listed {
+					name = weekly.ProjectName
+				}
 				set := *ts.set.Load()
-				set.StandingProjects = []settings.StandingProject{{Name: old}}
+				set.StandingProjects = []settings.StandingProject{{Name: name}}
 				ts.setSettings(set)
 			}
-			srv.renameWeekly()
-			if p, _ := srv.work.Get(id); id != "" && (p.Name != c.want || p.Archived != c.archived) {
+			if c.marked {
+				if err := srv.work.SetStanding([]string{old}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			srv.renameWeeklyAtStart()
+			if p, _ := srv.work.Get(id); id != "" && (p.Name != cmp.Or(c.start, c.want) || p.Archived != c.archived) {
 				t.Fatalf("after a start it's %+v, want it called %q", p, c.want)
 			}
+			srv.ensureStanding(ts.set.Load().StandingProjects)
 			s, err := srv.openImprover(weekly.Opening{Key: "W52", Title: "x", Cwd: t.TempDir(), Prompt: "hello"})
 			if err != nil || id != "" && s.Project != id {
 				t.Fatalf("the run is in %+v, want %q: %v", s, id, err)

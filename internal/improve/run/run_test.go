@@ -715,7 +715,7 @@ func TestRestartsDontKeepAStuckSessionAlive(t *testing.T) {
 	}
 	told := 0
 	for _, s := range w.said {
-		if strings.Contains(s, "hasn't begun") && strings.Contains(s, "look at W52 in") {
+		if strings.Contains(s, "hasn't begun") && strings.Contains(s, "look at the session W52") {
 			told++
 		}
 	}
@@ -732,7 +732,7 @@ func TestARunStillGoingAtTheNextDueTimeIsSaid(t *testing.T) {
 	w.lastSaid(1)
 	w.now = at(t, "UTC", "2026-12-28 09:00")
 	w.pass(time.Hour)
-	if got := w.lastSaid(2); !strings.Contains(got, "2026-W52 is still going") || !strings.Contains(got, "W52 in the Weekly suggestions project") {
+	if got := w.lastSaid(2); !strings.Contains(got, "2026-W52 is still going") || !strings.Contains(got, "Look at the session W52: ") {
 		t.Fatal(got)
 	}
 	w.now = at(t, "UTC", "2027-01-04 09:00")

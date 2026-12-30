@@ -143,8 +143,8 @@ func (r *Runner) Tick(ctx context.Context) {
 		if Slot(now, set.Improvements).Sub(l.Tried) < tryAgain {
 			return
 		}
-		waits = "Weekly suggestions: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
-			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it, ten minutes later"
+		waits = "Weekly suggestions: run " + l.Current.ID + " is still going, so no new run. Look at the session " + sessionKey(l.Current.ID) +
+			": it may be waiting for you. Closing its tab gives up on it, ten minutes later"
 	case improve.Ready:
 		waits = "Weekly suggestions: last week's changes are still waiting, so no new run. " + openKey(set)
 	}
@@ -314,8 +314,8 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			if err := l.save(); err != nil {
 				return err
 			}
-			r.Notify("Weekly suggestions: its session hasn't begun. It may be asking you to trust its folder, so look at " +
-				run.Session.Key + " in the " + ProjectName + " project")
+			r.Notify("Weekly suggestions: its session hasn't begun. It may be asking you to trust its folder, so look at the session " +
+				run.Session.Key)
 		}
 		switch {
 		case r.shut >= shutLimit:

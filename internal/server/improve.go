@@ -43,7 +43,6 @@ var improveAfter = time.Minute
 // lock from then on.
 func (s *Server) startImprove() {
 	runner := s.registerImprove()
-	s.renameWeekly()
 	if why := othersFiles(); why != nil {
 		log.Printf("server: no weekly suggestions: %v", why)
 		return
@@ -264,8 +263,10 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	if err != nil {
 		return improve.Session{}, err
 	}
-	s.renameWeekly()
 	p, ok := s.weeklyProject()
+	if ok {
+		s.renameWeekly(p)
+	}
 	if !ok {
 		p, err = s.work.Create(weekly.ProjectName, "", s.clock())
 	} else if p.Archived {
@@ -294,19 +295,25 @@ func (s *Server) weeklyProject() (work.Project, bool) {
 	return p, ok
 }
 
-// renameWeekly gives that project its name of now when it still has exactly the
-// one InOut gave it before. One the user renamed is left alone, and so is one
-// their standingProjects has by the old name: the next start would make another
-// by it.
-func (s *Server) renameWeekly() {
+// renameWeeklyAtStart gives the weekly runs' project its name of now, when the
+// runs keep its id: one that only has the name could be the user's own. It's
+// called before the standing projects are made sure of, so an entry with the
+// new name finds it rather than making another.
+func (s *Server) renameWeeklyAtStart() {
 	if s.work == nil {
 		return
 	}
-	p, ok := s.weeklyProject()
-	if !ok || p.Name != weekly.OldProjectName {
-		return
+	if p, ok := s.work.Get(weekly.Project()); ok {
+		s.renameWeekly(p)
 	}
-	if _, standing := s.standingEntry(p.Name); standing {
+}
+
+// renameWeekly gives p, that project, its name of now when it still has exactly
+// the one InOut gave it before. One the user renamed is left alone, and so is
+// one their standingProjects has by the old name: the next start would make
+// another by it. p.Standing says so when their settings can't be read.
+func (s *Server) renameWeekly(p work.Project) {
+	if _, listed := s.standingEntry(p.Name); p.Name != weekly.OldProjectName || p.Standing || listed {
 		return
 	}
 	if err := s.work.Rename(p.ID, weekly.ProjectName); err != nil {
