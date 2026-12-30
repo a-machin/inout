@@ -219,12 +219,15 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
-	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
-	pressed    lastPress // the mouse's last press (changedUnder)
-	entered    lastEnter // the last enter (answersUnread)
-	undrawn    bool      // something has come since the canvas was drawn
-	input      *Input    // the rename field
-	renaming   string    // the tab being renamed
+
+	edgeClicked edgeClick // the last click on an edge between two panes (edgedrag.go)
+
+	deadPress bool      // the mouse's button went down too soon after (afterAnswer)
+	pressed   lastPress // the mouse's last press (changedUnder)
+	entered   lastEnter // the last enter (answersUnread)
+	undrawn   bool      // something has come since the canvas was drawn
+	input     *Input    // the rename field
+	renaming  string    // the tab being renamed
 
 	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
 	// the new ones. reopenAsked is the message asking for a closed tab
@@ -909,6 +912,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
+	case edgeDueMsg:
+		m.showEdge()
 	case reduceMotionMsg:
 		m.reduceRead, m.reduceMotion = true, msg.on
 	case workingTickMsg:

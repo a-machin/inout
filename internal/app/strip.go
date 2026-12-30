@@ -127,6 +127,8 @@ func (m *Model) barLead() (text, gap string) {
 		parts = append(parts, plain.Render(words))
 	} else if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
+	} else if words := m.edgeWords(); words != "" {
+		parts = append(parts, plain.Render(words))
 	}
 	if back := m.backBar(); back != "" {
 		parts = append(parts, muted.Render(back))
