@@ -120,7 +120,7 @@ func closingCostText(t protocol.TabInfo) string {
 }
 
 // closingLines is the block's rows for them, w cells wide: a row for each
-// answer, that it's answering, or that low has them off. They give way
+// answer, that it's answering, or that low has them off when the setting is on. They give way
 // altogether to what the session asks.
 func closingLines(f sessionFacts, w int, muted, text lipgloss.Style) []styledLine {
 	c := f.Tab.Closing
@@ -138,7 +138,7 @@ func closingLines(f sessionFacts, w int, muted, text lipgloss.Style) []styledLin
 			out = append(out, styledLine{{text: closingLabel(f.Tab, i) + ": ", style: muted, act: actRecord}, {text: a, style: text, act: actRecord}}.fit(w))
 		}
 	}
-	if len(out) == 0 && c.Worked && f.Low {
+	if len(out) == 0 && c.Worked && f.Low && f.AsksClosing {
 		out = append(out, styledLine{{text: "Closing questions off: token use is low", style: muted, act: actTokenUse}}.fit(w))
 	}
 	return out

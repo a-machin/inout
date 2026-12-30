@@ -68,7 +68,7 @@ var list = []Entry{
 		"Only the user asks for it, and stopping is what saves tokens."},
 	{CarryOnAt, "Stopped sessions are started again at a time the user picked", Kept,
 		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
-	{Closing, "A session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
+	{Closing, "With askClosingQuestions on, which it isn't until the user turns it on, a session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
 		"Nothing is sent. The user can ask a session by hand."},
 	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
 		"The session asked for it, and would otherwise use more by looking again and again."},

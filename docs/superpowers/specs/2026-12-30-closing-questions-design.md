@@ -1,6 +1,6 @@
 # Closing questions
 
-When a Claude session has done real work and gone quiet, InOut asks it, once, what anyone will want to know later. The answers are kept with the session, so nobody has to wake it to find out.
+When a Claude session has done real work and gone quiet, InOut can ask it, once, what anyone will want to know later. The answers are kept with the session, so nobody has to wake it to find out. It asks by itself only when "Ask closing questions by itself" is on, and that's off as InOut comes.
 
 Built on finish-up-and-stop at a221db1c.
 
@@ -25,7 +25,7 @@ The reply is assumed at 600 tokens, or 2,000 with thinking.
 
 ## Token use
 
-Token use: spends unasked on high. One turn for each session that did real work and went quiet, twice at most. On low nothing is sent, and the Session block says "Off: token use is low" where the answers would be. The user can ask for it by hand on either. It's on the list in `internal/spend/list.go` as `closing-questions`, which stops on low.
+Token use: nothing by itself as InOut comes. With `askClosingQuestions` on and token use high it spends unasked: one turn for each session that did real work and went quiet, twice at most. On low nothing is sent, and with the setting on the Session block says "Closing questions off: token use is low" where the answers would be. With the setting off the block says nothing about it. The user can ask by hand whatever either is set to. It's on the list in `internal/spend/list.go` as `closing-questions`, which stops on low.
 
 The extra turn mustn't set off another model call. The Notes plugin has a small Claude rewrite a session's record after each turn, so it isn't told of this one.
 
@@ -45,6 +45,7 @@ The list is in one place, `internal/claude/closing.go`.
 
 All of these, looked at again right before typing:
 
+- "Ask closing questions by itself" is on.
 - It's a Claude session with a tab of its own, in the conversation it was started with. Not a main agent, the harness or a shell.
 - It finished by itself. Not stopped by an error, a limit or `esc`, not waiting on the user, and with nothing running in the background.
 - It did real work since it was last asked: 10 minutes or more from the first prompt to the finish, and a file edited or a commit made.
@@ -77,7 +78,7 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 - **A session that's closing isn't asked,** nor one that was asked to finish up. You can still ask the second by hand once it has stopped.
 - **Forum posts and plugins' texts wait until it has answered,** so nothing else is done in that turn.
 - **If you type something else before it answers,** the question is dropped and nothing is kept.
-- **No setting of its own.** Token use on low turns it off.
+- **A setting of its own, off as InOut comes.** It spends the user's plan and its real cost isn't known, so turning it on is theirs to do, with the cost in its description. An agent changing it asks the user first. It sits under token use in Settings, and low stops it whatever it's set to.
 
 ## Not covered
 
@@ -92,6 +93,6 @@ The list of finished sessions leaves out one that's answering, and closing from 
 
 ## Tests
 
-Asked once after real work, and not: after a short job, with nothing changed, a main agent, an error, a finish-up, past 55 minutes, the short cache, a cache it can't tell, a third time. Nothing on low, and the line that says so. By hand on low. Answers cleaned before they're cut. No news, toast or summary from the turn. A golden screen of the block.
+Asked once after real work, and not: after a short job, with nothing changed, a main agent, an error, a finish-up, past 55 minutes, the short cache, a cache it can't tell, a third time. Off as InOut comes, with asking by hand and by an agent still working. Nothing on low with the setting on, and the line that says so only then. By hand on low. Answers cleaned before they're cut. No news, toast or summary from the turn. A golden screen of the block.
 
 Closing: waits for the answer and keeps it, a minute at most, at once on `esc` or a second press, not for another window or an agent, a tab with a float, one used meanwhile, archiving with the main agent last. What it cost: made-up counts, a turn that can't be read in full, another model, one that closes at the same moment, and the line giving way first in a short block.

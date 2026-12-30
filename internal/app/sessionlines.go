@@ -40,6 +40,8 @@ type sessionFacts struct {
 	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
 	// Low is that token use is low.
 	Low bool
+	// AsksClosing is that InOut asks closing questions by itself.
+	AsksClosing bool
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.

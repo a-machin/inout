@@ -2,12 +2,14 @@ package server
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -17,11 +19,19 @@ const (
 	fiveLine = `{"type":"assistant","message":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":900}}}}` + "\n"
 )
 
+// asksClosing is the setting that has InOut ask by itself.
+func asksClosing(ts *Tabs, on bool) {
+	set := ts.cfg()
+	set.AskClosingQuestions = on
+	ts.setSettings(set)
+}
+
 // quietOne is a session that worked for half an hour, changed something, and
 // finished 46 minutes ago, still cached.
 func quietOne(t *testing.T) (srv *Server, ts *Tabs, id, transcript string) {
 	t.Helper()
 	srv, ts, id, transcript = sleeper(t)
+	asksClosing(ts, true)
 	if err := os.WriteFile(transcript, []byte(hourLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +126,7 @@ func TestWhoIsntAskedClosingQuestions(t *testing.T) {
 		"asked twice":       record(func(r *store.TabRecord) { r.ClosingAnswers = &store.ClosingAnswers{Asked: 2} }),
 		"five-minute cache": transcript(fiveLine),
 		"can't tell":        transcript(`{"type":"user"}` + "\n"),
+		"the setting off":   func(_ *Server, ts *Tabs, _, _ string) { asksClosing(ts, false) },
 		"token use low":     func(srv *Server, _ *Tabs, _, _ string) { srv.spend.Set(spend.Low) },
 		"asked to finish up": func(srv *Server, _ *Tabs, id, _ string) {
 			srv.finish.mu.Lock()
@@ -278,5 +289,26 @@ func TestOneAnsweringIsntListedAsFinished(t *testing.T) {
 	hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
 	if holds, _ := srv.leftInTab(ts.Get(id)); slices.Contains(holds, why) {
 		t.Errorf("held by %q after it answered", holds)
+	}
+}
+
+// As InOut comes nobody is asked, and the user and an agent still can ask one.
+func TestClosingQuestionsAreOffAsInOutComes(t *testing.T) {
+	comes, err := settings.Load(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil || comes.AskClosingQuestions || comes.TokenUse != "high" {
+		t.Fatalf("asks %v, token use %q, %v", comes.AskClosingQuestions, comes.TokenUse, err)
+	}
+	for name, by := range map[string]closingBy{"the user": byUser, "an agent": byAgent} {
+		srv, ts, id, _ := quietOne(t)
+		ts.setSettings(comes)
+		if got := srv.askQuiet(time.Now()); len(got) != 0 {
+			t.Fatalf("asked %v by itself", got)
+		}
+		if err := srv.askClosing(id, byItself); err == nil { // turned off since it was found due
+			t.Fatal("typed by itself with the setting off")
+		}
+		if err := srv.askClosing(id, by); err != nil {
+			t.Errorf("%s can't ask: it %v", name, err)
+		}
 	}
 }

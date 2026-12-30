@@ -40,7 +40,10 @@ func TestClosingAnswersInTheBlock(t *testing.T) {
 	if has(f, "Closing questions") {
 		t.Errorf("says something with nothing to say: %q", lineTexts(f, 60))
 	}
-	if f.Low = true; !has(f, "Closing questions off: token use is low") {
+	if f.Low = true; has(f, "Closing questions") {
+		t.Errorf("says they're off when they were never turned on: %q", lineTexts(f, 60))
+	}
+	if f.AsksClosing = true; !has(f, "Closing questions off: token use is low") {
 		t.Errorf("%q", lineTexts(f, 60))
 	}
 }
@@ -173,5 +176,18 @@ func TestTheCostGivesWayFirst(t *testing.T) {
 	}
 	if !shown {
 		t.Error("it never shows")
+	}
+}
+
+// The block goes by the window's own settings.
+func TestTheBlockKnowsTheClosingSetting(t *testing.T) {
+	m := &Model{now: time.Now}
+	m.set.AskClosingQuestions, m.set.TokenUse = true, "low"
+	if f := m.factsOf(protocol.TabInfo{ID: "t"}); !f.AsksClosing || !f.Low {
+		t.Errorf("on and low gives %v, %v", f.AsksClosing, f.Low)
+	}
+	m.set.AskClosingQuestions = false
+	if m.factsOf(protocol.TabInfo{ID: "t"}).AsksClosing {
+		t.Error("off reads as on")
 	}
 }
