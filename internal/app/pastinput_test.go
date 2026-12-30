@@ -868,12 +868,25 @@ func TestAClickAsRewindingEndsAnswersNothing(t *testing.T) {
 	}
 }
 
-// A plugin's float, as one with a decision in it, waits for rewinding to end the
+// A plugin's float, as one with a decision in it, or an agent's shell waits for rewinding to end the
 // same way, and has no click that was for the past screen.
-func TestAClickAsRewindingEndsIsNotForAPluginsFloat(t *testing.T) {
-	for _, by := range []string{"esc", "the bar"} {
-		t.Run(by, func(t *testing.T) {
+func TestAClickAsRewindingEndsIsNotForAFloat(t *testing.T) {
+	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true, ProjectID: "pa", Running: true}
+	for _, c := range []struct {
+		by, id string
+		tab    protocol.TabInfo
+		open   protocol.Message
+	}{
+		{"esc", "pt", tallyPanelTab, pluginOpens["panel"].open},
+		{"the bar", "pt", tallyPanelTab, pluginOpens["panel"].open},
+		{"esc", "fs", shell, protocol.Message{Type: protocol.TypeShell, Tab: "fs"}},
+	} {
+		by := c.by
+		t.Run(by+", "+c.id, func(t *testing.T) {
 			h := waitWindow(t)
+			tally := c.tab
+			tally.Hints = []protocol.TabHint{{Key: "y", Label: "yes, bake them", Press: "y"}}
+			bring(h, overlayOf("ov", "a1"), tally)
 			p := &pastTable{rewinder: &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}}
 			h.m.now = func() time.Time { return p.now }
 			p.tab.Keep(p.now, p.now, 80, []string{"screen 0"})
@@ -881,7 +894,7 @@ func TestAClickAsRewindingEndsIsNotForAPluginsFloat(t *testing.T) {
 			p.now = p.now.Add(2 * time.Second)
 			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
 			p.rewind(false)
-			h.server(pluginOpens["panel"].open)
+			h.server(c.open)
 			if h.m.shell.float != nil {
 				t.Fatal("it didn't wait")
 			}
@@ -900,7 +913,7 @@ func TestAClickAsRewindingEndsIsNotForAPluginsFloat(t *testing.T) {
 			if p.m.copy != nil {
 				t.Fatal("it's still rewound")
 			}
-			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "pt", Rows: 20, Full: true, WantsMouse: true, Lines: map[int]string{0: "y yes"}, Cursor: &protocol.Cursor{}})
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: c.id, Rows: 20, Full: true, WantsMouse: true, Lines: map[int]string{0: "y yes"}, Cursor: &protocol.Cursor{}})
 			t.Logf("open as it ended: %v", h.m.shell.float != nil)
 			click := func() {
 				p.got = nil
@@ -910,16 +923,30 @@ func TestAClickAsRewindingEndsIsNotForAPluginsFloat(t *testing.T) {
 				}
 				p.input(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseLeft})
 			}
-			p.now = p.now.Add(100 * time.Millisecond)
-			if click(); slices.Contains(p.got, protocol.TypeMouse+" to pt") {
+			onBar := func() {
+				p.got = nil
+				for x := 0; x < 150; x++ {
+					p.update(tea.MouseClickMsg{X: x, Y: h.m.shellLayout().Bar.Y, Button: tea.MouseLeft})
+					p.update(tea.MouseReleaseMsg{X: x, Y: h.m.shellLayout().Bar.Y, Button: tea.MouseLeft})
+				}
+				p.take()
+			}
+			p.now = p.now.Add(600 * time.Millisecond)
+			if onBar(); len(p.got) != 0 {
+				t.Errorf("from the bar its program was given %v", p.got)
+			}
+			if click(); slices.Contains(p.got, protocol.TypeMouse+" to "+c.id) {
 				t.Errorf("its program was given %v", p.got)
 			}
 			p.settled()
 			if h.m.shell.float == nil {
 				t.Fatal("it never opened")
 			}
-			if click(); !slices.Contains(p.got, protocol.TypeMouse+" to pt") {
+			if click(); !slices.Contains(p.got, protocol.TypeMouse+" to "+c.id) {
 				t.Errorf("after a pause its program was given %v", p.got)
+			}
+			if onBar(); !slices.Contains(p.got, protocol.TypeKey+" to "+c.id) {
+				t.Errorf("after a pause the bar gave its program %v", p.got)
 			}
 		})
 	}

@@ -98,13 +98,14 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 
 // waitedForPast reports whether window cell x, y is on what may have waited for
 // rewinding to end, and so has just opened under the pointer: a command's
-// question or a plugin's float. Both take a click at once at any other time.
+// question, or a float with a program in it, whose buttons the bar has. Both
+// take a click at once at any other time.
 func (m *Model) waitedForPast(x, y int) bool {
 	if m.mode == modeConfirm {
 		return m.confirm.asked != ""
 	}
 	f := m.shell.float
-	return f != nil && f != m.leftPast.over && m.pluginUp() != "" && within(m.slotRect(f), x, y)
+	return f != nil && f != m.leftPast.over && m.openTabFloat() != nil && (within(m.slotRect(f), x, y) || within(m.shellLayout().Bar, x, y))
 }
 
 // endedStill says what msg is just after rewinding ended by itself, or didn't
