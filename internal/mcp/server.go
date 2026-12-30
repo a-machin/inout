@@ -115,9 +115,9 @@ type (
 	}
 	pinsArgs struct {
 		Action string `json:"action,omitempty" jsonschema:"list (the default; with id, its text), add, open, remove or restore"`
-		ID     string `json:"id,omitempty"`
-		Text   string `json:"text,omitempty"`
-		Tab    string `json:"tab,omitempty"`
+		ID     string `json:"id,omitempty" jsonschema:"the pin"`
+		Text   string `json:"text,omitempty" jsonschema:"for add"`
+		Tab    string `json:"tab,omitempty" jsonschema:"another tab's id"`
 	}
 	sessionsFindArgs struct {
 		Text    string `json:"text" jsonschema:"the words to look for, at least 3 letters: a session has to have every one"`
