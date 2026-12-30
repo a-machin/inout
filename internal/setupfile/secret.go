@@ -97,6 +97,15 @@ func fileSecret(data []byte) bool {
 	return secretArg(string(data)) // text by text above, as two fields side by side can look like one
 }
 
+// FileSaid is text, all of a file on this computer, unless it or a line of it
+// looks like it has a password in it.
+func FileSaid(text string) string {
+	if fileSecret([]byte(text)) {
+		return NotSaid
+	}
+	return Said(text)
+}
+
 // ProblemSaid is a problem with a settings file on this computer, without its
 // words when what they're about looks like it has a password in it.
 func ProblemSaid(p settings.Problem) string {
