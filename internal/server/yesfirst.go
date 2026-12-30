@@ -42,20 +42,21 @@ const yesInWindow = "yes, in InOut's window"
 // the session in r. It refuses what the call would refuse anyway, so nobody is
 // asked about something that can't be done.
 var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage) (questionArgs, error){
-	"project-create":   askToCreate,
-	"project-close":    askToArchive,
-	"project-restore":  askToRestore,
-	"project-set-repo": askToSetRepo,
-	"repo-home-create": askToMakeHome,
-	"role-write":       askToWriteRole,
-	"move-tab":         askToMove,
-	"update-tab":       askToUpdateTab,
-	"close-tab":        askToCloseTab,
-	"flag-tab":         askToFlag,
-	"act":              askToStartMain,
-	"reload-tab":       askToReload,
-	"reload-all":       askToReloadAll,
-	"carry-on":         askToCarryOn,
+	"project-create":    askToCreate,
+	"project-close":     askToArchive,
+	"project-restore":   askToRestore,
+	"project-set-repo":  askToSetRepo,
+	"repo-home-create":  askToMakeHome,
+	"role-write":        askToWriteRole,
+	"move-tab":          askToMove,
+	"update-tab":        askToUpdateTab,
+	"close-tab":         askToCloseTab,
+	"flag-tab":          askToFlag,
+	"act":               askToStartMain,
+	"reload-tab":        askToReload,
+	"reload-all":        askToReloadAll,
+	"carry-on":          askToCarryOn,
+	"closing-questions": askToAskClosing,
 }
 
 // callAsking answers m, one of yesFirst, once the user has said yes when it
@@ -154,7 +155,7 @@ func (s *Server) tabWords(r store.TabRecord) string {
 	if r.ProjectID != "" {
 		where = "in " + s.projectWords(r.ProjectID)
 	}
-	return fmt.Sprintf("%s, tab \x00%s\x00 %s", tabTitle(r), r.ID, where)
+	return fmt.Sprintf("%s\x00%s\x00 %s", tabTitle(r), r.ID, where)
 }
 
 // numbered is q as it's shown: with each tab's number, for tabWords, and how
@@ -162,7 +163,7 @@ func (s *Server) tabWords(r store.TabRecord) string {
 func (s *Server) numbered(q questionArgs) questionArgs {
 	parts := strings.Split(q.Body, "\x00")
 	for i := 1; i < len(parts); i += 2 {
-		parts[i] = s.numberOf(parts[i])
+		parts[i] = s.andNumber(parts[i])
 	}
 	q.Body = strings.Join(parts, "")
 	if q.now != "" {
@@ -171,7 +172,16 @@ func (s *Server) numbered(q questionArgs) questionArgs {
 	return q
 }
 
-func tabTitle(r store.TabRecord) string { return claude.OneLine(cmp.Or(r.Name, r.ID)) }
+// tabTitle is tab r's name, or its folder for a shell nobody has named: its name
+// is then only its program's, such as zsh.
+func tabTitle(r store.TabRecord) string {
+	name := claude.OneLine(r.Name)
+	if name != "" && (r.Kind != "shell" || r.Renamed) {
+		return name
+	}
+	home, _ := os.UserHomeDir()
+	return cmp.Or(claude.OneLine(tildePath(r.Cwd, home)), name, "with no name")
+}
 
 func (s *Server) projectWords(id string) string {
 	if p, err := s.project(id); err == nil && p.Name != "" {
@@ -374,7 +384,7 @@ func askToMakeHome(s *Server, _ store.TabRecord, raw json.RawMessage) (q questio
 	where := "a new project called " + cmp.Or(name, filepath.Base(repo))
 	if found {
 		if main := s.tabs.mainID(p.ID); main != "" && p.Home == repo {
-			return q, fmt.Errorf("%s has a main agent already, in tab %s of %s", repo, main, p.ID)
+			return q, fmt.Errorf("%s has a main agent already, in %s of %s", repo, s.calledTab(main), s.projectWords(p.ID))
 		}
 		where = "the project " + claude.OneLine(p.Name)
 	}
@@ -465,7 +475,7 @@ func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questi
 	}
 	var does []string
 	if a.Name != nil {
-		does = append(does, "Name: "+tabTitle(r)+" → "+claude.OneLine(*a.Name))
+		does = append(does, "Name: "+cmp.Or(claude.OneLine(r.Name), "none")+" → "+cmp.Or(claude.OneLine(*a.Name), "none"))
 	}
 	if a.Group != nil {
 		does = append(does, "Group: "+cmp.Or(claude.OneLine(r.Group), "none")+" → "+cmp.Or(claude.OneLine(*a.Group), "none"))
@@ -552,7 +562,7 @@ func (s *Server) mayTouchNow(op string, from, target store.TabRecord) error {
 	if err == nil || errors.Is(err, errNotOpenedHere) && s.hasYes(op, from.ID) {
 		return nil
 	}
-	said := fmt.Errorf("tab %s %w", s.numberOf(target.ID), err)
+	said := fmt.Errorf("%s %w", s.calledTab(target.ID), err)
 	if errors.Is(err, errNotOpenedHere) && yesFirst[op] != nil {
 		return needsYes{error: said}
 	}
@@ -588,12 +598,47 @@ func (s *Server) registerAlwaysAsked() {
 		said, _ := s.reloadAllSaid() // some may have been, so it's no error
 		return said, nil
 	}
+	s.calls["closing-questions"] = s.closingCall
 	s.calls["carry-on"] = func(caller string, _ json.RawMessage) (any, error) {
 		if err := yes("carry-on", caller); err != nil {
 			return nil, err
 		}
-		return s.carryOnStopped(), nil
+		return s.carryOnForAgent(), nil
 	}
+}
+
+// closingCall asks another session its closing questions for caller's agent. It
+// starts a turn there, so it takes what typing into that tab does, or the user's
+// yes.
+func (s *Server) closingCall(caller string, raw json.RawMessage) (any, error) {
+	var a tabNamed
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	tab, err := s.touch("closing-questions", caller, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.askClosing(a.ID, byAgent); err != nil {
+		return nil, fmt.Errorf("%s wasn't asked: it %w", claude.OneLine(tab.Record.Name), err)
+	}
+	return "ok", nil
+}
+
+func askToAskClosing(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
+	var a tabNamed
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return q, err
+	}
+	tab := s.tabs.Get(a.ID)
+	if tab == nil {
+		return q, fmt.Errorf("no tab has the id %s", a.ID)
+	}
+	if err := s.closingRefused(tab, byAgent); err != nil {
+		return q, fmt.Errorf("%s wasn't asked: it %w", claude.OneLine(tab.Record.Name), err)
+	}
+	return questionArgs{Title: fmt.Sprintf("Ask %s its closing questions?", tabTitle(tab.Record)), Yes: "ask it",
+		Body: "It's " + s.tabWords(tab.Record) + ". It's asked what it didn't test, what the next one should know and what got in its way, which starts a turn there and uses tokens."}, nil
 }
 
 // tabNamed is what a call about one tab is sent.
@@ -652,7 +697,7 @@ func askToReloadAll(s *Server, _ store.TabRecord, _ json.RawMessage) (questionAr
 func askToCarryOn(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
 	stopped := s.toCarryOn()
 	if len(stopped) == 0 {
-		return q, errors.New("no session is waiting to be carried on")
+		return q, errors.New(s.noneToCarryOn())
 	}
 	var names []string
 	for _, t := range stopped {
@@ -663,7 +708,7 @@ func askToCarryOn(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionAr
 		names = append(names, s.whichTab(t.Record))
 	}
 	return questionArgs{Title: "Carry on the stopped sessions?", Yes: "carry on",
-		Body: fmt.Sprintf("InOut types %q and Enter into every session that's still stopped by a failed sign-in, or by a usage limit that has lifted. If you haven't signed in again they stop again.", carryOnText),
+		Body: fmt.Sprintf("InOut types %q and Enter into every session that's still stopped by a failed sign-in, or by a usage limit that has lifted. If you haven't signed in again they stop again. Those in a project that you or its budget asked to stop are left out.", carryOnText),
 		now:  "Stopped now: " + strings.Join(names, ", ") + "."}, nil
 }
 

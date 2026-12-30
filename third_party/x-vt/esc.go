@@ -21,8 +21,16 @@ func (e *Emulator) handleEsc(cmd ansi.Cmd) {
 
 // fullReset performs a full terminal reset as in [ansi.RIS].
 func (e *Emulator) fullReset() {
-	e.scrs[0].Reset()
-	e.scrs[1].Reset()
+	if e.IsAltScreen() { // InOut patch, see hidden.go
+		e.scrs[0].showNew()
+		e.scrs[0].Reset()
+		e.scrs[0].hide()
+		e.scrs[1].Reset()
+	} else {
+		e.scrs[0].Reset()
+		e.scrs[1].Reset()
+		e.scrs[1].scroll = e.scrs[0].scroll
+	}
 	e.resetTabStops()
 
 	// XXX: Do we reset all modes here? Investigate.

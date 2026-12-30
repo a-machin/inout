@@ -56,9 +56,9 @@ func (m *Model) barText() (string, bool) {
 		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
 		if len(m.promptsOf(m.termID())) > 0 {
-			return m.scrolledText() + " · [ ] your prompts · any other key goes back down", true
+			return m.scrolledText() + m.focusCount() + " · [ ] your prompts · any other key goes back down", true
 		}
-		return m.scrolledText() + " · any key goes back down", true
+		return m.scrolledText() + m.focusCount() + " · any key goes back down", true
 	}
 	return "", false
 }
@@ -104,8 +104,10 @@ func (m *Model) barLead() (text, gap string) {
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 	mode := lipgloss.NewStyle().Foreground(t.Focus).Bold(true)
 	if m.mode == modeRename {
-		shown, tag, _ := m.barField(m.input, renamePrefixWidth)
-		return mode.Render("Rename") + " " + plain.Render(shown) + muted.Render(tag), "  "
+		words := m.fieldWords()
+		shown, tag, _ := m.barField(m.input, len(words))
+		tag += m.carryHelp(ansi.StringWidth(words + shown + tag))
+		return mode.Render(strings.TrimSpace(words)) + " " + plain.Render(shown) + muted.Render(tag), "  "
 	}
 	if m.mode == modeCopy && m.copy.search != nil {
 		shown, tag, _ := m.barField(m.copy.search, 1)
@@ -204,8 +206,15 @@ func (c *barCount) add(s string, span barSpan) {
 }
 
 // barCounts is what the bar says in room columns besides its hints: what an
-// agent has just opened, then what's waiting.
-func (m *Model) barCounts(room int) barCount { return m.withOpened(m.waitingCounts(room), room) }
+// agent has just opened, that focus mode is on, then what's waiting.
+func (m *Model) barCounts(room int) barCount {
+	// How many need the user elsewhere has its room before a long name does.
+	kept := 0
+	if s := needElsewhere(m.waitingOutside()); s != "" {
+		kept = ansi.StringWidth(s) + 2
+	}
+	return m.withOpened(m.withFocus(m.waitingCounts(room-kept), room), room)
+}
 
 // waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
@@ -219,6 +228,16 @@ func (m *Model) waitingCounts(room int) barCount {
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
 	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
+	if been := m.beenAway(); been != "" && !m.topShown() {
+		// With no top bar this is the only place that goes on saying it.
+		if k := m.rowKey(keys.CatchUp); k != "" && keysShown {
+			been += " " + k
+		}
+		if w := ansi.StringWidth(been); w+40 <= room {
+			out.add(lipgloss.NewStyle().Foreground(m.theme.Muted).Render(been), barSpan{away: true})
+			room -= w + 2
+		}
+	}
 	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
 		left := room
 		if decisions != "" {
@@ -237,7 +256,7 @@ func (m *Model) waitingCounts(room int) barCount {
 	}
 	if n := waiting; n > 0 {
 		mark := "● "
-		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+		if slices.ContainsFunc(m.focusTabs(m.allTabs), func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
 			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
 		}
 		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " " + needYou(n))
@@ -262,7 +281,7 @@ func goVerb(n int) string {
 // decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
 func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	blocked, name := 0, ""
-	for _, t := range m.allTabs {
+	for _, t := range m.focusTabs(m.allTabs) {
 		if t.ID == here || !t.NeedsAttention() {
 			continue
 		}
@@ -328,9 +347,6 @@ func (m *Model) waitingElsewhere(here string) int {
 // lit the tab up, the floats' shells among them.
 func (m *Model) waiting() int { return len(m.waitingOrder()) }
 
-// renamePrefixWidth is where the rename text starts in the strip, for the cursor.
-const renamePrefixWidth = len("Rename ")
-
 // shortKey writes a key the short way the strip uses: ^ for ctrl, ⌥ for
 // alt, ⇧ for shift and ⌘ for super, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.
 func shortKey(k string) string {
@@ -379,8 +395,11 @@ type barSpan struct {
 	x, w int
 	cmd  string
 	jump bool
+	away bool // opens what happened while Ash was away
 	// opened goes to what an agent has just opened.
 	opened bool
+	// leave ends focus mode.
+	leave bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each

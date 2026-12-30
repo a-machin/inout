@@ -6,7 +6,7 @@ This document is for anyone writing a plugin for InOut. It covers what a plugin 
 
 A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on a session's row, in the Session block and in the bottom bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change. Below, "in the bar" means a tab in its own right, which column 2 lists, and not a float, a panel or a space tab. "The strip" is the bottom bar. Both names are from before the window had columns, and are still the ones the API uses.
 
-Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab.
+Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab. If it finds InOut's socket another way, it can ask for the projects (`projects-list`, with `tabs.read`). It's in no tab, so a call that gives a tab as its `caller` and does or reads anything as that tab is refused, with a reason. The same goes for what it starts, unless that runs apart from it, as in tmux.
 
 A key the person using InOut presses for a plugin goes from the app (which looks the key up) to the server (a `command` message) to the plugin (a `command/run` notification). A Claude tool call goes from Claude to `inout mcp` to the server to the plugin (an `mcp/call` request) and back the same way.
 
@@ -271,7 +271,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 
 | Permission | Lets a plugin |
 | --- | --- |
-| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes |
+| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes. Also ask for every project, archived ones too: its name, ticket, what it's about and the repo it's the home of |
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule below |
@@ -421,9 +421,9 @@ A plugin with `claude.deliver` calls `claude/deliver` to leave text for a tab's 
 
 A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. The very same entry again (`id`, `session` and `text`, with nothing else given under that `id` since) is not handed over twice: while InOut's mod in that Claude has it nothing is added, and once it has gone the reply is `"queued": false` and the plugin is sent `claude/delivered` again, with the event `again`. So a plugin that restarted can queue what it isn't sure of, and one that wants to say the same thing twice gives it a new `id`. InOut remembers the last 256 handed over for each tab, until the tab closes or InOut restarts. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
 
-With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't (not in the first 35 seconds after InOut starts, while the mod may be on its way back). The mod asks InOut for it just before giving it to Claude.
+With `visible` true the text goes to Claude as a prompt the user can see, once no turn runs, when InOut's mod is watching in that session, and by a hook as above when it isn't (not in the first 45 seconds after InOut starts, while the mod may be on its way back). The mod asks InOut for it just before giving it to Claude.
 
-`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. One queued in the first 35 seconds after InOut starts counts as given, as Claude may have had it before the restart. Both false means InOut knows of none. A session whose mod is older than this counts what it has as given.
+`claude/takeBack` takes an entry back. `"takenBack": true` means it was waiting and Claude won't be given it, and no `claude/undelivered` follows. `"given": true` means Claude has been given an entry with that `id`, or is being given it right now, so it can't be taken back; `claude/delivered` or `claude/undelivered` says what came of it. Both are true when newer text was waiting under an `id` whose older text went. One queued in the first 45 seconds after InOut starts counts as given, as Claude may have had it before the restart. Both false means InOut knows of none. A session whose mod is older than this counts what it has as given.
 
 ### Claude Code hooks
 

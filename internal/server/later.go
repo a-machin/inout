@@ -66,10 +66,10 @@ func (s *Server) dueAt(r store.TabRecord, p work.Post) time.Time {
 }
 
 // heldStill reports whether p, held for r, still mustn't wake it: it isn't
-// due, r is asleep, or token use is low, when it waits for r's next turn
-// however long that is.
+// due, r is asleep, its project was asked to stop, or token use is low, when it
+// waits for r's next turn however long that is.
 func (s *Server) heldStill(r store.TabRecord, p work.Post) bool {
-	return r.Asleep || s.now().Before(s.dueAt(r, p)) || !s.spend.MayWake(spend.ForumWake, false)
+	return r.Asleep || s.stopsNow(r.ProjectID) || s.now().Before(s.dueAt(r, p)) || !s.spend.MayWake(spend.ForumWake, false)
 }
 
 // wakeForHeld wakes each session in project with a held post that's due. It's
@@ -79,6 +79,7 @@ func (s *Server) wakeForHeld(project string) {
 	if err != nil {
 		return
 	}
+	s.wakeAfterStop(pf)
 	now := s.now()
 	pf.mu.Lock()
 	defer pf.mu.Unlock()

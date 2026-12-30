@@ -133,7 +133,7 @@ func (r Readers) Named(name string) (Reader, error) {
 // typed starts the messages InOut types for the person, to any agent: a
 // session's first message under its key, a forum post, a board card and the
 // harness's own.
-var typed = []string{"New forum post for you from ", "The user sent you card ", "Read memory.md in this folder, then wait"}
+var typed = []string{"New forum post for you from ", "The user sent you card ", "Read memory.md in this folder, then wait", "Closing questions from InOut, "}
 
 // FromInOut reports whether a message is one InOut typed, by how it starts.
 // It is for readers: no agent records the difference.

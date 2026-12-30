@@ -229,7 +229,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 	if news != newsDone {
 		s.told.goesOn(id)
 	}
-	if wanted {
+	if wanted && !s.outOfFocus(project) {
 		s.tellDesktop(project, text)
 	}
 }
@@ -249,7 +249,7 @@ func (s *Server) waitsNews(id, by, why string) {
 	if owner := s.tabs.Get(r.FloatOf); owner != nil && r.ProjectID == "" {
 		r.ProjectID = owner.Record.ProjectID
 	}
-	if !set.Notifications.NeedsYou || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
+	if !set.Notifications.NeedsYou || s.outOfFocus(r.ProjectID) || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
 		return
 	}
 	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
@@ -309,6 +309,10 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if news == newsGoesOn {
 		s.told.goesOn(about)
 		s.waitOver(about, agentFlag)
+		return
+	}
+	if news == newsDone && s.waits.any(id) {
+		s.told.goesOn(about) // it ended its turn to wait, and isn't finished
 		return
 	}
 	if o := s.causeOf(rec); news == newsFailed && o != nil {

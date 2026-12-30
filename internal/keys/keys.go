@@ -44,8 +44,24 @@ const (
 	ReloadAllTabs Action = "reload-all-tabs"
 	// CarryOn starts again the sessions that a failed sign-in stopped, or that
 	// are still stopped after a usage limit has lifted.
-	CarryOn  Action = "carry-on"
-	CopyMode Action = "copy-mode"
+	CarryOn Action = "carry-on"
+	// FocusProject keeps what other projects say out of the window until
+	// LeaveFocus. Both are in the palette and for agents, with no key.
+	FocusProject Action = "focus-project"
+	LeaveFocus   Action = "leave-focus"
+	// CarryOnAt starts the project's stopped sessions at a time A picks. It has
+	// no key.
+	CarryOnAt Action = "carry-on-at"
+	// FinishUp asks every working session to finish its step, commit and stop,
+	// or shows how that is going. It's in the palette only.
+	FinishUp Action = "finish-up"
+	// UsageBudget asks at what share of the week's usage the project stops. It
+	// has no key.
+	UsageBudget Action = "usage-budget"
+	// ClosingQuestions asks a session its closing questions. It's in the
+	// palette only.
+	ClosingQuestions Action = "closing-questions"
+	CopyMode         Action = "copy-mode"
 	// Rewind steps back through what the tab's screen showed.
 	Rewind Action = "rewind"
 	// Grab puts a letter on each link, file, branch, commit and command on
@@ -145,6 +161,9 @@ const (
 
 	// CatchUp is the page of what waits, finished and is in progress.
 	CatchUp Action = "catch-up"
+	// Away is Catch me up as it is after a long break, at any time. It has no
+	// key of its own: Catch me up's opens it the first time.
+	Away Action = "while-away"
 
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
@@ -218,6 +237,13 @@ const (
 // ClearAgentNotes clears the notes Claude has put in a session's summary.
 const ClearAgentNotes Action = "clear-agent-notes"
 
+// EndWait ends what a session waits for with inout wait, and WhoWaits is the
+// page of who is waiting for whom.
+const (
+	EndWait  Action = "end-wait"
+	WhoWaits Action = "who-waits"
+)
+
 // MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
 const MoveItem = MoveTab // m
 
@@ -256,6 +282,8 @@ func (a Action) TabNumber() int {
 
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
+	EndWait:         "End this session's wait",
+	WhoWaits:        "Who is waiting for whom",
 
 	NewTab:           "New shell",
 	NewClaudeTab:     "New Claude",
@@ -273,6 +301,12 @@ var labels = map[Action]string{
 	ReloadTab:        "Update tab to the newest InOut",
 	ReloadAllTabs:    "Update all tabs to the newest InOut",
 	CarryOn:          "Carry on stopped sessions",
+	FocusProject:     "Focus on this project",
+	LeaveFocus:       "Leave focus mode",
+	CarryOnAt:        "Carry on at...",
+	FinishUp:         "Finish up and stop",
+	UsageBudget:      "Set a usage budget",
+	ClosingQuestions: "Ask its closing questions",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
 	Rewind:           "See what this tab showed earlier",
@@ -352,6 +386,7 @@ var labels = map[Action]string{
 	PrevSession:      "Back to the last session you were in",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
+	Away:             "While you were away",
 }
 
 // oldLabels are the names actions had before, which still find them in the
@@ -422,11 +457,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.

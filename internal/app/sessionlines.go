@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/stage"
 	"github.com/AaronMachin/inout/internal/theme"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -33,8 +34,14 @@ type sessionFacts struct {
 	Home     string  // A's home folder, drawn as ~
 	Now      time.Time
 	Projects []protocol.ProjectInfo // what a harness is called goes by its project
+	Same     []samePlace            // the sessions with unmerged changes in the same place
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
+	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
+	// Low is that token use is low.
+	Low bool
+	// AsksClosing is that InOut asks closing questions by itself.
+	AsksClosing bool
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -68,7 +75,10 @@ const (
 	actDecisions
 	actClose
 	actKeep
-	actTokenUse // the setting that has the summaries off
+	actPoints   // opens the user's points
+	actRecord   // the session's record, which has all of the closing answers
+	actWaits    // opens who is waiting for whom
+	actTokenUse // opens Settings on the token use setting
 )
 
 // lineSeg is a piece of a line in one style.
@@ -215,6 +225,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 			s += " · " + tool
 		}
 		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Working))}
+	case waitsNow(t):
+		w, _ := openWait(t)
+		l = styledLine{style(waitMark+" waiting "+workingFor(f.Now.Sub(time.Unix(w.Since, 0))), muted)}
 	case t.State == "done":
 		at := ""
 		if t.Since != 0 {
@@ -404,6 +417,8 @@ const (
 	nowRows      = 2
 	questionRows = 3
 	noteTextRows = 2
+	testRows     = 3
+	waitRows     = 2
 )
 
 // actedName is the fewest cells of whose main agent it was worth showing.
@@ -429,8 +444,36 @@ func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine)
 	}
 }
 
+// stageNames is each stage as the Session block says it.
+var stageNames = map[string]string{stage.Plan: "Planning", stage.Build: "Building", stage.Test: "Testing", stage.Passed: "Passed", stage.Batch: "In a batch", stage.In: "In main"}
+
+// stageLines is how far along a session is and why, "Building: 3 files not
+// committed, no test run seen", over at most rows rows, nil when it has no stage.
+func stageLines(th theme.Theme, f sessionFacts, w, rows int) []styledLine {
+	name := stageNames[f.Tab.Stage]
+	if name == "" {
+		return nil
+	}
+	label, why := name, cleanWhole(f.Tab.StageWhy)
+	if f.Tab.StageAt > 0 {
+		label += " at " + clockTime(f.Tab.StageAt, f.Now)
+	}
+	label += ": "
+	muted := lipgloss.NewStyle().Foreground(th.Muted)
+	var out []styledLine
+	for i, r := range wrapTo(label+why, w, rows) {
+		if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+			out = append(out, styledLine{{text: label, style: lipgloss.NewStyle().Foreground(th.Text)}, {text: rest, style: muted}})
+			continue
+		}
+		out = append(out, styledLine{{text: r, style: muted}})
+	}
+	return out
+}
+
 // blockLines is what the Session block says about a session, at most h
-// lines of at most w cells: what it is, what it's doing, what it's for,
+// lines of at most w cells: what it is, what it's doing, who else has changed
+// the same place, what it's for,
 // what it's doing now or asking, how far through its plan, the agent's
 // notes, and its context and open decisions. When they don't all fit, the
 // notes give way first (the last row says how many are left out), then the
@@ -530,6 +573,51 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	withActed(f, w, muted, &state, &last)
 	if len(state) > 0 {
 		head = append(head, state)
+	}
+	asks := t.NeedsYou != "" || t.Look != ""
+	// under is what stands under the state line, in order, and last when its
+	// stopped sessions carry on, which goes over the context. They share the
+	// room the rest leaves (see shareRows), and with short they have a row each.
+	under := func(short bool) [][]styledLine {
+		if h < sameRoom && asks {
+			return nil // what it asks comes first
+		}
+		most := func(n int) int {
+			if short {
+				return 1
+			}
+			return n
+		}
+		stageRows := most(2)
+		if asks {
+			stageRows = 1
+		}
+		var tests, budget, waits, carry []styledLine
+		if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
+			label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
+			for i, r := range wrapTo(label+ran, w, most(testRows)) {
+				if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+					tests = append(tests, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+					continue
+				}
+				tests = append(tests, styledLine{{text: r, style: text}})
+			}
+		}
+		if b := budgetOf(f.Projects, t.ProjectID); b != "" {
+			budget = plain(b, most(2), text)
+		}
+		waiting := waitLines(t, f.Now)
+		for _, line := range waiting[:min(len(waiting), most(len(waiting)))] {
+			for _, l := range plain(line, most(waitRows), text) {
+				l[0].act = actWaits
+				waits = append(waits, l)
+			}
+		}
+		same := sameLines(th, f.Same, t.SameUntold)
+		if f.CarryAt != 0 {
+			carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
+		}
+		return [][]styledLine{stageLines(th, f, w, stageRows), tests, budget, waits, same[:min(len(same), most(len(same)))], carry}
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)
@@ -686,7 +774,52 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return out
 	}
+	// His points: what they come to, then as many rows of them as fit.
+	pointsHead, points := pointLines(th, t, w)
+	if h < sameRoom {
+		if pointsHead, points = firstCounts(pointsHead), nil; asks {
+			pointsHead = nil // what it asks comes first
+		}
+	}
+	pointCount := len(points)
+	closing := closingLines(f, w, muted, text)
+	var cost []styledLine
+	if len(closing) > 0 && len(closingAnswers(t)) > 0 && !t.Closing.Asking && !t.Closing.Ends {
+		cost = closingCostLine(f, w, muted)
+	}
+	if h < sameRoom {
+		cost = nil
+		closing = closingRow(closing, muted)
+	}
 	stepCount := 0 // rows of steps build puts under the plan's bar
+
+	// The lines under the state line take more than a row each only once a row
+	// each of the summary, Now, the points, the plan, the notes' count and the
+	// closing answers have theirs. A row each they have before those, but never
+	// before all of what it asks.
+	tight := h - len(head) - len(tail) - 1
+	roomy := h - len(head) - len(tail) - min(len(summary)+len(offRows), 1) - min(len(doing), 1) - len(plan) - len(countRow())
+	if asks {
+		roomy -= max(len(doing)-1, 0)
+		tight = roomy
+	}
+	roomy -= min(len(pointsHead), 1)
+	if len(closing) > 0 { // which give way before the rest of these do
+		roomy -= 1 + max(len(summary)-1, 0) + max(len(pointsHead)-1, 0)
+		if !asks {
+			roomy -= max(len(doing)-1, 0)
+		}
+		if whole := notes; len(whole) > 0 {
+			notes = noteRows(noteTextRows)
+			roomy -= len(notesAt(1)) - len(countRow())
+			notes = whole
+		}
+	}
+	if lines := shareRows(under(h < sameRoom), under(true), roomy, tight); len(lines) > 0 {
+		end := len(lines) - 1
+		head = append(head, slices.Concat(lines[:end]...)...)
+		tail = append(slices.Clone(lines[end]), tail...)
+	}
 
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
@@ -700,39 +833,65 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			mid = append(mid, offRows...)
 		}
 		mid = append(mid, doing[:min(now, len(doing))]...)
+		mid = append(mid, pointsHead...)
+		mid = append(mid, points[:pointCount]...)
 		mid = append(mid, plan...)
 		mid = append(mid, stepRows(stepCount)...)
 		mid = append(mid, notesAt(keep)...)
 		if keep <= 0 && count {
 			mid = append(mid, countRow()...)
 		}
+		mid = append(mid, closing...)
+		mid = append(mid, cost...)
 		if body >= 0 && body < len(mid) {
 			mid = mid[:body]
 		}
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then each note is cut to noteTextRows.
-	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
+	// first, from the ends; then the closing answers go down to one row; then his
+	// points, down to what they come to; then each note is cut to noteTextRows.
+	stepCount = max(a.PlanTotal, len(steps))
+	if len(build(summaryRows, len(doing), len(notes), false, -1)) > h {
+		cost = nil // the first thing to go
+	}
+	for ; stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
 	stepCount = 0
+	closing = closingRow(closing, muted)
+	for ; pointCount > 0; pointCount-- {
+		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+			return fit(out)
+		}
+	}
+	if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+		return fit(out)
+	}
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
-	// end down to the row that counts them, the summary, Now or the question,
+	// end down to the row that counts them, the closing answers, the summary, Now or the question,
 	// that row, then rows from just above the context.
 	for keep := len(notes); keep >= 1; keep-- {
 		if out := build(summaryRows, len(doing), keep, false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
+	closing = nil
 	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
+		if asks && c.now < len(doing) && len(pointsHead) > 0 {
+			pointsHead = nil // before any of what it asks
+			if out := build(1, len(doing), 0, true, -1); len(out) <= h {
+				return fit(out)
+			}
+		}
 		if out := build(c.sum, c.now, 0, true, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
+	pointsHead = firstCounts(pointsHead)
 	mid := len(build(1, 1, 0, false, -1)) - len(head) - len(tail)
 	for body := mid; body >= 0; body-- {
 		if out := build(1, 1, 0, false, body); len(out) <= h {
@@ -740,6 +899,26 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	return cutTo(fit(append(slices.Clone(head), tail...)), h)
+}
+
+// shareRows is groups cut to the room there is. When they take more than roomy
+// rows each goes down to its row in short, the last group first, and when that's
+// still more than tight they go altogether, the last first again.
+func shareRows(groups, short [][]styledLine, roomy, tight int) [][]styledLine {
+	groups = slices.Clone(groups)
+	total := 0
+	for _, g := range groups {
+		total += len(g)
+	}
+	for i := len(groups) - 1; i >= 0 && total > roomy; i-- {
+		total -= len(groups[i]) - len(short[i])
+		groups[i] = short[i]
+	}
+	for i := len(groups) - 1; i >= 0 && total > tight; i-- {
+		total -= len(groups[i])
+		groups[i] = nil
+	}
+	return groups
 }
 
 // cutTo is rows cut to h, from the end.

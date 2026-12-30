@@ -246,6 +246,8 @@ type Model struct {
 	slowTicking bool // harnessSlowMsg is on its way
 	newSeq      int
 	notice      string
+	holding     string // what closing something waits for (closingHeld), said until it's over
+	holdEsc     bool   // esc still closes it at once: nothing has been typed since
 
 	scroll scrollback // how far the focused tab is scrolled back
 	// parked is where the other panes of the split are scrolled back to, by
@@ -312,6 +314,8 @@ type Model struct {
 	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows
 	tabHist        *dropList                     // the tab history, while it shows
+	focusOn        *protocol.Focus               // the project focus mode is on, nil for off (focusmode.go)
+	focusLeft      *protocol.Focus               // the one this window has just left, until the server says so
 	opened         justOpened                    // what agents have just opened
 	plist          *pluginList                   // a plugin's list, while it shows
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
@@ -344,6 +348,8 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
+	awayOffer     *protocol.Away      // a time away to say so of, nil for none (away.go)
+	touched       bool                // A has pressed, clicked or pasted something in this window
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
 	past          pastInput           // what the message in hand is to rewinding (pastinput.go)
 	pastEnded     time.Time           // when rewinding ended by itself or didn't start, or what came since was dropped
@@ -368,6 +374,7 @@ type Model struct {
 
 	starting     bool   // no tabs have come yet (start.go)
 	startHarness bool   // the window opens on the main harness, once it has a size
+	startedOn    Float  // the float it opened on by itself, nil for none
 	startShell   string // or on this shell or pin, in its float
 
 	readReduce    func() bool // reads macOS Reduce motion
@@ -385,6 +392,17 @@ type Model struct {
 	snaps snapshots // the last lines of sessions not shown (snapshot.go)
 
 	overviewFilter int // the overview's filter, kept while the window lives
+
+	budgeting string // the project whose budget modeRename asks for, "" for a tab's name
+
+	// carrying is that modeRename asks when stopped sessions carry on, and
+	// carrySet when they do by project, unix seconds (see carryat.go).
+	carrying *carryAsk
+	carrySet map[string]int64
+
+	// finish is how the sessions asked to finish up are getting on, nil when
+	// none has been (see finishup.go).
+	finish *protocol.Finish
 
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
@@ -514,6 +532,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
+		m.touched = true
+		m.awayTouched()
 		m.active()
 	}
 	switch msg.(type) {
@@ -681,6 +701,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		if _, click := msg.(tea.MouseClickMsg); click {
+			m.movedOn()
+		}
 		at := msg.(tea.MouseMsg).Mouse()
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
@@ -692,6 +715,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
+		m.movedOn()
 		switch {
 		case m.link == linkReconnecting && m.keepForAgents(msg):
 		case m.link != linkUp:
@@ -793,6 +817,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		m.closingHeld("")                        // a new server waits for nothing
 		turned, want := m.turning != "", m.light // a toggle the old server may not have taken
 		m.turning = ""
 		light := m.light
@@ -810,6 +835,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
+		m.focusLeft = nil // the server may not have heard
+		m.awayAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.repoAsk = repoAsk{}
@@ -818,6 +845,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.askAgents() // the old server won't say
 		}
 		m.recordReconnected()
+		m.pointsReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()

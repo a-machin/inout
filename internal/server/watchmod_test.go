@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // modWatcher is the mod's own watcher running for a tab, with the inout a tab
@@ -21,9 +23,15 @@ type modWatcher struct {
 	t   *testing.T
 	in  io.Writer
 	out chan string
+	// leave closes the sockets it came to, as InOut does before it stops.
+	leave func()
 }
 
-func startMod(t *testing.T, srv *Server, tab, session string) *modWatcher {
+// modWays are the ways the mod can listen: on a stream, or by the process it
+// runs in a Claude that has none.
+var modWays = []string{"stream", "process"}
+
+func startMod(t *testing.T, srv *Server, tab, session, way string) *modWatcher {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -40,6 +48,7 @@ func startMod(t *testing.T, srv *Server, tab, session string) *modWatcher {
 	srv.wg.Add(1)
 	go srv.accept(ln)
 	t.Cleanup(func() { ln.Close() })
+	streams := takeStreams(t, srv, true)
 	dir := t.TempDir()
 	for _, f := range []string{"testdata/watchmod.mjs", "../claudeplugin/plugin/hooks/watch.ts"} {
 		b, err := os.ReadFile(f)
@@ -50,7 +59,7 @@ func startMod(t *testing.T, srv *Server, tab, session string) *modWatcher {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(node, filepath.Join(dir, "watchmod.mjs"), session)
+	cmd := exec.Command(node, filepath.Join(dir, "watchmod.mjs"), session, way)
 	cmd.Env = append(os.Environ(), "INOUT_SOCKET="+paths.Socket(), "INOUT_TAB_ID="+tab, "FLOATTERM_TAB_ID=")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
@@ -64,7 +73,7 @@ func startMod(t *testing.T, srv *Server, tab, session string) *modWatcher {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	m := &modWatcher{t: t, in: in, out: make(chan string, 16)}
+	m := &modWatcher{t: t, in: in, out: make(chan string, 16), leave: func() { ln.Close(); streams.Close() }}
 	go func() {
 		for sc := bufio.NewScanner(out); sc.Scan(); {
 			m.out <- sc.Text()
@@ -72,7 +81,22 @@ func startMod(t *testing.T, srv *Server, tab, session string) *modWatcher {
 	}()
 	t.Cleanup(func() { in.Close(); cmd.Process.Kill(); cmd.Wait() })
 	eventually(t, busy, "the mod's watcher", func() bool { return srv.watchers.has(tab) })
+	if by := watchedBy(srv, tab); by != way {
+		t.Fatalf("the mod listens by %s, want %s", by, way)
+	}
 	return m
+}
+
+// watchedBy is which of modWays tab's watcher is.
+func watchedBy(srv *Server, tab string) string {
+	srv.watchers.mu.Lock()
+	defer srv.watchers.mu.Unlock()
+	if w := srv.watchers.byTab[tab]; w == nil {
+		return "nothing"
+	} else if _, ok := w.c.(*stream); ok {
+		return "stream"
+	}
+	return "process"
 }
 
 // says waits for the next thing the mod does.
@@ -128,9 +152,15 @@ const (
 // back, replaced or queued again; when the turn ends Claude is given what is left,
 // once.
 func TestTheModGivesClaudeOnlyWhatInOutStillHas(t *testing.T) {
+	for _, way := range modWays {
+		t.Run(way, func(t *testing.T) { givesOnlyWhatInOutHas(t, way) })
+	}
+}
+
+func givesOnlyWhatInOutHas(t *testing.T, way string) {
 	srv, tab, msgs, _ := watchTab(t, "s1")
 	id := tab.Record.ID
-	m := startMod(t, srv, id, "s1")
+	m := startMod(t, srv, id, "s1", way)
 	m.turn("start")
 	send := func(did, text string) {
 		t.Helper()
@@ -173,9 +203,15 @@ func TestTheModGivesClaudeOnlyWhatInOutStillHas(t *testing.T) {
 // Whichever comes first, taking it back or the turn's end, what the plugin is told
 // is what happened.
 func TestTakingBackRacingTheMod(t *testing.T) {
+	for _, way := range modWays {
+		t.Run(way, func(t *testing.T) { takingBackRacing(t, way) })
+	}
+}
+
+func takingBackRacing(t *testing.T, way string) {
 	srv, tab, _, _ := watchTab(t, "s1")
 	id := tab.Record.ID
-	m := startMod(t, srv, id, "s1")
+	m := startMod(t, srv, id, "s1", way)
 	taken := 0
 	for i := range 12 {
 		did := string(rune('a' + i))
@@ -196,4 +232,83 @@ func TestTakingBackRacingTheMod(t *testing.T) {
 		}
 	}
 	t.Logf("taken back %d times of 12", taken)
+}
+
+// Its stream renewed under it, during turns and between them, the mod gives Claude
+// all it's sent, once each and in order, and hooks get none of it.
+func TestTheModAcrossRenewals(t *testing.T) {
+	shortStreams(t, 600, time.Hour) // five or so to a stream
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	m := startMod(t, srv, id, "s1", "stream")
+	for round := range 4 {
+		during := round%2 == 0
+		if during {
+			m.turn("start")
+		}
+		var want []string
+		for i := range 4 {
+			did := string(rune('a'+round)) + string(rune('0'+i))
+			text := did + strings.Repeat(".", 60)
+			if got := deliver(t, srv, id, did, text, "s1", true); got != withMod {
+				t.Fatalf("%s: %s", did, got)
+			}
+			want = append(want, "gave "+text)
+			hookGets(t, srv, tab, "s1", "")
+		}
+		if during {
+			m.turn("end")
+		}
+		for _, text := range want {
+			m.says(text)
+		}
+	}
+	m.nothing()
+}
+
+// InOut going away and coming back with nothing remembered, while the mod holds
+// one through a turn: its plugin sends it again, and Claude is given it once, by
+// stream still.
+func TestTheModAcrossARestart(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(testSettings)
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts, "")
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	ts.update(id, func(r *store.TabRecord) bool { r.ClaudeSession = "s1"; return true })
+	m := startMod(t, srv, id, "s1", "stream")
+	m.turn("start")
+	deliver(t, srv, id, "a", "held through it", "s1", true)
+	m.nothing()
+	m.leave()
+	srv.close()
+	os.Remove(paths.Socket())
+
+	again := newServer(ts, "")
+	t.Cleanup(again.close)
+	again.watchersBack = time.Now().Add(watcherWait)
+	ln, err := net.Listen("unix", paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	again.wg.Add(1)
+	go again.accept(ln)
+	takeStreams(t, again, true)
+	deliver(t, again, id, "a", "held through it", "s1", true)
+	deliver(t, again, id, "b", "sent since", "s1", true)
+	hookGets(t, again, tab, "s1", "")
+	eventually(t, busy, "the mod to come back", func() bool { return again.watchers.has(id) })
+	if by := watchedBy(again, id); by != "stream" {
+		t.Errorf("it came back by %s", by)
+	}
+	m.nothing()
+	m.turn("end")
+	m.says("gave held through it")
+	m.says("gave sent since")
+	m.nothing()
 }

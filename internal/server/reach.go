@@ -70,7 +70,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 				why = untypable(tab, text)
 			}
 			if why != nil {
-				err = fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), why)
+				err = fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), why)
 			}
 		}
 		if err != nil {
@@ -79,7 +79,7 @@ func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err erro
 		}
 		held, err := in.typeText(s, text, enter)
 		if err != nil {
-			done <- answer{err: fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), err)}
+			done <- answer{err: fmt.Errorf("%s %w, so nothing was typed", s.calledTab(id), err)}
 			return
 		}
 		done <- answer{noEnter: held}
@@ -263,12 +263,16 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 	}
 	if confirmed == "" {
 		if why := s.closeHeld(id, openedBy(from, tab.Record)); why != nil {
-			return "", fmt.Errorf("tab %s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.numberOf(id), why)
+			return "", fmt.Errorf("%s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.calledTab(id), why)
 		}
 	}
-	s.acted(caller, id, "closed", confirmed) // while its record is there
-	answer := s.closesMain(tab.Record)
-	s.tabs.CloseFor(id, s.closedBy(caller))
+	answer := "ok"
+	if s.closeSoon(id, s.closedBy(caller), nil, false, func() {
+		s.acted(caller, id, "closed", confirmed) // while its record is there
+		answer = s.closesMain(tab.Record)
+	}) {
+		return "closing: it's giving its closing answers first, which takes a minute at most. It stays open if the user gives it something else to do meanwhile", nil
+	}
 	if !tab.Record.InBar() || ownKind(tab.Record) {
 		return "closed, and Closed tabs doesn't keep this kind of tab, so it can't be reopened from there", nil
 	}

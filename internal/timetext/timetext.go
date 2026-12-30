@@ -40,6 +40,23 @@ func Day(t time.Time) string { return t.Format("2 Jan") }
 // DayTime is both: 2 Jan 15:04.
 func DayTime(t time.Time) string { return Day(t) + " " + Time(t) }
 
+// Soon is when t is, which is still to come, as now sees it: 15:04, tomorrow
+// 15:04 or Mon 2 Jan 15:04.
+func Soon(t, now time.Time) string {
+	t = t.In(now.Location())
+	is := func(days int) bool {
+		// Noon, as a day can start or end an hour out when the clocks change.
+		return t.Format(time.DateOnly) == time.Date(now.Year(), now.Month(), now.Day()+days, 12, 0, 0, 0, now.Location()).Format(time.DateOnly)
+	}
+	switch {
+	case is(0):
+		return Time(t)
+	case is(1):
+		return "tomorrow " + Time(t)
+	}
+	return t.Format("Mon ") + DayTime(t)
+}
+
 // Column is Time, and DayColumn DayTime, as wide whatever the time is, for a
 // column of them.
 func Column(t time.Time) string { return Pad(Time(t)) }

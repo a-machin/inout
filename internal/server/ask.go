@@ -10,7 +10,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,6 +104,9 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	}
 	if a.Title == "" || a.Yes == "" {
 		return "", errors.New("ask needs a title and what yes does")
+	}
+	if of, ok := s.pluginProgram(pid); ok && m.Caller != "" {
+		return "", notForPlugin(of, m.Op)
 	}
 	return s.put(a, m.Caller, pid, gone)
 }
@@ -277,7 +279,7 @@ func (s *Server) whoAsks(pid int) string {
 	if !ok {
 		return "a program outside InOut's tabs"
 	}
-	return fmt.Sprintf("%s, tab %s", claude.OneLine(r.Name), s.numberOf(id))
+	return tabTitle(r) + s.andNumber(id)
 }
 
 // usersOwn is whether the command process pid runs is the user's own doing: one

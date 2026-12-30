@@ -26,14 +26,15 @@ func init() {
 		protocol.TypeHistory, protocol.TypeRewind, protocol.TypeNew, protocol.TypeClose, protocol.TypeRename, protocol.TypeMove, protocol.TypeRestart,
 		protocol.TypeShutdown, protocol.TypeReload, protocol.TypeReloadAll, protocol.TypePick, protocol.TypePopupAnswer,
 		protocol.TypeCommand, protocol.TypePanel, protocol.TypeDock, protocol.TypeNotifications, protocol.TypePin, protocol.TypeUnpin,
-		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen,
+		protocol.TypeClearAgentNotes, protocol.TypeRecord, protocol.TypePoints, protocol.TypePointsDismiss, protocol.TypeImprove, protocol.TypeActive, protocol.TypeReopen,
 		protocol.TypeFind, protocol.TypeFinished, protocol.TypeClosedTabs, protocol.TypeSettingsChanged, protocol.TypeProject, protocol.TypeNext,
 		protocol.TypePrevious, protocol.TypeGoToNumber, protocol.TypeMoveTab, protocol.TypeNewProject, protocol.TypeArchiveProject,
 		protocol.TypeRestoreProject, protocol.TypeRepoHome, protocol.TypeRenameProject, protocol.TypeHarness, protocol.TypeForum,
-		protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
+		protocol.TypeForumSeen, protocol.TypeForumAll, protocol.TypeAway, protocol.TypeBoard, protocol.TypeNotes, protocol.TypeSpaceTab,
 		protocol.TypeSpace, protocol.TypeSpaceHide, protocol.TypeUncover, protocol.TypeEscUnused, protocol.TypeEscUsed,
 		protocol.TypeListRows, protocol.TypeListClose, protocol.TypeListChosen, protocol.TypeListOpened, protocol.TypeInputAnswer,
-		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn,
+		protocol.TypeSide, protocol.TypeSideClose, protocol.TypeSplits, protocol.TypeShell, protocol.TypeAgents, protocol.TypeThemeSide, protocol.TypeProjectSet, protocol.TypeAct, protocol.TypeCarryOn, protocol.TypeEndWaits, protocol.TypeFocusMode,
+		protocol.TypeClosing, protocol.TypeClosingHold, protocol.TypeFinishUp, protocol.TypeFinishLook, protocol.TypeFinishUndo, protocol.TypeCarryAt,
 	} {
 		fromWindows[t] = true
 	}

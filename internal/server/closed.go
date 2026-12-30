@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -151,7 +150,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
+		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, ClosingAnswers: r.ClosingAnswers,
 		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
 	}
 }
@@ -517,7 +516,7 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.reopened(got)
 	if r := got.Tab.Record; r.FloatShell {
 		// No tab comes for the window to wait for.
-		c.fail(m.ID, "That conversation is open in the shell "+claude.OneLine(r.Name))
+		c.fail(m.ID, "That conversation is open in the shell "+tabTitle(r))
 		c.showShell(r)
 		return
 	}

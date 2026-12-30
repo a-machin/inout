@@ -36,6 +36,9 @@ type Screen struct {
 	cut []cutRow
 	// rotateCuts is scratch space, as rotateUsed is.
 	rotateCuts []cutRow
+	// hidden is what was on the main screen while the alternate one is on
+	// show (InOut patch, see hidden.go).
+	hidden hiddenRows
 }
 
 // NewScreen creates a new screen.

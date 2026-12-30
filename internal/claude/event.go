@@ -6,6 +6,9 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/sameplace"
 )
 
 // Event is one Claude Code hook event, cut down to what InOut uses. Running
@@ -26,10 +29,30 @@ type Event struct {
 	// Command is the shell command a PreToolUse is about to run. It's for
 	// inout hook alone and is never sent on.
 	Command string `json:"-"`
+	// Input is what an Edit or Write is about to do to a file. Like Command
+	// it's never sent on: inout hook works Edit out from it.
+	Input *EditInput `json:"-"`
+	// Edit is where in the file that is, for the server to look for another
+	// session's changes there.
+	Edit *Edit `json:",omitempty"`
 	// Error is the kind of error a StopFailure ended its turn on, and
 	// LastMessage what Claude said last, which then says what went wrong.
 	Error       string
 	LastMessage string
+	// Reply is Claude's last reply as its turn ends on a Stop. It's for the file
+	// a session asked to finish up leaves (the server's finishleft.go), the
+	// answers to the closing questions (closing.go), and ticking off the points
+	// of a message (points.go), which keeps what was said of each. The whole of
+	// it is kept nowhere else.
+	Reply string `json:",omitempty"`
+	// Changed is that the tool a PostToolUse is about changed a file or made a
+	// commit.
+	Changed bool `json:",omitempty"`
+	// Closing and Answered are what Effect says of it. The server sets them.
+	Closing  bool `json:"-"`
+	Answered bool `json:"-"`
+	// Asked is when an Answered turn began.
+	Asked time.Time `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
@@ -39,8 +62,27 @@ type Event struct {
 	AgentID string
 }
 
+// EditInput is an Edit's or Write's own input. Content is the whole new file,
+// for a Write; an Edit puts New in place of Old, everywhere with All.
+type EditInput struct {
+	File     string
+	Old, New string
+	All      bool
+	Content  *string
+}
+
+// Edit is a file about to be edited, and the lines of it as it is now that
+// will change, none for a new file.
+type Edit struct {
+	File  string           `json:"file"`
+	Spans []sameplace.Span `json:"spans,omitempty"`
+}
+
 // SummaryLength is the most characters ToolSummary keeps, "…" included.
 const SummaryLength = 40
+
+// replyLength is the most characters Reply keeps.
+const replyLength = 12000
 
 // text is a payload field read as text: a string as it is, a number as
 // written, anything else (an object, null) as empty. A field of an
@@ -87,6 +129,19 @@ type toolInput struct {
 	Command     text `json:"command"`
 	Description text `json:"description"`
 	FilePath    text `json:"file_path"`
+	OldString   text `json:"old_string"`
+	NewString   text `json:"new_string"`
+	ReplaceAll  flag `json:"replace_all"`
+	Content     text `json:"content"`
+}
+
+// flag is a payload field read as true or false: true, or the word as text.
+// Anything else is false.
+type flag bool
+
+func (f *flag) UnmarshalJSON(data []byte) error {
+	*f = string(data) == "true" || string(data) == `"true"`
+	return nil
 }
 
 // ParseEvent reads one hook event's JSON from r.
@@ -117,6 +172,23 @@ func ParseEvent(r io.Reader) (Event, error) {
 	if e.Name == "PreToolUse" && (e.ToolName == "Bash" || e.ToolName == "Monitor") {
 		e.Command = string(input.Command)
 	}
+	if file := string(input.FilePath); e.Name == "PreToolUse" && file != "" {
+		switch e.ToolName {
+		case "Edit":
+			e.Input = &EditInput{File: file, Old: string(input.OldString), New: string(input.NewString), All: bool(input.ReplaceAll)}
+		case "Write":
+			content := string(input.Content)
+			e.Input = &EditInput{File: file, Content: &content}
+		}
+	}
+	if e.Name == "PostToolUse" {
+		switch e.ToolName {
+		case "Edit", "Write", "MultiEdit", "NotebookEdit":
+			e.Changed = true
+		case "Bash":
+			e.Changed = strings.Contains(string(input.Command), "git commit")
+		}
+	}
 	switch e.ToolName {
 	case "Bash":
 		summary := string(input.Description)
@@ -132,6 +204,9 @@ func ParseEvent(r io.Reader) (Event, error) {
 	// Only here: after a Stop it's the whole of Claude's last reply.
 	if e.Name == "StopFailure" {
 		e.Error, e.LastMessage = string(p.Error), string(p.LastMessage)
+	}
+	if e.Name == "Stop" {
+		e.Reply = cutWords(string(p.LastMessage), replyLength)
 	}
 	e.Running = running(p.BackgroundTasks)
 	return e, nil
@@ -209,4 +284,15 @@ func cut(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// cutWords is cut, less the word it cuts through: half a key can't be told
+// from any other text.
+func cutWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	s = string(r[:n-2])
+	return s[:strings.LastIndexAny(s, " \t\n")+1] + "\n…"
 }

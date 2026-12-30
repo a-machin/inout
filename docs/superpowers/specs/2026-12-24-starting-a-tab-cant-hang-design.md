@@ -38,3 +38,5 @@ The longest ordinary start seen was 1.2 s, at a load of 19 to 30.
 Other programs the server runs (plugins, `ps`, `osascript`, `git worktree add`) can still wait for ever on a stuck start, but only the work that asked for them waits. A frozen copy of one of those stays until a tab, the server or `git` is also held up. If the server crashed meanwhile, that copy could keep the next one out, as it has the lock file open. This is worked out from the code, not tried.
 
 A new tab is only refused in the window that's still waiting for one. A second window, or an agent that asks again after its own 10 s, can end up with two.
+
+If every program is ended before the holders that keep them, as when the Mac shuts down, Claude tabs still close and go to the tab history. That's on purpose: from InOut's side their programs ended.

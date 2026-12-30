@@ -6,7 +6,8 @@ package server
 // in another tab is refused. Some can't be told: tmux and screen run their
 // programs apart from the tab, as does whatever has cut itself off from it.
 // The user is asked about each of those once, and the answer holds until that
-// program ends.
+// program ends. A plugin's own program is in no tab, and InOut knows it
+// (plugincalls.go).
 
 import (
 	"cmp"
@@ -168,6 +169,10 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	if m.Caller == "" || slices.Contains(anyTab, m.Op) {
 		return nil
 	}
+	pid := peerPID(conn)
+	if of, ok := s.pluginProgram(pid); ok {
+		return notForPlugin(of, m.Op)
+	}
 	// After a restart its program can call before its tab is back.
 	for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(m.Caller) && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)
@@ -181,7 +186,6 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 		}
 		return nil
 	}
-	pid := peerPID(conn)
 	// A reload's new program can call before it's known to be the tab's.
 	for until := time.Now().Add(hookReturnWait); s.tabs.restarting(m.Caller) && s.tabOf(pid) == "" && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)
@@ -208,14 +212,14 @@ func (s *Server) placeCaller(pid int, id string) error {
 		return nil
 	}
 	if in != "" {
-		return fmt.Errorf("this call says it's from tab %s, but it came from a program running in tab %s, so nothing was done", s.numberOf(id), s.numberOf(in))
+		return fmt.Errorf("this call says it's from %s, but it came from a program running in %s, so nothing was done", s.calledTab(id), s.calledTab(in))
 	}
 	top := apartTop(pid)
 	started := startedAt(top)
 	if started == 0 {
 		return unplaced{errors.New("InOut can't see which program this came from, so it can't tell which tab it's in, and nothing was done"), ""}
 	}
-	cantTell := fmt.Sprintf("InOut can't tell whether this program is running in tab %s, as it says", s.numberOf(id))
+	cantTell := fmt.Sprintf("InOut can't tell whether this program is running in %s, as it says", s.calledTab(id))
 	if top == pid && proc.Name(pid) == "inout" {
 		// It's over as soon as it's answered, so a yes would come too late.
 		return unplaced{errors.New(cantTell + ", as what started it has gone, so nothing was done"), ""}
