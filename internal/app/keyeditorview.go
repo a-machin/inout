@@ -383,7 +383,9 @@ func (e *keyEditor) lines(m *Model, w, h int) []keyLine {
 			}})
 			at = 21
 		}
-		end.text += muted.Render(ansi.Truncate(" or esc, which can't be a key itself", max(w-at, 0), "…"))
+		if or := " or esc, which can't be a key itself"; ansi.StringWidth(or) <= w-at { // the bottom bar has esc
+			end.text += muted.Render(or)
+		}
 		out = append(out, end)
 	case keyAsk:
 		say(e.ask.title, text.Bold(true), 0)
