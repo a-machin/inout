@@ -119,7 +119,7 @@ func TestTheSymbolFitsANarrowPane(t *testing.T) {
 	})
 	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 42, H: 10}}), "\n")
 	row := ansi.Strip(top)
-	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● Top level › a long") || !strings.Contains(row, "… ") {
+	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● a long title") || !strings.Contains(row, "… ") {
 		t.Errorf("the top edge is %d wide: %q", ansi.StringWidth(row), row)
 	}
 }

@@ -81,6 +81,7 @@ const (
 	modePluginPopup               // a plugin's popup shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
+	modeOpened                    // the list of what agents have just opened shows (opened.go)
 	modePluginList                // a plugin's list shows
 	modePluginInput               // a plugin's text field shows
 	modeProjectPicker             // the project picker shows
@@ -306,6 +307,7 @@ type Model struct {
 	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows
 	tabHist        *dropList                     // the tab history, while it shows
+	opened         justOpened                    // what agents have just opened
 	plist          *pluginList                   // a plugin's list, while it shows
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title
@@ -631,7 +633,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -682,7 +684,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			m.askTyped() // only an answer takes it away, and a paste isn't one
@@ -738,6 +740,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.shell.list.forumTabs(m)
 			m.shell.list.pickersTabs(m)
 		}
+		if m.opened.tick {
+			cmds = append(cmds, m.openedTick())
+		}
 		if m.toastNew {
 			m.toastNew = false
 			if m.toast != nil {
@@ -785,6 +790,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
+		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
@@ -848,6 +854,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.linkOpened(msg)
 	case toastGoneMsg:
 		return m.toastGone(msg.seq)
+	case openedGoneMsg:
+		m.openedGone(msg.seq)
 	case toastFadeMsg:
 		return m.toastFade(msg.seq)
 	case motionTickMsg:
@@ -1207,10 +1215,11 @@ func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.p
 // the time it has been at it goes up.
 type workingTickMsg struct{}
 
-// anyWorking reports whether some tab's Claude is working.
+// anyWorking reports whether some tab's Claude is working, or a command in a
+// shell that says for how long.
 func (m *Model) anyWorking() bool {
 	for _, tab := range m.allTabs {
-		if tab.State == "working" {
+		if tab.State == "working" || shellRunning(tab) {
 			return true
 		}
 	}

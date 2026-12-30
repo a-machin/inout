@@ -482,10 +482,13 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 				head = append(head, plain(ask, questionRows, purple)...)
 			}
 		}
-		if c := runningCommand(t); c != "" {
+		run := shellRun(t)
+		if c := runningCommand(t); c != "" && (run == nil || !run.Ended) {
 			head = append(head, styledLine{{text: "$ " + c, style: text}})
 		}
-		if ran := cleanWhole(t.RanBefore); ran != "" {
+		if run != nil {
+			head = append(head, shellRunLine(th, run, f.Now))
+		} else if ran := cleanWhole(t.RanBefore); ran != "" {
 			head = append(head, styledLine{{text: "Last ran: ", style: muted}, {text: ran, style: text}})
 		}
 		if t.Cwd != "" {
