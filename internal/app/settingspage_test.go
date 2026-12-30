@@ -226,3 +226,18 @@ func TestShowSaysCoveredUnderSettings(t *testing.T) {
 		t.Fatalf("settings closed: %+v", s)
 	}
 }
+
+// While finding, the groups with nothing found are dimmed.
+func TestGroupsWithNothingFoundAreDimmed(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	draw := func(name string) string { return h.m.placeGroupRow(placeGroupLine{group: name}, 30) }
+	was, keysWas := draw("Notifications"), draw("Keys")
+	h.press("/")
+	typeText(h, "wheel")
+	if draw("Notifications") == was {
+		t.Error("a group with nothing found looks as it did")
+	}
+	if draw("Keys") != keysWas {
+		t.Error("the group it's in is dimmed")
+	}
+}

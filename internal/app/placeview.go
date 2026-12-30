@@ -249,6 +249,9 @@ func (m *Model) placeGroupRow(g placeGroupLine, w int) string {
 		base = base.Background(t.Open)
 		text, mark = base.Foreground(t.Focus).Bold(true), yoursMark
 	}
+	if p.finding() && !slices.ContainsFunc(p.list, func(l placeLine) bool { return l.row >= 0 && groupOf(p.rows[l.row]) == g.group }) {
+		text = base.Foreground(t.Muted)
+	}
 	left := base.Foreground(t.Focus).Render(mark)
 	if g.group == groupProject {
 		name = cleanWhole(m.projectName(p.here))
