@@ -6,6 +6,7 @@ package settingslog
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -96,7 +97,8 @@ func (c *Change) setMoves(ms []settings.Move) { c.Move, c.With = ms[0], slices.C
 // is nil), with whatever is in With, and adds the change to the list in log,
 // From being what the file had just before. The caller has checked the value.
 // When the file has it already nothing is written or noted, and the Change
-// has no ID. A project's agent takes the model chosen for the one before it
+// has no ID. It's in the list first, so a stop between the two loses no undo
+// (see making). A project's agent takes the model chosen for the one before it
 // out, unless With has a model.
 func Make(file, log string, c Change) (Change, error) {
 	ms := c.moves()
@@ -118,32 +120,168 @@ func Make(file, log string, c Change) (Change, error) {
 		if agent && !given && settings.SameValue(now, ms[0].To) {
 			return nil // the model is still that agent's
 		}
+		as, isNoted := c, false
+		var missed error // why it isn't in the list
+		note := func(made []settings.Move) error {
+			if agent && !slices.ContainsFunc(made, isModel) {
+				// Noted as it was, so the agent isn't put back under a model
+				// chosen since.
+				m := ms[slices.IndexFunc(ms, isModel)]
+				made = append(made, settings.Move{Name: m.Name, From: m.To, To: m.To})
+			}
+			as.setMoves(made)
+			as, missed = notedFirst(file, log, as)
+			isNoted = missed == nil
+			if missed != nil && c.Backable { // there'd be no undo
+				return fmt.Errorf("undo couldn't bring it back, so nothing was changed: %v", missed)
+			}
+			return nil
+		}
 		var made []settings.Move
 		if c.Backable {
-			made, err = settings.PutBackable(file, ms, func(m settings.Move, had []json.RawMessage) bool { return Returns(m, had, c.Declared) })
+			made, err = settings.PutBackable(file, ms, func(m settings.Move, had []json.RawMessage) bool { return Returns(m, had, c.Declared) }, note)
 		} else {
-			made, err = settings.Put(file, ms)
+			made, err = settings.Put(file, ms, note)
+		}
+		if isNoted {
+			ended(log, err == nil)
 		}
 		if err != nil || len(made) == 0 {
 			return err
 		}
-		if agent && !slices.ContainsFunc(made, isModel) {
-			// Noted as it was, so the agent isn't put back under a model
-			// chosen since.
-			m := ms[slices.IndexFunc(ms, isModel)]
-			made = append(made, settings.Move{Name: m.Name, From: m.To, To: m.To})
-		}
-		c.setMoves(made)
-		c, err = noted(log, c)
-		if err != nil && c.Backable {
-			// It isn't in the list, so there's no undo: it goes back now.
-			if settings.Swap(file, backwards(made)) == nil {
-				return fmt.Errorf("undo couldn't bring it back, so nothing was changed: %v", err)
-			}
-		}
-		return err
+		c = as
+		return missed
 	})
 	return c, err
+}
+
+// making is a change that's in the list and perhaps not in its settings file
+// yet. It's kept beside the list from before the change is noted until it has
+// been made, so when InOut is stopped in between, what comes next can tell
+// whether it ever was.
+type making struct {
+	ID   string `json:"id"`
+	File string `json:"file"`
+	// From is a sum of what each setting was, as a value may be a password.
+	From map[string]string `json:"from"`
+	// Was is the line the change's took the place of, as a step of it.
+	Was []byte `json:"was,omitempty"`
+	// Oldest is what the list, full, drops for it.
+	Oldest []byte `json:"oldest,omitempty"`
+}
+
+func makingFile(log string) string { return log + ".making" }
+
+// sumOf is a sum of raw, the same however it's spaced, "" for no value.
+func sumOf(raw json.RawMessage) string {
+	if raw == nil {
+		return ""
+	}
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&v) == nil {
+		if same, err := json.Marshal(v); err == nil {
+			raw = same
+		}
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// notedFirst is noted for a change about to be made in the settings file. When
+// it has no error, ended has to be called once it's known whether it was.
+func notedFirst(file, log string, c Change) (Change, error) {
+	from := map[string]string{}
+	for _, m := range c.moves() {
+		from[m.Name] = sumOf(m.From)
+	}
+	c, err := noted(log, c, func(id string, was []byte) error {
+		m := making{ID: id, File: file, From: from, Was: was}
+		if was == nil {
+			had, err := os.ReadFile(log)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			lines := slices.Collect(bytes.Lines(had))
+			m.Oldest = bytes.Join(lines[:max(len(lines)+1-kept, 0)], nil)
+		}
+		data, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		return write(makingFile(log), data)
+	})
+	if err != nil {
+		ended(log, false)
+	}
+	return c, err
+}
+
+// ended is the end of the change notedFirst noted: made, or not, and then it's
+// taken out of the list, with nothing else touched.
+func ended(log string, made bool) {
+	if m, ok := beingMade(log); ok && !made && takeOut(log, m) != nil {
+		return // the next to have the list tries again
+	}
+	_ = os.Remove(makingFile(log)) // one that stays is looked at again, and then the file has the change
+}
+
+func beingMade(log string) (m making, ok bool) {
+	data, err := os.ReadFile(makingFile(log))
+	return m, err == nil && json.Unmarshal(data, &m) == nil && m.ID != ""
+}
+
+// takeOut takes m's change out of the list, or puts back the one it was a step
+// of.
+func takeOut(log string, m making) error {
+	data, err := os.ReadFile(log)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var out []byte
+	for line := range bytes.Lines(data) {
+		var c Change
+		if json.Unmarshal(line, &c) == nil && c.ID == m.ID {
+			line = m.Was
+			out = slices.Concat(m.Oldest, out)
+		}
+		out = append(out, line...)
+	}
+	if bytes.Equal(out, data) {
+		return nil
+	}
+	return write(log, out)
+}
+
+// settle ends a change that InOut was stopped in the middle of: it was never
+// made when each setting is still what it was. The list must be locked.
+func settle(log string) {
+	if _, err := os.Stat(makingFile(log)); err != nil {
+		return
+	}
+	m, _ := beingMade(log)
+	made := false
+	for name, was := range m.From {
+		now, err := settings.RawValue(m.File, name)
+		if err != nil {
+			return // it can't be told until the file can be read
+		}
+		made = made || sumOf(now) != was
+	}
+	ended(log, made)
+}
+
+// Settle has the list in log right again as InOut starts, when it was stopped
+// between noting a change and making it: one that never happened is taken out.
+func Settle(log string) error {
+	if _, err := os.Stat(makingFile(log)); err != nil {
+		return nil
+	}
+	return locked(log, func() error { return nil })
 }
 
 // backwards is moves from what each is to back to what it was from.
@@ -251,24 +389,27 @@ func named(m *settings.Move) error {
 func Record(log string, c Change) (Change, error) {
 	c.Recorded = true
 	err := locked(log, func() (err error) {
-		c, err = noted(log, c)
+		c, err = noted(log, c, func(string, []byte) error { return nil })
 		return err
 	})
 	return c, err
 }
 
 // noted adds c to the list, less its values when one could be a password or
-// key. The list must be locked.
-func noted(log string, c Change) (Change, error) {
+// key. before is called just before, with its ID and the line it takes the
+// place of, nil for none, and an error of its stops that. The list must be
+// locked.
+func noted(log string, c Change, before func(id string, was []byte) error) (Change, error) {
 	id := make([]byte, 8)
 	rand.Read(id)
 	c.ID, c.At, c.Undone = hex.EncodeToString(id), time.Now(), false
 	put := add
+	var was []byte
 	ms := c.moves()
 	secret := slices.ContainsFunc(ms, func(m settings.Move) bool { return !Keeps(m, c.Declared) })
 	if !secret && !c.Backable { // joined, either would lose the values just before it
-		if one, ok := joined(log, c); ok {
-			c, put = one, replace
+		if one, last, ok := joined(log, c); ok {
+			c, put, was = one, replace, last
 		}
 	}
 	if secret {
@@ -282,6 +423,9 @@ func noted(log string, c Change) (Change, error) {
 	enc := json.NewEncoder(&line)
 	enc.SetEscapeHTML(false) // an undo writes the text as it was
 	err := enc.Encode(c)
+	if err == nil {
+		err = before(c.ID, was)
+	}
 	if err == nil {
 		err = put(log, line.Bytes())
 	}
@@ -319,38 +463,39 @@ func orDefault(name string, raw json.RawMessage, declared settings.PluginSetting
 // joined is c as one change with the last in the list, when it's the person's
 // next step from there: the earlier one's ID, from what that was from to what c
 // is to. One that comes back to where it started is a change by itself, so
-// there's always something to undo.
-func joined(log string, c Change) (Change, bool) {
+// there's always something to undo. was is that last one's line.
+func joined(log string, c Change) (one Change, was []byte, ok bool) {
 	data, err := os.ReadFile(log)
 	if err != nil {
-		return c, false
+		return c, nil, false
 	}
 	var last Change
 	data = bytes.TrimRight(data, "\n")
-	if json.Unmarshal(data[bytes.LastIndexByte(data, '\n')+1:], &last) != nil || last.ID == "" {
-		return c, false
+	was = append(slices.Clone(data[bytes.LastIndexByte(data, '\n')+1:]), '\n')
+	if json.Unmarshal(was, &last) != nil || last.ID == "" {
+		return c, nil, false
 	}
 	person := c.By == "" && c.Tab == "" && last.By == "" && last.Tab == ""
 	if ago := c.At.Sub(last.At); !person || ago < 0 || ago >= stepsWithin || c.Project != last.Project || c.Recorded != last.Recorded ||
 		c.Undoes != "" || last.Undoes != "" || last.Hidden {
-		return c, false
+		return c, nil, false
 	}
-	was, is := last.moves(), c.moves()
-	if len(was) != len(is) {
-		return c, false
+	from, is := last.moves(), c.moves()
+	if len(from) != len(is) {
+		return c, nil, false
 	}
 	for i := range is {
-		if was[i].Name != is[i].Name || table(is[i].Name) || !settings.SameValue(was[i].To, is[i].From) {
-			return c, false
+		if from[i].Name != is[i].Name || table(is[i].Name) || !settings.SameValue(from[i].To, is[i].From) {
+			return c, nil, false
 		}
-		is[i].From = was[i].From
+		is[i].From = from[i].From
 	}
 	if settings.SameValue(is[0].From, is[0].To) || c.Project == "" && settings.SameValue(orDefault(is[0].Name, is[0].From, c.Declared), orDefault(is[0].Name, is[0].To, c.Declared)) {
-		return c, false
+		return c, nil, false
 	}
 	c.ID = last.ID
 	c.setMoves(is)
-	return c, true
+	return c, was, true
 }
 
 // replace puts line in place of the last in the list.
@@ -394,7 +539,7 @@ func add(log string, line []byte) error {
 		return err
 	}
 	_, err = f.Write(line)
-	return errors.Join(err, f.Close())
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 // Changes is the last n changes in log, newest first, or all there are for 0.
@@ -495,16 +640,26 @@ func undone(file, log string, ask Change, leave ...string) (Change, error) {
 	if len(back) == 0 {
 		return Change{}, errors.New("none of it can be put back")
 	}
-	if err := settings.Swap(file, back); err != nil {
+	u := Change{By: ask.By, Tab: ask.Tab, Project: c.Project, Undoes: id, Declared: ask.Declared}
+	u.setMoves(back)
+	isNoted := false
+	var missed error
+	err = settings.Swap(file, back, func() error {
+		u, missed = notedFirst(file, log, u)
+		isNoted = missed == nil
+		return nil
+	})
+	if isNoted {
+		ended(log, err == nil)
+	}
+	if err != nil {
 		var moved *settings.MovedOn
 		if errors.As(err, &moved) {
 			return Change{}, &Since{moved.Name, lastOf(changes[:at], c.Project, moved)}
 		}
 		return Change{}, err
 	}
-	u := Change{By: ask.By, Tab: ask.Tab, Project: c.Project, Undoes: id, Declared: ask.Declared}
-	u.setMoves(back)
-	return noted(log, u)
+	return u, missed
 }
 
 // lastOf is the newest of changes that left project's setting as moved says it
@@ -544,5 +699,6 @@ func locked(log string, do func() error) error {
 	if err := settings.Lock(f); err != nil {
 		return err
 	}
+	settle(log)
 	return do()
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
@@ -94,6 +95,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		return err
 	}
 	log.Printf("server: version %s listening on %s", version, socket)
+	if err := settingslog.Settle(paths.SettingChanges()); err != nil {
+		log.Printf("server: the list of changes to settings: %v", err)
+	}
 	// The systemd scope is made before any holder starts, so holders (which
 	// restore starts for saved tabs) are in it and outlive the terminal.
 	notify, closeBus := desktopNotify()
