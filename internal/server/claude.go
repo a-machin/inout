@@ -115,7 +115,7 @@ func (s *Server) registerClaudeCalls() {
 		if line == "" {
 			return s.clearFlag(caller, caller)
 		}
-		return s.look(caller, line, false)
+		return s.lookStuck(caller, line, false)
 	}
 	s.calls["offer"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a offerArgs
@@ -737,7 +737,7 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		c := r.Claude
 		// A flag that A has seen is out, but the Session block goes on saying
 		// it until LookCleared.
-		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
+		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) && c.Stuck == "" {
 			return false
 		}
 		own, told := c.Flags()
@@ -759,6 +759,9 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 		next.LookFlagged = false
 		if told == "" {
 			next.LookCleared = time.Now()
+			next.Unstick()
+		} else if next.Stuck != "" {
+			next.FlagStuck(told, next.StuckAt)
 		}
 		r.Claude = &next
 		return true

@@ -76,6 +76,14 @@ type Session struct {
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+	// Stuck is the flag it can't go on past and StuckAt when it was raised,
+	// until the user answers or a session settles it. Unlike Look it stays when they
+	// go to the tab. StuckDone is that they dismissed the card about it.
+	// UserPromptAt is when they last prompted it, and no agent did.
+	Stuck        string    `json:"stuck,omitempty"`
+	StuckAt      time.Time `json:"stuckAt,omitzero"`
+	StuckDone    bool      `json:"stuckDone,omitempty"`
+	UserPromptAt time.Time `json:"userPromptAt,omitzero"`
 	// WorkFrom is the first prompt since the session was last asked its closing
 	// questions, and Changed that it has changed a file or committed since.
 	// Closing is when it was asked, while it answers: until then it stays Done,
@@ -172,6 +180,17 @@ func (s *Session) SetFlags(own, told string) {
 	}
 	s.Look += own
 }
+
+// FlagStuck has s stuck on line, from now. The same line again is the same
+// question, dismissed if it was.
+func (s *Session) FlagStuck(line string, now time.Time) {
+	if s.Stuck != line {
+		s.Stuck, s.StuckAt, s.StuckDone = line, now, false
+	}
+}
+
+// Unstick has s stuck on nothing.
+func (s *Session) Unstick() { s.Stuck, s.StuckAt, s.StuckDone = "", time.Time{}, false }
 
 // TurnOver reports whether s has finished its turn: it is done, or only
 // what it left in the background is still going, or it was started again and
@@ -300,6 +319,8 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		if e.Source == "clear" || before != "" && s.ID != before {
 			s.ClearInChat() // another conversation
+			s.Unstick()
+			s.UserPromptAt = time.Time{}
 		}
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
@@ -392,6 +413,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		effect.EndedByUser = endedByUser[e.Reason]
 		if Left(e.Reason) {
 			s.ClearInChat()
+			s.Unstick()
 		}
 	}
 	return s, effect

@@ -170,6 +170,9 @@ const (
 	// Name off tab Tab, or with no Index the whole list.
 	TypePoints        = "points"
 	TypePointsDismiss = "points-dismiss"
+	// TypeStuckDismiss takes down the card about tab Tab being stuck, whose
+	// Stuck.ID is Name, in every window. Nothing is answered by it.
+	TypeStuckDismiss = "stuck-dismiss"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -1053,6 +1056,9 @@ type TabInfo struct {
 	StageAt  int64  `json:"stageAt,omitempty"`
 	// Waits is what the tab's session waits for with inout wait, oldest first.
 	Waits []Wait `json:"waits,omitempty"`
+	// Stuck is set while the tab's session, working by itself, can't go on without
+	// the user and they haven't dismissed the card that says so.
+	Stuck *Stuck `json:"stuck,omitempty"`
 	// Runaway is set while the tab has, or may have, far too many programs,
 	// which the window warns of.
 	Runaway *Runaway `json:"runaway,omitempty"`
@@ -1472,6 +1478,19 @@ type Decoration struct {
 	Style  string `json:"style"`
 	// Command is the plugin command a click on a "topbar" item runs, if any.
 	Command string `json:"command,omitempty"`
+}
+
+// Stuck is what a session can't go on past: Decision, a decision's title, with
+// More others, or what it flagged its tab with, or both. Waits is what a
+// Decisions plugin too old to name them says ("blocked on 2 decisions"). ID is another for
+// anything new, and At when the first of it began (unix seconds).
+type Stuck struct {
+	ID       string `json:"id"`
+	At       int64  `json:"at"`
+	Flag     string `json:"flag,omitempty"`
+	Decision string `json:"decision,omitempty"`
+	More     int    `json:"more,omitempty"`
+	Waits    string `json:"waits,omitempty"`
 }
 
 // Runaway is a command starting programs without end, or so it looks.
