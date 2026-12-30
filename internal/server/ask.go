@@ -167,7 +167,7 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	}
 	s.asks[q.msg.ID] = q
 	s.askMu.Unlock()
-	s.tellDesktop("", "InOut asks: "+claude.OneLine(a.Title))
+	s.tellDesktop("", "", "InOut asks: "+claude.OneLine(a.Title))
 	var late <-chan time.Time
 	if !a.stays {
 		timer := time.NewTimer(askWait)

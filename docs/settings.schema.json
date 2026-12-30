@@ -225,6 +225,12 @@
     "notifications": {
       "additionalProperties": false,
       "properties": {
+        "click": {
+          "default": false,
+          "description": "On a Mac with the program terminal-notifier (brew install terminal-notifier). Your terminal comes to the front and InOut goes to the session. Turning this on sends one to try. If you don't see it, allow terminal-notifier in System Settings, under Notifications: until then you'd get none at all. Off, a click goes nowhere useful.",
+          "title": "Click a notification to go there",
+          "type": "boolean"
+        },
         "finished": {
           "default": true,
           "description": "It has ended its reply. The whole job may be done, or only a step. If the reply asks you something, it comes as \"needs you\" and not as this. Counts only where desktop notifications are on.",

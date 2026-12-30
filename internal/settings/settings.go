@@ -84,6 +84,9 @@ type Notifications struct {
 	Sound string `json:"sound"`
 	// Quiet is when nothing is sent, as "22:00-07:00", or "off".
 	Quiet string `json:"quiet"`
+	// Click is that clicking one goes to its session, on a Mac that has a
+	// program for it.
+	Click bool `json:"click"`
 }
 
 // QuietAt reports whether t, by the clock on the wall there, is in quiet time.

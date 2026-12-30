@@ -576,6 +576,8 @@ type Message struct {
 	TakesAsks bool `json:"takesAsks,omitempty"`
 	// TakesActs, in hello, says the window understands act messages.
 	TakesActs bool `json:"takesActs,omitempty"`
+	// Front, in hello, is how to bring the window's terminal to the front.
+	Front *Front `json:"front,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -909,6 +911,14 @@ type ClosingCost struct {
 	Output int   `json:"output,omitempty"`
 	About  int   `json:"about,omitempty"`
 	At     int64 `json:"at,omitempty"`
+}
+
+// Front is how the terminal a window is in is brought to the front, each "" when
+// it doesn't say: URL is the address of the pane the window is in, which Warp
+// gives, and App the terminal's bundle id, on a Mac.
+type Front struct {
+	URL string `json:"url,omitempty"`
+	App string `json:"app,omitempty"`
 }
 
 // TabInfo is one tab record in a tabs message.
