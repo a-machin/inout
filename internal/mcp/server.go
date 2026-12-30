@@ -280,12 +280,17 @@ type (
 type server struct {
 	tab string
 	env func(string) string // the environment `inout mcp` was started with
+	via Via
+	has map[string]bool // the plugins' tools it was given as it started
 }
 
 // NewServer is the MCP server for tab ("" outside an InOut tab), started
 // with environment env.
 func NewServer(tab string, env func(string) string) *sdk.Server {
-	s := &server{tab: tab, env: env}
+	return newServer(&server{tab: tab, env: env, via: Via{Call: client.Call, Reachable: client.Reachable}})
+}
+
+func newServer(s *server) *sdk.Server {
 	// Asking for the plugins' instructions and tools shares one limit, so a
 	// server that doesn't answer costs a start toolsWait, not twice that.
 	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
@@ -321,7 +326,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 				a.Kind = "shell"
 			}
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "new-tab", a
 		})
@@ -352,7 +357,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	addWithin(m, s, "start_session", "Starts a session as a role in a tab under this one, in this project, on Claude or another agent, and gives its tab id (send_to_tab and close_tab work on it) and, on the lines after it, anything that agent couldn't be given.",
 		startWait, func(a startArgs) (string, any) {
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "start-session", a
 		})
@@ -376,7 +381,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a projectSetRepoArgs) (string, any) {
 			// A relative path is made full here, as the server isn't in this folder.
 			if strings.Contains(a.Repo, "/") {
-				a.Repo = absolute(a.Repo)
+				a.Repo = s.absolute(a.Repo)
 			}
 			return "project-set-repo", a
 		})
@@ -395,7 +400,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	addAsking(m, s, "repo_home_create", "When the user asks for a repo to have a main agent (unless you're the harness InOut asks them first): makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
-				a.Repo = absolute(a.Repo)
+				a.Repo = s.absolute(a.Repo)
 			}
 			return "repo-home-create", a
 		})
@@ -404,7 +409,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	addAsking(m, s, "project_create", "When the user asks for a project (never pass it on to the harness; unless you're the harness or a main agent InOut asks them first): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one (only the harness can when it has a main agent), and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
-				a.Cwd = absolute(a.Cwd)
+				a.Cwd = s.absolute(a.Cwd)
 			}
 			return "project-create", a
 		})
@@ -424,7 +429,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked (viewed, edited, copied or not opened), or that it is still waiting after 10 seconds."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
-			a.Path = absolute(a.Path)
+			a.Path = s.absolute(a.Path)
 			var id string
 			if res, err := s.call(ctx, "offer", a, &id); res != nil || err != nil {
 				return res, nil, err
@@ -432,7 +437,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			if id == "" {
 				return nil, nil, errors.New("InOut didn't take the offer")
 			}
-			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
+			return text(cli.WaitForPick(ctx, s.via.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
 	s.addPluginTools(ctx, m)
 	return m
@@ -461,7 +466,7 @@ func (s *server) pluginInstructions(ctx context.Context) string {
 	var a struct {
 		Text string `json:"text"`
 	}
-	if err := client.Call(ctx, "plugin-instructions", s.tab, nil, &a); err != nil {
+	if err := s.via.Call(ctx, "plugin-instructions", s.tab, nil, &a); err != nil {
 		return ""
 	}
 	return a.Text
@@ -476,7 +481,7 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) {
 		return
 	}
 	var tools []pluginTool
-	if err := client.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
+	if err := s.via.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
 		return
 	}
 	for _, t := range tools {
@@ -486,6 +491,10 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) {
 		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
 			continue
 		}
+		if s.has == nil {
+			s.has = map[string]bool{}
+		}
+		s.has[t.Name] = true
 		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
 	}
 }
@@ -592,7 +601,7 @@ func (s *server) callWithin(ctx context.Context, wait time.Duration, op string, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	err := client.Call(ctx, op, s.tab, args, out)
+	err := s.via.Call(ctx, op, s.tab, args, out)
 	if errors.Is(err, client.ErrNoServer) {
 		return text(noServer), nil
 	}
@@ -603,9 +612,15 @@ func text(s string) *sdk.CallToolResult {
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: s}}}
 }
 
-// absolute is path made absolute against this process's folder (Claude's),
-// since the server runs elsewhere.
-func absolute(path string) string {
+// absolute is path made absolute against the folder `inout mcp` was started in
+// (Claude's), since the server runs elsewhere.
+func (s *server) absolute(path string) string {
+	if s.via.Folder != "" {
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return filepath.Join(s.via.Folder, path)
+	}
 	if abs, err := filepath.Abs(path); err == nil {
 		return abs
 	}

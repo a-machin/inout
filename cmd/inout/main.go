@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/forumview"
 	"github.com/AaronMachin/inout/internal/holdcmd"
+	"github.com/AaronMachin/inout/internal/holderbin"
 	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -29,6 +30,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -198,9 +200,31 @@ func serve() error {
 	return server.Run(ctx, paths.Socket(), s, version.Version)
 }
 
+// becomeSmallTools turns this process into the small program that passes a tab's
+// tool calls on to InOut's server, and otherwise returns: outside a tab, or in a
+// build without one. That program becomes this one again when it can't do it.
+func becomeSmallTools() {
+	whole := os.Getenv(toolrelay.WholeEnv) != ""
+	os.Unsetenv(toolrelay.WholeEnv)
+	if whole || os.Getenv("INOUT_TAB_ID") == "" || os.Getenv("FLOATTERM_TAB_ID") != "" {
+		return
+	}
+	small, inout := holderbin.Usable(), ""
+	if small != "" {
+		inout, _ = os.Executable()
+	}
+	if inout == "" {
+		return
+	}
+	os.Setenv(toolrelay.FromEnv, inout)
+	syscall.Exec(small, []string{small, "tools"}, os.Environ())
+	os.Unsetenv(toolrelay.FromEnv)
+}
+
 // serveMCP runs `inout mcp`, the MCP server Claude Code starts for a
 // session, on stdin and stdout until Claude Code closes it.
 func serveMCP() error {
+	becomeSmallTools()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return mcp.Run(ctx, os.Getenv)

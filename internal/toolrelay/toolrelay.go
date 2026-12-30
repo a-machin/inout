@@ -1,0 +1,450 @@
+// Package toolrelay is the small program Claude's InOut tools run as in a tab
+// (`inout-hold tools`). It passes what Claude says on to InOut's server, which
+// runs the tools, and passes back the answers. `inout mcp` becomes it, and where
+// it can't do the job goes on as the whole program instead.
+//
+// The connection to the server is cut when InOut restarts. Claude isn't told: the
+// program connects again and says Claude's opening messages again. A call that was
+// cut off is answered with an error and never sent again, as it may have been done.
+package toolrelay
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+)
+
+// WholeEnv, set, has `inout mcp` run the tools itself.
+const WholeEnv = "INOUT_TOOLS_WHOLE"
+
+const (
+	dialWait = time.Second
+	// answerWait is how long the server has to take the connection, which waits
+	// for a tab that's coming back.
+	answerWait = 4 * time.Second
+	// openWait is how long it has for Claude's opening message, for which it asks
+	// the plugins for their tools.
+	openWait = 10 * time.Second
+	// A cut connection is tried again after firstAgain, then twice as long each
+	// time up to lastAgain.
+	firstAgain = 200 * time.Millisecond
+	lastAgain  = 30 * time.Second
+	// bigLine is a message long enough for its memory to be given back at once.
+	bigLine = 64 << 10
+)
+
+// What Claude is told.
+const (
+	noServer = "InOut isn't running." // as the tools say themselves
+	cutOff   = "InOut restarted during this call, so it may or may not have been done. Check before doing it again."
+)
+
+// errOlder is an InOut that doesn't run the tools for a program like this one.
+var errOlder = errors.New("this InOut doesn't know the call")
+
+// Options is what a relay needs.
+type Options struct {
+	In  io.Reader
+	Out io.Writer
+	Env func(string) string
+	// Whole starts the whole `inout mcp`, for an older InOut that a running
+	// session finds itself with.
+	Whole func() (io.ReadWriteCloser, error)
+}
+
+// message is what the relay reads of one, whichever way it's going.
+type message struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params struct {
+		RequestID json.RawMessage `json:"requestId"`
+	} `json:"params"`
+}
+
+type relay struct {
+	o Options
+
+	outMu sync.Mutex // one message to Claude at a time
+
+	connecting sync.Mutex // held to make a connection, before mu
+
+	mu      sync.Mutex
+	server  io.ReadWriteCloser // nil while there's none
+	refused string             // why the server last wouldn't have it, "" for none there
+	opening [][]byte           // Claude's initialize, and that it has the answer
+	openID  string             // the initialize's id
+	opened  bool               // Claude has had its answer
+	waiting map[string]bool    // Claude's requests with no answer yet, by id: true for a tool call
+	again   bool               // something is trying to connect again
+}
+
+// Main is `inout-hold tools`. It returns only once Claude has gone, or when it has
+// to be the whole program and can't.
+func Main() error {
+	inout := os.Getenv(FromEnv)
+	os.Unsetenv(FromEnv)
+	if inout == "" {
+		return errors.New("inout mcp starts this")
+	}
+	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Whole: func() (io.ReadWriteCloser, error) { return startWhole(inout) }}
+	first, err := dial(o)
+	if err != nil {
+		// Nothing has been read, so the whole program can start from here.
+		os.Setenv(WholeEnv, "1")
+		return syscall.Exec(inout, []string{inout, "mcp"}, os.Environ())
+	}
+	return Run(o, first)
+}
+
+// FromEnv names the inout that became this program.
+const FromEnv = "INOUT_TOOLS_FROM"
+
+// Run passes messages on until o.In ends, starting with the connection first.
+func Run(o Options, first io.ReadWriteCloser) error {
+	r := &relay{o: o, server: first, waiting: map[string]bool{}}
+	go r.answers(first)
+	in := bufio.NewReader(o.In)
+	for {
+		line, err := readLine(in)
+		if len(line) > 0 {
+			r.fromClaude(line)
+		}
+		if err != nil {
+			r.mu.Lock()
+			if r.server != nil {
+				r.server.Close()
+			}
+			r.mu.Unlock()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if len(line) > bigLine {
+			debug.FreeOSMemory()
+		}
+	}
+}
+
+// readLine is the next line, with its end. One at the end of r may have none.
+func readLine(r *bufio.Reader) ([]byte, error) {
+	line, err := r.ReadBytes('\n')
+	if len(bytes.TrimSpace(line)) == 0 {
+		line = nil
+	}
+	return line, err
+}
+
+// fromClaude passes one message on, or answers it when there's no server.
+func (r *relay) fromClaude(line []byte) {
+	var m message
+	json.Unmarshal(line, &m) // one it can't read is for the server to refuse
+	request := m.Method != "" && len(m.ID) > 0
+	r.mu.Lock()
+	switch m.Method {
+	case "initialize":
+		r.opening, r.openID, r.opened = [][]byte{line}, string(m.ID), false
+	case "notifications/initialized":
+		r.opening = append(r.opening, line)
+	case "notifications/cancelled":
+		delete(r.waiting, string(m.Params.RequestID)) // it gets no answer
+	}
+	none := r.server == nil
+	r.mu.Unlock()
+	if none {
+		if m.Method == "initialize" || m.Method == "notifications/initialized" {
+			return // connect says it
+		}
+		r.connect()
+	}
+
+	r.mu.Lock()
+	to, why := r.server, r.refused
+	if to != nil && request {
+		r.waiting[string(m.ID)] = m.Method == "tools/call"
+	}
+	r.mu.Unlock()
+	if to == nil {
+		if request {
+			r.say(offline(m, why))
+		}
+		return
+	}
+	if _, err := to.Write(line); err != nil {
+		r.cut(to)
+	}
+}
+
+// answers passes what the server says to Claude, until the connection ends.
+func (r *relay) answers(from io.ReadWriteCloser) {
+	in := bufio.NewReader(from)
+	for {
+		line, err := readLine(in)
+		if err != nil { // half a message is no message
+			r.cut(from)
+			return
+		}
+		if len(line) == 0 {
+			continue
+		}
+		var m message
+		json.Unmarshal(line, &m)
+		if m.Method == "" && len(m.ID) > 0 {
+			r.mu.Lock()
+			delete(r.waiting, string(m.ID))
+			if string(m.ID) == r.openID {
+				r.opened = true
+			}
+			r.mu.Unlock()
+		}
+		r.say(line)
+		if len(line) > bigLine {
+			debug.FreeOSMemory()
+		}
+	}
+}
+
+// say gives Claude one message.
+func (r *relay) say(line []byte) {
+	r.outMu.Lock()
+	defer r.outMu.Unlock()
+	r.o.Out.Write(line)
+}
+
+// cut is the end of the connection server: what was waiting on it is answered with
+// an error, and another connection is tried for.
+func (r *relay) cut(server io.ReadWriteCloser) {
+	server.Close()
+	r.mu.Lock()
+	if r.server != server {
+		r.mu.Unlock()
+		return
+	}
+	r.server, r.refused = nil, ""
+	var say [][]byte
+	for id, call := range r.waiting {
+		if id == r.openID && !r.opened {
+			continue // the next connection answers it
+		}
+		delete(r.waiting, id)
+		say = append(say, failed(json.RawMessage(id), call, cutOff))
+	}
+	start := !r.again
+	r.again = true
+	r.mu.Unlock()
+	for _, line := range say {
+		r.say(line)
+	}
+	if start {
+		go r.connectAgain()
+	}
+}
+
+func (r *relay) connectAgain() {
+	for wait := firstAgain; ; wait = min(wait*2, lastAgain) {
+		time.Sleep(wait)
+		r.connect()
+		r.mu.Lock()
+		if r.server != nil {
+			r.again = false
+			r.mu.Unlock()
+			return
+		}
+		r.mu.Unlock()
+	}
+}
+
+// connect makes a connection when there's none, and says Claude's opening messages
+// on it before anything else can go.
+func (r *relay) connect() {
+	r.connecting.Lock()
+	defer r.connecting.Unlock()
+	r.mu.Lock()
+	have := r.server != nil
+	r.mu.Unlock()
+	if have {
+		return
+	}
+	server, err := dial(r.o)
+	if errors.Is(err, errOlder) {
+		server, err = r.o.Whole()
+	}
+	if err != nil {
+		var no refusal
+		errors.As(err, &no)
+		r.mu.Lock()
+		r.refused = string(no)
+		r.mu.Unlock()
+		return
+	}
+	in := &both{ReadWriteCloser: server, r: bufio.NewReader(server)}
+
+	for said := 0; ; said++ {
+		r.mu.Lock()
+		if said == len(r.opening) {
+			r.server, r.refused = in, ""
+			r.mu.Unlock()
+			go r.answers(in)
+			return
+		}
+		line, opened := r.opening[said], r.opened
+		r.mu.Unlock()
+		if _, err := server.Write(line); err != nil {
+			server.Close()
+			return
+		}
+		if said > 0 {
+			continue // it isn't answered
+		}
+		late := time.AfterFunc(openWait, func() { server.Close() })
+		answer, err := readLine(in.r)
+		late.Stop()
+		if err != nil {
+			server.Close()
+			return
+		}
+		if !opened {
+			r.mu.Lock()
+			delete(r.waiting, r.openID)
+			r.opened = true
+			r.mu.Unlock()
+			r.say(answer)
+		}
+	}
+}
+
+// both is a connection some of which has been read already.
+type both struct {
+	io.ReadWriteCloser
+	r *bufio.Reader
+}
+
+func (b *both) Read(p []byte) (int, error) { return b.r.Read(p) }
+
+// refusal is why the server wouldn't run the tools for this program.
+type refusal string
+
+func (e refusal) Error() string { return string(e) }
+
+// dial asks the server to run this tab's tools, over the connection it gives.
+func dial(o Options) (io.ReadWriteCloser, error) {
+	socket := o.Env("INOUT_SOCKET")
+	if socket == "" {
+		socket = paths.Socket()
+	}
+	folder, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	nc, err := net.DialTimeout("unix", socket, dialWait)
+	if err != nil {
+		return nil, err
+	}
+	ask, _ := json.Marshal(map[string]any{"type": "call", "op": "tools", "caller": o.Env("INOUT_TAB_ID"),
+		"args": map[string]string{"folder": folder, "offerWait": o.Env("INOUT_OFFER_WAIT")}})
+	nc.SetDeadline(time.Now().Add(answerWait))
+	var reply struct {
+		Type, Error, Text string
+	}
+	_, err = nc.Write(append(ask, '\n'))
+	if err == nil {
+		// Nothing follows the answer until Claude's opening message is sent.
+		var line []byte
+		if line, err = readLine(bufio.NewReader(nc)); err == nil {
+			err = json.Unmarshal(line, &reply)
+		}
+	}
+	switch {
+	case err != nil:
+	case strings.Contains(reply.Error, "doesn't know the call") || reply.Type != "reply":
+		err = errOlder
+	case reply.Error != "":
+		err = refusal(reply.Error)
+	}
+	if err != nil {
+		nc.Close()
+		return nil, err
+	}
+	nc.SetDeadline(time.Time{})
+	return nc, nil
+}
+
+// offline answers request m while there's no server, or while it won't have this
+// program, for the reason why.
+func offline(m message, why string) []byte {
+	switch {
+	case m.Method == "ping":
+		return encode(m.ID, "result", struct{}{})
+	case why != "":
+		return failed(m.ID, m.Method == "tools/call", why)
+	case m.Method == "tools/call":
+		return encode(m.ID, "result", toolSays(noServer, false))
+	}
+	return failed(m.ID, false, noServer)
+}
+
+// failed answers request id with an error: a tool call's in the words Claude reads.
+func failed(id json.RawMessage, call bool, why string) []byte {
+	if call {
+		return encode(id, "result", toolSays(why, true))
+	}
+	return encode(id, "error", map[string]any{"code": -32603, "message": why})
+}
+
+func toolSays(text string, isError bool) any {
+	says := map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}}
+	if isError {
+		says["isError"] = true
+	}
+	return says
+}
+
+func encode(id json.RawMessage, key string, v any) []byte {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, key: v})
+	return append(b, '\n')
+}
+
+// startWhole is the whole `inout mcp`, as if it were a connection.
+func startWhole(inout string) (io.ReadWriteCloser, error) {
+	cmd := exec.Command(inout, "mcp")
+	cmd.Env = append(os.Environ(), WholeEnv+"=1")
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &program{Reader: out, WriteCloser: in, cmd: cmd}, nil
+}
+
+type program struct {
+	io.Reader
+	io.WriteCloser
+	cmd  *exec.Cmd
+	once sync.Once
+}
+
+// Close ends its input, which ends it.
+func (p *program) Close() error {
+	err := p.WriteCloser.Close()
+	p.once.Do(func() { go p.cmd.Wait() })
+	return err
+}

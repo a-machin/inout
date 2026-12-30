@@ -16,7 +16,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/side"
 )
 
@@ -69,10 +68,10 @@ func (s *server) addSideTools(m *sdk.Server) {
 			if s.tab == "" {
 				return text(notInTab), nil, nil
 			}
-			if !client.Reachable(ctx) {
+			if !s.via.Reachable(ctx) {
 				return text(noServer), nil, nil
 			}
-			body, format, err := sideContent(a)
+			body, format, err := s.sideContent(a)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -114,7 +113,7 @@ var errArgv = errors.New("open_side_view no longer runs commands: run it with Ba
 // sideContent is the text and format to send for a: the text given or the
 // file read. The title and format are checked before anything is read, with
 // the server's own rules and words.
-func sideContent(a openSideArgs) (body, format string, err error) {
+func (s *server) sideContent(a openSideArgs) (body, format string, err error) {
 	if a.Argv != nil {
 		return "", "", errArgv
 	}
@@ -123,7 +122,7 @@ func sideContent(a openSideArgs) (body, format string, err error) {
 		return "", "", errors.New("give one of text or path")
 	}
 	if path != "" {
-		path = absolute(path)
+		path = s.absolute(path)
 	}
 	format = a.Format
 	if format == "" {

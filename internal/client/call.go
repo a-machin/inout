@@ -35,6 +35,17 @@ func socket() string {
 // out is nil). It never starts a server: with none answering it returns
 // ErrNoServer. An op that fails returns its error text as the error.
 func Call(ctx context.Context, op, caller string, args, out any) error {
+	return CallOver(ctx, dialServer, op, caller, args, out)
+}
+
+func dialServer(ctx context.Context) (net.Conn, error) {
+	d := net.Dialer{Timeout: callDialWait}
+	return d.DialContext(ctx, "unix", socket())
+}
+
+// CallOver is Call over a connection that dial makes, for a caller that reaches
+// the server some other way than its socket.
+func CallOver(ctx context.Context, dial func(context.Context) (net.Conn, error), op, caller string, args, out any) error {
 	m := protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller}
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -43,8 +54,7 @@ func Call(ctx context.Context, op, caller string, args, out any) error {
 		}
 		m.Args = b
 	}
-	d := net.Dialer{Timeout: callDialWait}
-	nc, err := d.DialContext(ctx, "unix", socket())
+	nc, err := dial(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

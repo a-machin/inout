@@ -220,7 +220,7 @@ func (s *Server) placeCaller(pid int, id string) error {
 		return unplaced{errors.New("InOut can't see which program this came from, so it can't tell which tab it's in, and nothing was done"), ""}
 	}
 	cantTell := fmt.Sprintf("InOut can't tell whether this program is running in %s, as it says", s.calledTab(id))
-	if top == pid && proc.Name(pid) == "inout" {
+	if top == pid && ours(proc.Name(pid)) {
 		// It's over as soon as it's answered, so a yes would come too late.
 		return unplaced{errors.New(cantTell + ", as what started it has gone, so nothing was done"), ""}
 	}
@@ -295,12 +295,16 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 	a.saveLocked()
 }
 
+// ours is whether a program's name is InOut's: inout, or the small one that holds
+// a tab or passes on its Claude's tools.
+func ours(name string) bool { return name == "inout" || strings.HasPrefix(name, "inout-hold") }
+
 // programWords is process pid and what started it, for the user to know it by.
 func programWords(pid int) string {
 	var names []string
 	for ; pid > 1 && pid != os.Getpid() && len(names) < 8; pid = proc.Parent(pid) {
 		name := visible(filepath.Base(proc.Name(pid)))
-		if name == "inout" && len(names) == 0 {
+		if ours(name) && len(names) == 0 {
 			continue // the command that made the call
 		}
 		names = append(names, name)
