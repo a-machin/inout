@@ -257,6 +257,12 @@ type Said struct {
 // float, and without in the global one.
 func (r TabRecord) SpaceTab() bool { return r.Space != "" && r.FloatOf == "" && r.Kind != "notes" }
 
+// PluginsOwn reports whether what runs in the tab is a plugin's: a page of its,
+// in a float of its own or over a tab, or a panel.
+func (r TabRecord) PluginsOwn() bool {
+	return r.PanelOf != "" || r.Space != "" && r.Kind != "notes"
+}
+
 // InBar reports whether the tab shows in the bar: it is neither a floating
 // terminal, whether a tab's or a float's own, nor a plugin's panel.
 func (r TabRecord) InBar() bool {

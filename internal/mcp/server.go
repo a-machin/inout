@@ -162,7 +162,7 @@ type (
 	forumPostArgs struct {
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text"`
-		Affects []string `json:"affects,omitempty" jsonschema:"who it's for: 1B for a workstream, 1B1 for one session, main for the main agent, or all. Leave out with project"`
+		Affects []string `json:"affects,omitempty" jsonschema:"who it's for: 1B for a workstream, 1B1 for one session, main for the main agent, a session's tab id or title, or all. Leave out with project"`
 		Later   []string `json:"later,omitempty" jsonschema:"those in affects with nothing to do about it now, so they aren't woken"`
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the post it answers"`
 		Project string   `json:"project,omitempty" jsonschema:"another project, by id or name"`

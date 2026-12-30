@@ -350,11 +350,13 @@ func (s *Server) registerMCPCalls() {
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
-		if err := laterNames(a.Later, a.Affects); err != nil {
+		records := projectRecords(s.tabs.List(), target.ID)
+		if err := laterNames(records, a.Later, a.Affects); err != nil {
 			return nil, err
 		}
+		affects, tabs, none := addressed(records, a.Affects)
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
-			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo, Later: a.Later,
+			Kind: a.Kind, Text: a.Text, Affects: affects, Tabs: tabs, ReplyTo: a.ReplyTo, Later: laterFor(records, a.Later),
 			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
 		if err != nil {
 			return nil, err
@@ -368,14 +370,16 @@ func (s *Server) registerMCPCalls() {
 			line = "(from " + from.Home + ") " + line
 		}
 		s.recordIn(target.ID, protocol.NotifyForum, caller, line, "")
-		if none := namedNobody(projectRecords(s.tabs.List(), target.ID), a.Affects); len(none) > 0 {
+		if len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
-			where := "this project"
+			where, who := "this project", ""
 			if target.ID != r.ProjectID {
 				where = target.Name
+			} else if r.Kind != "forum" { // whose @ takes only a key
+				who = whoThereIs(records, r.ID)
 			}
-			return fmt.Sprintf("%s, but no open session in %s is named %s, so nobody was woken for it", posted.ID, where, strings.Join(none, " or ")), nil
+			return posted.ID + ", but " + namedNobody(records, none, where) + who, nil
 		}
 		return posted.ID, nil
 	}
@@ -410,24 +414,6 @@ func (s *Server) registerMCPCalls() {
 		}
 		return "ok", nil
 	}
-}
-
-// namedNobody is the names in affects that name no session among records,
-// as a key ("1B1", "main") or a workstream with a session open ("1B").
-// "all" names everyone.
-func namedNobody(records []store.TabRecord, affects []string) []string {
-	var out []string
-	for _, a := range affects {
-		if a == "" || a == "all" {
-			continue
-		}
-		if !slices.ContainsFunc(records, func(r store.TabRecord) bool {
-			return r.Key != "" && work.Names([]string{a}, r.Key, true)
-		}) {
-			out = append(out, a)
-		}
-	}
-	return out
 }
 
 // startSession is start-session: a session started as a role, on the agent
