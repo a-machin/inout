@@ -1,8 +1,11 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +16,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/setupfile"
 )
 
 // slowClock gives the window a clock that only moves when it's told to.
@@ -198,10 +203,10 @@ func held(h *harness, pass func(time.Duration)) {
 	h.press("enter")
 	again := key("enter")
 	for i := range 5 {
-		if again.IsRepeat = i == 0; again.IsRepeat {
-			pass(2 * doubleClick) // some computers wait that long to repeat a key
+		if i == 0 {
+			pass(660 * time.Millisecond) // the longest wait that's usual before a key repeats
 		} else {
-			pass(doubleClick - time.Millisecond)
+			pass(33 * time.Millisecond)
 		}
 		h.update(again)
 	}
@@ -449,6 +454,18 @@ func TestAQuickClickOnTheNextLine(t *testing.T) {
 	if h.clickedAgain(x, y+1); h.m.settingsPage.group != "Projects" {
 		t.Errorf("the click on the next group left it on %s", h.m.settingsPage.group)
 	}
+	goToRow(t, h, "InOut's token use")
+	h.press("enter")
+	x, y = wordCell(t, h, "○ low")
+	h.clicked(x, y)
+	was := h.m.set.TokenUse
+	next := y - 1
+	if hx, hy := wordCell(t, h, " high"); hx > 0 && hy > y {
+		next = y + 1
+	}
+	if h.clickedAgain(x, next); was != "low" || h.m.set.TokenUse != "high" {
+		t.Errorf("the click on the next choice left it %q, after %q:\n%s", h.m.set.TokenUse, was, h.plain())
+	}
 	h, path := settingsPageHarness(t, `{"wheelLines":5}`)
 	wide(h)
 	slowClock(h)
@@ -512,5 +529,232 @@ func TestAPressDrawsOnlyWhatIsntDrawn(t *testing.T) {
 	h.press("down")
 	if says := h.m.saysAt(x, y); strings.Contains(says, "#") || !strings.Contains(says, "Projects column") {
 		t.Errorf("after a key it's still what was on screen before: %q", says)
+	}
+}
+
+// Undoing a shortcut's change takes Undo's own line away: enter again isn't for
+// the line above, which would put the usual key back.
+func TestEnterTwiceOnAShortcutsUndoIsOneUndo(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"vim":false,"keys":{"forum":"prefix u"}}`)
+	wide(h)
+	slowClock(h)
+	toKeys(t, h, keys.Forum)
+	h.press("right", "j")
+	if got := fileValue(t, path, "keys"); !strings.Contains(got, "prefixj") {
+		t.Fatalf("the change left keys %s", got)
+	}
+	h.press("down", "down", "down", "down")
+	h.press("enter")
+	h.update(key("enter"))
+	if got := fileValue(t, path, "keys"); !strings.Contains(got, "prefixu") {
+		t.Errorf("it left keys %s", got)
+	}
+}
+
+// drawnWords is every button there could be: each run of words, and each arrow.
+var drawnWords = regexp.MustCompile(`[‹›]|[^\s│·‹›]+(?: [^\s│·‹›]+)*`)
+
+// Every button that Settings and the palette draw, with something half typed
+// and without, pressed twice in the same place: the second drops, deletes,
+// loads, starts and answers nothing. It goes by what's drawn, so a new button is
+// in it by itself.
+func TestTheSecondPressDoesNothingOnEveryButton(t *testing.T) {
+	seenModels(t)
+	opens := openTarget
+	openTarget = func(string, bool) error { return nil }
+	t.Cleanup(func() { openTarget = opens })
+	const text = `{"vim":false,"wheelLines":5,"motion":"off","keys":{"forum":"prefix u"},
+		"standingProjects":[{"name":"Ops","prompt":"the password: made-up-1"},{"name":"Lab"}],"plugins":{"gone":{"first":"x","second":"y"}}}`
+	type state struct {
+		name string
+		to   func(h *harness, path string)
+	}
+	open := func(t *testing.T, s state) (*harness, string, func(time.Duration)) {
+		h, path := settingsPageHarness(t, text)
+		h.resize(120, 30)
+		havePlugins(h)
+		pass := slowClock(h)
+		s.to(h, path)
+		pass(time.Minute)
+		return h, path, pass
+	}
+	h, _, _ := open(t, state{to: func(*harness, string) {}})
+	var states []state
+	for _, group := range h.m.settingsPage.groups() {
+		h.m.placeGroup(group)
+		kinds := map[string]bool{}
+		for _, l := range slices.Clone(h.m.settingsPage.list) {
+			if l.row < 0 {
+				continue
+			}
+			r := h.m.settingsPage.rows[l.row]
+			if group == "Keys" && kinds[fmt.Sprint(r.kind, r.key)] {
+				continue // the shortcuts have the same buttons
+			}
+			kinds[fmt.Sprint(r.kind, r.key)] = true
+			to := func(h *harness, _ string) { h.m.placeGroup(group); h.m.placeSelect(r.id()) }
+			states = append(states, state{group + " " + r.id(), to}, state{group + " " + r.id() + ", typing", func(h *harness, path string) {
+				if to(h, path); r.kind != rowChange && r.kind != rowReset { // enter there is the button itself
+					h.press("enter")
+				}
+				if h.m.settingsPage.typing() {
+					typeText(h, "zz")
+				}
+			}})
+		}
+	}
+	setup := func(h *harness, path string) {
+		home := t.TempDir()
+		h.m.computer = setupfile.Computer{ConfigDir: filepath.Dir(path), StateDir: t.TempDir(), Home: home, OS: "linux", Version: "v1",
+			Program: func(string) bool { return true }, Plugin: func(string) bool { return true }, Declared: h.m.declared, Now: time.Now}
+		putFile(t, filepath.Join(home, "s.json"), aSetup)
+		h.palettePick("load a setup")
+		typeText(h, "~/s.json")
+		h.press("enter")
+	}
+	states = append(states,
+		state{"a setup", setup},
+		state{"a setup read", func(h *harness, path string) { setup(h, path); h.press("end") }},
+		state{"a setup to undo", func(h *harness, path string) {
+			setup(h, path)
+			h.press("end", "y")
+			h.palettePick("undo the last setup")
+		}},
+		state{"a theme's colours", func(h *harness, _ string) { h.m.openThemes(); h.toTheme("nord"); h.press("c", "down", "right") }},
+		state{"a broken theme", func(h *harness, path string) {
+			writeTheme(t, path, "bad", "{")
+			h.m.reloadSettings(false)
+			h.m.openThemes()
+			h.update(nil)
+			h.toTheme("bad")
+		}},
+		state{"a taken key", func(h *harness, _ string) { h.m.placeGoToItem("keys", string(keys.Forum)); h.press("right", "t") }},
+		state{"the palette", func(h *harness, _ string) { h.paletteType("motion") }},
+		state{"the palette on token use", func(h *harness, _ string) { h.paletteType("token use") }},
+	)
+	// what is all that a press could change that matters, but for what's in the
+	// files, which an arrow is there to.
+	typed := func(h *harness) string {
+		p, out := h.m.settingsPage, ""
+		if p != nil && p.typing() {
+			out = "typed " + p.typed()
+		}
+		if s := h.m.setupUp(); s != nil {
+			out += fmt.Sprint(" setup done ", s.done)
+		}
+		if c := h.m.themes; c != nil {
+			out += fmt.Sprint(" theme ", c.deleting, c.edit != nil)
+		}
+		return out
+	}
+	did := func(h *harness, path string) string {
+		var asked []string
+		for _, r := range h.srv.take() {
+			if r.Type != protocol.TypeShow {
+				asked = append(asked, string(r.Type))
+			}
+		}
+		return fmt.Sprint(filesIn(t, path), " open ", h.m.placeShowing(), h.m.paletteUp(), " server ", asked)
+	}
+	seen, presses, on := map[string]bool{}, 0, ""
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("a press on %s: %v\n%s", on, r, debug.Stack())
+		}
+	}()
+	for _, s := range states {
+		h, path, pass := open(t, s)
+		fresh := h.plain()
+		type spot struct {
+			word string
+			x, y int
+		}
+		var spots []spot // all of them before any press, which can change what's there
+		for y, line := range strings.Split(fresh, "\n") {
+			for _, at := range drawnWords.FindAllStringIndex(line, -1) {
+				word := line[at[0]:at[1]]
+				x := ansi.StringWidth(line[:at[0]])
+				if strings.Trim(word, "─╭╮╰╯━▎ ") == "" {
+					continue
+				}
+				if ansi.StringWidth(word) > 1 {
+					x++
+				}
+				about := word
+				if h.m.settingAt(x, y) != "" {
+					about = "a row of the list"
+					if word == "‹" || word == "›" {
+						about += word
+					}
+				}
+				id := fmt.Sprint(about, " ", typed(h) != "", h.m.askedInSettings() != "")
+				if h.m.placeShowing() {
+					if in, room := h.m.openScope().Inner(h.m), h.m.placeLayout().editor(h.m); within(room, x-in.X, y-in.Y) {
+						id += fmt.Sprintf(" %T %v", h.m.editorNow(), h.m.rowNow().kind) // each kind of setting's own buttons
+					}
+				}
+				if !seen[id] {
+					seen[id] = true
+					spots = append(spots, spot{word, x, y})
+				}
+			}
+		}
+		for _, at := range spots {
+			word, x, y := at.word, at.x, at.y
+			presses++
+			if h.plain() != fresh { // most of the words do nothing, and leave it as it was
+				h, path, pass = open(t, s)
+			}
+			pass(time.Minute)
+			h.srv.take()
+			before := typed(h)
+			on = fmt.Sprintf("%s: %q at %d, %d", s.name, word, x, y)
+			h.clicked(x, y)
+			did(h, path)
+			was, wasTyped, asked := did(h, path), typed(h), h.m.askedInSettings()
+			pass(time.Millisecond)
+			h.clickedAgain(x, y)
+			now, nowTyped := did(h, path), typed(h)
+			if now == was && nowTyped == wasTyped && h.m.askedInSettings() == asked {
+				continue
+			}
+			counts := (word == "‹" || word == "›" || strings.HasPrefix(word, "⚙")) && nowTyped == wasTyped && wasTyped == before
+			reads := (word == "Read on" || strings.HasSuffix(word, " more")) && now == was && nowTyped == wasTyped
+			if !counts && !reads {
+				t.Errorf("%s: the second press on %q at %d, %d did something: %s, %s, asked %q, then %s, %s, asked %q",
+					s.name, word, x, y, wasTyped, was, asked, nowTyped, now, h.m.askedInSettings())
+			}
+		}
+	}
+	if presses < 200 {
+		t.Errorf("only %d buttons were pressed", presses)
+	}
+	t.Logf("%d buttons in %d places", presses, len(states))
+}
+
+// A drag isn't the first half of a double click: the same one again counts. A
+// hand that slips with the button down still is.
+func TestTwoQuickDragsBothCount(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"wheelLines":5}`)
+	wide(h)
+	slowClock(h)
+	goToRow(t, h, "Mouse wheel speed")
+	x, y := wordCell(t, h, "Use default")
+	for name, tc := range map[string]struct {
+		dx, dy int
+		still  bool
+	}{"a drag along": {9, 0, false}, "a drag down": {0, 3, false}, "a slip": {2, 1, true}, "none": {0, 0, true}} {
+		h.m.pressed = lastPress{}
+		h.m.changedUnder(click(x, y))
+		h.update(drag(x+tc.dx, y+tc.dy))
+		if got := h.m.changedUnder(click(x, y)); got != tc.still {
+			t.Errorf("after %s, the next press does nothing: %v", name, got)
+		}
+	}
+	// And after a drag too, a press doesn't answer a question it brought up.
+	h.m.pressed = lastPress{at: h.m.now(), x: x, y: y, drag: true}
+	h.m.settingsPage.leaving, h.m.settingsPage.leavingFor = true, "find"
+	if !h.m.changedUnder(click(x, y)) {
+		t.Error("a press after a drag answered a question")
 	}
 }

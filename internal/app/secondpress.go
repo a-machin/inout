@@ -22,6 +22,7 @@ type lastPress struct {
 	x, y  int
 	on    pressedOn
 	keyed bool // a key has come since, so the next isn't a double click's second
+	drag  bool // it became a drag, so the next isn't one either, and can still answer nothing
 }
 
 // pressedOn is what a press is on.
@@ -47,9 +48,18 @@ var clickedFast = []string{"‹", "›", "Read on", "⇟ see the rest first", "m
 // such as a word in a terminal, is as it was. In Settings and the palette the
 // second does nothing even then, but for clickedFast: a button there can say
 // the same and be for something else, such as "Remove it" for the next one.
+//
+// Before any of that, a press that soon never answers a question that has come
+// up since the last, wherever it is and whatever it's on. Nothing is let off: a
+// quick click that's lost is all right, and an answer nobody meant isn't.
 func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 	now, last := m.now(), m.pressed
+	quick := !last.at.IsZero() && !last.keyed && now.Sub(last.at) < doubleClick
 	on := m.pressOn(c.X, c.Y)
+	if quick && on.asked != "" && on.asked != last.on.asked {
+		m.pressed.at = now
+		return true
+	}
 	dx, dy := max(c.X-last.x, last.x-c.X), max(c.Y-last.y, last.y-c.Y)
 	near := dy == 0 && (dx <= pressSlip || on.says != "" && on == last.on)
 	if m.inSettings(on) && dy == 1 && dx <= pressSlip {
@@ -58,13 +68,20 @@ func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 		next := on.says != last.on.says && last.on.says != "" && m.saysAt(last.x, last.y) == last.on.says
 		near = !next && (on.row == "" || last.on.row == "" || on.row == last.on.row)
 	}
-	again := !last.at.IsZero() && !last.keyed && now.Sub(last.at) < doubleClick && near
-	if again && (on != last.on || m.inSettings(on) && !slices.Contains(clickedFast, on.says)) {
+	if quick && near && !last.drag && (on != last.on || m.inSettings(on) && !slices.Contains(clickedFast, on.says)) {
 		m.pressed.at = now
 		return true
 	}
 	m.pressed = lastPress{at: now, x: c.X, y: c.Y, on: on}
 	return false
+}
+
+// pressMoved is the pointer at x, y with the button of the last press down, or
+// just let go. Further than a hand slips, it's a drag.
+func (m *Model) pressMoved(x, y int) {
+	if p := &m.pressed; max(x-p.x, p.x-x) > pressSlip || max(y-p.y, p.y-y) > 1 {
+		p.drag = true
+	}
 }
 
 // inSettings reports whether a press on on is in Settings or the palette, or on
@@ -74,6 +91,10 @@ func (m *Model) inSettings(on pressedOn) bool {
 	return (m.placeShowing() || m.paletteUp()) && on.takes != "top"
 }
 
+// enterHeld is how long after an enter the next can be the same one held down:
+// some computers wait 660 ms before a key repeats, and a terminal doesn't say.
+const enterHeld = 750 * time.Millisecond
+
 // lastEnter is the last enter, and the question that was up before it did
 // anything.
 type lastEnter struct {
@@ -81,17 +102,16 @@ type lastEnter struct {
 	asked string
 }
 
-// answersUnread reports whether the key msg does nothing: it's an enter
-// within doubleClick of the last, or the same one held down, and it would answer
-// a question that has come up since.
-func (m *Model) answersUnread(msg tea.KeyPressMsg) bool {
-	k := msg.String()
+// answersUnread reports whether the key called k does nothing: it's an enter
+// within enterHeld of the last, and it would answer a question that has come up
+// since.
+func (m *Model) answersUnread(k string) bool {
 	if k != "enter" {
 		m.entered = lastEnter{} // whoever moves has read it
 		return false
 	}
 	now, asked := m.now(), m.askedInSettings()
-	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && (msg.IsRepeat || now.Sub(last.at) < doubleClick) {
+	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && now.Sub(last.at) < enterHeld {
 		m.entered.at = now
 		return true
 	}
@@ -101,11 +121,7 @@ func (m *Model) answersUnread(msg tea.KeyPressMsg) bool {
 
 // pressOn is what a press at x, y is on now.
 func (m *Model) pressOn(x, y int) pressedOn {
-	on := pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
-	if on.says == "more" {
-		on.asked = "" // the selection goes with it, and it answers nothing
-	}
-	return on
+	return pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
 }
 
 // settingAt is the row of Settings' list at x, y, "" for none.
@@ -190,7 +206,7 @@ func (m *Model) saysAt(x, y int) string {
 		}
 	}
 	said := strings.Join(strings.FieldsFunc(ansi.Strip(out.String()), func(r rune) bool {
-		return unicode.IsSpace(r) || r >= '\u2500' && r <= '\u259f' || strings.ContainsRune("✓▾▸", r)
+		return unicode.IsSpace(r) || r >= '\u2500' && r <= '\u259f' || strings.ContainsRune("✓▾▸○◉", r)
 	}), " ")
 	return withoutCount(said)
 }
