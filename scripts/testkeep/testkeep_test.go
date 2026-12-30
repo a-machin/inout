@@ -544,7 +544,7 @@ func TestAFailureWhereItsOwnWorkIsMayBeItsOwn(t *testing.T) {
 		return record{Session: "a", Commit: "base", Clean: true, At: 1, Packages: map[string]result{"app": p}}
 	}
 	found := lookUp([]record{run(true)}, mine, f, b)
-	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "not known. It failed, 1 of 1 run on batch-2") || !strings.Contains(got, "work is in there") {
+	if got := found[0].without(b, "./app", true, time.Unix(60, 0)); !strings.Contains(got, "not known. It failed, 1 of 1 run on batch-2") || !strings.Contains(got, "is in there, so it may be yours") {
 		t.Errorf("failed there: %s", got)
 	}
 	var s summary
