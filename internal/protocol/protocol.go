@@ -1495,6 +1495,15 @@ type Runaway struct {
 // AskAside is a TypeAsk's Choice that answers nothing: see there.
 const AskAside = "aside"
 
+// AskWait is how long the user has to answer a question of InOut's own, and
+// AskAsideWait how long once they've gone to its session first. AskCallWait is what
+// a call that may ask one gives the server.
+const (
+	AskWait      = 10 * time.Minute
+	AskAsideWait = time.Hour
+	AskCallWait  = AskWait + AskAsideWait + time.Minute
+)
+
 // AttentionAsks is the Source of an Attention that is a question of InOut's own,
 // from the session in the tab (see TypeAsk).
 const AttentionAsks = "asks"

@@ -527,11 +527,15 @@ func (s *Server) pluginAttention() map[string][]protocol.Attention {
 	return out
 }
 
-// calledFor is the tabs a plugin is calling for A on.
+// calledFor is the tabs a plugin is calling for A on, or that InOut has asked
+// something for.
 func (s *Server) calledFor() map[string]bool {
+	out := map[string]bool{}
+	for tab := range s.asksByTab() {
+		out[tab] = true
+	}
 	s.plugMu.Lock()
 	defer s.plugMu.Unlock()
-	out := map[string]bool{}
 	for tab := range s.attention {
 		out[tab] = true
 	}

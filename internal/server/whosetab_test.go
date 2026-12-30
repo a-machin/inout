@@ -87,12 +87,12 @@ func TestAProgramWhoseParentHasGoneIsStillInItsTab(t *testing.T) {
 func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 	srv, _, ids, _, win := askServer(t)
 	pid, id := aProgramApart(t), ids["agent"]
-	if err := srv.placeCaller(pid, id); err == nil || !strings.Contains(err.Error(), "no InOut window is open") {
+	if err := srv.placeCaller(pid, id, "forum-read"); err == nil || !strings.Contains(err.Error(), "no InOut window is open") {
 		t.Fatalf("with no window: %v", err)
 	}
 	win.greetAsking()
 	for range 2 {
-		if err := srv.placeCaller(pid, id); err == nil || !strings.Contains(err.Error(), "has asked the user") {
+		if err := srv.placeCaller(pid, id, "forum-read"); err == nil || !strings.Contains(err.Error(), "has asked the user") {
 			t.Fatalf("while it's asked: %v", err)
 		}
 	}
@@ -103,12 +103,12 @@ func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 		t.Error("the question holds up an update")
 	}
 	q := answerApart(t, win, "y")
-	if q.Name != "Is this program in the tab agent?" || !strings.Contains(q.Text, "sleep") {
+	if q.Name != "Let a program use InOut as the session agent?" {
 		t.Errorf("asked %q: %s", q.Name, q.Text)
 	}
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })
-	must(t, srv.placeCaller(pid, id))
-	if err := srv.placeCaller(pid, ids["harness"]); err == nil || questionsUp(srv) > 0 {
+	must(t, srv.placeCaller(pid, id, "forum-read"))
+	if err := srv.placeCaller(pid, ids["harness"], "forum-read"); err == nil || questionsUp(srv) > 0 {
 		t.Errorf("as another tab: %v", err)
 	}
 	// A restart doesn't ask again.
@@ -121,12 +121,12 @@ func TestANoToAProgramApartHolds(t *testing.T) {
 	srv, _, ids, _, win := askServer(t)
 	win.greetAsking()
 	pid, id := aProgramApart(t), ids["agent"]
-	if srv.placeCaller(pid, id) == nil {
+	if srv.placeCaller(pid, id, "forum-read") == nil {
 		t.Fatal("taken with no yes")
 	}
 	answerApart(t, win, "n")
 	eventually(t, 10*time.Second, "the no", func() bool {
-		err := srv.placeCaller(pid, id)
+		err := srv.placeCaller(pid, id, "forum-read")
 		return err != nil && strings.Contains(err.Error(), "the user said it isn't")
 	})
 	if questionsUp(srv) > 0 {
@@ -164,11 +164,17 @@ func TestAClaudeApartShowsItsStateAfterAYes(t *testing.T) {
 		must(t, json.Unmarshal(m.Data, &got))
 		return got
 	}
-	if got := hook("UserPromptSubmit"); got.Taken || !strings.Contains(got.Context, "can't tell whether this program is running in tab") {
+	if got := hook("SessionStart"); got.Taken || !strings.Contains(got.Context, "can't tell whether this program is running in tab") {
 		t.Fatalf("before a yes: %+v", got)
 	}
 	if got := hook("PostToolUse"); got.Context != "" {
 		t.Errorf("told between prompts: %+v", got)
+	}
+	if questionsUp(srv) > 0 {
+		t.Error("its hooks had the user asked")
+	}
+	if srv.placeCaller(pid, id, "whoami") == nil {
+		t.Fatal("a tool of its was taken before a yes")
 	}
 	answerApart(t, win, "y")
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })

@@ -108,7 +108,7 @@ func TestAPluginsProgramReadsTheProjectsAndNothingElse(t *testing.T) {
 	if m := call("projects-list", ids["agent"], nil); !strings.Contains(m.Error, "has asked the user") {
 		t.Errorf("one apart was answered %q", m.Error)
 	}
-	if q := answerApart(t, win, "n"); q.Name != "Is this program in the tab agent?" {
+	if q := answerApart(t, win, "n"); q.Name != "Let a program use InOut as the session agent?" {
 		t.Errorf("asked %q", q.Name)
 	}
 }

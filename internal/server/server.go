@@ -484,6 +484,7 @@ type Server struct {
 	history *history
 
 	programs *programWatch // how many each tab has (runaway.go)
+	runs     tabRuns       // the terminal sessions their commands have (runs.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -1529,7 +1530,7 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
-	attention := s.pluginAttention()
+	attention, asks := s.pluginAttention(), s.asksByTab()
 	sides := s.sides.infos()
 	var projects []work.Project
 	if s.work != nil {
@@ -1627,7 +1628,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
-		info.Attention = append(info.Attention, attention[r.ID]...)
+		info.Attention = append(append(info.Attention, asks[r.ID]...), attention[r.ID]...)
 		infos[i] = info
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))

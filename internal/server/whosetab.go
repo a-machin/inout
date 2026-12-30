@@ -5,8 +5,8 @@ package server
 // looks at the program that's really calling. One in the tab is taken, and one
 // in another tab is refused. Some can't be told: tmux and screen run their
 // programs apart from the tab, as does whatever has cut itself off from it.
-// The user is asked about each of those once, and the answer holds until that
-// program ends. A plugin's own program is in no tab, and InOut knows it
+// What such a program reports is left out. When it wants something the user is
+// asked about it once, and the answer holds until that program ends. A plugin's own program is in no tab, and InOut knows it
 // (plugincalls.go).
 
 import (
@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +42,18 @@ const apartEvery = 2 * time.Second
 type apart struct {
 	mu   sync.Mutex
 	said map[int]apartSaid
+	// leftOut is the reports that have been logged as left out, each kind once
+	// for each program.
+	leftOut map[reportLeft]bool
 }
+
+type reportLeft struct {
+	pid     int
+	started int64
+	op      string
+}
+
+const leftOutKept = 1000
 
 type apartSaid struct {
 	Tab     string `json:"tab"`
@@ -53,7 +65,7 @@ func apartFile() string { return filepath.Join(paths.StateDir(), "programs-apart
 
 // loadApart is the answers kept, so a restart doesn't ask again.
 func loadApart() *apart {
-	a := &apart{said: map[int]apartSaid{}}
+	a := &apart{said: map[int]apartSaid{}, leftOut: map[reportLeft]bool{}}
 	data, err := os.ReadFile(apartFile())
 	if err == nil {
 		err = json.Unmarshal(data, &a.said)
@@ -197,7 +209,7 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	for until := time.Now().Add(hookReturnWait); s.tabs.restarting(m.Caller) && s.tabOf(pid) == "" && time.Now().Before(until); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return s.placeCaller(pid, m.Caller)
+	return s.placeCaller(pid, m.Caller, m.Op)
 }
 
 // restarting is whether tab id's program is being ended to start it again.
@@ -212,8 +224,9 @@ func (ts *Tabs) restarting(id string) bool {
 func (s *Server) runsIn(pid int, id string) bool { return id != "" && s.tabOf(pid) == id }
 
 // placeCaller is why process pid isn't taken as running in tab id, nil when it
-// is. When it can't be told the user is asked, and it's refused meanwhile.
-func (s *Server) placeCaller(pid int, id string) error {
+// is. When it can't be told the user is asked whether it may do op, and it's
+// refused meanwhile. Nobody is asked for a report.
+func (s *Server) placeCaller(pid int, id, op string) error {
 	in := s.tabOf(pid)
 	if in == id {
 		return nil
@@ -243,6 +256,16 @@ func (s *Server) placeCaller(pid int, id string) error {
 			return unplaced{errors.New(cantTell + ", and the user said it isn't, so nothing was done"), "SessionStart"}
 		}
 	}
+	if onlyReports(op) {
+		if key := (reportLeft{top, started, op}); !a.leftOut[key] {
+			if len(a.leftOut) >= leftOutKept {
+				clear(a.leftOut)
+			}
+			a.leftOut[key] = true
+			log.Printf("server: a %q report from process %d is left out, as it says it's from tab %s and that can't be told", op, top, id)
+		}
+		return unplaced{errors.New(cantTell + ", so its reports are left out. The user is only asked about it once it uses one of InOut's tools, such as whoami"), "SessionStart"}
+	}
 	if !s.canAsk() {
 		return unplaced{errors.New(cantTell + ", and no InOut window is open to ask the user in. Nothing was done: try again once one is"), ""}
 	}
@@ -252,14 +275,14 @@ func (s *Server) placeCaller(pid int, id string) error {
 	a.said[top] = apartSaid{Tab: id, Started: started}
 	go func() {
 		defer s.wg.Done()
-		s.askAbout(top, pid, id, started)
+		s.askAbout(top, pid, id, op, started)
 	}()
 	return asking
 }
 
 // askAbout asks the user whether program top, which process pid runs under, is
-// in tab id, and keeps what they say.
-func (s *Server) askAbout(top, pid int, id string, started int64) {
+// to be taken as in tab id, for call op, and keeps what they say.
+func (s *Server) askAbout(top, pid int, id, op string, started int64) {
 	r, _ := s.tabs.listedRecord(id)
 	gone, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -278,13 +301,16 @@ func (s *Server) askAbout(top, pid int, id string, started int64) {
 		}
 	}()
 	answer, err := s.put(s.numbered(questionArgs{
-		Title: "Is this program in the tab " + tabTitle(r) + "?",
-		Yes:   "it's in that tab",
-		Body: "It says it runs in " + s.tabWords(r) + ", and InOut can't tell. That's usual inside tmux or screen.\n\n" +
-			"The program: " + programWords(pid) + ".\n\n" +
-			"With a yes, it and what it starts use InOut as that tab until it ends. With a no, InOut refuses them. It has done nothing yet.",
+		Title: "Let a program use InOut as the session " + tabTitle(r) + "?",
+		Yes:   "let it",
+		Body: "It wants to " + cmp.Or(callWants[op], "use InOut") + ". It says it's part of " + s.tabWords(r) + ", and InOut can't check that. " +
+			"That's usual when a session runs inside tmux or screen, or left something running.\n\n" +
+			"Yes: until it ends it can do what that session can, such as read and post in its project and start sessions.\n" +
+			"No: InOut refuses it until it ends. The session carries on and nothing is lost.\n\n" +
+			"If you don't know, say no, or go to the session and see what it's running.",
+		after: "The program: " + programWords(pid) + " (process " + strconv.Itoa(top) + ").",
 		stays: true,
-	}), "", pid, gone)
+	}), id, pid, gone)
 	close(done)
 	select {
 	case <-gone:
