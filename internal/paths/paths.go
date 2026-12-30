@@ -159,6 +159,9 @@ func UpdateLog() string   { return filepath.Join(StateDir(), "update.log") }
 // AppState is what the app window remembers between runs, such as what is folded.
 func AppState() string { return filepath.Join(StateDir(), "app.json") }
 
+// Zsh is the folder a zsh InOut starts reads its .zshenv from.
+func Zsh() string { return filepath.Join(StateDir(), "zsh") }
+
 func holders() string { return filepath.Join(StateDir(), "holders") }
 
 func HolderSocket(id string) string { return filepath.Join(holders(), id+".sock") }

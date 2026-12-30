@@ -88,6 +88,8 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 - Quitting InOut with all its tabs, and InOut restarting, don't wait for an answer.
 - An answer comes whole, at the end of the turn, so when a minute isn't enough there's nothing to keep.
 
+The list of finished sessions leaves out one that's answering, and closing from that list leaves it open and says why.
+
 ## Tests
 
 Asked once after real work, and not: after a short job, with nothing changed, a main agent, an error, a finish-up, past 55 minutes, the short cache, a cache it can't tell, a third time. Nothing on low, and the line that says so. By hand on low. Answers cleaned before they're cut. No news, toast or summary from the turn. A golden screen of the block.

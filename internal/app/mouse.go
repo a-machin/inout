@@ -15,6 +15,14 @@ import (
 // terminal it is the program's when that tracks the mouse (progmouse.go),
 // else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	switch e := msg.(type) {
+	case tea.MouseMotionMsg:
+		if e.Button != tea.MouseNone {
+			m.pressMoved(e.X, e.Y)
+		}
+	case tea.MouseReleaseMsg:
+		m.pressMoved(e.X, e.Y)
+	}
 	if m.afterAnswer(msg) {
 		return nil
 	}
@@ -159,7 +167,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeArrange:
+	case modeOffer, modePluginPopup, modeTabHistory, modeOpened, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeConfirm, modePins, modeSplitSide, modeArrange:
 		return true
 	}
 	return false
@@ -181,6 +189,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)
 		return nil, true
+	case modeOpened:
+		return m.openedClick(x, y), true
 	case modeAgentPicker:
 		m.agentPickerClick(x, y)
 		return nil, true

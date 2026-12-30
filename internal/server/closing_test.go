@@ -262,3 +262,21 @@ func TestAnEmptyAnswerKeepsTheOldCost(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// One that's answering looks finished, but the list that closes the finished
+// ones leaves it until it has.
+func TestOneAnsweringIsntListedAsFinished(t *testing.T) {
+	srv, ts, id, hook := answeringOne(t)
+	const why = "it's giving its closing answers"
+	if holds, _ := srv.leftInTab(ts.Get(id)); !slices.Contains(holds, why) {
+		t.Errorf("held by %q", holds)
+	}
+	hook(claude.Event{Name: "UserPromptSubmit", Prompt: claude.ClosingAsk})
+	if holds, _ := srv.leftInTab(ts.Get(id)); !slices.Contains(holds, why) {
+		t.Errorf("held by %q once it has begun", holds)
+	}
+	hook(claude.Event{Name: "Stop", Reply: "1. The refund\n2. Nothing\n3. Nothing"})
+	if holds, _ := srv.leftInTab(ts.Get(id)); slices.Contains(holds, why) {
+		t.Errorf("held by %q after it answered", holds)
+	}
+}

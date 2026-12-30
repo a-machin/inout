@@ -164,7 +164,7 @@ func TestTheButtonInANarrowPane(t *testing.T) {
 		}
 		x, y := h.buttonOf(id)
 		h.point(x, y)
-		if e := h.edgeOf(id); !strings.Contains(e, "Top") || !strings.HasSuffix(e, " Take out of the split ▯ ▯ ╮") || ansi.StringWidth(e) != w {
+		if e := h.edgeOf(id); !strings.Contains(e, " a l") || !strings.HasSuffix(e, " Take out of the split ▯ ▯ ╮") || ansi.StringWidth(e) != w {
 			t.Errorf("%s with the pointer on it: %q", id, e)
 		}
 		h.point(x, y+4)
@@ -423,5 +423,37 @@ func TestTheNoticeNamesColumn2OnlyWhenTheTabIsThere(t *testing.T) {
 	h.m.TakeOutPane("b")
 	if !strings.HasSuffix(h.m.notice, "and still open") {
 		t.Errorf("zoomed: %q", h.m.notice)
+	}
+}
+
+// Two narrow panes of one project are told apart by the session's name, so the
+// repo goes first, then the project. A title that fits stays as it is.
+func TestANarrowPaneKeepsItsSessionsName(t *testing.T) {
+	h := splitWindow(t)
+	h.m.allTabs = change(h, threeTabs, "a", func(t *protocol.TabInfo) {
+		t.ProjectID, t.Repo, t.Name = "p", "books", "Sending big parcels"
+	})
+	h.m.allTabs = change(h, h.m.allTabs, "b", func(t *protocol.TabInfo) {
+		t.ProjectID, t.Repo, t.Name = "p", "books", "Popover float"
+	})
+	projects := []protocol.ProjectInfo{{ID: "p", Name: "Winter reading"}}
+	h.m.projects = projects
+	for _, c := range []struct {
+		w    int
+		a, b string
+	}{
+		{200, "books › Winter reading › Sending big parcels", "books › Winter reading › Popover float"},
+		{153, "╭ Sending big parcels ", " Winter reading › Popover float "},
+	} {
+		h.update(windowSize(c.w, 50))
+		if a, b := h.edgeOf("a"), h.edgeOf("b"); !strings.Contains(a, c.a) || !strings.Contains(b, c.b) {
+			t.Errorf("%d wide (%d, %d):\n%s\n%s", c.w, h.m.paneRect("a").W, h.m.paneRect("b").W, a, b)
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: change(h, h.m.allTabs, "a", func(t *protocol.TabInfo) {
+		t.Side = &protocol.SideInfo{Title: "Plan", Rev: 1}
+	}), Projects: projects, Project: "p"})
+	if a := h.edgeOf("a"); !strings.Contains(a, "╭ Sending big parcels "+sideMark+"Plan") {
+		t.Errorf("with a hidden side view: %s", a)
 	}
 }

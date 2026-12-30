@@ -260,6 +260,9 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 		return "", err
 	}
 	confirmed = quoted(confirmed)
+	if s.hasYes("close-tab", caller) {
+		confirmed = yesInWindow
+	}
 	if confirmed == "" {
 		if why := s.closeHeld(id, openedBy(from, tab.Record)); why != nil {
 			return "", fmt.Errorf("tab %s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.numberOf(id), why)
@@ -350,14 +353,18 @@ type actedTab struct {
 // and one it opened aren't noted, nor what any other session does.
 func (s *Server) acted(caller, id, did, confirmed string) {
 	from, err := s.callerRecord(did, caller)
+	yes := s.hasYes("update-tab", caller) || s.hasYes("close-tab", caller) || s.hasYes("move-tab", caller) || s.hasYes("flag-tab", caller)
 	r, ok := s.tabs.listedRecord(id)
-	if err != nil || !ok || caller == id || openedBy(from, r) || !mainAgent(from, s.mainOf) {
+	if err != nil || !ok || caller == id || openedBy(from, r) || !mainAgent(from, s.mainOf) && !yes {
 		return
 	}
 	now := s.clock()
 	who := "Harness"
 	if from.Role != roles.Harness {
 		who = claude.OneLine(cmp.Or(s.projectLabel(from.ProjectID), from.ProjectID))
+	}
+	if yes {
+		who = tabTitle(from)
 	}
 	s.updateListed(id, func(r *store.TabRecord) bool {
 		r.Acted = &protocol.Acted{By: who, Did: did, At: now.Unix()}
