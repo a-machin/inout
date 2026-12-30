@@ -224,6 +224,10 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	if a, ok := m.keymap.Direct(k); ok && a == keys.CopyMode {
+		if c.past != nil {
+			c.stepOn() // where the same key came from
+			return nil
+		}
 		m.leaveCopy()
 		return nil
 	} else if d, moves := focusDir(a); ok && moves && m.shell.float == nil && m.paneTowards(d) != "" {

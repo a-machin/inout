@@ -355,7 +355,8 @@ type Model struct {
 	pastEnded     time.Time      // when rewinding ended by itself or didn't start, or what came since was dropped
 	pastMouse     pastMouse      // what the mouse message in hand came to with a past screen up
 	leftWith      leftWith
-	pastSent      string              // the tab whose past screen some was sent from to a plugin, which may open something for Ash to type in
+	pastSent      pastSent
+	pastPrefix    bool                // the prefix was pressed at a past screen, or just after one
 	leftPast      leftPast            // the key that left rewinding (pastinput.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)

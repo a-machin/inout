@@ -197,11 +197,17 @@ type copyJob struct {
 func (m *Model) takeRegion(r region, use take) {
 	owner := m.pinsTab()
 	if use == takePin && owner == "" {
-		m.leaveCopy()
-		m.notice = noPinsHere
+		m.noPins()
 		return
 	}
 	m.takeJob(&copyJob{tab: m.scroll.tab, owner: owner, use: use, region: r})
+}
+
+// noPins leaves copy mode where there's no tab to pin to, saying so.
+func (m *Model) noPins() {
+	m.leftWith.took = true // Ash may not have seen that it has left
+	m.leaveCopy()
+	m.notice = noPinsHere
 }
 
 // takeRegionFor sends r's text to plugin command id, as y copies it, and
@@ -240,10 +246,7 @@ func runningCommand(tab protocol.TabInfo) string {
 // screen are taken straight away; history rows are asked for first.
 func (m *Model) takeJob(job *copyJob) {
 	c := m.copy
-	m.leftWith = leftWith{took: true}
-	if job.use == takeCommand {
-		m.leftWith.sent = job.tab
-	}
+	m.leftWith = leftWith{took: true, sent: job.use == takeCommand}
 	r, tab, base := job.region, job.tab, c.base
 	for row := max(r.top, base); row <= r.bottom && row-base < len(c.snapText); row++ {
 		job.screen = append(job.screen, c.snapText[row-base])

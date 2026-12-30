@@ -558,8 +558,8 @@ func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
 	p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
 	p.rewind(true)
 	p.input(key("v"), key("Y"))
-	if p.m.copy != nil || p.m.pastSent != "a" {
-		t.Fatalf("still rewound %v, sent from %q", p.m.copy != nil, p.m.pastSent)
+	if p.m.copy != nil || !p.m.pastSent.on {
+		t.Fatalf("still rewound %v, sent %v", p.m.copy != nil, p.m.pastSent.on)
 	}
 	p.input(key("x"))
 	if len(p.got) != 0 {
@@ -572,6 +572,111 @@ func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
 	}
 	if len(p.got) != 0 {
 		t.Errorf("programs were given %v", p.got)
+	}
+}
+
+// Other ways out, and what's pressed when Ash takes it that the past screen is
+// still up.
+func TestOtherWaysOutOfAPastScreenLetNothingThrough(t *testing.T) {
+	press := func(p *pastTable, ks ...string) {
+		for _, k := range ks {
+			p.input(key(k))
+		}
+	}
+	plugin := func(p *pastTable) {
+		info := p.m.plugins
+		info.Selections = notesSelection.Selections
+		info.Commands = append(slices.Clone(info.Commands), notesSelection.Commands...)
+		p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+	}
+	strip := func(t *testing.T) *pastTable {
+		h := dockWindow(t)
+		p := &pastTable{rewinder: &rewinder{harness: h, tab: past.New(past.Usual).Tab(), now: rewindStart}}
+		h.m.now = func() time.Time { return p.now }
+		p.tab.Keep(p.now, p.now, 80, []string{"screen 0"})
+		p.tab.Keep(p.now.Add(time.Second), p.now.Add(time.Second), 80, []string{"screen 1"})
+		p.now = p.now.Add(2 * time.Second)
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Rows: 40, Full: true, Lines: map[int]string{0: "live"}, Cursor: &protocol.Cursor{}})
+		h.m.dock.in = true
+		h.m.syncShow()
+		p.take()
+		p.got = nil
+		return p
+	}
+	for name, do := range map[string]func(*testing.T) *pastTable{
+		"sent to a plugin from the strip": func(t *testing.T) *pastTable {
+			p := strip(t)
+			plugin(p)
+			h := p.m.dock.in
+			p.rewind(true)
+			if press(p, "v", "Y"); !h || !p.m.pastSent.on {
+				t.Fatalf("in the strip %v, sent %v", h, p.m.pastSent.on)
+			}
+			return p
+		},
+		"sent to a plugin, and moved to another tab": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			plugin(p)
+			p.rewind(true)
+			press(p, "v", "Y")
+			p.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 40, Full: true, Lines: map[int]string{0: "b"}, Cursor: &protocol.Cursor{}})
+			return p
+		},
+		"copy mode's key from the cursor, and esc": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+x", "ctrl+x")
+			if !p.m.stepping() {
+				t.Error("it isn't stepping")
+			}
+			return p
+		},
+		"the prefix, let go": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b", "esc")
+			return p
+		},
+		"the prefix and a key that does nothing": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b", "f12")
+			return p
+		},
+		"the prefix, let go just after a copy": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(true)
+			press(p, "v", "y", "ctrl+b", "esc")
+			return p
+		},
+		"the prefix, and the server away": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(false)
+			press(p, "ctrl+b")
+			p.m.link = linkReconnecting
+			press(p, "esc")
+			return p
+		},
+		"nowhere to pin it, by the bar": func(t *testing.T) *pastTable {
+			p := startPastTable(t)
+			p.rewind(true)
+			press(p, "v")
+			bar := tea.MouseClickMsg{X: 1, Y: p.m.shellLayout().Bar.Y, Button: tea.MouseLeft}
+			p.m.past = p.m.forPast(bar)
+			was := p.m.notice
+			p.m.noPins()
+			p.m.rewindGone(was, bar)
+			return p
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := do(t)
+			press(p, "up", "enter", "enter")
+			p.settled()
+			if len(p.got) != 0 {
+				t.Errorf("programs were given %v", p.got)
+			}
+		})
 	}
 }
 

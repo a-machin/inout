@@ -97,12 +97,10 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 		m.pastEnded = time.Time{}
 		return pastNo
 	}
-	if k, ok := msg.(tea.KeyPressMsg); m.pastSent != "" && m.programKeys() != m.pastSent && (!ok || !m.opensAnew(k.String())) {
-		if _, paste := msg.(tea.PasteMsg); ok || paste {
-			m.typeAnew() // what it was sent to has opened, and has the keys
-			m.pastEnded = time.Time{}
-			return pastNo
-		}
+	if _, mouse := msg.(tea.MouseMsg); !mouse && m.pastSent.opened(m) {
+		m.typeAnew()
+		m.pastEnded = time.Time{}
+		return pastNo
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
@@ -212,7 +210,7 @@ func (m *Model) rewindGone(notice string, msg tea.Msg) {
 	const redrawn = "Rewinding stopped: the session has redrawn"
 	if m.leftWith.took {
 		stop(backToNow)
-		m.pastSent = m.leftWith.sent
+		m.pastSent = pastSent{on: m.leftWith.sent, over: m.shell.float}
 		return
 	}
 	switch msg := msg.(type) {
@@ -246,7 +244,7 @@ func (m *Model) stopForPast(why string) {
 	if m.stoppedAt.IsZero() {
 		m.stopTyping(why)
 	}
-	m.stopped.tab, m.pastEnded, m.pastSent = "", m.now(), ""
+	m.stopped.tab, m.pastEnded, m.pastSent = "", m.now(), pastSent{}
 }
 
 // pastMouse is what the mouse message in hand came to with a past screen up.
@@ -257,8 +255,21 @@ type pastMouse struct {
 
 // leftWith is what the message in hand took from a past screen, which ends it.
 type leftWith struct {
-	took bool   // it copied, pinned or sent some of it
-	sent string // the tab it was on, when it was sent to a plugin
+	took bool // it copied, pinned or sent some of it
+	sent bool // to a plugin
+}
+
+// pastSent is that some of a past screen has just gone to a plugin, which may
+// open something for Ash to type in. over is the float there was then.
+type pastSent struct {
+	on   bool
+	over Float
+}
+
+// opened reports whether it has. Where the keys are otherwise says nothing: they
+// may have been elsewhere before, or an agent has moved the window.
+func (s pastSent) opened(m *Model) bool {
+	return s.on && (m.shell.float != nil && m.shell.float != s.over || m.typing())
 }
 
 // leftPast is the key Ash left rewinding with.
