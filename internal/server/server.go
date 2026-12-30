@@ -78,8 +78,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		log.Printf("server: couldn't copy InOut's roles into %s: %v", paths.Roles(), err)
 	}
-	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
-		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
+	if !claudeplugin.Installed(claudeplugin.Dir()) { // before a tab's Claude looks for it
+		installMod()
 	}
 	installSmallHolder()
 	ws, records, err := loadState(time.Now())
@@ -160,6 +160,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.accept(ln)
 	streams := srv.listenForStreams(socket)
+	srv.wg.Add(1)
+	go srv.updateMod()
 
 	how := stopRestart
 	select {

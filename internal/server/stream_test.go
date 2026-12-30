@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -342,4 +344,41 @@ func TestOnlyTheTabsOwnProgramStreams(t *testing.T) {
 	if s := got("own", ""); s != saysWatching+"\n" {
 		t.Errorf("a program was told %q of its own tab", s)
 	}
+}
+
+// InOut's mod is written as it starts when there is none. One an older build left
+// stays until the open Claudes have come back to it: they load a changed one again,
+// and that forgets what they had just been given.
+func TestAnOlderModIsReplacedLater(t *testing.T) {
+	was := modWait
+	t.Cleanup(func() { modWait = was })
+	setup(t)
+	watch := filepath.Join(claudeplugin.Dir(), "hooks", "watch.ts")
+	starting := func(wait time.Duration, up func()) {
+		t.Helper()
+		modWait = wait
+		ctx, stop := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = run(ctx, paths.Socket(), testSettings, "test") }()
+		dial(t).hello()
+		up()
+		stop()
+		<-done
+	}
+	written := func() string { b, _ := os.ReadFile(watch); return string(b) }
+	starting(time.Hour, func() {
+		if written() == "" {
+			t.Error("there was no mod, and none was written at once")
+		}
+	})
+	if err := os.WriteFile(watch, []byte("older"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starting(time.Hour, func() {})
+	if got := written(); got != "older" {
+		t.Errorf("a changed mod was written at once")
+	}
+	starting(10*time.Millisecond, func() {
+		eventually(t, busy, "the mod to be brought up to date", func() bool { return len(written()) > 1000 })
+	})
 }

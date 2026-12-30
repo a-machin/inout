@@ -39,6 +39,12 @@ func shipped(rel string) bool {
 	return !strings.HasSuffix(base, ".test.ts") && !strings.HasSuffix(base, ".test.tsx")
 }
 
+// Installed reports whether dir holds a mod, of whichever build.
+func Installed(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	return err == nil
+}
+
 // Install makes dir hold exactly the shipped mod: files that differ are
 // rewritten, and anything else in dir is removed.
 func Install(dir string) error {

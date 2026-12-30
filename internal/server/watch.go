@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -63,6 +65,29 @@ type watcher struct {
 	caller, session string
 	claims          bool
 	c               listener
+}
+
+// modWait is how long after a start a mod that's there already is brought up to
+// date. A Claude that's open loads it again when it changes, and the mod then
+// forgets which deliveries it has just given and InOut, starting again, doesn't
+// know of either: given time to hear of them, InOut doesn't have them given twice.
+var modWait = watcherWait
+
+// updateMod writes this build's mod over an older one. A server that stops first
+// leaves that to the next.
+func (s *Server) updateMod() {
+	defer s.wg.Done()
+	select {
+	case <-time.After(modWait):
+		installMod()
+	case <-s.done:
+	}
+}
+
+func installMod() {
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
+	}
 }
 
 // listener is the connection a watcher is sent things on: a client of the
