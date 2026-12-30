@@ -112,6 +112,9 @@ func (w warning) same(o warning) bool {
 
 // of is the warning up for tab id, for its row, or nil.
 func (w *programWatch) of(id string) *protocol.Runaway {
+	if w == nil { // a server that watches none
+		return nil
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	up, ok := w.warned[id]
