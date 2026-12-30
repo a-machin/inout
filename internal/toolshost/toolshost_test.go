@@ -307,3 +307,21 @@ func TestItEndsWithItsServer(t *testing.T) {
 		t.Fatal("it's still going")
 	}
 }
+
+// However many sessions end badly, the log has a line a minute, with how many it left
+// out.
+func TestBadEndsArentLoggedOneByOne(t *testing.T) {
+	var said []string
+	b := badEnds{say: func(line string) { said = append(said, line) }}
+	now := time.Now()
+	for range 500 {
+		b.add(now, "t1", errors.New("bad"))
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "tab t1: bad") {
+		t.Fatalf("it has %q", said)
+	}
+	b.add(now.Add(time.Minute), "t2", errors.New("bad"))
+	if len(said) != 2 || !strings.Contains(said[1], "tab t2: bad (and 499 more like it since the last line)") {
+		t.Errorf("it has %q", said)
+	}
+}

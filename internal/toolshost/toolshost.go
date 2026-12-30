@@ -117,8 +117,35 @@ func serve(small net.Conn, line *net.UnixConn) {
 			return client.CallOver(ctx, c.dial, op, tab, args, out)
 		}}
 	if err := mcp.Host(context.Background(), s.Tab, env, via, patient{small}); err != nil {
-		log.Printf("tools: tab %s: %v", s.Tab, err)
+		badOnes.add(time.Now(), s.Tab, err)
 	}
+}
+
+// badOnes is the sessions that ended with an error, which the log has a line on at most
+// once a minute: something that keeps sending what can't be read would fill it.
+var badOnes = badEnds{say: func(line string) { log.Print(line) }}
+
+type badEnds struct {
+	say func(string)
+
+	mu   sync.Mutex
+	last time.Time // when a line was last logged
+	more int       // how many there have been since
+}
+
+func (b *badEnds) add(now time.Time, tab string, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if now.Sub(b.last) < time.Minute {
+		b.more++
+		return
+	}
+	line := fmt.Sprintf("tools: tab %s: %v", tab, err)
+	if b.more > 0 {
+		line += fmt.Sprintf(" (and %d more like it since the last line)", b.more)
+	}
+	b.last, b.more = now, 0
+	b.say(line)
 }
 
 // patient gives up on a small program that has stopped reading.

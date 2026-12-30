@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -217,6 +218,33 @@ func TestASharedProgramThatCantStart(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Mac with no room for another program says nothing about this one, so however often
+// that happens it's tried again for the next session.
+func TestASharedProgramTheMacHasNoRoomFor(t *testing.T) {
+	runs := sharedBy(t, becomes)
+	real := sharedCommand
+	var full atomic.Bool
+	full.Store(true)
+	sharedCommand = func() ([]string, error) {
+		if full.Load() {
+			return nil, &os.PathError{Op: "fork/exec", Path: "/x", Err: syscall.EAGAIN}
+		}
+		return real()
+	}
+	_, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	for range sharedEnds + 2 {
+		if no := askShared(dial(), ids["agent"]); no != toolrelay.NoShare {
+			t.Errorf("told %q", no)
+		}
+	}
+	full.Store(false)
+	eventually(t, busy, "it to be started", func() bool { return askShared(dial(), ids["agent"]) == "" })
+	if n := len(runs()); n != 1 {
+		t.Errorf("%d were started", n)
 	}
 }
 

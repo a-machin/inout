@@ -158,6 +158,10 @@ func (t *sharedTools) run(p *sharedProgram) {
 		return
 	default:
 	}
+	if noRoom(err) {
+		log.Printf("server: the shared tools program couldn't be started, as the machine had no room for another program. The next session to connect tries again: %v", err)
+		return
+	}
 	now := time.Now()
 	t.ended = append(t.ended, now)
 	for now.Sub(t.ended[0]) > sharedWithin {
@@ -172,6 +176,12 @@ func (t *sharedTools) run(p *sharedProgram) {
 		t.off = true
 		log.Printf("server: that's %d times in %v, so it isn't started again and each session runs its own", len(t.ended), sharedWithin)
 	}
+}
+
+// noRoom is whether err is the machine being out of programs, files or memory, which
+// says nothing about the program that was to be started.
+func noRoom(err error) bool {
+	return errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) || errors.Is(err, syscall.ENOMEM)
 }
 
 // watch stays until p has ended, or has to be, which it reports.
