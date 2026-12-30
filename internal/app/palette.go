@@ -42,6 +42,7 @@ const (
 	palSetting                  // a setting: its choices, or Settings on it (see palettesettings.go)
 	palChoice                   // one of the choices of a setting
 	palShortcuts                // Settings, on your own shortcuts
+	palOpened                   // go to what an agent has just opened, or list it (see opened.go)
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -95,7 +96,10 @@ type palItem struct {
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
 	recent bool // listed under RECENT
-	page   bool // an open tab with no session row: a main agent, a forum
+	page   bool // a tab with no session row: a main agent, a forum
+	// opens is "forum", "board" or "notes" for one of those, in a split's list.
+	// It's open when it has a tab.
+	opens string
 	// For a found session: the id its tab had if it's closed, its Claude
 	// conversation, and what was said, on a line of its own ("" for none).
 	closed, session, said string
@@ -360,7 +364,13 @@ func (m *Model) paletteResults() []palItem {
 	if q == "" {
 		// Where A was comes first, so the palette and enter go back there.
 		recent, rest := m.paletteRecentRows(sessions)
-		return append(append(append(append(recent, rest...), projects...), actions...), m.typedPaletteItems(q)...)
+		// What an agent has just opened is above that, but never highlighted
+		// first: enter goes where it always does.
+		var top []palItem
+		if !m.palette.command {
+			top = m.openedPalette()
+		}
+		return append(append(append(append(append(top, recent...), rest...), projects...), actions...), m.typedPaletteItems(q)...)
 	}
 	// The typed rows come last whatever else matches, as a button would.
 	sessions = append(sessions, m.paletteFound()...)
@@ -828,7 +838,7 @@ func (m *Model) paletteKeep(held heldRow) {
 	}
 	res, was := m.paletteResults(), held.it
 	at := slices.IndexFunc(res, func(it palItem) bool {
-		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action &&
+		return it.kind == was.kind && it.project == was.project && it.opens == was.opens && (it.tabID == was.tabID || it.opens != "") && it.action == was.action &&
 			it.closed == was.closed && it.session == was.session && it.setting == was.setting && it.choice == was.choice
 	})
 	if at < 0 {
@@ -838,9 +848,13 @@ func (m *Model) paletteKeep(held heldRow) {
 }
 
 // paletteBest is the row to highlight: the best score, the earliest row (so
-// a tab) winning a tie.
+// a tab) winning a tie. The row about what was just opened is never it while
+// there's another.
 func (m *Model) paletteBest(res []palItem) int {
 	best := 0
+	if len(res) > 1 && res[0].kind == palOpened {
+		best = 1
+	}
 	for i, it := range res {
 		if it.score > res[best].score {
 			best = i
@@ -893,9 +907,6 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	k := msg.String()
 	before := p.input.Value()
 	res := m.paletteResults()
-	if p.choosing != nil && k != "enter" {
-		p.choosing.at = time.Time{} // whoever moves has read them
-	}
 	switch {
 	case p.choosing != nil && (k == openOnlyKey || k == closedOnlyKey || k == typedKey || k == "tab" || k == "shift+tab"):
 	case k == openOnlyKey:
@@ -928,9 +939,6 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		switch p.input.Feed(k, msg.Text) {
 		case Accepted:
-			if p.choosing.tooSoon(m.now()) {
-				return true, nil
-			}
 			return true, m.paletteAccept(res)
 		case Cancelled:
 			if p.choosing != nil {
@@ -1087,6 +1095,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.openPlaceOn(settingRow{key: "keys"}.id(), false)
 	case palChoice:
 		m.paletteChose(choosing.row, it.choice)
+	case palOpened:
+		return m.awayFromHere(m.goToOpened)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

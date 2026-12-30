@@ -55,10 +55,10 @@ func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
 // session is scrolled, after how many panes of its split it hides. Nothing else
 // on screen says the last two, so the titles are cut to leave room for them.
 func (m *Model) frameEdge(w int) (title, mark, right string) {
-	whole, hidden := m.frameTitle(), m.hiddenPanes()
+	hidden := m.hiddenPanes()
 	var notes []string // the most that fits is shown
 	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
-		title, mark = m.sideTitle(whole, w-2)
+		title, mark = m.sideTitle(w - 2)
 		right = termFocusNote
 		if m.mode == modeArrange {
 			right = "arranging"
@@ -83,11 +83,11 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		notes = append(notes, hidden)
 	}
 	for _, note := range notes {
-		if title, mark, ok := m.titleBeside(whole, note, w); ok {
+		if title, mark, ok := m.titleBeside(note, w); ok {
 			return title, mark, note
 		}
 	}
-	title, mark = m.sideTitle(whole, w-2)
+	title, mark = m.sideTitle(w - 2)
 	return title, mark, ""
 }
 
@@ -103,10 +103,10 @@ func (m *Model) frameBack() string {
 
 // titleBeside is the session's title and its hidden side view's, cut to leave
 // room for note at the right of an edge w cells wide, and whether there is any.
-func (m *Model) titleBeside(whole, note string, w int) (title, mark string, ok bool) {
+func (m *Model) titleBeside(note string, w int) (title, mark string, ok bool) {
 	const least = 4                        // of the title
 	room := w - 5 - ansi.StringWidth(note) // edgeTitle's spaces and one cell of edge
-	title, mark = m.sideTitle(whole, room)
+	title, mark = m.sideTitle(room)
 	if mark == "" {
 		title = ansi.Truncate(title, max(room, least), "…")
 	}

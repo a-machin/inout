@@ -60,7 +60,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
-	m.pressed = lastPress{}
+	m.pressed.keyed = true
+	if m.answersUnread(k) {
+		return nil
+	}
 	if m.keepForAgents(msg) {
 		return nil
 	}
@@ -87,6 +90,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
+	case modeOpened:
+		return m.openedKey(k)
 	case modeAgentPicker:
 		m.agentPickerKey(k)
 		return nil

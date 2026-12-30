@@ -1,0 +1,102 @@
+#!/bin/sh
+# Deletes what Go's build cache hasn't used for a while. Go does the same
+# itself, but only after five days, and with many worktrees each edit leaves
+# another copy of the big packages: it can grow by 100 GB a day.
+#
+#   scripts/trim-cache 24          what hasn't been used for 24 hours, if nothing is going
+#   scripts/trim-cache -wait 24    waits for up to 30 minutes for what is going to end
+#
+# A build can fail when a file it's about to read is deleted, so this holds
+# every lock of scripts/test, which keeps new runs waiting, and looks for
+# builds started without it. It ends with 75 when something is going.
+set -u
+
+full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
+server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
+small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock}
+timing=${INOUT_TEST_TIMING_LOCK:-/tmp/inout-timing.lock}
+queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
+
+refuse() {
+	echo "Go's build cache isn't trimmed: $1."
+	exit 1
+}
+
+wait=0
+[ "${1:-}" != -wait ] || { wait=1800 && shift; }
+hours=${1:-}
+case $hours in
+'' | *[!0-9]* | 0*) echo "usage: scripts/trim-cache [-wait] <hours unused>" && exit 2 ;;
+esac
+
+# The folder has to be one that Go made and uses, whatever GOCACHE says.
+cache=$(go env GOCACHE) || refuse "go doesn't say where it is"
+case $cache in
+/*) ;;
+*) refuse "go gives \"$cache\" as its folder" ;;
+esac
+[ -d "$cache" ] || refuse "$cache isn't there"
+cache=$(cd "$cache" && pwd -P) || refuse "$cache can't be opened"
+home=$(cd "${HOME:-/}" && pwd -P) || refuse "the home folder can't be opened"
+case $home/ in
+"${cache%/}"/*) refuse "$cache is the home folder or has it inside" ;;
+esac
+grep -q "cached build artifacts from the Go build system" "$cache/README" 2>/dev/null &&
+	[ -f "$cache/trim.txt" ] && [ -d "$cache/00" ] && [ -d "$cache/7f" ] && [ -d "$cache/ff" ] ||
+	refuse "$cache doesn't look like one"
+
+# Every lock in turn, each held while this runs again for the next.
+if command -v lockf >/dev/null 2>&1; then
+	try="lockf -s -k -t $wait"
+elif command -v flock >/dev/null 2>&1; then
+	try="flock -w $wait -E 75"
+else
+	refuse "neither lockf nor flock is here to keep tests waiting"
+fi
+held=${INOUT_TRIM_HOLDS:-0}
+n=0
+for lock in "$full" "$server" "$small.1" "$small.2" "$timing"; do
+	n=$((n + 1))
+	[ $n -gt "$held" ] || continue
+	export INOUT_TRIM_HOLDS=$n
+	[ $wait -eq 0 ] || set -- -wait "$hours"
+	exec $try "$lock" "$0" "$@"
+done
+
+# going is whether a build was started by hand, and running whether a run is
+# in the queue: some go without a lock after a long wait.
+going() {
+	if [ -n "${INOUT_TEST_BUILDS:-}" ]; then
+		[ -s "$INOUT_TEST_BUILDS" ] # for the tests
+		return
+	fi
+	ps -axo command= | grep -qE '^([^ ]*/)?go (build|test|install|vet|run|generate|list|tool)( |$)|^[^ ]*/pkg/tool/[^ /]+/[a-z]+( |$)'
+}
+running() {
+	for f in "$queue"/*; do
+		[ -f "$f" ] && kill -0 "${f##*/}" 2>/dev/null || continue
+		[ $wait -eq 0 ] || grep -qF "|running|" "$f" || continue # it waits for this
+		return 0
+	done
+	return 1
+}
+waited=0
+while going || running; do
+	[ $waited -lt $wait ] || exit 75
+	sleep 2
+	waited=$((waited + 2))
+done
+
+# Go marks a file as used at most once an hour, so an hour more than asked.
+# Only its own files, by name, in its own 256 folders. A link is left alone,
+# and never followed.
+minutes=$((hours * 60 + 60))
+hex='[0-9a-f]'
+hex8=$hex$hex$hex$hex$hex$hex$hex$hex
+rest=$hex$hex$hex$hex$hex$hex$hex8$hex8$hex8$hex8$hex8$hex8$hex8 # 62: a name less its folder's two
+for dir in "$cache"/$hex$hex; do
+	[ -d "$dir" ] && [ ! -L "$dir" ] || continue
+	at=${dir##*/}
+	nice find "$dir" -maxdepth 1 -type f \( -name "$at$rest-a" -o -name "$at$rest-d" \) -mmin +$minutes -ls -delete
+done | awk -v h="$hours" '{ n++; size += $7 }
+	END { printf "Deleted what Go'\''s build cache had not used for %d hours: %d files, %.1f GB.\n", h, n, size / 1e9 }'
