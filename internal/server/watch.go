@@ -62,7 +62,14 @@ type claim struct {
 type watcher struct {
 	caller, session string
 	claims          bool
-	c               *client
+	c               listener
+}
+
+// listener is the connection a watcher is sent things on: a client of the
+// protocol, or a stream (stream.go). closeWith sends its last message.
+type listener interface {
+	send(protocol.Message)
+	closeWith(protocol.Message)
 }
 
 // has says tab has a watcher.
@@ -100,34 +107,55 @@ func (c *client) watch(m protocol.Message) bool {
 	if err := json.Unmarshal(m.Args, &a); err != nil {
 		return refuse(err.Error())
 	}
-	if a.Session == "" {
-		return refuse("give a session")
-	}
-	rec, err := s.callerRecord("deliveries-watch", m.Caller)
+	tab, err := s.watchedTab(m.Caller, a.Session)
 	if err != nil {
 		return refuse(err.Error())
-	}
-	// A session that hasn't been recorded yet may watch: the record
-	// catches up once its first hook runs, and feed closes the watcher if
-	// it names another session.
-	if cur := claudeSession(rec); cur != "" && cur != a.Session {
-		return refuse(notCurrent(a.Session, m.Caller))
-	}
-	// A float's own shell watches as itself, so it never replaces its main
-	// agent's watcher. Nothing is queued for it, but refusing it would have
-	// it try again for as long as its Claude runs.
-	tab := m.Caller
-	if rec.FloatOf != "" {
-		tab = rec.FloatOf
 	}
 	w := &watcher{caller: m.Caller, session: a.Session, claims: a.Claims, c: c}
 	c.mu.Lock()
 	c.watching = true
 	c.mu.Unlock()
 	c.send(protocol.Message{Type: typeWatching})
+	s.register(tab, w)
+	go func() {
+		<-c.done
+		s.unwatch(tab, w)
+	}()
+	return true
+}
 
-	// What the old watcher hadn't acked goes back in the queue, and what is
-	// queued for this one comes to it.
+// watchedTab is the tab a watcher from tab caller, for session, watches, or why
+// it can't.
+func (s *Server) watchedTab(caller, session string) (string, error) {
+	if session == "" {
+		return "", errors.New("give a session")
+	}
+	rec, err := s.callerRecord("deliveries-watch", caller)
+	if err != nil {
+		return "", err
+	}
+	// A session that hasn't been recorded yet may watch: the record
+	// catches up once its first hook runs, and feed closes the watcher if
+	// it names another session.
+	if cur := claudeSession(rec); cur != "" && cur != session {
+		return "", errors.New(notCurrent(session, caller))
+	}
+	// A float's own shell watches as itself, so it never replaces its main
+	// agent's watcher. Nothing is queued for it, but refusing it would have
+	// it try again for as long as its Claude runs.
+	if rec.FloatOf != "" {
+		return rec.FloatOf, nil
+	}
+	return caller, nil
+}
+
+// register makes w, which has been told it's watching, tab's watcher in place of
+// any other.
+func (s *Server) register(tab string, w *watcher) {
+	// What the old watcher hadn't acked comes to this one, then what is queued
+	// for it. For the same session it isn't queued on the way, where a hook
+	// would find it.
+	sleeping := s.wakeFactsOf(tab).Sleeping
 	s.watchers.mu.Lock()
 	if s.watchers.byTab == nil {
 		s.watchers.byTab = map[string]*watcher{}
@@ -135,18 +163,17 @@ func (c *client) watch(m protocol.Message) bool {
 	}
 	old := s.watchers.byTab[tab]
 	s.watchers.byTab[tab] = w
-	s.takeBackLocked(tab)
+	if old != nil && old.session == w.session && !sleeping {
+		w.give(s.watchers.sent[tab])
+	} else {
+		s.takeBackLocked(tab)
+	}
 	s.watchers.mu.Unlock()
 	if old != nil {
 		old.c.closeWith(protocol.Message{Type: protocol.TypeError, Text: watchReplaced})
 	}
 	s.backAfterClose(tab)
 	s.feed(tab)
-	go func() {
-		<-c.done
-		s.unwatch(tab, w)
-	}()
-	return true
 }
 
 func notCurrent(session, tab string) string {
@@ -237,13 +264,18 @@ func (s *Server) feed(tab string) []delivery {
 	}
 	defer s.watchers.mu.Unlock()
 	list := s.deliveries.takeVisible(tab, w.session)
+	w.give(list)
+	s.watchers.sent[tab] = append(s.watchers.sent[tab], list...)
+	return list
+}
+
+// give sends w each of list, and marks it sent. watchers.mu is held.
+func (w *watcher) give(list []delivery) {
 	for i, x := range list {
 		list[i].PutBack, list[i].SentTo, list[i].MayHave = false, w.session, x.MayHave || !w.claims
 		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": x.Text})
 		w.c.send(protocol.Message{Type: typeDelivery, Data: data})
 	}
-	s.watchers.sent[tab] = append(s.watchers.sent[tab], list...)
-	return list
 }
 
 // holds says x is with tab's watcher, sent and not yet acked.
