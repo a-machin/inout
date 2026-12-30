@@ -40,7 +40,8 @@ func FailingFile(common, root string) string {
 
 // StillFailing is r, or when tests are failing on tree in the linked worktree at
 // root, a run that says so. InOut may not have been told of them, as when it was
-// restarting, and r would then be the pass before.
+// restarting, and r would then be the pass before. With a failure on files git
+// didn't name it's no run at all, as these may be the files or may not.
 func StillFailing(root, tree string, r Run) (Run, error) {
 	data, err := os.ReadFile(filepath.Join(root, ".git"))
 	if err != nil {
@@ -62,7 +63,13 @@ func StillFailing(root, tree string, r Run) (Run, error) {
 		return Run{}, err
 	}
 	for _, f := range kept {
-		if f.Tree != tree && f.Tree != "" || len(f.Tests)+len(f.Broke) == 0 {
+		if len(f.Tests)+len(f.Broke) == 0 {
+			continue
+		}
+		if f.Tree == "" {
+			r = Run{}
+		}
+		if f.Tree != tree {
 			continue
 		}
 		r = Run{Tree: tree, Failing: f.Count(), Broke: len(f.Broke) > 0}

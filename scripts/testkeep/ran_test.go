@@ -289,7 +289,7 @@ func TestTheLast(t *testing.T) {
 func TestAFailureOnUnknownFiles(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", "")
 	common := t.TempDir()
-	left := func(tree string) int {
+	is := func(tree string) stage.Stage {
 		t.Helper()
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: "+filepath.Join(common, "worktrees", "login")+"\n"), 0o600); err != nil {
@@ -306,21 +306,21 @@ func TestAFailureOnUnknownFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got.Failing
+		return stage.Of(stage.Facts{Branch: "login-page", Made: true, Tree: tree}, got)
 	}
 	run := func(before string, o outcomes) {
 		runner{}.told(common, "/recipes", before, before, o, "", &summary{})
 	}
 	run("", aRun("./app", "TestMap", "TestSave"))
-	if left("a") != 1 || left("b") != 1 {
-		t.Error("it isn't counted against any files")
+	if a, b := is("a").Name, is("b").Name; a != stage.Build || b != stage.Build {
+		t.Errorf("%q and %q, on files that may be the ones that failed", a, b)
 	}
 	run("a", aRun("-run TestMap ./app", "TestMap", ""))
-	if left("a") != 1 {
+	if is("a").Name != stage.Test {
 		t.Error("another test passing hides it")
 	}
 	run("a", aRun("./app", "TestMap TestSave", ""))
-	if left("a") != 0 {
+	if is("a").Name != stage.Passed {
 		t.Error("it still counts once it has passed")
 	}
 }
