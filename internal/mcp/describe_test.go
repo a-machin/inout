@@ -101,6 +101,7 @@ func TestWhatNothingElseSays(t *testing.T) {
 		"close_tab":     {"read it first"},
 		"forum_post":    {"always give this", "so they aren't woken"},
 		"goto_tab":      {"only when they ask"},
+		"loose_ends":    {"Each call replaces the list"},
 		"project_grow":  {"only once the user has said yes"},
 		"send_to_tab":   {"without it the text waits there unsent"},
 		"session_notes": {"Each call replaces the list"},

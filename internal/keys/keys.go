@@ -68,7 +68,10 @@ const (
 	// ClosingQuestions asks a session its closing questions. It's in the
 	// palette only.
 	ClosingQuestions Action = "closing-questions"
-	CopyMode         Action = "copy-mode"
+	// LooseEnds opens what a session says it left undone, to send it back to
+	// finish it.
+	LooseEnds Action = "loose-ends"
+	CopyMode  Action = "copy-mode"
 	// Rewind steps back through what the tab's screen showed.
 	Rewind Action = "rewind"
 	// Grab puts a letter on each link, file, branch, commit and command on
@@ -318,6 +321,7 @@ var labels = map[Action]string{
 	FinishUp:         "Have all sessions finish up and stop",
 	UsageBudget:      "Stop project at % of account usage",
 	ClosingQuestions: "Ask this session closing questions",
+	LooseEnds:        "What this session left undone",
 	StartGoes:        "Try a job several ways",
 	CompareGoes:      "Compare the ways a job was tried",
 	CopyMode:         "Copy mode",
@@ -450,6 +454,7 @@ var oldLabels = map[Action][]string{
 	FinishUp:         {"Finish up and stop"},
 	UsageBudget:      {"Set a usage budget"},
 	ClosingQuestions: {"Ask its closing questions"},
+	LooseEnds:        {"Its loose ends"},
 	// The plugins InOut comes with.
 	"improvements.show": {"Improvements"},
 	"notes.picker":      {"Notes picker"},
@@ -483,7 +488,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, TabHistory, RenameTab, ClearAgentNotes, EndWait, ReloadTab, ReloadAllTabs, CopyMode, Grab, Rewind, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, ClosingQuestions, LooseEnds, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -594,9 +599,9 @@ var afterPrefix = map[Group][]prefixItem{
 		on("L k", "update, runaway", ReloadTab, StopPrograms),
 		on("H u", "closed, reopen", TabHistory, ReopenTab),
 		on("R Y", "record, timeline", RecordFloat, Timeline),
-		on("i", "its decisions", SessionDecisions),
+		on("i P", "decisions, pins", SessionDecisions, Pins),
+		on("&", "its loose ends", LooseEnds),
 		on("W", "improve prompt", ImprovePrompt),
-		on("P", "pins", Pins),
 	},
 	GroupView: {
 		on("b", "sessions list", FocusList),

@@ -21,9 +21,9 @@
 │ d Q     leave, stop all                          L k  update, runaway    +       Claude beside    │                  │
 │                                                  H u  closed, reopen     F ! =   only, out, even  │                  │
 │                                                  R Y  record, timeline   ; { }   back, swap panes │                  │
-│                                                  i    its decisions      Z       arrange panes    │                  │
+│                                                  i P  decisions, pins    Z       arrange panes    │                  │
+│                                                  &    its loose ends                              │                  │
 │                                                  W    improve prompt                              │                  │
-│                                                  P    pins                                        │                  │
 │                                                                                                   │                  │
 │ ctrl+b again sends ctrl+b to the program                                                          │                  │
 ╰───────────────────────────────────────────────────────────────────────────────────────────────────╯──────────────────╯

@@ -237,6 +237,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
+	if key := shortPrefixKey(m.keymap.KeyFor(keys.LooseEnds)); key != "" && mostlyDone(f.Tab) > 0 {
+		out = append(out, Hint{Key: key, Label: "loose ends", Action: keys.LooseEnds})
+	}
 	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
 		out = append(out, Hint{Key: key, Label: "clear Claude's notes", Action: keys.ClearAgentNotes})
 	}
@@ -334,6 +337,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actPoints:
 		m.unpress()
 		return m.openPoints(b.tab)
+	case actLoose:
+		m.unpress()
+		return m.toggleLoose(b.tab)
 	case actWaits:
 		m.unpress()
 		return m.toggleWhoWaits()
@@ -383,6 +389,9 @@ func closeBody(f sessionFacts) string {
 		says = append(says, "It's working"+span+".")
 	}
 	says = append(says, closeWaits(t, f.WaitedFor)...)
+	if n := mostlyDone(t); n > 0 {
+		says = append(says, "It left "+plural(n, "loose end")+".")
+	}
 	if n := openDecisions(f.Badge); n > 0 {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
@@ -434,7 +443,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 	}
 	f := m.factsOf(t)
 	_, waits := openWait(t)
-	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0
+	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0 || waits || f.WaitedFor > 0 || mostlyDone(t) > 0
 	if t.State == "done" && !waiting || !t.Running {
 		return b.closeNow(m, tab)
 	}

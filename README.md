@@ -241,8 +241,9 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `R` | Claude's record of this session |
 | `Y` | Session timeline |
 | `i` | Decisions this session waits on: goes to the open session's decisions strip |
-| `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `P` | Pins: the list of this tab's pinned text |
+| `&` | What this session left undone, its [loose ends](#loose-ends): sends it back to finish them |
+| `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
 | `a` | Ask a quick question |
@@ -367,6 +368,20 @@ Its questions are the ones open in the decisions pane, what a session is waiting
 A question is folded away as one that no longer matters only when that's on record: its session was closed after it was asked, its branch was merged since or deleted, or a later answered question says it replaced this one. Each gives its reason, and `z` shows them all. None is answered or closed for you.
 
 It's put together from InOut's own records and git, with no model, so it uses no tokens. Merges are those on the repo's main branch, here and on origin as last fetched. When something can't be read, the page says so.
+
+## Loose ends
+
+A session often says halfway through a long answer that it left debug logging in or skipped a test, and then finishes with a tick like any other. So sessions are asked to record what they leave undone, and one that has says so:
+
+- Its row says `mostly done ✓2` in the warning colour in place of the green tick, or `✓2` where there's no room. The number is how many loose ends it has.
+- The Session block lists them under "mostly done · 2 loose ends", and Claude's record has them in full. Catch me up gives the first.
+- The list of finished sessions to close and `project_status` don't call it finished, so your main agent hears of them too.
+
+The prefix then `&`, or a click on them in the Session block, opens the list. `f` sends the session back to finish them: InOut types them in as a message, once the session is at its prompt with nothing half typed. `enter` says they're fine as they are, and the session can't put the same ones back. `esc` leaves them.
+
+It relies on the agent noticing, so a plain tick still only means it said nothing. The answer to "what didn't you test?" in the [closing questions](#closing-questions) counts as one too, until the session is given something else to do.
+
+**What it costs.** Each session is told about it as it starts, in about 45 tokens, and a session with nothing left spends nothing more. Recording some is one tool call: about 100 tokens in a step with another call, or one more read of the conversation by itself. Closing questions, off as InOut comes, cost a turn for every session they ask, whether or not it left anything. On low token use sessions aren't told, so few will record any.
 
 ## Closing questions
 
@@ -1211,6 +1226,7 @@ Which tabs a session may touch:
 | `list_tabs` | anyone | The project's tabs and any the session opened, each with its project, role and key. With `all: true`, and always at the top level, every tab in every project |
 | `flag` | anyone | Lights its tab up purple with a line on what it needs from you |
 | `session_notes` | anyone | Adds notes to its Session block |
+| `loose_ends` | anyone | Records what it left undone in work it finished ([loose ends](#loose-ends)) |
 | `offer_file` | anyone | Offers you a file to view, edit or copy the path of |
 | `new_tab`, `update_tab`, `close_tab` | anyone | Opens a tab, changes one's name, group or place, or closes one |
 | `read_tab`, `send_to_tab` | anyone | Reads a tab's screen, or types into it |
@@ -1461,6 +1477,7 @@ What each setting does, by its name in `settings.json`:
 - **`tokenUse`**: `low` stops what InOut spends of your plan by itself, for when you're near a limit. It's off straight away, and `high` turns it all on again without making up for what was missed. What your own sessions use doesn't change, and that's usually far more. Settings says about how much InOut's own calls come to in a day, once it has counted a full one. On `low`:
   - No session's summary is written, and no quick question's answer card. The last one stays, with the time it was written. "Summary off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
   - No session is asked its [closing questions](#closing-questions) by itself, even with `askClosingQuestions` on. You can still ask one by hand.
+  - Sessions aren't told to record their [loose ends](#loose-ends). Those already recorded still show, and you can still send a session back to finish them.
   - No session is asked to answer your message point by point.
   - A main agent isn't told that a session under it has [a command starting programs without end](#a-command-that-starts-programs-without-end). You still are.
   - The weekly suggestions don't start by themselves, and one InOut had started ends. `inout improve run` still starts one when you run it yourself, and that one carries on.
@@ -1516,7 +1533,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `loose-ends`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 

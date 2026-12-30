@@ -423,6 +423,13 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("NOW", a.Now)
 	}
+	if l := t.LooseEnds; l != nil && len(l.Ends) > 0 { // its closing answers have what it didn't test
+		title := "LOOSE ENDS"
+		if l.At > 0 {
+			title += " · " + clockTime(l.At, facts.Now)
+		}
+		bullets(title, l.Ends)
+	}
 	if len(t.AgentNotes) > 0 {
 		title := "CLAUDE'S NOTES"
 		if t.AgentNotesAt > 0 {

@@ -98,6 +98,10 @@ const (
 	// TypeClosing asks the session in tab Tab its closing questions. The
 	// window hears how that went as an info.
 	TypeClosing = "closing-questions"
+	// TypeLooseEnds is what the user picked for the loose ends of the session in
+	// tab Tab, in Name: LooseEndsFinish sends it back to finish them, and the
+	// window hears how that went as an info. LooseEndsFine clears them.
+	TypeLooseEnds = "loose-ends"
 	// TypeClosingHold, from the server, is Text for the window's strip while
 	// what it closed waits for closing answers, and "" once that's over. From
 	// the window it closes them at once.
@@ -920,6 +924,31 @@ type Closing struct {
 	Cost *ClosingCost `json:"cost,omitempty"`
 }
 
+// What a TypeLooseEnds asks for.
+const (
+	LooseEndsFinish = "finish"
+	LooseEndsFine   = "fine"
+)
+
+// LooseEnds is what a session says it left undone: Ends as it recorded them at
+// At (unix seconds), and NotTested its answer to the closing question on that.
+type LooseEnds struct {
+	Ends      []string `json:"ends,omitempty"`
+	At        int64    `json:"at,omitempty"`
+	NotTested string   `json:"notTested,omitempty"`
+}
+
+// Count is how many there are.
+func (l *LooseEnds) Count() int {
+	if l == nil {
+		return 0
+	}
+	if l.NotTested != "" {
+		return len(l.Ends) + 1
+	}
+	return len(l.Ends)
+}
+
 // ClosingCost is the tokens answering used: read from the cache, written to it
 // and in the reply, and what they come to in tokens of new input, 0 for a model
 // whose prices InOut doesn't know. At is when it was asked.
@@ -966,6 +995,8 @@ type TabInfo struct {
 	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
 	// Closing is what there is to say of the closing questions, nil for nothing.
 	Closing *Closing `json:"closing,omitempty"`
+	// LooseEnds is what its session says it left undone, nil for nothing.
+	LooseEnds *LooseEnds `json:"looseEnds,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`

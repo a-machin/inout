@@ -874,6 +874,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerBoardCalls()
 	s.registerPinCalls()
 	s.registerSessionNotesCalls()
+	s.registerLooseEndsCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
 	s.registerRepoCalls()
@@ -1584,6 +1585,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		info.Closing = s.closingOf(r)
+		info.LooseEnds = looseEndsOf(r)
 		info.Agent = shownAgent(r, defaultAgent)
 		if r.Kind == agentKind {
 			info.Command = "" // it has its role's instructions in it

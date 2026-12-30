@@ -83,6 +83,9 @@ type (
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"at most 160 characters each; an empty list clears them"`
 	}
+	looseEndsArgs struct {
+		Ends []string `json:"ends" jsonschema:"160 characters each; empty when none are left"`
+	}
 	offerArgs struct {
 		Path string `json:"path"`
 		Line int    `json:"line,omitempty" jsonschema:"the line to open at"`
@@ -334,6 +337,13 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 				a.Notes = []string{} // an empty list, not null
 			}
 			return "session-notes", a
+		})
+	add(m, s, "loose_ends", "Records up to 8 things left undone in work you call finished, such as debug code or a missing test. Not what you agreed to leave out. Each call replaces the list. Not for a subagent.",
+		func(a looseEndsArgs) (string, any) {
+			if a.Ends == nil {
+				a.Ends = []string{} // an empty list, not null
+			}
+			return "loose-ends", a
 		})
 	s.addSideTools(m)
 	add(m, s, "new_tab", "Opens a tab (a shell, Claude, another agent or a command) without moving the user, and gives its id. For one under yours in the list, run inout tab new --under.",

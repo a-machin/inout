@@ -222,5 +222,6 @@ var actionWords = map[Action]words{
 	LoadSetup:      {"Shows what a setup file would change, and loads its settings, themes, agents and roles if you say yes.", "import restore computer"},
 	UndoSetup:      {"Puts back what you had before the last setup you loaded.", "revert import"},
 
+	LooseEnds:        {"Lists what a finished session says it left undone, such as debug code or a missing test. You can send it back to finish them, or say they're fine.", "unfinished mostly done left behind incomplete todo"},
 	ClosingQuestions: {"Asks a session that has stopped what it didn't test, what the next one should know and what got in its way, and keeps the answers with it.", "wrap up handover untested recap finished"},
 }
