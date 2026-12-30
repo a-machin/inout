@@ -394,7 +394,7 @@ func readLog(gitDir string) (log, error) {
 	logs := map[string]*log{"": {}}
 	subjects := map[string]string{} // of the commits made here: the branch each was made on
 	tips := map[string]string{}     // the commit each branch was left on
-	named := func(name string) { // where it began is name
+	named := func(name string) {    // where it began is name
 		if branch != "" || logs[name] != nil {
 			return
 		}
