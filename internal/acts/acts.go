@@ -155,7 +155,7 @@ var whyNot = map[string]string{
 	"side-view": "open_side_view shows one beside your session",
 
 	"focus-left": itsKeys, "focus-down": itsKeys, "focus-up": itsKeys, "focus-right": itsKeys, "focus-list": itsKeys, "session-decisions": itsKeys,
-	"copy-mode": needsHands, "grab": needsHands, "rewind": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
+	"copy-mode": needsHands, "grab": needsHands, "copy-menu": needsHands, "rewind": needsHands, "palette": needsHands, "arrange-panes": needsHands, "pins": thePins, "pin-copied": thePins,
 
 	// The quick keys for a split.
 	"split-with-last": aSplit, "split-with-main": aSplit, "swap-pane-previous": aSplit, "swap-pane-next": aSplit,

@@ -125,6 +125,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modeCopyMenu {
+		// Over the tab and any toast.
+		box := m.copyMenuBox()
+		x, y := m.centred(box)
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+	}
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
 		// updating underneath); the bottom bar stays as it is.
@@ -183,15 +189,15 @@ func (m *Model) cursor() *tea.Cursor {
 			return nil // under the prefix menu
 		}
 	}
+	if _, r := m.railCardAt(); within(r, c.X, c.Y) {
+		return nil // under the rail's card
+	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {
 			return nil // under the toast or the list
 		}
 	}
 	return c
-	if _, r := m.railCardAt(); within(r, c.X, c.Y) {
-		return nil // under the rail's card
-	}
 }
 
 // cursorAt is where the cursor goes before anything drawn over it is taken
@@ -209,7 +215,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab || m.mode == modeCopyMenu {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

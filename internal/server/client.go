@@ -591,6 +591,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.improve(m)
 	case protocol.TypeRecord:
 		c.record(m)
+	case protocol.TypeToCopy:
+		go c.toCopy(m) // it reads a file
 	case protocol.TypeFind:
 		c.find(m)
 	case protocol.TypeClose:

@@ -356,7 +356,7 @@ func TestHelpGroups(t *testing.T) {
 		"AFTER ctrl+b · VIEW": {
 			{Keys: "b", What: "sessions list"},
 			{Keys: "arrows", What: "go to an area"},
-			{Keys: "[ h", What: "copy, by letter"},
+			{Keys: "[ h k", What: "copy, link, menu"},
 			{Keys: "z", What: "hide the lists"},
 			{Keys: "v ]", What: "side view, past"},
 		},

@@ -154,6 +154,11 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeToCopy asks for what the copy menu can't see of tab Tab:
+	// Message{ID, Tab}. The server answers the window that asked with the same ID
+	// and Tab, the agent's last answer as Text and the last web link in the tab as
+	// Link, each "" when there's none it can read.
+	TypeToCopy = "to-copy"
 	// TypePoints asks for tab Tab's Points in full: Message{ID, Tab}. The
 	// server answers the window that asked with the same ID and Tab, and the
 	// Points. TypePointsDismiss takes point Index (from 1) of the list called
@@ -639,6 +644,8 @@ type Message struct {
 
 	// paste text, error text, a command's selection.
 	Text string `json:"text,omitempty"`
+	// Link, in to-copy, is the last link in the tab.
+	Link string `json:"link,omitempty"`
 	// Source, in command, is where a selection came from.
 	Source string `json:"source,omitempty"`
 

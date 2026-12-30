@@ -293,6 +293,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
+	case protocol.TypeToCopy:
+		m.toCopyArrived(msg)
 	case protocol.TypePoints:
 		m.pointsArrived(msg)
 	case protocol.TypeToast:
@@ -341,6 +343,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeRepoHome:
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
+		m.toCopyArrived(protocol.Message{ID: msg.ID}) // when it was the copy menu's, there's nothing to come
 		m.repoAnswered(msg.ID)
 		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)

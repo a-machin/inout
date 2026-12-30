@@ -174,6 +174,11 @@ func modeStates() []hintState {
 		}, "⏎ find · esc esc cancel"},
 		{"offer", offerUp, "v view · e edit · y copy path · n/esc don't open"},
 		{"plugin popup", popupUp, "⏎ pick · ↑/↓ move · esc close"},
+		{"copy menu", func(t *testing.T) *harness {
+			h := copyMenuHarness(t, 120, 30)
+			h.toCopy("Hot.", "https://example.com/loaf")
+			return h
+		}, "⏎ copy · ↑/↓ move · esc close"},
 		{"pins", pinsOpen, "⏎ open · d delete · j/k move · esc close"},
 		{"no pins", func(t *testing.T) *harness {
 			h := start(t, testSettings(t), 120, 30, threeTabs)
