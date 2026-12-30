@@ -20,7 +20,7 @@ var col1Now = time.Unix(1_800_000_000, 0)
 
 // s01Projects are S01's projects, the repos mixed up as they'd be made.
 func s01Projects() []protocol.ProjectInfo {
-	const in, cp, fg = "/src/inout", "/src/kitchen-timer", "/src/factory-game-cyberpunk"
+	const in, cp, fg = "/src/inout", "/src/kitchen-timer", "/src/foundry-game-cardboard"
 	return []protocol.ProjectInfo{
 		{ID: "inout", Name: "InOut", Repo: in, Working: 1},
 		{ID: "ab616", Name: "AB-616 Session policy", Repo: cp, Working: 1, Done: 6},
@@ -31,7 +31,7 @@ func s01Projects() []protocol.ProjectInfo {
 		{ID: "redes", Name: "InOut redesign", Repo: in, Working: 1},
 		{ID: "ab478", Name: "AB-478 PR 65 review", Repo: cp, Working: 1},
 		{ID: "dev", Name: "Dev Env tooling", Repo: cp, Done: 2},
-		{ID: "fac", Name: "Factory game", Repo: fg, Working: 2},
+		{ID: "fac", Name: "Foundry game", Repo: fg, Working: 2},
 		{ID: "book", Name: "book-clue-dev catch-up", Flagged: 1},
 		{ID: "ab430", Name: "AB-430 runbook", Done: 2},
 		{ID: "tick", Name: "AB-478/AB-887 tickets", Done: 1},
@@ -163,7 +163,7 @@ func withDecisions(h *harness, text string) {
 func TestCol1RowsOrderAndNumbers(t *testing.T) {
 	h := s01Window(t, "5j1")
 	rows := h.m.col1Rows()
-	want := "Main harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|kitchen-timer|AB-616 Session policy|RFC-117 Shopping API|AB-478 PR 65 review|Dev Env tooling|factory-game-cyberpunk|Factory game|No repo|General|book-clue-dev catch-up|AB-430 runbook|AB-478/AB-887 tickets|Archived (3)"
+	want := "Main harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|kitchen-timer|AB-616 Session policy|RFC-117 Shopping API|AB-478 PR 65 review|Dev Env tooling|foundry-game-cardboard|Foundry game|No repo|General|book-clue-dev catch-up|AB-430 runbook|AB-478/AB-887 tickets|Archived (3)"
 	if got := col1Labels(rows); got != want {
 		t.Fatalf("rows\n%s\nwant\n%s", got, want)
 	}
@@ -190,7 +190,7 @@ func TestCol1RowsOrderAndNumbers(t *testing.T) {
 		if r.Label == "No repo" && r.Counts != (col1Counts{}) {
 			t.Errorf("No repo's heading: %+v", r.Counts)
 		}
-		if r.Label == "factory-game-cyberpunk" && r.Colour != nil {
+		if r.Label == "foundry-game-cardboard" && r.Colour != nil {
 			t.Error("a repo with no tab has a colour")
 		}
 	}

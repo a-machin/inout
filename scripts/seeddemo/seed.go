@@ -156,7 +156,7 @@ var example = []demoProject{
 		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"},
 			{Key: "P2", Title: "kitchen-timer side", Cwd: "repos/kitchen-timer", Scenario: "demo:done::22"}}},
 	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:done::26"},
-	{Name: "Factory game", Shape: "planned", Cwd: "repos/factory-game-cyberpunk", Main: "demo:working::40",
+	{Name: "Foundry game", Shape: "planned", Cwd: "repos/foundry-game-cardboard", Main: "demo:working::40",
 		Sessions: []demoSession{{Key: "6.1", Title: "Panels", Scenario: "demo:working:Edit src/ui/panels.ts:33"}}},
 	{Name: "General", Shape: "single", Cwd: "folders/general", Main: "demo:done::14"},
 	{Name: "book-clue-dev catch-up", Shape: "single", Main: "demo:done::20",
@@ -185,7 +185,7 @@ var flips = []struct{ Key, State, Text string }{
 // repoNames are the git repos the example's sessions work in, and
 // worktrees the branches checked out beside them.
 var (
-	repoNames = []string{"inout", "kitchen-timer", "factory-game-cyberpunk", "book-clue-dev"}
+	repoNames = []string{"inout", "kitchen-timer", "foundry-game-cardboard", "book-clue-dev"}
 	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-616"}}
 )
 

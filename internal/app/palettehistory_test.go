@@ -23,7 +23,7 @@ func withFinds(t *testing.T) *harness {
 	t.Helper()
 	h := start(t, testSettings(t), 120, 60, threeTabs)
 	h.srv.finds = true
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs, Projects: []protocol.ProjectInfo{{ID: "p1", Name: "SaaS console"}}})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs, Projects: []protocol.ProjectInfo{{ID: "p1", Name: "Kitchen Timer"}}})
 	h.srv.take()
 	h.press("ctrl+alt+p")
 	return h
@@ -49,7 +49,7 @@ func TestPaletteFindsAnOldSession(t *testing.T) {
 		t.Fatalf("asked %+v", ask)
 	}
 	rows := rowsOf(h)
-	at := indexOfRow(rows, "Certs for the docs site · SaaS console")
+	at := indexOfRow(rows, "Certs for the docs site · Kitchen Timer")
 	if at < 1 || !strings.Contains(rows[at-1], "HISTORY") || !strings.Contains(rows[at], "closed · "+h.m.noteWhen(c.At)) ||
 		!strings.Contains(rows[at+1], "Claude: …so the CloudFront certificate has to be") {
 		t.Fatalf("the session, its project, its date and the line:\n%s", h.plain())

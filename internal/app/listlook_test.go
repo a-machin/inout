@@ -83,7 +83,7 @@ func everythingWindow(t *testing.T) *harness {
 	for i, p := range []struct{ name, repo string }{
 		{"InOut", "inout"}, {"Decisions", "inout"}, {"InOut plugins", "inout"}, {"InOut redesign", "inout"},
 		{"AB-616", "kitchen-timer"}, {"RFC-117", "kitchen-timer"}, {"AB-478", "kitchen-timer"}, {"Dev Env", "kitchen-timer"},
-		{"Factory", "factory-game"}, {"General", ""}, {"book-clue", ""}, {"AB-430", ""}, {"AB-887", ""},
+		{"Foundry", "foundry-game"}, {"General", ""}, {"book-clue", ""}, {"AB-430", ""}, {"AB-887", ""},
 	} {
 		info := protocol.ProjectInfo{ID: fmt.Sprint("p", i), Name: p.name}
 		if p.repo != "" {
@@ -127,7 +127,7 @@ func TestLookColumn2(t *testing.T) {
 				Record: &protocol.SessionRecord{Now: "PR 65 review answered; waiting on the 1C prompt to finish."}},
 		}
 		for i, name := range []string{"Session policy prompt 1C", "Expired sign-in prompt 1B", "PR 65 approach review",
-			"1D-runbook.md", "AB-887 forced reauth", "AB-494 integration prompt", "ADR notes"} {
+			"1D-runbook.md", "AB-887 recipe import", "AB-494 integration prompt", "ADR notes"} {
 			tab := protocol.TabInfo{ID: fmt.Sprint("s", i), Name: name, Kind: "claude", ProjectID: "sd", State: "done",
 				Repo: "/r/kitchen-timer", Colour: "#ff7eb6"}
 			if i == 0 {

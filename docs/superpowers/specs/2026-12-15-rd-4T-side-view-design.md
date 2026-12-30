@@ -12,7 +12,7 @@ At 200 columns, the main area is 131 wide. The session keeps 80 columns inside i
 ╭ inout › Redesign › 4T1 Side view ── keys go to the program ╮╭ ◫ How sign-in works ─ from the agent, 14:02 ╮
 │ > draw me how sign-in works                                ││ ## Sign-in                                  │
 │ ● I've put a flowchart beside this.                        ││ ┌─────────┐    ┌─────────┐                  │
-│                                                            ││ │ browser │───▶│ console │                  │
+│                                                            ││ │ browser │───▶│ website │                  │
 ╰────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────╯
 ```
 

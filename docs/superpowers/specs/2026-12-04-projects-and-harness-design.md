@@ -92,7 +92,7 @@ Also Claude's calls in this design, for A to check while reading (each says "my 
  │   │   └─ 1D1 Runbook (role: writer)
  │
  └─ Project AB-901 ── one session
-     └─ AB-901 Reply to partner (role: writer)
+     └─ AB-901 Reply to Acme (role: writer)
 
  Server: projects store, tab records (project, parent, role, key), forum store,
          wake rule, harness freshness. Sends the tree to windows.

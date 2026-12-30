@@ -67,7 +67,7 @@ To apply it, `decisions_add` takes `impact`, one of:
 | `easy-to-undo` | Can be changed later without anyone noticing | Which test library to use |
 | `changes-outcome` | Changes what gets built or how it behaves | Whether expired sign-ins redirect or show a message |
 | `hard-to-undo` | Deleting things, spending, a migration on real data | Dropping a column |
-| `leaves-machine` | A push, a PR, a deploy, a message to people, a ticket update | Posting a summary to a partner's Slack channel |
+| `leaves-machine` | A push, a PR, a deploy, a message to people, a ticket update | Posting a summary to another team's Slack channel |
 
 This replaces the small/medium/big `stakes` in the earlier design. `impact` is required. A decision under the project's step is stored answered with its recommended option, section `claudes-call` and `decidedBy: "claude"`, and Claude gets back "Taken as your call under step 2: option 1, <label>. Carry on; A can overrule it." A task or a question is never taken (only A can do or answer them), nor a decision with no recommendation. Every choice is recorded either way.
 
@@ -89,7 +89,7 @@ The project of a decision comes from the tab it was added in (`mcp/call`'s `proj
 | --- | --- |
 | Tab badge | `◆ 3`: decisions waiting for A from that tab's Claude (d32); `↗` when only answers held for its next message remain |
 | Strip | "2 decisions waiting · prefix D", "2 answers go with your next message" (d33) |
-| Notification list and toast | A row for each new decision that waits for A, through `toast/show` with its tab ("Tab 3 asks: Which claim carries the partner id"). Several in one second become one row ("Tab 3 added 4 decisions"), which also keeps the plugin inside the 5 a second allowance |
+| Notification list and toast | A row for each new decision that waits for A, through `toast/show` with its tab ("Tab 3 asks: Which field carries the recipe id"). Several in one second become one row ("Tab 3 added 4 decisions"), which also keeps the plugin inside the 5 a second allowance |
 | Top bar | `◆7 ◇3`: decisions waiting across everything, then calls since A last looked (8 columns). Clicking it opens the pane on every session |
 
 Keys: `prefix D` shows the pane (my call; a direct key would need ctrl, alt or cmd, d561, and InOut's free ones are better left to A).
@@ -105,7 +105,7 @@ Each call arrives with the tab, Claude session id, project and folder, so the to
 
 ## Pieces
 
-- **The plugin** is a Go program (d21) in its own repository (`git@git.example.com:amachin/inout-term-plugin-agent-decisions.git`), installed with `inout plugin install`. One binary: `serve` (store, tools, threshold, delivery, badges, toasts, top bar), `pane` (the panel, Bubble Tea, a copy per window) and `hook` (its own Claude Code hooks).
+- **The plugin** is a Go program (d21) in its own repository (`git@git.example.com:sam/inout-term-plugin-agent-decisions.git`), installed with `inout plugin install`. One binary: `serve` (store, tools, threshold, delivery, badges, toasts, top bar), `pane` (the panel, Bubble Tea, a copy per window) and `hook` (its own Claude Code hooks).
 - **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, read and written in the same format, with fields added and none changed (d25). New fields: `impact`, `project`, `tab`, `decidedBy`, `step`, `overruled`, `agreedAt`, `heldFor`, `toldAt`.
 - **Host changes**, built on this branch: `claude/deliver` and the hook side, plugin instructions for Claude (d27), a panel per window. Still to build: plugin hooks (d49), below.
 - **The mod** stands down inside InOut tabs when the plugin is installed (d22). Outside InOut it works as now.

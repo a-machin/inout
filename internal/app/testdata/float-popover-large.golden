@@ -16,8 +16,8 @@
 │   7 RFC-117 Shopping API   ◌1││ SESSIONS 2                 ^t +new││  │  row 13                                                                                                                   │  │
 │   8 AB-478 PR 65 review    ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 14                                                                                                                   │  │
 │   9 Dev Env tooling         ✓││▎2 1A1 Sending                    ◌││  │  row 15                                                                                                                   │  │
-│ ▾ factory-game-cyberpunk     ││                                   ││  │  row 16                                                                                                                   │  │
-│   Factory game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
+│ ▾ foundry-game-cardboard     ││                                   ││  │  row 16                                                                                                                   │  │
+│   Foundry game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
 │ ▾ No repo                    ││                                   ││  │  row 18                                                                                                                   │  │
 │   General                   ✓││                                   ││  │  row 19                                                                                                                   │  │
 │   book-clue-dev catch-up   ✦1││                                   ││  │  row 20                                                                                                                   │  │

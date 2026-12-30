@@ -11,7 +11,7 @@ This document outlines how the palette finds a session by what was said in it, o
 
 Conversations started in a plain terminal aren't searched, nor are closed shells of the floats, which the record doesn't have.
 
-A session matches when every word typed is in one message, or in its name, title or project. "saas cloudfront" finds a session of the SaaS project that mentions CloudFront. The whole phrase ranks above the words apart, then the newest first. Text needs at least 3 letters typed. Capitals only matter in accented letters.
+A session matches when every word typed is in one message, or in its name, title or project. "kitchen cloudfront" finds a session of the Kitchen Timer project that mentions CloudFront. The whole phrase ranks above the words apart, then the newest first. Text needs at least 3 letters typed. Capitals only matter in accented letters.
 
 ## Approaches
 
@@ -33,7 +33,7 @@ A HISTORY group after SESSIONS, two lines a row:
 
 ```
  HISTORY
- Certificate for the docs site · SaaS console            closed · 09 Dec
+ Certificate for the docs site · Kitchen Timer            closed · 09 Dec
    … so the CloudFront certificate has to be in us-east-1, which is why …
 ```
 

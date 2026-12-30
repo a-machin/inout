@@ -136,10 +136,10 @@ It refuses unless `INOUT_STATE_DIR`, `INOUT_CONFIG_DIR` and `INOUT_DECISIONS_DIR
 
 What it makes, from S01:
 
-- Repos under `$T/repos/`: `inout`, `kitchen-timer`, `factory-game-cyberpunk` (git init, one commit), with worktrees for branches (`inout-dr-textbox` on `dr-textbox` and so on), and plain folders outside git (`book-clue-dev`).
+- Repos under `$T/repos/`: `inout`, `kitchen-timer`, `foundry-game-cardboard` (git init, one commit), with worktrees for branches (`inout-dr-textbox` on `dr-textbox` and so on), and plain folders outside git (`book-clue-dev`).
 - Role files `builder` and `planner` in the throwaway's config (projects need a startable role).
 - The fake Claude also answers the other things InOut runs `claude` for: `claude plugin ...` and `claude mcp ...` exit at once (`plugin list --json` prints `[]`), as `testprocs.QuietClaude` does.
-- Projects through the same server ops the MCP tools use (`project-create`, `start-session`): under inout "InOut", "Decisions revamp" (several sessions: 5J1 needs you, 5K1 working on Edit, 1A1 working on Bash, a few done), "InOut plugins", "InOut redesign"; under kitchen-timer "AB-616 Session policy", "RFC-117 Shopping API", "AB-478 PR 65 review" (one session in `book-clue-dev`'s git repo so it shows `?`), "Dev Env tooling"; "Factory game" under factory-game-cyberpunk; under No repo "General", "book-clue-dev catch-up" (flagged), "AB-430 runbook". Names follow S01.
+- Projects through the same server ops the MCP tools use (`project-create`, `start-session`): under inout "InOut", "Decisions revamp" (several sessions: 5J1 needs you, 5K1 working on Edit, 1A1 working on Bash, a few done), "InOut plugins", "InOut redesign"; under kitchen-timer "AB-616 Session policy", "RFC-117 Shopping API", "AB-478 PR 65 review" (one session in `book-clue-dev`'s git repo so it shows `?`), "Dev Env tooling"; "Foundry game" under foundry-game-cardboard; under No repo "General", "book-clue-dev catch-up" (flagged), "AB-430 runbook". Names follow S01.
 - A session record per seeded session that has a plan, written under `$INOUT_DECISIONS_DIR` (which must be set, and outside `~/.claude`; the start line above gives the server the same folder).
 - Forum posts in Decisions revamp (S04's five).
 - A transcript per session with a usage line, so context % shows.

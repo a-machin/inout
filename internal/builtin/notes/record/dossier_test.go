@@ -10,7 +10,7 @@ import (
 func TestNormalise(t *testing.T) {
 	var d Dossier
 	raw := `{
-		"summary": "  Partner sign-in for the console.\n  Tests next.  ",
+		"summary": "  Shared shopping lists for the app.\n  Tests next.  ",
 		"now": "",
 		"hashtags": ["#a b", "##auth", "  ", "c\n d"],
 		"tasks": [
@@ -25,7 +25,7 @@ func TestNormalise(t *testing.T) {
 			{"title": "Local", "url": "file:///tmp/x", "note": ""},
 			{"title": "", "url": " http://wiki.test/page ", "note": "Read"}
 		],
-		"decisions": ["- Use PKCE", "", "* No secret\n  on the client"],
+		"decisions": ["- Use one list", "", "* No copies\n  on the phone"],
 		"details": null,
 		"for_you": "Sign in for me",
 		"mark": "review"
@@ -36,8 +36,8 @@ func TestNormalise(t *testing.T) {
 	d.Normalise()
 
 	want := Dossier{
-		Title:    "Partner sign-in for the console.",
-		Summary:  "Partner sign-in for the console.\n  Tests next.",
+		Title:    "Shared shopping lists for the app.",
+		Summary:  "Shared shopping lists for the app.\n  Tests next.",
 		Now:      "Tests and fixtures",
 		Hashtags: []string{"#a-b", "#auth", "#c-d"},
 		Tasks: []Task{
@@ -49,7 +49,7 @@ func TestNormalise(t *testing.T) {
 			{Title: "AB-494", URL: "https://jira.test/browse/AB-494", Note: "Created"},
 			{Title: "http://wiki.test/page", URL: "http://wiki.test/page", Note: "Read"},
 		},
-		Decisions: []string{"Use PKCE", "No secret on the client"},
+		Decisions: []string{"Use one list", "No copies on the phone"},
 		Details:   []string{},
 		ForYou:    "Sign in for me",
 		Mark:      "review",
@@ -86,10 +86,10 @@ func TestAskCardNormalise(t *testing.T) {
 
 func TestDossierText(t *testing.T) {
 	d := Dossier{
-		Title:    "AB-494 · Partner sign-in",
-		Summary:  "Partner sign-in for the console.\nTests next.",
+		Title:    "AB-494 · Shared shopping lists",
+		Summary:  "Shared shopping lists for the app.\nTests next.",
 		Now:      "Task 2: tests",
-		Hashtags: []string{"auth", "cognito"},
+		Hashtags: []string{"auth", "lists"},
 		Tasks: []Task{
 			{Name: "Schema", State: "done"},
 			{Name: "Tests", State: "in_progress", Detail: "writing the e2e"},
@@ -100,16 +100,16 @@ func TestDossierText(t *testing.T) {
 			{Title: "AB-494 · this session's ticket", URL: "https://jira.test/browse/AB-494", Note: "In development"},
 			{Title: "PR #231", URL: "https://github.test/pr/231"},
 		},
-		Decisions: []string{"Use PKCE: no client secret"},
+		Decisions: []string{"Use one list: no copies"},
 		Details:   []string{"Branch ab-494"},
 		ForYou:    "Sign in",
 		Mark:      "review",
 	}
-	want := `AB-494 · Partner sign-in
-Partner sign-in for the console.
+	want := `AB-494 · Shared shopping lists
+Shared shopping lists for the app.
 Tests next.
 Now: Task 2: tests
-#auth #cognito
+#auth #lists
 
 Links
 - AB-494 · this session's ticket (In development): https://jira.test/browse/AB-494
@@ -122,7 +122,7 @@ Plan (37% done)
 - [blocked] Deploy: waiting on CI
 
 Decisions
-- Use PKCE: no client secret
+- Use one list: no copies
 
 Details
 - Branch ab-494`
@@ -141,8 +141,8 @@ Details
 }
 
 func TestAskCardText(t *testing.T) {
-	c := AskCard{Title: "Authorizer spec", Question: "where is the spec?", Answer: "Here: docs/x.md", FollowUps: []string{"who wrote it?", "is it merged?"}, Now: "Answered"}
-	want := `Authorizer spec
+	c := AskCard{Title: "Search spec", Question: "where is the spec?", Answer: "Here: docs/x.md", FollowUps: []string{"who wrote it?", "is it merged?"}, Now: "Answered"}
+	want := `Search spec
 Question: where is the spec?
 Answer: Here: docs/x.md
 Now: Answered

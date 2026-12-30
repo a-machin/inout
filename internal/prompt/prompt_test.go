@@ -45,7 +45,7 @@ func given(t *testing.T, logs string) string {
 
 func TestImproveGivesTheDraftAndWhatTheSessionShows(t *testing.T) {
 	j, logs := fake(t, "fix the flaky login test", "Fix the flaky login test. (Question: which test?)")
-	j.Shown = Shown{Project: "Console", Repo: "saas", Branch: "main", Title: "Login", Summary: "Sign-in work", Recent: "Ash: token ghp_abcdefghijklmnopqrstuvwxyz0123456789"}
+	j.Shown = Shown{Project: "Kitchen", Repo: "timer", Branch: "main", Title: "Login", Summary: "Sign-in work", Recent: "Ash: token ghp_abcdefghijklmnopqrstuvwxyz0123456789"}
 	j.Style = "UK English"
 	got, err := Improve(j)
 	if err != nil {
@@ -55,7 +55,7 @@ func TestImproveGivesTheDraftAndWhatTheSessionShows(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	in := given(t, logs)
-	for _, want := range []string{"fix the flaky login test", "Project: Console", "Repo: saas", "Branch: main", "Session: Login", "Sign-in work", "UK English"} {
+	for _, want := range []string{"fix the flaky login test", "Project: Kitchen", "Repo: timer", "Branch: main", "Session: Login", "Sign-in work", "UK English"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("claude wasn't given %q:\n%s", want, in)
 		}
