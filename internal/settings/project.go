@@ -101,7 +101,7 @@ var projectOnly = []Setting{
 	{Name: "weekBudget", Label: "Stop project at % of account usage", Kind: Number, Max: 100, Step: 5, Unit: "%", Zero: "never", Applies: Now, def: 0,
 		About: "This project's usage budget: once this much of your weekly Claude usage is gone, its sessions stop. It counts your whole account's usage, not only this project's.",
 		Find:  "usage budget limit share of the week weekly tokens cost spend cap"},
-	{Name: "weekBudgetStop", Label: "How sessions stop at that usage", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
+	{Name: "weekBudgetStop", Label: "How to stop at that usage", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
 		About: "What happens to this project's sessions when your account's weekly usage reaches the % set above, the project's usage budget. Finish up first: each finishes its step, commits and leaves a file a new one can carry on from, starting 2% before. At once: each is paused where it is, with nothing committed.",
 		Find:  "how it stops usage budget graceful pause wrap up"},
 }

@@ -62,6 +62,26 @@ func TestValuesFitAt160(t *testing.T) {
 	}
 }
 
+// So is every value only a project has.
+func TestAProjectsValuesFitAt160(t *testing.T) {
+	h := projectPage(t, own("weekBudget", float64(85)))
+	wide(h)
+	w, seen := h.m.placeLayout().list.W, 0
+	for _, r := range h.m.settingsPage.rows {
+		if r.key != "weekBudget" && r.key != "weekBudgetStop" {
+			continue
+		}
+		seen++
+		h.m.settingsPage.sel = r.id()
+		if name, say := placeCells(r, h.m.placeListValue(r), w); strings.Contains(name+say, "…") {
+			t.Errorf("cut off in %d cells: %q %q", w, name, say)
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d rows", seen)
+	}
+}
+
 func TestKeysSaysWhatTheSignsAre(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 45}, {Width: 80, Height: 24}} {

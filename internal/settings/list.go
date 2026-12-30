@@ -238,7 +238,7 @@ var list = []Setting{
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",
 		field: func(s *Settings) any { return &s.TokenUse }},
 	{Name: "askClosingQuestions", Group: "Sessions", Label: "Ask closing questions automatically", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "When a Claude session has done real work and gone quiet, InOut asks it what it didn't test, what the next session should know and what got in its way, and shows the answers beside it. This uses your Claude plan. An estimate from one Mac is up to about 1% on top of what all your sessions use. The only time it was measured, asking one session took about 60,000 tokens, which is more than that estimate allows for one. Never automatic while InOut's token use is low.",
+		About: "When a Claude session has done real work and gone quiet, InOut asks it what it didn't test, what the next session should know and what got in its way, and shows the answers beside it. This uses your Claude plan. An estimate from one Mac is up to about 1% on top of what all your sessions use. The one time it was measured, a session took about 60,000 tokens, more than that allows for. Never automatic while InOut's token use is low.",
 		Find:  "closing questions by itself tokens usage cost spend quiet finished untested hand over handover",
 		field: func(s *Settings) any { return &s.AskClosingQuestions }},
 	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent for new sessions", Kind: Text, Unset: "claude", Applies: NewTabs, DefaultIs: "`\"claude\"`",
