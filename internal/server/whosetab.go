@@ -164,14 +164,21 @@ var anyTab = []string{"plugin-tools", "plugin-instructions"}
 
 // notItsTab is why call m, which came down conn, isn't taken as from the tab
 // it names, nil when it is. One that names a tab that isn't open is left for
-// the call itself to refuse.
+// the call itself to refuse, and so is one that names none, unless it's from a
+// plugin's program.
 func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
-	if m.Caller == "" || slices.Contains(anyTab, m.Op) {
+	if slices.Contains(anyTab, m.Op) {
 		return nil
 	}
 	pid := peerPID(conn)
-	if of, ok := s.pluginProgram(pid); ok {
+	if of, ok := s.pluginProgram(pid); ok { // naming no tab doesn't make it the user
 		return notForPlugin(of, m.Op)
+	}
+	if m.Caller == "" {
+		if _, reads := pluginReads[m.Op]; reads {
+			return nil
+		}
+		return s.cantKnow(pid)
 	}
 	// After a restart its program can call before its tab is back.
 	for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(m.Caller) && time.Now().Before(until); {

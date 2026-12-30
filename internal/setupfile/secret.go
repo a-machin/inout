@@ -50,6 +50,91 @@ func Said(text string) string {
 	return text
 }
 
+// PromptNotSaid is what's said for an always-there project's prompt that may
+// have a password in it.
+const PromptNotSaid = "not shown, as it has a word like password, key or token in it"
+
+// mayHaveSecret is whether text, which somebody wrote for an agent to read, has
+// a word in it that's written beside a password. Which words are the password
+// can't be told ("log in with the password X").
+func mayHaveSecret(text string) bool { return secretWord().MatchString(text) || Said(text) == NotSaid }
+
+// StandingSaid is raw, the standingProjects setting on this computer, with
+// PromptNotSaid for each prompt that may have a password in it, and whether any
+// has. It's nil when it isn't laid out as a list of projects and may have one.
+// Of two with one name in a project it has the last, the one that counts.
+func StandingSaid(raw json.RawMessage) (safe json.RawMessage, hidden bool) {
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		if mayHaveSecret(plainJSON(raw)) {
+			return nil, true
+		}
+		return raw, false
+	}
+	for _, e := range list {
+		for key, v := range e {
+			// A key that's misspelt, or there twice, may be a prompt too.
+			if slices.Contains([]string{"name", "role", "cwd", "home"}, key) {
+				continue
+			}
+			if mayHaveSecret(key) {
+				return nil, true
+			}
+			if mayHaveSecret(string(v)) || mayHaveSecret(plainJSON(v)) {
+				e[key], _ = json.Marshal(PromptNotSaid)
+				hidden = true
+			}
+		}
+	}
+	safe, err := json.Marshal(list)
+	if err != nil {
+		return nil, true
+	}
+	return safe, hidden
+}
+
+// OverHiddenPrompt is whether to, a new value for the standingProjects setting
+// was, would write over a prompt StandingSaid doesn't show without anybody having
+// said so: it has what's said in its place, or the project without one.
+func OverHiddenPrompt(was, to json.RawMessage) bool {
+	var old, list []map[string]json.RawMessage
+	if json.Unmarshal(to, &list) != nil {
+		return false
+	}
+	safe, _ := StandingSaid(was)
+	_ = json.Unmarshal(safe, &old)
+	hidden := map[string]bool{} // by project
+	for _, e := range old {
+		for _, v := range e {
+			if plainJSON(v) == PromptNotSaid {
+				hidden[strings.ToLower(plainJSON(e["name"]))] = true
+			}
+		}
+	}
+	return slices.ContainsFunc(list, func(e map[string]json.RawMessage) bool {
+		for _, v := range e {
+			if strings.Contains(plainJSON(v), PromptNotSaid) {
+				return true
+			}
+		}
+		return e["prompt"] == nil && hidden[strings.ToLower(plainJSON(e["name"]))]
+	})
+}
+
+// plainJSON is raw with each letter written as itself, as JSON can give one as
+// its number, and a text without its quotes.
+func plainJSON(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	if text, ok := v.(string); ok {
+		return text
+	}
+	plain, _ := json.Marshal(v)
+	return string(plain)
+}
+
 // whyNot is err, about the file id of f in config folder dir, in words. dir can
 // be this computer's with a setup's files put in, and only what's from here
 // makes it hide any.

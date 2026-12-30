@@ -69,7 +69,7 @@ var reviewed = map[string]spot{
 	// Text in sessions.
 	"internal/cli/hook.go writeOutput":                        {2, "passes on what the server's hook answer has, and the note on flagging the tab"},
 	"internal/cli/pluginhook.go writePluginHookOutput":        {2, "passes on what plugins' hooks say: plugins are told the setting"},
-	"internal/mcp/server.go NewServer":                        {1, "how to use InOut's tools, without which they're used wrongly"},
+	"internal/mcp/server.go newServer":                        {1, "how to use InOut's tools, without which they're used wrongly"},
 	"internal/server/board.go Server.typeCard":                {1, "the user starts a card"},
 	"internal/server/calls.go Server.startSession":            {1, "an agent starts a session, as part of the user's work"},
 	"internal/server/calls.go tabInput.typeText":              {1, "types what an agent or the user sends"},
