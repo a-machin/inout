@@ -251,10 +251,27 @@ func TestWhoseTurnItIs(t *testing.T) {
 	if ts.usersTurn(id) {
 		t.Error("it has replied, and still counts for what it left running")
 	}
+	says("<task-notification>the two agents ended</task-notification>")
+	if !ts.usersTurn(id) {
+		t.Error("what it said it would come back to doesn't count once it does")
+	}
+	srv.points(id, claude.Event{Name: "Stop"}, false)
+	says("<p>why is this bold?</p>")
+	if !ts.usersTurn(id) {
+		t.Error("something pasted that starts with a tag doesn't count")
+	}
+	srv.points(id, claude.Event{Name: "Stop"}, false)
+	says("Another Claude session sent a message: the review is done")
+	if ts.usersTurn(id) {
+		t.Error("another session's message counts as the user's")
+	}
 	ts.typedFor(id, "/compact")
 	says("/compact")
 	if ts.usersTurn(id) {
 		t.Error("a command InOut typed counts as the user's")
+	}
+	if says("/compact"); !ts.usersTurn(id) {
+		t.Error("the same command from the user doesn't count")
 	}
 }
 

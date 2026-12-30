@@ -28,7 +28,7 @@ All of these, looked at every 10 seconds in the server (`internal/server/goodmom
 
 - a session is on a turn. One that has replied and left something running doesn't count, as that may only be a server
 - nothing in any project needs the user, and nothing has for 25 minutes: a question, a flag, a stop on an error, a budget reached, a question of InOut's own or a plugin's, or a decision still open, one from a session that has closed included
-- no session has been on a message or command of theirs in that time
+- no session has been on a message or command of theirs in that time, or on the news of what it left running for one
 - they last pressed, clicked or pasted something between 3 and 5 minutes ago: sooner they may be typing, later they may have got up already and would come back to it
 - they've been back for 30 minutes since they last pressed nothing for 10
 - it hasn't been said for an hour, and isn't stopped for today

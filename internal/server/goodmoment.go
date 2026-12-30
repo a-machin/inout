@@ -40,7 +40,7 @@ const (
 	momentGone  = 10 * time.Minute // pressing nothing for this long is having got up
 	momentBack  = 30 * time.Minute // how long they're back after that before it's said again
 	momentAgain = time.Hour        // the least time between two
-	momentStays = 5 * time.Minute // how long the line stays
+	momentStays = 5 * time.Minute  // how long the line stays
 	// momentDay is when the day it's stopped for ends, after midnight.
 	momentDay = 4 * time.Hour
 )
@@ -252,26 +252,46 @@ func (ts *Tabs) usersTurn(tab string) bool {
 	return e == nil || !e.answering || e.answersUser
 }
 
-// answersUser notes whether tab's Claude has a message of the user's to answer.
-// It has until it replies: a turn that fails or is stopped leaves it to do.
-func (ts *Tabs) answersUser(tab string, on bool) {
+// messageSent notes that prompt, just sent to tab's Claude, is one to answer to
+// the user, if it is: their own (his, as isHis has it), or news of what Claude
+// left running for one of theirs, which it said it would come back to.
+func (ts *Tabs) messageSent(tab, prompt string, his bool) {
+	text := oneSpace(prompt)
+	notice := strings.HasPrefix(text, "<task-notification>")
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	if e := ts.tabs[tab]; e != nil {
-		e.answersUser = on
+	e := ts.tabs[tab]
+	switch {
+	case e == nil:
+	case notice:
+		e.answersUser = e.answersUser || e.owesUser
+	case (his || e.wroteLocked(text)) && !strings.HasPrefix(text, "Another Claude session sent a message"):
+		e.answersUser = true
 	}
 }
 
-// commandIsHis reports whether prompt is a slash command the user sent, which isHis
-// leaves out, as there are no points in one.
-func (ts *Tabs) commandIsHis(id, prompt string) bool {
-	text := oneSpace(prompt)
-	if !strings.HasPrefix(text, "/") {
+// wroteLocked reports whether text is the user's though isHis leaves it out, as
+// there are no points in it: a slash command, or something pasted that starts
+// with a tag.
+func (e *entry) wroteLocked(text string) bool {
+	if !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "<") || strings.HasPrefix(text, "<command-") || strings.HasPrefix(text, "<local-command-") {
 		return false
 	}
+	if i := slices.Index(e.notHis, text); i >= 0 {
+		e.notHis = slices.Delete(e.notHis, i, i+1) // the next one like it may be theirs
+		return false
+	}
+	return e.tab.Record.OpenedBy == nil || !slices.ContainsFunc(e.tab.Record.Argv, func(a string) bool { return oneSpace(a) == text })
+}
+
+// messageAnswered notes that tab's Claude has replied, with running commands and
+// agents left at work, or is on another conversation. Until then the message is
+// still to be answered, as after a turn that failed or was stopped.
+func (ts *Tabs) messageAnswered(tab string, running int) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	e := ts.tabs[id]
-	return e != nil && !slices.Contains(e.notHis, text) &&
-		(e.tab.Record.OpenedBy == nil || !slices.ContainsFunc(e.tab.Record.Argv, func(a string) bool { return oneSpace(a) == text }))
+	if e := ts.tabs[tab]; e != nil {
+		e.owesUser = running > 0 && (e.answersUser || e.owesUser)
+		e.answersUser = false
+	}
 }
