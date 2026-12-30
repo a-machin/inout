@@ -98,6 +98,12 @@ var projectOnly = []Setting{
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
 		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project InOut makes for each code repo, the repo's heading is coloured instead.",
 		Find:  "mark label tag"},
+	{Name: "weekBudget", Label: "Stop at a share of the week", Kind: Number, Max: 100, Step: 5, Unit: "% of the week", Zero: "no budget", Applies: Now, def: 0,
+		About: "Once this much of your weekly Claude usage is gone, this project's sessions stop. The figure is for your whole account, whichever project used it.",
+		Find:  "usage budget limit weekly tokens cost spend cap"},
+	{Name: "weekBudgetStop", Label: "How it stops", Kind: Pick, Choices: said("finish", "finish up first", "now", "at once"), Applies: Now, def: "finish",
+		About: "Finishing up first has each session finish its step, commit and leave a file a new one can carry on from, starting 2% before. At once pauses each where it is, with nothing committed.",
+		Find:  "usage budget graceful pause wrap up"},
 }
 
 // ProjectList is every setting a project can have, in the order its page

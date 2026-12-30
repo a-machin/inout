@@ -377,6 +377,18 @@ What each says as it stops is kept as a file a new agent can carry on from: what
 
 Two sessions in one folder both show what isn't committed there, and so do changes of your own.
 
+## A usage budget
+
+"Set a usage budget" in the palette asks at what share of your week's usage the project you're in should stop. Type 85 and its sessions stop once 85% of the week is gone. Or tell any session: "stop this project at 85% of the week". An agent has to ask you before it raises a budget or takes one away.
+
+The figure is for your whole account, so other projects use it up too. The Session block says "The week is at 85%. Stopped by your budget."
+
+There are two ways to stop, in the project's settings. "Finish up first" is Finish up and stop for this project alone, starting at 83% for a budget of 85%. "At once" pauses each session where it is, as `esc` does: nothing is committed and no file is left. A session waiting on an answer from you isn't touched by that.
+
+`c` on the Finish up and stop page lets them carry on, and the budget doesn't stop them again that week. Raising the budget starts them too. When the week resets the sessions it stopped don't start by themselves.
+
+**InOut has to be told the figure.** Claude Code gives it to your status line script, on Pro, Max and Ultra. Have the script pass what it reads on stdin to `inout usage` as well, which sends InOut the week's percentage and nothing else, prints nothing and uses no tokens. For a script that starts with `input=$(cat)`, that's one more line: `printf '%s' "$input" | inout usage`. Until then the Session block says "InOut can't see your usage yet". InOut hears as a session finishes a reply, so one long turn can go past the budget first.
+
 ## Mouse
 
 Whatever a click would act on lights up under the pointer.
@@ -1245,7 +1257,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `finish-up`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `finish-up`, `usage-budget`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
@@ -1360,6 +1372,8 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| Stop at a share of the week (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is no budget (see [A usage budget](#a-usage-budget)) | No budget |
+| How it stops (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and a click on "In this project's settings.json" at the foot of one opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

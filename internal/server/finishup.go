@@ -70,7 +70,9 @@ type finishing struct {
 type finishRow struct {
 	Tab, Session, Name, Project, Cwd string
 	Main, Quiet, Held, CutOff, Left  bool
-	His                              bool // A has started it again himself since it stopped
+	His                              bool // A has started it again himself since it stopped, or paused it himself
+	Budget, AtOnce                   bool // a project's budget asked it, and by pausing it
+	Hand                             bool // and A has asked by hand since
 	Asked, Told, Stopped             time.Time
 	Enter                            time.Time // when A last pressed it there
 	Does, Git, Mid                   string
@@ -104,6 +106,9 @@ func (r *finishRow) goes(does string, now time.Time) (news, look bool) {
 		return true, false
 	}
 	r.Stopped, r.Git, r.Files, r.Mid = now, "", 0, ""
+	if does == protocol.FinishPaused && r.Budget && !r.AtOnce {
+		r.His = true // with esc
+	}
 	if r.Told.IsZero() && (does == protocol.FinishPaused || does == protocol.FinishError) {
 		r.CutOff = true
 	}
@@ -175,36 +180,70 @@ func (s *Server) toFinish(now time.Time) []*Tab {
 
 // finishUp asks every working session to finish up and stop, and says how many
 // that was. Those asked already keep the time they were given.
-func (s *Server) finishUp() int {
+func (s *Server) finishUp() int { return len(s.finishAsk(nil, false)) }
+
+// finishAsk is finishUp for the projects that in is true of, nil for every
+// session, and gives the tabs asked. With atOnce they're only put on the page:
+// they're to be paused, not told (see budget.go), and one with a question up is
+// left out.
+func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	now := s.now()
+	var tabs []*Tab
+	if atOnce { // those told to finish up already too
+		tabs = slices.DeleteFunc(s.tabsWhere(func(r store.TabRecord) bool {
+			return ofProject(in, r) && finishBusy(r) && finishDoes(r, false) == protocol.FinishWorking
+		}), asking)
+	}
 	f := &s.finish
 	f.mu.Lock()
 	f.sweep(now)
-	tabs := s.toFinish(now)
+	if !atOnce {
+		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
+	}
+	if in == nil { // so a raised budget no longer starts them
+		for _, r := range f.rows {
+			r.Hand = true
+		}
+	}
 	if len(tabs) == 0 {
 		f.mu.Unlock()
-		return 0
+		s.finishSave()
+		return nil
 	}
 	// One from another day stays while its tab does, so it can still be let
 	// carry on.
 	f.drop(func(r *finishRow) bool { return r.info().Old(now) && r.Does == protocol.FinishClosed })
 	ask := func(r store.TabRecord, quiet bool) {
+		// One A asked by hand and that hasn't stopped yet stays his.
+		old := f.row(r.ID)
+		his := old != nil && !old.Budget && !old.Quiet && old.Stopped.IsZero()
+		hand := old != nil && old.Hand && old.Stopped.IsZero()
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
-			Main: mainAgent(r, s.mainOf), Quiet: quiet, Asked: now, Does: finishDoes(r, false)})
+			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Hand: hand, Asked: now, Does: finishDoes(r, false)})
 		delete(f.on, r.ID)
 	}
+	var ids []string
 	for _, t := range tabs {
 		ask(t.Record, false)
+		ids = append(ids, t.Record.ID)
+		if atOnce {
+			r := f.row(t.Record.ID)
+			r.Told, r.Left = now, true // nothing to say to it, or to keep
+		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && f.row(r.ID) == nil {
 			ask(r, true)
 		}
 	}
 	f.mu.Unlock()
-	s.finishNews()
-	return len(tabs)
+	if atOnce {
+		s.finishAgain() // one may have stopped since it was picked
+	} else {
+		s.finishNews()
+	}
+	return ids
 }
 
 // sweep takes away what can no longer be told. f.mu must be held.
@@ -415,6 +454,9 @@ func (s *Server) finishAgain() {
 // they haven't been let carry on, so nothing should wake one by itself. It reads
 // no file, and takes f.mu.
 func (s *Server) stopsNow(project string) bool {
+	if project != "" && s.budgetStopped(project) {
+		return true // though none of its sessions may have been working
+	}
 	now := s.now()
 	f := &s.finish
 	f.mu.Lock()
@@ -422,21 +464,35 @@ func (s *Server) stopsNow(project string) bool {
 	return slices.ContainsFunc(f.rows, func(r *finishRow) bool { return r.holds(project, now) })
 }
 
-// holds is stopsNow for one row. Asked by hand, it's every project that stops.
+// holds is stopsNow for one row. Asked by hand, it's every project that stops,
+// and its own once a budget had. What a budget alone asked is budgetStopped's to
+// say, as that ends with its week.
 // One that has closed, that A started again himself, or that was never told and
 // now won't be, no longer holds the others.
-func (r *finishRow) holds(_ string, now time.Time) bool {
-	return !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
+func (r *finishRow) holds(project string, now time.Time) bool {
+	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
 }
 
 // finishUndo lets every session that was asked carry on, and says how that
 // went. One that has stopped is typed into, and the rest are told by their next
 // hook. One that was never told isn't now.
-func (s *Server) finishUndo() string {
+func (s *Server) finishUndo() string { return s.finishLet(nil) }
+
+// finishLet is finishUndo for the sessions that a budget asked in the projects
+// that in is true of. nil is every session, whoever asked it.
+func (s *Server) finishLet(in func(project string) bool) string {
+	s.liftBudgets(in)
 	f := &s.finish
 	f.mu.Lock()
-	rows := f.rows
-	f.rows = nil
+	var rows, others []*finishRow
+	for _, r := range f.rows {
+		if in == nil || r.Budget && !r.Hand && !r.His && in(r.Project) {
+			rows = append(rows, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	f.rows = others
 	if f.on == nil {
 		f.on = map[string]string{}
 	}

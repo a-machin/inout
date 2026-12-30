@@ -52,9 +52,12 @@ const (
 	// FinishUp asks every working session to finish its step, commit and stop,
 	// or shows how that is going. It's in the palette only.
 	FinishUp Action = "finish-up"
-	CopyMode Action = "copy-mode"
-	Palette  Action = "palette"
-	Zoom     Action = "zoom"
+	// UsageBudget asks at what share of the week's usage the project stops. It
+	// has no key.
+	UsageBudget Action = "usage-budget"
+	CopyMode    Action = "copy-mode"
+	Palette     Action = "palette"
+	Zoom        Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -281,6 +284,7 @@ var labels = map[Action]string{
 	FocusProject:     "Focus on this project",
 	LeaveFocus:       "Leave focus mode",
 	FinishUp:         "Finish up and stop",
+	UsageBudget:      "Set a usage budget",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Hide or show the columns",
@@ -374,7 +378,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FinishUp, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

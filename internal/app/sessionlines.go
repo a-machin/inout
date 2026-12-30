@@ -589,6 +589,13 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		under = append(under, tests)
 	}
+	if b := budgetOf(f.Projects, t.ProjectID); b != "" && !(asks && h < sameRoom) {
+		rows := 2
+		if h < sameRoom {
+			rows = 1
+		}
+		under = append(under, plain(b, rows, text))
+	}
 	same := sameLines(th, f.Same, t.SameUntold)
 	if h < sameRoom && len(same) > 0 {
 		if same = same[:1]; asks {

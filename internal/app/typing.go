@@ -156,6 +156,9 @@ type textBox struct {
 func (m *Model) textBoxNow() textBox {
 	switch m.mode {
 	case modeRename:
+		if m.budgeting != "" {
+			return textBox{box: m.input, name: "The budget", project: m.budgeting}
+		}
 		return textBox{box: m.input, name: "The tab's new name", tab: m.renaming}
 	case modePluginInput:
 		if p := m.plugInput; p.tab == m.focused { // else it's about to go back to waiting

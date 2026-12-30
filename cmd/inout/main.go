@@ -77,6 +77,8 @@ func main() {
 		err = holdcmd.Run(os.Args[2:])
 	case "hook":
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
+	case "usage":
+		os.Exit(cli.Usage(os.Stdin))
 	case "edit-draft":
 		os.Exit(cli.EditDraft(os.Args[2:], os.Stderr, os.Getenv))
 	case "plugin-hook":

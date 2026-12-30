@@ -110,6 +110,13 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		tabs.restore(records)
 		tabs.retryResumes(srv.reopened)
 	}()
+	go func() {
+		<-restored // so a budget reached meanwhile finds its sessions
+		if !tabs.isClosed() {
+			srv.budgets.ready.Store(true)
+			srv.checkBudgets()
+		}
+	}()
 	srv.spend.Log = paths.TokenUse()
 	if err := spend.Trim(srv.spend.Log, time.Now()); err != nil {
 		log.Printf("server: couldn't shorten the count of tokens: %v", err)
@@ -552,6 +559,10 @@ type Server struct {
 	finish finishing
 	// finishLeft is the files being written of where those got to.
 	finishLeft sync.WaitGroup
+	// usage is how much of the week is gone (see usage.go).
+	usage usageKept
+	// budgets is what each project may use of the week (see budget.go).
+	budgets budgets
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// looking is held by whoever is finding out what is left to do in
@@ -744,6 +755,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.loadSplits()
 	s.loadFinish()
+	s.loadUsage()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerTests()
@@ -753,6 +765,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerClosedCalls()
 	s.registerFindCalls()
 	s.calls["act"] = s.act
+	s.calls["usage"] = s.usageGiven
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
@@ -1498,6 +1511,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
+	for i := range facts {
+		facts[i].Budget = s.budgetSays(facts[i].ID)
+	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }
 

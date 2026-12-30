@@ -104,8 +104,9 @@ func (m *Model) barLead() (text, gap string) {
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 	mode := lipgloss.NewStyle().Foreground(t.Focus).Bold(true)
 	if m.mode == modeRename {
-		shown, tag, _ := m.barField(m.input, renamePrefixWidth)
-		return mode.Render("Rename") + " " + plain.Render(shown) + muted.Render(tag), "  "
+		words := m.fieldWords()
+		shown, tag, _ := m.barField(m.input, len(words))
+		return mode.Render(strings.TrimSpace(words)) + " " + plain.Render(shown) + muted.Render(tag), "  "
 	}
 	if m.mode == modeCopy && m.copy.search != nil {
 		shown, tag, _ := m.barField(m.copy.search, 1)
@@ -335,9 +336,6 @@ func (m *Model) waitingElsewhere(here string) int {
 // waiting is how many tabs are waiting on A: their Claude needs them, or
 // lit the tab up, the floats' shells among them.
 func (m *Model) waiting() int { return len(m.waitingOrder()) }
-
-// renamePrefixWidth is where the rename text starts in the strip, for the cursor.
-const renamePrefixWidth = len("Rename ")
 
 // shortKey writes a key the short way the strip uses: ^ for ctrl, ⌥ for
 // alt, ⇧ for shift and ⌘ for super, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.

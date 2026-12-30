@@ -158,6 +158,7 @@ var internalCommands = []command{
 	{"server", "The InOut server"},
 	{"hold", "Holds one tab's program (the server starts it)"},
 	{"hook", "Claude Code's hook handler"},
+	{"usage", "Passes on the week's usage from a status line script, for budgets"},
 	{"plugin-hook", "Runs the Claude Code hooks plugins declare"},
 	{"edit-draft", "Claude Code's editor in a Claude tab: improves a prompt for InOut, or opens your own"},
 	{"mcp", "The MCP server Claude Code starts"},
@@ -276,6 +277,7 @@ func Help(args []string, stdout, stderr io.Writer) int {
 // internalHelp is what inout help says about the commands Claude Code runs.
 var internalHelp = map[string]string{
 	"hook":        "Run by Claude Code in every InOut tab; reads the hook event on stdin.",
+	"usage":       "Run by a status line script with Claude Code's status line input on stdin. It gives InOut how much of the week's usage is gone, for a project's budget, and prints nothing.",
 	"plugin-hook": "Run by Claude Code in every InOut tab for PreToolUse, Stop and SessionStart; runs the hooks plugins declare and reads the event on stdin.",
 	"mcp":         "Run by Claude Code as the inout MCP server.",
 }

@@ -359,7 +359,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			added = append(added, t.ID)
 		}
 	}
-	if m.mode == modeRename && !has(m.tabs, m.renaming) {
+	if m.mode == modeRename && m.budgeting == "" && !has(m.tabs, m.renaming) {
 		m.mode, m.input = modeTab, nil
 	}
 	start, on := m.startTab(), m.focused

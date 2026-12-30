@@ -566,8 +566,8 @@ func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
 // everythingOn is a session with every line the block can have under its state
 // line, and its points.
 func everythingOn() sessionFacts {
-	return sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) {
-		tab.State, tab.Tool = "idle", ""
+	return sessionFacts{Now: sessionNow, Projects: []protocol.ProjectInfo{{ID: "p", Name: "Recipe app", Budget: "The week is at 85%. Stopped by your budget."}}, Tab: withTab(textBoxTab(), func(tab *protocol.TabInfo) {
+		tab.State, tab.Tool, tab.ProjectID = "idle", "", "p"
 		tab.Stage, tab.StageWhy = "build", "3 files not committed, changed since its last tests"
 		tab.Tests, tab.TestsAt = "TestSave and TestLoad failed before this session changed anything, and still do, TestOpen fails since", ago(time.Minute)
 		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true,
@@ -614,7 +614,7 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 				}
 			}
 		}
-		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
+		if got := draw(all, 40); !strings.Contains(got, "Building: ") || !strings.Contains(got, "Tests at") || !strings.Contains(got, "The week is at 85%") || !strings.Contains(got, "keys.go") || !strings.Contains(got, "You said 3 things") {
 			t.Errorf("%s, with room for all of it:\n%s", name, got)
 		}
 	}

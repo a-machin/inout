@@ -195,8 +195,9 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if m.mode == modeRename {
-		_, _, at := m.barField(m.input, renamePrefixWidth)
-		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
+		before := len(m.fieldWords())
+		_, _, at := m.barField(m.input, before)
+		return tea.NewCursor(min(before+at, m.w-1), m.h-1)
 	}
 
 	if m.mode == modePluginInput {

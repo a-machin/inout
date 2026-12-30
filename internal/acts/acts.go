@@ -103,9 +103,10 @@ const (
 
 var whyNot = map[string]string{
 	"quit-all": "only the user quits InOut, as every tab's program stops", "detach": "only the user closes their window",
-	"carry-on":   "it types into every session a failed sign-in stopped, so it's the user's to start",
-	"finish-up":  "it interrupts every working session, so it's the user's to start",
-	"reload-tab": asksFirst, "reload-all-tabs": asksFirst,
+	"carry-on":     "it types into every session a failed sign-in stopped, so it's the user's to start",
+	"usage-budget": "it asks for a figure: set weekBudget in the project's settings instead",
+	"finish-up":    "it interrupts every working session, so it's the user's to start",
+	"reload-tab":   asksFirst, "reload-all-tabs": asksFirst,
 	"save-setup": needsHands, "load-setup": asksFirst, "undo-setup": asksFirst,
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
