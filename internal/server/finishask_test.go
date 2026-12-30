@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // The user is asked before an agent has everyone finish up, and before it lets
@@ -20,7 +21,7 @@ func TestAnAgentFinishingUpAsksFirst(t *testing.T) {
 		}
 		withState(ts, ids["bell"], "s-bell", "working")
 		_, asked, fail := yesCall(t, srv, "act", ids[by], askNo, args)
-		askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working now: bell.", "about 265 tokens each")
+		askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working now: bell.", "about 265 tokens each, 95 more for a main agent")
 		if fail != "the user said no, so nothing was changed" || srv.finishMessage().Finish != nil {
 			t.Fatalf("a no gave %q, and asked %+v", fail, srv.finishMessage().Finish)
 		}
@@ -77,4 +78,45 @@ func TestAnAgentLettingThemCarryOnSaysWhichBudgetsLift(t *testing.T) {
 	if fail != "" || srv.budgetStopped(project) {
 		t.Errorf("a yes gave %q, and stopped is %v", fail, srv.budgetStopped(project))
 	}
+}
+
+// One asked hours ago that never got told is asked again, so the question
+// counts it, as the asking does.
+func TestAnAgentFinishingUpCountsOneNeverTold(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell")
+	withState(ts, ids["bell"], "s-bell", claude.NeedsYou)
+	srv.finishUp()
+	args := actArgs{"action": "finish-up"}
+	if _, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args); fail == "" || len(asked) != 0 {
+		t.Fatalf("just after it was asked it gave %q, asked %+v", fail, asked)
+	}
+	after(srv, finishReach+time.Hour)
+	said, asked, fail := yesCall(t, srv, "act", ids["harness"], askYes, args)
+	askedOnce(t, asked, "Ask every working session to finish up and stop?", "1 is working now: bell.")
+	if fail != "" || !strings.Contains(said, "Asked 1 session") {
+		t.Errorf("a yes gave %q, %q", said, fail)
+	}
+}
+
+// Only those told that have stopped would start: not one still to be told, nor
+// a main agent that had only been left a note.
+func TestAnAgentLettingThemCarryOnCountsWhatStarts(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "bell", "eggs")
+	withState(ts, ids["harness"], "sess-harness", claude.Done)
+	withState(ts, ids["bell"], "s-bell", claude.Working)
+	withState(ts, ids["eggs"], "s-eggs", claude.Working)
+	srv.finishUp()
+	now := srv.now()
+	srv.finish.mu.Lock()
+	for _, tab := range []string{ids["harness"], ids["bell"]} {
+		r := srv.finish.row(tab)
+		r.Told, r.Stopped, r.Does = now, now, protocol.FinishStopped
+	}
+	quiet := srv.finish.row(ids["harness"]).Quiet
+	srv.finish.mu.Unlock()
+	if !quiet {
+		t.Fatal("the harness wasn't only left a note")
+	}
+	_, asked, _ := yesCall(t, srv, "act", ids["harness"], askNo, actArgs{"action": "finish-up-undo"})
+	askedOnce(t, asked, "Let the sessions asked to finish up carry on?", "would start: 1.")
 }

@@ -1256,7 +1256,7 @@ A terminal app started from one of InOut's tabs can count as being in that tab. 
 
 This guards against a mistake, or an agent that has been misled. It isn't a wall. An agent that can run commands runs as you, so a program that cuts itself off from its tab looks like one of your own.
 
-Updating a tab or all of them, having every working session [finish up and stop](#finish-up-and-stop) or letting them carry on, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on after a sign-in or a limit leaves out sessions in a project that you or its budget asked to stop. Letting everyone carry on, which you are asked about too, starts those as well.
+Updating a tab or all of them, having every working session [finish up and stop](#finish-up-and-stop) or letting them carry on, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included. Carrying on after a sign-in or a limit leaves out sessions in a project that you or its budget asked to stop. Letting everyone carry on, which you're asked about too, starts those that had been told to finish up.
 
 ### How main agents do it
 

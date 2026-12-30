@@ -124,7 +124,8 @@ Ask every working session to finish up and stop?
 
 Each finishes the step it's on, commits it and says where it got to.
 Nothing is closed, and you can let them carry on. Being told is about
-265 tokens each, and finishing takes what's left of the step and a commit.
+265 tokens each, 95 more for a main agent, and finishing takes what's left of
+the step and a commit.
 
 3 are working now: Import recipes, Login page, Photo upload.
 ```
@@ -136,10 +137,11 @@ Nothing is closed, and you can let them carry on. Being told is about
 Our picks:
 
 - **The count and the names are how things stand as it's asked.** A session that starts or stops before he answers doesn't make his yes void, as he said yes to every working session. Carrying on is stricter about budgets: if another project's budget stops it meanwhile, the yes doesn't count, as he wasn't told that one would be lifted.
+- **A yes to carrying on is for everyone asked by then,** as `c` on the page is, though the question names those asked when it went up.
 - **The asking session is asked too.** It's working, and he said every one.
 - **No new tool.** It's two names in the list `inout act` prints.
 
-**Token use: none unasked.** It's the palette command's own cost, 1057 characters or about 265 tokens to each session, and only once Ash presses y.
+**Token use: none unasked.** It's the palette command's own cost, and only once Ash presses y: 1057 characters or about 265 tokens to each Claude session, about 95 more to a main agent and about 200 to another agent, then the turn each takes to finish. The two new lines in the list `inout act` prints are about 55 tokens, for an agent that asks for the list. Low changes nothing.
 
 ## Our calls
 

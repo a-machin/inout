@@ -32,10 +32,12 @@ func (s *Server) finishAsked() string {
 }
 
 func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionArgs, err error) {
+	now := s.now()
 	s.finish.mu.Lock()
-	tabs := s.toFinish(s.now(), true)
+	s.finish.sweep(now) // as finishAsk does, or it would ask some this leaves out
+	tabs := s.toFinish(now, true)
 	s.finish.mu.Unlock()
-	missed := saidMissed(s.unaskable())
+	missed := strings.Replace(saidMissed(s.unaskable()), "InOut couldn't", "InOut can't", 1)
 	if len(tabs) == 0 {
 		if missed != "" {
 			return q, errors.New(noneToFinish + ". " + missed)
@@ -46,17 +48,22 @@ func askToFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q questionA
 	for _, t := range tabs {
 		names = append(names, s.whichTab(t.Record))
 	}
-	now := workingNow(len(tabs)) + someNames(names) + "."
+	working := workingNow(len(tabs)) + someNames(names) + "."
 	if missed != "" {
-		now += "\n" + missed + "."
+		working += "\n" + missed + "."
 	}
 	return questionArgs{Title: "Ask every working session to finish up and stop?", Yes: "ask them",
-		Body: fmt.Sprintf("Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on. Being told is about %d tokens each, and finishing takes what's left of the step and a commit.", finishTokens),
-		now:  now}, nil
+		Body: fmt.Sprintf("Each finishes the step it's on, commits it and says where it got to. Nothing is closed, and you can let them carry on. Being told is about %d tokens each, %d more for a main agent, and finishing takes what's left of the step and a commit.", finishTokens, finishMainTokens),
+		now:  working}, nil
 }
 
-// finishTokens is about what finishText comes to, at four characters a token.
-const finishTokens = (len(finishText)/4 + 4) / 5 * 5
+// finishTokens is about what finishText comes to, at four characters a token,
+// and finishMainTokens what a main agent is told besides, with a folder's path of
+// about 100. An agent other than Claude is told less.
+const (
+	finishTokens     = (len(finishText)/4 + 4) / 5 * 5
+	finishMainTokens = ((len(finishMainText)+100)/4 + 4) / 5 * 5
+)
 
 func workingNow(n int) string {
 	if n == 1 {
@@ -74,7 +81,7 @@ func askToUndoFinishUp(s *Server, _ store.TabRecord, _ json.RawMessage) (q quest
 			continue
 		}
 		names = append(names, r.Name)
-		if !r.Told.IsZero() && (r.info().Over() || r.Does == protocol.FinishBackground) {
+		if !r.Quiet && !r.Told.IsZero() && (r.info().Over() || r.Does == protocol.FinishBackground) {
 			starts++
 		}
 	}
