@@ -481,11 +481,47 @@ func (s *Server) finishUndo() string { return s.finishLet(nil) }
 // that in is true of. nil is every session, whoever asked it.
 func (s *Server) finishLet(in func(project string) bool) string {
 	s.liftBudgets(in)
+	went := s.finishStart(func(r *finishRow) bool { return in == nil || r.Budget && !r.Hand && !r.His && in(r.Project) })
+	switch {
+	case went.asked == 0:
+		return "No session has been asked to finish up"
+	case len(went.tabs) == 0 && went.going == 0 && went.back > 0:
+		return plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
+	case len(went.tabs) == 0 && went.going == 0:
+		return "None had been told to stop yet, so they go on as they were"
+	}
+	return s.saidStarted(went)
+}
+
+// saidStarted says how starting those of went again went. There must be some.
+func (s *Server) saidStarted(went finishStarted) string {
+	if len(went.tabs) == 0 {
+		return plural(went.going, "session") + " still working, and told to carry on"
+	}
+	said := s.saidCarriedOn(went.tabs, went.errs)
+	if went.going > 0 {
+		said += fmt.Sprintf(". %d still working, and told to carry on", went.going)
+	}
+	return said
+}
+
+// finishStarted is what finishStart did: of the asked it was for, tabs were
+// typed into, errs being why not for each, going are told by their next hook,
+// and back are still being opened.
+type finishStarted struct {
+	asked, going, back int
+	tabs               []*Tab
+	errs               []error
+}
+
+// finishStart lets the rows that pick is true of carry on, and leaves budgets
+// alone. pick is called with f.mu held.
+func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 	f := &s.finish
 	f.mu.Lock()
 	var rows, others []*finishRow
 	for _, r := range f.rows {
-		if in == nil || r.Budget && !r.Hand && !r.His && in(r.Project) {
+		if pick(r) {
 			rows = append(rows, r)
 		} else {
 			others = append(others, r)
@@ -500,8 +536,8 @@ func (s *Server) finishLet(in func(project string) bool) string {
 			delete(f.on, tab)
 		}
 	}
+	went.asked = len(rows)
 	var stopped []*Tab
-	going, back := 0, 0
 	for _, r := range rows {
 		rec, ok := s.tabs.listedRecord(r.Tab)
 		if r.Told.IsZero() || !ok || r.Session != "" && currentSession(rec) != r.Session {
@@ -510,7 +546,7 @@ func (s *Server) finishLet(in func(project string) bool) string {
 		t := s.tabs.Get(r.Tab)
 		if t == nil { // InOut has just started, and is still opening it
 			f.on[r.Tab] = r.Session
-			back++
+			went.back++
 			continue
 		}
 		if !r.Quiet && !r.Held && finishRests(rec) {
@@ -519,7 +555,7 @@ func (s *Server) finishLet(in func(project string) bool) string {
 		}
 		f.on[r.Tab] = r.Session
 		if !r.Quiet {
-			going++
+			went.going++
 		}
 	}
 	f.mu.Unlock()
@@ -537,21 +573,8 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	}
 	f.mu.Unlock()
 	s.finishNews()
-	switch {
-	case len(rows) == 0:
-		return "No session has been asked to finish up"
-	case len(stopped) == 0 && going == 0 && back > 0:
-		return plural(back, "session") + " still opening, and told to carry on with your next prompt there"
-	case len(stopped) == 0 && going == 0:
-		return "None had been told to stop yet, so they go on as they were"
-	case len(stopped) == 0:
-		return plural(going, "session") + " still working, and told to carry on"
-	}
-	said := s.saidCarriedOn(stopped, errs)
-	if going > 0 {
-		said += fmt.Sprintf(". %d still working, and told to carry on", going)
-	}
-	return said
+	went.tabs, went.errs = stopped, errs
+	return went
 }
 
 // finishRests reports whether r's Claude does nothing until it's typed into:

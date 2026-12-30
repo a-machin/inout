@@ -45,6 +45,9 @@ const (
 	// CarryOn starts again the sessions that a failed sign-in stopped, or that
 	// are still stopped after a usage limit has lifted.
 	CarryOn Action = "carry-on"
+	// CarryOnAt starts the project's stopped sessions at a time A picks. It has
+	// no key.
+	CarryOnAt Action = "carry-on-at"
 	// FinishUp asks every working session to finish its step, commit and stop,
 	// or shows how that is going. It's in the palette only.
 	FinishUp Action = "finish-up"
@@ -274,6 +277,7 @@ var labels = map[Action]string{
 	ReloadTab:        "Reload tab",
 	ReloadAllTabs:    "Reload all tabs",
 	CarryOn:          "Carry on stopped sessions",
+	CarryOnAt:        "Carry on at...",
 	FinishUp:         "Finish up and stop",
 	UsageBudget:      "Set a usage budget",
 	CopyMode:         "Copy mode",
@@ -368,7 +372,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, FinishUp, UsageBudget, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

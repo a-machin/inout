@@ -18,11 +18,13 @@ const maxStatusLine = 1 << 20
 type usageArgs struct {
 	Week   float64 `json:"week"`
 	Resets int64   `json:"resets"`
+	Five   int64   `json:"fiveResets,omitempty"` // when the five hour limit resets
 }
 
 // Usage is `inout usage`, which a status line script gives its own input to.
 // It hands the server how much of the week's usage is gone, for a project's
-// budget, and nothing else of what it's given. It prints nothing, as that would
+// budget, and when the week and the five hours reset, and nothing else of what
+// it's given. It prints nothing, as that would
 // show in the status line, and always returns 0.
 func Usage(stdin io.Reader) int {
 	var in struct {
@@ -31,18 +33,27 @@ func Usage(stdin io.Reader) int {
 				Used   *float64 `json:"used_percentage"`
 				Resets float64  `json:"resets_at"`
 			} `json:"seven_day"`
+			Five *struct {
+				Resets float64 `json:"resets_at"`
+			} `json:"five_hour"`
 		} `json:"rate_limits"`
 	}
 	if json.NewDecoder(io.LimitReader(stdin, maxStatusLine)).Decode(&in) != nil {
 		return 0
 	}
-	// Some plans have none, and a session has none before its first reply.
-	w := in.Limits.Week
-	if w == nil || w.Used == nil || w.Resets <= 0 {
+	// Some plans have neither, and a session has none before its first reply.
+	var args usageArgs
+	if w := in.Limits.Week; w != nil && w.Used != nil && w.Resets > 0 {
+		args.Week, args.Resets = *w.Used, int64(w.Resets)
+	}
+	if f := in.Limits.Five; f != nil && f.Resets > 0 {
+		args.Five = int64(f.Resets)
+	}
+	if args == (usageArgs{}) {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), usageWait)
 	defer cancel()
-	call(ctx, "usage", "", usageArgs{Week: *w.Used, Resets: int64(w.Resets)}, nil)
+	call(ctx, "usage", "", args, nil)
 	return 0
 }

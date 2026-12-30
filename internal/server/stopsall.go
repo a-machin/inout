@@ -305,10 +305,26 @@ func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 // and those left stopped at a limit that has lifted, and says how that went. A
 // asked for it, so it goes into one a window is on too.
 func (s *Server) carryOnStopped() string {
-	left := func(r store.TabRecord) bool { return signedOut(r) || leftAtLimit(r, s.now()) }
-	tabs := s.tabsWhere(left)
+	tabs, errs := s.carryOnLeft(func(store.TabRecord) bool { return true })
 	if len(tabs) == 0 {
 		return "No session is waiting to be carried on"
+	}
+	return s.saidCarriedOn(tabs, errs)
+}
+
+// leftStopped reports whether r's Claude stopped as its sign-in failed, or is
+// still stopped at a limit that has lifted.
+func (s *Server) leftStopped(r store.TabRecord) bool {
+	return signedOut(r) || leftAtLimit(r, s.now())
+}
+
+// carryOnLeft is carryOnStopped for the sessions that in is true of: those it
+// typed into, and why not for each.
+func (s *Server) carryOnLeft(in func(store.TabRecord) bool) ([]*Tab, []error) {
+	left := s.leftStopped
+	tabs := s.tabsWhere(func(r store.TabRecord) bool { return left(r) && in(r) })
+	if len(tabs) == 0 {
+		return nil, nil
 	}
 	// If A hasn't signed in they all stop again, and A is told so again.
 	s.signOut.mu.Lock()
@@ -323,7 +339,7 @@ func (s *Server) carryOnStopped() string {
 		all.Go(func() { errs[i] = s.typeCarryOn(t, left) })
 	}
 	all.Wait()
-	return s.saidCarriedOn(tabs, errs)
+	return tabs, errs
 }
 
 // saidCarriedOn says how starting tabs again went, errs being why not for each.
