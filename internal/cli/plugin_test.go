@@ -1122,7 +1122,15 @@ func listeningWith(t *testing.T, reply string) <-chan protocol.Message {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "s")
+	// In the test's own InOut, or calls to it would be refused, by a link that's
+	// short enough for a socket.
+	if err := os.MkdirAll(paths.ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(paths.ConfigDir(), filepath.Join(dir, "c")); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "c", "s")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

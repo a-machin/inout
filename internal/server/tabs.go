@@ -216,7 +216,7 @@ type Tabs struct {
 	startMu    sync.RWMutex             // held to read while Start brings back a record, of which one macOS holds up may go beside others
 	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
 	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
-	notesMu    sync.Mutex               // held while a notes tab is found or opened
+	notesLocks map[string]*sync.Mutex   // per project, held while its notes tab is found or opened; see lockNotes
 	unpinned   []unpinned               // pins agents removed, oldest first (see takePin)
 
 	saveMu sync.Mutex   // one write of tabs.json at a time

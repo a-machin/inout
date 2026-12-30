@@ -258,6 +258,7 @@ func lockServer(ctx context.Context, socket string) (unlock func(), err error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
+			noteState(f)
 			return func() {
 				// Closing it isn't enough: a program that froze as it was
 				// starting has a copy, which would keep the lock.
@@ -281,6 +282,22 @@ func lockServer(ctx context.Context, socket string) (unlock func(), err error) {
 			return nil, ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+// noteState writes the state folder in the lock file, so that a command in a tab
+// can tell when it's set up for another InOut (client.StateNote). Without it
+// only the socket's folder is checked.
+func noteState(f *os.File) {
+	dir, err := filepath.Abs(paths.StateDir())
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.WriteAt([]byte(dir+"\n"), 0)
+	}
+	if err != nil {
+		log.Printf("server: couldn't note the state folder in %s: %v", f.Name(), err)
 	}
 }
 

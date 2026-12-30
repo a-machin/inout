@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/notesview"
@@ -173,7 +174,7 @@ func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
 
 // notesOf is the id of project's notes tab, open or waiting to be brought
 // back, or "" when it has none. One that's on its way out is waited for, so
-// that the next editor reads what it saved. ts.notesMu must be held.
+// that the next editor reads what it saved. lockNotes(project) must be held.
 func (ts *Tabs) notesOf(project string) (string, error) {
 	ts.endExtraNotes(project)
 	for until := time.Now().Add(ts.notesAskWait()); ; {
@@ -273,13 +274,29 @@ func (ts *Tabs) lookForNotes(project string) (id string, ending chan struct{}, e
 	return "", nil, nil
 }
 
+// lockNotes holds project's notes until unlock is called, so one ask at a time
+// finds or opens its tab.
+func (ts *Tabs) lockNotes(project string) (unlock func()) {
+	ts.mu.Lock()
+	l := ts.notesLocks[project]
+	if l == nil {
+		if ts.notesLocks == nil {
+			ts.notesLocks = map[string]*sync.Mutex{}
+		}
+		l = &sync.Mutex{}
+		ts.notesLocks[project] = l
+	}
+	ts.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
 // ensureNotesTab is the id of project's notes tab ("" is the top level),
-// opened when it has none. Asks are taken one at a time, so two never open
-// two. It can wait for an editor that's closing, so it's never called on a
+// opened when it has none. A project's asks are taken one at a time, so two
+// never open two, and another project's don't wait for them. It can wait for an editor that's closing, so it's never called on a
 // window's reader.
 func (s *Server) ensureNotesTab(project string) (string, error) {
-	s.tabs.notesMu.Lock()
-	defer s.tabs.notesMu.Unlock()
+	defer s.tabs.lockNotes(project)()
 	if id, err := s.tabs.notesOf(project); id != "" || err != nil {
 		return id, err
 	}

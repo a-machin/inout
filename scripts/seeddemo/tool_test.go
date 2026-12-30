@@ -117,6 +117,7 @@ func TestCallFromATab(t *testing.T) {
 	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]any{"project": "garden", "tab": "t8"}})
 	state := t.TempDir()
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", filepath.Dir(socket)) // the same InOut, or calls to it are refused
 	t.Setenv("INOUT_STATE_DIR", state)
 	f := &fake{out: io.Discard, dir: filepath.Join(state, "demo"), s: fakeSession{Tab: "t7"}}
 	go f.listen()
@@ -147,6 +148,7 @@ func TestFakeCallsATool(t *testing.T) {
 		"side-close": map[string]any{"closed": ""},
 	})
 	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_CONFIG_DIR", filepath.Dir(socket)) // the same InOut, or calls to it are refused
 	t.Setenv("INOUT_TAB_ID", "t7")
 	var out bytes.Buffer
 	f := &fake{inout: bin, out: &out, dir: t.TempDir(), s: fakeSession{Tab: "t7"}}

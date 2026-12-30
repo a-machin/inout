@@ -5,6 +5,10 @@
 package testprocs
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -56,11 +60,48 @@ func ChildOf(parents []Proc, command string) *Proc {
 	return nil
 }
 
+// StartedFrom is every process whose program is in dir, a folder's full path,
+// and every process under one of those. A process that only names dir in its
+// arguments isn't one.
+func StartedFrom(dir string) ([]Proc, error) {
+	if !filepath.IsAbs(dir) || tooBroad(dir+"/") {
+		return nil, fmt.Errorf("%q isn't one folder of a throwaway's", dir)
+	}
+	all := List()
+	if len(all) == 0 {
+		return nil, errors.New("couldn't list what's running")
+	}
+	pids := map[int]bool{}
+	for _, pid := range startedFrom(strings.TrimPrefix(filepath.Clean(dir), "/private"), all) {
+		pids[pid] = true
+	}
+	return slices.DeleteFunc(all, func(p Proc) bool { return !pids[p.PID] }), nil
+}
+
+// tooBroad is whether programs that aren't a test's or a throwaway's could
+// have s in their command line: it isn't a holder's with an id, nor a folder
+// inside a temporary one, as when the variable it's made from was empty.
+func tooBroad(s string) bool {
+	if id, isHolder := strings.CutPrefix(s, "hold --id"); isHolder {
+		return strings.TrimSpace(id) == ""
+	}
+	for _, temp := range []string{"/tmp", "/private/tmp", os.TempDir()} {
+		if in, err := filepath.Rel(temp, s); err == nil && in != "." && in != ".." && !strings.HasPrefix(in, "../") {
+			return false
+		}
+	}
+	return true
+}
+
 // KillContaining sends SIGKILL to every process whose command line contains
 // s, which should be a test's own temp folder so nothing else matches, and
 // first to the process group of each process they started (a holder's
-// program leads its own group).
+// program leads its own group). It panics when s could be in anyone's: with an
+// empty folder that was every program of whoever ran the tests.
 func KillContaining(s string) {
+	if tooBroad(s) {
+		panic(fmt.Sprintf("KillContaining(%q) would end programs that aren't the test's", s))
+	}
 	all := List()
 	matched := map[int]bool{}
 	for _, p := range all {
