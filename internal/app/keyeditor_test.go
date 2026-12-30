@@ -846,7 +846,7 @@ func TestTypingAKeyNothingHas(t *testing.T) {
 			t.Errorf("%s lists %d lines", typed, n)
 		}
 	}
-	for typed, has := range map[string]string{"⌘K": "super+k", "^⇧T": "ctrl+shift+t", "^b ^R": "prefix ctrl+r"} {
+	for typed, has := range map[string]string{"⌘K": "super+k", "^⇧T": "ctrl+shift+t", "^b ^R": "prefix ctrl+r", "^B ^R": "prefix ctrl+r"} {
 		h, _ := settingsPageHarness(t, `{"vim": false, "keys": {"zoom": "`+has+`"}}`)
 		typeText(h, typed)
 		if r := h.m.rowNow(); r.item != string(keys.Zoom) {

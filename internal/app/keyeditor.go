@@ -692,8 +692,8 @@ func (p *settingsPage) keyRows(typed string) (has []int, none string) {
 	typed = strings.NewReplacer("^", "ctrl+", "⌥", "alt+", "⇧", "shift+", "⌘", "super+").Replace(strings.TrimSpace(typed))
 	kind := keys.DirectKey
 	for _, first := range []string{"prefix ", e.km.Prefix() + " ", e.km.Prefix() + " then "} {
-		if k, ok := strings.CutPrefix(typed, first); ok {
-			kind, typed = keys.AfterKey, strings.TrimPrefix(k, "then ")
+		if len(typed) >= len(first) && strings.EqualFold(typed[:len(first)], first) {
+			kind, typed = keys.AfterKey, strings.TrimPrefix(typed[len(first):], "then ")
 			break
 		}
 	}
