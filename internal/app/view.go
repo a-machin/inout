@@ -82,6 +82,7 @@ func (m *Model) View() tea.View {
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
 	layers = m.grabLayers(layers)
+	layers = m.railCardLayers(layers)
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -188,6 +189,9 @@ func (m *Model) cursor() *tea.Cursor {
 		}
 	}
 	return c
+	if _, r := m.railCardAt(); within(r, c.X, c.Y) {
+		return nil // under the rail's card
+	}
 }
 
 // cursorAt is where the cursor goes before anything drawn over it is taken

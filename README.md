@@ -299,7 +299,7 @@ The program in the terminal keeps at least 80 columns, so a narrower window show
 | --- | --- |
 | 140 columns and up | Both lists and the Session block |
 | 120 to 139 | The projects list made narrow: each project is four letters in its repo's colour with one symbol for what's most pressing in it. The sessions list stays, without the Session block |
-| 86 to 119 | The rail: a bar for each repo and one symbol for each project |
+| 86 to 119 | The rail: a bar for each repo and one symbol for each project. With the pointer on one, a small card beside it has its name and what's waiting in it |
 | Under 86 | The terminal alone |
 
 On the rail, or with the terminal alone, a list slides out over the terminal while it has focus. `ctrl+shift+b` brings out the projects list, Enter on a project goes on to the sessions list, and `esc` puts it away. `ctrl+shift+h` from the terminal brings out the sessions list. Search and naming a project bring the projects list out beside the narrow one too. When projects don't fit the height, an arrow at that end says how many more there are, purple if one of them needs you.
