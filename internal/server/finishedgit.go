@@ -332,8 +332,13 @@ func squashed(ctx context.Context, root, ref string, mains []string) bool {
 // gitSays runs git in root without writing anything there, or starting the
 // watcher a repo can ask for.
 func gitSays(ctx context.Context, root string, args ...string) (string, error) {
+	return gitSaysIn(ctx, gitWait, root, args...)
+}
+
+// gitSaysIn is gitSays for a command that may take as long as most.
+func gitSaysIn(ctx context.Context, most time.Duration, root string, args ...string) (string, error) {
 	defer perflog.Ran("git")()
-	ctx, cancel := context.WithTimeout(ctx, gitWait)
+	ctx, cancel := context.WithTimeout(ctx, most)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
 	cmd.WaitDelay = time.Second

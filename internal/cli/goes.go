@@ -24,6 +24,7 @@ var goesUsage = usage{
 		"It costs as many times one session as there are goes, so the user is asked first, every time. " +
 		"Use it when they asked for it, or when the job could really go several ways and they'd know the right one by seeing them: a small thing, where several goes are still cheap, or a larger one they've given a clear direction on. " +
 		"Don't when one way is plainly right, when a question to them would settle it, or to be thorough. " +
+		"Run it in the background or let it take 15 minutes, as the question goes away if the command is stopped. " +
 		"The goes start from the last commit where you are, so commit first. Nothing is merged. list says how they're getting on and which the user picked.",
 	forms: []string{
 		`inout goes start --name <name> --way <way> --way <way> [--way <way>] --size small|large [--direction <words>] "<the job>"`,

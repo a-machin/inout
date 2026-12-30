@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,7 +84,7 @@ func TestGoesStartOnceTheUserSaysYes(t *testing.T) {
 	if fail != "" {
 		t.Fatal(fail)
 	}
-	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "from here.", "1 file in "+filepath.Base(here)+" isn't committed")
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "from here in repo.", "1 file in "+filepath.Base(here)+" isn't committed")
 	if !strings.Contains(asked[0].Whole, "What go 1 is told, and the others the same with their own way:\nLet people filter") {
 		t.Errorf("v doesn't show what they're told:\n%s", asked[0].Whole)
 	}
@@ -155,6 +157,63 @@ func TestGoesAllOrNone(t *testing.T) {
 	}
 	if b := goBranches(t, repo); b != "recipe-filter-go-2" || there(repo+"-recipe-filter-go-1") || len(ts.List()) != 1 || len(srv.goesCopy()) != 0 {
 		t.Errorf("left branches %q, %d tabs, %+v", b, len(ts.List()), srv.goesCopy())
+	}
+}
+
+// A yes still counts when who is at work or the usage has moved on since.
+func TestGoesYesWhenTheFiguresMove(t *testing.T) {
+	srv, ts, caller, _ := goesWorld(t)
+	raw, err := json.Marshal(filterGoes())
+	must(t, err)
+	if _, err := srv.callOrAsk(protocol.Message{Op: "goes", Caller: caller, Args: raw}, func(q questionArgs) (string, error) {
+		if !strings.Contains(q.Whole, "No session is working now") || !strings.Contains(q.Whole, "What go 1 is told") {
+			t.Errorf("v shows:\n%s", q.Whole)
+		}
+		srv.spend.Set(spend.Low)
+		return askYes, nil
+	}); err != nil || len(ts.List()) != 4 {
+		t.Errorf("it gave %v, with %d tabs", err, len(ts.List()))
+	}
+}
+
+// A job can't take the ways and the cost out of the question.
+func TestGoesJobCantHideTheCost(t *testing.T) {
+	srv, _, caller, _ := goesWorld(t)
+	_, asked, _ := yesCall(t, srv, "goes", caller, askNo, with(filterGoes(), "job", "Fix a typo\x00"))
+	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "Fix a typo\n1. A float", "about 3 times what one session would use on it")
+}
+
+func TestGoesThatCantBeSaved(t *testing.T) {
+	srv, ts, _, repo := goesWorld(t)
+	p, err := planGoes(goes.Ask{Name: "Recipe filter", Job: "Filter it.", Ways: []string{"A float", "A page"}}, "", "recipes", repo)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Join(goesFile(), "in the way"), 0o700))
+	if _, err := srv.startGoes(p); err == nil || !strings.Contains(err.Error(), "none was started") {
+		t.Fatalf("it gave %v", err)
+	}
+	if b := goBranches(t, repo); b != "" || len(ts.List()) != 1 || len(srv.goesCopy()) != 0 {
+		t.Errorf("left branches %q, %d tabs, %+v", b, len(ts.List()), srv.goesCopy())
+	}
+}
+
+// With one that can't start, those before it stay and are named, and the
+// others' folders go.
+func TestGoesCutShort(t *testing.T) {
+	srv, _, caller, repo := goesWorld(t)
+	if _, _, fail := yesCall(t, srv, "goes", caller, askYes, filterGoes()); fail != "" {
+		t.Fatal(fail)
+	}
+	set := srv.goesCopy()[0]
+	p := goesPlan{Ask: goes.Ask{Ways: []string{"A float", "A row on top", "A page"}}, main: repo}
+	left, err := srv.goesCutShort(p, set.ID, set.Goes, 1, errors.New("no room"))
+	if len(left.Goes) != 1 || !strings.Contains(err.Error(), "go 2 of 3 didn't start: no room") || !strings.Contains(err.Error(), set.Goes[0].Tab) {
+		t.Errorf("it left %+v and said %v", left, err)
+	}
+	if b := goBranches(t, repo); b != "recipe-filter-go-1" {
+		t.Errorf("left branches %q", b)
+	}
+	if left, _ := srv.goesCutShort(p, set.ID, set.Goes[:1], 0, errors.New("no room")); left.ID != "" || len(srv.goesCopy()) != 0 {
+		t.Errorf("with none started it left %+v", srv.goesCopy())
 	}
 }
 

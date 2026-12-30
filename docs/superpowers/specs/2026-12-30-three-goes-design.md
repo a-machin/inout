@@ -56,14 +56,14 @@ Git and the replies are read when the page opens, when one of the sessions chang
 - **A restart** keeps the sets (`goes.json` in the state folder). A go that was closed and opened again is found by its folder.
 - **The sessions list**: goes of an agent's set are under that agent. Yours are at the end of the project's sessions, one after the other. They share a name and are numbered, "Recipe filter 1 · a float". There's no heading of their own: the list draws none for groups, and stages are getting headings there.
 
-Token use: nothing unasked. A set is started by you, or by an agent once you've said yes. Each session in it reads about 200 tokens of InOut's words on top of the job. Low doesn't change that, as it's always asked for, and the question says that token use is low. `goes` is on the list in `internal/spend`, and no session outside a set is told anything: an agent finds the command in `inout help`.
+Token use: nothing unasked. A set is started by you, or by an agent once you've said yes. Each session in it reads about 200 tokens of InOut's words on top of the job. Low doesn't change that, as it's always asked for, and the question says that token use is low. `goes` is on the list in `internal/spend`, and nothing new is told to a session outside a set: an agent finds the command in `inout help`. The same-place line that was there before still goes to a session outside the set that edits what a go has changed, once for each file and go, so three goes can mean three of them. That's off on low.
 
 ## Limits, set before building
 
 | What | Limit | Measured on 31 December |
 |---|---|---|
 | InOut's words in each session of a set, without the job and the ways | 220 tokens (characters / 4) | 147 |
-| Text in any other session | 0 | 0: no tool, instruction or hook was added |
+| Text in any other session | 0 | 0 of its own: no tool, instruction or hook was added. The same-place line can come more often, see "Token use" |
 | The page with three goes, from the key to git and replies shown | half under 300 ms, none over 1 s | half under 263 ms, the slowest 425 ms, over 30 looks |
 
 The page was measured in a copy of this repo (1,857 files), with three worktrees and a 3 MB conversation each, on a machine with a load of about 10. The window's own part, opening and drawing it, was 4 ms. Nearly all of the rest is `git diff`, which reads every file again in a worktree nothing has run `git status` in yet: about 205 ms, and 16 ms after that. With other sessions pushing the load to 20 it went over: half under 389 ms, and the slowest 2 s. The page is up and can be used meanwhile, with "looking at git…" where git's part goes.
@@ -78,7 +78,7 @@ What the question says it costs is "about 3 times what one session would use on 
 4. An agent is always asked about, main agents too.
 5. An agent doesn't own the goes it started, so closing or typing into one takes your yes, unless it's a main agent, which may do that to any session.
 6. Picking only marks, and closing is a second yes. No merge.
-7. A set drops off a week after it was started, once none of its sessions is open. The branches and folders stay.
+7. A set more than a week old with none of its sessions open is forgotten when the next one starts. The branches and folders stay.
 
 ## Known limits
 

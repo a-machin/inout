@@ -151,8 +151,15 @@ func (m *Model) goesFollow() {
 	}
 }
 
-// goesAgain asks again for a page that's up, on a new connection.
+// goesAgain asks again for a page that's up, on a new connection, and lets go
+// of a form whose answer went with the old one.
 func (m *Model) goesAgain() {
+	if f := m.goesDraft; f != nil && f.asked != "" {
+		f.asked, f.why = "", "InOut's server started again before it answered. Try again"
+		if f.start {
+			f.why = "InOut's server started again meanwhile, so some may have started. Look at \"Compare the goes at a job\" first"
+		}
+	}
 	if p := m.goesUp(); p != nil {
 		p.look(m)
 	}

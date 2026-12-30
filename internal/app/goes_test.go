@@ -226,3 +226,22 @@ func TestStartingGoesRefused(t *testing.T) {
 		t.Errorf("it says:\n%s", out)
 	}
 }
+
+// A form whose answer was lost with the server can be used again.
+func TestStartingGoesWhenTheServerRestarts(t *testing.T) {
+	h := col1Window(t, overviewProjects, goTabs(), "o")
+	h.m.do(keys.StartGoes)
+	typeText(h, "Filter")
+	h.press("tab")
+	typeText(h, "Filter it")
+	h.press("enter")
+	h.m.goesAgain()
+	if out := h.plain(); !strings.Contains(out, "started again before it answered") {
+		t.Errorf("it says:\n%s", out)
+	}
+	h.srv.take()
+	h.press("enter")
+	if sent := goesSent(h, protocol.GoesCheck); len(sent) != 1 {
+		t.Errorf("enter sent %+v", sent)
+	}
+}

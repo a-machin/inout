@@ -412,7 +412,7 @@ The goes start from the last commit of the session you're in. Work there that is
 
 Closing the others closes only their sessions, once you've said `y`. Their branches and folders are kept, and the tab history opens them again. InOut merges nothing: picking only marks the one you want, which `inout goes list` tells an agent.
 
-Two goes at one job aren't marked as having [changed the same place](#claude-in-a-tab), as they do that on purpose. A set is forgotten a week after it was started, once none of its sessions is open.
+Two goes at one job aren't marked as having [changed the same place](#claude-in-a-tab), as they do that on purpose. A set more than a week old with none of its sessions open is forgotten when the next one starts.
 
 ## Finish up and stop
 

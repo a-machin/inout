@@ -170,6 +170,9 @@ func (s *Server) numbered(q questionArgs) questionArgs {
 	if q.now != "" {
 		q.Body += "\n\n" + q.now
 	}
+	if q.after != "" {
+		q.Whole = q.Body + "\n\n" + q.after
+	}
 	return q
 }
 

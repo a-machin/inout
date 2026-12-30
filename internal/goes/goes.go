@@ -62,7 +62,7 @@ func oneLine(s string) string {
 // Tidy is a with its words on one line each and the empty ways left out, or
 // why it can't be a set.
 func (a Ask) Tidy() (Ask, error) {
-	a.Name, a.Job, a.Direction = oneLine(a.Name), strings.TrimSpace(a.Job), oneLine(a.Direction)
+	a.Name, a.Job, a.Direction = oneLine(a.Name), strings.TrimSpace(Plain(a.Job)), oneLine(a.Direction)
 	var ways []string
 	for _, w := range a.Ways {
 		if w = oneLine(w); w != "" {
@@ -224,7 +224,7 @@ func trimBlank(lines []string) []string {
 	return lines
 }
 
-// Plain is a reply without anything a terminal would act on.
+// Plain is s, a reply or a job, without anything a terminal would act on.
 func Plain(s string) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\t", "    ")
 	return strings.Map(func(r rune) rune {

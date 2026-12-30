@@ -38,6 +38,8 @@ type questionArgs struct {
 	// now is how things stand as it's asked, put after Body. It may change
 	// before the answer without that being to something else (see callOrAsk).
 	now string
+	// after is what Whole has below Body and now, for one with both.
+	after string
 	// stays is that it has no time limit.
 	stays bool
 	// Own has a command the user typed themselves answered askOwn, with no
