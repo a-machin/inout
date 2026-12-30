@@ -1304,6 +1304,8 @@ type ServerInfo struct {
 	Commit string `json:"commit,omitempty"`
 	By     string `json:"by,omitempty"`
 	Why    string `json:"why,omitempty"`
+	// PerWorktree is that each worktree has one of its own, this being one.
+	PerWorktree bool `json:"perWorktree,omitempty"`
 }
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's

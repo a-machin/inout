@@ -489,6 +489,7 @@ Each project can have a list of the programs it needs running, such as its site.
 | `inout dev restart web` | Stops it, and starts it from the checkout you're in |
 | `inout dev stop web` | Stops it |
 | `inout dev add web --port 5173 -- npm run dev` | Puts it on the list, once you've said yes. `--folder site` runs it in a folder of the checkout, and `--url` is for a site that isn't at `http://localhost:<port>` |
+| `inout dev add web --per-worktree --port 5173 -- npm run dev -- --port {port}` | Puts it on the list as one that each worktree has its own of, so sessions in two worktrees each see their own code. Each gets the first free port of the 20 from 5173 up, in place of `{port}` and in the variable `PORT`. The commands above are then about the worktree you're in |
 | `inout dev remove web` | Takes it off the list, when it isn't running |
 
 One server runs one checkout's code, and everything says which. A session in another worktree is told the server isn't running its code, and can move it there with `restart`. When others are using it, InOut asks you before it's stopped, restarted or its tab closed by an agent, and says who is. Whoever has asked for it with `start` or `restart` is using it, you too; looking at the list isn't. Archiving a project closes its servers with the rest of it.

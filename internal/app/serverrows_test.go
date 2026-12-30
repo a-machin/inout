@@ -132,3 +132,55 @@ func TestClosingAServersTabSaysHowToStartIt(t *testing.T) {
 		t.Errorf("says %q", got)
 	}
 }
+
+func TestEachWorktreesServerHasItsRows(t *testing.T) {
+	h := withServers(t,
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5173, Where: "tag-filter", Commit: "1a2b3c4", By: "1B1 Tag filter", PerWorktree: true},
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5174, Where: "photos", Commit: "5d6e7f8", By: "1C1 Photos", PerWorktree: true},
+		protocol.ServerInfo{Name: "api", State: "off", Port: 4000, PerWorktree: true})
+	want := strings.Join([]string{
+		" SERVERS 3",
+		" ✓ web :5173             tag-filter",
+		"   1a2b3c4, by 1B1 Tag filter",
+		" ✓ web :5174                 photos",
+		"   5d6e7f8, by 1C1 Photos",
+		" ○ api :4000",
+		"   none up, one for each worktree",
+		"",
+	}, "\n")
+	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
+		t.Errorf("drew\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Two worktrees' servers have one name, and a click opens the tab of the one
+// it's on.
+func TestAClickOnAWorktreesServerOpensItsOwnTab(t *testing.T) {
+	h := withServers(t,
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5173, By: "Sam", PerWorktree: true},
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5174, By: "Tom", PerWorktree: true})
+	if len(h.m.tabs) < 2 {
+		t.Fatal("two tabs are needed")
+	}
+	first, second := h.m.tabs[0].ID, h.m.tabs[len(h.m.tabs)-1].ID
+	servers := h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers
+	servers[0].Tab, servers[1].Tab = first, second
+	area, _ := h.m.blockRect(BlockList)
+	for _, c := range []struct{ row, from, want string }{{"web :5174", first, second}, {"web :5173", second, first}} {
+		h.m.SelectTab(c.from)
+		h.plain()
+		y := -1
+		for i, r := range colRows(h) {
+			if strings.HasPrefix(r.Left, c.row) {
+				y = area.Y + 1 + i - h.m.shell.list.top
+			}
+		}
+		if y < 0 {
+			t.Fatalf("no row %q", c.row)
+		}
+		h.clicked(area.X+5, y)
+		if h.m.focused != c.want {
+			t.Errorf("%q opened %q, not %q", c.row, h.m.focused, c.want)
+		}
+	}
+}
