@@ -109,7 +109,7 @@ func repo() *board.Lanes {
 			moved,
 			card("b3", "Popover float", board.Done, "1A1", 26*time.Hour),
 		}},
-		{Project: "wk", Name: "Weekly improvements", Cards: []board.Card{}},
+		{Project: "wk", Name: "Weekly suggestions", Cards: []board.Card{}},
 		{Project: "old", Name: "Old plugins", Archived: true, Cards: []board.Card{
 			card("b1", "Left over", board.Todo, "A", 90*24*time.Hour),
 			card("b2", "Half done", board.Doing, "A", 90*24*time.Hour),
@@ -365,7 +365,7 @@ func TestLanesByMouse(t *testing.T) {
 	srv := &fakeServer{repo: repo()}
 	m := view(t, srv, 120, 40)
 	click := func(x, y int) { mouse(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}) }
-	click(20, lineOf(t, m, "Weekly improvements"))
+	click(20, lineOf(t, m, "Weekly suggestions"))
 	if ref(m) != "wk/" || len(srv.calls) != 0 {
 		t.Fatalf("a click on a heading: on %q, %v", ref(m), srv.calls)
 	}
@@ -375,7 +375,7 @@ func TestLanesByMouse(t *testing.T) {
 	}
 	// A card dragged to another lane goes to it, in the column it is let go in.
 	from := lineOf(t, m, "Record why")
-	to := lineOf(t, m, "Weekly improvements")
+	to := lineOf(t, m, "Weekly suggestions")
 	click(5, from)
 	mouse(m, tea.MouseMotionMsg{X: 45, Y: to, Button: tea.MouseLeft})
 	if m.dragLane != "wk" || m.drag != 1 {

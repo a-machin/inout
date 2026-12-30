@@ -89,7 +89,11 @@ func Runs(runs []setupfile.Run) []Row {
 func Changes(all []setupfile.Change) []Row {
 	var rows []Row
 	for _, s := range all {
-		rows = append(rows, Row{s.What, s.Was + " → " + s.Now})
+		says := s.Was + " → " + s.Now
+		if s.Costs != "" {
+			says += ". " + s.Costs
+		}
+		rows = append(rows, Row{s.What, says})
 	}
 	return rows
 }

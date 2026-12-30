@@ -172,3 +172,17 @@ func TestASecretUnderAnEscapedNameIsLeftOut(t *testing.T) {
 		t.Errorf("%s", data)
 	}
 }
+
+// A setup that turns on something that spends the user's plan says what it costs.
+func TestASetupSaysWhatASettingCosts(t *testing.T) {
+	c := computer(t, "linux")
+	for _, on := range []bool{true, false} {
+		if err := os.WriteFile(filepath.Join(c.ConfigDir, "settings.json"), []byte(map[bool]string{true: `{}`, false: `{"askClosingQuestions": true}`}[on]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p := planOf(t, c, []byte(map[bool]string{true: `{"inoutSetup": 1, "settings": {"askClosingQuestions": true}}`, false: `{"inoutSetup": 1, "settings": {"askClosingQuestions": false}}`}[on]))
+		if len(p.Settings) != 1 || strings.Contains(p.Settings[0].Costs, "60,000") != on {
+			t.Errorf("on %v: %+v", on, p.Settings)
+		}
+	}
+}

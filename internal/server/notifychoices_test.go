@@ -91,8 +91,8 @@ func TestNotificationsMakeTheSoundChosen(t *testing.T) {
 	srv, ts, n, id, _ := notifyServer(t, true)
 	choose(ts, func(c *settings.Notifications) { c.Sound = "Glass" })
 	asks(t, ts, id, "Which region?")
-	srv.tellImprove("Weekly improvements are ready")
-	want := []string{"InOut: " + who(ts, id) + " needs you: Which region? (Glass)", "InOut: Weekly improvements are ready (Glass)"}
+	srv.tellImprove("Weekly suggestions are ready")
+	want := []string{"InOut: " + who(ts, id) + " needs you: Which region? (Glass)", "InOut: Weekly suggestions are ready (Glass)"}
 	if got := n.take(); !slices.Equal(got, want) {
 		t.Errorf("notified %q, want %q", got, want)
 	}
@@ -111,7 +111,7 @@ func TestQuietTime(t *testing.T) {
 	clk.advance(3 * time.Hour) // past midnight
 	before := len(srv.history.list())
 	asks(t, ts, id, "During?")
-	srv.tellImprove("Weekly improvements are ready")
+	srv.tellImprove("Weekly suggestions are ready")
 	if _, fail := lookCall(t, srv, other, "Which region?"); fail != "" {
 		t.Fatal(fail)
 	}

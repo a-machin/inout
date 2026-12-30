@@ -56,7 +56,7 @@ func TestNewWindowLandsOnTheFloatShell(t *testing.T) {
 					time.Sleep(1100 * time.Millisecond) // a window has whole seconds
 					asks(t, ts, owner, "Later")
 				}
-				named := ts.needsYou()
+				named := ts.needsYou(nil)
 				t.Logf("the server names the owner: %v, the shell: %v", named == owner, named == shell)
 
 				j := &joined{t: t, srv: srv, ts: ts, ids: ids, msgs: make(chan any), done: make(chan struct{})}

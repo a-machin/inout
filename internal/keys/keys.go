@@ -49,6 +49,9 @@ const (
 	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
+	// GroupByStage lists a project's sessions under how far their work has
+	// got, or by parent again. It's in the palette, with no key.
+	GroupByStage Action = "group-by-stage"
 	// CarryOnAt starts the project's stopped sessions at a time A picks. It has
 	// no key.
 	CarryOnAt Action = "carry-on-at"
@@ -236,7 +239,7 @@ const (
 const ClearAgentNotes Action = "clear-agent-notes"
 
 // EndWait ends what a session waits for with inout wait, and WhoWaits is the
-// page of who is waiting for whom.
+// page of what sessions are waiting for.
 const (
 	EndWait  Action = "end-wait"
 	WhoWaits Action = "who-waits"
@@ -280,8 +283,8 @@ func (a Action) TabNumber() int {
 
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
-	EndWait:         "End this session's wait",
-	WhoWaits:        "Who is waiting for whom",
+	EndWait:         "Tell this session to stop waiting",
+	WhoWaits:        "What sessions are waiting for",
 
 	NewTab:           "New shell",
 	NewClaudeTab:     "New Claude",
@@ -299,12 +302,13 @@ var labels = map[Action]string{
 	ReloadTab:        "Update tab to the newest InOut",
 	ReloadAllTabs:    "Update all tabs to the newest InOut",
 	CarryOn:          "Carry on stopped sessions",
-	FocusProject:     "Focus on this project",
-	LeaveFocus:       "Leave focus mode",
-	CarryOnAt:        "Carry on at...",
-	FinishUp:         "Finish up and stop",
-	UsageBudget:      "Set a usage budget",
-	ClosingQuestions: "Ask its closing questions",
+	FocusProject:     "Focus on this project, hide others",
+	LeaveFocus:       "Leave focus mode, show every project",
+	GroupByStage:     "Group sessions by stage",
+	CarryOnAt:        "Carry on stopped sessions later",
+	FinishUp:         "Have all sessions finish up and stop",
+	UsageBudget:      "Stop project at % of account usage",
+	ClosingQuestions: "Ask this session closing questions",
 	CopyMode:         "Copy mode",
 	Grab:             "Copy a link, file or command by letter",
 	Palette:          "Command palette",
@@ -425,6 +429,14 @@ var oldLabels = map[Action][]string{
 	SessionDecisions: {"Session decisions"},
 	Detach:           {"Detach"},
 	QuitAll:          {"Quit InOut"},
+	EndWait:          {"End this session's wait"},
+	WhoWaits:         {"Who is waiting for whom"},
+	FocusProject:     {"Focus on this project"},
+	LeaveFocus:       {"Leave focus mode"},
+	CarryOnAt:        {"Carry on at..."},
+	FinishUp:         {"Finish up and stop"},
+	UsageBudget:      {"Set a usage budget"},
+	ClosingQuestions: {"Ask its closing questions"},
 	// The plugins InOut comes with.
 	"improvements.show": {"Improvements"},
 	"notes.picker":      {"Notes picker"},
@@ -454,7 +466,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -1129,7 +1141,7 @@ func noKeyGroup(a Action) Group {
 		}
 	}
 	switch a {
-	case ToggleMotion, ToggleTheme, ChangeLayout:
+	case ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage:
 		return GroupView
 	case PinCopied:
 		return GroupSession

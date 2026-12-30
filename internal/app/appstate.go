@@ -34,6 +34,8 @@ type appState struct {
 	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
 	// Col2Folded is the headings folded in column 2, by foldKey.
 	Col2Folded []string `json:"col2Folded,omitempty"`
+	// ByStage is whether column 2 groups sessions by stage (bays.go).
+	ByStage bool `json:"byStage,omitempty"`
 	// Recent is the sessions last visited, by tab id, newest first.
 	Recent []string `json:"recent,omitempty"`
 	// LastDark and LastLight are the last dark theme and the last light one
@@ -105,8 +107,8 @@ func saveAppState(path string, s appState) error {
 func (m *Model) remembered() appState {
 	return appState{NotesSeen: m.reads.Seen, NotesVisited: maps.Clone(m.reads.Visited), NotesShown: m.reads.Shown,
 		EverythingSeen: m.everythingSeen, Col1Folded: slices.Sorted(maps.Keys(m.col1Folded)), ArchivedOpen: m.archivedOpen,
-		Col2Folded: slices.Sorted(maps.Keys(m.shell.list.folded)),
-		Recent:     slices.Clone(m.recent), LastDark: m.look.last.dark, LastLight: m.look.last.light}
+		Col2Folded: slices.Sorted(maps.Keys(m.shell.list.folded)), ByStage: m.shell.list.bays.on,
+		Recent: slices.Clone(m.recent), LastDark: m.look.last.dark, LastLight: m.look.last.light}
 }
 
 // save has w saved, with all the window remembers in case the file has gone.

@@ -4,7 +4,8 @@ package app
 // else the session that has waited on A longest, else the main harness. The
 // main harness opens in the global float and a shell in its own, over another
 // tab. It happens once, with the first tabs the window gets: a reconnect or
-// a later list changes nothing.
+// a later list changes nothing. With focus mode on all of that is within its
+// project, whatever waits elsewhere.
 
 import "cmp"
 
@@ -15,6 +16,9 @@ import "cmp"
 func (m *Model) startTab() string {
 	openOn, first := m.openOn, m.starting
 	m.openOn, m.starting = "", false
+	if t, ok := m.toastTab(openOn); ok && !m.tabInFocus(&t) {
+		openOn = "" // from a server that doesn't look at focus mode
+	}
 	on := ""
 	if openOn != "" && m.isTab(openOn) {
 		on = m.waitingIn(openOn)
@@ -22,8 +26,14 @@ func (m *Model) startTab() string {
 		on = openOn
 	} else if first {
 		on = m.topHarnessID()
+		if m.focusOn != nil {
+			on = m.focusStart()
+		}
 		if waiting := m.waitingOrder(); len(waiting) > 0 {
 			on = waiting[0]
+		}
+		if on == "" && m.focusOn != nil {
+			m.askProject(m.focusOn.Project) // with nothing open there
 		}
 	}
 	asked := len(m.newAsks) > 0 // for a new tab, which nothing opens over
@@ -36,6 +46,9 @@ func (m *Model) startTab() string {
 		return on
 	default:
 		m.startHarness = !asked
+	}
+	if m.focusOn != nil {
+		return m.focusStart()
 	}
 	return m.underHarness()
 }

@@ -348,6 +348,10 @@ func (m *Model) paletteResults() []palItem {
 		for _, was := range a.OldLabels() {
 			score = max(score, fuzzy(q, was))
 		}
+		ungroup := a == keys.GroupByStage && m.shell.list.bays.on
+		if ungroup {
+			score = max(score, fuzzy(q, stopGrouping))
+		}
 		if score >= 0 {
 			label := cmp.Or(finish, a.Label())
 			if a == keys.ReloadAllTabs {
@@ -358,9 +362,12 @@ func (m *Model) paletteResults() []palItem {
 			if a == keys.LeaveFocus {
 				label += m.focusCount()
 			}
+			if ungroup {
+				label = stopGrouping
+			}
 			if a == keys.CarryOnAt {
 				if at := m.carryFor(m.viewed()); at != 0 {
-					label = "Carry on at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
+					label = "Carry on stopped sessions at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
 				}
 			}
 			if stopped > 0 {
