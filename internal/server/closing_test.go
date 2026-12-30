@@ -141,14 +141,47 @@ func TestClosingQuestionsByHand(t *testing.T) {
 	srv, ts, id, _ := quietOne(t)
 	srv.spend.Set(spend.Low)
 	changeClaude(ts, id, func(c *claude.Session) { c.Since, c.Changed = time.Now().Add(-3*time.Hour), false })
-	if err := srv.askClosing(id, false); err == nil {
+	if err := srv.askClosing(id, byAgent); err == nil {
 		t.Fatal("an agent's asking isn't the user's, and went ahead on low")
 	}
-	if err := srv.askClosing(id, true); err != nil {
+	if err := srv.askClosing(id, byUser); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 5*time.Second, "the questions to be typed", func() bool { return strings.Contains(screenOf(ts, id), "Closing questions from InOut") })
 	if c := ts.Get(id).Record.ClosingAnswers; c != nil {
 		t.Errorf("it counts towards the two: %+v", c)
+	}
+	srv, ts, id, _ = quietOne(t)
+	changeClaude(ts, id, func(c *claude.Session) { c.Since = time.Now().Add(-3 * time.Hour) })
+	if err := srv.askClosing(id, byAgent); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("an agent asked one that isn't cached: %v", err)
+	}
+	changeClaude(ts, id, func(c *claude.Session) { c.State, c.TurnEnded, c.Background = claude.Working, c.Since, 1 })
+	if err := srv.askClosing(id, byUser); err == nil {
+		t.Error("asked one with work going in the background")
+	}
+}
+
+// However the turn ends, that work isn't asked about again, and what came
+// meanwhile isn't typed into it.
+func TestClosingQuestionsArentRepeated(t *testing.T) {
+	srv, ts, id, _ := quietOne(t)
+	if got := srv.askQuiet(time.Now()); len(got) != 1 {
+		t.Fatalf("asked %v", got)
+	}
+	if got := srv.askQuiet(time.Now()); len(got) != 0 {
+		t.Fatalf("asked again before its hook came: %v", got)
+	}
+	c := ts.Get(id).Record.Claude
+	ts.Hook(id, c.PID, claude.Event{Name: "UserPromptSubmit", SessionID: c.ID, Prompt: claude.ClosingAsk})
+	if srv.claimStart(id) {
+		t.Fatal("something else may be typed in while it answers")
+	}
+	ts.Hook(id, c.PID, claude.Event{Name: "Interrupt", SessionID: c.ID, Source: "user"})
+	if got := srv.askQuiet(time.Now()); len(got) != 0 {
+		t.Fatalf("asked again after esc: %v", got)
+	}
+	if !srv.claimStart(id) {
+		t.Error("nothing can be typed in once it's over")
 	}
 }

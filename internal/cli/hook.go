@@ -168,7 +168,7 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	}
 	// Posts are for the main conversation's Claude, not a subagent's.
 	var given []string
-	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") {
+	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") && !claude.IsClosingAsk(ev.Prompt) {
 		var text string
 		if text, given = forumText(tab); text != "" {
 			if answer.Context != "" {

@@ -119,45 +119,58 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
-	Closing     bool // it was part of the turn that answers the closing questions
+	Closing     bool // it was a quiet part of the turn that answers the closing questions
+	Answered    bool // it ended that turn, quiet or not
 }
 
 // applyClosing is Apply for the turn that answers the closing questions. It
-// reports whether e was part of it, and then all else about s stays as it was:
-// a session that has finished doesn't look as if it's working again, or
-// finish twice. One that asks for something shows as any other does.
-func applyClosing(s *Session, e Event, now time.Time) (Session, bool) {
+// reports whether e was a quiet part of it, and then all else about s stays as
+// it was: a session that has finished doesn't look as if it's working again, or
+// finish twice. It's told to use no tools, so one that starts a tool, or asks
+// for something, is on other work, and shows as any other turn does.
+func applyClosing(s *Session, e Event, now time.Time) (Session, Effect, bool) {
 	if e.Name == "UserPromptSubmit" {
 		s.Closing = time.Time{} // one that wasn't answered is dropped
-		if IsClosingAsk(e.Prompt) {
-			s.Closing = now
-			return *s, true
+		if !IsClosingAsk(e.Prompt) {
+			return *s, Effect{}, false
 		}
-		return *s, false
+		// Whether or not it answers, it isn't asked about this work again.
+		s.Closing, s.WorkFrom, s.Changed = now, time.Time{}, false
+		return *s, Effect{Closing: true}, true
 	}
-	if s.Closing.IsZero() {
-		return *s, false
+	if !s.InClosing(now) {
+		s.Closing = time.Time{}
+		return *s, Effect{}, false
 	}
+	quiet := s.State != Working && s.State != NeedsYou
 	switch e.Name {
-	case "PreToolUse", "PostToolUse":
-		return *s, s.State != NeedsYou
+	case "PreToolUse":
+		if e.AgentID == "" && s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
 	case "Stop", "StopFailure", "Interrupt":
 		if e.AgentID != "" {
-			return *s, true
+			break
 		}
 		s.Closing = time.Time{}
-		if e.Name == "Stop" {
-			s.WorkFrom, s.Changed = time.Time{}, false
+		if quiet && e.Running == 0 {
+			return *s, Effect{Closing: true, Answered: e.Name == "Stop"}, true
 		}
-		if s.State == NeedsYou || s.State == Working { // it asked for something
-			*s = moveTo(*s, Done, now)
-			s.NeedsYou, s.Tool = "", ""
-		}
-		return *s, true
+		return *s, Effect{Answered: e.Name == "Stop"}, false
 	case "SessionStart", "SessionEnd":
-		s.Closing = time.Time{}
+		if e.Source != "compact" {
+			s.Closing = time.Time{}
+		}
 	}
-	return *s, false
+	return *s, Effect{}, false
+}
+
+// ClosingWait is how long an answer to the closing questions is waited for.
+const ClosingWait = 10 * time.Minute
+
+// InClosing reports whether s is answering its closing questions at now.
+func (s Session) InClosing(now time.Time) bool {
+	return !s.Closing.IsZero() && now.Round(0).Sub(s.Closing.Round(0)) < ClosingWait
 }
 
 // asks are the Notification types that mean Claude is waiting on an answer.
@@ -180,7 +193,6 @@ var endedByUser = map[string]bool{
 
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
-	var effect Effect
 	// Every event but PostToolUse says which session it's from, as the
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.
@@ -192,8 +204,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
-	if s, quiet := applyClosing(&s, e, now); quiet {
-		return s, Effect{Closing: true}
+	s, effect, quiet := applyClosing(&s, e, now)
+	if quiet {
+		return s, effect
 	}
 	switch e.Name {
 	case "SessionStart":

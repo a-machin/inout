@@ -49,9 +49,9 @@ func TestTheClosingTurnDoesntShow(t *testing.T) {
 	if !s.Changed || at.Sub(s.WorkFrom) != 21*time.Minute {
 		t.Fatalf("its work isn't known: %+v", s)
 	}
-	for _, e := range []Event{{Name: "UserPromptSubmit", Prompt: ClosingAsk}, {Name: "PreToolUse", ToolName: "Read"}, {Name: "PostToolUse", ToolName: "Edit", Changed: true}, {Name: "Stop"}} {
+	for _, e := range []Event{{Name: "UserPromptSubmit", Prompt: ClosingAsk}, {Name: "Stop"}} {
 		effect := do(time.Minute, e)
-		if !effect.Closing || effect.Became != "" || s.State != Done || !s.Since.Equal(before.Since) || s.LastPrompt != "Build the basket" || s.Closing.IsZero() != (e.Name == "Stop") {
+		if !effect.Closing || effect.Answered != (e.Name == "Stop") || effect.Became != "" || s.State != Done || !s.Since.Equal(before.Since) || s.LastPrompt != "Build the basket" || s.Closing.IsZero() != (e.Name == "Stop") {
 			t.Fatalf("%s: %+v, %+v", e.Name, effect, s)
 		}
 	}
@@ -68,7 +68,7 @@ func TestTheClosingTurnDoesntShow(t *testing.T) {
 	}
 	// One that fails is dropped, and the session isn't said to have stopped.
 	do(time.Minute, Event{Name: "UserPromptSubmit", Prompt: ClosingAsk})
-	if e := do(time.Minute, Event{Name: "StopFailure", Error: "rate_limit"}); e.Became != "" || s.State != Done || !s.Closing.IsZero() || s.WorkFrom.IsZero() {
+	if e := do(time.Minute, Event{Name: "StopFailure", Error: "rate_limit"}); e.Became != "" || s.State != Done || !s.Closing.IsZero() || s.Changed {
 		t.Fatalf("%+v, %+v", e, s)
 	}
 	// A question it asks meanwhile shows.
@@ -76,7 +76,22 @@ func TestTheClosingTurnDoesntShow(t *testing.T) {
 	if e := do(time.Minute, Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Run ls?"}); e.Became != NeedsYou {
 		t.Fatalf("%+v", e)
 	}
-	if e := do(time.Minute, Event{Name: "Stop"}); !e.Closing || s.State != Done || s.NeedsYou != "" {
+	if e := do(time.Minute, Event{Name: "Stop"}); e.Closing || !e.Answered || e.Became != Done || s.NeedsYou != "" {
+		t.Fatalf("%+v, %+v", e, s)
+	}
+	// So does one that goes on to other work, which can be asked about later.
+	do(time.Minute, Event{Name: "UserPromptSubmit", Prompt: ClosingAsk})
+	do(time.Second, Event{Name: "SessionStart", Source: "compact"})
+	if do(time.Second, Event{Name: "PreToolUse", ToolName: "Edit"}); s.State != Working || s.WorkFrom.IsZero() {
+		t.Fatalf("%+v", s)
+	}
+	do(time.Second, Event{Name: "PostToolUse", ToolName: "Edit", Changed: true})
+	if e := do(time.Second, Event{Name: "Stop"}); e.Closing || !e.Answered || e.Became != Done || !s.Changed {
+		t.Fatalf("%+v, %+v", e, s)
+	}
+	// A Stop that never came is given up on.
+	do(time.Minute, Event{Name: "UserPromptSubmit", Prompt: ClosingAsk})
+	if e := do(ClosingWait, Event{Name: "Stop"}); e.Closing || e.Answered || !s.Closing.IsZero() {
 		t.Fatalf("%+v, %+v", e, s)
 	}
 }

@@ -55,7 +55,7 @@ All of these, looked at again right before typing:
 - The Session block has up to three lines: "Not tested: ...", "To know: ...", "In the way: ...", each cut to one row. A click opens the session's record, which has them in full.
 - They come last in the block. When it's short of room, or under 10 rows, they're one row, "2 closing answers", and they go altogether before the summary is cut or while the session asks you something or is flagged.
 - An answer of "nothing" shows no line. If the reply doesn't have the three parts, the whole of it is kept in the record and the block says "Closing answers" with its first line. Nothing is guessed.
-- While it answers, the block says "answering closing questions" and the session still counts as finished everywhere else: no toast, no notification, no purple, and its finish time and last prompt stay as they were. If it asks for something while answering, that shows as usual.
+- While it answers, the block says "answering closing questions" and the session still counts as finished everywhere else: no toast, no notification, no purple, and its finish time and last prompt stay as they were. If it uses a tool or asks for something, it's on other work, and that shows as usual.
 - "Ask this session its closing questions" in the palette asks now. Agents can run it with `run_action`, but one asking isn't the user asking, so on low it says it's off.
 
 ## Keeping the answers
@@ -66,7 +66,9 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 
 - **45 minutes quiet, not the first finish.** 187 of the 205 sessions were used again within an hour of their first finish after real work, so the answers would be about half-done work.
 - **InOut looks every five minutes,** on the loop that puts sessions to sleep, so it asks between 45 and 50 minutes. No new timer.
-- **Asked by hand doesn't count towards the two,** and has none of the checks on time, work or cache. It still never types over anything.
+- **Asked by hand doesn't count towards the two,** and has none of the checks on time, work or cache. It still never types over anything, or asks a session with something running in the background. An agent's asking needs the conversation to be cached, and token use to be high.
+- **It's asked once about the same work, answered or not.** `esc`, an error or a lost answer doesn't have it asked again.
+- **Forum posts and plugins' texts wait until it has answered,** so nothing else is done in that turn.
 - **If you type something else before it answers,** the question is dropped and nothing is kept.
 - **No setting of its own.** Token use on low turns it off.
 
@@ -76,6 +78,7 @@ They're in the tab's record (`TabRecord.Closing`), with the conversation they ca
 - A session that only changed files through shell commands, without a commit, reads as having changed none.
 - The cleaner goes by patterns, so an unusual secret in an answer can stay.
 - After `/clear` a session isn't asked.
+- "Finish up and stop" and archiving a project take a session that's answering as finished. Closed then, its answers are lost.
 
 ## Tests
 

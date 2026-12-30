@@ -32,17 +32,30 @@ const (
 	closingWork = 10 * time.Minute
 	// closingMost is how often InOut asks one session by itself.
 	closingMost = 2
-	// closingWait is how long an answer is waited for before the session no
-	// longer says it's answering.
-	closingWait = 10 * time.Minute
 	// closingLength is the most characters an answer keeps.
 	closingLength = 2000
 )
 
 // sinceDone is how long r's Claude has been finished at now, by the clock on the
-// wall: Go's own stops while a Mac sleeps, and the cache doesn't.
+// wall: Go's own stops while a Mac sleeps, and the cache doesn't. Go's own is
+// used when it says longer, as the wall's can be set back.
 func sinceDone(r store.TabRecord, now time.Time) time.Duration {
-	return now.Round(0).Sub(r.Claude.Since.Round(0))
+	return max(now.Round(0).Sub(r.Claude.Since.Round(0)), now.Sub(r.Claude.Since))
+}
+
+// closingBy is who asks a session its closing questions.
+type closingBy int
+
+const (
+	byItself closingBy = iota // InOut, for a session that's due
+	byAgent                   // at any time it's still cached, but not on low
+	byUser                    // whenever it's not busy, whatever it costs
+)
+
+// closingRests reports whether r's Claude is doing nothing until it's typed
+// into, with nothing left going in the background.
+func closingRests(r store.TabRecord) bool {
+	return finishRests(r) && r.Claude.State != claude.Working
 }
 
 // closingWorked reports whether r has finished real work it hasn't been asked
@@ -57,7 +70,7 @@ func closingWorked(r store.TabRecord) bool {
 // record says.
 func (s *Server) closingDue(t *Tab, now time.Time) bool {
 	r := t.Record
-	if !closingWorked(r) || !r.Claude.Closing.IsZero() || r.ClosingAnswers != nil && r.ClosingAnswers.Asked >= closingMost {
+	if !closingWorked(r) || s.answering(r) || r.ClosingAnswers != nil && r.ClosingAnswers.Asked >= closingMost {
 		return false
 	}
 	quiet := sinceDone(r, now)
@@ -72,7 +85,7 @@ func (s *Server) askQuiet(now time.Time) (asked []string) {
 		if !s.closingDue(t, now) {
 			continue
 		}
-		if err := s.askClosing(t.Record.ID, false); err == nil {
+		if err := s.askClosing(t.Record.ID, byItself); err == nil {
 			asked = append(asked, t.Record.ID)
 		} else if !errors.Is(err, spend.ErrLow) {
 			log.Printf("server: tab %s isn't asked its closing questions: it %v", t.Record.ID, err)
@@ -86,10 +99,9 @@ func (s *Server) askQuiet(now time.Time) (asked []string) {
 	return asked
 }
 
-// askClosing asks tab's session its closing questions. byHand is that the user
-// has just asked for it, which goes ahead on low and whatever it costs. An error
-// is why not, to follow "it".
-func (s *Server) askClosing(tab string, byHand bool) error {
+// askClosing asks tab's session its closing questions. An error is why not, to
+// follow "it".
+func (s *Server) askClosing(tab string, by closingBy) error {
 	t := s.tabs.Get(tab)
 	switch {
 	case t == nil:
@@ -98,13 +110,15 @@ func (s *Server) askClosing(tab string, byHand bool) error {
 		return errors.New("isn't a Claude session")
 	case t.Record.Asleep || t.Record.Waking:
 		return errors.New("is asleep: open it first")
-	case !finishRests(t.Record):
+	case !closingRests(t.Record):
 		return errors.New("is still working, or hasn't started")
 	case s.answering(t.Record):
 		return errors.New("is answering them now")
+	case by == byAgent && sinceDone(t.Record, s.now()) >= closingLate:
+		return errors.New("has been quiet for too long, so asking would read its whole conversation again. The user can still ask, from the palette")
 	}
 	start := s.spend.Start
-	if byHand {
+	if by == byUser {
 		start = s.spend.Asked
 	}
 	permit, err := start(context.Background(), spend.Closing)
@@ -112,12 +126,15 @@ func (s *Server) askClosing(tab string, byHand bool) error {
 		return err
 	}
 	defer permit.Done()
-	if !byHand && !hourCache(t.Record.Claude.Transcript) {
+	if by != byUser && !hourCache(t.Record.Claude.Transcript) {
 		return errors.New("isn't known to be on the one-hour cache, so asking would cost too much")
 	}
 	still := func(r store.TabRecord) bool {
-		if byHand {
-			return finishRests(r)
+		if by == byUser {
+			return closingRests(r)
+		}
+		if by == byAgent {
+			return permit.Context().Err() == nil && closingRests(r) && sinceDone(r, s.now()) < closingLate
 		}
 		now := s.tabs.Get(tab)
 		return now != nil && permit.Context().Err() == nil && s.closingDue(now, s.now())
@@ -125,17 +142,22 @@ func (s *Server) askClosing(tab string, byHand bool) error {
 	if err := s.typeResting(t, claude.ClosingAsk, still); err != nil {
 		return err
 	}
-	if !byHand {
-		s.tabs.update(tab, func(r *store.TabRecord) bool {
+	s.tabs.update(tab, func(r *store.TabRecord) bool {
+		if c := r.Claude; c != nil { // here too, in case its hook is lost
+			next := *c
+			next.WorkFrom, next.Changed = time.Time{}, false
+			r.Claude = &next
+		}
+		if by == byItself {
 			next := store.ClosingAnswers{Asked: 1}
 			if r.ClosingAnswers != nil {
 				next = *r.ClosingAnswers
 				next.Asked++
 			}
 			r.ClosingAnswers = &next
-			return true
-		})
-	}
+		}
+		return true
+	})
 	return nil
 }
 
@@ -151,10 +173,12 @@ func hourCache(transcript string) bool {
 	return err == nil && info.Mode().IsRegular() && claude.HourCache(f, info.Size())
 }
 
-// closingAnswered keeps reply, the end of the turn that answered, in tab.
-func (s *Server) closingAnswered(tab, reply string) {
-	answers := claude.ClosingAnswers(cleanSecrets(reply))
-	if len(answers) == 0 {
+// closingAnswered keeps the reply of e, the end of the turn that answered, in
+// tab. From a turn that went on to other work only answers by number are kept,
+// as the rest may be about that.
+func (s *Server) closingAnswered(tab string, e claude.Event) {
+	answers := claude.ClosingAnswers(cleanSecrets(e.Reply))
+	if len(answers) == 0 || !e.Closing && len(answers) != len(claude.ClosingLabels) {
 		return
 	}
 	for i, a := range answers {
@@ -173,7 +197,7 @@ func (s *Server) closingAnswered(tab, reply string) {
 
 // answering reports whether r's Claude is answering them.
 func (s *Server) answering(r store.TabRecord) bool {
-	return r.Claude != nil && !r.Claude.Closing.IsZero() && s.now().Round(0).Sub(r.Claude.Closing.Round(0)) < closingWait
+	return r.Claude != nil && r.Claude.InClosing(s.now())
 }
 
 // closingOf is what the windows show of r's closing questions, nil for
@@ -192,7 +216,7 @@ func (s *Server) closingOf(r store.TabRecord) *protocol.Closing {
 // askClosing asks for a window, and tells it how that went.
 func (c *client) askClosing(tab string) {
 	said := "Asked its closing questions"
-	if err := c.srv.askClosing(tab, true); err != nil {
+	if err := c.srv.askClosing(tab, byUser); err != nil {
 		said = "Not asked: it " + strings.TrimSuffix(err.Error(), ".")
 	}
 	c.send(protocol.Message{Type: protocol.TypeInfo, Text: said})

@@ -38,9 +38,9 @@ type Event struct {
 	// Changed is that the tool a PostToolUse is about changed a file or made a
 	// commit.
 	Changed bool `json:",omitempty"`
-	// Closing is that the event is part of the turn that answers the closing
-	// questions. The server sets it.
-	Closing bool `json:"-"`
+	// Closing and Answered are what Effect says of it. The server sets them.
+	Closing  bool `json:"-"`
+	Answered bool `json:"-"`
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
