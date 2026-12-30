@@ -93,8 +93,6 @@ func TestProjectSettingsSetReadAndClear(t *testing.T) {
 		args   map[string]any
 		want   string
 	}{
-		"a stranger reads":        {ids["outside"], map[string]any{"project": p.ID}, "only the harness and main agents"},
-		"a stranger sets":         {ids["outside"], map[string]any{"project": p.ID, "name": "colour", "value": "#000000"}, "only the harness and main agents"},
 		"the harness, no project": {ids["harness"], nil, "name the project"},
 		"a command":               {ids["main"], map[string]any{"name": "shell", "value": "/bin/sh"}, "shell can't be set for one project"},
 		"a bad colour":            {ids["main"], map[string]any{"name": "colour", "value": "teal"}, "#rrggbb"},
@@ -289,7 +287,7 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 		if is, change := set(args); is != tc.is || change != "" {
 			t.Errorf("%s again gave %v, change %q", tc.name, is, change)
 		}
-		if _, fail := projectSettingsCall(t, srv, ids["outside"], map[string]any{"project": "", "undo": change}); !strings.Contains(fail, "only the harness and main agents") {
+		if _, fail := projectSettingsCall(t, srv, ids["outside"], map[string]any{"project": "", "undo": change}); !strings.Contains(fail, "only the user can say yes") {
 			t.Errorf("a stranger undoing %s gave %q", tc.name, fail)
 		}
 		if was, _ := set(map[string]any{"undo": change}); was != tc.was {

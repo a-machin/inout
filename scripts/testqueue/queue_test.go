@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -35,7 +36,8 @@ func newScript(t *testing.T) *script {
 		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=", "INOUT_TEST_BASE=", "INOUT_TEST_KEEP=run",
 		"INOUT_TEST_FULL_LOCK="+dir+"/full", "INOUT_TEST_SERVER_LOCK="+dir+"/server",
 		"INOUT_TEST_SMALL_LOCK="+dir+"/small", "INOUT_TEST_QUEUE="+dir+"/queue",
-		"INOUT_TEST_MEMORY="+dir+"/memory", "INOUT_TEST_TIMING_LOCK="+dir+"/timing")
+		"INOUT_TEST_MEMORY="+dir+"/memory", "INOUT_TEST_TIMING_LOCK="+dir+"/timing",
+		"INOUT_TEST_SMALL_SLOTS=2 1 1")
 	return s
 }
 
@@ -185,7 +187,7 @@ func TestScriptGoesAnywayAfterItsWait(t *testing.T) {
 		s.start(t).wait(t, "go test")
 	}
 	late := s.start(t, "INOUT_TEST_SMALL_WAIT=2")
-	late.wait(t, "starting anyway")
+	late.wait(t, "one more than usual")
 	late.wait(t, "go test")
 	s.remove("hold")
 	if code := late.code(); code != 7 {
@@ -201,9 +203,9 @@ func TestScriptSaysWhenMemoryRunsShort(t *testing.T) {
 		s.start(t).wait(t, "go test")
 	}
 	late := s.start(t)
-	late.wait(t, "Waiting for a turn, for up to")
+	late.wait(t, "Waiting for a turn.")
 	s.memory(t, "warning")
-	late.wait(t, "one at a time as memory is short")
+	late.wait(t, "fewer at once as memory is short")
 }
 
 func TestScriptGoesWithoutALockItCantOpen(t *testing.T) {
@@ -222,7 +224,7 @@ func TestScriptOneAtATimeWhenMemoryIsShort(t *testing.T) {
 	one := s.start(t)
 	one.wait(t, "go test")
 	two := s.start(t)
-	two.wait(t, "one at a time as memory is short")
+	two.wait(t, "fewer at once as memory is short")
 	s.memory(t, "ok") // there's room for two again
 	two.wait(t, "go test")
 	s.memory(t, "warning")
@@ -230,7 +232,7 @@ func TestScriptOneAtATimeWhenMemoryIsShort(t *testing.T) {
 	syscall.Kill(-one.cmd.Process.Pid, syscall.SIGKILL)
 	one.cmd.Wait()
 	three := s.start(t)
-	three.wait(t, "one at a time as memory is short")
+	three.wait(t, "fewer at once as memory is short")
 	if three.said("go test") {
 		t.Error("the third started beside the second")
 	}
@@ -357,5 +359,168 @@ func TestScriptRefusesInsideAHold(t *testing.T) {
 	r := s.start(t, "INOUT_TIMING_HOLDS=1")
 	if code := r.code(); code != 1 || !r.said("inside scripts/perf hold") {
 		t.Errorf("exit code %d, want 1 and why", code)
+	}
+}
+
+// going is how many of the runs have started go.
+func going(runs []*turn) (n int) {
+	for _, r := range runs {
+		if r.said("go test") {
+			n++
+		}
+	}
+	return n
+}
+
+// settles is whether n of the runs come to be going and it stays at that.
+func settles(t *testing.T, runs []*turn, n int) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); going(runs) < n; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d are going, want %d", going(runs), n)
+		}
+	}
+	time.Sleep(5 * time.Second) // two looks by each that waits
+	if got := going(runs); got != n {
+		t.Fatalf("%d are going, want %d", got, n)
+	}
+}
+
+// kill ends a run and all it started, as when its session's tab closes.
+func (r *turn) kill() {
+	syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
+	r.cmd.Wait()
+}
+
+// queued starts runs that all wait, each a second after the one before, as
+// the queue goes by the second a run asked.
+func (s *script) queued(t *testing.T, n int, env ...string) (runs []*turn) {
+	t.Helper()
+	for range n {
+		r := s.start(t, env...)
+		r.wait(t, "Waiting for a turn")
+		runs = append(runs, r)
+		time.Sleep(1100 * time.Millisecond)
+	}
+	return runs
+}
+
+func TestScriptSmallRunsGoInTheOrderTheyAsked(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	first := []*turn{s.start(t), s.start(t)}
+	settles(t, first, 2)
+	waiting := s.queued(t, 4)
+	going := first
+	for i, next := range waiting {
+		going[i].kill()
+		next.wait(t, "go test")
+		for _, later := range waiting[i+1:] {
+			if later.said("go test") {
+				t.Fatalf("one that asked after run %d went before it", i+1)
+			}
+		}
+		going = append(going, next)
+	}
+}
+
+// However many have waited too long, only one more than the slots goes.
+func TestScriptOnlyOneGoesBeyondTheSlots(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	runs := []*turn{s.start(t), s.start(t)}
+	settles(t, runs, 2)
+	runs = append(runs, s.queued(t, 4, "INOUT_TEST_SMALL_WAIT=2")...)
+	settles(t, runs, 3)
+	if !runs[2].said("one more than usual") {
+		t.Error("it didn't say it was one more than usual")
+	}
+}
+
+func TestScriptSlotsGoByMemory(t *testing.T) {
+	needsLock(t)
+	for _, c := range []struct {
+		level string
+		want  int
+	}{{"ok", 2}, {"warning", 2}, {"critical", 1}} {
+		t.Run(c.level, func(t *testing.T) {
+			s := newScript(t)
+			s.memory(t, c.level)
+			s.touch(t, "hold")
+			var runs []*turn
+			for range 6 {
+				// Empty is the script's own number of slots.
+				runs = append(runs, s.start(t, "INOUT_TEST_SMALL_SLOTS=", "INOUT_TEST_MEMORY_WAIT=0"))
+			}
+			settles(t, runs, c.want)
+		})
+	}
+}
+
+// The script is killed but its go isn't, so the slot is still taken.
+func TestScriptAKilledRunsTestsKeepTheirSlot(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	one, two := s.start(t), s.start(t)
+	settles(t, []*turn{one, two}, 2)
+	next := s.queued(t, 1)[0]
+	syscall.Kill(one.cmd.Process.Pid, syscall.SIGKILL)
+	one.cmd.Wait()
+	time.Sleep(5 * time.Second)
+	if next.said("go test") {
+		t.Fatal("the next went while the killed run's tests were still going")
+	}
+	one.kill()
+	next.wait(t, "go test")
+}
+
+// A run that waits but has been stopped, as with ctrl-z, mustn't block those
+// after it.
+func TestScriptPassesOverAWaitingRunThatHasStopped(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	one, two := s.start(t), s.start(t)
+	settles(t, []*turn{one, two}, 2)
+	waiting := s.queued(t, 2)
+	stopped, next := waiting[0], waiting[1]
+	syscall.Kill(-stopped.cmd.Process.Pid, syscall.SIGSTOP)
+	long := time.Now().Add(-10 * time.Minute)
+	entry := filepath.Join(s.dir, "queue", strconv.Itoa(stopped.cmd.Process.Pid))
+	if err := os.Chtimes(entry, long, long); err != nil {
+		t.Fatal(err)
+	}
+	one.kill()
+	next.wait(t, "go test")
+}
+
+// After the Mac sleeps every waiting run looks as if it had stopped, so one
+// that slept too gives those in front a moment to look again.
+func TestScriptKeepsTheOrderAfterASleep(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	one, two := s.start(t), s.start(t)
+	settles(t, []*turn{one, two}, 2)
+	waiting := s.queued(t, 2)
+	long := time.Now().Add(-10 * time.Minute)
+	for _, r := range waiting {
+		syscall.Kill(-r.cmd.Process.Pid, syscall.SIGSTOP)
+		entry := filepath.Join(s.dir, "queue", strconv.Itoa(r.cmd.Process.Pid))
+		if err := os.Chtimes(entry, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one.kill()
+	time.Sleep(3 * time.Second) // so both look as soon as they wake
+	syscall.Kill(-waiting[1].cmd.Process.Pid, syscall.SIGCONT)
+	time.Sleep(500 * time.Millisecond)
+	syscall.Kill(-waiting[0].cmd.Process.Pid, syscall.SIGCONT)
+	waiting[0].wait(t, "go test")
+	if waiting[1].said("go test") {
+		t.Fatal("the second went before the first, or as well")
 	}
 }

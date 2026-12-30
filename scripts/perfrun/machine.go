@@ -45,6 +45,8 @@ func partOf(argv []string, dir string) string {
 	switch program := strings.TrimPrefix(argv[0], "/private"); {
 	case program == dir+"/b/claude":
 		return "stand-ins"
+	case strings.HasPrefix(program, dir+"/s/bin/inout-hold-"):
+		return "holders"
 	case program != dir+"/b/inout":
 		return ""
 	case len(argv) == 1:
