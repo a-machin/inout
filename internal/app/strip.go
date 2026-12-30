@@ -195,9 +195,13 @@ func (c *barCount) add(s string, span barSpan) {
 	c.spans = append(c.spans, span)
 }
 
-// barCounts is how many tabs and decisions are waiting, at any width, each
+// barCounts is what the bar says in room columns besides its hints: what an
+// agent has just opened, then what's waiting.
+func (m *Model) barCounts(room int) barCount { return m.withOpened(m.waitingCounts(room), room) }
+
+// waitingCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
-func (m *Model) barCounts(room int) barCount {
+func (m *Model) waitingCounts(room int) barCount {
 	var out barCount
 	if m.barToItself() {
 		return out
@@ -355,6 +359,8 @@ type barSpan struct {
 	x, w int
 	cmd  string
 	jump bool
+	// opened goes to what an agent has just opened.
+	opened bool
 }
 
 // barRow is the bottom bar as drawn, the shell's Bar wide, and where each

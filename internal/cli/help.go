@@ -239,9 +239,9 @@ var (
 		examples: []string{"inout keys"},
 	}
 	versionUsage = usage{
-		what:     "Prints this build's version.",
-		forms:    []string{"inout version"},
-		examples: []string{"inout version"},
+		what:     "Prints this build's version. With --holders it lists each tab's holder, the process that keeps the tab's program running, and whether it's the small one made for that or inout itself.",
+		forms:    []string{"inout version [--holders]"},
+		examples: []string{"inout version", "inout version --holders"},
 	}
 	helpUsage = usage{
 		what:     "Lists every command, or shows the usage of one.",

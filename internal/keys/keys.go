@@ -335,7 +335,7 @@ var labels = map[Action]string{
 	SideView:         "Side view",
 	SplitPane:        "Split with another tab",
 	ArrangePanes:     "Arrange panes",
-	SplitLast:        "Split with the last session",
+	SplitLast:        "Split with the last tab",
 	SplitMain:        "Split with the main agent",
 	ShellRight:       "New shell on the right",
 	ShellBelow:       "New shell below",

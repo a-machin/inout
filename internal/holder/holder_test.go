@@ -62,7 +62,7 @@ func start(t *testing.T, cwd string, argv ...string) *running {
 	o := Options{
 		ID: "t1", Argv: argv, Cwd: cwd, Env: baseEnv(dir), Cols: 80, Rows: 24,
 		Socket: filepath.Join(dir, "h.sock"), ServerSocket: filepath.Join(dir, "server.sock"),
-		ExitFile: filepath.Join(dir, "h.exit"),
+		ExitFile: filepath.Join(dir, "h.exit"), Inout: os.Args[0],
 	}
 	r := &running{opts: o, finished: make(chan struct{})}
 	go func() { r.err = Run(o); close(r.finished) }()
