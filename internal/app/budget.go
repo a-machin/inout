@@ -65,7 +65,7 @@ func (m *Model) setBudget(project, typed string) (refused string) {
 	}
 	n, err := strconv.Atoi(typed)
 	if err != nil || n < 0 || n > 100 {
-		return "0 to 100, 0 for none"
+		return "type 0 to 100"
 	}
 	m.send(protocol.Message{Type: protocol.TypeProjectSet, Project: project, Name: "weekBudget", Text: strconv.Itoa(n)})
 	name := cleanWhole(m.projectName(project))

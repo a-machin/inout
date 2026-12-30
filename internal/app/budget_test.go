@@ -44,12 +44,12 @@ func TestSettingABudget(t *testing.T) {
 			continue
 		}
 		// It stays open: what's typed next is for it, not the session.
-		if out := h.plain(); h.m.mode != modeRename || !strings.Contains(out, "0 to 100, 0 for none") {
+		if out := h.plain(); h.m.mode != modeRename || !strings.Contains(out, "type 0 to 100") {
 			t.Fatalf("after %q:\n%s", typed, out)
 		}
 		h.press("ctrl+u")
 		typeText(h, "70")
-		if strings.Contains(h.plain(), "0 to 100") {
+		if strings.Contains(h.plain(), "type 0 to 100") {
 			t.Error("it still says so once more is typed")
 		}
 		h.press("enter")
