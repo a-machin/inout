@@ -152,7 +152,8 @@ func TestAnAgentUndoesTheUsersChange(t *testing.T) {
 		}
 		return answer.([]settingChange)
 	}
-	if got := list(); len(got) != 1 || got[0].ID != c.ID || got[0].By != "the user" || string(got[0].To) != "true" {
+	// Any session may see another project's settings, so its changes too.
+	if got := list(); len(got) != 2 || got[1].ID != c.ID || got[1].By != "the user" || string(got[1].To) != "true" {
 		t.Errorf("a session outside the project has %+v", got)
 	}
 	inProject(ts, ids["agent"], p.ID, "builder", "1B1", "Bell")

@@ -154,7 +154,7 @@ var actionWords = map[Action]words{
 	SideView:         {"Goes to the view beside this session, or back from it.", "panel diagram plan"},
 	SplitPane:        {"Puts another tab beside this session, or takes one out.", "pane side by side"},
 
-	SplitLast:    {"Puts the session you were in last beside this one.", "pane side by side"},
+	SplitLast:    {"Puts the tab you were in last beside this one.", "pane side by side"},
 	SplitMain:    {"Puts this project's main agent beside this session, or takes it out again.", "pane side by side harness"},
 	ShellRight:   {"Opens a new shell in a pane on the right.", "split terminal vertical"},
 	ShellBelow:   {"Opens a new shell in a pane below.", "split terminal horizontal"},

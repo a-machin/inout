@@ -149,6 +149,14 @@ const (
 	// the window's last ask again if that finds more. Only sent to a server
 	// whose welcome has TakesFind.
 	TypeFind = "find"
+	// TypeFinished asks for the sessions that may be closed (ID pairs the
+	// reply), which can take seconds. The reply, to the window that asked, has
+	// the same type, with Finished. With Finished set the window asks to close
+	// those, as it showed them: each is looked at again and only closed if
+	// nothing is left to do in it that wasn't shown. The reply is then what's
+	// still open, with Text saying how it went. Only sent to a server whose
+	// welcome has TakesFinished.
+	TypeFinished = "finished"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -468,6 +476,10 @@ type Message struct {
 	TakesActive bool `json:"takesActive,omitempty"`
 	// TakesFind, in welcome, says the server understands find messages.
 	TakesFind bool `json:"takesFind,omitempty"`
+	// TakesFinished, in welcome, says the server understands finished messages.
+	TakesFinished bool `json:"takesFinished,omitempty"`
+	// finished: the sessions that may be closed, or to close.
+	Finished []FinishedSession `json:"finished,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
@@ -855,6 +867,9 @@ type TabInfo struct {
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
 	// out), until something else runs in it.
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Ran is the last command of a shell that marks where each starts and
+	// ends, nil when it has run none or doesn't.
+	Ran *ShellRun `json:"ran,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -875,6 +890,10 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
+	// ByAgent is true for a tab an agent's session opened, whether or not that
+	// session may close it; false for one the user or a plugin opened, and for
+	// a closed tab that was reopened.
+	ByAgent bool `json:"byAgent,omitempty"`
 	// Branch is the git branch checked out in Cwd (a detached HEAD's
 	// short hash), "" outside git. Tool is the tool the tab's Claude is
 	// running now ("Edit pane/text.go"), "" between tools; LastAction is
@@ -918,6 +937,19 @@ type TabInfo struct {
 	// Agent is the name of the agent the tab runs ("Codex"), only when that
 	// isn't the default one.
 	Agent string `json:"agent,omitempty"`
+}
+
+// ShellRun is a command in a shell: one still running, or how it ended.
+type ShellRun struct {
+	// Command is the command cut down as TabInfo.RanBefore is, "" when it
+	// can't be said safely.
+	Command string `json:"command,omitempty"`
+	// Named is whether the tab has a name A gave it, which its row keeps.
+	Named   bool  `json:"named,omitempty"`
+	Started int64 `json:"started"` // unix milliseconds
+	Ended   bool  `json:"ended,omitempty"`
+	Exit    int   `json:"exit,omitempty"`
+	Took    int64 `json:"took,omitempty"` // milliseconds, once ended
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or
@@ -1201,6 +1233,17 @@ type ClosedTab struct {
 	Reason string `json:"reason,omitempty"`
 	// LastRan is what last ran in it, for a shell, as TabInfo.RanBefore is.
 	LastRan string `json:"lastRan,omitempty"`
+}
+
+// FinishedSession is an open session with nothing left to do in it, as far as
+// InOut can tell: Unsure is what may be left and it can't, "" for nothing.
+// Memory is what closing it frees, in bytes, and Last when its conversation
+// last gained anything (unix seconds).
+type FinishedSession struct {
+	Tab    string `json:"tab"`
+	Memory uint64 `json:"memory,omitempty"`
+	Last   int64  `json:"last,omitempty"`
+	Unsure string `json:"unsure,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the
