@@ -111,6 +111,9 @@ func (m *Model) answersUnread(k string) bool {
 		return false
 	}
 	now, asked := m.now(), m.askedInSettings()
+	if p := m.settingsPage; m.placeShowing() && p.inside && m.editorNow() != nil {
+		asked += " in " + p.sel // where the keys may be on a button straight away
+	}
 	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && now.Sub(last.at) < enterHeld {
 		m.entered.at = now
 		return true
@@ -121,7 +124,13 @@ func (m *Model) answersUnread(k string) bool {
 
 // pressOn is what a press at x, y is on now.
 func (m *Model) pressOn(x, y int) pressedOn {
-	return pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
+	on := pressedOn{takes: m.pressTaker(x, y), says: m.saysAt(x, y), row: m.settingAt(x, y), asked: m.askedInSettings()}
+	if on.asked == "" && m.inSettings(on) && strings.Contains(strings.ToLower(on.says), "undo") {
+		if c, ok := m.settingsPage.toUndo(); ok {
+			on.asked = "undo " + c.ID // the next one, once that's undone
+		}
+	}
+	return on
 }
 
 // settingAt is the row of Settings' list at x, y, "" for none.
@@ -212,7 +221,8 @@ func (m *Model) saysAt(x, y int) string {
 }
 
 // askedInSettings is the question that's up in Settings or the palette, or what
-// enter would undo there, "" for none.
+// would be undone, loaded or taken out there, "" for none. A button that goes on
+// to the next thing asks about each by its own name.
 func (m *Model) askedInSettings() string {
 	if m.paletteUp() && m.palette.choosing != nil {
 		return "which " + m.palette.choosing.row.id()
@@ -241,6 +251,11 @@ func (m *Model) askedInSettings() string {
 		if e.replace {
 			return "replace the setup"
 		}
+		if e.asks() && e.seen {
+			return "do it: " + r.id()
+		}
+	case *pluginsEditor:
+		return "take out " + r.id()
 	case *keyEditor:
 		switch e.step {
 		case keyAsk:
@@ -250,8 +265,9 @@ func (m *Model) askedInSettings() string {
 		}
 	case *standingEditor:
 		if e.sure {
-			return "remove " + r.id()
+			return "remove " + r.id() + ", which can't be undone"
 		}
+		return "remove " + r.id()
 	}
 	return ""
 }

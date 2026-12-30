@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -719,7 +720,7 @@ func TestTheSecondPressDoesNothingOnEveryButton(t *testing.T) {
 				continue
 			}
 			counts := (word == "‹" || word == "›" || strings.HasPrefix(word, "⚙")) && nowTyped == wasTyped && wasTyped == before
-			reads := (word == "Read on" || strings.HasSuffix(word, " more")) && now == was && nowTyped == wasTyped
+			reads := (word == "Read on" || word == "⇟ see the rest first" || strings.HasSuffix(word, " more")) && now == was && nowTyped == wasTyped
 			if !counts && !reads {
 				t.Errorf("%s: the second press on %q at %d, %d did something: %s, %s, asked %q, then %s, %s, asked %q",
 					s.name, word, x, y, wasTyped, was, asked, nowTyped, now, h.m.askedInSettings())
@@ -756,5 +757,107 @@ func TestTwoQuickDragsBothCount(t *testing.T) {
 	h.m.settingsPage.leaving, h.m.settingsPage.leavingFor = true, "find"
 	if !h.m.changedUnder(click(x, y)) {
 		t.Error("a press after a drag answered a question")
+	}
+}
+
+// Enter twice on every row does nothing the second time, but on one where the
+// first changed the setting itself.
+func TestEnterTwiceOnEveryRow(t *testing.T) {
+	seenModels(t)
+	open := func() (*harness, string) {
+		h, path := settingsPageHarness(t, `{"vim":false,"wheelLines":5,"motion":"off","keys":{"forum":"prefix u","no-such-action":"prefix j"},
+			"standingProjects":[{"name":"Ops"},{"name":"Lab"}],"plugins":{"gone":{"first":"x","second":"y"},"odd":["made up"]}}`)
+		wide(h)
+		havePlugins(h)
+		slowClock(h)
+		return h, path
+	}
+	h, _ := open()
+	rows := 0
+	for _, group := range h.m.settingsPage.groups() {
+		h.m.placeGroup(group)
+		var ids []string
+		for _, l := range h.m.settingsPage.list {
+			if l.row >= 0 {
+				ids = append(ids, h.m.settingsPage.rows[l.row].id())
+			}
+		}
+		for _, id := range ids {
+			h, path := open()
+			h.m.placeGroup(group)
+			h.m.placeSelect(id)
+			before := filesIn(t, path)
+			h.press("enter")
+			if !maps.Equal(before, filesIn(t, path)) {
+				continue
+			}
+			rows++
+			if h.update(key("enter")); !maps.Equal(before, filesIn(t, path)) {
+				t.Errorf("%s, %s: the second enter left\n%v", group, id, filesIn(t, path))
+			}
+		}
+	}
+	if rows < 50 {
+		t.Errorf("only %d rows", rows)
+	}
+}
+
+// The second press of a double click that goes on along the line, or after a
+// smear, doesn't do to the next thing what the first did to this one.
+func TestAQuickPressAlongTheLineIsntForTheNextThing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text, row, on, key, want string
+	}{
+		"a project": {`{"standingProjects":[{"name":"Ops"},{"name":"Lab"},{"name":"Den"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Ops"},{"name":"Den"}]`},
+		"a value":   {`{"plugins":{"gone":{"first":"x","second":"y","third":"z"}}}`, "second", "Take it out", "plugins", `{"gone":{"first":"x","third":"z"}}`},
+	} {
+		h, path := settingsPageHarness(t, tc.text)
+		wide(h)
+		pass := slowClock(h)
+		goToRow(t, h, tc.row)
+		h.press("enter")
+		pass(time.Second)
+		x, y := wordCell(t, h, tc.on)
+		h.clicked(x, y)
+		h.clickedAgain(x+4, y)
+		h.m.pressed.drag = true
+		h.clickedAgain(x, y)
+		if got := strings.Join(strings.Fields(fileValue(t, path, tc.key)), ""); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+	h, path := settingsPageHarness(t, `{"wheelLines":2,"motion":"off"}`)
+	wide(h)
+	pass := slowClock(h)
+	goToRow(t, h, "Mouse wheel speed")
+	h.press("right")
+	goToRow(t, h, "Animation")
+	h.press("left")
+	pass(time.Second)
+	x, y := wordCell(t, h, " Undo ")
+	h.clicked(x, y)
+	h.clickedAgain(x+3, y)
+	for i := range 160 { // wherever its words are now
+		h.clickedAgain(i, y)
+	}
+	if fileValue(t, path, "wheelLines") != "3" {
+		t.Error("the change before was undone too")
+	}
+
+	h, path, home := setupHarness(t, `{}`)
+	h.resize(80, 20)
+	pass = slowClock(h)
+	putFile(t, filepath.Join(home, "s.json"), aSetup)
+	h.palettePick("load a setup")
+	typeText(h, "~/s.json")
+	h.press("enter")
+	for e := h.m.setupUp(); !e.seen; {
+		x, y = wordCell(t, h, "Read on")
+		pass(time.Second)
+		h.clicked(x, y)
+	}
+	h.m.pressed.drag = true
+	if h.clickedAgain(x, y); fileValue(t, path, "motion") != "" {
+		t.Error("the second press, after a smear, loaded the setup")
 	}
 }
