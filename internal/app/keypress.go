@@ -696,6 +696,9 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	} else if s, ok := m.serverIn(tab); ok {
 		name := cleanLine(s.Name)
 		body = "The project's dev server " + name + " stops, for every session using it. \"inout dev start " + name + "\" starts it again."
+		if s.PerWorktree {
+			body = strings.TrimSuffix(body, ".") + ", from its own worktree."
+		}
 	}
 	body = strings.Join(append(closeWaits(tab, m.waitedFor(tab)), body), " ")
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)

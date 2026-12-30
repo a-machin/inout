@@ -158,6 +158,11 @@ func TestClosingAServersTabSaysHowToStartIt(t *testing.T) {
 	if got := h.m.confirm.body; got != `The project's dev server web stops, for every session using it. "inout dev start web" starts it again.` {
 		t.Errorf("says %q", got)
 	}
+	h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers[0].PerWorktree = true
+	h.m.askClose(tab, nil)
+	if got := h.m.confirm.body; !strings.HasSuffix(got, `"inout dev start web" starts it again, from its own worktree.`) {
+		t.Errorf("a worktree's own says %q", got)
+	}
 }
 
 // onServer puts the cursor on server key's row.
