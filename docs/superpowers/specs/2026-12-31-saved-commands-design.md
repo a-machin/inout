@@ -14,7 +14,7 @@ Each change from a window says which text the user was looking at. If an agent h
 
 ## Typed, never entered
 
-It goes through what types a go's command (`typeAtPrompt`, [from a go's card to what it made](2026-12-31-goes-own-screen-design.md)), so the same holds. It waits for the prompt, a key pressed early keeps it out, and once it's typed, keys do nothing until there have been none for half a second. Only plain keyboard characters are typed, and nothing a shell runs as something else than it reads as (`internal/shelltext`).
+It goes through what types a go's command (`typeAtPrompt`, [from a go's card to what it made](2026-12-31-goes-own-screen-design.md)), so the same holds. It waits for the prompt, a key pressed early is left out, and once it's typed, keys do nothing until there have been none for half a second. Only plain keyboard characters are typed, and nothing a shell runs as something else than it reads as (`internal/shelltext`).
 
 - It's always a new shell. One that's open may have something half typed at its prompt.
 - The form has the whole command at its top. In a window too low for that, nothing is typed.
