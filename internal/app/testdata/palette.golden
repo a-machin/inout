@@ -21,8 +21,8 @@
 │         │ Animation on or off                                                                              │         │
 │         │ Toggle light and dark                                                                            │         │
 │         │ Wide or narrow projects list                                                                     │         │
+│         │ Group sessions by stage                                                                          │         │
 │         │ Switch project                                                                              ^b o │         │
-│         │ Back to the last project you were in                                                     ^b ⇧tab │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

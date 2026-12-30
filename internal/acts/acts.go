@@ -141,6 +141,7 @@ var whyNot = map[string]string{
 	"while-away":     "it's the user's own page; project_status, forum_read and list_tabs have the same records",
 	"improve-prompt": "it rewrites what the user has typed", "send-to-tab": "it's a key press, and send_to_tab types into a tab",
 	"clear-agent-notes": "it can't be undone; session_notes changes your own",
+	"group-by-stage":    "it's how the user likes the sessions list, so it's theirs to turn on from the palette",
 	"end-wait":          "inout wait end does that for your own, and another session's is the user's to end",
 
 	"toggle-motion": aSetting, "change-layout": aSetting, "themes": aSetting, "reload-settings": aSetting,

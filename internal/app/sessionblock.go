@@ -465,6 +465,12 @@ func (b *sessionBlock) closeNow(m *Model, tab string) tea.Cmd {
 // one before it; "" when there's neither.
 func nextRow(m *Model, tab string) string {
 	rows := barorder.Rows(m.allTabs, m.projects, m.projectOf(tab))
+	if m.grouped() && m.projectOf(tab) == m.viewed() {
+		rows = rows[:0]
+		for _, s := range m.seated() {
+			rows = append(rows, barorder.Row{Tab: s.tab}) // as they're drawn
+		}
+	}
 	i := slices.IndexFunc(rows, func(r barorder.Row) bool { return r.Tab == tab })
 	switch {
 	case i < 0:

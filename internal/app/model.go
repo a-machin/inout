@@ -483,6 +483,7 @@ func New(srv Server, o Options) *Model {
 	for _, k := range saved.Col2Folded {
 		m.shell.list.folded[k] = true
 	}
+	m.shell.list.bays.on = saved.ByStage
 	if saved.NotesSeen > 0 {
 		m.reads.Seen = saved.NotesSeen
 	}
@@ -525,7 +526,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noteVisit()
 		m.noteProject()
 		m.notesOnFloat()
+		m.settleBays(msg) // last: the list may now be another project's
 	}()
+	m.bayUsed(msg)
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.touched = true
@@ -864,6 +867,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.showMoved, m.picked = false, false
 		m.moves = 0
 		m.rejoining, m.unlisted = true, true
+		m.shell.list.bays.again = m.now()
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
 		}
@@ -1271,9 +1275,10 @@ func (m *Model) anyWorking() bool {
 }
 
 // startTick starts the working tick when some tab is working, or waiting on
-// A (column 1 says for how long), and it isn't already running.
+// A (column 1 says for how long), or a row is waiting to move (bays.go), and it
+// isn't already running.
 func (m *Model) startTick() tea.Cmd {
-	if m.ticking || !m.anyWorking() && len(m.waitingOrder()) == 0 {
+	if m.ticking || !m.anyWorking() && len(m.waitingOrder()) == 0 && !m.baysDue() {
 		return nil
 	}
 	m.ticking = true

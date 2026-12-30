@@ -25,6 +25,7 @@ type listBlock struct {
 	listed string          // what column 2 listed when the cursor was put there (listing)
 	top    int             // the first row drawn
 	folded map[string]bool // the folded headings, by foldKey
+	bays   bays            // the sessions grouped by stage (bays.go)
 	// gone is whether the row the cursor was on has gone, and it's on the one
 	// that took its place: with above the one over it, as it went from the end.
 	gone, above bool
@@ -142,7 +143,7 @@ func nearest(rows []listRow, i int) int {
 }
 
 // openRow is the place of the open session's row (the forum's, the board's
-// and the notes' too), -1 for none. The Changes page leaves it as it was. A
+// and the notes' too), or of the stage's heading it's folded under, -1 for none. The Changes page leaves it as it was. A
 // harness, forum, board or notes A has asked for that isn't here yet counts
 // as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
@@ -162,7 +163,10 @@ func openRow(m *Model, rows []listRow) int {
 	if open == "" {
 		return -1
 	}
-	return slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && r.Tab == open })
+	if i := slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && r.Tab == open }); i >= 0 {
+		return i
+	}
+	return m.bayRow(rows, open)
 }
 
 // home puts the cursor on the open session's row, else the first session,

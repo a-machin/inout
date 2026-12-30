@@ -49,6 +49,9 @@ const (
 	// LeaveFocus. Both are in the palette and for agents, with no key.
 	FocusProject Action = "focus-project"
 	LeaveFocus   Action = "leave-focus"
+	// GroupByStage lists a project's sessions under how far their work has
+	// got, or by parent again. It's in the palette, with no key.
+	GroupByStage Action = "group-by-stage"
 	// CarryOnAt starts the project's stopped sessions at a time A picks. It has
 	// no key.
 	CarryOnAt Action = "carry-on-at"
@@ -301,6 +304,7 @@ var labels = map[Action]string{
 	CarryOn:          "Carry on stopped sessions",
 	FocusProject:     "Focus on this project",
 	LeaveFocus:       "Leave focus mode",
+	GroupByStage:     "Group sessions by stage",
 	CarryOnAt:        "Carry on at...",
 	FinishUp:         "Finish up and stop",
 	UsageBudget:      "Set a usage budget",
@@ -454,7 +458,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, CarryOnAt, FinishUp, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -1129,7 +1133,7 @@ func noKeyGroup(a Action) Group {
 		}
 	}
 	switch a {
-	case ToggleMotion, ToggleTheme, ChangeLayout:
+	case ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage:
 		return GroupView
 	case PinCopied:
 		return GroupSession
