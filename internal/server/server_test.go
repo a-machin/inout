@@ -83,6 +83,10 @@ func init() {
 	}
 }
 
+// asTheUser has what connects from here on count as outside the tabs again, as the
+// user's window is.
+func asTheUser() { callsAs.Store(0) }
+
 // callsFrom has the calls made over a connection here count as made by process
 // pid, as a program in its tab would.
 func callsFrom(t *testing.T, pid int) {
