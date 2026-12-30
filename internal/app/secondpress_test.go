@@ -810,6 +810,7 @@ func TestAQuickPressAlongTheLineIsntForTheNextThing(t *testing.T) {
 	}{
 		"a project":                   {`{"standingProjects":[{"name":"Ops"},{"name":"Lab"},{"name":"Den"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Ops"},{"name":"Den"}]`},
 		"one of two of the same name": {`{"standingProjects":[{"name":"Lab"},{"name":"Lab"}]}`, "Lab", "Remove it", "standingProjects", `[{"name":"Lab"}]`},
+		"one of two with none":        {`{"standingProjects":[{"prompt":"a"},{"prompt":"b"}]}`, "One with no name", "Remove it", "standingProjects", `[{"prompt":"b"}]`},
 		"a value":                     {`{"plugins":{"gone":{"first":"x","second":"y","third":"z"}}}`, "second", "Take it out", "plugins", `{"gone":{"first":"x","third":"z"}}`},
 	} {
 		h, path := settingsPageHarness(t, tc.text)

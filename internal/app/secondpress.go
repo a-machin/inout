@@ -268,7 +268,7 @@ func (m *Model) askedInSettings() string {
 		if e.sure {
 			return "remove " + r.id() + ", which can't be undone"
 		}
-		return fmt.Sprintf("remove %s, one of %d", r.id(), len(p.set.StandingProjects)) // two can have the same name
+		return fmt.Sprintf("remove %s, one of %d", r.id(), len(e.list)) // two can have the same name, or none
 	}
 	return ""
 }
