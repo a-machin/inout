@@ -238,6 +238,33 @@ func TestATurnThatDidntEndByItselfIsLeftAlone(t *testing.T) {
 	})
 }
 
+// Work it left in the background ends after its turn did, which is still one
+// that ended by itself.
+func TestFinishUpAfterAnotherAgentsBackgroundWork(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id := codexTab(t, ts, dir, "1B1", true)
+	signals(t, dir, id, "state=working", "state=working:id=a", "state=working:id=b")
+	saidIs(t, ts, id, true, claude.Working)
+	srv.finishUp()
+	signals(t, dir, id, "state=done")
+	signals(t, dir, id, "state=done:id=a")
+	eventually(t, busy, "one part to be over", func() bool { return ts.Get(id).Record.Said.Background == 1 })
+	signals(t, dir, id, "state=done:id=b")
+	eventually(t, busy, "the request", func() bool { return strings.Contains(typedAt(dir, id), "finish up") })
+}
+
+// One that was to carry on once its turn ended, and couldn't be told, is named.
+func TestACarryOnThatCantBeTypedIsSaid(t *testing.T) {
+	srv, _, dir, id := toldCodex(t)
+	c := pipeClient(t, srv)
+	c.hello()
+	srv.finishUndo()
+	signals(t, dir, id, "state=idle")
+	c.next("which couldn't be told", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeToast && strings.Contains(m.Text, "Codex couldn't be told to carry on: its turn may have been stopped part way")
+	})
+}
+
 // Nothing goes in after an old prompt A has just brought back, nor while the
 // agent may still be drawing what his last key did.
 func TestFinishUpWaitsForAKeyInAnotherAgent(t *testing.T) {

@@ -333,7 +333,7 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 		said = "No session was stopped, so none was started"
 	}
 	if went.back > 0 {
-		said += ". " + plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
+		said += ". " + plural(went.back, "session") + " still opening, to carry on with your next prompt there"
 	}
 	for i, r := range went.asks {
 		if i == namedAtMost {

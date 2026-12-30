@@ -680,7 +680,7 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	case went.asked == 0:
 		return "No session has been asked to finish up"
 	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0 && went.back > 0:
-		return plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
+		return plural(went.back, "session") + " still opening, to carry on with your next prompt there"
 	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0:
 		return "None had been told to stop yet, so they go on as they were"
 	}

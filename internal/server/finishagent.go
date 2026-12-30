@@ -144,15 +144,20 @@ func (s *Server) finishType(tab string) bool {
 	}
 	began := time.Now()
 	err := s.typeToAgent(tab, text, notFinished)
-	look := false
+	look, untold := false, ""
 	if err != nil {
 		var later *notYetError
 		passes := errors.As(err, &later)
 		f.mu.Lock()
 		switch {
 		case on:
-			if now := s.tabs.Get(tab); passes && later.look && f.row(tab) == nil && now != nil && !now.Entered.After(began) {
+			now := s.tabs.Get(tab)
+			switch {
+			case now == nil || f.row(tab) != nil || now.Entered.After(began):
+			case passes && later.look:
 				f.on[tab] = ""
+			default:
+				untold = s.whichTab(now.Record) + " couldn't be told to carry on: " + err.Error()
 			}
 		case !on && f.row(tab) == r && passes: // the end of the turn that's on brings it back here
 			r.Told, r.Held = time.Time{}, false
@@ -168,6 +173,9 @@ func (s *Server) finishType(tab string) bool {
 	}
 	if look {
 		go s.finishLook(tab)
+	}
+	if untold != "" {
+		s.toast(untold) // its row went when it was let carry on
 	}
 	s.finishNews()
 	return err == nil

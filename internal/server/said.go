@@ -292,7 +292,10 @@ func (e *entry) sayLocked() {
 	}
 	e.tab.Reported = e.tab.Record.Kind != agentKind
 	if !said.Replayed && !settled(said) {
-		e.tab.Started, e.tab.Ended = said.At, progstatus.NotEnded
+		e.tab.Started = said.At
+	}
+	if main := e.signal.Status.Main; main == progstatus.Working || main == progstatus.Blocked { // not only work it left in the background
+		e.tab.Ended = progstatus.NotEnded
 	}
 }
 
