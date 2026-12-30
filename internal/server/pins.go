@@ -80,8 +80,15 @@ func (ts *Tabs) addPin(tab, text string) (store.Pin, error) {
 			full = true
 			return false
 		}
-		if n := len(r.Pins); n > 0 { // no two at one time, which a restored one goes by
+		// No two at one time, those that may be put back included, as that's what
+		// a restored one's place goes by.
+		if n := len(r.Pins); n > 0 {
 			pin.At = max(pin.At, r.Pins[n-1].At+1)
+		}
+		for _, u := range ts.unpinned { // update holds ts.mu
+			if u.tab == owner {
+				pin.At = max(pin.At, u.pin.At+1)
+			}
 		}
 		r.Pins = append(slices.Clone(r.Pins), pin)
 		return true

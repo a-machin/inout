@@ -420,6 +420,7 @@ func (s *Server) registerLaneCalls() {
 	s.calls["board-move"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID      string `json:"id"`
+			From    string `json:"from"` // the project it's in, unless ID says
 			Project string `json:"project"`
 			Column  string `json:"column"`
 		}
@@ -432,7 +433,7 @@ func (s *Server) registerLaneCalls() {
 		if err != nil {
 			return nil, err
 		}
-		from, id, err := s.boardTarget(r, "", a.ID, isBoardTab(caller, r))
+		from, id, err := s.boardTarget(r, a.From, a.ID, isBoardTab(caller, r))
 		if err != nil {
 			return nil, err
 		}
@@ -458,6 +459,6 @@ func (s *Server) registerLaneCalls() {
 		return struct {
 			board.Card
 			Undo string `json:"undo"`
-		}{card, fmt.Sprintf("board_move with id %s and project %s moves it back, with a new id", board.Ref(dest, card.ID), from)}, nil
+		}{card, fmt.Sprintf("board_update with id %s and moveTo %s moves it back, with a new id", board.Ref(dest, card.ID), from)}, nil
 	}
 }
