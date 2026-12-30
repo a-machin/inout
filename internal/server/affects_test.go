@@ -234,7 +234,7 @@ func TestAReopenedSessionWithNoKeyKeepsItsPosts(t *testing.T) {
 	old := ts.Get(id).Record
 	now, _ := keyless(t, ts, dir, "again", "Baking", claude.Working)
 	ts.update(now, func(r *store.TabRecord) bool { r.Created = old.Created; return true })
-	srv.reopened(Reopened{Tab: ts.Get(now), Was: id})
+	srv.carryMarks(ts.Get(now).Record.ProjectID, id, now)
 	if got := srv.unseenPosts(now); len(got) != 1 {
 		t.Errorf("it has %d posts to be given", len(got))
 	}
