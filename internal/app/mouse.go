@@ -15,6 +15,14 @@ import (
 // terminal it is the program's when that tracks the mouse (progmouse.go),
 // else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	switch e := msg.(type) {
+	case tea.MouseMotionMsg:
+		if e.Button != tea.MouseNone {
+			m.pressMoved(e.X, e.Y)
+		}
+	case tea.MouseReleaseMsg:
+		m.pressMoved(e.X, e.Y)
+	}
 	if m.afterAnswer(msg) {
 		return nil
 	}
