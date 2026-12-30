@@ -260,6 +260,20 @@ test('back within those tries, it goes on by stream', async () => {
   expect(f.kinds()).toEqual(['stream', 'stream', 'stream'])
 })
 
+test('one that goes silent is ended by Claude Code\'s limit, and what was missed comes on the next', async () => {
+  const f = fake()
+  await settle()
+  await f.say(f.last(), watching)
+  f.later(600_000)
+  f.last().fail()
+  await settle()
+  await f.pass(FIRST_WAIT_MS)
+  f.has.set('a', 'missed')
+  await f.say(f.last(), watching, d('a', 'missed'))
+  expect(f.gave).toEqual(['missed'])
+  expect(f.kinds()).toEqual(['stream', 'stream'])
+})
+
 test('the session ending closes the stream and opens no other', async () => {
   const f = fake()
   await settle()
