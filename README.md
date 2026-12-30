@@ -463,7 +463,7 @@ InOut only starts a command you've said yes to, exactly as it was then and in th
 
 A yes isn't to what the files in the folder say: `npm run dev` runs whatever that folder's `package.json` has by then, and a session that can edit the folder can change it. Nor is any of this a wall: it guards against mistakes, and an agent that was talked into something, but an agent with a shell runs as you. InOut keeps your yes in `dev-servers.json`, which nothing protects from a program that runs as you: one that edits the file is believed when InOut next restarts.
 
-It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs.
+It never starts one by itself, also not after a crash or a restart of the computer. If something else has the port, nothing is started, and the answer says which program has it and where it runs. No agent types into a server's tab.
 
 The servers show in the sessions list, under SERVERS: `✓` up, `◌` starting, `✗` stopped by itself or not answering, `○` not running. Each runs in a tab of its own, in the group Servers, which is where its output is. Closing that tab stops it. They carry on while InOut restarts.
 

@@ -57,13 +57,21 @@ var yesFirst = map[string]func(s *Server, r store.TabRecord, raw json.RawMessage
 	"reload-all":        askToReloadAll,
 	"carry-on":          askToCarryOn,
 	"closing-questions": askToAskClosing,
-	"dev-add":           askAboutDev("dev-add"),
-	"dev-start":         askAboutDev("dev-start"),
-	"dev-restart":       askAboutDev("dev-restart"),
-	"dev-stop":          askAboutDev("dev-stop"),
 }
 
-// callAsking answers m, one of yesFirst, once the user has said yes when it
+// yesFirstBy is yesFirst for calls where it matters which process makes them,
+// pid, as a tab can hold both the user and an agent.
+var yesFirstBy = map[string]func(s *Server, r store.TabRecord, pid int, raw json.RawMessage) (questionArgs, error){
+	"dev-add":     askAboutDev("dev-add"),
+	"dev-start":   askAboutDev("dev-start"),
+	"dev-restart": askAboutDev("dev-restart"),
+	"dev-stop":    askAboutDev("dev-stop"),
+}
+
+// takesYes is whether the user can say yes to call op.
+func takesYes(op string) bool { return yesFirst[op] != nil || yesFirstBy[op] != nil }
+
+// callAsking answers m, one that takesYes, once the user has said yes when it
 // takes that.
 func (c *client) callAsking(m protocol.Message) {
 	c.answerLater(m, func() (any, error) {
@@ -97,6 +105,9 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 		r, err := s.callerRecord(op, m.Caller)
 		if err != nil {
 			return questionArgs{}, err
+		}
+		if by := yesFirstBy[op]; by != nil {
+			return by(s, r, m.PID, args)
 		}
 		return yesFirst[op](s, r, args)
 	}

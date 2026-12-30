@@ -79,7 +79,7 @@ func TestAYesIsItsOwnCalls(t *testing.T) {
 	<-answered
 	time.Sleep(500 * time.Millisecond)
 	change("--two")
-	if _, err := yesFirst["dev-start"](w.srv, w.ts.Get(w.a).Record, raw); err != nil {
+	if _, err := yesFirstBy["dev-start"](w.srv, w.ts.Get(w.a).Record, 0, raw); err != nil {
 		t.Fatal(err)
 	}
 	turn.(*sync.Mutex).Unlock()
@@ -354,7 +354,9 @@ func TestAFailedRestartKeepsTheUsers(t *testing.T) {
 		}
 		close(taken)
 	}()
-	if _, _, err := w.do("dev-restart", w.a, askYes, devArgs{Name: "web"}); err == nil {
+	if _, _, err := w.do("dev-restart", w.a, askYes, devArgs{Name: "web"}); err != nil && !strings.Contains(err.Error(), "web was stopped") {
+		t.Errorf("it doesn't say it was stopped: %v", err)
+	} else if err == nil {
 		t.Skip("the server had the port back first")
 	}
 	if ln := <-taken; ln != nil {
@@ -433,5 +435,106 @@ func TestAPluginsPageDoesntStopTheUsersServer(t *testing.T) {
 		if _, q, err := w.do(op, page, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "you") {
 			t.Errorf("%s: asked %+v, %v", op, q, err)
 		}
+	}
+}
+
+// A Claude the user typed in a shell of theirs isn't them, to the question as
+// to the call, or no yes to it would ever do.
+func TestAnAgentInTheUsersShellIsAskedAndAnswered(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.usersShell(), devArgs{Name: "web"})
+	agent := filepath.Join(w.dir, "claude")
+	if err := os.WriteFile(agent, []byte("sleep 120\ntrue\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", agent)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	shell := w.usersShell()
+	w.pid = cmd.Process.Pid
+	eventually(t, busy, "the agent to be seen", func() bool { return !w.srv.usersOwn(w.pid, shell, nil) })
+	r, q, err := w.do("dev-stop", shell, askYes, devArgs{Name: "web"})
+	if err != nil || q == nil || !strings.Contains(q.Body, "you") || r.State != devOff {
+		t.Errorf("%+v, asked %+v, %v", r, q, err)
+	}
+}
+
+// A restart onto a port something else has leaves the one that works.
+func TestARestartOntoATakenPort(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	ln, err := net.Listen("tcp", "localhost:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	e := w.entry()
+	e.Port = ln.Addr().(*net.TCPAddr).Port
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
+	if _, _, err := w.do("dev-restart", w.a, askYes, devArgs{Name: "web"}); err == nil || !strings.Contains(err.Error(), "nothing was stopped") {
+		t.Errorf("said %v", err)
+	}
+	if !devAnswers(w.port) || w.serverTabs() != 1 {
+		t.Error("the one that worked was stopped")
+	}
+}
+
+// One whose tab isn't back yet isn't said to be up.
+func TestAServerStillComingBack(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.srv.dev.change(func(d *devSaved) {
+		d.Runs[w.project] = map[string]*devRun{"web": {Tab: "coming", Entry: w.entry(), Dir: w.repo, Up: true}}
+	})
+	w.ts.mu.Lock()
+	w.ts.pending["coming"] = store.TabRecord{ID: "coming", Kind: "command", ProjectID: w.project, Server: devKey(w.project, "web")}
+	w.ts.returning["coming"] = true
+	w.ts.mu.Unlock()
+	defer func() {
+		w.ts.mu.Lock()
+		delete(w.ts.pending, "coming")
+		delete(w.ts.returning, "coming")
+		w.ts.mu.Unlock()
+	}()
+	for _, op := range []string{"dev-get", "dev-start"} {
+		if r := w.must(op, w.a, devArgs{Name: "web"}); r.State != devStarting || !strings.Contains(r.Text, "bringing it back") || strings.Contains(r.Text, "running already") {
+			t.Errorf("%s: %+v", op, r)
+		}
+	}
+	if infos := w.srv.serverInfos(w.project); infos[0].State != devStarting {
+		t.Errorf("the window has %+v", infos)
+	}
+}
+
+// No agent types into a server's tab, where a key can end it.
+func TestNobodyTypesIntoAServersTab(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	run, _ := w.srv.dev.run(w.project, "web")
+	main := store.TabRecord{ID: "main", Role: roles.Harness, Kind: "claude"}
+	if err := mayTouch("send-tab", main, w.ts.Get(run.Tab).Record, w.srv.mainOf); err != errServersTab {
+		t.Errorf("typing into it: %v", err)
+	}
+}
+
+// A stop says so when something still has the port.
+func TestAStopThatLeavesThePort(t *testing.T) {
+	w := devWorldWith(t)
+	e := devservers.Entry{Name: "web", Command: []string{"sleep", "120"}, Port: w.port}
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if r := w.must("dev-stop", w.a, devArgs{Name: "web"}); !strings.Contains(r.Text, "still answers on port") {
+		t.Errorf("told %q", r.Text)
 	}
 }

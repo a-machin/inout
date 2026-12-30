@@ -440,6 +440,8 @@ func (s *Server) devState(project, name string) (string, devRun) {
 	case !s.devLive(r):
 		r.How = cmp.Or(r.How, "it ended while InOut wasn't running")
 		return devStopped, r
+	case s.tabs.isReturning(r.Tab):
+		return devStarting, r // it may have ended while InOut wasn't running
 	case r.Up || r.Entry.Port == 0:
 		return devUp, r
 	}
@@ -763,6 +765,9 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		}
 		return text
 	}
+	if s.tabs.isReturning(r.Tab) {
+		return a.Name + " was running before InOut restarted, and InOut is still bringing it back."
+	}
 	var b strings.Builder
 	at := r.Entry.Address()
 	switch {
@@ -783,7 +788,14 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		fmt.Fprintf(&b, ", started at commit %s", r.Commit)
 	}
 	fmt.Fprintf(&b, " by %s, %s.", r.By, s.clockText(r.At))
-	if now := devCommit(r.Root); now != "" && r.Commit != "" && (now != r.Commit || branchOf(r.Root) != r.Branch) {
+	if s.tabs.isHeldAside(r.Tab) {
+		b.WriteString("\nInOut can't reach its tab, so it can't stop or restart it. It tries again when InOut restarts.")
+	}
+	now := ""
+	if state != devStarting { // inout dev start asks again and again until it's up
+		now = devCommit(r.Root)
+	}
+	if now != "" && r.Commit != "" && (now != r.Commit || branchOf(r.Root) != r.Branch) {
 		fmt.Fprintf(&b, " That folder is now at %s (%s).", now, branchOf(r.Root))
 	}
 	if !r.Entry.Same(a.entry) {
@@ -883,7 +895,9 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 	} else if had && s.devLive(r) {
 		s.useDev(a)
 		got, err := s.getDev(a)
-		got.Text += "\nIt was running already, so nothing was started."
+		if !s.tabs.isReturning(r.Tab) {
+			got.Text += "\nIt was running already, so nothing was started."
+		}
 		return got, err
 	}
 	seen, root, err := s.devSees(a)
@@ -923,10 +937,19 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 	if !live {
 		return s.launchDev(a, seen, root, stillUsed(r))
 	}
+	if a.entry.Port != r.Entry.Port {
+		if err := s.devPortTaken(a); err != nil {
+			return devReply{}, fmt.Errorf("nothing was stopped: %w", err)
+		}
+	}
 	if err := s.endDev(a, r, true); err != nil {
 		return devReply{}, err
 	}
-	return s.launchDev(a, seen, root, r) // they still use it, wherever it runs from
+	got, err := s.launchDev(a, seen, root, r) // they still use it, wherever it runs from
+	if err != nil {
+		return got, fmt.Errorf("%s was stopped, and hasn't started again: %w", a.Name, err)
+	}
+	return got, nil
 }
 
 // devMayClose is nil when seen's server is nobody else's to lose, or the user
@@ -954,13 +977,20 @@ func (s *Server) stopDev(a devAsk) (devReply, error) {
 	if err := s.endDev(a, r, false); err != nil {
 		return devReply{}, err
 	}
-	return devReply{State: devOff, Text: a.Name + " has stopped."}, nil
+	text := a.Name + " has stopped."
+	if port := r.Entry.Port; port != 0 && s.devTaken(port) {
+		text = fmt.Sprintf("%s's program has ended, but something still answers on port %d%s. It may be one it started.", a.Name, port, portHolder(port))
+	}
+	return devReply{State: devOff, Text: text}, nil
 }
 
 // endDev closes r's tab and waits for its program to end. The tab must say
 // itself that it runs a's server, as what's kept of runs is a file. again is
 // that it's to be started again.
 func (s *Server) endDev(a devAsk, r devRun, again bool) error {
+	if s.tabs.isHeldAside(r.Tab) {
+		return fmt.Errorf("InOut can't reach %s's tab, so nothing was stopped. It tries again when InOut restarts", a.Name)
+	}
 	if tab, ok := s.tabs.listedRecord(r.Tab); !ok || tab.Server != devKey(a.project, a.Name) {
 		return fmt.Errorf("the tab noted for %s isn't its own, so nothing was closed", a.Name)
 	}
@@ -1041,15 +1071,23 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 	return root, real, nil
 }
 
+// devPortTaken is why a's server can't have its port, nil when it can.
+func (s *Server) devPortTaken(a devAsk) error {
+	if port := a.entry.Port; port != 0 && s.devTaken(port) {
+		if of := s.devOnPort(port); of != "" {
+			return fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
+		}
+		return fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
+			port, portHolder(port), a.Name)
+	}
+	return nil
+}
+
 // launchDev starts a's server in seen's folder, which devMayRun has let through,
 // for those that used was as well as a's session. Its turn must be held, and none running.
 func (s *Server) launchDev(a devAsk, seen devSeen, root string, was devRun) (devReply, error) {
-	if port := a.entry.Port; port != 0 && s.devTaken(port) {
-		if of := s.devOnPort(port); of != "" {
-			return devReply{}, fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
-		}
-		return devReply{}, fmt.Errorf("something else already answers on port %d%s, so %s wasn't started. Use that one if it runs the code you need, or ask whoever started it to stop it",
-			port, portHolder(port), a.Name)
+	if err := s.devPortTaken(a); err != nil {
+		return devReply{}, err
 	}
 	run := devRun{Entry: seen.entry, Root: root, Dir: seen.dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(was.Users), User: was.User, Lost: was.Lost}
 	run.usedBy(a)
@@ -1238,9 +1276,9 @@ func (s *Server) removeDev(a devAsk) (devReply, error) {
 }
 
 // askAboutDev is the question for a dev call that needs the user's yes.
-func askAboutDev(op string) func(*Server, store.TabRecord, json.RawMessage) (questionArgs, error) {
-	return func(s *Server, r store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {
-		a, err := s.devAsk(op, r.ID, 0, raw)
+func askAboutDev(op string) func(*Server, store.TabRecord, int, json.RawMessage) (questionArgs, error) {
+	return func(s *Server, r store.TabRecord, pid int, raw json.RawMessage) (q questionArgs, err error) {
+		a, err := s.devAsk(op, r.ID, pid, raw)
 		if err != nil {
 			return q, err
 		}

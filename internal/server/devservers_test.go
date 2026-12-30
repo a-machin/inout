@@ -54,6 +54,7 @@ type devWorld struct {
 	starts  string
 	port    int
 	a, b    string // two sessions
+	pid     int    // the process that makes the calls, 0 for one that isn't known
 }
 
 // devWorldWith is a project in a repo with two sessions and a site called web,
@@ -115,7 +116,7 @@ func (w *devWorld) do(op, from, answer string, a devArgs) (devReply, *questionAr
 		w.t.Fatal(err)
 	}
 	var asked *questionArgs
-	out, err := w.srv.callOrAsk(protocol.Message{Op: op, Caller: from, Args: raw}, func(q questionArgs) (string, error) {
+	out, err := w.srv.callOrAsk(protocol.Message{Op: op, Caller: from, Args: raw, PID: w.pid}, func(q questionArgs) (string, error) {
 		asked = &q
 		return answer, nil
 	})
