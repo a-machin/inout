@@ -30,6 +30,12 @@ A window that shows the tab has usually read the screen by then, and that readin
 
 The window is copy mode's frozen view with a past screen in its place. All that keeps keys, pastes and the mouse from the program in copy mode holds here too. It asks the server for one screen at a time, and keys held down while an answer is on its way are one ask when it comes.
 
+Nothing pressed for a past screen reaches the program as rewinding ends either:
+
+- When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until Ash pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
+- When Ash leaves, the same key again within 750 ms is taken as held down or pressed twice, and dropped. So is the wheel while it runs on. A letter that leaves (`y`, `q`) and starts the next word straight away is lost too: a lost letter shows, and a leaked key might not.
+- `esc` from the cursor on a past screen goes back to stepping, not out.
+
 ## Never on disk
 
 A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
