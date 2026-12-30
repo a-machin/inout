@@ -387,7 +387,7 @@ func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) 
 	}
 	for _, f := range back.Texts {
 		if strings.HasPrefix(f.What, "agents/") || strings.HasPrefix(f.What, "roles/") {
-			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes.")
+			in.heading("An agent's file says which program to start, and a role's what an agent is told. Read the ones coming back before you say yes. One that mentions a password, key or token isn't shown, but InOut can miss one.")
 			break
 		}
 	}

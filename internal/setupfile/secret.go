@@ -30,11 +30,10 @@ func LooksSecret(name string, value json.RawMessage) bool {
 // Names for a secret that Redact doesn't know, and one as a key in JSON.
 var (
 	tellingName = onUse(`(?i)^secrets?$|passphrase|credential|private[_-]?key`)
-	// One of these words with something after it on the line, and a line that ends
-	// with one and a colon, so it's on the lines below.
-	givenSecret = onUse(`(?i)((key|token|secret|credential|password|passwd|passphrase|passcode|pwd)s?[^a-z\n]|pass["'*` + "`" + `]*[ \t]*[:=])[^\n]*\S`)
-	secretBelow = onUse(`(?i)(key|token|secret|credential|password|passwd|passphrase|passcode|pwd|pass)s?["'*` + "`" + `]*[ \t]*[:=]["'*` + "`" + ` \t]*$`)
-	tellingKey  = onUse(`(?i)"[^"]*(passphrase|credential|private[_-]?key)[^"]*"\s*:`)
+	// Any word somebody would write beside a password, for FileSaid, with what
+	// can be told by itself: a name and password in a link, and "-pX".
+	secretWord = onUse(`(?i)secret|credential|passw|passphrase|passcode|pwd|bearer|(key|token|pass)[a-z0-9_-]*["'*` + "`" + `]*[ \t]*[:=]|(key|token)s?([^a-z]|$)|(^|[^a-z])(pin|auth|log[ -]?in|sign[ -]?in)([^a-z]|$)|--?pass|//[^/\s@]+:[^/\s@]+@|"-p[^"\s]+"`)
+	tellingKey = onUse(`(?i)"[^"]*(passphrase|credential|private[_-]?key)[^"]*"\s*:`)
 )
 
 // NotSaid is said for a value already on this computer that looks like a
@@ -102,38 +101,16 @@ func fileSecret(data []byte) bool {
 }
 
 // FileSaid is text, all of the agent or role file at path (in the config folder)
-// on this computer, without what may be a password. In doubt it isn't said, as
-// somebody can open the file itself: an agent's goes whole, and so does one that
-// can't be read as JSON. A role loses the lines that may have one.
+// on this computer, unless it may have a password in it. In doubt none of it is
+// said, as somebody can open the file itself, and there are too many ways to lay
+// out a password to find the lines it's on.
 func FileSaid(path, text string) string {
 	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "\ufeff"), "<U+FEFF>"))
-	if strings.HasPrefix(path, "agents/") {
-		switch {
-		case !json.Valid([]byte(text)):
-			return "not shown, as it can't be read as JSON"
-		case givenSecret().MatchString(text) || fileSecret([]byte(text)):
-			return NotSaid
-		}
-		return Said(text)
-	}
-	lines := strings.Split(text, "\n")
-	below, some := false, false // in what a line ending with "password:" is about
-	for i, l := range lines {
-		blank := strings.TrimSpace(l) == ""
-		if blank && some {
-			below = false
-		}
-		hide := !blank && (below || givenSecret().MatchString(l) || fileSecret([]byte(l)) || Said(l) == NotSaid)
-		some = below && (some || !blank)
-		if secretBelow().MatchString(strings.TrimSpace(l)) {
-			below, some = true, false
-		}
-		if hide {
-			lines[i] = "(a line " + NotSaid + ")"
-		}
-	}
-	if text = strings.Join(lines, "\n"); fileSecret([]byte(text)) { // one that goes over lines
-		return NotSaid
+	switch {
+	case strings.HasPrefix(path, "agents/") && !json.Valid([]byte(text)):
+		return "not shown, as it can't be read as JSON"
+	case secretWord().MatchString(text) || fileSecret([]byte(text)) || Said(text) == NotSaid:
+		return "not shown, as it has a word like password, key or token in it. Open the file to read it"
 	}
 	return text
 }

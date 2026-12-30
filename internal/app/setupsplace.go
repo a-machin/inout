@@ -278,7 +278,7 @@ func (e *setupsEditor) look(m *Model) {
 			parts = append(parts, setups.Part{Heading: "In settings.json before or after, and this InOut can't read them: " + strings.Join(back.Unread, ", ") + "."})
 		}
 		if len(texts) > 0 {
-			parts = append(parts, setups.Part{Heading: "An agent's file says which program to start, and a role's what an agent is told. Press r to read the ones coming back."})
+			parts = append(parts, setups.Part{Heading: "An agent's file says which program to start, and a role's what an agent is told. Press r to read the ones coming back. One that mentions a password, key or token isn't shown, but InOut can miss one."})
 		}
 		e.show("What was here before the last setup was loaded comes back. Nothing has changed yet.", parts)
 		e.texts = texts

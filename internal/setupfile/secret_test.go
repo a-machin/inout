@@ -27,33 +27,36 @@ func TestABrokenFileIsLookedThroughAndLeft(t *testing.T) {
 	}
 }
 
-// What's in an agent or role file is shown without what may be a password, and
-// in doubt without more than that.
+// An agent or role file that comes back is shown only when nothing in it says
+// there may be a password, however it's laid out.
 func TestAFileIsSaidWithoutPasswords(t *testing.T) {
-	const kind = "Be kind."
-	for _, tc := range []struct{ path, text, has string }{
-		{"agents/x.json", `{"command": ["x", "--token", "Madeup7"],}`, "can't be read as JSON"},
-		{"agents/x.json", "\ufeff" + `{"command": ["x", "--token", "Madeup7"]}`, NotSaid},
-		{"agents/x.json", `<U+FEFF>{"command": ["x", "--token", "Madeup7"]}`, NotSaid},
-		{"agents/x.json", "{\"command\": [\"x\", \"--token\",\n\"Madeup7\"]}", NotSaid},
-		{"agents/x.json", `{"env": {"DB_PASS": "Madeup7"}}`, NotSaid},
-		{"agents/x.json", `{"command": ["made-up-agent", "--quiet"]}`, "--quiet"},
-		{"roles/x.md", "Be kind.\nAPI key: Madeup7\nRun the tests.", "Run the tests."},
-		{"roles/x.md", "Be kind.\nDB_PASS: Madeup7", kind},
-		{"roles/x.md", "pwd: Madeup7\nBe kind.", kind},
-		{"roles/x.md", "**Token**: Madeup7\nBe kind.", kind},
-		{"roles/x.md", "Use the password Madeup7 for it.\nBe kind.", kind},
-		{"roles/x.md", "apiKey=Madeup7\nBe kind.", kind},
-		{"roles/x.md", "client_secret is `Madeup7`\nBe kind.", kind},
-		{"roles/x.md", "The password:\n\n```text\nMadeup7\n```\n\nBe kind.", NotSaid},
-		{"roles/x.md", "Run it until the tests pass, then use the keyboard.", "until the tests pass, then use the keyboard."},
+	const s = "Madeup7xyz"
+	for path, texts := range map[string][]string{
+		"roles/x.md": {
+			"password: " + s, "The password is " + s, "The password is\n" + s, "Password:\n\n" + s, "## Password\n" + s, "## Password\n\n" + s,
+			"- **Token**:\n  - " + s, "| user | password |\n|---|---|\n| sam | " + s + " |", "log in as sam / " + s, "login: sam " + s,
+			"export DB_PASS=" + s, "run mysql -u root --pass " + s, "https://sam:" + s + "@db.example/x", "the pin is " + s, "Authorization: Bearer " + s,
+			"use " + s + " as the password", "Passwords:\nsam a\nbo " + s, "Password:\n```\nsam\n\n" + s + "\n```", "dbPassword=" + s, "tokenValue: " + s,
+			"API key for staging:\n" + s, "pwd: " + s, "client_secret is `" + s + "`", "MY_AUTH " + s, "sign-in: " + s,
+		},
+		"agents/x.json": {
+			`{"command": ["x", "--token", "` + s + `"],}`, "\ufeff" + `{"command": ["x", "--token", "` + s + `"]}`, `<U+FEFF>{"command": ["x", "--token", "` + s + `"]}`,
+			"{\"command\": [\"x\", \"--pass\",\n\"" + s + "\"]}", `{"env": {"DB_PASS": "` + s + `"}}`, `{"env": {"apiKeyProd": "` + s + `"}}`,
+			`{"args": ["-p` + s + `"]}`, `{"env": {"AUTH": "` + s + `"}}`, `{"env": {"pass\u0077ord": "` + s + `"}}`, `{"args": ["https://sam:` + s + `@db.example"]}`, "{token " + s,
+		},
 	} {
-		got := FileSaid(tc.path, tc.text)
-		if strings.Contains(got, "Madeup7") {
-			t.Errorf("%q says it: %q", tc.text, got)
+		for _, text := range texts {
+			if got := FileSaid(path, text); !strings.HasPrefix(got, "not shown") || strings.Contains(got, s) {
+				t.Errorf("%q is said: %q", text, got)
+			}
 		}
-		if !strings.Contains(got, tc.has) {
-			t.Errorf("%q has lost %q: %q", tc.text, tc.has, got)
+	}
+	for path, text := range map[string]string{
+		"roles/x.md":    "Run it until the tests pass, then use the keyboard. Ask the author.",
+		"agents/x.json": `{"name": "Codex", "command": ["codex", "--fast"]}`,
+	} {
+		if got := FileSaid(path, text); got != text {
+			t.Errorf("%q is said as %q", text, got)
 		}
 	}
 }
