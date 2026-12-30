@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/progstatus"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -89,4 +90,30 @@ func TestAClaudeIsToldItsReportsAreRead(t *testing.T) {
 	_, _, dir, id, _ := promptedClaude(t)
 	signals(t, dir, id, "?")
 	eventually(t, 10*time.Second, "the answer", func() bool { return strings.Contains(typedAt(dir, id), "]7501;?:states=") })
+}
+
+// After a lost connection or a restart Claude's last words are read again: they
+// put the row right, and nobody is told twice.
+func TestABoxIsRightAfterALostConnection(t *testing.T) {
+	_, ts, dir, id, _ := promptedClaude(t)
+	news := newsOf(ts)
+	signals(t, dir, id, "state=blocked"+claudeSays+":kind=permission")
+	claudeIs(t, ts, id, claude.NeedsYou)
+	replayed := func(state progstatus.State) {
+		ts.mu.Lock()
+		e := ts.tabs[id]
+		was := e.signal.Status
+		e.signal.Status.State, e.signal.Status.From.State, e.signal.Status.From.Replayed = state, state, true
+		b := e.boxLocked(time.Now())
+		e.signal.Status = was
+		ts.mu.Unlock()
+		ts.tellBox(id, b)
+	}
+	replayed(progstatus.Working)
+	claudeIs(t, ts, id, claude.Working)
+	replayed(progstatus.Blocked)
+	claudeIs(t, ts, id, claude.NeedsYou)
+	if got := news.got(); len(got) != 1 {
+		t.Errorf("told %v", got)
+	}
 }

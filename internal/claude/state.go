@@ -111,11 +111,13 @@ type Session struct {
 	// SentBack is when a plugin's hook sent it back to work as it stopped, until it
 	// does something.
 	SentBack time.Time `json:"-"`
-	// Box is that Claude itself says the box it needs the user for is up, and will
-	// say once it's gone (see BoxUp). May is what the tool it's about to run would
-	// need permission for. Neither is saved: a key answers a box from before a restart.
-	Box bool   `json:"-"`
-	May string `json:"-"`
+	// Box is the box that Claude itself says is up and needs the user, as Claude
+	// put it, "" for none. It says once it's gone too (see BoxUp). Under is how the
+	// session was before it. MayUse is the tool it's about to run, and MayDo what
+	// for. None is saved: Claude's last words are read again after a restart.
+	Box           string `json:"-"`
+	Under         *Under `json:"-"`
+	MayUse, MayDo string `json:"-"`
 }
 
 // Shows is the state s is in as the user sees it, and what it asks him: one
@@ -303,7 +305,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.Model != "" {
 			s.Model = e.Model
 		}
-		s.Box = false // it went with the program that had it up
+		s.Box, s.Under = "", nil // it went with the program that had it up
 		if e.Source == "clear" || before != "" && s.ID != before {
 			s.ClearInChat() // another conversation
 		}
@@ -330,14 +332,14 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if e.NotificationType != "" && !asks[e.NotificationType] {
 			break
 		}
-		if s.Box && e.NotificationType == "permission_prompt" {
+		if s.Box != "" && boxed[e.NotificationType] {
 			break // the user has been told of it, and in better words
 		}
 		s = moveTo(s, NeedsYou, now)
 		s.NeedsYou = oneLine(e.Message)
 		effect.Became = NeedsYou
 	case "PreToolUse":
-		s.Tool, s.May = toolLine(e), mayUse(e)
+		s.Tool, s.MayUse, s.MayDo = toolLine(e), e.ToolName, toDo(e)
 		if e.AgentID == "" {
 			s.Background, s.TurnEnded = 0, time.Time{}
 			s.SentBack = time.Time{}
@@ -352,7 +354,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "PostToolUse":
 		// A tool only runs once the question was answered. With a box still up
 		// it's another tool, such as a subagent's.
-		if s.State == NeedsYou && !s.Box {
+		if s.State == NeedsYou && s.Box == "" {
 			s = moveTo(s, Working, now)
 		}
 		s.Changed = s.Changed || e.Changed
@@ -549,44 +551,77 @@ func Answered(s Session, now time.Time) Session {
 	return moveTo(s, Working, now)
 }
 
-// BoxUp is s once Claude has said a box is up that only the user can answer,
-// and whether that's news. asks is what it asks, "" for permission for the tool
-// it's about to run. It's said as the box appears, where the Notification hook
-// comes once nothing has been typed for six seconds.
-func (s Session) BoxUp(asks string, now time.Time) (Session, bool) {
-	if asks == "" {
-		asks = needsPermission + s.May
-	}
-	if s.State == NeedsYou && s.Box && s.NeedsYou == asks {
+// Under is how a session was as a box came up over it. One can come up when no
+// turn is under way, to sign in to something say, and then no hook follows it.
+type Under struct {
+	State                   State
+	Since, TurnEnded, Lifts time.Time
+	Stopped                 string
+}
+
+// BoxUp is s once Claude has said box is up, which only the user can answer, and
+// whether it wasn't up already. asks is what it asks, "" for permission to use
+// tool ("" when Claude didn't name it). It's said as the box appears, where the
+// Notification hook comes once nothing has been typed for six seconds.
+func (s Session) BoxUp(box, asks, tool string, now time.Time) (Session, bool) {
+	if s.State == NeedsYou && s.Box == box {
 		return s, false
 	}
-	s = moveTo(StartOver(s), NeedsYou, now)
-	s.NeedsYou, s.Box = asks, true
+	s = StartOver(s)
+	under := s.Under
+	if s.State != NeedsYou {
+		under = &Under{State: s.State, Since: s.Since, TurnEnded: s.TurnEnded, Lifts: s.Lifts, Stopped: s.Stopped}
+	}
+	if asks == "" {
+		asks = s.needsPermission(tool)
+	}
+	s = moveTo(s, NeedsYou, now)
+	s.NeedsYou, s.Box, s.Under = asks, box, under
 	return s, true
 }
 
-// BoxGone is s once Claude has said that box is no longer up, whoever answered it.
+// BoxGone is s once Claude has said that box is no longer up, whoever answered
+// it: at work again, or as it was if it had stopped before the box came.
 func (s Session) BoxGone(now time.Time) Session {
-	if s.State != NeedsYou || !s.Box {
+	if s.State != NeedsYou || s.Box == "" {
 		return s
 	}
-	return moveTo(s, Working, now)
+	u := s.Under
+	if u == nil || u.State == Working {
+		return moveTo(s, Working, now)
+	}
+	s = moveTo(s, u.State, now)
+	s.Since, s.TurnEnded, s.Lifts, s.Stopped = u.Since, u.TurnEnded, u.Lifts, u.Stopped
+	return s
 }
 
-const needsPermission = "Claude needs your permission"
+// needsPermission asks for permission to use tool, saying what for when that's
+// the tool the last hook was about: another agent's may have come since.
+func (s Session) needsPermission(tool string) string {
+	asks := "Claude needs your permission"
+	if tool == "" {
+		tool = s.MayUse
+	}
+	if tool != "" {
+		asks += " to use " + tool
+	}
+	if tool == s.MayUse && s.MayDo != "" {
+		asks += ": " + s.MayDo
+	}
+	return asks
+}
 
-// mayUse ends needsPermission for the tool e is about to run. A command is left
-// out, as it can hold a password: only what Claude says of it is given.
-func mayUse(e Event) string {
-	if e.ToolName == "" {
+// toDo is what e's tool is about to do. A command is left out, as it can hold a
+// password: only what Claude says of it is given.
+func toDo(e Event) string {
+	if e.ToolSummary == cut(oneLine(e.Command), SummaryLength) {
 		return ""
 	}
-	may := " to use " + e.ToolName
-	if e.ToolSummary != "" && e.ToolSummary != cut(oneLine(e.Command), SummaryLength) {
-		may += ": " + e.ToolSummary
-	}
-	return may
+	return e.ToolSummary
 }
+
+// boxed are the notices that come after a box Claude has said is up.
+var boxed = map[string]bool{"permission_prompt": true, "elicitation_dialog": true, "elicitation_url_dialog": true}
 
 // moveTo puts s in state, with Since = now when that is a change. Leaving
 // NeedsYou clears what was asked. Working that stops to wait on A keeps when
@@ -597,7 +632,7 @@ func moveTo(s Session, state State, now time.Time) Session {
 	}
 	prev, started := s.State, s.Since
 	if prev == NeedsYou {
-		s.NeedsYou, s.Box = "", false
+		s.NeedsYou, s.Box, s.Under = "", "", nil
 	}
 	s.Stopped, s.Lifts = "", time.Time{}
 	s.State = state

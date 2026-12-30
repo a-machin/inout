@@ -300,28 +300,57 @@ type boxNews struct {
 
 // boxLocked takes from what e's Claude prints whether a box of its is up. It's
 // nil when that changes nothing. A Claude whose hooks haven't come is left to
-// what's read off its screen. ts.mu must be held.
+// what's read off its screen. What's read again after a restart, or once a lost
+// connection is back, counts too but is no news. ts.mu must be held.
 func (e *entry) boxLocked(now time.Time) *boxNews {
 	c, st := e.tab.Record.Claude, e.signal.Status
-	if c == nil || c.PID == 0 || st.From.App != claudeApp || st.From.Replayed {
+	if c == nil || c.PID == 0 || st.From.App != claudeApp {
 		return nil
 	}
 	b := boxNews{was: c.State}
 	next := *c
 	if st.State == progstatus.Blocked {
-		asks := "" // permission, which Claude gives the whole command for
-		if st.From.Kind != progstatus.Permission {
-			asks = cmp.Or(strings.TrimPrefix(shownText(st.From.Msg), "answer: "), wants[st.From.Kind], "Claude is waiting")
+		msg := shownText(st.From.Msg)
+		var asks, tool string
+		if st.From.Kind == progstatus.Permission { // the message has the whole command
+			tool = approvesTool(msg)
+		} else {
+			asks = cmp.Or(asksWhat(msg), wants[st.From.Kind], "Claude is waiting")
 		}
-		if next, b.news = c.BoxUp(asks, now); !b.news {
+		up := false
+		if next, up = c.BoxUp(string(st.From.Kind)+":"+msg, asks, tool, now); !up {
 			return nil
 		}
+		b.news = !st.From.Replayed
 	} else if next = c.BoxGone(now); next.State == c.State {
 		return nil
+	}
+	if next.State == claude.Error {
+		b.was = claude.Error // it's been told that it stopped
 	}
 	e.tab.Record.Claude = &next
 	b.after = cloneRecord(e.tab.Record)
 	return &b
+}
+
+// approvesTool is the tool a permission box is for, from "approve Bash: make".
+func approvesTool(msg string) string {
+	rest, ok := strings.CutPrefix(msg, "approve ")
+	tool, _, _ := strings.Cut(rest, ":")
+	if !ok || tool == "" || len(tool) > 80 || strings.ContainsAny(tool, " \t") {
+		return ""
+	}
+	return tool
+}
+
+// asksWhat is what a box asks, without the word Claude puts before it.
+func asksWhat(msg string) string {
+	for _, word := range []string{"answer: ", "choose: ", "confirm: "} {
+		if rest, ok := strings.CutPrefix(msg, word); ok {
+			return rest
+		}
+	}
+	return msg
 }
 
 // tellBox tells whoever follows tab id's Claude of b, as its hooks do.
