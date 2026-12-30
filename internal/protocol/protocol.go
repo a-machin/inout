@@ -554,6 +554,11 @@ type Message struct {
 	// Viewing, in show, is the project column 2 lists while the window is on
 	// its repo's main agent, which is in another project: A is in it too.
 	Viewing string `json:"viewing,omitempty"`
+	// Behind, in show, is the panes of the split of the window's own tab that
+	// aren't on screen, as that tab fills the panel or there's no room for them:
+	// in the order they'd take the keys if it closed, each at the size it would
+	// then have.
+	Behind []ShownTab `json:"behind,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new

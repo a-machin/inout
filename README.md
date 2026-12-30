@@ -546,7 +546,7 @@ The quick keys do most of this. To change several things in a row, press `ctrl+b
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in column 2, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in column 2, and so does adding one. If the tab that fills the panel closes, you go to another pane of its split and see the rest again. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z`, which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 

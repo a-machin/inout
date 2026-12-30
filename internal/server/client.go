@@ -136,6 +136,10 @@ type client struct {
 	// keys, as the last show had them: in the order they'd take the keys if
 	// base closed.
 	panes []string
+	// behind is the panes hidden by tab behindOf, as the last show that had that
+	// for its own tab said (see protocol.Message.Behind).
+	behind   []protocol.ShownTab
+	behindOf string
 	// viewing is the project the window's last show said A is viewing from
 	// its repo's main agent, "" for none.
 	viewing string
@@ -370,6 +374,9 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeShow:
 		c.mu.Lock()
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
+		if c.behind = m.Behind; len(m.Shown) > 0 {
+			c.behindOf = m.Shown[0].Tab
+		}
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
 		c.srv.moveStrip(c, m.Strip)
@@ -1247,8 +1254,9 @@ func (c *client) cameBack(focused string) {
 // tab under it, at its own size, or nothing when nothing was open under it.
 // From a tab of the window's own, or with the one under it not among the
 // tabs left either, it's the first of its split's other panes, at that one's
-// size, and with none next, at the same size. With no next, the client is
-// left without a focused tab.
+// size, or the first of those it hid, at the size that has now, and with none
+// next, at the same size. With no next, the client is left without a focused
+// tab.
 func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
 	delete(c.sentSide, gone)
@@ -1285,6 +1293,11 @@ func (c *client) vanished(gone, next string, left []string) {
 	} else if pane >= 0 {
 		next = c.panes[pane]
 		v = c.views[next]
+	} else if c.behindOf == gone {
+		if i := slices.IndexFunc(c.behind, func(s protocol.ShownTab) bool { return slices.Contains(left, s.Tab) }); i >= 0 {
+			next = c.behind[i].Tab
+			v = &view{cols: c.behind[i].Cols, rows: c.behind[i].Rows}
+		}
 	}
 	if next == "" {
 		c.moving = ""
