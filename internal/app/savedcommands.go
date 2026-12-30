@@ -221,6 +221,7 @@ type commandForm struct {
 	boxes   []*textbox.Box
 	on      int
 	why     string
+	failed  bool      // it wasn't typed
 	shown   time.Time // when it was first on screen, zero before
 	top     int       // the line the first box was last drawn at
 	formButtons
@@ -237,6 +238,12 @@ func (m *Model) openCommand(project string, c protocol.SavedCommand) tea.Cmd {
 	if len(f.boxes) > 0 {
 		f.boxes[0].Focus()
 	}
+	if was := m.savedForm; was != nil && was.failed && was.project == project && was.c.ID == c.ID && was.c.Text == c.Text {
+		for i, b := range was.boxes {
+			f.boxes[i].SetValue(b.Value())
+		}
+	}
+	m.savedForm = nil
 	return m.OpenFloat(f)
 }
 
@@ -303,7 +310,7 @@ func (f *commandForm) enter(m *Model) tea.Cmd {
 // "" when it can. It shows before enter is pressed.
 func (f *commandForm) cantType(m *Model) string {
 	const copies = ". ⌥c copies it"
-	if why := shelltext.WhyNot(strings.TrimSpace(f.text()), savedcommands.MostTyped); strings.HasPrefix(why, "of ") {
+	if why := shelltext.WhyNot(f.text(), savedcommands.MostTyped); strings.HasPrefix(why, "of ") {
 		return "This can't be typed for you, because " + why + copies
 	} else if why != "" {
 		return "This can't be typed for you, as " + why + copies
@@ -328,17 +335,12 @@ func (f *commandForm) read(m *Model, done string) bool {
 	return true
 }
 
-// commandNotTyped brings back the form whose shell was asked for in message
-// ask, with what was filled in, as the shell hasn't got it.
-func (m *Model) commandNotTyped(ask, why string) {
-	if ask == "" || ask != m.savedAsk {
-		return
-	}
-	f := m.savedForm
-	m.savedAsk, m.savedForm = "", nil
-	if f != nil && m.shell.float == nil {
-		f.why = why
-		m.copyCmd = tea.Batch(m.copyCmd, m.OpenFloat(f))
+// commandNotTyped keeps what was filled in for the shell asked for in message
+// ask, which hasn't got it, for when the command is next opened. The form doesn't
+// come back by itself, as the user may be typing in that shell.
+func (m *Model) commandNotTyped(ask string) {
+	if f := m.savedForm; ask != "" && ask == m.savedAsk && f != nil { // nil once another has been opened
+		f.failed = true
 	}
 }
 

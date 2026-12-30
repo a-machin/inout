@@ -342,7 +342,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 		m.goNotTyped(msg.ID)
-		m.commandNotTyped(msg.ID, msg.Text)
+		m.commandNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
@@ -350,7 +350,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
 		m.pageRefused(msg.ID)
-		m.commandNotTyped(msg.ID, msg.Text)
+		m.commandNotTyped(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has

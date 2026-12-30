@@ -45,8 +45,9 @@ type Command struct {
 	// hasn't used it since.
 	By  string `json:"by,omitempty"`
 	New bool   `json:"new,omitempty"`
-	// Was is what Text was before a session changed it, and WasBy who wrote that.
-	// It's kept until the user puts it back or writes their own.
+	// Was is what the user had before a session changed Text, and WasBy who wrote
+	// that. It's kept until the user puts it back or writes their own, or a
+	// session changes what they've used since.
 	Was   string `json:"was,omitempty"`
 	WasBy string `json:"wasBy,omitempty"`
 	Saved int64  `json:"saved"`
@@ -232,7 +233,7 @@ func (s *Store) Save(a Ask, now time.Time) (Command, error) {
 		}
 		switch {
 		case c.Text == a.Text:
-		case a.Agent && c.Was == a.Text:
+		case a.Agent && c.New && c.Was == a.Text: // it undoes its own
 			c.putBack(now)
 		default:
 			if !a.Agent {
@@ -355,6 +356,7 @@ func (s *Store) read() (file, error) {
 			f.Next++
 		}
 		ids[c.ID] = true
+		c.Text, c.Was = strings.TrimSpace(c.Text), strings.TrimSpace(c.Was)
 		if allowed(c.Name, c.Text) != nil || c.Was != "" && allowed(c.Name, c.Was) != nil || strings.ContainsFunc(c.By+c.WasBy, unicode.IsControl) {
 			f.left = append(f.left, c)
 		} else {

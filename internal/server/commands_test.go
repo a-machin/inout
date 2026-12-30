@@ -91,6 +91,9 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		"deploy --token=hunter2 --at {time}", "deploy --key sk-ant-api03-a1B2a1B2a1B2a1B2",
 		`curl -d '{"password":"hunter2"}' https://example.com/login`, `curl --json '{"user":"{user}","password":"hunter2"}' https://example.com`,
 		`PGPASSWORD='$up3rhunter' psql`, `deploy --token '$ecret123' now`, "deploy --token {env}hunter2hunter2", "deploy --token hunter2hunter2 $HOST",
+		"git config --global github.token 0123456789abcdef0123456789abcdef01234567", "deploy --key 9f8e7d6c", "deploy --key 48213377",
+		"unlock --key hunter2.prod", "redis-cli -u redis://hunter2@cache", "deploy --token $ENV'hunter2'",
+		`curl -H "Authorization: Bearer $(deploy --token hunter2)" https://example.com`,
 		"git clone https://0123456789abcdef0123456789abcdef01234567@example.com/site.git",
 	} {
 		if !hasSecretIn(text) {
@@ -105,7 +108,12 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		"mysql -u root -p{password} site", `curl -d '{"password":"{password}"}' https://example.com`, "git clone ssh://{user}@example.com/site.git",
 		"git clone ssh://git@example.com/site.git", "psql postgres://sam@localhost/site", "git show 0123456789abcdef0123456789abcdef01234567",
 		"docker pull site@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "sort --key=2 list.txt",
-		"aws s3api get-object --bucket site --key site/index.html out.html",
+		"aws s3api get-object --bucket site --key site/index.html out.html", "aws s3api get-object --bucket b --key {folder}/{file} out",
+		"aws s3api get-object --bucket b --key site/{file}", "docker login --username {user} --password {password}", "docker login -u {user} -p {password}",
+		"deploy --token {token} --secret {secret}", `deploy --token "$TOKEN" --secret "$SECRET"`, "curl -u {user}:{password} https://example.com",
+		`curl -u "{user}:{password}" https://example.com`, `curl -d "{\"password\":\"{password}\"}" https://example.com`,
+		`curl -d '{"password":"'"$PASSWORD"'"}' https://example.com`, `curl -H "Authorization: ApiKey {key}" https://example.com`,
+		`curl -H "Authorization: Bearer $(gcloud auth print-access-token)" https://example.com`, "ssh example.com 'deploy --token $TOKEN'",
 	} {
 		if hasSecretIn(text) {
 			t.Errorf("%q can't be saved", text)
@@ -228,6 +236,8 @@ func TestWhatRanIsTheCommandThatWasTyped(t *testing.T) {
 		{"make feed|tee out.txt", "make feed | tee", true},
 		{"cd site && A=1 B='2' make feed", "make feed", true},
 		{"cd site; make feed", "make feed", true},
+		{"NOTE='two words' make feed", "make feed", true},
+		{`A="x y" B=2 make feed`, "make feed", true},
 		{"lsof -i :3000", "ls", false},
 		{"git stash && git push", "git push", false},
 		{"make feed", "make", false},

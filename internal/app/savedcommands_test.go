@@ -74,7 +74,7 @@ func TestSavedCommandsInThePalette(t *testing.T) {
 	golden(t, h, "commands-palette-200x50")
 	h.press("esc", "esc", "ctrl+alt+p")
 	typeText(h, "feed")
-	if out := h.plain(); !strings.Contains(out, "2A1 Site's, not used yet") {
+	if out := h.plain(); !strings.Contains(out, "not used yet · from 2A1 Site") {
 		t.Errorf("an agent's isn't marked:\n%s", out)
 	}
 	h.press("esc", "esc", "ctrl+alt+p")
@@ -224,7 +224,7 @@ func TestWhatAShellWouldMisreadIsOnlyCopied(t *testing.T) {
 	h.press("enter")
 	h.plain()
 	typeText(h, "old")
-	if out := h.plain(); !strings.Contains(out, "It's typed in") || !strings.Contains(out, "What you fill in isn't saved") {
+	if out := h.plain(); !strings.Contains(out, "It's typed in") || !strings.Contains(out, "What you fill in") {
 		t.Errorf("it doesn't say where it's typed:\n%s", out)
 	}
 	typeText(h, "!")
@@ -360,6 +360,8 @@ func TestSavedCommandsByMouse(t *testing.T) {
 	typeText(h, "feed")
 	h.press("enter")
 	x, y := at(t, h, "Copy")
+	now := h.m.now().Add(offerArm)
+	h.m.now = func() time.Time { return now }
 	h.copied = nil
 	h.update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	h.pump()
@@ -390,14 +392,17 @@ func TestARowThatCutsACommandOpensIt(t *testing.T) {
 	h.wantCopied(strings.Repeat("word ", 50) + "end")
 }
 
-// When the shell can't have it typed, the form comes back with what was filled
-// in, and says why.
-func TestWhatWasFilledInComesBack(t *testing.T) {
+// When the shell can't have it typed nothing opens by itself, as the user may be
+// typing there. Opened again, the form has what was filled in, that once.
+func TestWhatWasFilledInIsStillThere(t *testing.T) {
 	h := commandsWindow(t)
-	h.press("ctrl+alt+p")
-	typeText(h, "cache")
-	h.press("enter")
-	h.plain()
+	open := func() string {
+		h.press("ctrl+alt+p")
+		typeText(h, "cache")
+		h.press("enter")
+		return h.plain()
+	}
+	open()
 	typeText(h, "old")
 	h.srv.take()
 	h.press("enter")
@@ -408,8 +413,15 @@ func TestWhatWasFilledInComesBack(t *testing.T) {
 		}
 	}
 	h.server(protocol.Message{Type: protocol.TypeInfo, ID: ask, Text: "The shell wasn't ready"})
-	if out := h.plain(); !strings.Contains(out, "rm -rf cache/old") || !strings.Contains(out, "The shell wasn't ready") {
-		t.Errorf("the window:\n%s", out)
+	if h.m.shell.float != nil || !strings.Contains(h.m.notice, "wasn't ready") {
+		t.Fatalf("it says %q, and the window is\n%s", h.m.notice, h.plain())
+	}
+	if out := open(); !strings.Contains(out, "rm -rf cache/old") {
+		t.Errorf("the form:\n%s", out)
+	}
+	h.press("esc")
+	if out := open(); strings.Contains(out, "rm -rf cache/old") {
+		t.Errorf("the form still has it later:\n%s", out)
 	}
 }
 

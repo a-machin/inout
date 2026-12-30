@@ -318,3 +318,28 @@ func TestAGitCommitsBracketsArentABlank(t *testing.T) {
 		t.Errorf("blanks %v", got)
 	}
 }
+
+// What the user has taken up is what they had, so a session going back to the
+// one before is a change like any other.
+func TestASessionCantQuietlySwapWhatIsUsed(t *testing.T) {
+	s, _ := open(t)
+	c := save(t, s, Ask{Name: "Release", Text: "make old"})
+	save(t, s, Ask{Name: "Release", Text: "make new", Agent: true, By: "2A1", Replace: true})
+	if err := s.Used(c.ID, "make new", day); err != nil {
+		t.Fatal(err)
+	}
+	save(t, s, Ask{Name: "Release", Text: "make old", Agent: true, By: "2A1", Replace: true})
+	if got := only(t, s); !got.New || got.Was != "make new" || got.WasBy != "2A1" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSpacesAroundOneInTheFileGo(t *testing.T) {
+	s, path := open(t)
+	if err := os.WriteFile(path, []byte(`{"commands":[{"id":"c1","name":"A","text":" ls "}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := only(t, s); got.Text != "ls" {
+		t.Errorf("got %q", got.Text)
+	}
+}

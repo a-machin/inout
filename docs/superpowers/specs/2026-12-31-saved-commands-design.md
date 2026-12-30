@@ -19,11 +19,11 @@ It goes through what types a go's command (`typeAtPrompt`, [from a go's card to 
 - It's always a new shell. One that's open may have something half typed at its prompt.
 - The form has the whole command at its top. In a window too low for that, nothing is typed.
 - Enter with a blank still empty goes to the blank.
-- When it can't be typed, the form says why before enter is pressed. When the shell isn't ready in time, the form comes back with what was filled in.
+- When it can't be typed, the form says why before enter is pressed. When the shell isn't ready in time, the bottom bar says so. The form doesn't come back by itself, as the user may be typing in that shell, but it has what was filled in when they next open it.
 
 ## What an agent wrote
 
-A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first, and nothing is typed or copied until the form has been up for 0.4 seconds, as enter may have been pressed twice. An agent changes one that's there only with `--replace`. What the user had is shown and kept, also after they've used the new one, until they put it back or write their own. Agents remove none.
+A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first, and nothing is typed or copied until the form has been up for 0.4 seconds, as enter may have been pressed twice. An agent changes one that's there only with `--replace`. What the user had is shown and kept, also after they've used the new one, until they put it back or write their own. If a session changes it again after that, the one they last used is kept. Agents remove none.
 
 An agent can also write the file itself, as it can any file of the user's. Then nothing marks it. The user still sees all of it before it's typed or copied, as a palette row that cuts a command opens it, and they still have to enter it.
 

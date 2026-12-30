@@ -70,42 +70,59 @@ const secretInCommand = "this looks like it has a password or key in it, so it i
 // looked at.
 const askedFor = "\x01"
 
-// shellVariable is $TOKEN or ${TOKEN}.
-var shellVariable = regexp.MustCompile(`^\$(?:\w+|\{\w+\})`)
+var (
+	// shellVariable is $TOKEN or ${TOKEN}, and loudVariable one in capitals.
+	shellVariable = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$(?:\w+|\{\w+\})`) })
+	loudVariable  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$(?:[A-Z_][A-Z0-9_]*\b|\{[A-Z_][A-Z0-9_]*\})`) })
+	// shellRuns is $(a command), with no other in it.
+	shellRuns = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$\(([^()]*)\)`) })
+)
 
 // notSecret are values that give nothing away though what's beside them sounds
-// like it, each with what it becomes. The value has to end there: {env}abc is
+// like it, each with what it becomes. They're made when first needed. The value has to end there: {env}abc is
 // still looked at.
-var notSecret = []struct {
+var notSecret = sync.OnceValue(func() []harmless {
+	return []harmless{
+		{regexp.MustCompile(`://(?:` + askedFor + `:)?` + askedFor + `@`), "://"},
+		// A name and a value that's asked for: --token {t}, sam:{p}, "key": "{k}".
+		{regexp.MustCompile(`(?i)(?:\bauthorization[\\"']*: *[\\"']*[a-z]{3,10} +|[\w-]+[\\"']* *[:=] *|(?:^|\s)--?[\w-]+ +)[\\"']*` +
+			askedFor + `(?::` + askedFor + `)?[\\"']*($|[\s,;}@&|)])`), " - $1"},
+		{regexp.MustCompile(`(^|\s)-\w` + askedFor + `($|\s)`), "$1-$2"},
+		// Who signs in, with no password: ssh://git@host.
+		{regexp.MustCompile(`(?i)\b((?:ssh|git|sftp|postgres|postgresql|mysql)://)[a-z][\w.-]{0,19}@`), "$1"},
+		// What names a commit or an image.
+		{regexp.MustCompile(`(\bgit (?:show|log|diff|checkout|switch|branch|tag|merge|rebase|reset|revert|cherry-pick|rev-parse|worktree) (?:[^;&|]*\s)?)[0-9a-f]{40}($|[\s:^~.])`), "$1-$2"},
+		{regexp.MustCompile(`\bsha256:[0-9a-f]{64}\b`), "-"},
+		// A --key that's a column to sort by, or a file in a folder.
+		{regexp.MustCompile(`(\bsort (?:[^;&|]*\s)?)--key[= ]\d[\d.,a-z]{0,7}($|\s)`), "$1-$2"},
+		{regexp.MustCompile(`(^|\s)--key[= ](?:(?:[\w.-]+|` + askedFor + `)/)+(?:[\w.-]+\.[a-z0-9]{2,5}|` + askedFor + `(?:\.[a-z0-9]{2,5})?)($|\s)`), "$1-$2"},
+	}
+})
+
+// harmless is what gives nothing away, and what takes its place.
+type harmless struct {
 	find *regexp.Regexp
 	with string
-}{
-	// A name and a value that's asked for: --token {t}, sam:{p}, "key": "{k}".
-	{regexp.MustCompile(`(?i)(?:["']?[\w-]+["']? *[:=] *|(?:^|\s)--?[\w-]+ +)(?:(?:bearer|basic|token) +)?["']?` + askedFor + `["']?($|[\s,;}@"'&|)])`), " - $1"},
-	{regexp.MustCompile(`(^|\s)-\w` + askedFor + `($|\s)`), "$1-$2"},
-	// Who signs in, with no password: ssh://git@host.
-	{regexp.MustCompile(`(?i)\b((?:ssh|git|sftp|postgres|postgresql|mysql|redis|mongodb)://)[a-z][\w.-]{0,19}@`), "$1"},
-	{regexp.MustCompile(`://(?:` + askedFor + `:)?` + askedFor + `@`), "://"},
-	// What names a commit or an image.
-	{regexp.MustCompile(`(\bgit [^;&|]*\s)[0-9a-f]{40}($|[\s:^~.])`), "$1-$2"},
-	{regexp.MustCompile(`\bsha256:[0-9a-f]{64}\b`), "-"},
-	// A --key that's a column to sort by or a file.
-	{regexp.MustCompile(`(^|\s)--key[= ](?:\d[\d.,a-z]{0,7}|[\w./-]+\.[a-z]{2,5})($|\s)`), "$1-$2"},
 }
 
 // hasSecretIn reports whether a command looks like it has a password or key in
 // it. It's said to whoever saves it, so one that's wrong costs them a blank.
 func hasSecretIn(text string) bool {
 	text = withAsked(text)
-	for _, n := range notSecret {
-		text = n.find.ReplaceAllString(text, n.with)
+	for _, n := range notSecret() {
+		// Again while it finds more: one may end with the space the next needs.
+		for was := ""; was != text; {
+			was, text = text, n.find.ReplaceAllString(text, n.with)
+		}
 	}
 	text = strings.ReplaceAll(text, askedFor, "x")
 	return setupfile.Said(text) == setupfile.NotSaid || cleanSecrets(text) != text
 }
 
-// withAsked is text with askedFor in place of each blank, and for each variable where the
-// shell would put its value: not in single quotes.
+// withAsked is text with askedFor in place of each blank, and of each variable
+// and $(command) whose value the shell would put there. In single quotes it
+// wouldn't, but one in capitals after a space is for the shell at the other end
+// of an ssh.
 func withAsked(text string) string {
 	var blanks strings.Builder
 	for _, p := range savedcommands.Parts(text) {
@@ -127,8 +144,18 @@ func withAsked(text string) string {
 			single = !single
 		case c == '"' && !single:
 			double = !double
-		case c == '$' && !single:
-			if v := shellVariable.FindString(text[i:]); v != "" {
+		case c == '$':
+			v := ""
+			if single {
+				if text[i-1] == ' ' {
+					v = loudVariable().FindString(text[i:])
+				}
+			} else if m := shellRuns().FindStringSubmatch(text[i:]); m != nil && !hasSecretIn(m[1]) {
+				v = m[0]
+			} else {
+				v = shellVariable().FindString(text[i:])
+			}
+			if v != "" {
 				out.WriteString(askedFor)
 				i += len(v) - 1
 				continue
@@ -250,27 +277,27 @@ func (s *Server) commandRan(tab string, run shellmarks.Run) {
 const mostRan = 4
 
 var (
-	shellOperator = regexp.MustCompile(`[|&;<>]+`)
-	setsVariable  = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+	shellOperator = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[|&;<>]+`) })
+	setsVariables = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+`) })
 )
 
 // isCommand reports whether ran, a command's first words as its shell gives
 // them (zshenv), are those of typed. The shell leaves out any VAR=value in
 // front, and a cd that something follows.
 func isCommand(typed, ran string) bool {
-	words := func(s string) []string { return strings.Fields(shellOperator.ReplaceAllString(s, " $0 ")) }
-	t, r := words(typed), words(ran)
-	for len(t) > 0 {
-		if setsVariable.MatchString(t[0]) {
-			t = t[1:]
-			continue
+	words := func(s string) []string { return strings.Fields(shellOperator().ReplaceAllString(s, " $0 ")) }
+	for {
+		typed = strings.TrimSpace(setsVariables().ReplaceAllString(typed, ""))
+		_, then, more := strings.Cut(typed, "&&")
+		if _, after, ok := strings.Cut(typed, ";"); ok && (!more || len(after) > len(then)) {
+			then, more = after, true
 		}
-		next := slices.IndexFunc(t, func(w string) bool { return w == "&&" || w == ";" })
-		if t[0] != "cd" || next < 0 || next == len(t)-1 {
+		if !strings.HasPrefix(typed, "cd ") || !more || strings.TrimSpace(then) == "" {
 			break
 		}
-		t = t[next+1:]
+		typed = strings.TrimSpace(then)
 	}
+	t, r := words(typed), words(ran)
 	if len(r) == 0 || len(r) > len(t) || len(r) < mostRan && len(r) != len(t) {
 		return false
 	}
