@@ -1,0 +1,90 @@
+# One place for dev servers
+
+Each project has a list of the programs it needs running, such as its site. InOut starts each one once. A session that needs one asks for it and gets the one that's there, with its address and which folder and commit it runs from. Ash sees them in the sessions list, under SERVERS.
+
+The moment it's for: three sessions have each started their own copy of the site on three ports, the Mac is crawling, and nobody knows which one has the fix in it.
+
+Token use: one line as a session starts, only in a project with a list, at most 60 tokens on high and 25 on low. Nothing is typed into a session, no model is called and no turn is started. It's on the token-use list as "shorter".
+
+## The limits, set before building
+
+| What | Limit | How it's measured |
+|---|---|---|
+| InOut's own processor use with 3 servers up and nothing changing | no more than 0.1% of one processor over the same InOut with none | the server's processor time over 5 minutes each way, in a throwaway InOut |
+| `inout dev start web` when web is up, the whole command | half of them under 150 ms, none over 500 ms | 50 runs in the same throwaway InOut |
+| Text added to a session | 60 tokens on high, 25 on low, 0 with no list | characters divided by 4, for a list of three |
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `inout dev` | Lists the project's servers: whether each is up, where, from which folder and commit, and who started it |
+| `inout dev start web` | Gives the one that's running. If none is, starts it from the checkout the caller is in and waits until it answers, up to a minute |
+| `inout dev restart web` | Stops it and starts it from the checkout the caller is in |
+| `inout dev stop web` | Stops it |
+| `inout dev add web --port 5173 [--folder site] [--url http://...] -- npm run dev` | Puts it on the list, once Ash has said yes |
+| `inout dev remove web` | Takes it off the list, when it isn't running |
+
+`inout server` was taken: it runs InOut's own server.
+
+What `start` says when it's there already:
+
+```
+web is up at http://localhost:5173. It was running already, so nothing was started.
+It runs from ~/recipe-tags (branch tag-filter), started at commit 1a2b3c4 by 1B1 Tag filter.
+That isn't your checkout, which is ~/recipe (main), so your changes aren't in it.
+"inout dev restart web" would run it from yours. 1B1 Tag filter is using it, so the user would be asked first.
+```
+
+## How it works
+
+**The list** is `servers.json` in the project's folder, which InOut writes and anyone can read:
+
+```json
+{"servers": [{"name": "web", "command": ["npm", "run", "dev"], "folder": "site", "port": 5173}]}
+```
+
+`folder` is inside the checkout, unless it's a full path. `url` is for a site that isn't at `http://localhost:<port>`.
+
+**What Ash agreed to** is kept apart, in `dev-servers.json` in the state folder: each entry exactly as it was when he said yes. InOut starts an entry only when it's the same now. One that was changed in the file is put to him, with the command and folder, at the next start. That's a guard against a mistake, as InOut's other questions are, and not a wall: an agent with a shell runs as Ash.
+
+**The program** runs in an ordinary command tab at the end of the project, in a group called Servers, started by the user's shell so it finds what a shell of his would. The tab is how he reads its output and closes it. Its record says which server it is, so no session's own call counts as Ash's from there. It carries on while InOut restarts, as any tab does. If its program has gone when InOut comes back, it stays stopped rather than coming back as a shell.
+
+**One at a time.** Looking for a running one and starting one are done under one lock for each server, so two sessions asking at once get the same one. While InOut is still bringing tabs back after a restart, a server's tab counts as there.
+
+**A port that's taken.** If something InOut didn't start answers on the port, nothing is started. The answer says which program it is, its process id and its folder, where that can be told. Without this, many dev servers quietly take the next port, which is how the three copies come about.
+
+**Whether it's up.** With a port, it's up when something accepts a connection there. InOut looks once a second while it starts, for two minutes at most, and then only when someone asks. With no port, it's up while its program runs. When the program ends, InOut hears it from the tab and keeps the exit status and the last lines it wrote.
+
+**Who is using it** is every session that has asked for it since it started and is still open.
+
+**Who may stop or restart it**: any session in the project when no other is using it, and Ash always. Otherwise Ash is asked, and told who is using it.
+
+## What Ash sees
+
+In the sessions list, over SESSIONS, only for a project with a list:
+
+```
+SERVERS 2
+✓ web :5173              tag-filter
+  1a2b3c4, by 1B1 Tag filter
+✗ api                       stopped
+  exited with status 1
+```
+
+`✓` up, `◌` starting, `✗` stopped by itself, and no mark for one that isn't running. One that runs but doesn't answer says "not answering". The rows are only to read: its tab is under SESSIONS, in the group Servers.
+
+## Approaches
+
+1. **Each server in a command tab, with a list of its own** (this one). Starting, holding, output, closing and lasting through a restart are all there already.
+2. **A program held without a tab.** Nothing extra in the sessions list, but it needs its own way to save, find again, show and close it. More code for the same result.
+3. **A hook that refuses a session's own `npm run dev`.** The strongest at stopping duplicates, and a wrong match blocks real work. It needs 1 first, so it's stage 3.
+
+## Not in stage 1
+
+- **Stage 2:** one server for each worktree, for entries marked so, with InOut handing out the ports. `inout wait server web`. Enter on a server's row goes to its tab, and restart and stop from the row.
+- **Stage 3:** a session about to run a listed command itself is told of the one that's there.
+
+## Our calls
+
+They're in the plan, `C09-plan.md` in the project's folder, for Ash to change.
