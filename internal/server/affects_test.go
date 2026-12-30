@@ -159,3 +159,83 @@ func TestATitleIsNeverTakenForAKey(t *testing.T) {
 		t.Errorf("one called main was taken for the main agent: %q", got)
 	}
 }
+
+func recordsFor(rs ...store.TabRecord) []store.TabRecord {
+	for i := range rs {
+		if rs[i].Kind == "" {
+			rs[i].Kind = "claude"
+		}
+	}
+	return rs
+}
+
+// A post to one session by its id is for no other, whatever their keys.
+func TestAnIDReachesOneSession(t *testing.T) {
+	for what, rs := range map[string][]store.TabRecord{
+		"a workstream for a key":      recordsFor(store.TabRecord{ID: "t1", Key: "1B"}, store.TabRecord{ID: "t2", Key: "1B2"}),
+		"all for a key":               recordsFor(store.TabRecord{ID: "t1", Key: "all"}, store.TabRecord{ID: "t2", Key: "1B2"}),
+		"another's workstream, title": recordsFor(store.TabRecord{ID: "t1", Title: "docs"}, store.TabRecord{ID: "t2", Key: "docs1"}),
+	} {
+		names, _, none := addressed(rs, []string{"t1"})
+		if got := reached(rs, []string{"t1"}); !slices.Equal(got, []string{"t1"}) || slices.Contains(names, "all") || len(none) > 0 {
+			t.Errorf("%s: it's for %v as %v, none %v", what, got, names, none)
+		}
+	}
+	rs := recordsFor(store.TabRecord{ID: "t1", Key: "1B"}, store.TabRecord{ID: "t2", Key: "1B2"})
+	if got := laterFor(rs, []string{"t1"}); !slices.Equal(got, []string{"t1"}) {
+		t.Errorf("later is %v", got)
+	}
+}
+
+// Each name whoThereIs offers reaches the session it's offered for.
+func TestEveryNameOfferedWorks(t *testing.T) {
+	rs := recordsFor(store.TabRecord{ID: "t0", Title: "Me"}, store.TabRecord{ID: "t1", Title: "Docs", Name: "Icing"},
+		store.TabRecord{ID: "t2", Name: "Docs"}, store.TabRecord{ID: "t3", Title: "t1"}, store.TabRecord{ID: "t4", Key: "1B1"}, store.TabRecord{ID: "t5", Key: "all"})
+	who := whoThereIs(rs, "t0")
+	for _, want := range []string{`"Docs", `, `"t2" (Docs)`, `"t3" (t1)`, `"1B1"`, `"t5" (all)`} {
+		if !strings.Contains(who, want) {
+			t.Errorf("%s isn't in %s", want, who)
+		}
+	}
+}
+
+func TestLaterIsAmongThoseAffected(t *testing.T) {
+	rs := recordsFor(store.TabRecord{ID: "t1", Key: "1B1", Title: "Old"}, store.TabRecord{ID: "t2", Key: "1B2"},
+		store.TabRecord{ID: "t3", Title: "Wash"}, store.TabRecord{ID: "t4", Title: "Wash"})
+	for _, c := range []struct {
+		affects, later string
+		ok             bool
+	}{
+		{"1B", "1B", true}, {"1B", "1B2", true}, {"1B", "t2", true}, {"1B2", "1B", true}, {"t2", "1B", true}, {"Wash", "WASH", true}, {"9Z", "9Z", true},
+		{"1B", "1B1", false}, {"1B", "Old", false}, {"1B2", "t3", false}, {"9Z", "8Z", false},
+	} {
+		if err := laterNames(rs, []string{c.later}, []string{c.affects}); (err == nil) != c.ok {
+			t.Errorf("affects %s, later %s: %v", c.affects, c.later, err)
+		}
+	}
+}
+
+// One name twice is said once.
+func TestAffectsIsSaidOnce(t *testing.T) {
+	rs := recordsFor(store.TabRecord{ID: "t3", Title: "Wash"}, store.TabRecord{ID: "t4", Title: "Wash"}, store.TabRecord{ID: "t5", Title: "Dry"})
+	names, tabs, none := addressed(rs, []string{"Dry", "t5", "Wash", "wash"})
+	if !slices.Equal(tabs, []string{"t5"}) || !slices.Equal(none, []string{"Wash"}) || names[0] != "Dry" || names[1] != "Wash" {
+		t.Errorf("%v %v %v", names, tabs, none)
+	}
+}
+
+// A session with no key that's closed and reopened has another id, and is still
+// given what named it before.
+func TestAReopenedSessionWithNoKeyKeepsItsPosts(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	from, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	id, _ := keyless(t, ts, dir, "baker", "Baking", claude.Working)
+	postAffecting(t, srv, from, nil, "Baking")
+	old := ts.Get(id).Record
+	now, _ := keyless(t, ts, dir, "again", "Baking", claude.Working)
+	ts.update(now, func(r *store.TabRecord) bool { r.Created = old.Created; return true })
+	srv.reopened(Reopened{Tab: ts.Get(now), Was: id})
+	if got := srv.unseenPosts(now); len(got) != 1 {
+		t.Errorf("it has %d posts to be given", len(got))
+	}
+}

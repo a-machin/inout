@@ -88,6 +88,9 @@ type tabMarks struct {
 	Delivered []string `json:"delivered,omitempty"`
 	Woken     []string `json:"woken,omitempty"`
 	Held      []string `json:"held,omitempty"`
+	// Was is the ids the tab had before it was closed and reopened, which posts
+	// made until then name it by when it has no key.
+	Was []string `json:"was,omitempty"`
 }
 
 // forumFor is project's forum, opened the first time it is asked for.
@@ -294,7 +297,7 @@ func (s *Server) wakeWaiting(tab string) {
 		if p.From.Tab == tab || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !pf.isFor(r, p, newest) {
 			continue
 		}
-		if r.Key == "" && !p.Names(tab, "", false) {
+		if r.Key == "" && !pf.names(r, p, false) {
 			continue // to all, which isn't worth a turn
 		}
 		if pf.heldFor(tab, p.ID) && s.heldStill(r, p) {
@@ -815,7 +818,14 @@ func (pf *projectForum) isFor(r store.TabRecord, p work.Post, newest bool) bool 
 	if p.At < r.Created {
 		return false
 	}
-	return slices.Contains(p.Affects, "all") || p.Names(r.ID, r.Key, newest)
+	return slices.Contains(p.Affects, "all") || pf.names(r, p, newest)
+}
+
+// names is whether p names r, by an id it had before it was reopened too. pf.mu
+// must be held.
+func (pf *projectForum) names(r store.TabRecord, p work.Post, newest bool) bool {
+	m := pf.marks[r.ID]
+	return p.Names(r.ID, r.Key, newest) || m != nil && slices.ContainsFunc(m.Was, func(id string) bool { return slices.Contains(p.Tabs, id) })
 }
 
 // newestOnWorkstream is whether key, a session such as "1B2", is the newest

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/spend"
@@ -133,12 +134,18 @@ func (s *Server) lookAtHeldAgain() {
 	}
 }
 
-// laterNames checks that every name in later is one affects names, as one that
-// isn't is most likely a slip, and its session would be woken after all.
+// laterNames checks that every name in later is for sessions that affects names
+// too, as one that isn't is most likely a slip, and its session would be woken
+// after all.
 func laterNames(records []store.TabRecord, later, affects []string) error {
-	to := laterFor(records, affects)
-	for i, r := range laterFor(records, later) {
-		if l := later[i]; !slices.Contains(affects, l) && !slices.Contains(to, r) && !work.Names(to, r, true) {
+	named := reached(records, affects)
+	for _, l := range later {
+		to := reached(records, []string{l})
+		if len(to) > 0 && !slices.ContainsFunc(to, func(tab string) bool { return !slices.Contains(named, tab) }) {
+			continue
+		}
+		// One nobody has now is fine if affects has it as well.
+		if !slices.ContainsFunc(affects, func(a string) bool { return strings.EqualFold(a, l) }) {
 			return fmt.Errorf("later names %q, which isn't in affects: it's for those in affects with nothing to do about the post now", l)
 		}
 	}

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -22,35 +21,51 @@ const whoMost = 20
 // keyLike is a name that means a workstream or a session with that key.
 var keyLike = regexp.MustCompile(`^(?i:main|all|a|inout|[0-9]+[a-z]+[0-9]*)$`)
 
-// addressed is affects as a post keeps it: each tab's id or title as its key,
-// and one with no key by its title, with its tab in tabs. none is the names no
-// open session among records has, or more than one does.
+// addressed is affects as a post keeps it: each tab's id or title as its key, or
+// as its title with its tab in tabs. none is the names no open session among
+// records has, or more than one does.
 func addressed(records []store.TabRecord, affects []string) (names, tabs, none []string) {
+	add := func(to *[]string, name string) {
+		if !slices.Contains(*to, name) {
+			*to = append(*to, name)
+		}
+	}
 	for _, a := range affects {
 		if a == "" || a == "all" || hasKey(records, a) {
-			names = append(names, a)
+			add(&names, a)
 			continue
 		}
 		found := called(records, a)
 		if len(found) != 1 {
-			names, none = append(names, a), append(none, a)
+			add(&names, a)
+			if !slices.ContainsFunc(none, func(n string) bool { return strings.EqualFold(n, a) }) {
+				none = append(none, a)
+			}
 			continue
 		}
 		r := found[0]
 		name := sessionName(r)
-		if r.Key == "" {
-			tabs = append(tabs, r.ID)
-			if hasKey(records, name) { // it would reach that one too
-				name = r.ID
-			}
+		alone := !reachesOthers(records, name, r)
+		if !alone {
+			name = r.ID
 		}
-		names = append(names, name)
+		if r.Key == "" || !alone {
+			add(&tabs, r.ID)
+		}
+		add(&names, name)
 	}
 	return names, tabs, none
 }
 
+// reachesOthers is whether name, taken as a key, is for another session than r.
+func reachesOthers(records []store.TabRecord, name string, r store.TabRecord) bool {
+	return name == "all" || slices.ContainsFunc(records, func(o store.TabRecord) bool {
+		return o.ID != r.ID && o.Key != "" && work.Names([]string{name}, o.Key, true)
+	})
+}
+
 // laterFor is names with each tab's id or title as its key, or as its id when it
-// has none.
+// has none or its key is for others too.
 func laterFor(records []store.TabRecord, names []string) []string {
 	out := slices.Clone(names)
 	for i, a := range names {
@@ -58,7 +73,23 @@ func laterFor(records []store.TabRecord, names []string) []string {
 			continue
 		}
 		if found := called(records, a); len(found) == 1 {
-			out[i] = cmp.Or(found[0].Key, found[0].ID)
+			out[i] = found[0].ID
+			if key := found[0].Key; key != "" && !reachesOthers(records, key, found[0]) {
+				out[i] = key
+			}
+		}
+	}
+	return out
+}
+
+// reached is the tabs of the sessions among records that a post is for when it
+// affects names.
+func reached(records []store.TabRecord, names []string) (out []string) {
+	p := work.Post{}
+	p.Affects, p.Tabs, _ = addressed(records, names)
+	for _, r := range records {
+		if p.Names(r.ID, r.Key, newestOnWorkstream(records, r.Key)) {
+			out = append(out, r.ID)
 		}
 	}
 	return out
@@ -68,7 +99,7 @@ func laterFor(records []store.TabRecord, names []string) []string {
 // a workstream with one open ("1B").
 func hasKey(records []store.TabRecord, a string) bool {
 	return slices.ContainsFunc(records, func(r store.TabRecord) bool {
-		return r.Key != "" && work.Names([]string{a}, r.Key, true)
+		return r.Key != "" && !r.Closing && work.Names([]string{a}, r.Key, true)
 	})
 }
 
@@ -156,7 +187,7 @@ func whoThereIs(records []store.TabRecord, from string) string {
 		}
 		name := sessionName(r)
 		says := fmt.Sprintf("%q", name)
-		if r.Key == "" && (hasKey(records, name) || len(called(records, name)) != 1) {
+		if to := reached(records, []string{name}); len(to) != 1 || to[0] != r.ID {
 			says = fmt.Sprintf("%q (%s)", r.ID, name)
 		}
 		out = append(out, says)

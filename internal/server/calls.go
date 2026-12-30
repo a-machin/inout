@@ -350,10 +350,10 @@ func (s *Server) registerMCPCalls() {
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
-		if err := laterNames(projectRecords(s.tabs.List(), target.ID), a.Later, a.Affects); err != nil {
+		records := projectRecords(s.tabs.List(), target.ID)
+		if err := laterNames(records, a.Later, a.Affects); err != nil {
 			return nil, err
 		}
-		records := projectRecords(s.tabs.List(), target.ID)
 		affects, tabs, none := addressed(records, a.Affects)
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
 			Kind: a.Kind, Text: a.Text, Affects: affects, Tabs: tabs, ReplyTo: a.ReplyTo, Later: laterFor(records, a.Later),
