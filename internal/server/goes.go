@@ -153,6 +153,15 @@ func (s *Server) together(a, b string) bool {
 	})
 }
 
+// isGoFolder reports whether dir is a go's, which is saved with links resolved.
+func (s *Server) isGoFolder(dir string) bool {
+	s.goes.mu.Lock()
+	defer s.goes.mu.Unlock()
+	return slices.ContainsFunc(s.goes.sets, func(x *goSet) bool {
+		return slices.ContainsFunc(x.Goes, func(r goRow) bool { return r.Dir == dir })
+	})
+}
+
 // goTab is the open session of r: the one it started in, else one in its
 // folder, as a closed one that's opened again is another tab.
 func (s *Server) goTab(r goRow) *Tab {
@@ -698,6 +707,11 @@ func lastReply(r conversation.Reader, path string) (text string, last bool, err 
 // can shorten it.
 var promptWait = 5 * time.Second
 
+// readWait is how long after a command is typed for the user their keys in that
+// shell do nothing, so an enter already on its way can't run what they haven't
+// seen.
+const readWait = 500 * time.Millisecond
+
 // shellReady reports whether t's program is a shell waiting at its prompt, and
 // not something its start-up files put in its place, such as tmux.
 func shellReady(t *Tab) bool {
@@ -716,23 +730,24 @@ func shellReady(t *Tab) bool {
 func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 	s := c.srv
 	if !goes.Typable(command) {
-		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as it has something in it that can't be shown"})
+		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "Its command wasn't typed, as only plain characters are, and no !"})
 		return
 	}
 	not := func(why string) {
 		c.send(protocol.Message{Type: protocol.TypeInfo, ID: ask, Tab: tab, Text: "This wasn't typed, as " + why + ": " + command})
 	}
-	theirs := func(t *Tab) bool { return t.Record.Draft || !t.Typed.IsZero() }
+	// Any key counts, an enter on its own too.
+	theirs := func(t *Tab) bool { return t.Record.Draft || !t.Typed.IsZero() || !t.Keyed.IsZero() }
 	for by := time.Now().Add(promptWait); ; {
 		t := s.tabs.Get(tab)
 		switch {
 		case t == nil:
 			return // it has closed
 		case theirs(t):
-			not("you had typed something")
+			not("you had pressed a key")
 			return
 		case shellReady(t):
-			if sameplace.Real(liveCwd(t)) != sameplace.Real(dir) {
+			if sameplace.Real(liveCwd(t)) != dir || sameplace.Real(dir) != dir { // the folder as it was saved, and no link
 				not("the shell started in another folder")
 			} else if !s.input(tab, "text from Claude", func(in *tabInput) {
 				// The keys come this way too, and some may have come since.
@@ -742,6 +757,8 @@ func (c *client) typeAtPrompt(ask, tab, dir, command string) {
 					not("the shell was in use by then")
 				} else if _, err := in.typeText(s, command, false); err != nil {
 					not("it " + err.Error())
+				} else {
+					in.quiet = time.Now().Add(readWait)
 				}
 			}) {
 				not(notTakingInput)

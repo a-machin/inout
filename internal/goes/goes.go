@@ -258,13 +258,14 @@ func Run(reply string) (command, rest string) {
 }
 
 // Typable reports whether command can be shown and typed in a shell as it is.
-// A session wrote it, so anything that could enter it, act on the terminal or
-// not be seen in it refuses the whole of it: a line break, a control character,
-// one that draws as nothing or like a space, or one that joins another.
+// A session wrote it, so what the user reads has to be what their enter runs.
+// Only the characters of a plain keyboard are let through, which leaves out all
+// that could enter it, act on the terminal, or draw as nothing or as something
+// else. With a ! in it, or a ^ in front, a shell runs something from its history
+// instead.
 func Typable(command string) bool {
-	return command != "" && len([]rune(command)) <= maxRun && !strings.ContainsFunc(command, func(r rune) bool {
-		return !unicode.IsPrint(r) || r == unicode.ReplacementChar || r == '\u2800' || unicode.Is(unicode.M, r) ||
-			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return command != "" && len(command) <= maxRun && command[0] != '^' && !strings.ContainsFunc(command, func(r rune) bool {
+		return r < ' ' || r > '~' || r == '!'
 	})
 }
 

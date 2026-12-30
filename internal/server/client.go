@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
@@ -508,6 +509,10 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Kind == "shell" && m.Cwd != "" && !there(m.Cwd) {
 			c.fail(m.ID, "That folder has been taken away") // and not one in the home folder
+			return true
+		}
+		if m.Kind == "shell" && c.srv.isGoFolder(m.Cwd) && sameplace.Real(m.Cwd) != m.Cwd {
+			c.fail(m.ID, "That folder is now a link to another, so no shell was opened in it")
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
@@ -1119,6 +1124,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	queued := c.srv.input(id, what, func(in *tabInput) {
 		if !in.untilStarted(c.srv, typed) {
 			return
+		}
+		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
+			return // pressed before they can have read what was typed for them
 		}
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)

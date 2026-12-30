@@ -710,6 +710,7 @@ type tabInput struct {
 	// Only the goroutine touches these.
 	term       *term.Term // the Term the size is for
 	cols, rows int        // 0×0 for a Term not yet sized: Attach sizes only the emulator, not the pty
+	quiet      time.Time  // keys and pastes from before this are dropped (typeAtPrompt)
 }
 
 // newServer makes the server for tabs. build is the server's build, told to

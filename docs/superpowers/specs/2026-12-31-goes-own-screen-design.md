@@ -13,11 +13,13 @@ So seeing three goes is `s`, `enter`, look, `prefix G`, `→`, `s`, `enter`. Pre
 
 ## How the command is known
 
-Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line, without control or invisible characters, 200 characters at most. One that isn't like that is refused whole and stays in the reply, and so is a command in backticks with words after it. Any other words on that line are taken as part of the command, as the card shows. A reply with no such line gives a plain shell.
+Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line of printable ASCII, 200 characters at most, with no `!` in it and no `^` in front, as a shell can turn those into something from its history. One that isn't like that is refused whole and stays in the reply, and so is a command in backticks with words after it. Any other words on that line are taken as part of the command, as the card shows. A reply with no such line gives a plain shell.
 
-The window sends the command with its ask for the shell, so what's typed is what the card showed. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've typed something first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card hasn't shown all of it, as in a low window.
+The window sends the command with its ask for the shell, so what's typed is what the card showed. If the reply has given another since the card was drawn, nothing opens, and the card shows the new one first. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've pressed any key first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card hasn't shown all of it, as in a low window.
 
-InOut never enters it. There's no setting for that.
+InOut never enters it. There's no setting for that. An `enter` pressed early can't run it unread either: keys pressed while the shell is coming are left out, and for half a second after the command is typed keys and pastes do nothing in that shell.
+
+The folder has to be the one that was saved when the go started. If it has become a link to another, no shell opens, and nothing is typed. `s` never goes to a shell that a session opened, as what's at its prompt is that session's.
 
 Token use: nothing unasked. About 25 tokens more go into each session of a set, which only you start or say yes to. No other session gets a word. Low changes nothing, as with the rest of a set.
 
@@ -37,6 +39,9 @@ Token use: nothing unasked. About 25 tokens more go into each session of a set, 
 3. **No live screen inside a finished card.** `enter` shows all of it, and a card is a third of the width. A working go's card has the end of its screen already.
 4. **The way back is the key there already is**, `prefix G`, not a new one. Every direct key InOut takes is one no program in a tab can have. For a single press, give `go-back` one in the settings.
 5. **Nothing here starts a set**, or makes one easier to start.
+
+6. **Printable ASCII only.** It leaves out every character that draws as nothing or like another. The price is that a command with an accented file name isn't typed.
+7. **No question about what the command then does.** It's your shell and your `enter`, as in any shell of yours, so a script run there can do what you can, InOut's settings included.
 
 ## Known limits
 

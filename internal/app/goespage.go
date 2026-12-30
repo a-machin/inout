@@ -30,7 +30,8 @@ type goesPage struct {
 	end    int // the furthest that goes
 	states string
 	spots  []goesSpot     // what can be clicked, as last drawn
-	whole  map[int]string // each go's command, when its card had room for all of it
+	drawn  map[int]string // each go's command, as its card last had it
+	whole  map[int]bool   // and whether the card had room for all of it
 }
 
 // goesSpot is a button, or a card, n being its go.
@@ -289,7 +290,11 @@ func (p *goesPage) shell(m *Model, i int) tea.Cmd {
 		}
 		return cmd
 	}
-	if run != "" && p.whole[i] != run {
+	if run != "" && p.drawn[i] != run {
+		m.notice = "Its command has only just come. Read it on the card, then press s again"
+		return nil
+	}
+	if run != "" && !p.whole[i] {
 		run, m.notice = "", "Its command wasn't typed, as its card hasn't shown all of it. A taller window has room"
 	}
 	// Beside its session or, with that closed, another of the set's, so it's in
@@ -325,6 +330,17 @@ func (m *Model) goShellCame(ask, tab string) {
 	}
 }
 
+// forGosCommand reports whether message ask is for a shell that will have a go's
+// command typed in it.
+func (m *Model) forGosCommand(ask string) bool {
+	for _, s := range m.goShells {
+		if ask != "" && s.ask == ask && s.run != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // goNotTyped notes that the command sent with message ask wasn't typed.
 func (m *Model) goNotTyped(ask string) {
 	for dir, s := range m.goShells {
@@ -335,15 +351,16 @@ func (m *Model) goNotTyped(ask string) {
 	}
 }
 
-// goShell is g's open shell: the one opened from its card, else any in its
-// folder.
+// goShell is g's open shell: the one opened from its card, else one in its
+// folder. One that a session opened isn't it: what's at its prompt is that
+// session's, and the user would take it for the card's command.
 func (m *Model) goShell(g protocol.Go) (protocol.TabInfo, bool) {
 	if s := m.goShells[g.Dir]; s.tab != "" {
 		if i := tabIndex(m.allTabs, s.tab); i >= 0 {
 			return m.allTabs[i], true
 		}
 	}
-	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return m.isGoShell(t, g) }); i >= 0 {
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return !t.ByAgent && m.isGoShell(t, g) }); i >= 0 {
 		return m.allTabs[i], true
 	}
 	return protocol.TabInfo{}, false
@@ -548,7 +565,7 @@ func (p *goesPage) HoverAt(m *Model, x, y int) hoverSpot {
 }
 
 func (p *goesPage) View(m *Model, w, h int) string {
-	p.spots, p.whole = nil, map[int]string{}
+	p.spots, p.drawn, p.whole = nil, map[int]string{}, map[int]bool{}
 	inner, room := max(w-2, 1), max(h-2, 1)
 	muted, text := lipgloss.NewStyle().Foreground(m.theme.Muted), lipgloss.NewStyle().Foreground(m.theme.Text)
 	frame := func(body []string) string {
@@ -712,9 +729,7 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		most = max(most, len(runs(one)))
 	}
 	run := runs(g)
-	if len(head)+len(run)+2 <= h { // with the frame
-		p.whole[i] = goRun(g)
-	}
+	p.drawn[i], p.whole[i] = goRun(g), len(head)+len(run)+2 <= h // with the frame
 	for j := range most {
 		line := ""
 		if j < len(run) {

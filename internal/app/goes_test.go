@@ -267,6 +267,7 @@ func TestAShellInAGosFolder(t *testing.T) {
 	// The card has another command by now, which isn't the one at the prompt.
 	h.m.do(keys.Return)
 	h.m.goSets[0].Goes[0].Run = "make new"
+	h.plain()
 	h.press("s")
 	if !strings.Contains(h.m.notice, "wasn't typed in it: make new") {
 		t.Errorf("with another command it says %q", h.m.notice)
@@ -291,14 +292,85 @@ func TestLowCards(t *testing.T) {
 			t.Errorf("%d high: buttons drawn %v, clickable %v", height, drawn, button)
 		}
 		for i, end := range []string{"--demo", "END"} {
-			if drawn, whole := strings.Contains(out, end), p.whole[i] != ""; drawn != whole {
+			if drawn, whole := strings.Contains(out, end), p.whole[i]; drawn != whole {
 				t.Errorf("%d high: all of command %d drawn %v, taken as %v", height, i+1, drawn, whole)
 			}
 		}
-		some, none = some || p.whole[1] != "", none || p.whole[1] == ""
+		some, none = some || p.whole[1], none || !p.whole[1]
 	}
 	if !some || !none {
 		t.Error("no height had it cut, or none had it whole")
+	}
+}
+
+// newShells is the shells the window has asked for.
+func newShells(h *harness) (out []protocol.Message) {
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// s goes by the command the card showed: with another come since, the card shows
+// that one first.
+func TestSTypesOnlyWhatTheCardShowed(t *testing.T) {
+	h := goesWindow(t)
+	h.plain()
+	h.srv.take()
+	h.m.goSets[0].Goes[0].Run = "make other"
+	h.press("s")
+	if got := newShells(h); len(got) != 0 || h.m.goesUp() == nil || !strings.Contains(h.m.notice, "only just come") {
+		t.Fatalf("it asked %+v and says %q", got, h.m.notice)
+	}
+	if !strings.Contains(h.plain(), "make other") {
+		t.Error("the card doesn't show the new one")
+	}
+	h.press("s")
+	if got := newShells(h); len(got) != 1 || got[0].Text != "make other" {
+		t.Errorf("then it asked %+v", got)
+	}
+}
+
+// A shell a session opened in the go's folder may have its words at the prompt,
+// so s opens another.
+func TestSLeavesASessionsShellAlone(t *testing.T) {
+	h := goesWindow(t)
+	shell := goShellTab("1")
+	shell.ByAgent = true
+	h.tabs(overviewProjects, append(goTabs(), shell), "o")
+	h.plain()
+	h.srv.take()
+	h.press("s")
+	if got := newShells(h); len(got) != 1 || h.m.focused == "shell1" {
+		t.Errorf("it asked %+v and is on %s", got, h.m.focused)
+	}
+}
+
+// What's pressed while the shell is coming isn't sent on to it, where an enter
+// would run the command as it's typed.
+func TestKeysBeforeAGosShellAreLeftOut(t *testing.T) {
+	for _, run := range []string{"make demo", ""} {
+		h := goesWindow(t)
+		h.m.goSets[0].Goes[0].Run = run
+		h.plain()
+		h.srv.take()
+		h.press("s")
+		ask := newShells(h)[0].ID
+		h.press("enter")
+		h.update(tea.PasteMsg{Content: "ls"})
+		h.tabs(overviewProjects, append(goTabs(), goShellTab("1")), "shell1")
+		h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "shell1"})
+		sent := 0
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
+				sent++
+			}
+		}
+		if want := map[bool]int{true: 0, false: 2}[run != ""]; sent != want {
+			t.Errorf("with command %q, %d were sent on, not %d", run, sent, want)
+		}
 	}
 }
 

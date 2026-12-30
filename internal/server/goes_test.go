@@ -537,8 +537,9 @@ func goShell(t *testing.T, rc string) (srv *Server, ts *Tabs, c *testClient, dir
 	cfg := ts.cfg()
 	cfg.Shell = zsh
 	ts.setSettings(cfg)
-	dir = filepath.Join(home, "recipes-go-1")
+	dir = filepath.Join(sameplace.Real(home), "recipes-go-1")
 	must(t, os.Mkdir(dir, 0o700))
+	srv.goes.sets = []*goSet{{ID: "s1", Goes: []goRow{{Dir: dir}}}}
 	c = windowOn(t, srv, ids["x"])
 	open = func(text string) *Tab {
 		t.Helper()
@@ -557,12 +558,73 @@ func TestAGosCommandIsTypedAndNotRun(t *testing.T) {
 	eventually(t, busy, "the command to be typed", func() bool {
 		return strings.Contains(lastLines(ts.Get(tab.Record.ID).Term, 24), "ready> touch made")
 	})
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(readWait + 100*time.Millisecond)
 	if there(filepath.Join(dir, "made")) {
 		t.Fatal("it ran by itself")
 	}
 	ts.Get(tab.Record.ID).Term.SendKey(uv.Key{Code: uv.KeyEnter})
 	eventually(t, busy, "enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
+}
+
+// An enter pressed before the command could be read runs nothing: not one that's
+// there first, nor any while the command has only just been typed.
+func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
+	enter := &protocol.Key{Code: uv.KeyEnter}
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\n")
+	id := open("touch made").Record.ID
+	for by := time.Now().Add(busy); !strings.Contains(lastLines(ts.Get(id).Term, 24), "touch made"); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(by) {
+			t.Fatal("it wasn't typed")
+		}
+	}
+	for range 5 {
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	}
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "\r"})
+	time.Sleep(readWait + 200*time.Millisecond)
+	if there(filepath.Join(dir, "made")) {
+		t.Fatal("an enter as it was typed ran it")
+	}
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: enter})
+	eventually(t, busy, "a later enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
+}
+
+func TestAnEnterBeforeAGosCommandKeepsItOut(t *testing.T) {
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\n")
+	id := open("touch made").Record.ID
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: uv.KeyEnter}})
+	c.next("why not", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "pressed a key")
+	})
+	time.Sleep(1500 * time.Millisecond)
+	if got := lastLines(ts.Get(id).Term, 24); strings.Contains(got, "touch") || there(filepath.Join(dir, "made")) {
+		t.Errorf("it was typed:\n%s", got)
+	}
+}
+
+// A go's folder that has become a link to another gets no shell, and no command
+// if that happens while the shell starts.
+func TestNoShellForAGoWhoseFolderIsALink(t *testing.T) {
+	_, ts, c, dir, open := goShell(t, "PROMPT='ready> '\nsleep 1\n")
+	other := filepath.Join(filepath.Dir(dir), "recipes")
+	must(t, os.Mkdir(other, 0o700))
+	id := open("touch made").Record.ID
+	must(t, os.Rename(dir, dir+"-was"))
+	must(t, os.Symlink(other, dir))
+	c.next("why not", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.ID == "new-1" && strings.Contains(m.Text, "another folder")
+	})
+	if got := lastLines(ts.Get(id).Term, 24); strings.Contains(got, "touch") {
+		t.Errorf("it was typed:\n%s", got)
+	}
+	n := len(ts.List())
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-2", Kind: "shell", Cwd: dir, Text: "touch made"})
+	c.next("the refusal", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeError && strings.Contains(m.Text, "a link to another")
+	})
+	if len(ts.List()) != n {
+		t.Error("a shell opened")
+	}
 }
 
 // What could enter it or hide something in it isn't typed, whoever sends it.
