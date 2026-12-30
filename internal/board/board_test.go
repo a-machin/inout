@@ -674,7 +674,7 @@ func TestRefusedByWhoAsks(t *testing.T) {
 	if _, err := b.Delete(c.ID, refuse, t0); err != no {
 		t.Errorf("delete: %v", err)
 	}
-	if _, err := b.MoveTo(to, c.ID, "one", "", refuse, t0); err != no {
+	if _, err := b.MoveTo(to, c.ID, "one", "", "", refuse, t0); err != no {
 		t.Errorf("move: %v", err)
 	}
 	if cards, _ := b.List("", ""); len(cards) != 1 {

@@ -67,8 +67,9 @@ func LastChange(cards []Card) int64 {
 // was called on b, project's board. Keys are a project's own, so whoever was
 // on it is taken off, unless that is the user and it doesn't go back to todo, and its adder's key says which
 // project it is from. It is written to to before it is taken off b, so a stop
-// between the two leaves two of it and never none. may is as for Delete.
-func (b *Board) MoveTo(to *Board, id, project, column string, may func(Card) error, now time.Time) (Card, error) {
+// between the two leaves two of it and never none. A move to
+// doing puts mover on it when nobody is, as Update does. may is as for Delete.
+func (b *Board) MoveTo(to *Board, id, project, column, mover string, may func(Card) error, now time.Time) (Card, error) {
 	if b.path == to.path {
 		return Card{}, errors.New("the card is on that board already")
 	}
