@@ -861,7 +861,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 
 | At the right | Means |
 | --- | --- |
-| `●` | Claude needs you: a permission prompt or a question. Typing in the tab sets it back to working, unless it [asked in its reply](#a-question-in-a-reply) |
+| `●` | Claude needs you: a permission prompt or a question. It shows as soon as the prompt does and goes once it's answered. A Claude Code too old to say so itself shows about six seconds after the prompt, and typing in its tab sets it back to working. One that [asked in its reply](#a-question-in-a-reply) waits for your answer there |
 | `◌4m` | Working, and for how long |
 | `✗` | Stopped part way through: a request failed or it reached a usage limit. The Session block says which (`✗ stopped: usage limit until 9pm`) |
 | `‖` | Paused: you stopped it with `esc` |

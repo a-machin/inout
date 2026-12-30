@@ -2,7 +2,8 @@ package server
 
 // This file is what an agent other than Claude says it's doing: the signal it
 // prints (internal/progstatus) and inout report. Claude says so through its
-// hooks (claude.go), and what it prints is never taken.
+// hooks (claude.go), and only one thing is taken from what it prints: that a box
+// is up which only the user can answer, and that it's gone (see boxLocked).
 
 import (
 	"cmp"
@@ -244,6 +245,8 @@ func (ts *Tabs) readSignal(id string) {
 	if quiet {
 		return // as nearly always: every print comes here, and say copies the record
 	}
+	var box *boxNews
+	defer func() { ts.tellBox(id, box) }()
 	ts.say(id, func(e *entry) []claudeNews {
 		if e.tab.Term != tm {
 			return nil
@@ -252,6 +255,7 @@ func (ts *Tabs) readSignal(id string) {
 		if s.Seq > e.signal.Seq { // else another reader got a later one first
 			e.signal = s
 			e.sayLocked()
+			box = e.boxLocked(time.Now())
 		}
 		now := e.tab.Record.Said
 		if len(ends) > 0 {
@@ -281,6 +285,56 @@ func (ts *Tabs) readSignal(id string) {
 		}
 		return news
 	})
+}
+
+// claudeApp is what Claude calls itself in what it prints.
+const claudeApp = "claude-code"
+
+// boxNews is a Claude's box having gone up or away: the tab's record then, and
+// whether the user is told.
+type boxNews struct {
+	after store.TabRecord
+	was   claude.State
+	news  bool
+}
+
+// boxLocked takes from what e's Claude prints whether a box of its is up. It's
+// nil when that changes nothing. A Claude whose hooks haven't come is left to
+// what's read off its screen. ts.mu must be held.
+func (e *entry) boxLocked(now time.Time) *boxNews {
+	c, st := e.tab.Record.Claude, e.signal.Status
+	if c == nil || c.PID == 0 || st.From.App != claudeApp || st.From.Replayed {
+		return nil
+	}
+	b := boxNews{was: c.State}
+	next := *c
+	if st.State == progstatus.Blocked {
+		asks := "" // permission, which Claude gives the whole command for
+		if st.From.Kind != progstatus.Permission {
+			asks = cmp.Or(strings.TrimPrefix(shownText(st.From.Msg), "answer: "), wants[st.From.Kind], "Claude is waiting")
+		}
+		if next, b.news = c.BoxUp(asks, now); !b.news {
+			return nil
+		}
+	} else if next = c.BoxGone(now); next.State == c.State {
+		return nil
+	}
+	e.tab.Record.Claude = &next
+	b.after = cloneRecord(e.tab.Record)
+	return &b
+}
+
+// tellBox tells whoever follows tab id's Claude of b, as its hooks do.
+func (ts *Tabs) tellBox(id string, b *boxNews) {
+	if b == nil {
+		return
+	}
+	ts.events.push(Event{EventChanged, id})
+	ts.markDirty()
+	ts.tellHook(id, claude.Event{}, b.after, b.was)
+	if b.news {
+		ts.tell(id, newsNeedsYou, b.after)
+	}
 }
 
 // sayLocked works out e's Said again. ts.mu must be held.
@@ -499,15 +553,14 @@ func (ts *Tabs) forgetSaid(id string) {
 	})
 }
 
-// claudeWent is for a tab whose Claude has ended: what that printed was never
-// taken, and mustn't be now. Programs in the shell left there may report.
+// claudeWent is for a tab whose Claude has ended: what that printed was taken
+// only for its boxes, and mustn't show now. Programs in the shell left there may report.
 func (ts *Tabs) claudeWent(id string) {
 	tab := ts.Get(id)
 	if tab == nil || tab.Term == nil || claudesTab(tab.Record) {
 		return
 	}
 	ts.forgetSaid(id)
-	tab.Term.AnswerSignal(true)
 }
 
 // reportArgs is what inout report sends.

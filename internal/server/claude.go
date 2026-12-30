@@ -424,12 +424,13 @@ func cloneRecord(r store.TabRecord) store.TabRecord {
 	return r
 }
 
-// Answered is a key typed in tab id: a Claude that needed A is working again.
+// Answered is a key typed in tab id: a Claude that needed A is working again,
+// unless it says itself that its box is still up, as after an arrow.
 func (ts *Tabs) Answered(id string) {
 	var after store.TabRecord
 	answered := false
 	ts.update(id, func(r *store.TabRecord) bool {
-		if r.Claude == nil || r.Claude.State != claude.NeedsYou || r.Claude.AtStart {
+		if r.Claude == nil || r.Claude.State != claude.NeedsYou || r.Claude.AtStart || r.Claude.Box {
 			return false
 		}
 		s := claude.Answered(*r.Claude, time.Now())

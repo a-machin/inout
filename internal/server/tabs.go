@@ -1080,11 +1080,11 @@ func (ts *Tabs) started(e *entry) {
 	ts.mu.Lock()
 	c := e.tab.Record.Claude // a hook may already be writing it
 	running := c != nil && c.PID != 0 || e.tab.Record.Kind == "claude"
-	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
+	tm := e.tab.Term
 	ts.mu.Unlock()
 	ts.programs.note(tm)
 	if tm != nil {
-		tm.AnswerSignal(!claudes)
+		tm.AnswerSignal(true)
 	}
 	if running {
 		ts.checkClaudes() // reattached after a restart with its Claude running, or one whose hooks may be lost
@@ -2306,7 +2306,6 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched bool) bool {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	claudes := false
 	if e != nil {
 		// Keep anything changed meanwhile (a rename, a move, a hook from
 		// its Claude); take what now runs. A program started again is a new
@@ -2334,8 +2333,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		}
 		e.tab.Term, e.redrawn = tm, time.Now()
 		e.signal, e.ranSeq = term.Signal{}, 0 // tm has the saved output to read them from again
-		claudes = claudesTab(*r)
-		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
+		e.tab.Gen++                           // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
@@ -2351,7 +2349,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		return false
 	}
 	ts.programs.note(tm)
-	tm.AnswerSignal(!claudes)
+	tm.AnswerSignal(true)
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
 	return true
