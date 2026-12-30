@@ -405,6 +405,7 @@ func (m *Model) barPress(x int) tea.Cmd {
 	if h, ok := m.hintAt(x); ok {
 		before, was, _ := m.barParts()
 		cmd := m.runHint(h)
+		m.pressed.keyed = false // its key is this click's own
 		if lead, hints, _ := m.barParts(); lead != before || !slices.Equal(hints, was) {
 			m.barChanged = m.now()
 		}

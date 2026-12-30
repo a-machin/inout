@@ -214,9 +214,10 @@ type Model struct {
 	popupShown bool // the key popup is up
 	confirm    *confirmation
 	clickedAt  time.Time // when a click last answered a y/n question
-	pressedAt  time.Time // when the mouse's button last went down
 	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
 	pressed    lastPress // the mouse's last press (changedUnder)
+	entered    lastEnter // the last enter (answersUnread)
+	undrawn    bool      // something has come since the canvas was drawn
 	input      *Input    // the rename field
 	renaming   string    // the tab being renamed
 
@@ -494,6 +495,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Whatever the message was (a key, a click, the server), tell the
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
+		m.undrawn = true
 		m.selectionMoved()
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
@@ -791,6 +793,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
+		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
@@ -1215,10 +1218,11 @@ func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.p
 // the time it has been at it goes up.
 type workingTickMsg struct{}
 
-// anyWorking reports whether some tab's Claude is working.
+// anyWorking reports whether some tab's Claude is working, or a command in a
+// shell that says for how long.
 func (m *Model) anyWorking() bool {
 	for _, tab := range m.allTabs {
-		if tab.State == "working" {
+		if tab.State == "working" || shellRunning(tab) {
 			return true
 		}
 	}

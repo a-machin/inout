@@ -462,8 +462,12 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 	rows := make([]listRow, len(tabs))
 	for i, t := range tabs {
 		sym, state := stateRight(t, now)
+		name := tabLabel(t) + ranBefore(t)
+		if run := shellRun(t); run != nil {
+			name, state = shellRow(t, run, state, now)
+		}
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
-			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
+			Left: name, Right: sessionRight(m, t, state), Selectable: true,
 			Purple: wantsYou(sym), Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1

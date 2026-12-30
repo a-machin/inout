@@ -96,7 +96,10 @@ type palItem struct {
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
 	recent bool // listed under RECENT
-	page   bool // an open tab with no session row: a main agent, a forum
+	page   bool // a tab with no session row: a main agent, a forum
+	// opens is "forum", "board" or "notes" for one of those, in a split's list.
+	// It's open when it has a tab.
+	opens string
 	// For a found session: the id its tab had if it's closed, its Claude
 	// conversation, and what was said, on a line of its own ("" for none).
 	closed, session, said string
@@ -841,7 +844,7 @@ func (m *Model) paletteKeep(held heldRow) {
 	}
 	res, was := m.paletteResults(), held.it
 	at := slices.IndexFunc(res, func(it palItem) bool {
-		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action &&
+		return it.kind == was.kind && it.project == was.project && it.opens == was.opens && (it.tabID == was.tabID || it.opens != "") && it.action == was.action &&
 			it.closed == was.closed && it.session == was.session && it.setting == was.setting && it.choice == was.choice
 	})
 	if at < 0 {
@@ -910,9 +913,6 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	k := msg.String()
 	before := p.input.Value()
 	res := m.paletteResults()
-	if p.choosing != nil && k != "enter" {
-		p.choosing.at = time.Time{} // whoever moves has read them
-	}
 	switch {
 	case p.choosing != nil && (k == openOnlyKey || k == closedOnlyKey || k == typedKey || k == "tab" || k == "shift+tab"):
 	case k == openOnlyKey:
@@ -945,9 +945,6 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		switch p.input.Feed(k, msg.Text) {
 		case Accepted:
-			if p.choosing.tooSoon(m.now()) {
-				return true, nil
-			}
 			return true, m.paletteAccept(res)
 		case Cancelled:
 			if p.choosing != nil {
@@ -1098,14 +1095,14 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.goToChanges(it.project)
 	case palSettings:
 		return m.openProjectSettings(it.project)
-	case palOpened:
-		return m.awayFromHere(m.goToOpened)
 	case palSetting:
 		return m.openPlaceOn(it.setting, true)
 	case palShortcuts:
 		return m.openPlaceOn(settingRow{key: "keys"}.id(), false)
 	case palChoice:
 		m.paletteChose(choosing.row, it.choice)
+	case palOpened:
+		return m.awayFromHere(m.goToOpened)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

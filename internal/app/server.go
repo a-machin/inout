@@ -230,6 +230,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
+	case protocol.TypeFinished:
+		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
@@ -267,6 +269,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
+		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has

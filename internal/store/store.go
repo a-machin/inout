@@ -157,6 +157,9 @@ type TabRecord struct {
 	// lost, until something runs in the shell it came back as.
 	LastRan   string `json:"lastRan,omitempty"`
 	RanBefore string `json:"ranBefore,omitempty"`
+	// Ran is the shell's last command and how it went, nil for a shell that
+	// doesn't mark them. It is replaced, never changed.
+	Ran *protocol.ShellRun `json:"ran,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`

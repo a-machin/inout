@@ -54,6 +54,8 @@ var reviewed = map[string]spot{
 	"internal/holder/holder.go Run":                        {2, "a tab's program: what opens the tab is what asks"},
 	"internal/holder/reexec.go execImage":                  {1, "becomes the inout installed now"},
 	"internal/holder/reexec.go probeResume":                {1, "inout hold --can-resume"},
+	"internal/holdcmd/holdcmd.go becomeSmall":              {1, "becomes the small holder, for the same tab"},
+	"internal/holderbin/holderbin.go try":                  {1, "the small holder, asked for its version"},
 	"internal/oneshot/oneshot.go Run":                      {1, "calls a model, and refuses to without a Permit"},
 	"internal/plugin/process.go Start":                     {1, "a plugin's program: plugins are told the setting"},
 	"internal/roles/roles.go claudePlugins":                {1, "claude plugin list, which calls no model"},
