@@ -367,7 +367,7 @@ func (ts *Tabs) dropped(e *entry) {
 	rec := cloneRecord(e.tab.Record)
 	listen := ts.news
 	end := e.claudeEnd
-	stopped := rec.Claude != nil || end != nil && !end.byUser && !end.told
+	stopped := !neverBegan(rec) || end != nil && !end.byUser && !end.told
 	quiet := ts.closed || e.hungUp || !stopped || listen == nil
 	if !quiet && end != nil {
 		end.told = true

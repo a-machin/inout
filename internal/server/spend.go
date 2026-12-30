@@ -38,7 +38,7 @@ func (s *Server) endImprover(id string) error {
 	if tab.Record.Role != improverRole {
 		return nil
 	}
-	if tab.Record.Claude == nil {
+	if neverBegan(tab.Record) {
 		s.tabs.Close(id)
 		return nil
 	}
@@ -49,7 +49,7 @@ func (s *Server) endImprover(id string) error {
 // Claude has gone meanwhile: Renew then refuses, and ending it is tried again.
 // Given back as it was, r would be started again.
 func (s *Server) pausedImprover(r store.TabRecord) store.TabRecord {
-	if r.Claude == nil {
+	if neverBegan(r) {
 		return store.TabRecord{}
 	}
 	r = asleepRecord(r)

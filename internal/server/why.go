@@ -77,7 +77,7 @@ func closeReason(e *entry, how string) string {
 		return whyInOut
 	case end != nil && end.program:
 		return end.how + ", " + how
-	case e.tab.Record.Claude != nil && startedAsClaude(e.tab.Record.Argv):
+	case !neverBegan(e.tab.Record) && startedAsClaude(e.tab.Record.Argv):
 		return claudeGone + ", " + how
 	}
 	return how

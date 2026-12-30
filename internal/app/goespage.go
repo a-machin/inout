@@ -293,9 +293,10 @@ func (p *goesPage) snapshotTabs(m *Model) (out []string) {
 }
 
 // goShowsScreen reports whether g's card shows the session's screen, rather
-// than what it said once it had finished.
+// than what it said once it had finished. One that asks something in its reply
+// has finished.
 func goShowsScreen(g protocol.Go, t protocol.TabInfo) bool {
-	return t.State == "working" || t.State == "needs_you" || g.Reply == "" && len(g.Picture) == 0
+	return t.State == "working" || t.State == "needs_you" && !t.InChat || g.Reply == "" && len(g.Picture) == 0
 }
 
 func (p *goesPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

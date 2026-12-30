@@ -87,6 +87,13 @@ type Session struct {
 	// state that InOut has seen to be at rest: started again and not used since,
 	// it says nothing until its next prompt (see findClaudes).
 	Rested time.Time `json:"rested,omitzero"`
+	// AtStart is that NeedsYou was read off its screen, as it asks something before
+	// its first hook: whether to trust the folder, say, or to sign in.
+	AtStart bool `json:"atStart,omitempty"`
+	// Before is the state it came back in, which is Paused or none, and BeforeAt since
+	// when: it's in that again once what it asks at its start is answered.
+	Before   State     `json:"before,omitempty"`
+	BeforeAt time.Time `json:"beforeAt,omitzero"`
 	// Asked is what a reply asked the user in chat, and AskedAt when, until a
 	// prompt answers it or it's settled. The state stays as it was, Done as a rule,
 	// as Claude is at its prompt and what's typed there is a message, not a choice in
@@ -263,6 +270,7 @@ func Left(reason string) bool { return endedByUser[reason] && reason != "logout"
 
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
+	s = StartOver(s) // a hook runs only once that's answered
 	// Only a Claude saying it's idle, or up again in the same conversation,
 	// leaves it at rest.
 	idle := e.Name == "Notification" && e.NotificationType != "" && !asks[e.NotificationType]
@@ -497,11 +505,35 @@ func toolLine(e Event) string {
 	return e.ToolName + " " + e.ToolSummary
 }
 
+// AsksAtStart is s with asks on its screen before its first hook.
+func AsksAtStart(s Session, asks string, now time.Time) Session {
+	if !s.AtStart {
+		s.Before, s.BeforeAt = s.State, s.Since
+	}
+	s.State, s.Since, s.NeedsYou, s.AtStart = NeedsYou, now, asks, true
+	return s
+}
+
+// NeverBegan reports whether all that's known of s is what it asks at its
+// start: it's a new session, and not one brought back.
+func (s Session) NeverBegan() bool {
+	return s.AtStart && s.PID == 0 && s.Transcript == "" && s.LastPrompt == ""
+}
+
+// StartOver is s once what it asked at its start is no longer up.
+func StartOver(s Session) Session {
+	if s.AtStart {
+		s.State, s.Since, s.NeedsYou, s.AtStart = s.Before, s.BeforeAt, "", false
+		s.Before, s.BeforeAt = "", time.Time{}
+	}
+	return s
+}
+
 // Answered is s after a key was typed in its tab: answering an ask (approving,
 // or Esc) always takes a key, so a Claude that needed A is working again
 // from now.
 func Answered(s Session, now time.Time) Session {
-	if s.State != NeedsYou {
+	if s.State != NeedsYou || s.AtStart { // a key there may only move the choice
 		return s
 	}
 	return moveTo(s, Working, now)
