@@ -193,13 +193,13 @@ func TestCarryOnDoesntFollowWhatAGaveAnotherAgent(t *testing.T) {
 			t.Errorf("it says %q", got)
 		}
 		goesOnTo(t, srv, ts, dir, id)
-		neverTyped(t, dir, id, carryOnText)
+		neverTyped(t, dir, id, finishUndoText)
 	})
 	t.Run("a prompt of his while it stopped", func(t *testing.T) {
 		srv, ts, dir, id := toldCodex(t)
 		srv.finishUndo()
 		goesOnTo(t, srv, ts, dir, id)
-		neverTyped(t, dir, id, carryOnText)
+		neverTyped(t, dir, id, finishUndoText)
 	})
 }
 
@@ -208,7 +208,7 @@ func TestCarryOnDoesntFollowWhatAGaveAnotherAgent(t *testing.T) {
 func TestATurnThatDidntEndByItselfIsLeftAlone(t *testing.T) {
 	for state, why := range map[string]string{
 		"idle":  "its turn may have been stopped part way",
-		"error": "its turn failed",
+		"error": "", // the page says it stopped on an error
 	} {
 		t.Run(state, func(t *testing.T) {
 			srv, ts, dir := forumServer(t)
@@ -224,7 +224,7 @@ func TestATurnThatDidntEndByItselfIsLeftAlone(t *testing.T) {
 			srv, _, dir, id := toldCodex(t)
 			srv.finishUndo()
 			signals(t, dir, id, "state="+state)
-			neverTyped(t, dir, id, carryOnText)
+			neverTyped(t, dir, id, finishUndoText)
 		})
 	}
 	t.Run("finished and seen at once", func(t *testing.T) {
