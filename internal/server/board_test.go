@@ -700,6 +700,7 @@ func TestSendRefusesSuspendedClaude(t *testing.T) {
 		t.Fatalf("a Claude typed in a shell: %q", fail)
 	}
 	eventually(t, 10*time.Second, "the card to be typed", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+	knownAsInOuts(t, ts, main, boardPrompt(card))
 
 	second := addCard(t, srv, tab, map[string]any{"title": "Another"})
 	time.Sleep(2 * time.Second) // so Info asks again, and its answer is new

@@ -329,7 +329,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 			// One with no state is idle: brought back after its program had
 			// gone (forgetClaudeProcess), or never given a prompt. One that
 			// had stopped part way still has its state (stillStopped).
-			if c.State != claude.Done && c.State != "" || c.Look != "" {
+			if c.State != claude.Done && c.State != "" || c.Look != "" || c.InChat() != "" {
 				busy[r.ProjectID] = true
 			}
 		case r.Kind == "claude" && r.Resume == "":

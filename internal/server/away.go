@@ -474,11 +474,12 @@ func (s *Server) awaySessions(list []*Tab, unheard map[string]bool, branches map
 			a.Branch, a.BranchSeen = t.Branch, 0
 		}
 		if c := doing(t.Record); c != nil {
-			a.State, a.Why, a.Asks = string(c.State), awayLine(c.Stopped), awayLine(cmp.Or(c.NeedsYou, c.Look))
+			state, asks := c.Shows()
+			a.State, a.Why, a.Asks = string(state), awayLine(c.Stopped), awayLine(cmp.Or(asks, c.Look))
 			if !c.Since.IsZero() {
 				a.Since = c.Since.Unix()
 			}
-			a.Waiting = c.State == claude.NeedsYou || c.Look != ""
+			a.Waiting = state == claude.NeedsYou || c.Look != ""
 		}
 		a.Waiting = a.Waiting || called[t.Record.ID]
 	}

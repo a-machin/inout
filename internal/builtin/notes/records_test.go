@@ -270,6 +270,20 @@ func TestNoFlagWhenAlreadyFlagged(t *testing.T) {
 	}
 }
 
+// What the session asked in its reply is on its row already.
+func TestNoFlagWhenItAskedInItsReply(t *testing.T) {
+	project := t.TempDir()
+	settings, _ := fakeClaude(t, dossier(t, map[string]any{"title": "Held", "for_you": "Needs your OK"}))
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project, Asked: "Shall I push?"})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.stop("t1", project, "")
+	h.rowDetail("the record", "Held")
+	if h.count("tab/flag", nil) != 0 {
+		t.Fatal("a session that asked in its reply was flagged as well")
+	}
+}
+
 func TestNoFlagSameLineTwice(t *testing.T) {
 	project := t.TempDir()
 	settings, _ := fakeClaude(t, dossier(t, map[string]any{"title": "One", "for_you": "Needs your OK"}))

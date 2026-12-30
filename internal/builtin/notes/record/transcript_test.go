@@ -137,23 +137,3 @@ func TestReadTurnTailOfBigFile(t *testing.T) {
 		t.Errorf("whole: got (%.60q, %v)", turn, ok)
 	}
 }
-
-func TestLastQuestion(t *testing.T) {
-	for name, tc := range map[string]struct{ text, want string }{
-		"a question":              {line("user", "go") + line("assistant", "Done.\n\nShall I push it?"), "Shall I push it?"},
-		"in bold":                 {line("user", "go") + line("assistant", "**Shall I push it?**"), "Shall I push it?"},
-		"further up":              {line("user", "go") + line("assistant", "Shall I push it?\nI've left it for now."), ""},
-		"none":                    {line("user", "go") + line("assistant", "Done."), ""},
-		"an earlier reply's":      {line("user", "go") + line("assistant", "Which one?") + line("user", "the first") + line("assistant", "Done."), ""},
-		"answered, no reply yet":  {line("user", "go") + line("assistant", "Which one?") + line("user", "the first"), ""},
-		"the user's own question": {line("user", "is it done?"), ""},
-	} {
-		got, err := LastQuestion(claude.NewReader(""), write(t, tc.text))
-		if err != nil || got != tc.want {
-			t.Errorf("%s: %q, %v, want %q", name, got, err, tc.want)
-		}
-	}
-	if _, err := LastQuestion(claude.NewReader(""), filepath.Join(t.TempDir(), "missing.jsonl")); err == nil {
-		t.Error("a missing transcript gave no error")
-	}
-}

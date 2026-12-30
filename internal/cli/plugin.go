@@ -95,7 +95,7 @@ var permissionLines = map[string]string{
 	"tabs.input":       "type into a tab",
 	"tabs.type":        "type into any tab, after you say yes",
 	"tabs.decorate":    "write text on a session's row, in the Session block and in the bottom bar",
-	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included)",
+	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included), and say that a question a session asked in chat is settled",
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
 	"claude.deliver":   "leave text for a tab's Claude, given to it through its hooks",
 	"claude.hooks":     "run its own Claude Code hooks, which can stop a tool or send Claude back to work",

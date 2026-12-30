@@ -391,7 +391,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			return
 		}
 		in.withTerm(s, func(tm *term.Term) {
-			s.tabs.typedFor(r.ID, text)
+			s.tabs.typedByInOut(r.ID, text)
 			tm.Paste(text)
 			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})

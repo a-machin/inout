@@ -255,6 +255,7 @@ func TestFinishUndo(t *testing.T) {
 		t.Error("the page still has rows")
 	}
 	eventually(t, busy, "carry on to be typed", func() bool { return typed(stoppedOut) == "carry on\n" })
+	knownAsInOuts(t, ts, stopped, carryOnText)
 	if got := finishHook(t, srv, ts, going, "1C1", tool); got.Context != finishUndoText {
 		t.Errorf("the one still going was told %q", got.Context)
 	}

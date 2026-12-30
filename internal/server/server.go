@@ -118,6 +118,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.budgets.ready.Store(true)
 			srv.checkBudgets()
 			srv.startCarry()
+			srv.untoldQuestions()
 		}
 	}()
 	srv.spend.Log = paths.TokenUse()
@@ -385,6 +386,10 @@ func loadRecords() ([]store.TabRecord, error) {
 			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
 				c.Look, c.LookFlagged = "", false
 			}
+			// InOut stopped before it knew whether a plugin had this one.
+			if c := records[i].Claude; c != nil && c.Pending != "" {
+				c.Ask(c.PendingAt)
+			}
 		}
 		return records, nil
 	}
@@ -576,6 +581,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+
+	stopSaid stopSaid // how the plugins' Stop hooks took a reply that asks something
 	// waits is what sessions wait for (waits.go).
 	waits waitList
 	dev   devList
@@ -805,6 +812,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTests()
 	s.registerGoes()
 	s.registerWaits()
+	s.registerInChat()
 	s.waits.load()
 	s.registerDev()
 	s.loadDev()
@@ -1552,7 +1560,13 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			if !c.Lifts.IsZero() {
 				info.Lifts = c.Lifts.Unix()
 			}
-			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
+			state, asks := c.Shows()
+			info.State, info.NeedsYou, info.LastAction, info.Tool = string(state), asks, c.LastAction, c.Tool
+			info.InChat = c.InChat() != ""
+			info.InTurn = info.InChat && c.State == claude.Working
+			if c.Asked != "" {
+				info.AskedAt = c.AskedAt.UnixMilli()
+			}
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
 			}
@@ -1697,7 +1711,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if c == nil {
 				continue
 			}
-			switch c.State {
+			switch state, _ := c.Shows(); state {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:
