@@ -76,6 +76,9 @@ func init() {
 		if pid := callsAs.Load(); pid != 0 {
 			return int(pid)
 		}
+		if _, ok := c.(syscall.Conn); !ok {
+			return os.Getpid() // a pipe's other end is the test
+		}
 		return peer(c)
 	}
 }

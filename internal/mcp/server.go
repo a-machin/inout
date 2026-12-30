@@ -49,11 +49,24 @@ func Run(ctx context.Context, env func(string) string) error {
 	if env("FLOATTERM_TAB_ID") != "" {
 		tab = ""
 	}
-	err := NewServer(tab, env).Run(ctx, &sdk.StdioTransport{})
+	err := run(ctx, tab, env, &sdk.StdioTransport{})
 	if errors.Is(err, io.EOF) || ctx.Err() != nil {
 		return nil // Claude Code closed it, or it was told to stop
 	}
 	return err
+}
+
+// run serves tab's tools over over until ctx is done or the other end closes.
+// The plugins' tools that couldn't be had as it started are added once they
+// can be, which tells Claude that its tools have changed.
+func run(ctx context.Context, tab string, env func(string) string, over sdk.Transport) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	m, s := newServer(tab, env)
+	if s.toolsMissing {
+		go s.addToolsLater(ctx, m)
+	}
+	return m.Run(ctx, over)
 }
 
 // sessionNotesAbout is session_notes' description: the tool has to say what
@@ -280,11 +293,19 @@ type (
 type server struct {
 	tab string
 	env func(string) string // the environment `inout mcp` was started with
+	// toolsMissing is that the server didn't answer when asked for the plugins'
+	// tools as this started.
+	toolsMissing bool
 }
 
 // NewServer is the MCP server for tab ("" outside an InOut tab), started
 // with environment env.
 func NewServer(tab string, env func(string) string) *sdk.Server {
+	m, _ := newServer(tab, env)
+	return m
+}
+
+func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	s := &server{tab: tab, env: env}
 	// Asking for the plugins' instructions and tools shares one limit, so a
 	// server that doesn't answer costs a start toolsWait, not twice that.
@@ -435,8 +456,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
-	s.addPluginTools(ctx, m)
-	return m
+	s.toolsMissing = s.addPluginTools(ctx, m) != nil
+	return m, s
 }
 
 // pluginTool is one tool in the server's plugin-tools answer.
@@ -471,14 +492,15 @@ func (s *server) pluginInstructions(ctx context.Context) string {
 // addPluginTools asks the server for the plugins' tools and adds each beside
 // its own. Outside an InOut tab, or with no server, there are none. One whose
 // name is its own, or whose schema isn't an object, is left out (the server
-// checks both, so neither should arrive).
-func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) {
+// checks both, so neither should arrive). An error is that it didn't answer:
+// its answer is always whole, as it has read every plugin before it gives one.
+func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 	if s.tab == "" {
-		return
+		return nil
 	}
 	var tools []pluginTool
 	if err := client.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
-		return
+		return err
 	}
 	for _, t := range tools {
 		var schema struct {
@@ -488,6 +510,29 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) {
 			continue
 		}
 		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
+	}
+	return nil
+}
+
+// firstRetry is how long until the server is asked again for the plugins'
+// tools, and longestRetry the most between two tries: each wait is twice the
+// last. Vars so tests can shorten them.
+var firstRetry, longestRetry = time.Second, time.Minute
+
+// addToolsLater asks for the plugins' tools until the server answers.
+func (s *server) addToolsLater(ctx context.Context, m *sdk.Server) {
+	for wait := firstRetry; ; wait = min(2*wait, longestRetry) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		try, cancel := context.WithTimeout(ctx, toolsWait)
+		err := s.addPluginTools(try, m)
+		cancel()
+		if err == nil {
+			return
+		}
 	}
 }
 

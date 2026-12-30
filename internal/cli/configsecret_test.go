@@ -183,3 +183,26 @@ func TestUndoAsksWithoutThePasswordsInAFile(t *testing.T) {
 		t.Errorf("it doesn't show the rest:\n%s", q.Whole)
 	}
 }
+
+// Undoing a setup says what an always-there project that comes back is first
+// told, unless it mentions a password: which words are the password can't be told.
+func TestUndoAsksWithoutAPromptThatMentionsAPassword(t *testing.T) {
+	r := newConfigRun(t)
+	r.write(filepath.Join(r.computer.ConfigDir, "settings.json"), `{"standingProjects": [{"name": "Garden", "prompt": "Log in with the password Madeup-1"}, {"name": "Kitchen", "prompt": "Wash up."}]}`)
+	file := r.write(filepath.Join(r.computer.Home, "setup.json"), `{"inoutSetup": 1, "settings": {"standingProjects": [{"name": "Garden", "prompt": "Weed it."}, {"name": "Kitchen", "prompt": "Dry up."}]}}`)
+	r.tab = "t1"
+	asked := inWindow(t, "yes")
+	if code, out := r.run(nil, "load", file); code != 0 {
+		t.Fatal(out)
+	}
+	code, out := r.run(nil, "undo")
+	if code != 0 {
+		t.Fatal(out)
+	}
+	q := (*asked)[len(*asked)-1]
+	said := strings.Join(strings.Fields(out+q.Body+q.Whole), " ")
+	noneSaid(t, "undo", said)
+	if !strings.Contains(said, setupfile.PromptNotSaid) || !strings.Contains(said, "Wash up.") {
+		t.Errorf("it doesn't say there's a prompt, or the other one:\n%s", said)
+	}
+}
