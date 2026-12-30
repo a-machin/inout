@@ -126,7 +126,8 @@ type hookAnswer struct {
 	Taken   bool     `json:"taken"`
 	Context string   `json:"context,omitempty"`
 	Block   string   `json:"block,omitempty"`
-	Waits   []string `json:"waits,omitempty"` // the waits whose ends are in there
+	Waits   []string `json:"waits,omitempty"`  // the waits whose ends are in there
+	Finish  bool     `json:"finish,omitempty"` // Finish up and stop is in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -182,6 +183,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
+	if answer.Finish {
+		// As for the waits below: the page only says it was told if it was.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "finish-given", tab, nil, nil)
+	}
 	if len(answer.Waits) > 0 {
 		// Only now has the session been told: without this it's told again.
 		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)

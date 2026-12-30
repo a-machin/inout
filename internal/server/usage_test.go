@@ -56,3 +56,38 @@ func TestTheWeeksUsage(t *testing.T) {
 	giveUsage(srv, 2, then.Add(6*24*time.Hour))
 	want(2)
 }
+
+// Signed in to another account, whose week ends sooner, the figure is the new
+// account's from the first reply on. One still sat idle on the old account, or
+// two accounts in use at once, don't take it back.
+func TestAnotherAccountsWeek(t *testing.T) {
+	srv, _, _ := forumServer(t)
+	give := func(tab string, week float64, resets time.Time) {
+		t.Helper()
+		raw, _ := json.Marshal(weekUsage{Week: week, Resets: resets.Unix()})
+		if fail := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "usage", Caller: tab, Args: raw}).Error; fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	want := func(week float64, when string) {
+		t.Helper()
+		if u, _ := srv.usageNow(); u.Week != week {
+			t.Errorf("%s: it's %v, want %v", when, u.Week, week)
+		}
+	}
+	first, second := time.Now().Add(72*time.Hour), time.Now().Add(24*time.Hour)
+	give("login", 90, first)
+	give("import", 90, first)
+	give("photo", 10, second)
+	want(90, "a new tab's first figure, which may be an old one")
+	give("login", 11, second)
+	want(11, "a session that went over to the other account")
+	give("import", 90, first)
+	want(11, "an idle one on the first account")
+	give("import", 91, first)
+	want(11, "one still at work on the first account")
+	give("photo", 12, second)
+	want(12, "the second account's next")
+	give("login", 92, first)
+	want(92, "back on the first account")
+}

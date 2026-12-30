@@ -11,13 +11,25 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // finishHook sends hook e from the Claude in tab, whose session is s-key, and
-// gives what InOut answered.
+// gives what InOut answered, having said that it was printed.
 func finishHook(t *testing.T, srv *Server, ts *Tabs, tab, key string, e claude.Event) hookAnswer {
+	t.Helper()
+	ans := lostHook(t, srv, ts, tab, key, e)
+	if ans.Finish {
+		srv.call(protocol.Message{Type: protocol.TypeCall, Op: "finish-given", Caller: tab})
+	}
+	return ans
+}
+
+// lostHook is finishHook for a hook that has given up by the time InOut
+// answers, so it never says it printed anything.
+func lostHook(t *testing.T, srv *Server, ts *Tabs, tab, key string, e claude.Event) hookAnswer {
 	t.Helper()
 	e.SessionID = "s-" + key
 	raw, err := json.Marshal(hookArgs{PID: pidOf(ts, tab), Event: e})
@@ -457,4 +469,86 @@ func BenchmarkFinishUpWithNobodyAsked(b *testing.B) {
 		srv.finishTell("t", e.SessionID, e.Name)
 		srv.finishMoved("t", e, false)
 	}
+}
+
+// A hook that gave up before InOut answered told the session nothing, so the
+// page doesn't say it was told, and the next hook tells it.
+func TestFinishUpIsToldAgainAfterALostHook(t *testing.T) {
+	was := hookGives
+	t.Cleanup(func() { hookGives = was })
+	hookGives = 50 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	tool := claude.Event{Name: "PostToolUse", ToolName: "Edit"}
+	srv.finishUp()
+	lostHook(t, srv, ts, one, "1B1", tool)
+	wantFinish(t, srv, one, "it not to be told", func(r protocol.FinishRow) bool { return r.Told == 0 && !r.Over() })
+	if got := finishHook(t, srv, ts, one, "1B1", tool); got.Context != finishText {
+		t.Fatalf("the next hook said %q", got.Context)
+	}
+	time.Sleep(4 * hookGives)
+	if r, _ := finishRowOf(srv, one); r.Told == 0 {
+		t.Error("one that was told isn't any more")
+	}
+
+	srv.finishUndo() // it's still working, so its next hook says so
+	lostHook(t, srv, ts, one, "1B1", tool)
+	eventually(t, busy, "it to be told again to carry on", func() bool {
+		return finishHook(t, srv, ts, one, "1B1", tool).Context == finishUndoText
+	})
+}
+
+// Lost as it stopped, nothing kept it going, so it has stopped.
+func TestFinishUpLostAtAStop(t *testing.T) {
+	was := hookGives
+	t.Cleanup(func() { hookGives = was })
+	hookGives = 50 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	if got := lostHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"}); got.Block != finishText {
+		t.Fatalf("its stop was answered %+v", got)
+	}
+	wantFinish(t, srv, one, "it to have stopped untold", func(r protocol.FinishRow) bool { return r.Told == 0 && r.Over() })
+}
+
+// A session's report wakes nobody that was asked to stop, nor a main agent that
+// was idle then. The user's own post does, and the rest come once they carry on.
+func TestPostsWakeNoStoppedSession(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	main, mainOut := sessionTab(t, ts, dir, "main", claude.Done)
+	one, oneOut := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	finishHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	fresh, freshOut := sessionTab(t, ts, dir, "1C1", claude.Done)
+	ts.update(fresh, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.Since = time.Now().Add(time.Second)
+		r.Claude = &c
+		return true
+	})
+	post := func(from work.From, text string, affects ...string) work.Post {
+		t.Helper()
+		p, err := srv.postToForum(forumProject, work.Post{From: from, Kind: "status", Text: text, Affects: affects})
+		must(t, err)
+		return p
+	}
+	report := post(work.From{Tab: "elsewhere", Key: "1D1"}, "The login route is done", "main", "1B1", "1C1")
+	eventually(t, busy, "one started since to be woken", func() bool { return typed(freshOut) == wakeText(report)+"\n" })
+	leftAlone(t, srv, main, mainOut, "a report to an idle main agent")
+	leftAlone(t, srv, one, oneOut, "a report to one that stopped")
+	pf, err := srv.forumFor(forumProject)
+	must(t, err)
+	srv.wakeAfterStop(pf)
+	leftAlone(t, srv, main, mainOut, "looked at again while it's stopped")
+
+	mine := post(work.From{Key: "A"}, "Look at the login page", "main")
+	eventually(t, busy, "the user's post to wake it", func() bool { return strings.Contains(typed(mainOut), wakeText(mine)) })
+
+	srv.finish.mu.Lock()
+	srv.finish.rows = nil // as when they're let carry on
+	srv.finish.mu.Unlock()
+	srv.wakeAfterStop(pf)
+	eventually(t, busy, "the report to come once they carry on", func() bool { return strings.Contains(typed(oneOut), wakeText(report)) })
 }

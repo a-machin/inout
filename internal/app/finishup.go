@@ -98,6 +98,36 @@ func (m *Model) openFinish(asked bool) tea.Cmd {
 	return m.OpenFloat(&finishPage{asked: asked})
 }
 
+// askFinishUndo lets them carry on, once A has said yes to what that starts.
+func (m *Model) askFinishUndo() {
+	starts, budgets := 0, 0
+	for _, r := range m.finishRows() {
+		if r.Told > 0 && r.Over() && r.Does != protocol.FinishClosed {
+			starts++
+		}
+	}
+	for _, p := range m.projects {
+		if p.BudgetStops {
+			budgets++
+		}
+	}
+	title, body := "Let them carry on?", "None has stopped yet, so those still finishing are told they can go on."
+	if starts > 0 {
+		title = "Start " + plural(starts, "stopped session") + " again?"
+		body = "Each starts a turn, which uses your plan. Any still finishing are told they can go on."
+	}
+	if budgets > 0 {
+		body += " The budget that stopped " + plural(budgets, "project") + " is lifted for this week."
+	}
+	m.ask(title, body, "carry on", "not now", func() tea.Cmd {
+		m.send(protocol.Message{Type: protocol.TypeFinishUndo})
+		if _, up := m.shell.float.(*finishPage); up {
+			return m.CloseFloat()
+		}
+		return nil
+	})
+}
+
 // finishSays is what a row says of r at now, and the mark before its name.
 func finishSays(r protocol.FinishRow, now time.Time) (mark, text string) {
 	from := r.Asked
@@ -300,8 +330,7 @@ func (p *finishPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, p.open(m)
 	case "c":
 		if len(m.finishRows()) > 0 {
-			m.send(protocol.Message{Type: protocol.TypeFinishUndo})
-			return true, m.CloseFloat()
+			m.askFinishUndo()
 		}
 	case "a":
 		if m.toFinish() > 0 {

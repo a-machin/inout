@@ -31,6 +31,10 @@ type usageKept struct {
 	last   weekUsage
 	five   int64 // when the five hours that are running reset, 0 for not known
 	saving sync.Mutex
+	// weeks is when the week resets by what each tab last gave, to tell a
+	// session that has gone over to another account from an idle one still
+	// giving what it heard before.
+	weeks map[string]int64
 }
 
 // savedUsage is the file: the last figure, and the projects it stopped.
@@ -85,7 +89,7 @@ func (s *Server) usageNow() (u weekUsage, why string) {
 }
 
 // usageGiven is the usage call: a figure from a session's status line.
-func (s *Server) usageGiven(_ string, raw json.RawMessage) (any, error) {
+func (s *Server) usageGiven(tab string, raw json.RawMessage) (any, error) {
 	var given struct {
 		weekUsage
 		Five int64 `json:"fiveResets"`
@@ -104,11 +108,30 @@ func (s *Server) usageGiven(_ string, raw json.RawMessage) (any, error) {
 	u.At = now.Unix()
 	s.usage.mu.Lock()
 	was := s.usage.last
+	before := s.usage.weeks[tab]
+	if tab != "" {
+		if s.usage.weeks == nil {
+			s.usage.weeks = map[string]int64{}
+		}
+		s.usage.weeks[tab] = u.Resets
+	}
+	moved := before != 0 && !sameWeek(before, u.Resets)
 	// An idle session redraws its line with what it heard long ago. A week
-	// only goes up, so the most is the newest.
-	if same := sameWeek(u.Resets, was.Resets); !same && u.Resets < was.Resets || same && u.Week < was.Week {
+	// only goes up, so the most is the newest. Another week than the one that's
+	// running is another account's, or this one's started early: it counts from
+	// a session that gave a different one before.
+	old := !moved && now.Unix() < was.Resets
+	if sameWeek(u.Resets, was.Resets) {
+		old = u.Week < was.Week
+	} else if tab == "" {
+		old = u.Resets < was.Resets // there's no telling whose it is
+	}
+	if old {
 		s.usage.mu.Unlock()
 		return "ok", nil
+	}
+	if moved && now.Unix() < was.Resets && given.Five > now.Unix() && given.Five <= now.Add(6*time.Hour).Unix() {
+		s.usage.five = given.Five // the other account's five hours too
 	}
 	s.usage.last = u
 	s.usage.mu.Unlock()

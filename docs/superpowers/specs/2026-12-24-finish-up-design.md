@@ -25,7 +25,7 @@ Example: it's Friday at 16:00 and five sessions are working in the Recipe app. A
 ╰───────────────────────────────────────────────────────────────────╯
 ```
 
-- **Keys on it:** enter goes to the session, `c` lets them carry on, `a` asks sessions that have started working since, esc closes. All are clickable in the bottom bar.
+- **Keys on it:** enter goes to the session, `c` lets them carry on once he has said yes, `a` asks sessions that have started working since, esc closes. All are clickable in the bottom bar.
 - **For an agent:** `inout act finish-up` and `inout act finish-up-undo`, and so `run_action`, which every session has already. No new tool. InOut asks Ash in its window before either does anything. That part is on its own branch, `finish-up-agents`, as it uses the way of asking first on `agents-own-tab`. Without it an agent is refused and told why.
 
 ## What it costs
@@ -85,6 +85,12 @@ The line under a name is the session's newest note if it left one after it was a
 
 A session waiting for another (`inout wait`, on its own branch) isn't woken while sessions are asked to stop, or it would start work just after Ash stopped everything. `stopsNow` says when that is. The wake is held until he lets them carry on. It's also let go once every session that was asked has closed, has been started again by Ash himself, or has gone two hours without being told, as when a question was up. A prompt InOut typed, such as a session's report to its main agent, doesn't count as Ash starting it.
 
+## Forum posts
+
+A post doesn't wake a session that was asked to stop, or one in a project its budget has stopped. An idle main agent in the same project counts too, until Ash prompts it himself. Otherwise each report would start a turn there, and maybe the next piece of work. The post waits, and comes with the session's next prompt or within seconds of the project no longer being stopped. Ash's own post does wake it.
+
+This is by session (`stopHolds`), where `stopsNow` holds every project while one session is still stopped by hand. Posts are how sessions work together, so one he never starts again mustn't keep them from all the others.
+
 ## What it leaves for a new agent
 
 Ash's words for the budget built on this: "wrap up, write a small file on where they are and how another toally fresh agent would pick it up".
@@ -99,9 +105,13 @@ For this, the Stop hook now passes Claude's last reply (up to 12,000 characters)
 
 `internal/gitstate` runs `git status` in the folder the session's last hook came from, or its tab's folder. It's run when the session stops and again each time the page opens, on the server and away from what draws. At most four run at once, each for up to 30 seconds. In the home folder new files aren't looked for, as that reads all of it. If git doesn't answer the row says "git didn't answer", never that it's committed.
 
+## A hook that gives up
+
+`inout hook` stops waiting for InOut after a second, so on a busy Mac it can miss what it was handed. It says so once it has printed Finish up and stop's words. If it hasn't within 10 seconds, the session goes back to not being told, the page says so, and its next hook is handed them again. The same goes for being told to carry on. If it was missed as the session stopped, the session has just stopped.
+
 ## Carrying on
 
-`c` types "carry on" into each session that was told and has stopped, by the rules "Carry on stopped sessions" already has: its prompt box has to be empty. An asleep one is woken and given it as a prompt. One that's still going, or has something half typed, is told by its next hook that Ash says to carry on. One that was never told just isn't. The bottom bar says how many.
+`c` asks first, saying how many sessions start and how many projects have their budget lifted. Then it types "carry on" into each session that was told and has stopped, by the rules "Carry on stopped sessions" already has: its prompt box has to be empty. An asleep one is woken and given it as a prompt. One that's still going, or has something half typed, is told by its next hook that Ash says to carry on. One that was never told just isn't. The bottom bar says how many.
 
 A session that starts again after it stopped stays on the page as "working again". InOut can't tell Ash's own prompt from a report that woke it, and `c` has to reach the second kind. One he stopped with esc before it was told, or that an error stopped first, isn't told when he starts it again, and goes off the page.
 

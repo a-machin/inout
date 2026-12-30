@@ -24,9 +24,9 @@ type usageArgs struct {
 // Usage is `inout usage`, which a status line script gives its own input to.
 // It hands the server how much of the week's usage is gone, for a project's
 // budget, and when the week and the five hours reset, and nothing else of what
-// it's given. It prints nothing, as that would
+// it's given but which tab it runs in. It prints nothing, as that would
 // show in the status line, and always returns 0.
-func Usage(stdin io.Reader) int {
+func Usage(stdin io.Reader, env func(string) string) int {
 	var in struct {
 		Limits struct {
 			Week *struct {
@@ -54,6 +54,6 @@ func Usage(stdin io.Reader) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), usageWait)
 	defer cancel()
-	call(ctx, "usage", "", args, nil)
+	call(ctx, "usage", env("INOUT_TAB_ID"), args, nil)
 	return 0
 }
