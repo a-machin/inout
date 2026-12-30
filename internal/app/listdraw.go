@@ -158,6 +158,17 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	left += m.listText(r, base.Bold(open))
 
 	right = ansi.Truncate(right, most, "…")
+	// How far along it is goes furthest left, so what's clicked at the right
+	// stays where it is without it, and only where the name is whole beside it.
+	if s := r.Stage; s != "" {
+		if right != "" {
+			s += " "
+		}
+		taken := ansi.StringWidth(s) + ansi.StringWidth(right)
+		if taken <= most && 1+ansi.StringWidth(left)+1+taken <= w {
+			right = muted.Render(s) + right
+		}
+	}
 	room := w - 1
 	if n := ansi.StringWidth(right); n > 0 {
 		room -= n + 1
@@ -320,13 +331,13 @@ func (m *Model) stateText(s string, base lipgloss.Style) string {
 }
 
 // symbolColour is the colour of the state whose symbol s starts with:
-// working amber, waiting on A, flagged and decisions purple, done green, stopped on an error red;
+// working amber, waiting on A, flagged and decisions purple, done green, stopped on an error red, sameMark and points with no answer as a warning;
 // other for anything else.
 func (m *Model) symbolColour(s string, other color.Color) color.Color {
 	for _, c := range []struct {
 		symbols string
 		colour  color.Color
-	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}} {
+	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}, {sameMark + pointsMark, m.theme.Running}, {waitMark, m.theme.Muted}} {
 		if s != "" && strings.ContainsRune(c.symbols, []rune(s)[0]) {
 			return c.colour
 		}

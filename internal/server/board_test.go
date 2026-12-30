@@ -1708,7 +1708,7 @@ func TestArchivingDropsHeldCards(t *testing.T) {
 	}
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 	holdsCard(t, srv, tab, card)
-	if err := srv.archiveProject(forumProject); err != nil {
+	if err := srv.archiveProject(forumProject, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "its tabs to close", func() bool { return ts.Get(main) == nil && ts.Get(tab) == nil })

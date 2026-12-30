@@ -17,6 +17,12 @@ const (
 	AboutAsk      Use = "about-ask"
 	ForumWake     Use = "forum-wake"
 	Stopped       Use = "stopped-part-way"
+	SamePlace     Use = "same-place"
+	PointsNote    Use = "points-note"
+	FinishUp      Use = "finish-up"
+	CarryOnAt     Use = "carry-on-at"
+	Closing       Use = "closing-questions"
+	WaitEnded     Use = "wait-ended"
 )
 
 // OnLow is what low does to a Use.
@@ -54,6 +60,18 @@ var list = []Entry{
 		"A post marked as able to wait comes with the session's next turn, and never wakes it. The others still do."},
 	{Stopped, "A main agent is told that a session under it stopped part way", Kept,
 		"The work would stay stopped, with nobody told."},
+	{SamePlace, "A session about to edit what another has changed is told so, in a line of about 50 tokens", Stops,
+		"No session is told. The rows are still marked, as that comes from git."},
+	{PointsNote, "A session is asked to answer each point of a message that has several, by its number", Stops,
+		"The points are still listed, and ticked off when the session happens to answer by number."},
+	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
+		"Only the user asks for it, and stopping is what saves tokens."},
+	{CarryOnAt, "Stopped sessions are started again at a time the user picked", Kept,
+		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
+	{Closing, "With askClosingQuestions on, which it isn't until the user turns it on, a session that has done real work and gone quiet is asked what it didn't test, what the next one should know and what got in its way", Stops,
+		"Nothing is sent. The user can ask a session by hand."},
+	{WaitEnded, "A session is told that something it asked InOut to wait for has ended, and each is told as it starts that it can ask", Kept,
+		"The session asked for it, and would otherwise use more by looking again and again."},
 }
 
 // List is everything that spends tokens.

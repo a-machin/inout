@@ -163,6 +163,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, projects []work.Project, wasInBa
 		s.tabEvent(Event{EventChanged, ownerChanged}, list, projects, false, "")
 	}
 	if e.Kind == EventRemoved {
+		s.finishClosed(e.Tab)
 		s.undeliver(e.Tab, append(s.unwatchClosed(e.Tab), s.drop(e.Tab)...), "closed")
 		if wasInBar {
 			s.host.Event("tab/closed", map[string]any{"id": e.Tab})
@@ -209,11 +210,28 @@ type claudeHookParams struct {
 // the bar. A float's own shell is told as its stand-in's (see standIn), and
 // with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
+	if e.Answered {
+		at := s.closingAnswered(tab, e)
+		go func() {
+			s.closingCost(tab, at, e, rec)
+			s.answersKept(tab)
+		}()
+	}
+	if e.Closing && e.Name != "UserPromptSubmit" {
+		go s.stopped(tab) // what was held meanwhile, as its state doesn't change
+	}
 	stateChanged := claudeState(rec) != was
+	s.stages.hook(tab, e)
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
+	if e.Name == "SessionEnd" && e.AgentID == "" && claude.Left(e.Reason) && !s.tabs.startsAgain(tab) {
+		s.setWakeFact(tab, func(f *wakeFacts) { f.Left = time.Now() })
+	}
 	s.sideSessionEnded(tab, e)
 	s.worksAgain(e, rec)
+	if e.Name == "" { // else once the hook is answered (see handOver)
+		s.finishMoved(tab, e, false)
+	}
 	// Signed out, the main agent is too, and A starts them all again at once.
 	if stateChanged && claudeState(rec) == claude.Error && !signedOut(rec) && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
 		go s.sayStopped(rec)
@@ -234,7 +252,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	if session == "" {
 		session = rec.ClaudeSession
 	}
-	if e.Name != "" {
+	// The turn that answers the closing questions isn't told: the notes plugin
+	// would have a model write its summary again.
+	if e.Name != "" && !e.Closing {
 		cwd := e.Cwd
 		if cwd == "" {
 			cwd = rec.Cwd
@@ -773,7 +793,7 @@ func (s *Server) registerPluginMethods() {
 			}
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", where)}
 		}
-		s.tabs.CloseFor(p.Tab, "closed by the "+c.Plugin+" plugin")
+		s.closeSoon(p.Tab, "closed by the "+c.Plugin+" plugin", nil, false, nil)
 		return nil, nil
 	}
 }

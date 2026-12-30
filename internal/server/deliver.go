@@ -501,10 +501,15 @@ func directs(role string) bool {
 // is told after the answer is built. A hook from inside a subagent gets
 // nothing: the text is for the main conversation's Claude, and a subagent
 // would take it and leave the main Claude never told.
-func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
-	ans := hookAnswer{Taken: true}
-	if e.AgentID != "" {
+func (s *Server) handOver(caller string, e claude.Event) (ans hookAnswer) {
+	ans.Taken = true
+	defer func() { s.finishMoved(caller, e, ans.Block != "") }()
+	// The closing questions' turn is for them alone: what waits goes after it.
+	if e.AgentID != "" || e.Name == "UserPromptSubmit" && claude.IsClosingAsk(e.Prompt) {
 		return ans
+	}
+	if f := s.wakeFactsOf(caller); !f.GoesOn.IsZero() && !(e.Name == "Stop" && time.Since(f.KeptAt) < sameStop) {
+		s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Time{} })
 	}
 	switch e.Name {
 	case "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop":
@@ -529,11 +534,24 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	// Claude already, and says so once it is back.
 	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab) || time.Now().Before(s.watchersBack))
 	var texts []string
+	if e.Name != "SessionStart" {
+		// One typed there started this turn. Any of its hooks says so, as the
+		// prompt's own can be missed on a busy Mac.
+		s.typedGiven(caller, time.Now())
+	}
+	// Not as a session starts: that starts no turn, so it would sit with it.
+	if e.Name != "SessionStart" {
+		texts, ans.Waits = s.withEnded(texts, caller)
+	}
 	for _, x := range now {
 		texts = append(texts, x.Text)
 	}
+	texts, ans.Finish = s.withFinish(texts, caller, session, e.Name)
 	if e.Name == "Stop" {
 		ans.Block = strings.Join(texts, "\n\n")
+		if ans.Block != "" {
+			s.setWakeFact(caller, func(f *wakeFacts) { f.GoesOn = time.Now().Add(goesOnFor) })
+		}
 	} else {
 		// A session starting is told the plugins' instructions first, less
 		// the blank lines above the first heading, and a main agent before

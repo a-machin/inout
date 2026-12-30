@@ -502,3 +502,35 @@ func TestHookRefusesPkill(t *testing.T) {
 		t.Error("with a settings file that can't be read, it ran")
 	}
 }
+
+// The hook says it printed Finish up and stop's words, as without that InOut
+// takes the session as not told.
+func TestHookSaysFinishUpWasPrinted(t *testing.T) {
+	calls := fake(t, 4242, nil)
+	inner := call
+	finish := true
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if op == "hook" {
+			*out.(*hookAnswer) = hookAnswer{Taken: true, Block: "finish up", Finish: finish}
+			return nil
+		}
+		return inner(ctx, op, caller, args, out)
+	}
+	stop := func() (n int) {
+		*calls = nil
+		Hook(strings.NewReader(`{"hook_event_name":"Stop","session_id":"s"}`), &bytes.Buffer{}, envOf(map[string]string{"INOUT_TAB_ID": "3"}))
+		for _, c := range *calls {
+			if c.op == "finish-given" && c.caller == "3" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := stop(); n != 1 {
+		t.Errorf("it said so %d times", n)
+	}
+	finish = false
+	if n := stop(); n != 0 {
+		t.Error("it said so with nothing printed")
+	}
+}

@@ -178,6 +178,9 @@ type Settings struct {
 	// TokenUse is whether InOut spends the user's plan by itself: "high", or
 	// "low" for only when they ask. internal/spend goes by it.
 	TokenUse string `json:"tokenUse"`
+	// AskClosingQuestions is whether InOut asks quiet sessions their closing
+	// questions by itself. Off as it comes: each asking spends the user's plan.
+	AskClosingQuestions bool `json:"askClosingQuestions"`
 	// Clock is how a time is written: "24h" (15:04) or "12h" (3:04pm).
 	Clock string `json:"clock"`
 	// Column1Width and Column2Width are the widest the columns get, in

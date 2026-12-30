@@ -364,9 +364,9 @@ func noteUnread(rows []noteRow) int {
 
 func (m *Model) noteInput() noteInput {
 	return noteInput{
-		History:  m.notesAll,
-		Tabs:     m.allTabs,
-		Floats:   m.openFloats(),
+		History:  m.focusNotes(m.notesAll),
+		Tabs:     m.focusTabs(m.allTabs),
+		Floats:   m.focusTabs(m.openFloats()),
 		Projects: m.projects,
 		Reads:    m.reads,
 		Open:     m.looking(),

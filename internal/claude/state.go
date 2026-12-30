@@ -76,6 +76,13 @@ type Session struct {
 	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+	// WorkFrom is the first prompt since the session was last asked its closing
+	// questions, and Changed that it has changed a file or committed since.
+	// Closing is when it was asked, while it answers: until then it stays Done,
+	// as it finished before it was asked.
+	WorkFrom time.Time `json:"workFrom,omitzero"`
+	Changed  bool      `json:"changed,omitempty"`
+	Closing  time.Time `json:"closing,omitzero"`
 }
 
 // Flags is what Look holds, taken apart: what the tab's own session said, and
@@ -112,6 +119,60 @@ type Effect struct {
 	Ended       bool
 	EndedByUser bool
 	FirstPrompt bool
+	Closing     bool      // it was a quiet part of the turn that answers the closing questions
+	Answered    bool      // it ended that turn, quiet or not
+	Asked       time.Time // when that turn began
+}
+
+// applyClosing is Apply for the turn that answers the closing questions. It
+// reports whether e was a quiet part of it, and then all else about s stays as
+// it was: a session that has finished doesn't look as if it's working again, or
+// finish twice. It's told to use no tools, so one that starts a tool, or asks
+// for something, is on other work, and shows as any other turn does.
+func applyClosing(s *Session, e Event, now time.Time) (Session, Effect, bool) {
+	if e.Name == "UserPromptSubmit" {
+		s.Closing = time.Time{} // one that wasn't answered is dropped
+		if !IsClosingAsk(e.Prompt) {
+			return *s, Effect{}, false
+		}
+		// Whether or not it answers, it isn't asked about this work again.
+		s.Closing, s.WorkFrom, s.Changed = now, time.Time{}, false
+		return *s, Effect{Closing: true}, true
+	}
+	if !s.InClosing(now) {
+		s.Closing = time.Time{}
+		return *s, Effect{}, false
+	}
+	quiet := s.State != Working && s.State != NeedsYou
+	switch e.Name {
+	case "PreToolUse":
+		if e.AgentID == "" && s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
+	case "Stop", "StopFailure", "Interrupt":
+		if e.AgentID != "" {
+			break
+		}
+		asked := s.Closing
+		s.Closing = time.Time{}
+		if quiet && e.Running == 0 {
+			return *s, Effect{Closing: true, Answered: e.Name == "Stop", Asked: asked}, true
+		}
+		return *s, Effect{Answered: e.Name == "Stop", Asked: asked}, false
+	case "SessionStart", "SessionEnd":
+		if e.Source != "compact" {
+			s.Closing = time.Time{}
+		}
+	}
+	return *s, Effect{}, false
+}
+
+// ClosingWait is how long an answer to the closing questions is waited for.
+const ClosingWait = 10 * time.Minute
+
+// InClosing reports whether s is answering its closing questions at now.
+func (s Session) InClosing(now time.Time) bool {
+	return !s.Closing.IsZero() && now.Round(0).Sub(s.Closing.Round(0)) < ClosingWait
 }
 
 // asks are the Notification types that mean Claude is waiting on an answer.
@@ -132,9 +193,12 @@ var endedByUser = map[string]bool{
 	"resume":            true, // /resume: A switched to another session
 }
 
+// Left reports whether a SessionEnd's reason is the user leaving the
+// conversation. Signing out isn't: they come back to it.
+func Left(reason string) bool { return endedByUser[reason] && reason != "logout" }
+
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
-	var effect Effect
 	// Every event but PostToolUse says which session it's from, as the
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.
@@ -146,6 +210,10 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Transcript = e.TranscriptPath
 		}
 	}
+	s, effect, quiet := applyClosing(&s, e, now)
+	if quiet {
+		return s, effect
+	}
 	switch e.Name {
 	case "SessionStart":
 		if e.Model != "" {
@@ -154,6 +222,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "UserPromptSubmit":
 		s.Tool, s.Background = "", 0
 		effect.FirstPrompt = s.LastPrompt == ""
+		if s.WorkFrom.IsZero() {
+			s.WorkFrom = now
+		}
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
 		s.LookFlagged = false
@@ -187,6 +258,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		if s.State == NeedsYou {
 			s = moveTo(s, Working, now)
 		}
+		s.Changed = s.Changed || e.Changed
 		s.LastAction = toolLine(e)
 		// Tools run in parallel: only the one that finished stops being the
 		// one running, so a later one that started stays.

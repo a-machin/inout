@@ -57,7 +57,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.secondEnter(k) {
 		return nil
 	}
-	m.notice = ""
+	if m.closeHeldNow(k) {
+		return nil
+	}
+	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	unread := m.answersUnread(k)
@@ -113,12 +116,16 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeRename:
 		switch m.input.Feed(k, msg.Text) {
 		case Accepted:
-			if name := strings.TrimSpace(m.input.Value()); name != "" {
+			if m.carrying != nil {
+				m.setCarry(m.input.Value())
+			} else if m.budgeting != "" {
+				m.setBudget(m.budgeting, m.input.Value())
+			} else if name := strings.TrimSpace(m.input.Value()); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
 			}
-			m.mode, m.input = modeTab, nil
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		case Cancelled:
-			m.mode, m.input = modeTab, nil
+			m.mode, m.input, m.budgeting, m.carrying = modeTab, nil, "", nil
 		}
 		return nil
 	case modeSplitSide:
@@ -420,6 +427,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.togglePage(lrOverview)
 	case keys.CatchUp:
 		return m.togglePage(lrCatchUp)
+	case keys.Away:
+		return m.openAway()
+	case keys.WhoWaits:
+		return m.toggleWhoWaits()
 	case keys.PrevSession:
 		return m.previousSession()
 	case keys.NextPlace:
@@ -446,12 +457,22 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.renameTab(at)
 	case keys.ClearAgentNotes:
 		return m.clearAgentNotes(m.aboutTab())
+	case keys.EndWait:
+		return m.endWaits(m.aboutTab(), "")
 	case keys.ReloadTab:
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
 	case keys.CarryOn:
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
+	case keys.FinishUp:
+		return m.finishUp()
+	case keys.CarryOnAt:
+		m.askCarry()
+	case keys.UsageBudget:
+		m.askBudget()
+	case keys.ClosingQuestions:
+		m.askClosing(m.aboutTab())
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made
@@ -540,6 +561,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.FocusProject:
+		m.focusProject()
+	case keys.LeaveFocus:
+		m.leaveFocus()
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {
@@ -641,7 +666,7 @@ func (m *Model) closeTab(at int) {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
 	}
-	if !tab.Running {
+	if !tab.Running || closesSoon(tab) {
 		close()
 		return
 	}
@@ -746,7 +771,7 @@ func (m *Model) renameTab(at int) {
 		return
 	}
 	m.mode = modeRename
-	m.renaming = m.tabs[at].ID
+	m.renaming, m.budgeting, m.carrying = m.tabs[at].ID, "", nil
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 

@@ -130,7 +130,7 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 const (
 	mostTools        = 19000 // characters of the whole tool list
 	mostTool         = 1200  // of one tool in it
-	mostInstructions = 2000
+	mostInstructions = 2100
 )
 
 func TestToolsAndInstructions(t *testing.T) {
@@ -179,6 +179,7 @@ func TestToolsAndInstructions(t *testing.T) {
 		"Leave enter out only if it's a security risk or they haven't OK'd it.",
 		"Use flag only when you're stuck on the user", "Clear it once it's settled.",
 		"Never use pkill or killall", "by process id",
+		"Run inout wait (its --help says how) and end your turn",
 		"Leave alone tabs you didn't open", // a main agent's note takes this back by these words (internal/server/deliver.go)
 		"open_side_view", "offer_file", "session_notes", "start_session", "board_add",
 		`status with affects ["main"]`,

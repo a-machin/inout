@@ -269,6 +269,12 @@ func TestSessionBlockGoldens(t *testing.T) {
 			tabs[3].State, tabs[3].Since, tabs[3].NeedsYou = "needs_you", ago(5*time.Minute), "Shall I drop the old answer box, or keep it behind a flag until the vim keys are in?"
 			return tabs
 		}, nil},
+		{"session-sameplace", "k", 200, 50, func() []protocol.TabInfo {
+			tabs := sessionTabs()
+			tabs[2].SamePlace = []protocol.SamePlace{{Tab: "k", File: "pane/text.go", Func: "drawBox"}}
+			tabs[3].SamePlace = []protocol.SamePlace{{Tab: "a", File: "pane/text.go", Func: "drawBox"}}
+			return tabs
+		}, nil},
 		{"session-norecord", "a", 200, 50, sessionTabs, nil},
 		{"session-shell", "z", 200, 50, func() []protocol.TabInfo {
 			tabs := sessionTabs()

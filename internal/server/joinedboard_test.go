@@ -261,7 +261,7 @@ func TestRepoRowsWithTheHomeArchived(t *testing.T) {
 	j := joinPrograms(t)
 	agent := j.inOneRepo()
 	j.toAgent(agent)
-	must(t, j.srv.archiveProject("pc"))
+	must(t, j.srv.archiveProject("pc", nil))
 	eventually(t, 10*time.Second, "the agent to close", func() bool { return j.ts.Get(agent) == nil })
 	j.still(standing{tab: j.ids["a2"], project: "pa"})
 	j.listing("the home archived", "pa", "Its home, pc, is archived", "Board", "1 · 0", "a2")

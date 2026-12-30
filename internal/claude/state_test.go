@@ -245,6 +245,7 @@ func TestApply(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, effect := Apply(tt.in, tt.e, now)
+			got.WorkFrom = tt.want.WorkFrom // closing_test.go has that
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("session\ngot  %+v\nwant %+v", got, tt.want)
 			}

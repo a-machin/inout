@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -53,6 +54,12 @@ type hookAnswer struct {
 	Taken   bool   `json:"taken"`
 	Context string `json:"context,omitempty"`
 	Block   string `json:"block,omitempty"`
+	// Waits is the waits whose ends are in there: the hook says once it has
+	// printed them, with the waits-given op.
+	Waits []string `json:"waits,omitempty"`
+	// Finish says Finish up and stop is in there, to finish or to carry on: the
+	// hook says once it has printed it, with the finish-given op.
+	Finish bool `json:"finish,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back
@@ -62,6 +69,10 @@ const hookReturnWait = 800 * time.Millisecond
 
 // registerClaudeCalls adds the ops Claude's hooks use.
 func (s *Server) registerClaudeCalls() {
+	s.calls["finish-given"] = func(caller string, _ json.RawMessage) (any, error) {
+		s.finishGiven(caller)
+		return "ok", nil
+	}
 	s.calls["hook"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a hookArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -76,7 +87,14 @@ func (s *Server) registerClaudeCalls() {
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil
 		}
-		return s.handOver(caller, a.Event), nil
+		ans := s.handOver(caller, a.Event)
+		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
+			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
+		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
+			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
+		return ans, nil
 	}
 	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a lookArgs
@@ -251,6 +269,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if e.Name == "SessionStart" {
 			ts.claudeUp(tabID)
 		}
+		e.Closing, e.Answered, e.Asked = effect.Closing, effect.Answered, effect.Asked
 		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:
@@ -261,7 +280,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsFailed, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
-		case e.Name == "UserPromptSubmit":
+		case e.Name == "UserPromptSubmit" && !e.Closing:
 			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {

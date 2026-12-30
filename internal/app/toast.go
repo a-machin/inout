@@ -205,7 +205,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok || t.Replayed && t.Look == before.Look {
+		if !ok || !m.tabInFocus(&t) || t.Replayed && t.Look == before.Look {
 			continue // new to the window, or said before the server started
 		}
 		var kind string
@@ -251,7 +251,7 @@ func (m *Model) lookingAt(t protocol.TabInfo) bool {
 // pluginToast shows a plugin's toast (the toast message), replacing any showing.
 func (m *Model) pluginToast(msg protocol.Message) {
 	text := cleanLine(msg.Text)
-	if text == "" {
+	if t, ok := m.toastTab(msg.Tab); text == "" || ok && !m.tabInFocus(&t) {
 		return
 	}
 	m.startToast(&toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)})

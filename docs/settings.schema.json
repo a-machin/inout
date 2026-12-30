@@ -18,6 +18,12 @@
       "title": "Archive projects",
       "type": "integer"
     },
+    "askClosingQuestions": {
+      "default": false,
+      "description": "InOut asks a session that has done real work and gone quiet what it didn't test, what to know next and what got in its way. On one Mac that was reckoned at 0.3% to 0.5% of what its sessions use, asked once each, and about 1% at most. The one real run cost about 60,000 tokens, after an exit and resume. What it really cost shows beside the answers when InOut can work it out. Never by itself while token use is low. From the palette you can ask whatever this is set to.",
+      "title": "Ask closing questions by itself",
+      "type": "boolean"
+    },
     "autoUpdate": {
       "default": true,
       "description": "InOut looks for a new version every 6 hours, and changes to it when you haven't touched it for a minute. Your tabs keep running. Close and reopen InOut when it says so, to see what's new. Off, it doesn't look: inout update in a terminal does it. A copy you built yourself never updates by itself.",

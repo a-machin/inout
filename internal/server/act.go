@@ -178,7 +178,7 @@ func actList() string {
 		fmt.Fprintf(b, "  %-32s %s\n", usage, a.What)
 	}
 	return "These leave the user's keys and screen where they are:\n" + stay.String() +
-		"\nThese take the user somewhere, so only when they asked to go:\n" + goes.String() +
+		"\nThese take the user somewhere or change what shows, so only when they asked:\n" + goes.String() +
 		"\nA tab is its id, its number in your project or its name. A tab or project left out is your own."
 }
 
@@ -296,6 +296,11 @@ func (s *Server) actHere(from store.TabRecord, pid int, ask *protocol.Act, a act
 		if now, _ := s.tabs.listedRecord(ask.Tab); was.Key != now.Key {
 			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
 		}
+	case acts.ClosingQuestions:
+		if _, err := s.asCall("closing-questions", from.ID, tabNamed{ID: ask.Tab}); err != nil {
+			return got, err
+		}
+		got = protocol.Act{Said: "asked " + name + " its closing questions"}
 	case acts.CloseTab:
 		said, err := s.asCall("close-tab", from.ID, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
 		if err != nil {

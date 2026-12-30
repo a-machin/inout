@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // sessionMinRows and sessionSteadyMax are the block's height, border
@@ -145,7 +146,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
-	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff}
+	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects, SummariesOff: m.summariesOff, Same: m.samePlaces(t), Low: m.set.TokenUse == string(spend.Low), CarryAt: m.carryFor(t.ProjectID), AsksClosing: m.set.AskClosingQuestions}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
@@ -229,6 +230,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell {
 		out = append(out, Hint{Key: "o", Label: "record", Action: keys.Record})
 	}
+	if kind != kindShell && len(f.Tab.Points) > 0 {
+		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
@@ -242,11 +246,14 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	return append(out, Hint{Key: up, Label: "back to list", Action: keys.ListUp}, Hint{Key: "esc", Label: "back to session", Action: keys.ListBack})
 }
 
-// Key takes every key while the close question is up: y closes, n and esc
-// keep, the rest do nothing.
+// Key opens his points, and takes every key while the close question is up: y
+// closes, n and esc keep, the rest do nothing.
 func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	b.sync(m)
 	if !b.asking {
+		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
+			return true, m.openPoints(f.Tab.ID)
+		}
 		return false, nil
 	}
 	switch k.String() {
@@ -323,9 +330,18 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			return m.openDecisions()
 		}
 		return nil
+	case actPoints:
+		m.unpress()
+		return m.openPoints(b.tab)
+	case actWaits:
+		m.unpress()
+		return m.toggleWhoWaits()
 	case actTokenUse:
 		m.unpress()
 		return m.openTokenUse()
+	case actRecord:
+		m.unpress()
+		return m.OpenRecord(b.tab)
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:
