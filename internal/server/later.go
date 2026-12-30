@@ -144,8 +144,10 @@ func laterNames(records []store.TabRecord, later, affects []string) error {
 		if len(to) > 0 && !slices.ContainsFunc(to, func(tab string) bool { return !slices.Contains(named, tab) }) {
 			continue
 		}
-		// One nobody has now is fine if affects has it as well.
-		if !slices.ContainsFunc(affects, func(a string) bool { return strings.EqualFold(a, l) }) {
+		// One that reaches nobody is fine if affects has it as well.
+		if !slices.ContainsFunc(affects, func(a string) bool {
+			return a == l || strings.EqualFold(a, l) && len(reached(records, []string{a})) == 0
+		}) {
 			return fmt.Errorf("later names %q, which isn't in affects: it's for those in affects with nothing to do about the post now", l)
 		}
 	}

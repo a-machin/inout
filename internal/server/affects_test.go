@@ -207,7 +207,7 @@ func TestLaterIsAmongThoseAffected(t *testing.T) {
 		ok             bool
 	}{
 		{"1B", "1B", true}, {"1B", "1B2", true}, {"1B", "t2", true}, {"1B2", "1B", true}, {"t2", "1B", true}, {"Wash", "WASH", true}, {"9Z", "9Z", true},
-		{"1B", "1B1", false}, {"1B", "Old", false}, {"1B2", "t3", false}, {"9Z", "8Z", false},
+		{"1B", "1B1", false}, {"1B", "Old", false}, {"1B2", "t3", false}, {"9Z", "8Z", false}, {"1B2", "1b2", false},
 	} {
 		if err := laterNames(rs, []string{c.later}, []string{c.affects}); (err == nil) != c.ok {
 			t.Errorf("affects %s, later %s: %v", c.affects, c.later, err)
