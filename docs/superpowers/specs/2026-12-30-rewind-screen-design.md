@@ -39,6 +39,7 @@ Nothing pressed for a past screen reaches the program as rewinding ends either:
 - When Ash copies, pins or sends some of a past screen to a plugin, that ends rewinding and typing stops in the same way. The bar had just said that enter copies, so an enter straight after a drag would answer Claude or run what's at the prompt. If the plugin opens something to type in, that has the keys at once.
 - `esc` leaves, and no letter does. `q` did, so typing "quiche" at a past screen gave the program "uiche" and an enter. From the cursor `q` goes back to stepping, as `esc` does.
 - `esc` again within 750 ms of the last is dropped, held down or pressed again, and the bar says to pause when it was pressed. So is the wheel while it runs on. If the window stalls for 750 ms while the key is held down, one repeat can still get through.
+- A question or another pop-up can wait for rewinding to end and open as it does. During the pause no click on it, or on its buttons in the bar, does anything.
 - The prefix leaves before Ash has said what for, and nothing shows it. So when it's let go, or what follows it leaves Ash at the same session or the strip under it (an arrow with no pane that way, say), typing stops too. What it opens or goes to has the keys at once. Pressed twice, it still sends the prefix to the program, as without rewinding, and then typing stops.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 
@@ -46,7 +47,7 @@ Nothing pressed for a past screen reaches the program as rewinding ends either:
 
 A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when Ash runs `clear` or `reset` on its own in a zsh that InOut started, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
 
-Clearing goes by the shell's own marks for the command, not by the codes that wipe the screen: Claude prints the same ones to draw itself again, which is what rewinding is most for. So `ctrl+l`, `clear && something` and a shell without the marks leave them.
+Clearing goes by the shell's own marks for the command, not by the codes that wipe the screen: Claude prints the same ones to draw itself again, which is what rewinding is most for. So `ctrl+l`, `clear && something`, an alias and a shell without the marks leave them. `command clear`, `/usr/bin/clear` and `clear;` count. A past screen that's up in another window stays there until Ash steps or leaves, as what copy mode has frozen does.
 
 Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
 
@@ -86,6 +87,6 @@ For Ash to change:
 ## Known limits
 
 - A screen that was there for less than 50 ms may not be kept.
-- The ten minutes are by the clock. A session that stopped half an hour ago has only the screen it stopped on.
+- The ten minutes are by the clock. If it's put back by more than five seconds, every past screen goes, as they would stay for that much longer. A session that stopped half an hour ago has only the screen it stopped on.
 
 Token use: none, on low and high alike. The window shows what the server had already.

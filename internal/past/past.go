@@ -33,6 +33,7 @@ type Store struct {
 	limits Limits
 	tabs   map[*Tab]bool // those that hold something
 	size   int
+	seen   int64 // the latest look at the clock
 }
 
 func New(l Limits) *Store { return &Store{limits: l, tabs: map[*Tab]bool{}} }
@@ -92,6 +93,8 @@ func (t *Tab) Keep(at, now time.Time, cols int, rows []string) {
 	if t.closed || len(rows) == 0 || len(rows) > 1<<15 {
 		return
 	}
+	t.s.look(now)
+	at = earlier(at, now)
 	t.until = now.UnixMilli()
 	if t.same(cols, rows) {
 		return
@@ -235,6 +238,33 @@ func (t *Tab) count(c *chunk, size int) {
 	c.counted = size
 }
 
+// look notes the time, and lets go of everything when the clock was put back:
+// all of it would stay for that much longer. Forget is called often enough that
+// no more than lookEvery is missed.
+func (s *Store) look(now time.Time) {
+	ms := now.UnixMilli()
+	if ms < s.seen-lookEvery.Milliseconds() {
+		for t := range s.tabs {
+			t.empty()
+		}
+	}
+	s.seen = ms
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// empty lets go of all of t's chunks.
+func (t *Tab) empty() {
+	for len(t.chunks) > 0 {
+		t.drop()
+	}
+}
+
 // trim lets go of what is over the limits at now, when t may have more.
 func (s *Store) trim(t *Tab, now time.Time) {
 	t.forget(now)
@@ -272,13 +302,12 @@ func (t *Tab) ended() int64 {
 }
 
 // forget lets go of the chunks that hold a screen last shown too long ago. The
-// first in a chunk went up to chunkFor before its last. A clock put back by as
-// much makes them too old as well.
+// first in a chunk went up to chunkFor before its last.
 func (t *Tab) forget(now time.Time) {
 	t.setApart(now)
 	most := (t.s.limits.For - chunkFor - lookEvery).Milliseconds()
 	for len(t.chunks) > 0 {
-		if ago := now.UnixMilli() - t.ended(); ago <= most && ago >= -most {
+		if now.UnixMilli()-t.ended() <= most {
 			return
 		}
 		t.drop()
@@ -289,6 +318,7 @@ func (t *Tab) forget(now time.Time) {
 func (t *Tab) Forget(now time.Time) {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
+	t.s.look(now)
 	t.s.trim(t, now)
 }
 
@@ -296,9 +326,7 @@ func (t *Tab) Forget(now time.Time) {
 func (t *Tab) Clear() {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	for len(t.chunks) > 0 {
-		t.drop()
-	}
+	t.empty()
 }
 
 // Close lets go of everything, and keeps nothing from then on.
@@ -306,9 +334,7 @@ func (t *Tab) Close() {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
 	t.closed = true
-	for len(t.chunks) > 0 {
-		t.drop()
-	}
+	t.empty()
 }
 
 // Held is the numbers of the oldest and newest screens held, 0 for none.

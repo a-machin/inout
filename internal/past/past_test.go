@@ -274,6 +274,28 @@ func TestAClockPutBackLetsGo(t *testing.T) {
 	}
 }
 
+// However little it's put back, and whatever drew last, or a screen would stay
+// for that much longer.
+func TestAClockPutBackALittleLetsGo(t *testing.T) {
+	for _, quiet := range []bool{true, false} {
+		s := New(Usual)
+		tab, other := s.Tab(), s.Tab()
+		tab.keepNow(at(0), 10, rows("a password"))
+		tab.Forget(at(9 * time.Minute))
+		if tab.Forget(at(9*time.Minute - time.Second)); s.Size() == 0 {
+			t.Fatal("a second back let it go")
+		}
+		if quiet {
+			tab.Forget(at(time.Minute))
+		} else {
+			other.keepNow(at(time.Minute), 10, rows("b"))
+		}
+		if _, ok := tab.Move(0, 0, 0); ok {
+			t.Errorf("quiet %v: it's still there", quiet)
+		}
+	}
+}
+
 // A screen that's a lot by itself, as one with a colour for each cell is.
 func TestScreensOfColours(t *testing.T) {
 	s := New(Usual)

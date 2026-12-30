@@ -65,6 +65,8 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 // on being that one until it hasn't come for enterHeld, however often it does.
 func (m *Model) leavingStill(msg tea.Msg) bool {
 	switch msg := msg.(type) {
+	case tea.MouseClickMsg:
+		m.leftPast.clicked = m.termID()
 	case tea.MouseWheelMsg:
 		if m.now().Sub(m.leftPast.wheel) >= wheelOn || !m.overSessions(msg.X, msg.Y) {
 			return false
@@ -77,11 +79,15 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 			return false
 		}
 		m.leftPast.key = ""
+		held := m.now().Sub(left.at) <= heldOn
+		if !held && left.clicked != "" && left.clicked != m.termID() {
+			return false // Ash has gone to another session: it's for that one
+		}
 		key := msg.String()
 		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) >= enterHeld {
 			return false
 		}
-		if m.now().Sub(left.at) > heldOn {
+		if !held {
 			m.notice = "Pause before pressing " + shortKey(key) + " again" // pressed, not held: say why nothing comes of it
 		}
 		m.leftPast.key, m.leftPast.at = key, m.now()
@@ -94,8 +100,8 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 // start, before Ash can have seen that: until they pause, as typing does when
 // it's stopped. All of it goes nowhere, except what is plainly for InOut: its
 // own keys that open something, which end the wait, and a click or the wheel on
-// its lists and pop-ups, which start it again as anything else does, as they
-// may have been for the past screen too. No program gets those either.
+// its lists, which start it again as anything else does, as they may have been
+// for the past screen too. No program gets those either.
 func (m *Model) endedStill(msg tea.Msg) pastInput {
 	if m.pastEnded.IsZero() {
 		return pastNo
@@ -122,9 +128,10 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 			return pastOn
 		}
 	case tea.MouseClickMsg:
-		// The bar's buttons were rewinding's a moment ago.
+		// The bar's buttons were rewinding's a moment ago, and a pop-up may have
+		// waited for rewinding to end: a click isn't an answer to it yet.
 		bar := m.mode == modeTab && within(m.shellLayout().Bar, msg.X, msg.Y)
-		if !bar && !m.overSessions(msg.X, msg.Y) {
+		if !bar && !m.popupMode() && !m.overSessions(msg.X, msg.Y) {
 			m.pastEnded = m.now()
 			return pastOn
 		}
@@ -310,9 +317,10 @@ func (s pastSent) opened(m *Model) bool {
 
 // leftPast is the key Ash left rewinding with.
 type leftPast struct {
-	key   string
-	at    time.Time // when it was last pressed
-	wheel time.Time // when they left, or the wheel last ran on
+	key     string
+	at      time.Time // when it was last pressed
+	wheel   time.Time // when they left, or the wheel last ran on
+	clicked string    // the terminal there was at the last click since
 }
 
 const (
