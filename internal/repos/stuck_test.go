@@ -105,3 +105,16 @@ func TestAGitThatNeverStartsIsInTheSlowLog(t *testing.T) {
 	}
 	t.Errorf("the log has %+v, want the wait for git", entries)
 }
+
+// macOS can hold a program for seconds before any of it runs, and what
+// git then says still counts.
+func TestRootWhenGitIsHeldAsItStarts(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 2.3\necho /work/shop/.git\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if root, answered := Root(t.TempDir()); root != "/work/shop" || !answered {
+		t.Errorf("got %q, %v; want what git said", root, answered)
+	}
+}

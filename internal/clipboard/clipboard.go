@@ -12,13 +12,18 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/perflog"
+	"github.com/AaronMachin/inout/internal/starting"
 )
 
 // ErrNoTool is returned by Copy when the machine has no tool to copy with.
 var ErrNoTool = errors.New("no clipboard tool: install wl-clipboard (Wayland) or xclip (X11)")
 
-// copyWait is the longest Copy waits for the tool.
-const copyWait = 2 * time.Second
+const (
+	// copyWait is the longest Copy and Paste wait for the tool.
+	copyWait = 2*time.Second + starting.Stall
+	// outputWait is how long they then wait for its output to close.
+	outputWait = 2 * time.Second
+)
 
 // Way is the command to copy with, or nil when there isn't one. goos is the
 // operating system, getenv reads the environment and lookPath finds a program
@@ -47,7 +52,7 @@ func Way(goos string, getenv func(string) string, lookPath func(string) (string,
 
 // Copy puts text on the clipboard. wl-copy and xclip leave a process behind
 // that holds the clipboard, so the tool's output isn't captured: Run would
-// otherwise wait for that process to exit. It gives up after two seconds.
+// otherwise wait for that process to exit. It gives up after copyWait.
 func Copy(text string) error {
 	way := Way(runtime.GOOS, os.Getenv, exec.LookPath)
 	if way == nil {
@@ -58,7 +63,7 @@ func Copy(text string) error {
 	cmd := exec.CommandContext(ctx, way[0], way[1:]...)
 	cmd.Stdin = strings.NewReader(text)
 	defer perflog.Ran("clipboard")()
-	cmd.WaitDelay = copyWait
+	cmd.WaitDelay = outputWait
 	return cmd.Run()
 }
 
@@ -86,7 +91,7 @@ func PasteWay(goos string, getenv func(string) string, lookPath func(string) (st
 	return nil
 }
 
-// Paste is the text on the clipboard. It gives up after two seconds.
+// Paste is the text on the clipboard. It gives up after copyWait.
 func Paste() (string, error) {
 	way := PasteWay(runtime.GOOS, os.Getenv, exec.LookPath)
 	if way == nil {
@@ -98,7 +103,7 @@ func Paste() (string, error) {
 	defer perflog.Ran("clipboard")()
 	// Without a language pbpaste turns anything past ASCII into ?.
 	cmd.Env = append(os.Environ(), "LC_CTYPE=UTF-8")
-	cmd.WaitDelay = copyWait
+	cmd.WaitDelay = outputWait
 	out, err := cmd.Output()
 	return string(out), err
 }

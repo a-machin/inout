@@ -732,3 +732,15 @@ func TestEditKeepsEveryChange(t *testing.T) {
 		t.Errorf("%d of 20 changes kept", n)
 	}
 }
+
+// A release whose build fails its checks is never tried again, so one macOS
+// holds for about 3 seconds before any of it runs hasn't failed them.
+func TestProbeOfABuildHeldAsItStarts(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = version ] && sleep 5.5 && echo v0.2.0\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Probe(context.Background(), bin, "v0.2.0"); err != nil {
+		t.Errorf("Probe: %v", err)
+	}
+}

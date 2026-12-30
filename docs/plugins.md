@@ -190,7 +190,7 @@ The server reads the manifest again every time it loads plugins, because a linke
 
 A key that's already taken, by InOut or a plugin installed earlier, doesn't stop an install. Install says who holds it and, if the command has no other key, asks for one, which goes into their `keys` setting under the command's id, or leaves the command with no key. `--yes` leaves it with none. The key works straight away, in windows already open too, as the server and windows read the `keys` setting again when told the plugins changed. A command or tool name that clashes does stop the install, as two of those can't both work.
 
-`inout plugin doctor [<id>]` is the health check to run while developing. For each plugin it checks the manifest, the API level, that every permission is granted, clashes, the input schemas, that a git install is still at its locked commit, and that the program starts and answers `initialize` within 5 s. It runs the plugin on its own with an empty temporary data folder, so it never disturbs the real one. `inout plugin off <id>` and `on <id>` turn one off and on, and `remove <id>` takes it out (`--data` its data folder too). `inout plugin install` with no source installs what `plugins.lock` names. `inout plugin list` shows what's installed and, with a server running, whether each is running, not started yet, stopped after crashes, or refused and why.
+`inout plugin doctor [<id>]` is the health check to run while developing. For each plugin it checks the manifest, the API level, that every permission is granted, clashes, the input schemas, that a git install is still at its locked commit, and that the program starts and answers `initialize` within 10 s. It runs the plugin on its own with an empty temporary data folder, so it never disturbs the real one. `inout plugin off <id>` and `on <id>` turn one off and on, and `remove <id>` takes it out (`--data` its data folder too). `inout plugin install` with no source installs what `plugins.lock` names. `inout plugin list` shows what's installed and, with a server running, whether each is running, not started yet, stopped after crashes, or refused and why.
 
 | Path | What |
 | --- | --- |
@@ -248,7 +248,7 @@ type = "text"
 
 A `shown` text that looks like a password, key or token is still "set, not shown". An InOut from before these marks refuses a manifest that has one (`unknown field settings.shown`), so say in your README which InOut your plugin needs.
 
-The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 5 s counts as a crash.
+The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 10 s counts as a crash.
 
 Messages to a plugin wait in a queue of their own, so a slow plugin never holds up the server or anything else. A plugin that stops reading until 1,000 messages are waiting is stopped, and that counts as a crash. The server waits 10 s for an answer to `mcp/call` (counted from Claude's call, so starting the plugin is included) and 2 s for anything else. Past that the caller gets an error ("Tally didn't answer in time") and a late answer is dropped. A plugin isn't told when Claude cancels a tool call, so the call stays open for it until that 10 s is up: it can still answer, and still type with `tab/send` under it, into tabs that Claude session opened.
 

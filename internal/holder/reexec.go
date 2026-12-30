@@ -53,9 +53,11 @@ var (
 
 // probeResume asks the binary whether it knows how to carry on a holder.
 // An older inout doesn't know the flag and exits with an error, and
-// exec'ing it would end the tab's program, so it is never exec'd.
+// exec'ing it would end the tab's program, so it is never exec'd. macOS can hold
+// a newly installed one for seconds before it runs. The server waits 15 s for
+// the whole swap (reexecWait).
 func probeResume(path string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, "hold", "--can-resume").CombinedOutput()
 	if err != nil {

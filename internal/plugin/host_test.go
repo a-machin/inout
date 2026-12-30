@@ -916,3 +916,42 @@ func TestBuiltinCrashWording(t *testing.T) {
 		t.Errorf("plugin log lacks the stop:\n%s", log)
 	}
 }
+
+// A server that is stopping doesn't wait long for a plugin that is still starting:
+// the window waits for the server, and gives up on it.
+func TestStopEndsAPluginThatIsStillStarting(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{"initDelayMs": 60_000}, "0.1.0")
+	r.host.Load(r.reg)
+	waitFor(t, "the plugin to have a process", func() bool { return len(r.host.Programs()) == 1 })
+	began := time.Now()
+	r.host.Stop()
+	if took := time.Since(began); took > 4*time.Second {
+		t.Errorf("stopping took %v", took)
+	}
+	if left := r.host.Programs(); len(left) != 0 {
+		t.Errorf("still running: %v", left)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, line := range r.logged {
+		if strings.Contains(line, "crashed") {
+			t.Errorf("it's put down as a crash: %s", line)
+		}
+	}
+}
+
+// Nor does turning one off, or putting another version in its place.
+func TestAPluginReplacedWhileItStartsIsEnded(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{"initDelayMs": 60_000}, "0.1.0")
+	r.host.Load(r.reg)
+	waitFor(t, "the plugin to have a process", func() bool { return len(r.host.Programs()) == 1 })
+	began := time.Now()
+	r.install("fake", nil, []string{"startup"}, map[string]any{}, "0.2.0")
+	r.host.Reload(r.reg)
+	waitFor(t, "the new version to run", func() bool { s, _ := r.host.State("fake"); return s == StateRunning })
+	if took := time.Since(began); took > 4*time.Second {
+		t.Errorf("it took %v", took)
+	}
+}
