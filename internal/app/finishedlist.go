@@ -161,6 +161,9 @@ func (f *finishedFloat) Hints(m *Model) []Hint {
 	if m.set.Vim {
 		move = "j/k"
 	}
+	if len(f.rows(m)) == 0 {
+		return []Hint{{Key: "esc", Label: "back", Press: "esc"}}
+	}
 	return []Hint{{Key: "space", Label: "tick", Press: "space"}, {Key: "a", Label: "tick all ready", Press: "a"}, {Key: "x", Label: "close ticked", Press: "x"},
 		{Key: "⏎", Label: "open", Press: "enter"}, {Key: move, Label: "move"}, {Key: "esc", Label: "back", Press: "esc"}}
 }
@@ -316,7 +319,7 @@ func (f *finishedFloat) View(m *Model, w, h int) string {
 	inner, room, rows := max(w-2, 1), f.room(m), f.rows(m)
 	f.list.top = max(min(f.list.top, f.list.cur, len(rows)-room), f.list.cur-room+1, 0)
 
-	head := "Closing one keeps its conversation: the tab history opens it again."
+	head := "Closing one keeps its conversation: Closed tabs opens it again."
 	switch d := f.page.done; {
 	case d.closing:
 		head = "Checking them again and closing…"

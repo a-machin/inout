@@ -12,7 +12,7 @@ import (
 func TestHidingTheColumnsSaysHowToGetThemBack(t *testing.T) {
 	h := listWindow(t, "b2")
 	h.press("ctrl+b", "z")
-	if want := "The columns are hidden. ^b z shows them"; h.m.notice != want || !strings.Contains(shellBarText(h), want) {
+	if want := "The lists are hidden. ^b z shows them"; h.m.notice != want || !strings.Contains(shellBarText(h), want) {
 		t.Fatalf("it says %q, the bar %q", h.m.notice, shellBarText(h))
 	}
 	h.m.do(keys.Zoom)

@@ -205,8 +205,13 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (p *catchupPage) Hints(m *Model) []Hint {
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "t", Label: "timeline", Press: "t"}, {Key: "c", Label: "changes", Press: "c"}, {Key: m.dropMoves(), Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+	n := 0
+	if p.selected(m) != "" {
+		n = 1
+	}
+	hints := m.dropHints("open", n, Hint{Key: "space", Label: "peek", Press: "space"},
+		Hint{Key: "t", Label: "timeline", Press: "t"}, Hint{Key: "c", Label: "changes", Press: "c"})
+	return slices.Insert(hints, len(hints)-1, Hint{Key: "w", Label: "while you were away", Press: "w"})
 }
 
 // catchupTop is the lines of the page above its rows: the headline, and the

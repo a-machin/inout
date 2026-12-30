@@ -189,7 +189,7 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 		if at == 0 {
 			cmd := m.SelectEverything()
 			if sh := m.shellLayout(); !sh.Columns() && sh.Over == 0 {
-				m.notice = "Everything" // the rail has no mark for it
+				m.notice = "All projects" // the rail has no mark for it
 			}
 			return cmd
 		}

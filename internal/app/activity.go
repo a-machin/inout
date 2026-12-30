@@ -197,8 +197,11 @@ func (f *activityFloat) Hints(m *Model) []Hint {
 	if f.unavailable {
 		again = "try again"
 	}
-	return []Hint{{Key: "⏎", Label: "details", Press: "enter"}, {Key: "/", Label: "search", Press: "/"}, {Key: "r", Label: again, Press: "r"},
-		{Key: m.dropMoves(), Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+	hints := []Hint{{Key: "/", Label: "search", Press: "/"}, {Key: "r", Label: again, Press: "r"}}
+	if len(f.matches) > 0 && !f.busy {
+		hints = append([]Hint{{Key: "⏎", Label: "details", Press: "enter"}}, append(hints, Hint{Key: m.dropMoves(), Label: "move"})...)
+	}
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

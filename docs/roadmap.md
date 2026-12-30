@@ -41,6 +41,12 @@ Built since, and not in any stage below:
 - An agent doing things in InOut by name when asked, such as splitting two tabs or folding a repo (`inout act`, and the `run_action` tool).
 - Moving your settings, themes, agents and roles to another computer as one file (`inout config`).
 - A log of InOut's slow moments, and what they're put down to (`inout perf`).
+- Focus mode, which shows one project alone.
+- Finishing up and stopping every session, carrying on at a set time, and a usage budget for a project.
+- Closing questions, and `inout wait` for a session that needs something to happen first.
+- Copying a link, file or command by letter (prefix then `h`).
+- Sessions grouped by how far their work has got.
+- Themes, and one setting for what InOut may use of your Claude plan.
 - Claude sessions going to sleep once they have been idle for the hours you set, and waking when you go back to them. It is off until you set it.
 - InOut asks in its own window before a plugin is installed or the weekly suggestions are applied, so an agent can't say yes for you.
 
@@ -153,7 +159,7 @@ After that:
 
 - *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
-- *(new)* "While you were away". Tested, not merged yet: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
+- *(new)* "While you were away". Built: after three days or more away, Catch me up opens as what happened in each project, what's left and which questions still matter, from records and git alone (README, "While you were away")
 
 ## Stage 3: Finding your way around
 
@@ -229,5 +235,5 @@ The switch over:
 
 ## After switching over
 
-- *(new)* Built, except dragging the edge between two panes (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
+- *(new)* Built, except dragging the edge between two panes (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then `Z` starts it, `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
 - The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in Asks are along the bottom of the Overview, done on 23 December. The most used keys were left out.

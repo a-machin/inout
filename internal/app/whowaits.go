@@ -275,8 +275,13 @@ func (p *whoPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (p *whoPage) Hints(m *Model) []Hint {
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "x", Label: "end the wait", Press: "x"},
-		{Key: m.dropMoves(), Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+	rows := p.rows(m)
+	at := p.at(rows)
+	var ends []Hint
+	if at >= 0 && rows[at].wait != "" { // the one waited for may not be waiting itself
+		ends = []Hint{{Key: "x", Label: "end the wait", Press: "x"}}
+	}
+	return m.dropHints("open", at+1, ends...)
 }
 
 func (p *whoPage) Mouse(m *Model, e BlockMouse) tea.Cmd {

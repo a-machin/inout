@@ -260,6 +260,11 @@ func TestAwayOldQuestionsAreOneKeyAway(t *testing.T) {
 	}
 	h.press("z")
 	wantText(t, h, "Whether to keep the old form", "its branch was merged on 12 Dec")
+	p := awayShown(h)
+	p.sel = awayRowOf(t, p, "1 question that no longer matters")
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "space fold ") {
+		t.Errorf("on the list z opened, the hints are %q", got)
+	}
 	h.press("z")
 	if strings.Contains(h.plain(), "Whether to keep the old form") {
 		t.Fatal("z again folds them")

@@ -81,7 +81,7 @@ func TestManifestParses(t *testing.T) {
 		!slices.Equal(picker.Keys, []pluginapi.ListKey{{Key: "d", Label: "delete", Stay: true}}) {
 		t.Errorf("picker %+v", picker)
 	}
-	if asks.ID != "notes.asks" || asks.Title != "Asks" || asks.Empty != "No Asks yet. Find 'ask a question' in the palette." ||
+	if asks.ID != "notes.asks" || asks.Title != "Asks" || asks.Empty != "No Asks yet. Find 'ask a quick question' in the palette." ||
 		!slices.Equal(asks.Keys, []pluginapi.ListKey{{Key: "p", Label: "keep", Stay: true}, {Key: "x", Label: "close", Stay: true}}) {
 		t.Errorf("asks %+v", asks)
 	}
