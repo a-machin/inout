@@ -27,6 +27,8 @@ var (
 	// errNotItsCard is why a session's delete, restore or move is refused.
 	errNotItsCard = errors.New("only the user, the harness, a main agent or the session that added the card can delete it, bring it back or move it to another project")
 	// errNameTheProject is why the harness's op is refused without one.
+	// board_update has made its own call of what can be done before it gets here.
+	errAlone          = errors.New("nothing was changed: do is leave (not with take), clear-notes (not with notes), delete or restore, and delete, restore and moveTo each need a call of their own, though moveTo can have a column")
 	errNameTheProject = errors.New("the main harness has no board of its own, so name the project (projects_list gives them), or give a card as project-id/b1")
 )
 
@@ -160,6 +162,8 @@ type boardArgs struct {
 	Column   *string `json:"column"`
 	Take     *bool   `json:"take"`
 	Search   string  `json:"search"`
+	Do       string  `json:"do"`
+	MoveTo   string  `json:"moveTo"`
 	// Was is what the card said when the change to it was begun.
 	Was *board.Text `json:"was"`
 }
@@ -288,6 +292,9 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if a.Do != "" || a.MoveTo != "" {
+			return nil, errAlone
+		}
 		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key, Was: a.Was}
 		switch {
 		case a.Take != nil && *a.Take:
@@ -326,7 +333,7 @@ func (s *Server) registerBoardCalls() {
 		}
 		s.dropHeld(a.Project, a.ID)
 		s.boardChanged(a.Project)
-		return map[string]any{"deleted": card, "undo": fmt.Sprintf("board_restore with id %s puts it back, for 30 days", board.Ref(a.Project, card.ID))}, nil
+		return map[string]any{"deleted": card, "undo": fmt.Sprintf("board_update with id %s and do restore puts it back, for 30 days", board.Ref(a.Project, card.ID))}, nil
 	}
 	s.calls["board-restore"] = func(caller string, raw json.RawMessage) (any, error) {
 		a, b, r, err := start("board-restore", caller, raw)
