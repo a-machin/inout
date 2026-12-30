@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/spend"
@@ -45,7 +46,7 @@ func canHold(posts []work.Post, r store.TabRecord, p work.Post, newest bool) boo
 	if i := slices.IndexFunc(posts, func(q work.Post) bool { return q.ID == p.ReplyTo }); i >= 0 {
 		to = posts[i]
 	}
-	return p.CanWait(r.Key, newest, to)
+	return p.CanWait(r.ID, r.Key, newest, to)
 }
 
 // heldFor is whether post was held for tab, given since or not. pf.mu must be
@@ -133,11 +134,20 @@ func (s *Server) lookAtHeldAgain() {
 	}
 }
 
-// laterNames checks that every name in later is one affects names, as one that
-// isn't is most likely a slip, and its session would be woken after all.
-func laterNames(later, affects []string) error {
+// laterNames checks that every name in later is for sessions that affects names
+// too, as one that isn't is most likely a slip, and its session would be woken
+// after all.
+func laterNames(records []store.TabRecord, later, affects []string) error {
+	named := reached(records, affects)
 	for _, l := range later {
-		if !slices.Contains(affects, l) && !work.Names(affects, l, true) {
+		to := reached(records, []string{l})
+		if len(to) > 0 && !slices.ContainsFunc(to, func(tab string) bool { return !slices.Contains(named, tab) }) {
+			continue
+		}
+		// One that reaches nobody is fine if affects has it as well.
+		if !slices.ContainsFunc(affects, func(a string) bool {
+			return a == l || strings.EqualFold(a, l) && len(reached(records, []string{a})) == 0
+		}) {
 			return fmt.Errorf("later names %q, which isn't in affects: it's for those in affects with nothing to do about the post now", l)
 		}
 	}

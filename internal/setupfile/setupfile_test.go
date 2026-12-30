@@ -291,7 +291,7 @@ func TestAFileThatIsntRightChangesNothing(t *testing.T) {
 		"more after it":   {string(good) + "{}", "JSON"},
 		"a theme":         {`{"extends": "nord"}`, "isn't a setup"},
 		"a list":          {`[]`, "isn't a setup"},
-		"newer":           {`{"inoutSetup": 2, "from": {"inout": "v9.0.0"}, "settings": {"vim": false}}`, "newer InOut (v9.0.0)"},
+		"newer":           {`{"inoutSetup": 3, "from": {"inout": "v9.0.0"}, "settings": {"vim": false}}`, "newer InOut (v9.0.0)"},
 		"settings a list": {`{"inoutSetup": 1, "settings": []}`, "has to be an object"},
 		"role as text":    {`{"inoutSetup": 1, "settings": {"vim": false}, "roles": {"critic": "x"}}`, "list of its lines"},
 		"up a folder":     {`{"inoutSetup": 1, "roles": {"../critic": ["x"]}}`, "can't be the name of a file"},

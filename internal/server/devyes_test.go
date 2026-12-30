@@ -422,3 +422,16 @@ func TestAPluginsPageIsAskedAboutAServer(t *testing.T) {
 		t.Errorf("starting: asked %+v, %v", q, err)
 	}
 }
+
+// Nor is a page the user, whose own server it would stop.
+func TestAPluginsPageDoesntStopTheUsersServer(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.usersShell(), devArgs{Name: "web"})
+	page := w.pluginPage(w.a)
+	for _, op := range []string{"dev-stop", "dev-restart"} {
+		if _, q, err := w.do(op, page, askNo, devArgs{Name: "web"}); err == nil || q == nil || !strings.Contains(q.Body, "you") {
+			t.Errorf("%s: asked %+v, %v", op, q, err)
+		}
+	}
+}

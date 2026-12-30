@@ -698,6 +698,7 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 	var one settings.Setting
 	costs := ""                                // what those that spend the user's plan say of it
 	asks, text, secret := always, false, false // the last two are why it can't be undone
+	var prompts []string                       // whose, that aren't shown, would go
 	for i, m := range moves {
 		var err error
 		if was[i], err = settings.RawValue(s.settingsFile, m.Name); err != nil {
@@ -707,6 +708,9 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 			continue
 		}
 		asks = asks || settings.AsksFirst(m.Name, m.To)
+		if m.Name == "standingProjects" {
+			prompts = setupfile.HiddenPromptsGone(was[i], m.To)
+		}
 		set, known := settings.Named(m.Name)
 		label := setupfile.Said(visible(m.Name)) // a name in the file can be one too
 		if known {
@@ -750,11 +754,14 @@ func (s *Server) askSettings(ask asker, moves []settings.Move, always bool) erro
 		q.Body, q.Whole = q.Body+costs, q.Whole+costs
 	}
 	kept := ""
+	if len(prompts) > 0 {
+		kept = "\n\nThis takes away the prompt " + strings.Join(prompts, " and the one ") + " has now, which isn't shown as it may have a password in it."
+	}
 	switch {
 	case secret:
-		kept = "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
+		kept += "\n\nThis can't be undone, as something in it looks like a password or key, and InOut doesn't keep those."
 	case text:
-		kept = "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
+		kept += "\n\nThis can't be undone, as InOut doesn't keep a plugin's text."
 	}
 	q.Body, q.Whole = q.Body+kept, q.Whole+kept
 	if q.Whole == q.Body {
