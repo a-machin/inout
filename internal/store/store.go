@@ -147,6 +147,12 @@ type TabRecord struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing. It is replaced, never changed.
 	Acted *protocol.Acted `json:"acted,omitempty"`
+	// Points is what the user said to the tab's Claude in messages that had
+	// several things in them, oldest first, less anything that looks like a
+	// secret. It is replaced, never changed.
+	Points []protocol.PointList `json:"points,omitempty"`
+	// PointsMade is how many there have been, which the next one's Tag goes by.
+	PointsMade int `json:"pointsMade,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`

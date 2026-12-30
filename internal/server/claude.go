@@ -81,6 +81,9 @@ func (s *Server) registerClaudeCalls() {
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
 		}
+		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
+			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
 		return ans, nil
 	}
 	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {

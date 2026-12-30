@@ -18,6 +18,7 @@ const (
 	ForumWake     Use = "forum-wake"
 	Stopped       Use = "stopped-part-way"
 	SamePlace     Use = "same-place"
+	PointsNote    Use = "points-note"
 )
 
 // OnLow is what low does to a Use.
@@ -57,6 +58,8 @@ var list = []Entry{
 		"The work would stay stopped, with nobody told."},
 	{SamePlace, "A session about to edit what another has changed is told so, in a line of about 50 tokens", Stops,
 		"No session is told. The rows are still marked, as that comes from git."},
+	{PointsNote, "A session is asked to answer each point of a message that has several, by its number", Stops,
+		"The points are still listed, and ticked off when the session happens to answer by number."},
 }
 
 // List is everything that spends tokens.

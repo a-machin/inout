@@ -69,6 +69,7 @@ const (
 	actDecisions
 	actClose
 	actKeep
+	actPoints   // opens the user's points
 	actTokenUse // opens Settings on the token use setting
 )
 
@@ -692,6 +693,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return out
 	}
+	// His points: what they come to, then as many rows of them as fit.
+	pointsHead, points := pointLines(th, t, w)
+	asks := t.NeedsYou != "" || t.Look != ""
+	if h < sameRoom {
+		if pointsHead, points = firstCounts(pointsHead), nil; asks {
+			pointsHead = nil // what it asks comes first
+		}
+	}
+	pointCount := len(points)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
 	// build is the block with sum rows of summary, now of Now or the
@@ -706,6 +716,8 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			mid = append(mid, offRows...)
 		}
 		mid = append(mid, doing[:min(now, len(doing))]...)
+		mid = append(mid, pointsHead...)
+		mid = append(mid, points[:pointCount]...)
 		mid = append(mid, plan...)
 		mid = append(mid, stepRows(stepCount)...)
 		mid = append(mid, notesAt(keep)...)
@@ -718,13 +730,19 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
 	// With room for everything the notes show whole. The plan's steps give way
-	// first, from the ends; then each note is cut to noteTextRows.
+	// first, from the ends; then his points, down to what they come to; then
+	// each note is cut to noteTextRows.
 	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
 	stepCount = 0
+	for ; pointCount > 0; pointCount-- {
+		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+			return fit(out)
+		}
+	}
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
 	// end down to the row that counts them, the summary, Now or the question,
@@ -735,6 +753,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
+		if asks && c.now < len(doing) && len(pointsHead) > 0 {
+			pointsHead = nil // before any of what it asks
+			if out := build(1, len(doing), 0, true, -1); len(out) <= h {
+				return fit(out)
+			}
+		}
 		if out := build(c.sum, c.now, 0, true, -1); len(out) <= h {
 			return fit(out)
 		}

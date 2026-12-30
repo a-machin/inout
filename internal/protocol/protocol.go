@@ -101,6 +101,12 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypePoints asks for tab Tab's Points in full: Message{ID, Tab}. The
+	// server answers the window that asked with the same ID and Tab, and the
+	// Points. TypePointsDismiss takes point Index (from 1) of the list called
+	// Name off tab Tab, or with no Index the whole list.
+	TypePoints        = "points"
+	TypePointsDismiss = "points-dismiss"
 	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
 	// window sends it with an ID that stays the same throughout, and Improve
 	// saying what to Do. The server answers that window alone, with the ID
@@ -672,6 +678,8 @@ type Message struct {
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
+	// points: the tab's lists.
+	Points []PointList `json:"points,omitempty"`
 
 	// improve: what to do, or how it went.
 	Improve *Improve `json:"improve,omitempty"`
@@ -927,9 +935,45 @@ type TabInfo struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
+	// Points is what the user said to the tab's Claude in messages that had
+	// several things in them, oldest first. Here each text has only its start,
+	// and there is no Message or Intro (see TypePoints).
+	Points []PointList `json:"points,omitempty"`
 	// Agent is the name of the agent the tab runs ("Codex"), only when that
 	// isn't the default one.
 	Agent string `json:"agent,omitempty"`
+}
+
+// PointList is one message as the separate things it said.
+type PointList struct {
+	ID      string  `json:"id"`
+	At      int64   `json:"at"`                // when it was sent (unix seconds)
+	Message string  `json:"message,omitempty"` // all of it
+	Intro   string  `json:"intro,omitempty"`   // what came before the first point
+	Points  []Point `json:"points"`
+	// Asked is that the session was asked to answer each point. It isn't while
+	// token use is low.
+	Asked bool `json:"asked,omitempty"`
+	// Current is that the user has sent nothing since the session answered it.
+	Current bool `json:"current,omitempty"`
+	// Tag is the letter its session names its points with ("Point B2: done").
+	Tag string `json:"tag,omitempty"`
+	// Named is that only an answer that names its point counts from now on: a
+	// numbered list in a later reply may be about anything.
+	Named bool `json:"named,omitempty"`
+	// Answered is that the first reply after it has come, or its turn stopped
+	// without one.
+	Answered bool `json:"answered,omitempty"`
+	// Ended is that the turn it started has ended.
+	Ended bool `json:"ended,omitempty"`
+}
+
+// Point is one of the things a message said. Its number is its place, from 1.
+type Point struct {
+	Text  string `json:"text"`
+	State string `json:"state,omitempty"` // a points.State
+	Said  string `json:"said,omitempty"`  // what the session said of it
+	Gone  bool   `json:"gone,omitempty"`  // the user dismissed it
 }
 
 // ShellRun is a command in a shell: one still running, or how it ended.
