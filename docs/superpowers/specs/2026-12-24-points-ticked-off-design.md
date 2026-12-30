@@ -61,10 +61,10 @@ Only the first 12,000 characters of a reply are read, so an answer after that sh
 
 Token use: no model, ever. It adds one note to a message that has a list, so it goes through the token use setting.
 
-| | Limit | Counted from the text, at four characters a token |
+| | Limit | Measured with Claude Opus on 30 December |
 |---|---|---|
-| Note, when the numbers are his own | 100 tokens | About 80 (315 characters) |
-| Note, when InOut had to number them (bullets, or a paragraph after the list), as it repeats the start of each | 450 tokens | At most about 400, for 20 points |
+| Note, when the numbers are his own | 100 tokens | 89 (68 when the reply has to name its list from the start) |
+| Note, when InOut had to number them (bullets, or a paragraph after the list), as it repeats the start of each | 350 tokens | 125 for 3 points, 337 for 20 |
 | Any other message | 0 | 0 |
 
 The session also writes a line for each point, about 20 tokens each by my guess, most of which it would have spent saying what it did anyway. Those lines and the note stay in its context.

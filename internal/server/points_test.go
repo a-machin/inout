@@ -283,8 +283,8 @@ func TestPointsNoteWithItsOwnNumbersIsShort(t *testing.T) {
 	if !strings.Contains(note, "\n20. a long point") {
 		t.Errorf("the points aren't numbered: %q", note)
 	}
-	if n := len([]rune(note)); n > 1800 {
-		t.Errorf("the note for 20 points is %d characters, over 450 tokens", n)
+	if n := len([]rune(note)); n > 1100 {
+		t.Errorf("the note for 20 points is %d characters, over 350 tokens", n)
 	}
 }
 

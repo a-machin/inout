@@ -22,7 +22,7 @@ const (
 	pointListsKept = 20  // lists kept for a tab, the oldest going first
 	pointStart     = 100 // characters of a point in the tab list
 	pointSaid      = 400 // characters kept of what a session says of one
-	pointNoted     = 60  // characters of a point said again to the session
+	pointNoted     = 30  // characters of a point said again to the session
 )
 
 // points takes a hook event from tab's Claude. For a message with several
@@ -142,23 +142,26 @@ func replied(lists []protocol.PointList, reply string, ended bool) []protocol.Po
 // are only said again when the numbers aren't the message's own. tag is the
 // letter the list goes by, and named that it has to be used from the start.
 func pointsNote(list points.List, tag string, named bool) string {
-	var b strings.Builder
-	b.WriteString("InOut ticks off the " + strconv.Itoa(len(list.Points)) + " points in this message for the user. ")
-	if list.Own {
-		b.WriteString("Use the message's own numbers.")
-	} else {
-		b.WriteString("Use these numbers:")
-		for i, p := range list.Points {
-			b.WriteString("\n" + strconv.Itoa(i+1) + ". " + cutText(strings.Join(strings.Fields(p), " "), pointNoted))
-		}
-		b.WriteString("\n")
+	numbers, such := "the message's own numbers", "2. Done - why"
+	if !list.Own {
+		numbers = "the numbers below"
 	}
 	if named {
-		b.WriteString(` In your reply give each a line such as "Point ` + tag + `2: done - why", with done, answered, doing, not done or disagree. Say done only when all of it is.`)
-		return b.String()
+		such = "Point " + tag + "2: done - why"
 	}
-	b.WriteString(` In your reply give each a line that starts with its number and done, answered, doing, not done or disagree, such as "2. Done - why". Say done only when all of it is. For one you finish in a later reply, write "Point ` + tag + `2: done".`)
-	return b.String()
+	note := "InOut ticks off the " + strconv.Itoa(len(list.Points)) + " points here for the user. In your reply give each a line by " + numbers +
+		`, such as "` + such + `": done (only if all of it is), answered, doing, not done or disagree.`
+	if !named {
+		// Without the letter it can't be told from another list's. Worded as
+		// "one finished in a later reply", Claude left it out most times.
+		note += ` In a later reply call it "Point ` + tag + `2", as in "Point ` + tag + `2: done".`
+	}
+	if !list.Own {
+		for i, p := range list.Points {
+			note += "\n" + strconv.Itoa(i+1) + ". " + cutText(strings.Join(strings.Fields(p), " "), pointNoted)
+		}
+	}
+	return note
 }
 
 // cutText is s in at most n characters, "…" included.
