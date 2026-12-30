@@ -59,8 +59,8 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 	}
 	w.must("dev-start", w.a, devArgs{Name: "web"})
 	w.isUp(w.a)
-	if name := devservers.Typed("cd "+photos+" && "+line, w.dir, w.known(w.b)); name != "web" {
-		t.Errorf("typed in another worktree it's %q", name)
+	if name, in := devservers.Typed("cd "+photos+" && "+line, w.repo, w.known(w.b)); name != "web" || in != photos {
+		t.Errorf("typed in another worktree it's %q in %s", name, in)
 	}
 
 	tabs := len(w.ts.List())
@@ -85,6 +85,13 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 	}
 	if _, err := w.callAs("send-tab", w.b, sent{shell.Record.ID, line, true}); err == nil || !strings.Contains(err.Error(), "web is running already") {
 		t.Errorf("typed in a shell: %v", err)
+	}
+	// The folder is the command's, wherever the shell is.
+	if err := w.srv.noDevCopyTyped(w.b, 0, shell.Record.ID, "cd "+w.repo+" && "+line, true); err == nil || !strings.Contains(err.Error(), "Use that one") {
+		t.Errorf("typed for the server's own checkout: %v", err)
+	}
+	if err := w.srv.noDevCopyTyped(w.b, 0, shell.Record.ID, line, true); err == nil || !strings.Contains(err.Error(), "isn't the checkout your command is for") {
+		t.Errorf("typed for another: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
 	if n := w.started(); n != 1 {
@@ -134,11 +141,12 @@ func TestWhatASessionIsToldOfTheRunningCopy(t *testing.T) {
 		}
 	}
 	same := say(w.b, w.repo)
-	has("the same checkout", same, "before any of it ran", "Use that one", "(branch recipe, started at ")
+	has("the same checkout", same, "before any of it ran", "Use that one, or `inout dev restart web`", "(branch recipe, started at ")
 	other := say(w.b, photos)
-	has("another worktree", other, "isn't your checkout", "inout dev restart web", "once the user agrees, as 1 other is using it", ownCopy)
+	has("another worktree", other, "isn't the checkout your command is for", "inout dev restart web", "once the user agrees, as 1 other is using it", ownCopy)
 
 	w.srv.spend.Set(spend.Low)
+	has("on low, the same checkout", say(w.b, w.repo), "http://localhost", "inout dev restart web", ownCopy)
 	short := say(w.b, photos)
 	has("on low", short, "http://localhost", "inout dev restart web", ownCopy)
 	if len(short) >= len(other) || w.known(w.b) == nil {
@@ -191,8 +199,8 @@ func TestWhatASessionIsToldOfACopyIsShort(t *testing.T) {
 
 func copyTextIsShort(t *testing.T, long string) {
 	t.Helper()
-	for _, state := range []string{devUp, devStarting, devSilent} {
-		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: true, others: 12}
+	for i, state := range []string{devUp, devStarting, devSilent, devUp, devStarting, devSilent} {
+		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 36), from: long, branch: long, commit: "1a2b3c4", elsewhere: i < 3, others: 12}
 		if n := len(c.full()); n > 600 {
 			t.Errorf("%s: %d characters, over 150 tokens: %s", state, n, c.full())
 		}

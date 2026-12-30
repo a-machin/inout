@@ -26,32 +26,32 @@ type Known struct {
 }
 
 // Typed is the name of the running server on list that command, typed in the
-// folder dir, would start another copy of, or "". What it can't tell, it takes
-// as something else.
-func Typed(command, dir string, list []Known) string {
+// folder dir, would start another copy of, or "", and the folder it would run in, which
+// a cd in command can change. What it can't tell, it takes as something else.
+func Typed(command, dir string, list []Known) (name, in string) {
 	return copied(shellcmd.Runs(command, dir), list)
 }
 
 // TypedWords is Typed for a program started by its words.
-func TypedWords(words []string, dir string, list []Known) string {
+func TypedWords(words []string, dir string, list []Known) (name, in string) {
 	return copied(shellcmd.RunsWords(words, dir), list)
 }
 
 // OwnCopy is the variable a session sets to run a copy of its own all the same.
 const OwnCopy = "INOUT_OWN_COPY"
 
-func copied(runs []shellcmd.Run, list []Known) string {
+func copied(runs []shellcmd.Run, list []Known) (name, in string) {
 	for _, r := range runs {
 		if slices.ContainsFunc(r.Set, func(set string) bool { return strings.HasPrefix(set, OwnCopy+"=") }) {
-			return "" // said of one, it's meant for the line
+			return "", "" // said of one, it's meant for the line
 		}
 	}
 	for _, r := range runs {
 		if k := which(r, list); k != nil && k.Running {
-			return k.Name
+			return k.Name, r.Dir
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // which is the server on list that r starts: the one with its very words, else
@@ -110,7 +110,7 @@ func sameProgram(a, b string) bool {
 
 // setsPlace are the variables that change only where a server answers, whether
 // it opens a browser, or where its tools are found. One like DB_HOST is another
-// service's.
+// service's, and so is a HOST that isn't an address of this computer's.
 var setsPlace = []string{"PORT", "HOST", "HOSTNAME", "BROWSER", "PATH"}
 
 // alike is whether a program with the variables typed is the server that has
@@ -118,8 +118,9 @@ var setsPlace = []string{"PORT", "HOST", "HOSTNAME", "BROWSER", "PATH"}
 func alike(its, typed []string) bool {
 	within := func(a, b []string) bool {
 		return !slices.ContainsFunc(a, func(set string) bool {
-			name, _, _ := strings.Cut(set, "=")
-			return set == shellcmd.Unknown || !slices.Contains(setsPlace, name) && !slices.Contains(b, set)
+			name, value, _ := strings.Cut(set, "=")
+			place := slices.Contains(setsPlace, name) && (!strings.HasPrefix(name, "HOST") || address.MatchString(value))
+			return set == shellcmd.Unknown || !place && !slices.Contains(b, set)
 		})
 	}
 	return within(its, typed) && within(typed, its)

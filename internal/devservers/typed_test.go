@@ -90,6 +90,8 @@ func TestTyped(t *testing.T) {
 		{site, `eval "export APP=garden"; npm run dev`, ""},
 		{site, "make lint", ""},
 		{site, "DB_HOST=staging npm run dev", ""},
+		{site, "HOST=staging.example npm run dev", ""},
+		{site, "HOST=0.0.0.0 npm run dev", "web"},
 		{site, ". ./.env.staging && npm run dev", ""},
 		{site, "set -a; source .env; set +a; npm run dev", ""},
 		{site, "env -C ../admin npm run dev", ""},
@@ -121,11 +123,11 @@ func TestTyped(t *testing.T) {
 		{repo, "python3 -m http.server --help", ""},
 		{base, "mailbox", ""},
 	} {
-		if got := Typed(c.command, c.dir, list); got != c.want {
+		if got, _ := Typed(c.command, c.dir, list); got != c.want {
 			t.Errorf("%q in %s is %q, want %q", c.command, c.dir, got, c.want)
 		}
 	}
-	if got := TypedWords([]string{"sh", "-c", "npm run dev"}, site, list); got != "web" {
+	if got, _ := TypedWords([]string{"sh", "-c", "npm run dev"}, site, list); got != "web" {
 		t.Errorf("a shell started with it is %q", got)
 	}
 }

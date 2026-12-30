@@ -119,7 +119,7 @@ func (s *Server) devCopy(a devAsk) string {
 // cut, which keeps full under 150 tokens and short under 50.
 type devCopyText struct {
 	name, state, at, from, branch, commit string
-	elsewhere                             bool // it runs from another checkout than the session's
+	elsewhere                             bool // it runs from another checkout than the command would
 	others                                int  // how many others use it
 }
 
@@ -134,7 +134,7 @@ func (c devCopyText) is() string {
 }
 
 func (c devCopyText) full() string {
-	text := fmt.Sprintf("InOut stopped this before any of it ran: %s %s, from %s", c.name, c.is(), endOf(devservers.Quote([]string{c.from}), 60))
+	text := fmt.Sprintf("InOut stopped this before any of it ran: %s %s, from %s", c.name, c.is(), endOf(devservers.Quote([]string{c.from}), 45))
 	if c.branch != "" {
 		text += " (branch " + endOf(devservers.Quote([]string{c.branch}), 30)
 		if c.commit != "" {
@@ -146,7 +146,7 @@ func (c devCopyText) full() string {
 	restart := "`inout dev restart " + c.name + "`"
 	switch {
 	case c.elsewhere:
-		text += "That isn't your checkout, so your changes aren't in it: " + restart + " runs it from yours"
+		text += "That isn't the checkout your command is for, so changes there aren't in it: " + restart + ", from that folder, runs it from there"
 		if c.others > 0 {
 			text += fmt.Sprintf(", once the user agrees, as %d other%s using it", c.others, map[bool]string{true: " is", false: "s are"}[c.others == 1])
 		}
@@ -154,18 +154,21 @@ func (c devCopyText) full() string {
 	case c.state == devSilent:
 		text += "To start it again: " + restart + ". "
 	default:
-		text += "Use that one. "
+		text += "Use that one, or " + restart + " if it has to start again. "
 	}
 	return text + "If both have to run, or this isn't that server, put `" + ownCopy + "` right before the command, and stop yours when you're done."
 }
 
 func (c devCopyText) short() string {
-	then := "Use that one"
-	if c.elsewhere || c.state == devSilent {
-		then = "`inout dev restart " + c.name + "` runs yours"
+	restart := "`inout dev restart " + c.name + "`"
+	then := "Use it, or " + restart
+	if c.elsewhere {
+		then = restart + " there moves it"
+	} else if c.state == devSilent {
+		then = "Try " + restart
 	}
 	return fmt.Sprintf("Not run: %s %s. %s. For both: `%s <command>`.",
-		c.name, strings.NewReplacer(" already", "", "doesn't answer", "silent").Replace(c.is()), then, ownCopy)
+		c.name, strings.NewReplacer(" already", "", "but doesn't answer", "silent").Replace(c.is()), then, ownCopy)
 }
 
 // endOf is text, or the end of it when it's longer than most.
@@ -221,7 +224,7 @@ func (s *Server) noDevCopyOpened(caller string, pid int, argv []string, dir stri
 		if t := s.tabs.Get(caller); dir == "" && t != nil {
 			dir = liveCwd(t)
 		}
-		return devservers.TypedWords(argv, dir, list), dir
+		return devservers.TypedWords(argv, dir, list)
 	})
 }
 
@@ -238,7 +241,6 @@ func (s *Server) noDevCopyTyped(caller string, pid int, id, text string, enter b
 			return "", ""
 		}
 		tab.Term.AskAgain() // it may have just been sent a cd
-		dir := liveCwd(tab)
-		return devservers.Typed(text, dir, list), dir
+		return devservers.Typed(text, liveCwd(tab), list)
 	})
 }
