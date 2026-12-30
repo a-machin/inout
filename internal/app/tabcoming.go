@@ -80,9 +80,13 @@ func (m *Model) askNewTab(msg protocol.Message) {
 }
 
 // keysToTab has the keys go to the tab just asked for with message ask. In
-// search they stay there, as A is still looking.
+// search they stay there, as A is still looking. A question in a row of column
+// 1 goes unanswered.
 func (m *Model) keysToTab(ask string) {
 	m.tabAsked(ask)
+	if e := m.shell.projects.edit; e != nil && e.box == nil {
+		m.shell.projects.edit = nil
+	}
 	if !m.typing() {
 		m.Focus(BlockTerminal)
 	}

@@ -405,3 +405,31 @@ func TestMovePickerFindsTheStoredName(t *testing.T) {
 		t.Errorf("rows %+v", rows)
 	}
 }
+
+// Opening a shell leaves a question in column 1 unanswered: what's typed next
+// is the shell's, so the y of "yarn" can't start a main agent.
+func TestANewTabLeavesARowsQuestion(t *testing.T) {
+	for name, asks := range map[string]func(h *harness){
+		"main agent": func(h *harness) { h.press("k", "enter") },
+		"archive":    func(h *harness) { h.press("a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := repoWindow(t, "s1", 200, 60)
+			h.m.Focus(BlockProjects)
+			asks(h)
+			if h.m.shell.projects.edit == nil {
+				t.Fatal("it doesn't ask")
+			}
+			h.srv.take()
+			h.press("ctrl+t")
+			h.srv.last(t, protocol.TypeNew)
+			h.srv.take()
+			h.press("y")
+			if h.m.shell.projects.edit != nil || h.m.FocusedBlock() != BlockTerminal {
+				t.Errorf("the keys are on %v, the question %+v", h.m.FocusedBlock(), h.m.shell.projects.edit)
+			}
+			h.srv.none(t, protocol.TypeRepoHome)
+			h.srv.none(t, protocol.TypeArchiveProject)
+		})
+	}
+}
