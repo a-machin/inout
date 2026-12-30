@@ -299,6 +299,10 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 func (p *plugin) command(id, tab, text, source, pick string) {
 	switch id {
 	case "notes.line":
+		if line := strings.Join(strings.Fields(text), " "); line != "" {
+			p.addLine(tab, line)
+			return
+		}
 		p.askLine(tab)
 	case "notes.selection":
 		p.addSelection(tab, text, source)
@@ -487,6 +491,11 @@ func (p *plugin) answered(input, id, text, pick string, cancelled bool) {
 	if !line || cancelled || strings.TrimSpace(text) == "" {
 		return
 	}
+	p.addLine(id, text)
+}
+
+// addLine adds text to tab id's notes as a line of its own.
+func (p *plugin) addLine(id, text string) {
 	path, ok := p.notesPath(id)
 	if !ok {
 		return

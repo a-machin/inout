@@ -319,6 +319,14 @@ func (f Folder) Write(id string, data []byte) error {
 	if _, err := f.Parse(id, data); err != nil {
 		return err
 	}
+	return f.PutBack(id, data)
+}
+
+// PutBack is Write for what the file once was, which may not read.
+func (f Folder) PutBack(id string, data []byte) error {
+	if f.Own == "" || !goodID.MatchString(id) {
+		return fmt.Errorf("%q can't be the name of a file: use letters, digits, - and _", id)
+	}
 	if err := os.MkdirAll(f.Own, 0o755); err != nil {
 		return err
 	}

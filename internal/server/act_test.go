@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -302,6 +303,49 @@ func TestActSaysTheWayBackOnlyWhenItWent(t *testing.T) {
 		t.Errorf("%q, %q", said, why)
 	}
 	if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "help"}); why != "" || strings.Contains(said, "undo") {
+		t.Errorf("%q, %q", said, why)
+	}
+}
+
+// A shell it starts in a float is its own to type in and close. Another
+// project's float, and the global one, are for main agents.
+func TestActStartsAShellInAFloat(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "top")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := srv.work.Create("Other", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(ids["one"], func(r *store.TabRecord) bool {
+		r.ProjectID, r.Kind = p.ID, "claude"
+		r.Claude = &claude.Session{ID: "s1", State: claude.Working}
+		return true
+	})
+	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "float-shell"})
+	if why != "" || !strings.Contains(said, "Kitchen timer's float") {
+		t.Fatalf("%q, %q", said, why)
+	}
+	var shell *Tab
+	for _, tab := range ts.List() {
+		if tab.Record.FloatShell {
+			shell = tab
+		}
+	}
+	me := ts.Get(ids["one"]).Record
+	if shell == nil || shell.Record.ProjectID != p.ID || mayTouch("send-tab", me, shell.Record, nil) != nil || mayTouch("close-tab", me, shell.Record, nil) != nil {
+		t.Errorf("the shell is %+v", shell)
+	}
+	for _, c := range []struct{ who, on string }{{"one", other.ID}, {"one", "top level"}, {"top", ""}, {"top", "top level"}} {
+		if said, why := opCall(t, srv, "act", ids[c.who], actArgs{"action": "float-shell", "on": c.on}); !strings.Contains(why, "main agent") {
+			t.Errorf("%s on %q: %q, %q", c.who, c.on, said, why)
+		}
+	}
+	// With no session of its own it couldn't close the shell, so it isn't told it can.
+	ts.update(ids["one"], func(r *store.TabRecord) bool { r.Claude = nil; return true })
+	if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "float-shell"}); why != "" || strings.Contains(said, "To undo it") {
 		t.Errorf("%q, %q", said, why)
 	}
 }

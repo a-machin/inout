@@ -9,14 +9,14 @@ import (
 // actFlags are the flags of inout act.
 var actFlags = []flagDoc{
 	{"--beside", "<tab>", "The other tab, for split-pane and swap-panes (this one without it)"},
-	{"--side", "<side>", "Where split-pane puts it: right, left, up or down"},
+	{"--side", "<side>", "Where split-pane puts it: right, left, up or down. For resize-pane: wider, narrower, taller or shorter"},
 	{"--name", "<name>", "The new name, for rename-tab"},
 	{"--project", "<project>", "Where to, for move-tab (the top level without it)"},
 	{"--confirmed", "<words>", "What the user said to allow it, when close-tab asks for that"},
 }
 
 var actUsage = usage{
-	what:  "Runs one of InOut's own actions in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere apart: only run one of those when they asked to go. A tab is its id, its number in this project or its name.",
+	what:  "Runs one of InOut's own actions, or a plugin's command, in the window the user last typed in, and says how to undo it. With no action it lists them, with those that take the user somewhere apart: only run one of those when they asked to go. A tab is its id, its number in this project or its name.",
 	forms: []string{"inout act", "inout act <action> [<tab, project or heading>] " + synopsis(actFlags)},
 	flags: actFlags,
 	examples: []string{

@@ -159,6 +159,7 @@ func TestStoppedOverAServerRestart(t *testing.T) {
 			c.hello()
 			id := c.newTab("command", "sh", pidScript(t, dir, "prog", "exec sleep 60"))
 			pid := scriptPID(t, dir, "prog")
+			callsFrom(t, pid)
 			for _, e := range []claude.Event{{Name: "SessionStart", SessionID: "s1", Cwd: dir}, {Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"}, e} {
 				if err := hookCall(id, pid, e); err != nil {
 					t.Fatalf("%s: %v", e.Name, err)

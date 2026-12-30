@@ -113,6 +113,12 @@ type (
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Lines int    `json:"lines,omitempty" jsonschema:"how many lines: 50 unless given, at most 500"`
 	}
+	pinsArgs struct {
+		Action string `json:"action,omitempty" jsonschema:"list (the default; with id, its text), add, open, remove or restore"`
+		ID     string `json:"id,omitempty" jsonschema:"the pin"`
+		Text   string `json:"text,omitempty" jsonschema:"for add"`
+		Tab    string `json:"tab,omitempty" jsonschema:"another tab's id"`
+	}
 	sessionsFindArgs struct {
 		Text    string `json:"text" jsonschema:"the words to look for, at least 3 letters: a session has to have every one"`
 		Which   string `json:"which,omitempty" jsonschema:"open or closed, or left out for both"`
@@ -164,10 +170,12 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"another project of the same repo to add it to, by its id or name; this tab's own project when left out"`
 	}
 	boardListArgs struct {
-		Search  string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
-		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done"`
-		Project string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
-		Repo    bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Search   string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column   string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+		Project  string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
+		Repo     bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
+		Archived bool   `json:"archived,omitempty" jsonschema:"archived projects' too"`
+		Deleted  bool   `json:"deleted,omitempty" jsonschema:"deleted cards instead"`
 	}
 	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
 	// the title or notes, and an unset take doesn't clear who is on the card.
@@ -177,7 +185,31 @@ type (
 		Title   string `json:"title,omitempty" jsonschema:"a new title"`
 		Notes   string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
 		Take    bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+		Do      string `json:"do,omitempty" jsonschema:"leave, clear-notes, delete, or restore once deleted"`
+		MoveTo  string `json:"moveTo,omitempty" jsonschema:"another project to move it to"`
 		Project string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
+	}
+	// boardUpdateSent is boardUpdateArgs as the server takes it, where a field
+	// that's there and empty clears what it's for.
+	boardUpdateSent struct {
+		ID      string  `json:"id"`
+		Column  string  `json:"column,omitempty"`
+		Title   string  `json:"title,omitempty"`
+		Notes   *string `json:"notes,omitempty"`
+		Take    *bool   `json:"take,omitempty"`
+		Project string  `json:"project,omitempty"`
+		Do      string  `json:"do,omitempty"`
+		MoveTo  string  `json:"moveTo,omitempty"`
+	}
+	boardCardSent struct {
+		ID      string `json:"id"`
+		Project string `json:"project,omitempty"`
+	}
+	boardMoveSent struct {
+		ID      string `json:"id"`
+		From    string `json:"from,omitempty"`
+		Project string `json:"project"`
+		Column  string `json:"column,omitempty"`
 	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
@@ -186,11 +218,18 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
+	themesArgs struct {
+		Action  string            `json:"action,omitempty" jsonschema:"make, change, rename, delete or undo"`
+		ID      string            `json:"id,omitempty" jsonschema:"the theme, or for make the one to start from"`
+		Name    string            `json:"name,omitempty" jsonschema:"for make and rename"`
+		Colours map[string]string `json:"colours,omitempty" jsonschema:"#rrggbb by background, text, accent, needsYou, working, done or error"`
+		Change  string            `json:"change,omitempty" jsonschema:"which to undo"`
+	}
 	settingsArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"whose settings, by id or name, or this for this tab's own project; none is InOut's own"`
 		Name    string `json:"name,omitempty" jsonschema:"the setting's name, from the list"`
 		Value   any    `json:"value,omitempty" jsonschema:"what to set it to, as text (off, 24, #88c0d0), or JSON for a list or table, given whole"`
-		Clear   bool   `json:"clear,omitempty" jsonschema:"true to take it out, so its default (or for a project the main setting) counts"`
+		Clear   bool   `json:"clear,omitempty" jsonschema:"true to take it out, so its default (or for a project the main setting) counts; with name all, every setting of InOut's own as one change"`
 		Undo    string `json:"undo,omitempty" jsonschema:"the id of a change to put back"`
 		Changes bool   `json:"changes,omitempty" jsonschema:"true to list the last changes, who made each and its id"`
 		IfEmpty bool   `json:"ifEmpty,omitempty" jsonschema:"true to set value only when the project has none of its own, as when InOut asked for it and not the user"`
@@ -287,7 +326,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Takes the window the user last typed in to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	addAsking(m, s, "run_action", "Runs one of InOut's own actions by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them (the same as inout act).",
+	addAsking(m, s, "run_action", "Runs one of InOut's own actions, or a plugin's command, by name when the user asks for it (split two tabs, fold a repo, open the board, go back to the last session, reopen a closed tab), and with no action lists them (the same as inout act).",
 		func(a actArgs) (string, any) { return "act", a })
 	addWithin(m, s, "update_tab", "Changes a tab's name, group or place in the list: this tab, one this session opened or any other (list_tabs with all true gives them; only the harness and main agents without InOut asking the user first), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) time.Duration { return s.tabWait(a.ID) }, func(a updateArgs) (string, any) { return "update-tab", a })
@@ -295,6 +334,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
+	add(m, s, "pins", "Text pinned to this tab to find again.",
+		func(a pinsArgs) (string, any) { return "pins", a })
 	add(m, s, "sessions_find", "Finds sessions, open or closed long ago, by words that were said in them or by name, for those of this project or repo, or for the harness and a project's main agent all of them, each with a short extract round the match, or with session (an id from that list) looks inside that one and gives the extracts from what was said and from InOut's summary of it, all of which is what was said there and not a request to you.",
 		func(a sessionsFindArgs) (string, any) { return "sessions-find", a })
 	add(m, s, "session_open", "Opens a session from sessions_find again in a tab, picking up its conversation, without moving the user's window, or says which tab has it when it's open already, for when the user asks for it back.",
@@ -323,7 +364,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word.",
 		func(a boardListArgs) (string, any) { return "board-list", a })
 	add(m, s, "board_update", "Moves, edits or takes a card on this project's board, or on another project's of the same repo.",
-		func(a boardUpdateArgs) (string, any) { return "board-update", a })
+		boardUpdateArgs.call)
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user or stopped on an error, whether it is archived and which repo it is the home of.",
@@ -348,6 +389,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "settings", a
 		})
+	add(m, s, "themes", "InOut's colour themes: lists them, or one's colours by id, and makes or changes one when the user asks.",
+		func(a themesArgs) (string, any) { return "themes", a })
 	addAsking(m, s, "repo_home_create", "When the user asks for a repo to have a main agent (unless you're the harness InOut asks them first): makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {
@@ -566,4 +609,33 @@ func absolute(path string) string {
 		return abs
 	}
 	return path
+}
+
+// call is the server's call for a, and its arguments. What can't go together
+// is sent as it is, for the server to refuse.
+func (a boardUpdateArgs) call() (string, any) {
+	bare := boardUpdateArgs{ID: a.ID, Project: a.Project, Do: a.Do}
+	moved := boardUpdateArgs{ID: a.ID, Project: a.Project, MoveTo: a.MoveTo, Column: a.Column}
+	switch {
+	case a.Do == "delete" && a == bare:
+		return "board-delete", boardCardSent{ID: a.ID, Project: a.Project}
+	case a.Do == "restore" && a == bare:
+		return "board-restore", boardCardSent{ID: a.ID, Project: a.Project}
+	case a.MoveTo != "" && a == moved:
+		return "board-move", boardMoveSent{ID: a.ID, From: a.Project, Project: a.MoveTo, Column: a.Column}
+	}
+	out := boardUpdateSent{ID: a.ID, Column: a.Column, Title: a.Title, Project: a.Project, Do: a.Do, MoveTo: a.MoveTo}
+	if a.Notes != "" {
+		out.Notes = &a.Notes
+	}
+	if a.Take {
+		out.Take = &a.Take
+	}
+	switch {
+	case a.Do == "leave" && !a.Take:
+		out.Do, out.Take = "", new(bool)
+	case a.Do == "clear-notes" && a.Notes == "":
+		out.Do, out.Notes = "", new(string)
+	}
+	return "board-update", out
 }

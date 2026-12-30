@@ -449,7 +449,7 @@ func TestInoutReport(t *testing.T) {
 		t.Errorf("news %v", got)
 	}
 	// Another tab's, by its id alone.
-	if got := reports(`done; INOUT_TAB_ID=` + ids["caller"] + ` "` + inoutBin() + `" report done`); !strings.Contains(got, "only be about the tab it's run in") {
+	if got := reports(`done; INOUT_TAB_ID=` + ids["caller"] + ` "` + inoutBin() + `" report done`); !strings.Contains(got, "it came from a program running in tab") {
 		// the first answer went to the terminal
 		t.Errorf("for another tab it answered %q", got)
 	}

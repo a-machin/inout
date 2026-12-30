@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"syscall"
 
 	"github.com/AaronMachin/inout/internal/claude"
@@ -170,14 +171,22 @@ func (ts *Tabs) keepInRecord() {
 // everClosed is the closed tabs with those only the permanent record still
 // has after them, newest first.
 func (ts *Tabs) everClosed() []protocol.ClosedTab {
-	out := ts.closedInfo()
+	var out []protocol.ClosedTab
+	for _, c := range ts.everClosedTabs() {
+		out = append(out, c.info())
+	}
+	return out
+}
+
+func (ts *Tabs) everClosedTabs() []closedTab {
+	out := slices.Clone(ts.ClosedTabs())
 	have := map[string]bool{}
 	for _, c := range out {
-		have[c.ID] = true
+		have[c.Record.ID] = true
 	}
 	for _, e := range ts.record.List() {
 		if !have[e.Record.ID] && !ownKind(e.Record) {
-			out = append(out, fromEntry(e).info())
+			out = append(out, fromEntry(e))
 		}
 	}
 	return out

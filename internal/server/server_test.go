@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -61,6 +62,41 @@ func runServerWith(t *testing.T, dir string, s settings.Settings) *running {
 		killHolders(dir)
 	})
 	return r
+}
+
+// callsFrom has the calls made over a connection here count as made by process
+// pid, as a program in its tab would.
+func callsFrom(t *testing.T, pid int) {
+	t.Helper()
+	was := peerPID
+	peerPID = func(net.Conn) int { return pid }
+	t.Cleanup(func() { peerPID = was })
+}
+
+// programOf is the pid of the program in tab id, of a server the test can't
+// ask: the one its holder started. Asking the holder would take the tab from
+// the server.
+func programOf(t *testing.T, id string) int {
+	t.Helper()
+	out, err := exec.Command("ps", "-axwwo", "pid=,ppid=,command=").Output()
+	must(t, err)
+	started := map[string]string{} // by what started it
+	holds := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		started[f[1]] = f[0]
+		if slices.Contains(f[2:], id) {
+			holds = f[0]
+		}
+	}
+	pid, err := strconv.Atoi(started[holds])
+	if err != nil {
+		t.Fatalf("no program found in tab %s", id)
+	}
+	return pid
 }
 
 // killHolders kills the program of every holder with a socket in dir, then

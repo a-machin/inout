@@ -91,6 +91,9 @@ func quiet(text string, files [][]byte) string {
 // in it.
 func fileSecret(data []byte) bool {
 	data = bytes.TrimPrefix(data, []byte("\ufeff"))
+	if head, ok := bytes.CutPrefix(data, []byte("---")); ok { // a role, and nothing wrong is ever its prompt
+		data, _, _ = bytes.Cut(head, []byte("\n---"))
+	}
 	if secretLine(string(data)) > 0 {
 		return true
 	}
