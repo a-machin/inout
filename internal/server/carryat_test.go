@@ -69,15 +69,14 @@ func TestCarryOnAtStartsThoseThatFinishedUp(t *testing.T) {
 	carrySays(t, srv, project, "6pm", "Carrying on at 18:00 · 1 session. ")
 	setTime(srv, noon.Add(6*time.Hour-time.Second))
 	srv.checkCarry()
-	if typed(out) != "" {
-		t.Fatal("started early")
-	}
+	nothingTyped(t, out)
 	setTime(srv, noon.Add(6*time.Hour))
 	srv.checkCarry()
 	wantTyped(t, out)
 	srv.checkCarry()
-	if typed(out) != "carry on\n" || typed(otherOut) != "" {
-		t.Errorf("typed %q, and %q in another project", typed(out), typed(otherOut))
+	nothingTyped(t, otherOut)
+	if typed(out) != "carry on\n" {
+		t.Errorf("typed %q", typed(out))
 	}
 	if len(srv.carryMessage().Carry.Set) != 0 {
 		t.Error("it's still set")
@@ -93,7 +92,7 @@ func TestCarryOnAtStartsThoseThatFinishedUp(t *testing.T) {
 
 func TestCarryOnAtChangedAndCleared(t *testing.T) {
 	srv, _, project, _, _, noon := carryServer(t)
-	carrySays(t, srv, project, "18:00", "none has stopped yet")
+	carrySays(t, srv, project, "18:00", "none to start yet")
 	carrySays(t, srv, project, "soup", "isn't a time")
 	carrySays(t, srv, project, "19:00", "at 19:00")
 	if at := srv.carryMessage().Carry.Set[project]; at != noon.Add(7*time.Hour).Unix() {
@@ -157,10 +156,10 @@ func TestCarryOnAtLeavesWhatWaitsOnTheUser(t *testing.T) {
 	srv.finish.mu.Unlock()
 	carrySays(t, srv, project, "18:00", "18:00")
 	setTime(srv, noon.Add(6*time.Hour))
-	srv.checkCarry()
-	if got := typed(out) + typed(hisOut) + typed(idleOut); got != "" {
-		t.Errorf("typed %q", got)
+	if got := srv.runCarry(project, noon.Add(6*time.Hour).Unix(), srv.now(), srv.carryScope(project, nil)); got != "Recipe app: None carried on. Not 1B1: it has a question for you" {
+		t.Errorf("it says %q", got)
 	}
+	nothingTyped(t, out, hisOut, idleOut)
 }
 
 // At a limit it waits until Claude has had its time to start by itself.
@@ -179,7 +178,8 @@ func TestCarryOnAtWaitsOutALimit(t *testing.T) {
 	carrySays(t, srv, project, "usage", "Carrying on at 15:00 · 1 session")
 	setTime(srv, lifts.Add(time.Minute))
 	srv.checkCarry()
-	if typed(out) != "" || len(srv.carryMessage().Carry.Set) != 1 {
+	nothingTyped(t, out)
+	if len(srv.carryMessage().Carry.Set) != 1 {
 		t.Fatal("it didn't wait")
 	}
 	setTime(srv, lifts.Add(claude.LiftWait+time.Second))
@@ -266,9 +266,7 @@ func TestCarryOnAtForEverySession(t *testing.T) {
 	setTime(srv, noon.Add(6*time.Hour))
 	srv.checkCarry()
 	wantTyped(t, topOut)
-	if typed(out) != "" {
-		t.Error("the project was started before its own time")
-	}
+	nothingTyped(t, out)
 	setTime(srv, noon.Add(8*time.Hour))
 	srv.checkCarry()
 	wantTyped(t, out)
@@ -280,6 +278,94 @@ func BenchmarkCarryLook(b *testing.B) {
 	for b.Loop() {
 		s.checkCarry()
 	}
+}
+
+// nothingTyped gives what was typed wrongly time to land.
+func nothingTyped(t *testing.T, outs ...string) {
+	t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	for _, out := range outs {
+		if got := typed(out); got != "" {
+			t.Fatalf("typed %q", got)
+		}
+	}
+}
+
+// A session at a limit that lifts later isn't typed into, though it had been
+// told to finish up, and is said to be at one.
+func TestCarryOnAtBeforeALimitLifts(t *testing.T) {
+	srv, ts, project, one, out, noon := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	ts.update(one, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.State, c.Stopped, c.Lifts = claude.Error, claude.UsageLimit, noon.Add(8*time.Hour)
+		r.Claude = &c
+		return true
+	})
+	carrySays(t, srv, project, "18:00", "none to start yet, but those that have stopped by then do. 1 session at a usage limit that hasn't lifted by then")
+	setTime(srv, noon.Add(6*time.Hour))
+	if got := srv.runCarry(project, noon.Add(6*time.Hour).Unix(), srv.now(), srv.carryScope(project, nil)); got != "Recipe app: None carried on. 1 session still at a usage limit, and not started" {
+		t.Errorf("it says %q", got)
+	}
+	nothingTyped(t, out)
+	if _, there := finishRowOf(srv, one); !there {
+		t.Error("it can't be let carry on from the page any more")
+	}
+}
+
+// Off in one project leaves it out of the time for every session.
+func TestCarryOnAtOffInOneProject(t *testing.T) {
+	srv, ts, project, one, out, noon := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	carrySays(t, srv, "", "18:00", "1 session")
+	carrySays(t, srv, project, "off", "The other projects still do at 18:00")
+	carrySays(t, srv, project, "off", "No time was set")
+	setTime(srv, noon.Add(6*time.Hour))
+	srv.checkCarry()
+	nothingTyped(t, out)
+	if n := len(srv.carryMessage().Carry.Set); n != 0 {
+		t.Errorf("%d are left once it has run", n)
+	}
+}
+
+// After a start it waits for the Claudes, runs, and stops looking at the clock.
+func TestCarryOnAtLooksAtTheClock(t *testing.T) {
+	look, settle := carryLook, carrySettle
+	t.Cleanup(func() { carryLook, carrySettle = look, settle })
+	carryLook, carrySettle = 20*time.Millisecond, 400*time.Millisecond
+	srv, ts, project, one, out, noon := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	carrySays(t, srv, project, "18:00", "18:00")
+	setTime(srv, noon.Add(6*time.Hour))
+	began := time.Now()
+	srv.startCarry()
+	if time.Since(began) < carrySettle {
+		t.Error("it didn't wait for them")
+	}
+	wantTyped(t, out)
+	idle := func() bool { srv.carry.mu.Lock(); defer srv.carry.mu.Unlock(); return !srv.carry.looking }
+	eventually(t, busy, "it to stop looking", idle)
+	carrySays(t, srv, project, "19:00", "19:00")
+	if idle() {
+		t.Error("it doesn't look again for another")
+	}
+	carrySays(t, srv, project, "off", "Not carrying on")
+	eventually(t, busy, "it to stop looking", idle)
+}
+
+// An archived project's time does nothing.
+func TestCarryOnAtArchived(t *testing.T) {
+	srv, _, project, _, out, noon := carryServer(t)
+	carrySays(t, srv, project, "18:00", "18:00")
+	if err := srv.work.Archive(project); err != nil {
+		t.Fatal(err)
+	}
+	setTime(srv, noon.Add(6*time.Hour))
+	srv.checkCarry()
+	nothingTyped(t, out)
 }
 
 func unixText(t time.Time) string { return strconv.FormatInt(t.Unix(), 10) }

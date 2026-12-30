@@ -10,7 +10,7 @@ It's built on the usage budget (`usage-budget`) and Finish up and stop, and star
 
 - **One palette action, "Carry on at...".** The bottom bar asks `Carry on at`, and he types `18:00` or `6pm`. With nothing typed, it says beside the cursor what Enter alone does: `⏎ when your five hours reset, 18:20`. That part is only there when InOut knows a reset. No page, no form.
 - **Set:** "Carrying on at 18:00 · 4 sessions. A Mac that's asleep won't wake for it: they start once it's awake". The Session block says "Carrying on at 18:00", and so does the palette's row.
-- **The same action again** changes it, and `off` clears it.
+- **The same action again** changes it, and `off` clears it. In a project, `off` with a time set from the top level leaves that project out of it.
 - **Which sessions:** the stopped ones of the project he's in when the time comes. From the top level, every project's and the top level's own.
 - **When it runs:** a toast, a notification and a line in Notifications: "Recipe app: Carrying on 4 sessions".
 
@@ -21,7 +21,9 @@ It's built on the usage budget (`usage-budget`) and Finish up and stop, and star
 
 Left alone: one with a question up, one with something half typed, one he has started again himself since it finished up, and one he paused himself with `esc` under a budget. `typeCarryOn` already looks for the first two right before typing.
 
-Claude Code starts sessions again itself in the two minutes after a limit lifts. So if a limit has lifted in the last three minutes, everything waits until those are up, then what's still stopped is started. That can be three minutes after the time.
+Claude Code starts sessions again itself in the two minutes after a limit lifts. So if a limit lifts within a minute or has lifted in the last three, everything waits until those are up, then what's still stopped is started. That can be four minutes after the time.
+
+A session at a limit that lifts later is left, even if it had been told to finish up: typing into it would only hit the limit again. It says how many, when the time is set and when it comes. The time isn't moved to when the limit lifts, as he picked it for once.
 
 ## When usage comes back
 
@@ -39,23 +41,23 @@ With none of these it isn't offered, and a time still works. It's a fixed time o
 
 ## What waits
 
-After Finish up and stop for every project, `inout wait` is held everywhere. Once a project's sessions carry on at a time, its own waits go on too, though the other projects' are still held (`free` in finishup.go). Asking everything to stop again holds it again.
+After Finish up and stop for every project, `inout wait` is held everywhere. Once a project's sessions carry on at a time, its own waits go on too, though the other projects' are still held (`free` in finishup.go). Asking everything to stop again holds it again. Nothing calls `stopsNow` until `wait-for-a-thing` is merged, so until then this does nothing.
 
 ## A budget
 
 Carrying on at a time never lifts a budget. If one still holds the project then, nothing is started, and it says so. When he sets a time inside that week, it says so then too. A budget from a week that has ended doesn't hold: its reset time is compared with the clock, as no session is up to give the new week's figure.
 
-From the top level, projects whose budget holds are left out and named.
+From the top level, projects whose budget holds are left out and named, when the time is set and when it comes.
 
 ## Once, and late rather than never
 
 - Kept in `carry-on.json` in the state folder. It's taken out of the file before anything is started, so it can't run twice.
 - The clock is looked at every 10 seconds, only while something is set. A timer would stop while the Mac sleeps.
-- After a restart past the time, it runs 30 seconds after the tabs are back, so the Claudes have drawn their prompts. More than 10 minutes late, it says what time it was for.
+- After a restart nothing runs until 30 seconds after the tabs are back, so the Claudes have drawn their prompts. A server that's stopping leaves it to the next one. More than 10 minutes late, it says what time it was for.
 
 ## Token use
 
-**Token use: none unasked.** Ash asks for it, at a time he picks, so it's Kept on low: `CarryOnAt` in `internal/spend/list.go`. Nothing is spent while it waits. When it runs, each session gets the two words "carry on", which starts one turn. That turn reads the whole conversation again: after more than an hour away Claude's cache has gone, so a session holding 100,000 tokens costs about 100,000 tokens of input to start, before it does any work.
+**Token use: none unasked.** Ash asks for it, at a time he picks, so it's Kept on low: `CarryOnAt` in `internal/spend/list.go`. Nothing is spent while it waits. When it runs, each stopped session gets the two words "carry on", which starts one turn. One still working, or with a question up, is told in about 25 words at its next hook instead. A turn reads the whole conversation again: if Claude's cache of it has gone, as it will have after a long stop, a session holding 100,000 tokens costs about 100,000 tokens of input to start, before it does any work (reckoned, not measured). Waits it lets go can each start a turn too.
 
 ## Limits set before building
 
@@ -78,6 +80,7 @@ Ash can change any of these later.
 ## Known limits
 
 - The time offered for his usage needs the line in his status line script that the budget needs. Without it, only a session stopped at a limit gives one.
+- A session with a question up is named, and told once he has answered it.
 - A session that isn't at its prompt when the time comes is named and not tried again.
 
 ## Tested by

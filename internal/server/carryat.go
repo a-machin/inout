@@ -25,18 +25,26 @@ import (
 	"github.com/AaronMachin/inout/internal/timetext"
 )
 
-const (
+// Vars so tests can shorten them.
+var (
 	// carryLook is how often the clock is looked at while a time is set. A
 	// timer would stand still while the Mac sleeps.
 	carryLook = 10 * time.Second
 	// carrySettle is how long Claudes that have just been brought back are
-	// given to draw their prompts, when the time went by meanwhile.
+	// given to draw their prompts.
 	carrySettle = 30 * time.Second
-	// carryLate is how long after its time one is said to be late.
-	carryLate = 10 * time.Minute
 )
 
-// carrying is when sessions carry on, unix seconds by project, "" for all.
+const (
+	// carryLate is how long after its time one is said to be late.
+	carryLate = 10 * time.Minute
+	// carryNear is how close a limit's lift is waited for: the time Claude
+	// gives for it and the one the status line has can be some seconds apart.
+	carryNear = time.Minute
+)
+
+// carrying is when sessions carry on, unix seconds by project, "" for all. 0
+// is a project that the one for all leaves out.
 type carrying struct {
 	mu      sync.Mutex
 	at      map[string]int64
@@ -49,6 +57,15 @@ type carrying struct {
 // savedCarrying is carrying in its file.
 type savedCarrying struct {
 	At map[string]int64 `json:"at"`
+}
+
+// clear takes project's time away, and with the one for every session, those
+// left out of it. c.mu must be held.
+func (c *carrying) clear(project string) {
+	delete(c.at, project)
+	if project == "" {
+		maps.DeleteFunc(c.at, func(_ string, at int64) bool { return at == 0 })
+	}
 }
 
 func carryFile() string { return filepath.Join(paths.StateDir(), "carry-on.json") }
@@ -95,14 +112,10 @@ func (s *Server) saveCarry() error {
 // startCarry has the clock looked at from now on: the tabs are back.
 func (s *Server) startCarry() {
 	c := &s.carry
-	now := s.now().Unix()
 	c.mu.Lock()
-	over := false
-	for _, at := range c.at {
-		over = over || at <= now
-	}
+	some := len(c.at) > 0
 	c.mu.Unlock()
-	if over {
+	if some {
 		select {
 		case <-s.done:
 			return
@@ -120,11 +133,12 @@ func (s *Server) lookCarry() {
 	c := &s.carry
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.looking || !c.ready || len(c.at) == 0 {
+	if c.looking || !c.ready || len(c.at) == 0 || !s.begin() {
 		return
 	}
 	c.looking = true
 	go func() {
+		defer s.wg.Done()
 		tick := time.NewTicker(carryLook)
 		defer tick.Stop()
 		for {
@@ -154,7 +168,7 @@ func (s *Server) checkCarry() {
 	c.mu.Lock()
 	var due []string
 	for project, at := range c.at {
-		if at <= now.Unix() {
+		if at != 0 && at <= now.Unix() {
 			due = append(due, project)
 		}
 	}
@@ -170,10 +184,13 @@ func (s *Server) checkCarry() {
 		if s.liftsSoon(in, now) {
 			continue
 		}
+		if s.tabs.isClosed() {
+			return // the next server does it
+		}
 		c.mu.Lock()
 		at, still := c.at[project]
 		if still = still && at <= now.Unix(); still {
-			delete(c.at, project)
+			c.clear(project)
 		}
 		c.mu.Unlock()
 		if !still {
@@ -219,10 +236,11 @@ func (s *Server) carryScope(project string, ran map[string]bool) func(string) bo
 }
 
 // liftsSoon reports whether a session of the projects in in is stopped at a
-// limit that has just lifted, so Claude may still start it by itself.
+// limit that lifts within carryNear, or just has, so Claude may still start it
+// by itself.
 func (s *Server) liftsSoon(in func(string) bool, now time.Time) bool {
 	return len(s.tabsWhere(func(r store.TabRecord) bool {
-		return atLimit(r) && !r.Claude.Lifts.IsZero() && !r.Claude.Lifts.After(now) && !leftAtLimit(r, now) && in(s.carryProject(r))
+		return atLimit(r) && !r.Claude.Lifts.IsZero() && r.Claude.Lifts.Before(now.Add(carryNear)) && !leftAtLimit(r, now) && in(s.carryProject(r))
 	})) > 0
 }
 
@@ -273,10 +291,14 @@ func (s *Server) freeWaits(in func(string) bool) {
 	}
 }
 
+func hasTab(tabs []*Tab, id string) bool {
+	return slices.ContainsFunc(tabs, func(t *Tab) bool { return t.Record.ID == id })
+}
+
 // runCarry starts the sessions of the projects in in, and says how it went, ""
 // for a project that's gone. at is when it was for.
 func (s *Server) runCarry(project string, at int64, now time.Time, in func(string) bool) string {
-	name, held := "", []string{}
+	name, held := "", s.carryHeld(in, now.Unix())
 	if s.work != nil {
 		for _, p := range s.work.List() {
 			if p.ID == project {
@@ -284,9 +306,6 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 					return ""
 				}
 				name = claude.OneLine(p.Name) + ": "
-			}
-			if !p.Archived && in(p.ID) && s.budgetHolds(p.ID, now.Unix()) != 0 {
-				held = append(held, claude.OneLine(p.Name))
 			}
 		}
 	}
@@ -299,23 +318,34 @@ func (s *Server) runCarry(project string, at int64, now time.Time, in func(strin
 	}
 	free := func(id string) bool { return in(id) && s.budgetHolds(id, now.Unix()) == 0 }
 	s.freeWaits(free)
-	went := s.finishStart(func(r *finishRow) bool { return s.carryRow(r, free) })
+	limited := s.tabsWhere(func(r store.TabRecord) bool { return atLimit(r) && !leftAtLimit(r, now) && free(s.carryProject(r)) })
+	went := s.finishStart(func(r *finishRow) bool { return s.carryRow(r, free) && !hasTab(limited, r.Tab) })
 	tabs, errs := s.carryOnLeft(func(r store.TabRecord) bool {
-		return free(s.carryProject(r)) && !slices.ContainsFunc(went.tabs, func(t *Tab) bool { return t.Record.ID == r.ID })
+		return free(s.carryProject(r)) && !hasTab(went.tabs, r.ID)
 	})
 	went.tabs, went.errs = append(went.tabs, tabs...), append(went.errs, errs...)
-	said := ""
-	if len(went.tabs) == 0 && went.going == 0 {
-		said = "No session was stopped, so none was started"
-	} else {
+	went.going -= len(went.asks)
+	said := "None carried on"
+	switch {
+	case len(went.tabs) > 0 || went.going > 0:
 		said = s.saidStarted(went)
+	case went.back == 0 && len(went.asks)+len(limited) == 0:
+		said = "No session was stopped, so none was started"
 	}
-	if len(held) > 0 {
-		said += ". Left for their budgets: " + strings.Join(held[:min(len(held), namedAtMost)], ", ")
-		if n := len(held) - namedAtMost; n > 0 {
-			said += fmt.Sprintf(" and %d more", n)
+	if went.back > 0 {
+		said += ". " + plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
+	}
+	for i, r := range went.asks {
+		if i == namedAtMost {
+			said += fmt.Sprintf(". And %d more with a question for you", len(went.asks)-i)
+			break
 		}
+		said += ". Not " + s.whichTab(r) + ": it has a question for you"
 	}
+	if n := len(limited); n > 0 {
+		said += ". " + plural(n, "session") + " still at a usage limit, and not started"
+	}
+	said += heldSays(held)
 	if now.Sub(when) > carryLate {
 		said += ". Late: it was set for " + timetext.Soon(when, now) + ", when InOut was closed or the Mac asleep"
 	}
@@ -371,9 +401,11 @@ func (s *Server) usageBack(project string) protocol.CarryOffer {
 	return o
 }
 
-// carryCount is how many sessions would start if project's time were now.
-func (s *Server) carryCount(project string) int {
-	in := s.carryScope(project, nil)
+// carryCount is how many sessions stopped now would start at at, a time for
+// project, and how many are at a limit that hasn't lifted by then.
+func (s *Server) carryCount(project string, at time.Time) (start, limited int) {
+	scope := s.carryScope(project, nil)
+	in := func(id string) bool { return scope(id) && s.budgetHolds(id, at.Unix()) == 0 }
 	count := map[string]bool{}
 	f := &s.finish
 	f.mu.Lock()
@@ -383,12 +415,42 @@ func (s *Server) carryCount(project string) int {
 		}
 	}
 	f.mu.Unlock()
-	for _, t := range s.tabsWhere(func(r store.TabRecord) bool {
-		return (signedOut(r) || atLimit(r) && !r.Claude.Lifts.IsZero()) && in(s.carryProject(r))
-	}) {
-		count[t.Record.ID] = true
+	for _, t := range s.tabsWhere(func(r store.TabRecord) bool { return (signedOut(r) || atLimit(r)) && in(s.carryProject(r)) }) {
+		c := t.Record.Claude
+		if signedOut(t.Record) || !c.Lifts.IsZero() && c.Lifts.Before(at.Add(carryNear)) {
+			count[t.Record.ID] = true
+			continue
+		}
+		delete(count, t.Record.ID)
+		limited++
 	}
-	return len(count)
+	return len(count), limited
+}
+
+// carryHeld is the names of the projects a time for every session leaves out at
+// at, as their budgets still have them stopped then.
+func (s *Server) carryHeld(in func(string) bool, at int64) []string {
+	var held []string
+	if s.work != nil {
+		for _, p := range s.work.List() {
+			if !p.Archived && in(p.ID) && s.budgetHolds(p.ID, at) != 0 {
+				held = append(held, claude.OneLine(p.Name))
+			}
+		}
+	}
+	return held
+}
+
+// heldSays is held, to go on a line's end, "" for none.
+func heldSays(held []string) string {
+	if len(held) == 0 {
+		return ""
+	}
+	said := ". Left for their budgets: " + strings.Join(held[:min(len(held), namedAtMost)], ", ")
+	if n := len(held) - namedAtMost; n > 0 {
+		said += fmt.Sprintf(" and %d more", n)
+	}
+	return said
 }
 
 // setCarry does what text asks for project, and says how that went.
@@ -404,13 +466,20 @@ func (s *Server) setCarry(project, text string) string {
 	switch word := strings.ToLower(strings.TrimSpace(text)); word {
 	case "off", "none", "no", "never", "0":
 		c.mu.Lock()
-		_, was := c.at[project]
-		delete(c.at, project)
+		own, was := c.at[project]
+		c.clear(project)
+		all, others := c.at[""]
+		if others && project != "" {
+			c.at[project] = 0
+		}
 		c.mu.Unlock()
-		if !was {
+		if !was && !others || was && own == 0 {
 			return "No time was set"
 		}
 		said := "Not carrying on by itself any more"
+		if others && project != "" {
+			said += ". The other projects still do at " + timetext.Soon(time.Unix(all, 0), now)
+		}
 		if err := s.saveCarry(); err != nil {
 			said = "It's off, but that couldn't be saved, so it may come back when InOut restarts: " + err.Error()
 		}
@@ -434,6 +503,7 @@ func (s *Server) setCarry(project, text string) string {
 	if c.at == nil {
 		c.at = map[string]int64{}
 	}
+	c.clear(project)
 	c.at[project] = at.Unix()
 	c.mu.Unlock()
 	if err := s.saveCarry(); err != nil {
@@ -447,10 +517,17 @@ func (s *Server) setCarry(project, text string) string {
 	s.sendCarry()
 	s.lookCarry()
 	said := "Carrying on at " + timetext.Soon(at, now) + " · "
-	if n := s.carryCount(project); n > 0 {
+	n, limited := s.carryCount(project, at)
+	if n > 0 {
 		said += plural(n, "session")
 	} else {
-		said += "none has stopped yet, and those that have by then start"
+		said += "none to start yet, but those that have stopped by then do"
+	}
+	if limited > 0 {
+		said += ". " + plural(limited, "session") + " at a usage limit that hasn't lifted by then"
+	}
+	if project == "" {
+		said += heldSays(s.carryHeld(s.carryScope("", nil), at.Unix()))
 	}
 	if holds := s.budgetHolds(project, at.Unix()); project != "" && holds != 0 {
 		return said + ". But its budget has it stopped until " + timetext.Soon(time.Unix(holds, 0), now) + ", so none starts unless you raise it"

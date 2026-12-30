@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // carryOffered answers the question that's up with an offer for project p.
@@ -86,6 +87,29 @@ func TestCarryOnAtIsShownAndKept(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeCarryAt, Carry: &protocol.Carry{Set: map[string]int64{"": at}}})
 	if out := h.plain(); !strings.Contains(out, "Carrying on at ") {
 		t.Error("the one for everything isn't shown")
+	}
+}
+
+// It gives way to what a session asks in a short block, and a project left out
+// of the one for every session doesn't show it.
+func TestTheCarryOnLineGivesWay(t *testing.T) {
+	draw := func(tab protocol.TabInfo) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), sessionFacts{Tab: tab, Now: sessionNow, CarryAt: sessionNow.Add(time.Hour).Unix()}, 34, 5) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := draw(textBoxTab()); !strings.Contains(got, "Carrying on at") {
+		t.Errorf("in 5 rows:\n%s", got)
+	}
+	asks := withTab(textBoxTab(), func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", "Drop the old box?" })
+	if got := draw(asks); strings.Contains(got, "Carrying") || !strings.Contains(got, "Drop the old box?") {
+		t.Errorf("asking, in 5 rows:\n%s", got)
+	}
+	m := &Model{carrySet: map[string]int64{"": 5, "p": 0}}
+	if m.carryFor("p") != 0 || m.carryFor("q") != 5 {
+		t.Errorf("p has %d and q %d", m.carryFor("p"), m.carryFor("q"))
 	}
 }
 

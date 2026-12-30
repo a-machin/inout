@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,8 +203,8 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	if !atOnce {
 		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
 	}
-	maps.DeleteFunc(f.free, func(id string, _ bool) bool { return in == nil || in(id) })
 	if in == nil { // so a raised budget no longer starts them
+		f.free = nil
 		for _, r := range f.rows {
 			r.Hand = true
 		}
@@ -518,9 +517,10 @@ func (s *Server) saidStarted(went finishStarted) string {
 
 // finishStarted is what finishStart did: of the asked it was for, tabs were
 // typed into, errs being why not for each, going are told by their next hook,
-// and back are still being opened.
+// and back are still being opened. asks is those of going with a question up.
 type finishStarted struct {
 	asked, going, back int
+	asks               []store.TabRecord
 	tabs               []*Tab
 	errs               []error
 }
@@ -567,6 +567,9 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 		f.on[r.Tab] = r.Session
 		if !r.Quiet {
 			went.going++
+			if finishDoes(rec, r.Held) == protocol.FinishNeedsYou {
+				went.asks = append(went.asks, rec)
+			}
 		}
 	}
 	f.mu.Unlock()

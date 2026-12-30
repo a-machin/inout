@@ -42,7 +42,7 @@ func (m *Model) carryArrived(c *protocol.Carry) {
 func (m *Model) setCarry(typed string) {
 	typed = strings.TrimSpace(typed)
 	if typed == "" {
-		if m.carrySet[m.carrying.project] != 0 {
+		if m.carryFor(m.carrying.project) != 0 {
 			return
 		}
 		if m.carrying.offer.At == 0 {
@@ -64,6 +64,9 @@ func (m *Model) carryHelp() string {
 	if at := m.carrySet[m.carrying.project]; at != 0 {
 		return " set for " + timetext.Soon(time.Unix(at, 0), now) + " · type a new time, usage or off"
 	}
+	if at := m.carryFor(m.carrying.project); at != 0 {
+		return " every project's is " + timetext.Soon(time.Unix(at, 0), now) + " · type a time for this one, usage or off"
+	}
 	o := m.carrying.offer
 	what := map[string]string{protocol.CarryFive: "when your five hours reset", protocol.CarryWeek: "when the week resets",
 		protocol.CarryLimit: "when your limit lifts"}[o.What]
@@ -76,8 +79,8 @@ func (m *Model) carryHelp() string {
 // carryFor is when the stopped sessions of project carry on: its own time, or
 // the one for every session, 0 for neither.
 func (m *Model) carryFor(project string) int64 {
-	if at := m.carrySet[project]; at != 0 {
-		return at
+	if at, own := m.carrySet[project]; own {
+		return at // 0 is left out of the one for every session
 	}
 	return m.carrySet[""]
 }

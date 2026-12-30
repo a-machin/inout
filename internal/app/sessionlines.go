@@ -545,7 +545,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			head = append(head, plain(b, rows, text)...)
 		}
 	}
-	if f.CarryAt != 0 {
+	if f.CarryAt != 0 && (h >= budgetRoom || t.NeedsYou == "" && t.Look == "") {
 		head = append(head, plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)...)
 	}
 
