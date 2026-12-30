@@ -203,3 +203,71 @@ func TestToolsUseTheSessionsFolder(t *testing.T) {
 		t.Error(says)
 	}
 }
+
+// A call that's under way as the server stops isn't answered at all, so the small
+// program says it may have been done. Nothing the server says itself gets there
+// first.
+func TestAToolCallAsTheServerStops(t *testing.T) {
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	began, finish := make(chan struct{}, 20), make(chan struct{})
+	srv.callsBy["notes-path"] = func(string, int, json.RawMessage) (any, error) {
+		began <- struct{}{}
+		<-finish
+		return "done", nil
+	}
+	const sessions = 3
+	answers := make(chan string, sessions)
+	for range sessions {
+		nc, no := askTools(t, dial, ids["agent"], "/")
+		if no != "" {
+			t.Fatal(no)
+		}
+		in := bufio.NewReader(nc)
+		for _, say := range []string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notes_path","arguments":{}}}`,
+		} {
+			_, err := nc.Write([]byte(say + "\n"))
+			must(t, err)
+			if strings.Contains(say, `"id":1`) {
+				_, err := in.ReadBytes('\n')
+				must(t, err)
+			}
+		}
+		go func() { line, _ := in.ReadString('\n'); answers <- line }()
+	}
+	for range sessions {
+		<-began
+	}
+	// What close does first, which the test's own end does the rest of, in the
+	// order that has the tools hear of it before their session does.
+	srv.mu.Lock()
+	close(srv.done)
+	clients := srv.clientList()
+	srv.mu.Unlock()
+	for _, c := range clients {
+		if _, inside := c.conn.(asProgram); inside {
+			c.drop()
+		}
+	}
+	for range sessions {
+		select {
+		case line := <-answers:
+			if line != "" {
+				t.Errorf("it was answered %s", line)
+			}
+		case <-time.After(busy):
+			t.Fatal("it's still waiting")
+		}
+	}
+	close(finish)
+	for _, c := range clients {
+		c.drop()
+	}
+	srv.wg.Wait()
+	srv.mu.Lock()
+	srv.done = make(chan struct{})
+	srv.mu.Unlock()
+}

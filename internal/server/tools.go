@@ -67,10 +67,25 @@ func (c *client) tools(m protocol.Message) {
 	}
 	via := mcp.Via{Folder: a.Folder, Reachable: func(context.Context) bool { return true },
 		Call: func(ctx context.Context, op, tab string, args, out any) error {
-			return appclient.CallOver(ctx, dial, op, tab, args, out)
+			err := appclient.CallOver(ctx, dial, op, tab, args, out)
+			if err != nil && c.srv.hasStopped() {
+				// It may have been done all the same. Cutting the session off here
+				// has the small program say so, whichever connection goes first.
+				c.conn.Close()
+			}
+			return err
 		}}
 	if err := mcp.Host(context.Background(), m.Caller, env, via, c.conn); err != nil {
 		log.Printf("server: tab %s's tools: %v", m.Caller, err)
+	}
+}
+
+func (s *Server) hasStopped() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
 	}
 }
 
