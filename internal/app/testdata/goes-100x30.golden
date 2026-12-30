@@ -1,0 +1,30 @@
+╭──╮╭ Session › Goes at a job ────────────────────────────────────────────────────────────── esc × ╮
+│ ✳││ Recipe filter · Let people filter the recipe list by time and type. See docs/filter.md       │
+│ ⌂││  1 A float over the list   2 A row on top   3 A page of its own                              │
+│ ━││╭ 1 ─────────────────────────────────────────────────────────────────────────────────────────╮│
+│▎·│││ A float over the list                                                                      ││
+│ ·│││ ✓ finished 20:58                                                                           ││
+│  │││ +84 -3 in 4 files · 2 commits                                                              ││
+│  │││ ✓ tests passed                                                                             ││
+│  │││ recipe-filter-go-1                                                                         ││
+│  │││                                                                                            ││
+│  │││ ╭ Filter ────────╮                                                                         ││
+│  │││ │ ● quick        │                                                                         ││
+│  │││ │ ○ veg          │                                                                         ││
+│  │││ ╰────────────────╯                                                                         ││
+│  │││ Tomato pasta 20m                                                                           ││
+│  │││                                                                                            ││
+│  │││ The filter is a float on f.                                                                ││
+│  │││                                                                                            ││
+│  │││ Good: nothing moves. Bad: it covers the first few recipes while it's open.                 ││
+│  │││                                                                                            ││
+│  │││                                                                                            ││
+│  │││                                                                                            ││
+│  │││                                                                                            ││
+│  │││                                                                                            ││
+│  │││                                                                                            ││
+│  │││  Pick   Open                                                                               ││
+│  ││╰────────────────────────────────────────────────────────────────────────────────────────────╯│
+│  ││ Pick the one to keep. Nothing is merged.                                                     │
+╰──╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+p pick it · ⏎ open · ←→ move · ↑↓ scroll · r look again · esc close       ● 1 needs you ^⇧g go to it

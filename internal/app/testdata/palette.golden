@@ -15,6 +15,7 @@
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs you                                                                         ^⇧g │         │
 │         │ Carry on at...                                                                                   │         │
+│         │ Try a job several ways                                                                           │         │
 │         │ Set a usage budget                                                                               │         │
 │         │ Back from what needs you                                                                    ^b G │         │
 │         │ Decisions this session waits on                                                             ^b i │         │
@@ -22,7 +23,6 @@
 │         │ Toggle light and dark                                                                            │         │
 │         │ Wide or narrow projects list                                                                     │         │
 │         │ Switch project                                                                              ^b o │         │
-│         │ Back to the last project you were in                                                     ^b ⇧tab │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

@@ -130,6 +130,8 @@ var actionWords = map[Action]words{
 	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed or its usage limit was reached.", "login resume restart"},
 	CarryOnAt:     {"Starts this project's stopped sessions at a time you pick, or when your usage resets.", "later schedule timer resume start usage limit"},
 	UsageBudget:   {"Stops this project's sessions once a share of your week's usage is gone.", "limit cap percent weekly tokens cost stop"},
+	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
+	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
 	FinishUp:      {"Asks every working session to finish its step, commit and stop, and ticks them off.", "wind down end day usage limit pause commit"},
 	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},

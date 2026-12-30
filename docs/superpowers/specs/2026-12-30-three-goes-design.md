@@ -76,7 +76,7 @@ What the question says it costs is "about 3 times what one session would use on 
 4. An agent is always asked about, main agents too.
 5. An agent doesn't own the goes it started, so closing or typing into one takes your yes, unless it's a main agent, which may do that to any session.
 6. Picking only marks, and closing is a second yes. No merge.
-7. Sets you're done with drop off once all their sessions are closed for a week. The branches and folders stay.
+7. A set drops off a week after it was started, once none of its sessions is open. The branches and folders stay.
 
 ## Later
 

@@ -344,6 +344,11 @@ func (m *Model) paletteResults() []palItem {
 				continue // nothing is working, and nobody has been asked
 			}
 		}
+		if a == keys.CompareGoes {
+			if finish = m.goesLabel(a.Label()); finish == "" {
+				continue // nobody has had several goes at a job
+			}
+		}
 		score := fuzzy(q, a.Label())
 		for _, was := range a.OldLabels() {
 			score = max(score, fuzzy(q, was))
