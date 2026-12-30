@@ -51,6 +51,8 @@ A session corrects its own forum post with another post. The first stays, struck
 - Codex and other agents aren't given posts with their prompts, so they aren't told. The author and the forum say which.
 - If the hook prints and its answer to the server is then lost, the correction comes again, as a post would.
 
+- A correction posted while the forum's tab reloads doesn't mark a post the user had just read as new again.
+
 ## Left out
 
 Finding the places that quoted the old words, and offering them. It's guesswork, and would have to be right nine times in ten to be worth offering. `wrong` is what makes it measurable, once there are corrections to measure.

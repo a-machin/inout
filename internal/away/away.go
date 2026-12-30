@@ -290,6 +290,9 @@ func (in Input) unanswered(project string, posts []work.Post) map[int]string {
 	roots := work.Roots(posts)
 	for i, post := range posts {
 		by := post.From
+		if post.Corrects != "" && post.Wrong != "" && !post.NeedsUser {
+			continue // putting some words right answers nothing
+		}
 		for j := range asks { // the ones before it in its conversation
 			if roots[j] != roots[i] {
 				continue

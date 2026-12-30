@@ -204,6 +204,29 @@ func TestAReplacedCorrectionIsntTold(t *testing.T) {
 	}
 }
 
+// One who read only a correction is told what took its place, and a correction
+// that no longer holds can't be corrected.
+func TestWhoReadOnlyTheCorrection(t *testing.T) {
+	srv, _, a, _, c := threeSessions(t)
+	p, _ := say(t, srv, a, map[string]any{"text": "Twice as fast."})
+	fix, _ := say(t, srv, a, map[string]any{"text": "A fifth faster.", "corrects": p, "affects": []string{"1C"}})
+	hooked(t, srv, c)
+	last, more := say(t, srv, a, map[string]any{"text": "No faster.", "corrects": p})
+	if !strings.Contains(more, "1C1") {
+		t.Errorf("the author was told %q", more)
+	}
+	if _, _, err := trySay(srv, a, map[string]any{"text": "A tenth.", "corrects": fix}); err == nil || !strings.Contains(err.Error(), last+" took its place") {
+		t.Errorf("correcting the old one: %v", err)
+	}
+	if _, told := hooked(t, srv, c); told != fix+` by 1A1 Work on 1A1 said "A fifth faster". Now (`+last+`): No faster.` {
+		t.Errorf("1C1 was told %q", told)
+	}
+	pf, _ := srv.forumFor(forumProject)
+	if got := srv.toldOf(pf)[fix]; len(got.Waiting) != 0 {
+		t.Errorf("still waiting for the old one: %+v", got)
+	}
+}
+
 // An agent whose prompts bring no posts isn't said to be told.
 func TestAnotherAgentIsntSaidToBeTold(t *testing.T) {
 	srv, ts, a, b, _ := threeSessions(t)
@@ -310,9 +333,9 @@ func TestWhatACorrectionCosts(t *testing.T) {
 		}
 		n := (len(header) + len([]rune(notes[0].Text)) + 3) / 4
 		t.Logf("on %s: %d tokens: %s", level.Level, n, notes[0].Text)
-		away := srv.correctedText(work.Post{ID: "p1000", From: work.From{Key: "1A1", Title: long}, Text: long}, "p999", long, long)
-		if n := (len(header) + len([]rune(away)) - len(long) + 20 + 3) / 4; n > level.most {
-			t.Errorf("on %s one from another project, with an id of 20, takes %d tokens: %s", level.Level, n, away)
+		away := srv.correctedText(work.Post{ID: "p1000", From: work.From{Key: "1A1", Title: long}, Text: long}, "p999", long, strings.Repeat("p", 62))
+		if n := (len(header) + len([]rune(away)) + 3) / 4; n > level.most {
+			t.Errorf("on %s one from another project, with a long id, takes %d tokens: %s", level.Level, n, away)
 		}
 		forgetOffers(srv, forumProject)
 		if n > level.most {

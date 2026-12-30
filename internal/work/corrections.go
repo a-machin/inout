@@ -102,6 +102,28 @@ func (f Fixes) Stands(c Post) bool {
 	return slices.ContainsFunc(f.Standing(first.ID), func(p Post) bool { return p.ID == c.ID })
 }
 
+// Replaces is the earlier corrections that c takes the place of besides the post
+// it corrects, newest first: when it takes back a whole post, those of that post,
+// and theirs.
+func (f Fixes) Replaces(c Post) []Post {
+	if c.Wrong != "" {
+		return nil
+	}
+	var out []Post
+	for _, p := range slices.Backward(f.all) {
+		if f.at[p.ID] >= f.at[c.ID] {
+			continue
+		}
+		for up := p; f.Corrects(up); up, _ = f.Post(up.Corrects) {
+			if up.Corrects == c.Corrects {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // WrongIn is the words of post id that were corrected, when not all of it was.
 func (f Fixes) WrongIn(id string) []string {
 	if f.TakenBack(id) {

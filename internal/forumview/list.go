@@ -136,7 +136,10 @@ func (m *Model) conversations(needs map[int]bool) []*conversation {
 func (m *Model) dealtWith(p *work.Post, later []int) bool {
 	return slices.ContainsFunc(later, func(i int) bool {
 		f := m.posts[i].From
-		return own(f) || f == p.From && (m.posts[i].Corrects == "" || m.posts[i].Wrong == "") || f.Key == "main" && m.posts[i].SaysSettled()
+		if m.posts[i].Corrects != "" && m.posts[i].Wrong != "" {
+			return false
+		}
+		return own(f) || f == p.From || f.Key == "main" && m.posts[i].SaysSettled()
 	})
 }
 

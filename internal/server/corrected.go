@@ -120,6 +120,14 @@ func (s *Server) correcting(target work.Project, post work.Post, id, wrong strin
 	if i < 0 {
 		return post, errors.New("no post is called " + id)
 	}
+	if fixes := work.FixesOf(posts); fixes.Corrects(posts[i]) && !fixes.Stands(posts[i]) {
+		first := posts[i]
+		for fixes.Corrects(first) {
+			first, _ = fixes.Post(first.Corrects)
+		}
+		now := fixes.Standing(first.ID)
+		return post, fmt.Errorf("%s no longer holds, as %s took its place: correct that one", id, now[len(now)-1].ID)
+	}
 	was := s.hadIDs(post.From.Tab)
 	pf.mu.Lock()
 	own := pf.wrote(post.From.Tab, was, posts[i])
@@ -229,13 +237,22 @@ func (s *Server) toTell(pf *projectForum, fixes work.Fixes, tab string, was []st
 	skipped := map[string]skip{}
 	var out []correctedNote
 	for _, c := range fixes.All() {
-		if saw[c.ID] || pf.saw(tab, c.ID) || pf.wrote(tab, was, c) || !saw[c.Corrects] && !pf.saw(tab, c.Corrects) {
+		if saw[c.ID] || pf.saw(tab, c.ID) || pf.wrote(tab, was, c) {
 			continue
 		}
+		had := func(id string) bool { return saw[id] || pf.saw(tab, id) }
+		from := c.Corrects
+		if !had(from) { // it may have read only a correction that c replaces
+			i := slices.IndexFunc(fixes.Replaces(c), func(p work.Post) bool { return had(p.ID) })
+			if i < 0 {
+				continue
+			}
+			from = fixes.Replaces(c)[i].ID
+		}
 		saw[c.ID] = true
-		read, ok := skipped[c.Corrects]
+		read, ok := skipped[from]
 		if !ok {
-			old, _ := fixes.Post(c.Corrects)
+			old, _ := fixes.Post(from)
 			read = skip{post: old.ID, words: c.Wrong}
 			if read.words == "" {
 				read.words = old.Headline()
@@ -261,12 +278,16 @@ func (s *Server) correctedText(c work.Post, was, words, where string) string {
 	if where != "" {
 		in, read = " in the forum of "+work.ShortOf(where, lowNameMax), read+" project "+where
 	}
-	now := work.ShortOf(c.Text, nowMax)
+	most := nowMax
+	if where != "" {
+		most -= len(where) + lowNameMax // the forum's name takes its place
+	}
+	now := work.ShortOf(c.Text, max(most, lowMax))
 	if strings.HasSuffix(now, "…") {
 		now += " (the rest: " + read + ")"
 	}
 	return s.spend.Text(spend.Corrected,
-		fmt.Sprintf("%s by %s%s said %q. Now (%s): %s", was, work.ShortOf(by, nameMax), in, strings.TrimSuffix(work.ShortOf(words, wasMax), "."), c.ID, now),
+		fmt.Sprintf("%s by %s%s said \"%s\". Now (%s): %s", was, work.ShortOf(by, nameMax), in, strings.TrimSuffix(work.ShortOf(words, wasMax), "."), c.ID, now),
 		fmt.Sprintf("%s by %s%s, now %s: %s", was, work.ShortOf(by, lowNameMax), in, c.ID, work.ShortOf(c.Headline(), lowMax)))
 }
 
@@ -344,6 +365,10 @@ func (s *Server) readersOf(pf *projectForum, fixes work.Fixes, c work.Post) work
 		p, _ = fixes.Post(p.Corrects)
 		before = append(before, p.ID)
 	}
+	for _, p := range fixes.Replaces(c) {
+		before = append(before, p.ID)
+	}
+	stands := fixes.Stands(c)
 	var told work.Told
 	for tab := range pf.marks {
 		t := s.tabs.Get(tab)
@@ -353,6 +378,7 @@ func (s *Server) readersOf(pf *projectForum, fixes work.Fixes, c work.Post) work
 		switch name := readerName(t.Record); {
 		case pf.saw(tab, c.ID):
 			told.Told = append(told.Told, name)
+		case !stands: // they're told of the one that took its place
 		case t.Record.Kind == agentKind:
 			told.Never = append(told.Never, name)
 		default:
