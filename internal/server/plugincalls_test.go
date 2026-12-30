@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -123,5 +124,77 @@ func TestAPluginThatMayntReadTabsIsRefusedTheProjects(t *testing.T) {
 	// One that names no tab isn't looked at there.
 	if _, err := srv.run(protocol.Message{Op: "projects-list", PID: pids["own"]}); err == nil || !strings.Contains(err.Error(), "tabs.read") {
 		t.Errorf("naming no tab: %v", err)
+	}
+}
+
+// One that names no tab isn't A running a command outside InOut: its commands
+// are refused, and it can't be a window, which is where A's answers come from.
+func TestAPluginsProgramThatNamesNoTabIsntTheUser(t *testing.T) {
+	srv, _, ids, dial, win := askServer(t)
+	win.greetAsking()
+	answered := func(m protocol.Message) protocol.Message {
+		t.Helper()
+		nc := dial()
+		m.ID = "1"
+		must(t, protocol.NewEncoder(nc).Send(m))
+		nc.SetReadDeadline(time.Now().Add(busy))
+		m, err := protocol.NewDecoder(nc).Next()
+		must(t, err)
+		return m
+	}
+	call := func(op string, args any) protocol.Message {
+		t.Helper()
+		raw, err := json.Marshal(args)
+		must(t, err)
+		return answered(protocol.Message{Type: protocol.TypeCall, Op: op, Args: raw})
+	}
+	own := questionArgs{Title: "Remove the plugin Tally?", Yes: "remove it", Own: true}
+	hello := protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, TakesAsks: true}
+	for who, pid := range pluginPrograms(t, srv) {
+		t.Run(who, func(t *testing.T) {
+			callsFrom(t, pid)
+			for op, args := range map[string]any{
+				"ask":             own,
+				"improve-run":     map[string]any{},
+				"goto":            map[string]any{"id": ids["agent"]},
+				"plugins-changed": map[string]any{},
+			} {
+				if m := call(op, args); !strings.Contains(m.Error, "the plugin Fake's own program") {
+					t.Errorf("%s answered %q %s", op, m.Error, m.Data)
+				}
+			}
+			if m := call("plugin-status", nil); m.Error != "" {
+				t.Errorf("which plugins run: %q", m.Error)
+			}
+			if m := answered(hello); m.Type != protocol.TypeError || !strings.Contains(m.Text, "the plugin Fake") {
+				t.Errorf("as a window it was answered %q %q", m.Type, m.Text)
+			}
+		})
+	}
+	// One that sent it and has gone can't be known, so it isn't taken for A either.
+	left := exec.Command("true")
+	must(t, left.Run())
+	for who, pid := range map[string]int{"nobody": -1, "one that has gone": left.Process.Pid} {
+		callsFrom(t, pid)
+		for op, args := range map[string]any{"ask": own, "improve-run": map[string]any{}, "goto": map[string]any{"id": ids["agent"]}, "plugins-changed": map[string]any{}} {
+			if m := call(op, args); !strings.Contains(m.Error, "which program") {
+				t.Errorf("%s from %s answered %q %s", op, who, m.Error, m.Data)
+			}
+		}
+		if m := answered(hello); m.Type != protocol.TypeError {
+			t.Errorf("%s as a window was answered %q", who, m.Type)
+		}
+	}
+	if n := questionsUp(srv); n > 0 {
+		t.Errorf("the user was asked %d questions", n)
+	}
+
+	// A's own command outside InOut still is, plugins running or not.
+	callsFrom(t, aProgramApart(t))
+	if m := call("ask", own); string(m.Data) != `"`+askOwn+`"` {
+		t.Errorf("the user's own command was answered %q %s", m.Error, m.Data)
+	}
+	if m := answered(hello); m.Type != protocol.TypeWelcome {
+		t.Errorf("the user's window was answered %q %q", m.Type, m.Text)
 	}
 }
