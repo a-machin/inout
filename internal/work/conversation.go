@@ -45,8 +45,10 @@ type ForumView struct {
 }
 
 // Told is the open sessions that read a post before it was corrected: those
-// told of the correction, and those that haven't been yet.
+// told of the correction, those that haven't been yet, and those whose agent
+// isn't given posts with its prompts, so that never are.
 type Told struct {
 	Told    []string `json:"told,omitempty"`
 	Waiting []string `json:"waiting,omitempty"`
+	Never   []string `json:"never,omitempty"`
 }

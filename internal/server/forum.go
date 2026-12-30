@@ -52,6 +52,10 @@ type projectForum struct {
 	// stopHeld is the tabs with a post that didn't wake them as they were asked
 	// to stop (see stopHolds).
 	stopHeld map[string]bool
+
+	// offered is when each tab was last offered each correction, by the tab's id
+	// and the correction's (see offerFor).
+	offered map[[2]string]time.Time
 }
 
 // holdForStop reports whether p waits as r was asked to stop, and notes it for

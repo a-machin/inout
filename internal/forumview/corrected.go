@@ -59,63 +59,56 @@ func (m *Model) struck(id string, lines []string) []string {
 		}
 		return out
 	}
-	for _, words := range f.WrongIn(id) {
-		lines = strike(lines, words)
-	}
-	return lines
+	return strike(lines, f.WrongIn(id)...)
 }
 
-// strike is lines with the first place they say words struck out, over a line
-// end too.
-func strike(lines []string, words string) []string {
+// strike is lines with the first place they say each of phrases struck out, over
+// a line end too.
+func strike(lines []string, phrases ...string) []string {
 	solid := func(s string) string { // wrapping takes spaces out
-		return strings.Map(func(r rune) rune {
-			if unicode.IsSpace(r) {
-				return -1
-			}
-			return r
-		}, ansi.Strip(s))
+		return strings.Join(strings.Fields(s), "")
 	}
-	words = solid(words)
-	before, _, ok := strings.Cut(solid(strings.Join(lines, "")), words)
-	if !ok || words == "" {
-		return lines
-	}
-	from := len([]rune(before))
-	to := from + len([]rune(words))
-	out, n := make([]string, len(lines)), 0
-	for i, l := range lines {
-		if strings.Contains(l, "\x1b") { // has words struck out already
-			out[i] = l
-			n += len([]rune(solid(l)))
+	all := solid(strings.Join(lines, " "))
+	out := make([]bool, len([]rune(all))) // which of its characters
+	for _, words := range phrases {
+		words = solid(words)
+		before, _, ok := strings.Cut(all, words)
+		if !ok || words == "" {
 			continue
 		}
+		from := len([]rune(before))
+		for i := range []rune(words) {
+			out[from+i] = true
+		}
+	}
+	drawn, n := make([]string, len(lines)), 0
+	for i, l := range lines {
 		var b strings.Builder
 		on := false
-		for _, r := range l {
-			space := unicode.IsSpace(r)
-			if !space && n == from && !on {
-				b.WriteString(strikeOn)
-				on = true
-			} else if !on && !space && n > from && n < to {
-				b.WriteString(strikeOn) // it began on a line above
-				on = true
-			}
-			b.WriteRune(r)
-			if !space {
+		runes := []rune(l)
+		for j, r := range runes {
+			is := on
+			if unicode.IsSpace(r) {
+				// A space is struck out with the words on both sides of it.
+				is = on && n < len(out) && out[n] && strings.TrimSpace(string(runes[j:])) != ""
+			} else {
+				is = out[n]
 				n++
 			}
-			if on && n == to {
+			if is && !on {
+				b.WriteString(strikeOn)
+			} else if on && !is {
 				b.WriteString(strikeOff)
-				on = false
 			}
+			on = is
+			b.WriteRune(r)
 		}
 		if on {
 			b.WriteString(strikeOff)
 		}
-		out[i] = b.String()
+		drawn[i] = b.String()
 	}
-	return out
+	return drawn
 }
 
 // correctionRows is what goes under post id's headline for each correction that
@@ -203,6 +196,9 @@ func (m *Model) toldFacts(id string, fact func(label, said string, to link)) {
 	}
 	if len(told.Waiting) > 0 {
 		fact("not told yet", clean(strings.Join(told.Waiting, ", "))+" (with their next prompt)", link{})
+	}
+	if len(told.Never) > 0 {
+		fact("read it, can't be told", clean(strings.Join(told.Never, ", ")), link{})
 	}
 }
 

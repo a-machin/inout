@@ -27,6 +27,7 @@ type shortPost struct {
 	ReplyTo   string   `json:"replyTo,omitempty"`
 	NeedsUser bool     `json:"needsUser,omitempty"`
 	Whole     string   `json:"whole"` // the call that gives all of it
+	Corrects  string   `json:"corrects,omitempty"`
 	Corrected []string `json:"corrected,omitempty"`
 }
 
@@ -152,7 +153,7 @@ func shortPosts(posts []work.Post, asked, project string) []any {
 			return append([]any{posts[0], note}, out[i+1:]...)
 		}
 		short := shortPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Summary: p.Headline(),
-			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
+			Affects: p.Affects, ReplyTo: p.ReplyTo, Corrects: p.Corrects, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
 		if left >= 0 || i == 0 || i == len(posts)-1 || len(p.Text) <= len(short.Summary) {
 			out[i] = p
 		} else {

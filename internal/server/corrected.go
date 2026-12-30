@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
@@ -25,8 +26,17 @@ const (
 	// that a session is told, and lowMax of the new on low token use: at four
 	// characters a token they keep to what internal/spend's list says.
 	wasMax, nowMax, lowMax = 120, 260, 120
-	nameMax                = 40
+	nameMax, lowNameMax    = 40, 24
+	// readWrongMax and readNowMax are the most of each that forum_read gives with
+	// a corrected post, and readMost the most corrections of it.
+	readWrongMax, readNowMax, readMost = 60, 140, 3
 )
+
+// offerFor is how long a correction a hook has fetched isn't given to another.
+// Two tools that end together run two hooks, and both would tell of it before
+// either has said so. It's far longer than a hook takes; after it, one whose
+// hook never printed is offered again.
+const offerFor = 3 * time.Second
 
 // correctedNote is a correction to tell a session about.
 type correctedNote struct {
@@ -49,13 +59,32 @@ func (pf *projectForum) saw(tab, post string) bool {
 }
 
 // wrote is whether p is tab's own post, made under an id it had before it was
-// reopened too. pf.mu must be held.
-func (pf *projectForum) wrote(tab string, p work.Post) bool {
+// reopened too, which was has more of. pf.mu must be held.
+func (pf *projectForum) wrote(tab string, was []string, p work.Post) bool {
 	if p.From.Tab == "" || tab == "" {
 		return false
 	}
 	m := pf.marks[tab]
-	return p.From.Tab == tab || m != nil && slices.Contains(m.Was, p.From.Tab)
+	return p.From.Tab == tab || slices.Contains(was, p.From.Tab) || m != nil && slices.Contains(m.Was, p.From.Tab)
+}
+
+// hadIDs is the ids tab had before it was reopened, which its own project's
+// forum keeps. No forum's mu may be held.
+func (s *Server) hadIDs(tab string) []string {
+	t := s.tabs.Get(tab)
+	if t == nil || t.Record.ProjectID == "" {
+		return nil
+	}
+	pf, err := s.forumFor(t.Record.ProjectID)
+	if err != nil {
+		return nil
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	if m := pf.marks[tab]; m != nil {
+		return slices.Clone(m.Was)
+	}
+	return nil
 }
 
 // noteRead records that tab was shown the posts with ids. pf.mu must be held.
@@ -91,8 +120,9 @@ func (s *Server) correcting(target work.Project, post work.Post, id, wrong strin
 	if i < 0 {
 		return post, errors.New("no post is called " + id)
 	}
+	was := s.hadIDs(post.From.Tab)
 	pf.mu.Lock()
-	own := pf.wrote(post.From.Tab, posts[i])
+	own := pf.wrote(post.From.Tab, was, posts[i])
 	pf.mu.Unlock()
 	if !own {
 		return post, fmt.Errorf("%s is by %s, and only its author can correct it: post a reply with replyTo instead", id, posts[i].From.Name())
@@ -108,8 +138,8 @@ func (s *Server) correcting(target work.Project, post work.Post, id, wrong strin
 }
 
 // correctedFor is what tab is to be told: each correction of a post it read, or
-// is being given now in giving, that it hasn't had. One that was taken back
-// itself isn't told: the one that did so is, once, with the words tab read.
+// is being given now in giving, that it hasn't had. One that no longer holds
+// isn't told: the one that took its place is, once, with the words tab read.
 func (s *Server) correctedFor(tab string, giving []work.Post) []correctedNote {
 	t := s.tabs.Get(tab)
 	if t == nil {
@@ -126,6 +156,7 @@ func (s *Server) correctedFor(tab string, giving []work.Post) []correctedNote {
 		projects = append(projects, id)
 	}
 	slices.Sort(projects)
+	was := s.hadIDs(tab)
 	var out []correctedNote
 	for _, project := range projects {
 		pf := forums[project]
@@ -147,21 +178,44 @@ func (s *Server) correctedFor(tab string, giving []work.Post) []correctedNote {
 		if !fixes.Any() {
 			continue
 		}
+		where := ""
+		if project != t.Record.ProjectID {
+			where = project // its posts' ids mean others in the tab's own
+		}
 		pf.mu.Lock()
-		notes := s.toTell(pf, fixes, tab, now)
+		notes := s.toTell(pf, fixes, tab, was, now, where)
+		notes = notes[:min(len(notes), toldAtOnce-len(out))]
+		pf.offer(tab, notes, s.now())
 		pf.mu.Unlock()
 		for _, n := range notes {
 			n.Project = project
-			if out = append(out, n); len(out) == toldAtOnce {
-				return out
-			}
+			out = append(out, n)
+		}
+		if len(out) == toldAtOnce {
+			break
 		}
 	}
 	return out
 }
 
-// toTell is correctedFor in one forum. pf.mu must be held.
-func (s *Server) toTell(pf *projectForum, fixes work.Fixes, tab string, giving []work.Post) []correctedNote {
+// offer notes that tab is being told of notes now. pf.mu must be held.
+func (pf *projectForum) offer(tab string, notes []correctedNote, now time.Time) {
+	for k, at := range pf.offered {
+		if now.Sub(at) >= offerFor {
+			delete(pf.offered, k)
+		}
+	}
+	for _, n := range notes {
+		if pf.offered == nil {
+			pf.offered = map[[2]string]time.Time{}
+		}
+		pf.offered[[2]string{tab, n.IDs[len(n.IDs)-1]}] = now
+	}
+}
+
+// toTell is correctedFor in one forum: was is the ids tab had before, and where
+// the forum's project when it isn't the tab's own. pf.mu must be held.
+func (s *Server) toTell(pf *projectForum, fixes work.Fixes, tab string, was []string, giving []work.Post, where string) []correctedNote {
 	saw := map[string]bool{}
 	for _, p := range giving {
 		saw[p.ID] = true
@@ -175,38 +229,45 @@ func (s *Server) toTell(pf *projectForum, fixes work.Fixes, tab string, giving [
 	skipped := map[string]skip{}
 	var out []correctedNote
 	for _, c := range fixes.All() {
-		if saw[c.ID] || pf.saw(tab, c.ID) || pf.wrote(tab, c) || !saw[c.Corrects] && !pf.saw(tab, c.Corrects) {
+		if saw[c.ID] || pf.saw(tab, c.ID) || pf.wrote(tab, was, c) || !saw[c.Corrects] && !pf.saw(tab, c.Corrects) {
 			continue
 		}
 		saw[c.ID] = true
-		was, ok := skipped[c.Corrects]
+		read, ok := skipped[c.Corrects]
 		if !ok {
 			old, _ := fixes.Post(c.Corrects)
-			was = skip{post: old.ID, words: c.Wrong}
-			if was.words == "" {
-				was.words = old.Headline()
+			read = skip{post: old.ID, words: c.Wrong}
+			if read.words == "" {
+				read.words = old.Headline()
 			}
 		}
-		was.ids = append(slices.Clone(was.ids), c.ID)
-		if fixes.TakenBack(c.ID) {
-			skipped[c.ID] = was
+		read.ids = append(slices.Clone(read.ids), c.ID)
+		if !fixes.Stands(c) {
+			skipped[c.ID] = read
 			continue
 		}
-		out = append(out, correctedNote{IDs: was.ids, Text: s.correctedText(c, was.post, was.words)})
+		if at, ok := pf.offered[[2]string{tab, c.ID}]; ok && s.now().Sub(at) < offerFor {
+			continue
+		}
+		out = append(out, correctedNote{IDs: read.ids, Text: s.correctedText(c, read.post, read.words, where)})
 	}
 	return out
 }
 
 // correctedText tells a session that read words in post was that c puts it
-// right.
-func (s *Server) correctedText(c work.Post, was, words string) string {
+// right. where is the forum's project when it isn't the session's own.
+func (s *Server) correctedText(c work.Post, was, words, where string) string {
+	in, read, by := "", "forum_read id "+c.ID, c.From.Name()
+	if where != "" {
+		in, read = " in the forum of "+work.ShortOf(where, lowNameMax), read+" project "+where
+	}
 	now := work.ShortOf(c.Text, nowMax)
 	if strings.HasSuffix(now, "…") {
-		now += " (the rest: forum_read id " + c.ID + ")"
+		now += " (the rest: " + read + ")"
 	}
 	return s.spend.Text(spend.Corrected,
-		fmt.Sprintf("%s by %s said %q. Now (%s): %s", was, work.ShortOf(c.From.Name(), nameMax), work.ShortOf(words, wasMax), c.ID, now),
-		fmt.Sprintf("%s, by %s: %s", was, c.ID, work.ShortOf(c.Headline(), lowMax)))
+		fmt.Sprintf("%s by %s%s said %q. Now (%s): %s", was, work.ShortOf(by, nameMax), in, strings.TrimSuffix(work.ShortOf(words, wasMax), "."), c.ID, now),
+		fmt.Sprintf("%s by %s%s, now %s: %s", was, work.ShortOf(by, lowNameMax), in, c.ID, work.ShortOf(c.Headline(), lowMax)))
 }
 
 // markTold records that tab was told n.
@@ -229,13 +290,14 @@ func (s *Server) readBy(caller string, pf *projectForum, fixes work.Fixes, posts
 	var ids []string
 	says := func(id string) (out []string) {
 		ids = append(ids, id)
-		for _, c := range fixes.Standing(id) {
+		standing := fixes.Standing(id)
+		for _, c := range standing[max(len(standing)-readMost, 0):] {
 			ids = append(ids, c.ID)
 			words := ""
 			if c.Wrong != "" {
-				words = fmt.Sprintf(" (it was wrong on %q)", c.Wrong)
+				words = fmt.Sprintf(" (it was wrong on %q)", work.ShortOf(c.Wrong, readWrongMax))
 			}
-			out = append(out, c.ID+words+": "+c.Headline())
+			out = append(out, c.ID+words+": "+work.ShortOf(c.Headline(), readNowMax))
 		}
 		return out
 	}
@@ -285,15 +347,19 @@ func (s *Server) readersOf(pf *projectForum, fixes work.Fixes, c work.Post) work
 	var told work.Told
 	for tab := range pf.marks {
 		t := s.tabs.Get(tab)
-		if t == nil || pf.wrote(tab, c) || !slices.ContainsFunc(before, func(id string) bool { return pf.saw(tab, id) }) {
+		if t == nil || pf.wrote(tab, nil, c) || !slices.ContainsFunc(before, func(id string) bool { return pf.saw(tab, id) }) {
 			continue
 		}
-		if name := readerName(t.Record); pf.saw(tab, c.ID) {
+		switch name := readerName(t.Record); {
+		case pf.saw(tab, c.ID):
 			told.Told = append(told.Told, name)
-		} else {
+		case t.Record.Kind == agentKind:
+			told.Never = append(told.Never, name)
+		default:
 			told.Waiting = append(told.Waiting, name)
 		}
 	}
+	slices.Sort(told.Never)
 	slices.Sort(told.Told)
 	slices.Sort(told.Waiting)
 	return told
@@ -318,13 +384,23 @@ func (s *Server) whoIsTold(project string, c work.Post) string {
 		return "a correction of " + c.Corrects
 	}
 	told := s.toldOf(pf)[c.ID]
+	says := "a correction of " + c.Corrects
+	names := func(who []string) string {
+		more := ""
+		if len(who) > whoMost {
+			who, more = who[:whoMost], fmt.Sprintf(" and %d more", len(who)-whoMost)
+		}
+		return strings.Join(who, ", ") + more
+	}
 	who := slices.Concat(told.Told, told.Waiting)
-	if len(who) == 0 {
-		return "a correction of " + c.Corrects + ", which no open session had read"
+	if len(who)+len(told.Never) == 0 {
+		return says + ", which no open session had read"
 	}
-	more := ""
-	if len(who) > whoMost {
-		who, more = who[:whoMost], fmt.Sprintf(" and %d more", len(who)-whoMost)
+	if len(who) > 0 {
+		says += ". Told with their next prompt or tool, as they had read it: " + names(who)
 	}
-	return "a correction of " + c.Corrects + ". Told with their next prompt, as they had read it: " + strings.Join(who, ", ") + more
+	if len(told.Never) > 0 {
+		says += ". Read it too, but their agent can't be told by InOut: " + names(told.Never)
+	}
+	return says
 }

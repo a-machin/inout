@@ -265,6 +265,9 @@ func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post
 	asks := in.unanswered(project, posts)
 	fixes := work.FixesOf(posts)
 	for i, post := range posts {
+		if fixes.TakenBack(post.ID) {
+			continue // its correction says what holds, and asks again if it has to
+		}
 		item := protocol.AwayItem{Kind: Posted, Text: post.Headline(), At: post.At, Post: post.ID,
 			Source: "Forum post " + post.ID + ", a " + post.Kind + " by " + post.From.Name() + ", " + when(post.At) + "\n" + post.Text}
 		if why, ok := asks[i]; ok {
@@ -272,7 +275,7 @@ func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post
 			p.Questions = append(p.Questions, item)
 			continue
 		}
-		if in.during(post.At) && !post.Woke() && !fixes.TakenBack(post.ID) && (post.Kind == "status" || post.Kind == "decision" || post.NeedsUser) {
+		if in.during(post.At) && !post.Woke() && (post.Kind == "status" || post.Kind == "decision" || post.NeedsUser) {
 			p.Facts = append(p.Facts, item)
 		}
 	}

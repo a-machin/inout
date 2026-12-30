@@ -308,6 +308,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // at stays where it is on screen. When some have waited for A since they last
 // looked, they come back to the top of the list, where those are.
 func (m *Model) took(msg readMsg) {
+	again := m.newest != "" // else these may have been read in the view before a reload
 	m.loaded = true
 	if msg.err != nil {
 		m.status = "Can't read the forum: " + msg.err.Error()
@@ -332,7 +333,9 @@ func (m *Model) took(msg readMsg) {
 		}
 		m.at[p.ID] = len(m.posts)
 		m.posts = append(m.posts, p)
-		m.unread(p)
+		if again {
+			m.unread(p)
+		}
 	}
 	if m.resuming != nil {
 		above = m.goOn()

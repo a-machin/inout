@@ -3,11 +3,15 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -57,6 +61,14 @@ func hooked(t *testing.T, srv *Server, tab string) (posts, told string) {
 	return strings.Join(ids, " "), strings.Join(texts, "\n")
 }
 
+// forgetOffers is offerFor passing.
+func forgetOffers(srv *Server, project string) {
+	pf, _ := srv.forumFor(project)
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	pf.offered = nil
+}
+
 // threeSessions is a forum with 1A1, 1B1 and 1C1, all working.
 func threeSessions(t *testing.T) (srv *Server, ts *Tabs, a, b, c string) {
 	t.Helper()
@@ -86,6 +98,10 @@ func TestReadersAreToldOnceOfACorrection(t *testing.T) {
 	if err != nil || len(got.(forumPending).Corrected) != 1 {
 		t.Fatalf("%+v, %v", got, err)
 	}
+	if posts, told := hooked(t, srv, b); posts+told != "" {
+		t.Errorf("a hook at the same moment was given %q and %q too", posts, told)
+	}
+	forgetOffers(srv, forumProject)
 	posts, told := hooked(t, srv, b)
 	if want := p + ` by 1A1 Work on 1A1 said "twice as fast". Now (` + fix + `): It's about a fifth faster.`; posts != "" || told != want {
 		t.Errorf("1B1 was given %q and told\n%q, want\n%q", posts, told, want)
@@ -115,7 +131,7 @@ func TestForumReadIsReading(t *testing.T) {
 	if _, told := hooked(t, srv, c); told != "" {
 		t.Errorf("1C1, who read both, was told %q", told)
 	}
-	if _, told := hooked(t, srv, b); !strings.Contains(told, `said "Twice as fast."`) {
+	if _, told := hooked(t, srv, b); !strings.Contains(told, `said "Twice as fast"`) {
 		t.Errorf("1B1 was told %q", told)
 	}
 
@@ -154,14 +170,48 @@ func TestACorrectionOfACorrection(t *testing.T) {
 	first, _ := say(t, srv, a, map[string]any{"text": "A fifth faster.", "corrects": p})
 	hooked(t, srv, b)
 	second, _ := say(t, srv, a, map[string]any{"text": "No faster at all.", "corrects": first})
-	if _, told := hooked(t, srv, b); told != first+` by 1A1 Work on 1A1 said "A fifth faster.". Now (`+second+`): No faster at all.` {
+	if _, told := hooked(t, srv, b); told != first+` by 1A1 Work on 1A1 said "A fifth faster". Now (`+second+`): No faster at all.` {
 		t.Errorf("1B1 was told %q", told)
 	}
-	if _, told := hooked(t, srv, c); told != p+` by 1A1 Work on 1A1 said "Twice as fast.". Now (`+second+`): No faster at all.` {
+	if _, told := hooked(t, srv, c); told != p+` by 1A1 Work on 1A1 said "Twice as fast". Now (`+second+`): No faster at all.` {
 		t.Errorf("1C1 was told %q", told)
 	}
 	if _, told := hooked(t, srv, c); told != "" {
 		t.Errorf("1C1 was then told %q", told)
+	}
+}
+
+// Of several corrections of one post only the ones that hold are told, however
+// tab came by what it knows.
+func TestAReplacedCorrectionIsntTold(t *testing.T) {
+	srv, _, a, b, c := threeSessions(t)
+	p, _ := say(t, srv, a, map[string]any{"text": "Twice as fast.", "affects": []string{"1B", "1C"}})
+	hooked(t, srv, b)
+	hooked(t, srv, c)
+	say(t, srv, a, map[string]any{"text": "Thrice as fast.", "corrects": p, "wrong": "Twice"})
+	say(t, srv, a, map[string]any{"text": "A fifth faster.", "corrects": p})
+	last, _ := say(t, srv, a, map[string]any{"text": "No faster.", "corrects": p, "affects": []string{"1C"}})
+	if _, told := hooked(t, srv, b); told != p+` by 1A1 Work on 1A1 said "Twice as fast". Now (`+last+`): No faster.` {
+		t.Errorf("1B1 was told %q", told)
+	}
+	if posts, told := hooked(t, srv, c); posts != last || told != "" {
+		t.Errorf("1C1, whom the last one names, was given %q and told %q", posts, told)
+	}
+	for _, tab := range []string{b, c} {
+		if _, told := hooked(t, srv, tab); told != "" {
+			t.Errorf("then told %q", told)
+		}
+	}
+}
+
+// An agent whose prompts bring no posts isn't said to be told.
+func TestAnotherAgentIsntSaidToBeTold(t *testing.T) {
+	srv, ts, a, b, _ := threeSessions(t)
+	ts.update(b, func(r *store.TabRecord) bool { r.Kind = agentKind; return true })
+	p, _ := say(t, srv, a, map[string]any{"text": "Twice as fast."})
+	forumLines(t, srv, b, `{}`)
+	if _, more := say(t, srv, a, map[string]any{"text": "A fifth.", "corrects": p}); !strings.Contains(more, "can't be told by InOut: 1B1") || strings.Contains(more, "next prompt") {
+		t.Errorf("the author was told %q", more)
 	}
 }
 
@@ -196,7 +246,7 @@ func TestAReopenedTabsCorrections(t *testing.T) {
 	post := forumPosts(t)[0]
 	pf.mu.Lock()
 	defer pf.mu.Unlock()
-	if !pf.wrote("a-again", post) || pf.wrote("b-again", post) || !pf.saw("b-again", p) {
+	if !pf.wrote("a-again", nil, post) || pf.wrote("b-again", nil, post) || !pf.wrote("c", []string{a}, post) || !pf.saw("b-again", p) {
 		t.Errorf("the marks are %+v", pf.marks)
 	}
 }
@@ -220,7 +270,8 @@ func TestCorrectionAcrossProjects(t *testing.T) {
 		t.Errorf("the correction names somebody to wake: %+v", c)
 	}
 	for name, tab := range map[string]string{"the main agent": main, "a session elsewhere": b2} {
-		if posts, told := hooked(t, srv, tab); posts != "" || !strings.Contains(told, "Now ("+fix+"): A fifth faster.") {
+		posts, told := hooked(t, srv, tab)
+		if posts != "" || !strings.Contains(told, "Now ("+fix+"): A fifth faster.") || strings.Contains(told, "in the forum of ab-616") != (tab == b2) {
 			t.Errorf("%s was given %q and told %q", name, posts, told)
 		}
 		if _, told := hooked(t, srv, tab); told != "" {
@@ -259,6 +310,11 @@ func TestWhatACorrectionCosts(t *testing.T) {
 		}
 		n := (len(header) + len([]rune(notes[0].Text)) + 3) / 4
 		t.Logf("on %s: %d tokens: %s", level.Level, n, notes[0].Text)
+		away := srv.correctedText(work.Post{ID: "p1000", From: work.From{Key: "1A1", Title: long}, Text: long}, "p999", long, long)
+		if n := (len(header) + len([]rune(away)) - len(long) + 20 + 3) / 4; n > level.most {
+			t.Errorf("on %s one from another project, with an id of 20, takes %d tokens: %s", level.Level, n, away)
+		}
+		forgetOffers(srv, forumProject)
 		if n > level.most {
 			t.Errorf("on %s one takes %d tokens, over %d", level.Level, n, level.most)
 		}
@@ -313,25 +369,34 @@ func TestTheForumSaysWhoWasTold(t *testing.T) {
 	}
 }
 
-// The hook asks after every tool a session uses.
-func BenchmarkForumPending(b *testing.B) {
+// The hook asks after every tool a session uses: this is all it adds to that, on
+// a forum of 1,000 posts the session has read.
+func BenchmarkCorrectedFor(b *testing.B) {
 	for _, corrections := range []int{0, 25} {
 		b.Run(fmt.Sprint(corrections, " corrections"), func(b *testing.B) {
-			var posts []work.Post
+			b.Setenv("INOUT_STATE_DIR", b.TempDir())
+			if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
+				b.Fatal(err)
+			}
+			ts := &Tabs{tabs: map[string]*entry{"t": {tab: Tab{Record: store.TabRecord{ID: "t", ProjectID: forumProject}}}}}
+			srv := &Server{spend: spend.New(spend.High), tabs: ts, clock: time.Now, forums: map[string]*projectForum{}}
+			pf, err := srv.forumFor(forumProject)
+			if err != nil {
+				b.Fatal(err)
+			}
 			for i := range 1000 {
-				p := work.Post{ID: fmt.Sprint("p", i+1), Text: "Something happened."}
+				p := work.Post{Kind: "status", Text: "Something happened."}
 				if i > 0 && i <= corrections {
 					p.Corrects = "p1"
 				}
-				posts = append(posts, p)
+				got, err := pf.forum.Post(p, time.Now())
+				if err != nil {
+					b.Fatal(err)
+				}
+				pf.marksOf("t").Read = append(pf.marksOf("t").Read, got.ID)
 			}
-			pf := &projectForum{marks: map[string]*tabMarks{"t": {}}}
-			for i := range posts {
-				pf.marks["t"].Read = append(pf.marks["t"].Read, posts[i].ID)
-			}
-			srv := &Server{spend: spend.New(spend.High)}
 			for b.Loop() {
-				srv.toTell(pf, work.FixesOf(posts), "t", nil)
+				srv.correctedFor("t", nil)
 			}
 		})
 	}

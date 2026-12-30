@@ -53,15 +53,17 @@ func TestTheOldLineIsStruckOut(t *testing.T) {
 func TestStrike(t *testing.T) {
 	for want, tc := range map[string]struct {
 		lines []string
-		words string
+		words []string
 	}{
-		"a [b c] d":       {[]string{"a b c d"}, "b c"},
-		"a [b]|[c] d":     {[]string{"a b", "c d"}, "b c"},
-		"a|[b c]|[d e] f": {[]string{"a", "b c", "d e f"}, "b c d e"},
-		"a b":             {[]string{"a b"}, "z"},
-		"[é] b":           {[]string{"é b"}, "é"},
+		"a [b c] d":       {[]string{"a b c d"}, []string{"b c"}},
+		"a [b]|[c] d":     {[]string{"a b", "c d"}, []string{"b c"}},
+		"a|[b c]|[d e] f": {[]string{"a", "b c", "d e f"}, []string{"b c d e"}},
+		"a b":             {[]string{"a b"}, []string{"z"}},
+		"[a] b [c]":       {[]string{"a b c"}, []string{"c", "a"}},
+		"[a b c]":         {[]string{"a b c"}, []string{"a b", "b c"}},
+		"[é] b":           {[]string{"é b"}, []string{"é"}},
 	} {
-		got := strings.NewReplacer(strikeOn, "[", strikeOff, "]").Replace(strings.Join(strike(tc.lines, tc.words), "|"))
+		got := strings.NewReplacer(strikeOn, "[", strikeOff, "]").Replace(strings.Join(strike(tc.lines, tc.words...), "|"))
 		if got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
@@ -108,5 +110,18 @@ func TestACorrectionMarksAReadPost(t *testing.T) {
 	m.took(readMsg{ForumView: work.ForumView{Posts: later[:1], NewFrom: "p1"}})
 	if now := strings.Count(plain(m), "●"); now != was+1 {
 		t.Errorf("%d marks, was %d", now, was)
+	}
+}
+
+// Putting some words right doesn't answer what the post asked the user. Taking
+// it back does.
+func TestACorrectedQuestionStillNeedsYou(t *testing.T) {
+	for wrong, needs := range map[string]bool{"twice as fast": true, "": false} {
+		srv := mapForum("p1")
+		srv.posts[0].NeedsUser, srv.posts[3].Wrong = true, wrong
+		m := view(t, srv, 110, 20)
+		if got := strings.Contains(plain(m), "NEEDS YOU"); got != needs {
+			t.Errorf("with %q wrong it needs the user: %v", wrong, got)
+		}
 	}
 }

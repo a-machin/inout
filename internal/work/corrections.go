@@ -93,6 +93,15 @@ func (f Fixes) Standing(id string) []Post {
 	return out
 }
 
+// Stands is whether the correction c still holds, as Standing has it.
+func (f Fixes) Stands(c Post) bool {
+	first := c
+	for f.Corrects(first) {
+		first, _ = f.Post(first.Corrects)
+	}
+	return slices.ContainsFunc(f.Standing(first.ID), func(p Post) bool { return p.ID == c.ID })
+}
+
 // WrongIn is the words of post id that were corrected, when not all of it was.
 func (f Fixes) WrongIn(id string) []string {
 	if f.TakenBack(id) {
