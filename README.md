@@ -657,7 +657,7 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 | Enter | Copy mode's cursor, on the screen shown. A mouse drag copies from it too |
 | `esc` | Back to now |
 
-Nothing you press goes to the program meanwhile, and it carries on. A screen that was there for less than a twentieth of a second may not be kept.
+Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
 
 How far back it goes depends on how much was drawn:
 

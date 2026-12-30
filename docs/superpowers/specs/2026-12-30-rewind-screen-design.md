@@ -1,6 +1,6 @@
 # Rewind the screen
 
-Claude redraws its screen all the time, so scrolling back doesn't always have what you saw: something red went past, the screen was drawn again and it's gone. "Rewind this tab" steps the screen back through what it showed.
+Claude redraws its screen all the time, so scrolling back doesn't always have what you saw: something red went past, the screen was drawn again and it's gone. "See what this tab showed earlier" steps the screen back through what it showed.
 
 Ash: "as long as it's performant, I'd be okay with this".
 
@@ -32,7 +32,7 @@ The window is copy mode's frozen view with a past screen in its place. All that 
 
 ## Never on disk
 
-A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the program ends or the tab closes, and when InOut restarts. Reloading a tab onto a new build starts its history again.
+A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
 
 Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
 

@@ -563,6 +563,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if grabbed {
 		m.grabGone(msg)
 	}
+	if was.past && (m.copy == nil || m.copy.past == nil) {
+		m.rewindGone(was, msg)
+	}
 	late, slow := m.lateTick(), m.slowTick()
 	m.syncAsk()
 	m.syncOffer()

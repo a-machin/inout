@@ -196,6 +196,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return // a letter for something on screen, never the program's
 		}
+		if m.copy != nil && m.copy.past != nil {
+			if k.String() == "esc" || k.String() == "q" {
+				m.leaveCopy()
+			}
+			return // a step through what's past, never the program's
+		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
 			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return

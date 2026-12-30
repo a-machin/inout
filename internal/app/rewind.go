@@ -239,10 +239,28 @@ func agoText(d time.Duration) string {
 	return strconv.Itoa(s/60) + " min " + strconv.Itoa(s%60) + " s ago"
 }
 
+// rewindGone follows msg, which ended rewinding. When Ash didn't, their typing
+// stops, and none of it is held for the program: up and enter were for the past
+// screens, and in a shell they would run the last command again.
+func (m *Model) rewindGone(was keysAt, msg tea.Msg) {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg:
+		return
+	}
+	if m.stoppedAt.IsZero() {
+		why := "Rewinding stopped: the session has redrawn"
+		if m.notice != "" && m.notice != was.notice {
+			why = m.notice
+		}
+		m.stopTyping(why)
+	}
+	m.stopped.tab = ""
+}
+
 func (m *Model) rewindHints() []Hint {
 	return []Hint{
 		{Key: "←", Label: "back", Press: "left"}, {Key: "→", Label: "forward", Press: "right"},
-		{Key: "↑ ↓", Label: "10 s"}, {Key: "pgup pgdn", Label: "a minute"}, {Key: "home", Label: "earliest", Press: "home"},
-		{Key: "⏎", Label: "copy from it", Press: "enter"}, {Key: "esc", Label: "now", Press: "esc"},
+		{Key: "↑ ↓", Label: "10 s"}, {Key: "pgup pgdn", Label: "a minute"}, {Key: "⏎", Label: "copy", Press: "enter"},
+		{Key: "home", Label: "earliest", Press: "home"}, {Key: "esc", Label: "back to now", Press: "esc"},
 	}
 }

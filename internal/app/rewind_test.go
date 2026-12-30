@@ -355,6 +355,76 @@ func TestRewindEndsWithWhatItWasOn(t *testing.T) {
 	}
 }
 
+// Whatever ends it but Ash, what they press next is for the past screens and
+// never reaches the program, not after a pause either.
+func TestNoKeyForAPastScreenReachesTheProgram(t *testing.T) {
+	for name, end := range map[string]func(*rewinder){
+		"a resize":           func(r *rewinder) { r.update(tea.WindowSizeMsg{Width: 100, Height: 30}) },
+		"the server is back": func(r *rewinder) { r.update(reconnectedMsg{srv: r.srv}) },
+		"nothing kept": func(r *rewinder) {
+			r.server(protocol.Message{Type: protocol.TypeRewind, ID: r.m.copy.past.asked, Tab: "a", Rewind: &protocol.Rewind{}})
+		},
+		"refused": func(r *rewinder) {
+			r.server(protocol.Message{Type: protocol.TypeError, ID: r.m.copy.past.asked, Text: "unknown message"})
+		},
+	} {
+		for _, reading := range []bool{false, true} {
+			if reading && (name == "nothing kept" || name == "refused") {
+				continue // no answer is waited for then
+			}
+			t.Run(fmt.Sprintf("%s, reading %v", name, reading), func(t *testing.T) {
+				r := eleven(t)
+				now := r.now
+				r.m.now = func() time.Time { return now }
+				r.keys("ctrl+b", "]", "left")
+				if reading {
+					r.keys("enter")
+				} else {
+					r.update(key("left"))
+				}
+				end(r)
+				if r.m.copy != nil {
+					t.Fatal("still rewound")
+				}
+				if r.m.stoppedAt.IsZero() || r.m.stopped.tab != "" {
+					t.Errorf("a key would go to %q", r.m.stopped.tab)
+				}
+				for _, k := range []string{"up", "enter", "esc"} {
+					r.update(key(k))
+				}
+				now = now.Add(time.Minute)
+				r.update(stopOverMsg{})
+				r.answer() // which fails for a key sent to the program
+			})
+		}
+	}
+}
+
+// A server's message with the cursor on a past screen ends nothing.
+func TestReadingAPastScreenGoesOn(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left", "enter")
+	r.shows("more")
+	if r.m.copy == nil || !r.m.stoppedAt.IsZero() {
+		t.Errorf("rewound %v, stopped %v", r.m.copy != nil, r.m.stoppedAt)
+	}
+}
+
+func TestRewindWithTheServerAway(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left")
+	r.m.link = linkReconnecting
+	r.update(key("up"))
+	if r.m.copy == nil {
+		t.Fatal("an arrow ended it")
+	}
+	r.update(key("esc"))
+	if r.m.copy != nil {
+		t.Error("esc doesn't leave")
+	}
+	r.answer()
+}
+
 func TestRewindLook(t *testing.T) {
 	r := eleven(t)
 	r.keys("ctrl+b", "]", "left")
