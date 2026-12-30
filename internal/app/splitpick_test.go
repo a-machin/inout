@@ -50,7 +50,7 @@ func TestTakingOutThePaneWithTheKeysGivesThemToTheNext(t *testing.T) {
 	if h.m.focused != "b" || len(h.m.panes()) != 2 || h.m.splitWith("a") >= 0 || !h.m.isTab("a") {
 		t.Fatalf("focused %s, panes %v", h.m.focused, h.m.panes())
 	}
-	if h.m.notice != "zsh is out of the split, and still open" {
+	if h.m.notice != "zsh is out of the split, and still open in column 2" {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.m.TakeOutPane("c")
@@ -278,7 +278,8 @@ func TestSplitRefusedBeforeTheList(t *testing.T) {
 		}
 	}
 	refused("no room", start(t, testSettings(t), 80, 14, threeTabs), noPaneRoom)
-	refused("one tab", start(t, testSettings(t), 200, 50, threeTabs[:1]), "No other tab is open")
+	notes := []protocol.TabInfo{{ID: "n", Name: "notes", Kind: "notes"}}
+	refused("one tab", start(t, testSettings(t), 200, 50, notes), "No other tab is open")
 	refused("none", start(t, testSettings(t), 200, 50, nil), "Open a session first")
 
 	// In a split there's still one to take out.
@@ -653,8 +654,8 @@ func TestSidesStayInTheBarBesideANotice(t *testing.T) {
 }
 
 func TestSplitListWithNothingLeftToAdd(t *testing.T) {
-	h := start(t, testSettings(t), 200, 50, threeTabs[:2])
-	h.m.AddPane("b", "a", layout.SideRight)
+	h := start(t, testSettings(t), 200, 50, append(threeTabs[:1:1], protocol.TabInfo{ID: "n", Name: "notes", Kind: "notes", Order: 1}))
+	h.m.AddPane("n", "a", layout.SideRight)
 	h.m.openSplitPicker()
 	if p := h.plain(); !strings.Contains(p, "Take a tab out of this split") {
 		t.Fatalf("the list:\n%s", p)

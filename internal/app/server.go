@@ -230,6 +230,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
+	case protocol.TypeFinished:
+		m.finishedCame(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypePoints:
@@ -269,6 +271,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
 		m.repoAnswered(msg.ID)
+		m.pageRefused(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
@@ -380,6 +383,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)
+	m.openedChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
 	m.followScopes()

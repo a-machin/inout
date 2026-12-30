@@ -5,6 +5,7 @@ package app
 // on screen beside it: live, and never sent a key.
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 
@@ -274,6 +275,7 @@ func (m *Model) splitsArrived(msg protocol.Message) {
 // splitsReconnected is a new server in place of the old one, which may have
 // gone before it took the last change: the new one is then sent that.
 func (m *Model) splitsReconnected() {
+	m.pagesLost()
 	lost := m.splitsSeen && m.splitsTaken < m.splitsAsked
 	m.splitsAsked, m.splitsTaken = 0, 0
 	if lost {
@@ -326,41 +328,53 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // included, however long the reason after it is. A longer key stays whole.
 const paneTitleLeast = 9
 
+// paneTitle is the title of a pane without the keys, room cells wide at most,
+// and its colour. When the session needs A its symbol and title are purple, and
+// when it stopped on an error they're red and say why. Without room for that
+// the title loses its repo, then its project, and only then the end of the
+// session's name, as the pane with the keys does (sideTitle).
+func (m *Model) paneTitle(tab string, room int) (string, color.Color) {
+	t, ok := m.tabInfo(tab)
+	if !ok {
+		return "", m.theme.Muted
+	}
+	symbol, _ := stateRight(t, m.now())
+	if symbol == "◌" && t.Look != "" {
+		symbol = "✦" // flagged in the middle of a turn
+	}
+	mark, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
+	if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
+		mark, colour = symbol+" ", c
+	} else if t.State == "error" {
+		mark, why, colour = symbol+" ", " · "+stoppedText(t), c
+	}
+	parts := m.titleParts(t)
+	for len(parts) > 1 && ansi.StringWidth(mark+strings.Join(parts, crumbSep)+why) > room {
+		parts = parts[1:]
+	}
+	if key := cleanLine(t.Key); why != "" && key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
+		least = max(least, ansi.StringWidth(mark+key+"…"))
+	}
+	title := mark + strings.Join(parts, crumbSep)
+	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
+	return ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why, colour
+}
+
 // paneFrame is the border of a pane without the keys, with its session's title
-// on it and how far back it's scrolled, all dimmed. When the session needs A
-// its symbol and title are purple, and when it stopped on an error they're red
-// and say why. Without room for that the title loses its repo, then its
-// project, and only then the end of the session's name.
+// on it, how far back it's scrolled and the button that takes it out of the
+// split, all dimmed but for what paneTitle colours.
 func (m *Model) paneFrame(p layout.Pane) string {
 	w := p.W - 2
+	button := m.unsplitDrawn(p.Tab, w)
 	back := m.paneBack(p.Tab)
-	room := w - 2 - ansi.StringWidth(back)
-	title, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
-	if t, ok := m.tabInfo(p.Tab); ok {
-		title = m.titleOf(t)
-		symbol, _ := stateRight(t, m.now())
-		if symbol == "◌" && t.Look != "" {
-			symbol = "✦" // flagged in the middle of a turn
-		}
-		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
-			title, colour = symbol+" "+title, c
-		} else if t.State == "error" {
-			why, colour = " · "+stoppedText(t), c
-			parts := m.titleParts(t)
-			for len(parts) > 1 && ansi.StringWidth(symbol+" "+strings.Join(parts, crumbSep)+why) > room {
-				parts = parts[1:]
-			}
-			title = symbol + " " + strings.Join(parts, crumbSep)
-			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
-				least = max(least, ansi.StringWidth(symbol+" "+key+"…"))
-			}
-		}
+	if button == unsplitOn {
+		back = "" // its words have that room
 	}
+	title, colour := m.paneTitle(p.Tab, w-2-ansi.StringWidth(back+button))
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
-	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
-	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
+	text := " " + title + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
-		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
-		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back)
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back+button))) +
+		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back) + m.unsplitStyled(button)
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }

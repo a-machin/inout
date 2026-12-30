@@ -95,7 +95,7 @@ func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
 		wantCell(t, buf, symbol+" symbol", rightPane.X+2, rightPane.Y, th.NeedsYou, nil)
 		wantCell(t, buf, symbol+" title", rightPane.X+4, rightPane.Y, th.NeedsYou, nil)
 		wantCell(t, buf, symbol+" corner", rightPane.X, rightPane.Y, th.Border, nil)
-		wantCell(t, buf, symbol+" edge", rightPane.X+rightPane.W-3, rightPane.Y, th.Border, nil)
+		wantCell(t, buf, symbol+" edge", rightPane.X+rightPane.W-2-ansi.StringWidth(unsplitLong), rightPane.Y, th.Border, nil)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestTheSymbolFitsANarrowPane(t *testing.T) {
 	})
 	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 42, H: 10}}), "\n")
 	row := ansi.Strip(top)
-	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● Top level › a long") || !strings.Contains(row, "… ") {
+	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● a long title") || !strings.Contains(row, "… ") {
 		t.Errorf("the top edge is %d wide: %q", ansi.StringWidth(row), row)
 	}
 }
@@ -182,7 +182,7 @@ func TestTwoStoppedPanesSayWhichTheyAre(t *testing.T) {
 		width int
 		want  string
 	}{
-		{"a", rightPane.W, " ✗ 1A1 Sending you can se… · stopped: " + limit + " "},
+		{"a", rightPane.W, " ✗ 1A1 Sending you c… · stopped: " + limit + " "},
 		{"b", rightPane.W, " ✗ 1C1 Popover float · stopped: " + limit + " "},
 		{"b", 100, " ✗ inout › Decisions revamp › 1C1 Popover float · stopped: " + limit + " "}, // it fits
 		{"b", 85, " ✗ Decisions revamp › 1C1 Popover float · stopped: " + limit + " "},

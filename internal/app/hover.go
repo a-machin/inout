@@ -110,9 +110,15 @@ func (m *Model) hoverAt(x, y int) hoverSpot {
 	if m.w <= 0 || m.h <= 0 || m.link != linkUp || m.overPrefixMenu(x, y) {
 		return hoverSpot{}
 	}
+	if _, out := m.unsplitDrop(); out {
+		return hoverSpot{} // the whole column is lit
+	}
 	sh := m.shellLayout()
 	if within(sh.Bar, x, y) {
 		return m.barHover(x)
+	}
+	if s := m.unsplitHover(x, y); s.W > 0 {
+		return s
 	}
 	if m.popupMode() {
 		return m.popupHover(x, y)
@@ -192,7 +198,7 @@ func (m *Model) barHover(x int) hoverSpot {
 	}
 	_, spans := m.barRow()
 	for _, sp := range spans {
-		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.cmd != "") {
+		if from := bar.X + sp.x; x >= from && x < from+sp.w && (sp.jump || sp.opened || sp.cmd != "") {
 			return rowSpot(from, bar.Y, sp.w)
 		}
 	}
@@ -220,6 +226,9 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 	case modeTabHistory:
 		box, bx, by := m.tabHistoryBox()
 		return dropped(box, bx, by, m.tabHist.top, len(m.closed))
+	case modeOpened:
+		box, bx, by := m.openedBox()
+		return dropped(box, bx, by, m.opened.list.top, len(m.opened.rows))
 	case modeAgentPicker:
 		box, bx, by := m.agentPickerBox()
 		return dropped(box, bx, by, m.agents.list.top, len(m.agents.rows))
