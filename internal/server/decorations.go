@@ -219,7 +219,7 @@ func (s *Server) registerDecorationMethods() {
 		if text == "" && changed {
 			s.waitOver(p.Tab, c.Plugin)
 		}
-		if began && len(s.windowsOn(p.Tab)) == 0 {
+		if began && len(lookedAt(s.windowsOn(p.Tab))) == 0 {
 			s.waitsNews(p.Tab, c.Plugin, text)
 		}
 		return nil, nil

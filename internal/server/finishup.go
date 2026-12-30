@@ -3,6 +3,7 @@ package server
 // This file is "Finish up and stop": every working session is asked to finish
 // the step it's on, commit it, say where it got to and stop. Each is told in the
 // answer to its next hook, so in the middle of a turn, and nothing is typed.
+// An agent other than Claude is typed to instead (see finishagent.go).
 // Whether its work is committed is git's word, not the session's. Nothing is
 // ever closed or stopped by InOut.
 
@@ -34,6 +35,9 @@ const (
 	// finishReach is how long after it was asked a session can still be told:
 	// one that has a question up is told when A answers, but not days later.
 	finishReach = 2 * time.Hour
+	// finishAgentReach is that for another agent, which can only be told as its
+	// turn ends, and a turn can be long.
+	finishAgentReach = 12 * time.Hour
 )
 
 // What a session is told: one that's working, a main agent as well, and a main
@@ -68,6 +72,8 @@ type finishing struct {
 	// free is the projects let carry on by themselves since the user asked
 	// every session to stop: the others' rows don't hold them ("" is the top level).
 	free map[string]bool
+	// missed is the sessions that couldn't be asked when the user last did.
+	missed []protocol.FinishMissed
 
 	sending, saving sync.Mutex
 }
@@ -95,6 +101,8 @@ type finishRow struct {
 	Asked, Told, Stopped             time.Time
 	Enter                            time.Time // when A last pressed it there
 	Does, Git, Mid                   string
+	Cant                             string // why another agent couldn't be told
+	Agent                            bool   // it's an agent other than Claude
 	Files                            int
 
 	sent protocol.FinishRow // what the windows were last sent
@@ -102,6 +110,14 @@ type finishRow struct {
 
 // waiting reports whether r is a note that nothing has given yet.
 func (r *finishRow) waiting() bool { return r.Quiet && r.Told.IsZero() }
+
+// reach is how long after it was asked r can still be told.
+func (r *finishRow) reach() time.Duration {
+	if r.Agent {
+		return finishAgentReach
+	}
+	return finishReach
+}
 
 func (r *finishRow) info() protocol.FinishRow {
 	unix := func(t time.Time) int64 {
@@ -111,7 +127,7 @@ func (r *finishRow) info() protocol.FinishRow {
 		return t.Unix()
 	}
 	return protocol.FinishRow{Tab: r.Tab, Name: r.Name, Project: r.Project, Asked: unix(r.Asked), Until: r.Asked.Add(finishTime).Unix(),
-		Told: unix(r.Told), Stopped: unix(r.Stopped), Does: r.Does, Git: r.Git, Files: r.Files, Mid: r.Mid}
+		Told: unix(r.Told), Stopped: unix(r.Stopped), Does: r.Does, Git: r.Git, Files: r.Files, Mid: r.Mid, Cant: r.Cant}
 }
 
 // goes sets what r is doing, at now, and reports whether that's news and
@@ -153,10 +169,13 @@ func (f *finishing) about(tab string) bool {
 	return on || f.row(tab) != nil
 }
 
-// finishDoes is what the Claude of r is doing, as a row has it. held is
+// finishDoes is what the agent of r is doing, as a row has it. held is
 // finishRow.Held.
 func finishDoes(r store.TabRecord, held bool) string {
 	c := r.Claude
+	if r.Kind == agentKind {
+		c = doing(r)
+	}
 	switch {
 	case c == nil:
 		return protocol.FinishStopped
@@ -189,11 +208,12 @@ func finishBusy(r store.TabRecord) bool {
 }
 
 // toFinish is the sessions that would be asked now: those at work that haven't
-// been today, or that had stopped and were started again. f.mu must be held.
-func (s *Server) toFinish(now time.Time) []*Tab {
+// been today, or that had stopped and were started again. agents has other
+// agents than Claude as well. f.mu must be held.
+func (s *Server) toFinish(now time.Time, agents bool) []*Tab {
 	return s.tabsWhere(func(r store.TabRecord) bool {
 		row := s.finish.row(r.ID)
-		return finishBusy(r) && (row == nil || row.waiting() || !row.Stopped.IsZero() || row.info().Old(now))
+		return (finishBusy(r) || agents && agentBusy(r)) && (row == nil || row.waiting() || !row.Stopped.IsZero() || row.info().Old(now))
 	})
 }
 
@@ -204,7 +224,7 @@ func (s *Server) finishUp() int { return len(s.finishAsk(nil, false)) }
 // finishAsk is finishUp for the projects that in is true of, nil for every
 // session, and gives the tabs asked. With atOnce they're only put on the page:
 // they're to be paused, not told (see budget.go), and one with a question up is
-// left out.
+// left out. A budget is of the Claude plan, so in leaves other agents be.
 func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	now := s.now()
 	var tabs []*Tab
@@ -217,10 +237,10 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 	f.mu.Lock()
 	f.sweep(now)
 	if !atOnce {
-		tabs = slices.DeleteFunc(s.toFinish(now), func(t *Tab) bool { return !ofProject(in, t.Record) })
+		tabs = slices.DeleteFunc(s.toFinish(now, in == nil), func(t *Tab) bool { return !ofProject(in, t.Record) })
 	}
 	if in == nil { // so a raised budget no longer starts them
-		f.free = nil
+		f.free, f.missed = nil, s.unaskable()
 		for _, r := range f.rows {
 			r.Hand = true
 		}
@@ -246,6 +266,10 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		f.drop(func(o *finishRow) bool { return o.Tab == r.ID })
 		f.rows = append(f.rows, &finishRow{Tab: r.ID, Session: currentSession(r), Name: claude.OneLine(r.Name), Project: r.ProjectID, Cwd: r.Cwd,
 			Main: mainAgent(r, s.mainOf), Quiet: quiet, Budget: in != nil && !his, AtOnce: atOnce, Hand: hand, Asked: now, Does: finishDoes(r, false)})
+		if r.Kind == agentKind {
+			f.row(r.ID).Agent = true
+			f.row(r.ID).Session = "" // InOut may not know it, or only later
+		}
 		delete(f.on, r.ID)
 		delete(f.soon, r.ID)
 	}
@@ -259,7 +283,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		}
 	}
 	for _, t := range s.tabs.List() {
-		if r := t.Record; !atOnce && ofProject(in, r) && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
+		if r := t.Record; !atOnce && ofProject(in, r) && r.Kind != agentKind && r.Claude != nil && mainAgent(r, s.mainOf) && (f.row(r.ID) == nil || f.row(r.ID).His) {
 			ask(r, true)
 		}
 	}
@@ -268,6 +292,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 		s.finishAgain() // one may have stopped since it was picked
 	} else {
 		s.finishNews()
+		s.finishTypeRested(ids) // one may have stopped since it was picked
 	}
 	return ids
 }
@@ -276,7 +301,7 @@ func (s *Server) finishAsk(in func(project string) bool, atOnce bool) []string {
 func (f *finishing) sweep(now time.Time) {
 	f.drop(func(r *finishRow) bool {
 		late := now.Sub(r.Asked)
-		return r.Told.IsZero() && !r.CutOff && (late > finishReach || r.Quiet && late > finishTime)
+		return r.Told.IsZero() && !r.CutOff && (late > r.reach() || r.Quiet && late > finishTime)
 	})
 }
 
@@ -446,7 +471,7 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	if e.Name == "UserPromptSubmit" && !r.Stopped.IsZero() && r.Enter.After(r.Stopped) {
 		r.His = true // and not a prompt InOut typed, as for a session's report
 	}
-	news, look := r.goes(finishDoes(rec, r.Held), now)
+	news, look := r.goes(r.doing(rec), now)
 	if other := currentSession(rec); r.Session != "" && other != "" && other != r.Session || r.CutOff && !r.info().Over() {
 		f.drop(func(o *finishRow) bool { return o == r })
 		news, look = true, false
@@ -463,11 +488,24 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 
 // finishEnter is told that A pressed enter in tab.
 func (s *Server) finishEnter(tab string) {
-	f := &s.finish
+	f, saves := &s.finish, false
+	defer func() {
+		if saves {
+			s.finishSave()
+		}
+	}()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r := f.row(tab); r != nil {
 		r.Enter = time.Now()
+	}
+	if _, on := f.on[tab]; on {
+		// Another agent can only be told to carry on in a turn of its own, after
+		// what he has just sent it. A Claude is told along with that.
+		if t := s.tabs.Get(tab); t != nil && t.Record.Kind == agentKind && (t.Record.Said == nil || t.Record.Said.State != claude.NeedsYou) {
+			delete(f.on, tab)
+			saves = true
+		}
 	}
 }
 
@@ -544,14 +582,14 @@ func (s *Server) finishAgain() {
 	f := &s.finish
 	f.mu.Lock()
 	f.sweep(now)
-	var look []string
+	var look, all []string
 	for _, r := range f.rows {
 		if r.waiting() {
 			continue
 		}
 		does := protocol.FinishClosed
 		if rec, ok := s.tabs.listedRecord(r.Tab); ok {
-			does = finishDoes(rec, r.Held)
+			does, all = r.doing(rec), append(all, r.Tab)
 			r.Name, r.Project = claude.OneLine(rec.Name), rec.ProjectID
 		}
 		r.goes(does, now)
@@ -564,6 +602,7 @@ func (s *Server) finishAgain() {
 		go s.finishLook(tab)
 	}
 	s.finishNews()
+	s.finishTypeRested(all)
 }
 
 // stopsNow reports whether the user has asked project's sessions to stop and
@@ -587,7 +626,7 @@ func (s *Server) stopsNow(project string) bool {
 // together: one stopped session that's never started again mustn't keep them
 // from every other. pf.mu may be held, and f.mu not.
 func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
-	if r.ProjectID == "" || r.Kind == agentKind || p.From.Tab == "" && p.From.Key == "A" {
+	if r.ProjectID == "" || p.From.Tab == "" && p.From.Key == "A" {
 		return false
 	}
 	stoppedAt, budget := s.budgetStoppedAt(r.ProjectID)
@@ -601,8 +640,8 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 	}
 	// One that wasn't working when its project was asked, as a main agent often
 	// isn't, waits until a turn has ended there since: the user started it, as
-	// no post does.
-	if budget && !ended.After(stoppedAt) {
+	// no post does. A budget is of the Claude plan, so it leaves other agents be.
+	if budget && r.Kind != agentKind && !ended.After(stoppedAt) {
 		return true
 	}
 	if f.free[r.ProjectID] {
@@ -619,7 +658,7 @@ func (s *Server) stopHolds(r store.TabRecord, p work.Post) bool {
 // One that has closed, that A started again himself, or that was never told and
 // now won't be, no longer holds the others.
 func (r *finishRow) holds(project string, now time.Time) bool {
-	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= finishReach)
+	return (!r.Budget || r.Hand && r.Project == project) && !r.waiting() && !r.His && r.Does != protocol.FinishClosed && (!r.Told.IsZero() || r.CutOff || now.Sub(r.Asked) <= r.reach())
 }
 
 // finishUndo lets every session that was asked carry on, and says how that
@@ -641,7 +680,7 @@ func (s *Server) finishLet(in func(project string) bool) string {
 	case went.asked == 0:
 		return "No session has been asked to finish up"
 	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0 && went.back > 0:
-		return plural(went.back, "session") + " still opening, and told to carry on with your next prompt there"
+		return plural(went.back, "session") + " still opening, to carry on with your next prompt there"
 	case len(went.tabs) == 0 && went.going == 0 && went.soon == 0:
 		return "None had been told to stop yet, so they go on as they were"
 	}
@@ -714,7 +753,7 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 			went.back++
 			continue
 		}
-		if !r.Quiet && !r.Held && finishRests(rec) {
+		if !r.Quiet && !r.Held && (finishRests(rec) || rec.Kind == agentKind && settled(rec.Said)) {
 			stopped = append(stopped, t)
 			continue
 		}
@@ -736,7 +775,7 @@ func (s *Server) finishStart(pick func(*finishRow) bool) (went finishStarted) {
 	f.mu.Lock()
 	var again []string
 	for i, t := range stopped {
-		if errs[i] != nil { // then with whatever A sends it next
+		if errs[i] != nil && t.Record.Kind != agentKind { // then with whatever A sends it next
 			f.on[t.Record.ID] = currentSession(t.Record)
 		}
 		if errors.Is(errs[i], errNotKnownIdle) {
@@ -813,6 +852,12 @@ func finishRests(r store.TabRecord) bool {
 
 // carryOnFinished starts t again, waking it first if it's asleep.
 func (s *Server) carryOnFinished(t *Tab) error {
+	if t.Record.Kind == agentKind {
+		if err := s.typeToAgent(t.Record.ID, s.spend.Text(spend.FinishUp, carryOnText, ""), nil); err != nil {
+			return fmt.Errorf("couldn't be told: %w", err)
+		}
+		return nil
+	}
 	if !t.Record.Asleep {
 		return s.typeCarryOn(t, finishRests)
 	}
@@ -842,6 +887,9 @@ func (s *Server) finishMessage() protocol.Message {
 		r.sent = r.info()
 		m.Finish.Rows = append(m.Finish.Rows, r.sent)
 	}
+	if m.Finish != nil {
+		m.Finish.Missed = s.missedNow()
+	}
 	return m
 }
 
@@ -869,6 +917,8 @@ type savedFinishing struct {
 	Rows []*finishRow      `json:"rows,omitempty"`
 	On   map[string]string `json:"on,omitempty"`
 	Free map[string]bool   `json:"free,omitempty"`
+
+	Missed []protocol.FinishMissed `json:"missed,omitempty"`
 }
 
 func finishFile() string { return filepath.Join(paths.StateDir(), "finishing.json") }
@@ -882,7 +932,7 @@ func (s *Server) finishSave() {
 		defer f.saving.Unlock()
 		f.mu.Lock()
 		empty := len(f.rows) == 0 && len(f.on) == 0
-		b, err := json.Marshal(savedFinishing{f.rows, f.on, f.free})
+		b, err := json.Marshal(savedFinishing{f.rows, f.on, f.free, f.missed})
 		f.mu.Unlock()
 		if empty {
 			if err = os.Remove(finishFile()); errors.Is(err, os.ErrNotExist) {
@@ -912,15 +962,26 @@ func (s *Server) loadFinish() {
 		return
 	}
 	saved.Rows = slices.DeleteFunc(saved.Rows, func(r *finishRow) bool { return r == nil })
+	for _, r := range saved.Rows {
+		// The turn it was typed to start has begun, or never will: it says.
+		r.Held = r.Held && !r.Agent
+	}
 	s.finish.mu.Lock()
-	s.finish.rows, s.finish.on, s.finish.free = saved.Rows, saved.On, saved.Free
+	s.finish.rows, s.finish.on, s.finish.free, s.finish.missed = saved.Rows, saved.On, saved.Free, saved.Missed
 	s.finish.mu.Unlock()
 }
 
 // finishUp does it for a window. The page says how it goes.
 func (c *client) finishUp() {
 	if c.srv.finishUp() == 0 {
-		c.send(protocol.Message{Type: protocol.TypeInfo, Text: "No session is working that hasn't been asked"})
+		text := "No session is working that hasn't been asked"
+		c.srv.finish.mu.Lock()
+		missed := saidMissed(c.srv.missedNow())
+		c.srv.finish.mu.Unlock()
+		if missed != "" {
+			text += ". " + missed
+		}
+		c.send(protocol.Message{Type: protocol.TypeInfo, Text: text})
 	}
 }
 

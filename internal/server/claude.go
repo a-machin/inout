@@ -666,7 +666,8 @@ type lookArgs struct {
 
 // look lights tab id up with line (inout look). A window on the tab only
 // shows the line (every window on it does), and the answer is "shown";
-// otherwise the tab keeps the line until a window goes to it, and the answer
+// otherwise, or with A in another app, the tab keeps the line until a window
+// goes to it or A comes back, and the answer
 // is "flagged". Either way the tab is marked as flagged by Claude this turn.
 // told says that another tab's session, a main agent, raised it.
 func (s *Server) look(id, line string, told bool) (string, error) {
@@ -682,7 +683,7 @@ func (s *Server) look(id, line string, told bool) (string, error) {
 	} else {
 		id = s.lookTab(id)
 	}
-	if on := seeing(id); len(on) > 0 {
+	if on := lookedAt(seeing(id)); len(on) > 0 {
 		s.tabs.flagLook(id, "", told)
 		for _, w := range on {
 			w.note(id, line)
@@ -691,7 +692,7 @@ func (s *Server) look(id, line string, told bool) (string, error) {
 	}
 	s.tabs.flagLook(id, line, told)
 	// A window that went to the tab meanwhile may have missed the line.
-	if on := seeing(id); len(on) > 0 {
+	if on := lookedAt(seeing(id)); len(on) > 0 {
 		if line := s.tabs.takeLook(id); line != "" {
 			for _, w := range on {
 				w.note(id, line)
@@ -800,13 +801,22 @@ func (s *Server) windowsOn(id string) []*client {
 	return on
 }
 
+// lookedAt is those of on whose window A is in, rather than in another app.
+func lookedAt(on []*client) []*client {
+	return slices.DeleteFunc(on, func(c *client) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.behind
+	})
+}
+
 // paneSeenFor is how long after A last used InOut a pane without the keys
 // still counts as seen. After that A may be in another app.
 const paneSeenFor = time.Minute
 
 // paneSeen is whether A can see tab id's news for itself, in a pane without
-// the keys: nothing covers it, no float is open over the panes, and A has
-// used InOut just now.
+// the keys: nothing covers it, no float is open over the panes, and A is in
+// InOut and has used it just now.
 func (s *Server) paneSeen(id string) bool {
 	s.mu.Lock()
 	last := s.lastInput
@@ -814,7 +824,7 @@ func (s *Server) paneSeen(id string) bool {
 	if s.clock().Sub(last) >= paneSeenFor {
 		return false
 	}
-	return slices.ContainsFunc(s.usersWindows(), func(c *client) bool {
+	return slices.ContainsFunc(lookedAt(s.usersWindows()), func(c *client) bool {
 		c.mu.Lock()
 		over := c.focused != c.base
 		c.mu.Unlock()
@@ -940,8 +950,8 @@ func (c *client) note(id, line string) {
 // scratch shell puts out its own flag, and leaves its owner's for when A
 // goes there.
 func (c *client) arrived(focused string) {
-	if focused == "" {
-		return
+	if focused == "" || len(lookedAt([]*client{c})) == 0 {
+		return // what waits there does until A is back
 	}
 	id := c.on(focused)
 	lit := []string{id}

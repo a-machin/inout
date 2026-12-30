@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -295,6 +296,7 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 		ID       string `json:"id"`
 		Existing bool   `json:"existing"`
 		Moved    string `json:"moved"`
+		Folder   string `json:"folder"`
 	}
 	if id != "" {
 		n = -1 // for a server from before ids, which must refuse and not reopen the newest
@@ -310,7 +312,7 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 	case got.Existing:
 		fmt.Fprintln(stderr, "inout tab reopen: it is already open in another tab (its id is above), so nothing was reopened")
 	case got.Moved != "":
-		fmt.Fprintln(stderr, "inout tab reopen: "+got.Moved+" has gone, so it opened in the home folder")
+		fmt.Fprintln(stderr, "inout tab reopen: "+got.Moved+" has gone, so it opened in "+cmp.Or(got.Folder, "the home folder"))
 	}
 	return 0
 }

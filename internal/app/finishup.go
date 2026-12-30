@@ -43,7 +43,7 @@ func (m *Model) toFinish() int {
 	n := 0
 	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {
 		for _, t := range list {
-			if (t.State == "working" || t.State == "needs_you" && (!t.InChat || t.InTurn)) && t.OtherAgent == "" && !startedAgent(t) && t.PanelOf == "" && !asked[t.ID] {
+			if (t.State == "working" || t.State == "needs_you" && (!t.InChat || t.InTurn)) && (t.OtherAgent == "" || startedAgent(t)) && t.PanelOf == "" && !asked[t.ID] {
 				n++
 			}
 		}
@@ -138,6 +138,9 @@ func finishSays(r protocol.FinishRow, now time.Time) (mark, text string) {
 	late := now.Unix() >= r.Until
 	if r.Over() {
 		mark, text = finishGit(r)
+		if r.Cant != "" {
+			return "✗", "couldn't be asked · " + text
+		}
 		switch r.Does {
 		case protocol.FinishError:
 			return "✗", "stopped on an error · " + text
@@ -227,6 +230,22 @@ func (m *Model) finishHeadline(asked bool) string {
 	return text
 }
 
+// finishMissed says which sessions couldn't be asked, "" for none.
+func (m *Model) finishMissed() string {
+	if m.finish == nil || len(m.finish.Missed) == 0 {
+		return ""
+	}
+	missed := m.finish.Missed
+	if len(missed) == 1 {
+		return "Couldn't ask " + cleanWhole(missed[0].Name) + ": " + cleanLine(missed[0].Why)
+	}
+	var names []string
+	for _, s := range missed {
+		names = append(names, cleanWhole(s.Name))
+	}
+	return "Couldn't ask " + strconv.Itoa(len(missed)) + ", as InOut can't safely type to them: " + strings.Join(names, ", ")
+}
+
 // finishTab is the tab r is about, if it's open.
 func (m *Model) finishTab(r protocol.FinishRow) (protocol.TabInfo, bool) {
 	if t, ok := m.tabInfo(r.Tab); ok {
@@ -239,8 +258,11 @@ func (m *Model) finishTab(r protocol.FinishRow) (protocol.TabInfo, bool) {
 }
 
 // finishWhere is where r's session says it got to: the last note it left since
-// it was asked, else what its record says it's doing.
+// it was asked, else what its record says it's doing. For one that couldn't be asked it's why.
 func (m *Model) finishWhere(r protocol.FinishRow) string {
+	if r.Cant != "" {
+		return cleanLine(r.Cant)
+	}
 	t, ok := m.finishTab(r)
 	if !ok {
 		return ""
@@ -396,7 +418,8 @@ func (p *finishPage) HoverAt(m *Model, x, y int) hoverSpot {
 func (p *finishPage) View(m *Model, w, h int) string {
 	inner := max(w-2, 1)
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
-	body := []string{" " + text.Bold(true).Render(ansi.Truncate(m.finishHeadline(p.asked), inner-1, "…")), ""}
+	body := []string{" " + text.Bold(true).Render(ansi.Truncate(m.finishHeadline(p.asked), inner-1, "…")),
+		" " + lipgloss.NewStyle().Foreground(m.theme.Red).Render(ansi.Truncate(m.finishMissed(), inner-1, "…"))}
 	rows, sel, tall := m.finishRows(), p.at(m), p.tall(m)
 	fits := max(p.room(m)/tall, 1)
 	if sel >= 0 {

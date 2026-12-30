@@ -171,6 +171,67 @@ func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
 	}
 }
 
+// behind has c on tab id with A in another app, or back.
+func (c *testClient) behind(id string, away bool) {
+	c.t.Helper()
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: id, Behind: away, Shown: []protocol.ShownTab{{Tab: id, Cols: 80, Rows: 24}}})
+	c.took()
+}
+
+// With A in another app, the tab that's open is told of like any other, once,
+// unless another window is on it with A there.
+func TestNotifyOfTheOpenTabWhileInAnotherApp(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.behind(id, false)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	turn := func() int {
+		t.Helper()
+		mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
+		n.take()
+		mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+		return len(n.take())
+	}
+	c.behind(id, true)
+	if got := turn(); got != 1 {
+		t.Errorf("in another app, %d notifications", got)
+	}
+	c.behind(id, false)
+	if got := turn(); got != 0 {
+		t.Errorf("back in InOut, %d notifications", got)
+	}
+	c.behind(id, true)
+	d := pipeClient(t, srv)
+	d.hello()
+	d.behind(id, false)
+	if got := turn(); got != 0 {
+		t.Errorf("in another window on it, %d notifications", got)
+	}
+}
+
+// A flag on the open tab while A is in another app lights it up until A is
+// back, when the window shows its line.
+func TestAFlagWaitsUntilAIsBackInInOut(t *testing.T) {
+	srv, ts, id, _, c := lookServer(t)
+	c.behind(id, true)
+	if got, fail := lookCall(t, srv, id, "Which region?"); fail != "" || got != "flagged" {
+		t.Fatalf("answered %q %q", got, fail)
+	}
+	c.behind(id, true) // resized, say
+	if r := ts.Get(id).Record; r.Claude == nil || r.Claude.Look != "Which region?" {
+		t.Fatalf("the flag went while A was away: %+v", r.Claude)
+	}
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: id, Shown: []protocol.ShownTab{{Tab: id, Cols: 80, Rows: 24}}})
+	if m := c.next("the line", isType(protocol.TypeNote)); m.Text != "Which region?" {
+		t.Fatalf("the window was told %q", m.Text)
+	}
+	if r := ts.Get(id).Record; r.Claude.Look != "" {
+		t.Fatal("still lit up")
+	}
+}
+
 // A window on no tab (an empty project picked) isn't on the tab it left: it
 // is sent, and a look lights the tab up. The window stays in its project.
 func TestNotifyWhenTheWindowIsOnNoTab(t *testing.T) {

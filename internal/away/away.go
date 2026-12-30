@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -142,7 +143,7 @@ func Build(in Input) protocol.Away {
 	in.commits(at, &out)
 	for id, posts := range in.Posts {
 		if p := at[id]; p != nil {
-			in.posts(p, posts)
+			in.posts(p, id, posts)
 		}
 	}
 	for id, cards := range in.Cards {
@@ -258,14 +259,122 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 	}
 }
 
-func (in Input) posts(p *protocol.AwayProject, posts []work.Post) {
-	for _, post := range posts {
-		if !in.during(post.At) || post.Woke() || post.Kind != "status" && post.Kind != "decision" && !post.NeedsUser {
+// posts puts each post that says something happened with its project, and each
+// that needs Ash and has no answer with its questions.
+func (in Input) posts(p *protocol.AwayProject, project string, posts []work.Post) {
+	asks := in.unanswered(project, posts)
+	for i, post := range posts {
+		item := protocol.AwayItem{Kind: Posted, Text: post.Headline(), At: post.At, Post: post.ID,
+			Source: "Forum post " + post.ID + ", a " + post.Kind + " by " + post.From.Name() + ", " + when(post.At) + "\n" + post.Text}
+		if why, ok := asks[i]; ok {
+			item.Why = why
+			p.Questions = append(p.Questions, item)
 			continue
 		}
-		p.Facts = append(p.Facts, protocol.AwayItem{Kind: Posted, Text: post.Headline(), At: post.At, Post: post.ID,
-			Source: "Forum post " + post.ID + ", a " + post.Kind + " by " + post.From.Name() + ", " + when(post.At) + "\n" + post.Text})
+		if in.during(post.At) && !post.Woke() && (post.Kind == "status" || post.Kind == "decision" || post.NeedsUser) {
+			p.Facts = append(p.Facts, item)
+		}
 	}
+}
+
+// unanswered is the posts that need Ash and have no answer, by their place,
+// each with why it no longer matters. An answer is his own reply, one from a
+// main agent or its author saying it's settled, or one in the decisions pane.
+// What's still asked in the pane or on the session's tab is counted there.
+func (in Input) unanswered(project string, posts []work.Post) map[int]string {
+	asks := map[int]string{}
+	roots := work.Roots(posts)
+	for i, post := range posts {
+		by := post.From
+		for j := range asks { // the ones before it in its conversation
+			if roots[j] != roots[i] {
+				continue
+			}
+			his, author := by.Key == "A" && by.Tab == "", by.Tab != "" && by.Tab == posts[j].From.Tab
+			if his || author && post.NeedsUser || (author || by.Key == "main") && post.SaysSettled() {
+				delete(asks, j)
+			}
+		}
+		if post.NeedsUser && !post.Woke() && !in.askedElsewhere(project, post) {
+			asks[i] = ""
+		}
+	}
+	for i := range asks {
+		for _, s := range in.Sessions {
+			if s.ID == posts[i].From.Tab && s.ID != "" {
+				asks[i] = in.overtaken(posts[i].At, s)
+			}
+		}
+	}
+	return asks
+}
+
+// askedElsewhere is whether what post asks is in the decisions pane too, open
+// or answered since, or is what its session's tab is waiting on.
+func (in Input) askedElsewhere(project string, post work.Post) bool {
+	says := post.Summary + "\n" + post.Text
+	for _, s := range in.Sessions {
+		if s.ID != "" && s.ID == post.From.Tab && s.Open && s.Waiting && alike(s.Asks, says, 3) {
+			return true
+		}
+	}
+	for _, d := range in.Decisions {
+		open := d.State == "open" || d.State == "live"
+		if d.Section != "needs-you" || !open && d.AnsweredAt < post.At {
+			continue
+		}
+		s, of := in.asker(d), 3
+		if !open {
+			of = 2 // every word: two questions can differ by one, and an answered one shows nothing
+		}
+		if s.ID != "" && s.Project == project && (names(says, d.ID) || s.ID == post.From.Tab && alike(d.Title, says, of)) {
+			return true
+		}
+	}
+	return false
+}
+
+// asker is the session that asked d, as it is now.
+func (in Input) asker(d Decision) Session {
+	var by Session
+	for _, s := range in.Sessions {
+		if s.ID == d.Tab {
+			by = s
+		}
+	}
+	talk := cmp.Or(d.Conversation, by.Conversation)
+	for _, s := range in.Sessions {
+		if talk != "" && s.Conversation == talk && (by.ID == "" || !by.Open && s.Open) {
+			by = s
+		}
+	}
+	return by
+}
+
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// names is whether text has id in it as a word of its own.
+func names(text, id string) bool {
+	return id != "" && slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return !isWord(r) }), id)
+}
+
+// alike is whether at least two in every of of the longer words of title are in
+// text, which is how the same question reads when it's put in two places.
+func alike(title, text string, of int) bool {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !isWord(r) })
+	}
+	in, all, same := words(text), 0, 0
+	for _, w := range words(title) {
+		if len(w) < 4 {
+			continue
+		}
+		all++
+		if slices.Contains(in, w) {
+			same++
+		}
+	}
+	return all > 1 && same*of >= all*2
 }
 
 func (in Input) cards(p *protocol.AwayProject, cards []board.Card) {
@@ -431,6 +540,12 @@ func (in Input) settled(d Decision, s Session) string {
 			return "replaced by a later question"
 		}
 	}
+	return in.overtaken(touched, s)
+}
+
+// overtaken is why something session s asked at touched no longer matters, ""
+// while it may.
+func (in Input) overtaken(touched int64, s Session) string {
 	if !s.Open && s.OnPurpose && s.ClosedAt > touched {
 		return "the session was closed on " + onDay(s.ClosedAt)
 	}

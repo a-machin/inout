@@ -508,10 +508,13 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	if enter {
 		s.finishEnter(tab)
 	}
-	if enter || stop || k.Text != "" {
-		if t := s.tabs.Get(tab); t != nil && doing(t.Record) != nil && doing(t.Record).State == claude.NeedsYou {
-			return
-		}
+	asks := false
+	if t := s.tabs.Get(tab); t != nil {
+		does := doing(t.Record)
+		asks = does != nil && does.State == claude.NeedsYou
+	}
+	if asks && (enter || stop || k.Text != "") {
+		return
 	}
 	switch {
 	case enter && mod == 0, stop:
@@ -525,8 +528,9 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 		if t == nil {
 			return
 		}
-		// Either can put something of A's where a session left its own text.
-		if t.Record.DraftLeft || !ownEditor && t.Record.Kind == "shell" && t.Record.Claude == nil {
+		// Either can put something of A's where a session left its own text. Of
+		// another agent's box InOut sees only the keys, as of a shell's.
+		if t.Record.DraftLeft || !ownEditor && (t.Record.Kind == "shell" && t.Record.Claude == nil || t.Record.Kind == agentKind && !asks) {
 			s.drafting(tab, true)
 		}
 	}
@@ -606,6 +610,9 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 // no window holding the tab, it is woken for a post that came while it
 // worked and that no hook gave it.
 func (s *Server) stopped(tab string) {
+	if s.finishType(tab) {
+		return // that turn comes first
+	}
 	s.carrySoon(tab)
 	s.sendHeld(tab)
 	if !s.heldByWindow(tab) {

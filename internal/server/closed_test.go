@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -683,5 +685,107 @@ func TestAFailedSaveIsTriedAgain(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("close never ended")
+	}
+}
+
+// goneWorktree is a repo and a folder that was a worktree of it.
+func goneWorktree(t *testing.T, dir string) (repo, gone string) {
+	t.Helper()
+	repo, gone = filepath.Join(dir, "kiln"), filepath.Join(dir, "kiln-fix")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return repo, gone
+}
+
+// A shell, a Claude and one asleep whose worktree has gone stay closed when
+// the caller asks first, and then open in the repo's main folder, the Claudes
+// in their conversation.
+func TestReopenInTheMainFolder(t *testing.T) {
+	const session = "11111111-2222-4333-8444-555555555555"
+	for name, rec := range map[string]store.TabRecord{
+		"shell":  {ID: "was", Name: "zsh", Kind: "shell"},
+		"claude": {ID: "was", Name: "Fix the kiln", Kind: "claude", ClaudeSession: session, Claude: &claude.Session{ID: session, State: claude.Done}},
+		"asleep": {ID: "was", Name: "Fix the kiln", Kind: "claude", ClaudeSession: session, Asleep: true, Claude: &claude.Session{ID: session, State: claude.Done}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := setup(t)
+			repo, gone := goneWorktree(t, dir)
+			fakeClaude(t, dir)
+			ts := newTabs(t)
+			ts.claudeHome = dir
+			talks := filepath.Join(dir, ".claude", "projects", "-src-kiln-fix")
+			if err := os.MkdirAll(talks, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(talks, session+".jsonl"), []byte("{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rec.Cwd, rec.Repo = gone, repo
+			ts.closedTabs.push(closedTab{Record: rec, At: time.Now().Unix()})
+
+			_, err := ts.reopen("", 0, "", false, true)
+			var ask *goneFolder
+			if !errors.As(err, &ask) || ask.Tab != "was" || ask.Was != gone || ask.Dir != repo {
+				t.Fatalf("asking first gave %v, %+v", err, ask)
+			}
+			if got := closedIDs(ts); !slices.Equal(got, []string{"was"}) || len(barIDs(ts)) != 0 {
+				t.Fatalf("closed %v, open %v", got, barIDs(ts))
+			}
+			got, err := ts.Reopen("was", 0, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := got.Tab.Record
+			if r.Cwd != repo || got.Moved != gone {
+				t.Fatalf("cwd %q moved %q", r.Cwd, got.Moved)
+			}
+			if rec.Kind == "claude" && (r.ClaudeSession != session || !r.Asleep && !slices.Contains(r.Argv, session)) {
+				t.Fatalf("it isn't in its conversation: %+v", r)
+			}
+		})
+	}
+}
+
+// Over the protocol: a window that can ask is asked, and one that can't has it
+// opened in the main folder and is told.
+func TestReopenAsksTheWindow(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	repo, gone := goneWorktree(t, dir)
+	add := func(id string) {
+		ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: id, Name: "zsh", Kind: "shell", Cwd: gone, Repo: repo}, At: time.Now().Unix()})
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	add("one")
+	c.send(protocol.Message{Type: protocol.TypeReopen, ID: "reopen-1", AskFolder: true})
+	ask := c.next("the question", isType(protocol.TypeFolderGone))
+	if ask.ID != "reopen-1" || ask.Tab != "one" || ask.Path != repo || !strings.Contains(ask.Text, "kiln-fix has gone") || !strings.Contains(ask.Text, "the main folder of its repo") {
+		t.Fatalf("asked %+v", ask)
+	}
+	c.send(protocol.Message{Type: protocol.TypeReopen, ID: "reopen-2", Tab: "one", Path: ask.Path})
+	first := c.next("the tab", isType(protocol.TypeNew))
+	if r := ts.Get(first.Tab).Record; r.Cwd != repo {
+		t.Fatalf("it opened in %s", r.Cwd)
+	}
+	add("two")
+	c.send(protocol.Message{Type: protocol.TypeReopen, ID: "reopen-3"})
+	said := c.next("a toast", isType(protocol.TypeToast)) // none for the first, as it was asked
+	if !strings.Contains(said.Text, "has gone, so it opened in") || !strings.HasSuffix(said.Text, "/kiln") {
+		t.Fatalf("it says %q", said.Text)
+	}
+}
+
+// A tab whose worktree went before the server restarted still knows its repo.
+func TestATabWhoseFolderHasGoneKeepsItsRepo(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	repo, gone := goneWorktree(t, dir)
+	id := mustNew(t, ts, "shell", dir, "")
+	eventually(t, busy, "its first folder's repo", func() bool { return ts.Get(id).Record.Repo != "" })
+	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
+	ts.resolveRepo(id, gone)
+	if got := ts.Get(id).Record.Repo; got != repo {
+		t.Fatalf("its repo is %q", got)
 	}
 }

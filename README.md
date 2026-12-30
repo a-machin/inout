@@ -361,6 +361,8 @@ Each project has what it's for, what happened (merges, sessions that finished, s
 
 The arrows move. `space` opens a count to its list, and a line to where it came from: the commit, the post, the decision, or the session and when its summary was written. `enter` goes there when there's somewhere to go, `w` shows Catch me up as usual, and `esc` closes.
 
+Its questions are the ones open in the decisions pane, what a session is waiting on, and forum posts marked as needing you with no answer. A post counts as answered once you reply, its author or a main agent replies that it's settled, or the same question is answered in the decisions pane. One asked in two places is counted once.
+
 A question is folded away as one that no longer matters only when that's on record: its session was closed after it was asked, its branch was merged since or deleted, or a later answered question says it replaced this one. Each gives its reason, and `z` shows them all. None is answered or closed for you.
 
 It's put together from InOut's own records and git, with no model, so it uses no tokens. Merges are those on the repo's main branch, here and on origin as last fetched. When something can't be read, the page says so.
@@ -419,7 +421,9 @@ Two goes at one job aren't marked as having [changed the same place](#claude-in-
 
 "Have all sessions finish up and stop" in the palette asks every working session to finish the step it's on, commit it, say where it got to and stop. It asks you y or n first. It's for the end of the day, or when your usage is nearly gone. It has no key, and the palette only has it while something is working or has been asked.
 
-Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed, and nothing is ever closed.
+Each session is told after the tool call it's on, or as it's about to stop. One that's waiting for you is told once you answer. Main agents are asked too. Nothing is typed to a Claude, and nothing is ever closed.
+
+Another agent, such as Codex, can't be told part way through a turn. InOut types the request there as its turn ends, and it gets one more turn to commit in. The page names any it couldn't ask: one that never says what it's doing, one with something half typed in it, or one whose turn failed or that you may have stopped with `esc`. Letting them carry on works the same way, and a session you've given something else since isn't told. A project's usage budget is for your Claude plan, so it only stops Claude sessions.
 
 A page in the session panel ticks them off, going by git and not by what the session says: "all committed", "3 files not committed", "in the middle of a merge", or how long it has been finishing. After 15 minutes a row says it wasn't finished in time. Pick the command again to go back to the page.
 
@@ -605,7 +609,7 @@ A pane that fills the panel still does when you go to another tab and come back.
 
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
-- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
+- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you're in another app, you haven't used InOut for a minute, or something covers the pane.
 - **Decisions:** with the decisions plugin, one decisions strip runs under the whole split. It's for the pane with your keys, and its border says which that is.
 - **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 
@@ -693,7 +697,7 @@ What comes back:
 - **A Claude tab** resumes its conversation, under its name if it had one. So does a project's main agent you left with `/exit`. If that conversation is already open in another tab, the window goes there instead.
 - **Any other tab** is a fresh shell in its folder, with nothing run again. It says what last ran in it until something else does (`zsh · ran npm run dev`), as a shell does after a Mac restart. Only the program and up to two plain words are kept, never flags or anything that could be a password, so `mysql -u root -phunter2` is `mysql …`.
 - **Where it goes:** after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on. The window moves to it.
-- **A folder that has gone** since means it opens in your home folder, and a toast says so.
+- **A folder that has gone** since, such as a worktree you removed: InOut says so and asks whether to open the tab in the repo's main folder instead, or in your home folder when it wasn't in a repo. Say no and it stays in the list. A Claude tab resumes its conversation there. `inout tab reopen` and agents aren't asked: it opens there and the reply says which folder. A sleeping session wakes there without asking, and InOut says so.
 
 Less common:
 
@@ -947,7 +951,7 @@ Typing searches the list as you go, on the text each row shows (a pull request s
 
 `ctrl+p` on the highlighted link, or clicking the 📌 at the right of its row, pins it to the top of the list in the accent colour, and the same again unpins it. Pins survive restarts and stay after the link has scrolled away. In a Claude tab they belong to the Claude session, otherwise to the tab. A pin made in a tab before Claude started there belongs to the tab, so once Claude runs the list shows the session's pins instead and that pin can seem to vanish until Claude leaves. Claude's record keeps its own links section of tickets and pull requests, as before.
 
-When no window is on the tab, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound and when it's quiet, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
+When no window is on the tab, or InOut is behind another app, a session that needs you, finishes or stops unexpectedly also sends a notification to the Mac (or the Linux desktop), whether or not InOut is open. One that needs you has asked something, flagged its tab, or is held up on a decision. A question box or a permission prompt always sends one. A flag, a decision and a question in a reply within ten seconds of each other send one between them, and finishing just after either doesn't add another. A second decision while the first is still open doesn't either. A Claude tab that closes with its Claude sends one even with a window on it. `notifications` says which of these you get, with what sound and when it's quiet, and "Desktop notifications" off in Settings stops them, except for a project with its own set to on.
 
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 

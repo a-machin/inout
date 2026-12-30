@@ -580,7 +580,7 @@ type Server struct {
 	boardState map[string]boardState
 	boardRepo  map[string]string
 	// held is the cards waiting for each project's main agent to stop,
-	// under heldMu. Memory only: a restart forgets them.
+	// under heldMu. They're kept in a file over a restart (saveHeld).
 	heldMu sync.Mutex
 	held   map[string]*heldCards
 	// forumTabMu is held while a project's forum tab is found and opened,
@@ -833,6 +833,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.waits.load()
 	s.registerDev()
 	s.loadDev()
+	s.loadHeld()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()

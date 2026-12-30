@@ -1717,3 +1717,32 @@ func TestArchivingDropsHeldCards(t *testing.T) {
 		t.Fatal("the card still waits")
 	}
 }
+
+// A card that waits for main still goes to it after a restart, once, and one
+// that has gone isn't sent again.
+func TestHeldCardsLastThroughARestart(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	first := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Search"})
+	holdsCard(t, srv, tab, first)
+	holdsCard(t, srv, tab, second)
+
+	again := newServer(ts, "")
+	if !cardNow(t, again, tab, first.ID).Waiting || !cardNow(t, again, tab, second.ID).Waiting {
+		t.Fatal("a card stopped waiting over the restart")
+	}
+	setState(ts, main, claude.Done) // while no server listened
+	again.cameBackAsleep(main)
+	eventually(t, 10*time.Second, "main to get the first", func() bool { return typed(out) == boardPrompt(first)+"\n" })
+	again.close()
+
+	last := newServer(ts, "")
+	t.Cleanup(last.close)
+	if cardNow(t, last, tab, first.ID).Waiting || !cardNow(t, last, tab, second.ID).Waiting {
+		t.Fatal("after another restart the wrong card waits")
+	}
+	last.dropHeld(forumProject, second.ID)
+	if _, err := os.Stat(heldFile()); !os.IsNotExist(err) {
+		t.Fatalf("the file is still there with none waiting: %v", err)
+	}
+}

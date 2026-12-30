@@ -130,6 +130,9 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
+	// behind is the window's last show saying A is in another app: what
+	// happens on the tab it's on is news to A (see lookedAt).
+	behind bool
 	// hidden is the tabs under a page with a float's tab over it, which
 	// don't count as shown though the float's does.
 	hidden map[string]bool
@@ -387,7 +390,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.actAnswered(c, m)
 	case protocol.TypeShow:
 		c.mu.Lock()
-		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
+		c.searchFrom, c.viewing, c.behind = m.SearchFrom, m.Viewing, m.Behind
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
 		if c.may() == mayAll {

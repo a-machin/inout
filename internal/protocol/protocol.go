@@ -178,7 +178,15 @@ const (
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.
+	//
+	// With AskFolder, a tab whose folder has gone isn't opened: the answer is
+	// folder-gone. Without it, it opens where folder-gone would offer.
 	TypeReopen = "reopen"
+	// TypeFolderGone answers a reopen: the folder of the closed tab Tab, or
+	// of the conversation Session, has gone. Name is the tab's, Text says so
+	// and Path is the folder it can open in instead: its repo's main folder, or
+	// the home folder. A reopen with that Path, and no AskFolder, opens it.
+	TypeFolderGone = "folder-gone"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
 	// those only, and "closed" with no Text for the last closed. Kind "recent"
@@ -585,6 +593,10 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// Behind, in show, says A is in another app, or another window of the
+	// terminal: what the window shows isn't being looked at, so A is told of
+	// its news as of any other tab's. False from a terminal that doesn't say.
+	Behind bool `json:"behind,omitempty"`
 	// SearchFrom, in show, is the tab search was opened from while it
 	// previews another: A goes back to it on leaving search.
 	SearchFrom string `json:"searchFrom,omitempty"`
@@ -765,6 +777,9 @@ type Message struct {
 	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
+	// AskFolder, in reopen, says the window can ask about a folder that has
+	// gone.
+	AskFolder bool `json:"askFolder,omitempty"`
 	// find: the sessions found.
 	Found   []FoundSession `json:"found,omitempty"`
 	Reading bool           `json:"reading,omitempty"`
@@ -1856,6 +1871,16 @@ const (
 // asked.
 type Finish struct {
 	Rows []FinishRow `json:"rows"`
+	// Missed is the open sessions that couldn't be asked, though they may be
+	// working.
+	Missed []FinishMissed `json:"missed,omitempty"`
+}
+
+// FinishMissed is one of those, and why.
+type FinishMissed struct {
+	Tab  string `json:"tab"`
+	Name string `json:"name"`
+	Why  string `json:"why"`
 }
 
 // FinishRow is one of them. Name and Project are for a tab that has closed.
@@ -1863,6 +1888,7 @@ type Finish struct {
 // was told (0 before that), and Stopped when it last stopped, which stays if it
 // starts again. Git is "" until it has been looked at. Files is how many files
 // aren't committed and Mid what the checkout is in the middle of, "merge" say.
+// Cant is why it stopped without being told, "" when it was.
 type FinishRow struct {
 	Tab     string `json:"tab"`
 	Name    string `json:"name"`
@@ -1875,6 +1901,7 @@ type FinishRow struct {
 	Git     string `json:"git,omitempty"`
 	Files   int    `json:"files,omitempty"`
 	Mid     string `json:"mid,omitempty"`
+	Cant    string `json:"cant,omitempty"`
 }
 
 // Over reports whether the session has stopped, for whatever reason.

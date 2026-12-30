@@ -237,7 +237,7 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 // agentFlag is whose call a flag is, in waitsNews; a plugin's is its id.
 const agentFlag = "agent"
 
-// waitsNews tells A that tab id, which no window is on, is waiting on A, as
+// waitsNews tells A that tab id, which A is not looking at, is waiting on A, as
 // by called for A on it with why, unless A can see it in another pane. Just
 // after another such call it's left out.
 func (s *Server) waitsNews(id, by, why string) {
@@ -260,7 +260,7 @@ func (s *Server) waitsNews(id, by, why string) {
 // it that's still there, a plugin's before a flag.
 func (s *Server) waitOver(id, by string) {
 	left := s.told.over(id, by)
-	if len(left) == 0 || len(s.windowsOn(id)) > 0 {
+	if len(left) == 0 || len(lookedAt(s.windowsOn(id))) > 0 {
 		return
 	}
 	s.plugMu.Lock()
@@ -330,8 +330,8 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		return
 	}
 	s.recordNews(about, news, rec)
-	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
-		slices.ContainsFunc(s.usersWindows(), func(c *client) bool { return c.focusedNow() == id })
+	seen := len(lookedAt(s.windowsOn(tab))) > 0 || s.paneSeen(tab) ||
+		len(lookedAt(s.windowsIn(id))) > 0
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see
 	}

@@ -300,6 +300,8 @@ type Model struct {
 	// (searchLeft), until a show says so. After esc the show that goes back does.
 	searchStayed bool
 	sentCovered  bool   // what the last show said of a page covering the tab
+	behind       bool   // A is in another app, as far as the terminal says
+	sentBehind   bool   // and what the last show said of that
 	sentViewing  string // and of the project A is viewing (see viewing)
 
 	now     func() time.Time // the clock, swapped by tests
@@ -554,7 +556,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
-		m.noJump() // before it is handled, which may ask again
+		m.behind = false // a terminal may not say the window is back
+		m.noJump()       // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
 	if m.past = m.forPast(msg); m.past == pastOver {
@@ -694,7 +697,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideLate(msg)
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
+	case tea.FocusMsg:
+		m.behind = false
 	case tea.BlurMsg:
+		m.behind = true
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
@@ -1089,14 +1095,14 @@ func (m *Model) sendShow() {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
 	m.sentCovered, m.sentFrom, m.searchStayed = m.covered(), m.searchFrom(), false
-	m.sentViewing = m.viewing()
+	m.sentViewing, m.sentBehind = m.viewing(), m.behind
 	m.showMoves()
 	asked := 0
 	if m.inputShow {
 		m.moves++
 		asked = m.moves
 	}
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, Behind: m.sentBehind, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
 	m.inputShow = false
 }
 
@@ -1110,12 +1116,13 @@ func (m *Model) covered() bool {
 	return m.placeShowing() && !m.settingsPage.aside || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
-// syncCovered tells the server when a page has come over the tab or gone, or
+// syncCovered tells the server when a page has come over the tab or gone, A
+// has gone to another app or come back, or
 // A has begun or stopped viewing a project from there, or when where esc in
 // search goes back to has changed, with the same show otherwise.
 func (m *Model) syncCovered() {
 	from := (m.searching() != nil || m.searchStayed) && m.searchFrom() != m.sentFrom
-	if m.w > 0 && m.h > 0 && m.focused != "" && (from || m.covered() != m.sentCovered || m.viewing() != m.sentViewing) {
+	if m.w > 0 && m.h > 0 && m.focused != "" && (from || m.covered() != m.sentCovered || m.behind != m.sentBehind || m.viewing() != m.sentViewing) {
 		m.sendShow()
 	}
 }

@@ -242,12 +242,51 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	return ts.reopen(id, index, focused, false)
+	return ts.reopen(id, index, focused, false, false)
+}
+
+// goneFolder is why a tab isn't reopened by a caller that asks first: its
+// folder, Was, has gone. Dir is where it can open instead (see insteadOf).
+type goneFolder struct{ Tab, Name, Was, Dir string }
+
+func (e *goneFolder) Error() string { return tildePath(e.Was, os.Getenv("HOME")) + " has gone" }
+
+// offer says where it can open instead.
+func (e *goneFolder) offer() string {
+	to := inFolder(e.Dir)
+	if to != yourHome {
+		to += ", the main folder of its repo"
+	}
+	return e.Error() + ". It can open in " + to + "."
+}
+
+const yourHome = "your home folder"
+
+// inFolder is dir as a sentence has it.
+func inFolder(dir string) string {
+	if home, _ := os.UserHomeDir(); dir == home {
+		return yourHome
+	}
+	return tildePath(dir, os.Getenv("HOME"))
+}
+
+// insteadOf is where closed tab rec opens when its folder has gone: its repo's
+// main folder, for one that was in a worktree or a folder inside it, else the
+// home folder. gone is false while its folder is there.
+func insteadOf(rec store.TabRecord) (dir string, gone bool) {
+	if rec.Cwd == "" || isFolder(rec.Cwd) {
+		return rec.Cwd, false
+	}
+	if rec.Repo != "" && isFolder(rec.Repo) {
+		return rec.Repo, true
+	}
+	return usableDir(rec.Cwd), true
 }
 
 // reopen is Reopen, with retry for the second try of a Claude whose resume
-// failed.
-func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopened, error) {
+// failed. With ask, a tab whose folder has gone stays closed, and the error is
+// a goneFolder.
+func (ts *Tabs) reopen(id string, index int, focused string, retry, ask bool) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -321,11 +360,15 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 			return Reopened{}, errStillComing
 		}
 	}
-	rec, _ := ts.restored(c.Record)
 	got := Reopened{Was: c.Record.ID}
-	if c.Record.Cwd != "" && rec.Cwd != c.Record.Cwd {
-		got.Moved = c.Record.Cwd
+	if dir, gone := insteadOf(c.Record); gone {
+		if ask {
+			back = true
+			return Reopened{}, &goneFolder{c.Record.ID, tabTitle(c.Record), c.Record.Cwd, dir}
+		}
+		got.Moved, c.Record.Cwd = c.Record.Cwd, dir
 	}
+	rec, _ := ts.restored(c.Record)
 	rec.ID, rec.Order = newID(), 0
 	ts.mu.Lock()
 	live := ts.projectLive
@@ -502,11 +545,16 @@ func (c *client) reopen(m protocol.Message) {
 	var got Reopened
 	var err error
 	if m.Session != "" {
-		got, err = c.srv.tabs.ReopenConversation(m.Session, c.onNow())
+		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), m.AskFolder)
 	} else {
-		got, err = c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, m.AskFolder)
 	}
+	var gone *goneFolder
 	switch {
+	case errors.As(err, &gone):
+		c.send(protocol.Message{Type: protocol.TypeFolderGone, ID: m.ID, Tab: gone.Tab, Session: m.Session,
+			Name: gone.Name, Text: gone.offer(), Path: gone.Dir})
+		return
 	case errors.Is(err, errNoClosed):
 		c.fail(m.ID, err.Error())
 		return
@@ -525,9 +573,9 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.sendTabsTo([]*client{c})
 	c.answerNew(m.ID, got.Tab.Record.ID)
 	c.goTo(got.Tab.Record.ID)
-	if got.Moved != "" {
+	if cwd := got.Tab.Record.Cwd; got.Moved != "" && cwd != m.Path { // else the user has just said yes to it
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",
-			Text: tildePath(got.Moved, os.Getenv("HOME")) + " has gone, so it opened in your home folder"})
+			Text: tildePath(got.Moved, os.Getenv("HOME")) + " has gone, so it opened in " + inFolder(cwd)})
 	}
 }
 
@@ -587,7 +635,7 @@ func (s *Server) reopenFor(from store.TabRecord, pid int, a reopenArgs) (map[str
 	s.reopened(got)
 	out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
 	if got.Moved != "" {
-		out["moved"] = got.Moved
+		out["moved"], out["folder"] = got.Moved, got.Tab.Record.Cwd
 	}
 	return out, nil
 }
