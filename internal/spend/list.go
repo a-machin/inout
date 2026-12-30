@@ -27,6 +27,7 @@ const (
 	DevServerCopy Use = "dev-server-copy"
 	Goes          Use = "goes"
 	WorktreeGone  Use = "worktree-gone"
+	ManyPrograms  Use = "too-many-programs"
 )
 
 // OnLow is what low does to a Use.
@@ -84,6 +85,8 @@ var list = []Entry{
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 	{WorktreeGone, "A session whose worktree has gone is told, as the user opens it in another folder or has the worktree made again, where it is now, in about 80 tokens", Kept,
 		"Only the user's answer starts it. Without it the session could edit or commit on the wrong branch."},
+	{ManyPrograms, "A main agent is told, once, that a session under it has a command starting programs without end, which starts a turn in it", Stops,
+		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
 }
 
 // List is everything that spends tokens.

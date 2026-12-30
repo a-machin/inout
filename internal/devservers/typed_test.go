@@ -124,11 +124,46 @@ func TestTyped(t *testing.T) {
 		{repo, "python3 -m http.server --help", ""},
 		{base, "mailbox", ""},
 	} {
-		if got, _ := Typed(c.command, c.dir, list); got != c.want {
-			t.Errorf("%q in %s is %q, want %q", c.command, c.dir, got, c.want)
+		if got, _ := Typed(c.command, c.dir, list); got.Name != c.want {
+			t.Errorf("%q in %s is %q, want %q", c.command, c.dir, got.Name, c.want)
 		}
 	}
-	if got, _ := TypedWords([]string{"sh", "-c", "npm run dev"}, site, list); got != "web" {
-		t.Errorf("a shell started with it is %q", got)
+	if got, _ := TypedWords([]string{"sh", "-c", "npm run dev"}, site, list); got.Name != "web" {
+		t.Errorf("a shell started with it is %q", got.Name)
+	}
+}
+
+// One worktree's server is no reason to stop another's.
+func TestTypedForOneWorktree(t *testing.T) {
+	base := sameplace.Real(t.TempDir())
+	repo, photos := filepath.Join(base, "recipe"), filepath.Join(base, "recipe-photos")
+	own := filepath.Join(repo, ".git", "worktrees", "photos")
+	for _, dir := range []string{own, photos} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, text := range map[string]string{filepath.Join(photos, ".git"): "gitdir: " + own, filepath.Join(own, "commondir"): "../.."} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	web := Entry{Name: "web", Command: []string{"npm", "run", "dev", "--", "--port", PortMark}, Port: 5173, PerWorktree: true}
+	git := filepath.Join(repo, ".git")
+	list := []Known{
+		{Name: "web", Command: web.ForPort(5174).Command, Repo: git, Folder: ".", Root: photos, Port: 5174, Running: true},
+		{Name: "web", Command: web.ForPort(5173).Command, Repo: git, Folder: ".", Port: 5173},
+	}
+	for _, c := range []struct{ dir, command, want string }{
+		{photos, "npm run dev", "web"},
+		{photos, "npm run dev -- --port 5174", "web"},
+		{photos, "PORT=5190 npm run dev", "web"},
+		{repo, "cd ../recipe-photos && npm run dev", "web"},
+		{repo, "npm run dev", ""},
+		{repo, "npm run dev -- --port 5174", ""},
+	} {
+		if got, _ := Typed(c.command, c.dir, list); got.Name != c.want || c.want != "" && got.Root != photos {
+			t.Errorf("%q in %s is %+v, want %q", c.command, c.dir, got, c.want)
+		}
 	}
 }

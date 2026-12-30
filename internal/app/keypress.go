@@ -463,6 +463,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
+	case keys.StopPrograms:
+		m.askStopPrograms()
 	case keys.CarryOn:
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
@@ -589,7 +591,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ChangeLayout:
 		return m.changeLayout()
 	case keys.Return:
-		return m.goBackFromReview()
+		return m.goBackHere()
 	case keys.Notifications:
 		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:

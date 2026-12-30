@@ -96,7 +96,7 @@ func TestAYesIsItsOwnCalls(t *testing.T) {
 func TestANewFolderIsAskedAbout(t *testing.T) {
 	w := devWorldWith(t)
 	w.add()
-	other := gitRepo(t, "copy")
+	other := w.worktree() // another repo would be refused once the project has one
 	real, err := filepath.EvalSymlinks(other)
 	if err != nil {
 		t.Fatal(err)
