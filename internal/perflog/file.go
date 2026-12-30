@@ -52,12 +52,23 @@ type Entry struct {
 	// More is how many more keys and the like came before the first of
 	// several was answered.
 	More int `json:"more,omitempty"`
+	// Keys, Wheels, Clicks and Pastes are how many of each several were.
+	Keys   int `json:"keys,omitempty"`
+	Wheels int `json:"wheels,omitempty"`
+	Clicks int `json:"clicks,omitempty"`
+	Pastes int `json:"pastes,omitempty"`
+	// Tab is what sort of tab something Ash did went to, when a program there
+	// had to answer it: claude, codex, shell or other. Never which tab.
+	Tab string `json:"tab,omitempty"`
 	// Blank is how much of InOut opening had nothing on screen, and Steps where
 	// all of it went.
 	Blank float64 `json:"blank,omitempty"`
 	Steps []Step  `json:"steps,omitempty"`
-	// Unanswered is that Ash did something else before it was on screen, or that
-	// InOut ended before it had opened.
+	// CutShort is that the next input came before it was on screen, so it may
+	// have taken longer still.
+	CutShort bool `json:"cutShort,omitempty"`
+	// Unanswered is that InOut ended before it had opened. Logs from before
+	// CutShort have it for that too.
 	Unanswered bool `json:"unanswered,omitempty"`
 
 	// slow and minute
@@ -126,6 +137,20 @@ func (t *Times) add(d time.Duration) {
 	t.Sum += v
 	t.Max = max(t.Max, v)
 	t.In[i]++
+}
+
+// moveTo has one that took ms counted in o and no longer in t, if t has it.
+// Max stays, as what the others took isn't known.
+func (t *Times) moveTo(o *Times, ms float64) {
+	var one Times
+	one.add(time.Duration(ms * float64(time.Millisecond)))
+	i := slices.Index(one.In[:], 1)
+	if t.In[i] == 0 {
+		return // its minute's figures aren't among these
+	}
+	t.N, t.Sum = t.N-1, t.Sum-ms
+	t.In[i]--
+	o.Add(one)
 }
 
 // Add adds what o counted.

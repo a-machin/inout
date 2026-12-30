@@ -1,8 +1,8 @@
 // Package perflog is InOut's log of its slow moments: what took too long,
 // and what else was going on. The window and the server each keep one, all
 // day, and inout perf reads them. It holds kinds, counts, sizes and times,
-// and never what was typed, shown or named: a name given to it is one from
-// InOut's own code.
+// the sort of tab a slow key went to among them, and never what was typed,
+// shown or named: a name given to it is one from InOut's own code.
 package perflog
 
 import (
@@ -36,9 +36,11 @@ const (
 	Paste        //
 	Switch       // any of those that went to another tab
 	Several      // keys and the like in a row, from the first until the program showed anything new
+	Nothing      // a click, a notch or several of them that the program showed nothing new for within a second, by which
 	Update       // handling one message, by its Go type
 	Waited       // a message from the server, until the window took it
 	Draw         // working out one drawing
+	Write        // the terminal taking one thing it was given
 	Busy         // a stretch with no break, in which a key would wait
 	Opened       // InOut opening, from its process being made to its window being on screen
 	// In the server.
@@ -67,9 +69,11 @@ var sorts = [whats]struct {
 	Paste:   {"paste", 200 * time.Millisecond},
 	Switch:  {"switch", 150 * time.Millisecond},
 	Several: {"several", 250 * time.Millisecond},
+	Nothing: {"nothing", time.Second},
 	Update:  {"update", 50 * time.Millisecond},
 	Waited:  {"waited", 100 * time.Millisecond},
 	Draw:    {"draw", 50 * time.Millisecond},
+	Write:   {"write", 50 * time.Millisecond},
 	Busy:    {"busy", 250 * time.Millisecond},
 	Opened:  {"open", time.Second},
 	Message: {"message", 50 * time.Millisecond},

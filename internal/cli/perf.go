@@ -22,7 +22,7 @@ var perfFlags = []flagDoc{
 }
 
 var perfUsage = usage{
-	what:     "Says when InOut was slow and what it's put down to: InOut itself, the computer being busy, memory, or the program in the tab. With no time it looks at the last hour. A time later than now is yesterday's. It reads InOut's own log, which has times, counts and sizes and nothing you typed or saw.",
+	what:     "Says when InOut was slow and what it's put down to: InOut itself, the computer being busy, memory, the program in the tab, or a terminal that stopped reading. With no time it looks at the last hour. A time later than now is yesterday's. It reads InOut's own log, which has times, counts and sizes and nothing you typed or saw.",
 	forms:    []string{"inout perf [<time>] " + synopsis(perfFlags)},
 	flags:    perfFlags,
 	examples: []string{"inout perf", "inout perf 15:00", "inout perf 3pm --for 1h", `inout perf "2026-12-23 15:00"`, "inout perf --days 3 --json"},
@@ -161,6 +161,14 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 	default:
 		// An hour's line is only written once the hour is over.
 		fmt.Fprintln(w, "Nothing slow was noted. Quiet stretches are only written down once an hour, so there may be no figures for this one yet, or no window was open.")
+	}
+	if n := len(r.Nothing); n > 0 {
+		longest := slices.MaxFunc(r.Nothing, func(a, b perflog.Moment) int { return cmp.Compare(a.Answer, b.Answer) })
+		times := "once"
+		if n > 1 {
+			times = fmt.Sprintf("%d times", n)
+		}
+		fmt.Fprintf(w, "\nCounted apart: %s the program showed nothing new for a second or more after a click or scrolling, the longest %.1f s at %s. Nothing of InOut's was slow then, and programs ignore many of those.\n", times, longest.Answer/1000, at(longest.At))
 	}
 	if r.Worst != nil {
 		fmt.Fprintf(w, "\nThe computer at its worst, at %s: a load of %.0f on %d cores, %.0f MB a second going in and out of swap, %.1f GB in it, memory pressure %s.\n", at(r.WorstAt), r.Worst.Load, r.Worst.Cores, r.Worst.In+r.Worst.Out, r.Worst.SwapUsed/1000, r.Worst.Pressure)

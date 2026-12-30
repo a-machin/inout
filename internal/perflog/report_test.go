@@ -48,18 +48,19 @@ func TestCausesAreToldApart(t *testing.T) {
 		{"a server kept waiting by swapping", slowKey(200, func(e *Entry) { e.Answer, e.Mac = 190, swapping }), []Entry{stuck}, Memory, "server was slow"},
 		{"InOut working while it swaps", slowKey(200, func(e *Entry) { e.Draw, e.CPU, e.Mac = 180, 190, swapping }), nil, InOut, "working it out"},
 		{"a busy computer", slowKey(200, func(e *Entry) { e.Draw, e.Mac = 180, busy }), nil, MacBusy, "load of 45 on 10 cores"},
-		{"a slow program", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{before}, Program, "890 ms to answer"},
+		{"a slow program", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{before}, Program, "no answer from the program in the tab for 890 ms"},
 		{"a slow program on an ordinary evening", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, some }), []Entry{quiet}, Program, "while the computer was swapping, 5 MB"},
-		{"a slow program on a computer in trouble", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, swapping }), []Entry{quiet}, Memory, "890 ms to answer"},
+		{"a slow program on a computer in trouble", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, swapping }), []Entry{quiet}, Memory, "no answer from the program in the tab for 890 ms"},
 		{"a slow terminal on an ordinary evening", slowKey(300, func(e *Entry) { e.Write, e.Mac = 280, some }), nil, Terminal, "while the computer was swapping"},
-		{"a quiet server, which writes nothing for an hour", slowKey(900, func(e *Entry) { e.Answer = 890 }), nil, Program, "nothing slow from InOut's server"},
+		{"a quiet server, which writes nothing for an hour", slowKey(900, func(e *Entry) { e.Answer = 890 }), nil, Program, "nothing slow in InOut's server or window, so perhaps the program or the program that holds the tab"},
 		{"a slow server past its few lines", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{full}, TheServer, "a tab's screen took up to 700 ms"},
-		{"a call of someone else's", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{call}, Program, "890 ms to answer"},
-		{"a server slow for a little of it", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{short}, Program, "890 ms to answer"},
+		{"a call of someone else's", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{call}, Program, "no answer from the program in the tab for 890 ms"},
+		{"a server slow for a little of it", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{short}, Program, "no answer from the program in the tab for 890 ms"},
 		{"an answer the window was too busy to take", slowKey(200, func(e *Entry) { e.Answer = 190 }), []Entry{quiet, reading}, InOut, "handling app.serverMsg"},
 		{"keys in a row with nothing back", slowKey(2000, func(e *Entry) { e.What, e.Answer, e.More = "several", 1990, 12 }), []Entry{quiet}, Program, "while 12 more came"},
 		{"a slow terminal", slowKey(300, func(e *Entry) { e.Write = 280 }), nil, Terminal, "280 ms to take the drawing"},
-		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the log has nothing slow from InOut's server"},
+		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.CutShort = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the log has nothing slow from InOut's server. It was cut short by the next input"},
+		{"one in a log from before", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), []Entry{quiet}, Unknown, "It was cut short by the next input"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewReport(append(c.also, c.key), three.Add(-time.Hour), three.Add(time.Hour))
@@ -127,5 +128,149 @@ func TestTheReportAddsUpWithSwappingAndWithout(t *testing.T) {
 	}, three.Add(-time.Hour), three.Add(time.Hour))
 	if !r.Window || !r.Server || r.SecsCalm != 3060 || r.SecsSwap != 600 || r.Calm["key"].N != 2 || r.Swapping["key"].Max != 90 || len(r.Episodes) != 0 {
 		t.Errorf("%+v", r)
+	}
+}
+
+// While the terminal isn't reading the window can't draw, so all that waits
+// for the window is put down to the terminal: also a key whose answer had
+// come, and what the server couldn't send as the window took nothing.
+func TestWhatATerminalThatIsntReadingHoldsUp(t *testing.T) {
+	stuck := Entry{At: three, From: Window, PID: 7, Kind: KindSlow, What: "write", Ms: 12000, Mac: calmMac()}
+	at := func(who, what string, pid int, ms float64) Entry {
+		return Entry{At: three.Add(5 * time.Millisecond), From: who, PID: pid, Kind: KindSlow, What: what, Name: "screen", Ms: ms, Mac: calmMac()}
+	}
+	answer, hold := at(Window, "key", 7, 12010), at(Window, "key", 7, 12010)
+	answer.Answer, hold.Hold = 12000, 12000
+	quick := at(Window, "key", 7, 900) // the program's own time, with the terminal slow for a little of it
+	quick.Answer = 890
+	short := stuck
+	short.Ms = 60
+	reading := at(Window, "update", 7, 11900)
+	reading.Measured, reading.CPU = true, 11800
+	swapping := calmMac()
+	swapping.In, swapping.Out = 40, 20
+	trouble := stuck
+	trouble.Mac = swapping
+	two := []Entry{stuck, stuck, stuck}
+	for i := range two {
+		two[i].Ms = 300
+		two[i].At = three.Add(time.Duration(i-2) * 320 * time.Millisecond)
+	}
+	for _, c := range []struct {
+		name  string
+		e     Entry
+		also  []Entry
+		cause Cause
+		says  string
+	}{
+		{"the write itself", stuck, nil, Terminal, "the terminal wasn't reading what InOut drew for 12.0 s"},
+		{"the write itself on a computer in trouble", trouble, nil, Memory, "the terminal wasn't reading"},
+		{"a message", at(Window, "waited", 7, 10000), []Entry{stuck}, Terminal, "the terminal wasn't reading"},
+		{"a message that came near the end of it", at(Window, "waited", 7, 150), []Entry{stuck}, Terminal, "the terminal wasn't reading"},
+		{"a message over three writes in a row", at(Window, "waited", 7, 940), two, Terminal, "the terminal wasn't reading"},
+		{"a message to another window", at(Window, "waited", 8, 10000), []Entry{stuck}, Unknown, "nothing in the log"},
+		{"a message slow for longer than the write", at(Window, "waited", 7, 900), []Entry{short}, Unknown, "nothing in the log"},
+		{"a message with the window at work for longer", at(Window, "waited", 7, 12000), []Entry{{At: three, From: Window, PID: 7, Kind: KindSlow, What: "write", Ms: 7000, Mac: calmMac()}, reading}, InOut, "working it out"},
+		{"a key whose answer had come", answer, []Entry{stuck}, Terminal, "the terminal wasn't reading"},
+		{"a key the server was slow with too", answer, []Entry{stuck, at(Server, "send", 1, 11990)}, Terminal, "the terminal wasn't reading"},
+		{"a key waiting to be drawn", hold, []Entry{stuck}, Terminal, "the terminal wasn't reading"},
+		{"a key the program was slow with", quick, []Entry{short}, Program, "no answer from the program in the tab for 890 ms"},
+		{"the server sending to that window", at(Server, "send", 1, 11990), []Entry{stuck}, Terminal, "a window's terminal wasn't reading"},
+		{"a tab's screen on its way there", at(Server, "screen", 1, 11990), []Entry{stuck}, Terminal, "a window's terminal wasn't reading"},
+		{"a lock in the server", at(Server, "lock", 1, 11990), []Entry{stuck}, TheServer, "held a lock"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			list := append(c.also[:len(c.also):len(c.also)], c.e)
+			r := NewReport(list, three.Add(-time.Hour), three.Add(time.Hour))
+			var got Moment
+			for _, e := range r.Episodes {
+				for _, m := range e.Moments {
+					if m.What == c.e.What && m.PID == c.e.PID && m.Ms == c.e.Ms {
+						got = m
+					}
+				}
+			}
+			if got.Cause != c.cause || !strings.Contains(got.Why, c.says) {
+				t.Errorf("%s: %s", got.Cause, got.Why)
+			}
+		})
+	}
+}
+
+func TestAStuckTerminalIsSaidWithNoKeyPressed(t *testing.T) {
+	stuck := Entry{At: three, From: Window, PID: 7, Kind: KindSlow, What: "write", Ms: 43000, Mac: calmMac()}
+	r := NewReport([]Entry{stuck}, three.Add(-time.Hour), three.Add(time.Hour))
+	want := "No slow key or click was noted, but InOut was kept from drawing. The terminal wasn't reading what InOut drew for 43.0 s."
+	if len(r.Episodes) != 1 || r.Episodes[0].Cause != Terminal || r.Episodes[0].Says != want {
+		t.Errorf("%+v", r.Episodes)
+	}
+}
+
+func TestASlowProgramSaysWhatSortOfTab(t *testing.T) {
+	for tab, want := range map[string]string{
+		"claude": "there was no answer from Claude for 890 ms", "codex": "there was no answer from Codex for 890 ms", "shell": "there was no answer from the shell in the tab, or what it runs, for 890 ms",
+		"other": "there was no answer from the program in the tab for 890 ms", "": "there was no answer from the program in the tab for 890 ms",
+	} {
+		r := NewReport([]Entry{slowKey(900, func(e *Entry) { e.Answer, e.Tab = 890, tab })}, three.Add(-time.Hour), three.Add(time.Hour))
+		if m := r.Episodes[0].Moments[0]; m.Cause != Program || !strings.HasPrefix(m.Why, want) {
+			t.Errorf("%q: %s: %s", tab, m.Cause, m.Why)
+		}
+	}
+}
+
+// A click or a scroll with nothing new after it is one the program most
+// likely ignored, so it's kept apart. With something of InOut's slow at the
+// time it's a wait like any other.
+func TestWhatAProgramShowedNothingNewForIsKeptApart(t *testing.T) {
+	ignored := slowKey(12100, func(e *Entry) { e.What, e.Name, e.Answer, e.PID = "nothing", "click", 12080, 7 })
+	busy := ignored
+	busy.Mac = calmMac()
+	busy.Mac.Load = 48
+	run := slowKey(3200, func(e *Entry) {
+		e.What, e.Name, e.Answer, e.More, e.Wheels, e.PID = "nothing", "several", 3190, 47, 48, 7
+	})
+	drawn := slowKey(12000, func(e *Entry) { e.What, e.Name, e.Answer, e.Write = "nothing", "click", 1100, 10900 })
+	at := func(who, what string, ms float64) Entry {
+		return Entry{At: three.Add(-5 * time.Millisecond), From: who, PID: 7, Kind: KindSlow, What: what, Name: "x", Ms: ms, Mac: calmMac()}
+	}
+	minute := Entry{At: three.Add(time.Second), From: Window, PID: 7, Kind: KindMinute, Secs: 60, Times: map[string]Times{}}
+	for _, c := range []struct {
+		name  string
+		e     Entry
+		also  []Entry
+		cause Cause // "" when it's kept apart
+	}{
+		{"a click", ignored, nil, ""},
+		{"a click on a busy computer", busy, nil, ""},
+		{"a run of scrolling", run, nil, ""},
+		{"a click with the server slow", ignored, []Entry{at(Server, "lock", 11000)}, TheServer},
+		{"a click with the window slow", ignored, []Entry{at(Window, "update", 11000)}, InOut},
+		{"a run with the terminal not reading", run, []Entry{at(Window, "write", 3000)}, Terminal},
+		{"a click whose drawing the terminal took long over", drawn, nil, Terminal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var took Times
+			took.add(time.Duration(c.e.Ms) * time.Millisecond)
+			m := minute
+			m.Times = map[string]Times{"nothing": took}
+			r := NewReport(append(c.also, c.e, m), three.Add(-time.Hour), three.Add(time.Hour))
+			var waits []Moment
+			for _, e := range r.Episodes {
+				for _, m := range e.Moments {
+					if m.Ms == c.e.Ms {
+						waits = append(waits, m)
+					}
+				}
+			}
+			if c.cause == "" {
+				if len(waits) != 0 || len(r.Nothing) != 1 || r.Calm["nothing"].N != 1 || r.Calm[c.e.Name].N != 0 || !strings.HasPrefix(r.Nothing[0].Why, "the program showed nothing new for") {
+					t.Errorf("%+v, apart %+v, figures %+v", waits, r.Nothing, r.Calm)
+				}
+				return
+			}
+			if len(waits) != 1 || len(r.Nothing) != 0 || waits[0].What != c.e.Name || waits[0].Name != "" || waits[0].Cause != c.cause || r.Calm["nothing"].N != 0 || r.Calm[c.e.Name].N != 1 {
+				t.Errorf("%+v, apart %+v, figures %+v", waits, r.Nothing, r.Calm)
+			}
+		})
 	}
 }

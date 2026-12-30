@@ -64,6 +64,30 @@ func TestPerfSaysWhatWasSlowAndWhy(t *testing.T) {
 	}
 }
 
+func TestPerfSaysWhatItCountsApart(t *testing.T) {
+	now := time.Date(2026, 12, 23, 15, 2, 0, 0, time.UTC)
+	report := func(n int) string {
+		var out bytes.Buffer
+		r := perflog.Report{From: now, To: now, Window: true}
+		for i := range n {
+			r.Nothing = append(r.Nothing, perflog.Moment{Entry: perflog.Entry{At: now.Add(time.Duration(i) * time.Minute), Answer: float64(i+1) * 1500}})
+		}
+		printPerf(&out, r, now)
+		return out.String()
+	}
+	for n, want := range map[int]string{
+		1: "Counted apart: once the program showed nothing new for a second or more after a click or scrolling, the longest 1.5 s at 15:02.",
+		3: "Counted apart: 3 times the program showed nothing new for a second or more after a click or scrolling, the longest 4.5 s at 15:04.",
+	} {
+		if got := report(n); !strings.Contains(got, want) || !strings.Contains(got, "Nothing was slow.") {
+			t.Errorf("%d: %s", n, got)
+		}
+	}
+	if got := report(0); strings.Contains(got, "Counted apart") {
+		t.Error(got)
+	}
+}
+
 func TestPerfRefusesWhatItCantRead(t *testing.T) {
 	for _, args := range [][]string{{"lunch"}, {"--for", "x"}, {"--for"}, {"--days", "0"}, {"--days", "2", "15:00"}, {"--what"}, {"--json=1"}} {
 		var out, errs bytes.Buffer
