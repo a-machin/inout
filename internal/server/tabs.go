@@ -196,6 +196,7 @@ type Tabs struct {
 	mu        perflog.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
+	apart     *apart                     // the programs that say they're in a tab and run apart from it
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	// extraNotes is the tabs with notes open that restore ends, as their
@@ -212,6 +213,7 @@ type Tabs struct {
 	whenHeld   map[string]chan struct{} // closed when macOS holds up that tab's start, for startNext; under mu
 	floatLocks map[string]*floatLock    // per owner, held while OpenPin or OpenSpace finds or makes its float
 	notesMu    sync.Mutex               // held while a notes tab is found or opened
+	unpinned   []unpinned               // pins agents removed, oldest first (see takePin)
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -330,6 +332,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		wake:        make(chan struct{}, 1),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
+		apart:       loadApart(),
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
@@ -517,14 +520,20 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	// A Claude tab counts before its first hook too, and without any set up.
 	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
 	if !o.Unowned {
-		rec.OpenedBy = &store.Opener{Tab: opener}
-		if from.Record.Kind == agentKind {
-			rec.OpenedBy.Run = from.Record.Run
-		} else if c := from.Record.Claude; c != nil {
-			rec.OpenedBy.Session = c.ID
-		}
+		rec.OpenedBy = openerFor(from.Record)
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// openerFor is r's session as a tab it opens notes it.
+func openerFor(r store.TabRecord) *store.Opener {
+	by := &store.Opener{Tab: r.ID}
+	if r.Kind == agentKind {
+		by.Run = r.Run
+	} else if r.Claude != nil {
+		by.Session = r.Claude.ID
+	}
+	return by
 }
 
 // openingRecord is the record of the tab o asks for, in cwd, and the command
@@ -651,6 +660,12 @@ func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
+	return ts.newFloatShell(project, cwd, nil)
+}
+
+// newFloatShell is NewFloatShell for one a session opens: by, nil when it's
+// Ash, may type in it and close it.
+func (ts *Tabs) newFloatShell(project, cwd string, by *store.Opener) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -658,7 +673,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
-		ProjectID: project, FloatShell: true}, "", false)
+		ProjectID: project, FloatShell: true, OpenedBy: by}, "", false)
 	if err != nil {
 		return nil, err
 	}

@@ -269,12 +269,37 @@ func (s *Server) goAskComputer() {
 func (s *Server) showSide(light bool, id string, from *client) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
+	s.sideTo(light, from)
+	from.send(protocol.Message{Type: protocol.TypeThemeSide, ID: id, Light: s.themed.light})
+}
+
+// sideTo is showSide for window from, or none. The caller holds settingsMu.
+func (s *Server) sideTo(light bool, from *client) {
 	if set := s.tabs.cfg(); set.Theme.Pair() && s.themed.light != light {
 		s.themed.light, s.themed.turned = light, !s.themed.asked
 		s.saveSide()
 		s.useSettings(set, from, true)
 	}
-	from.send(protocol.Message{Type: protocol.TypeThemeSide, ID: id, Light: s.themed.light})
+}
+
+// turnSide shows the other side of a pair in every window, for an agent, and
+// says which that is.
+func (s *Server) turnSide() (string, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	set := s.tabs.cfg().Theme
+	if !set.Pair() {
+		return "", errors.New("the theme isn't one for light and one for dark, so there's no other side: the settings tool's theme setting changes it")
+	}
+	if _, err := theme.Load(s.themeDir(), set.For(!s.themed.light)); err != nil {
+		return "", errors.New("the other one can't be shown: " + setupfile.FileWhy(s.themeDir(), "theme", set.For(!s.themed.light), err))
+	}
+	s.sideTo(!s.themed.light, nil)
+	side := "dark"
+	if s.themed.light {
+		side = "light"
+	}
+	return "showing the " + side + " theme, " + set.For(s.themed.light) + ", until the computer next changes", nil
 }
 
 // checkThemes takes the theme again when a file in the themes folder changed.

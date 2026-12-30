@@ -34,7 +34,11 @@ func Share(files configfile.Folder, id string) ([]byte, error) {
 			own++
 		}
 	}
-	if own < 2 {
+	// One that extends InOut's own of the same name would extend this one,
+	// where it's read.
+	n := len(f.Layers)
+	itself := n > 1 && !f.Layers[n-2].Own && strings.TrimSuffix(f.Layers[n-2].Path, ".json") == id
+	if own < 2 && !itself {
 		return configfile.Edit(id+".json", f.Layers[len(f.Layers)-1].JSON, []configfile.Change{name}, nil)
 	}
 	is := "dark"

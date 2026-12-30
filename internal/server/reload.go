@@ -506,26 +506,51 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 
 // reload reloads one tab for a window and tells it how that went.
 func (c *client) reload(id string) {
-	name := id
-	if tab := c.srv.tabs.Get(id); tab != nil {
-		name = tab.Record.Name
-	}
-	outcome, err := c.srv.tabs.Reload(id)
-	switch {
-	case err != nil:
-		c.send(protocol.Message{Type: protocol.TypeError, Tab: id, Text: "Couldn't reload " + name + ": " + err.Error()})
-	case outcome == Unsent:
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first"})
-	case outcome == Swapped:
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Reloaded " + name + " - it kept running"})
-	default:
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Started " + name + "'s program again on this build"})
-	}
+	c.sayHow(id, func() (string, error) { return c.srv.reloadSaid(id) })
 }
 
 // reloadAll reloads every tab for a window and tells it how that went.
 func (c *client) reloadAll() {
-	split := c.srv.tabs.ReloadAll()
+	c.sayHow("", func() (string, error) {
+		said, failed := c.srv.reloadAllSaid()
+		if failed {
+			return "", errors.New(said)
+		}
+		return said, nil
+	})
+}
+
+func (c *client) sayHow(tab string, do func() (string, error)) {
+	said, err := do()
+	if err != nil {
+		c.send(protocol.Message{Type: protocol.TypeError, Tab: tab, Text: upperFirst(err.Error())})
+		return
+	}
+	c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: said})
+}
+
+// reloadSaid reloads tab id and says how that went.
+func (s *Server) reloadSaid(id string) (string, error) {
+	name := id
+	if tab := s.tabs.Get(id); tab != nil {
+		name = tab.Record.Name
+	}
+	outcome, err := s.tabs.Reload(id)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("couldn't reload %s: %w", name, err)
+	case outcome == Unsent:
+		return "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first", nil
+	case outcome == Swapped:
+		return "Reloaded " + name + " - it kept running", nil
+	}
+	return "Started " + name + "'s program again on this build", nil
+}
+
+// reloadAllSaid reloads every tab and says how that went, and whether any
+// couldn't be.
+func (s *Server) reloadAllSaid() (said string, failed bool) {
+	split := s.tabs.ReloadAll()
 	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
 		text += " (" + strconv.Itoa(split.Restarted) + " started their program again)"
@@ -534,11 +559,9 @@ func (c *client) reloadAll() {
 		text += ". " + strconv.Itoa(n) + " with something half written kept the old program"
 	}
 	if n := len(split.Failed); n > 0 {
-		text += " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0]
-		c.send(protocol.Message{Type: protocol.TypeError, Text: text})
-		return
+		return text + " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0], true
 	}
-	c.send(protocol.Message{Type: protocol.TypeInfo, Text: text})
+	return text, false
 }
 
 func plural(n int, what string) string {

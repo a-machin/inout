@@ -64,6 +64,8 @@ label = "all notes"
 [[commands]]
 id = "notes.line"
 title = "Add a line to this tab's notes"
+agents = true
+agentsText = "the line to add"
 
 [[keys]]
 key = "prefix E"

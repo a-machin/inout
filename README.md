@@ -18,7 +18,7 @@ For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/i
 
 InOut's own yes/no questions (quitting, reloading, closing a tab from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. One that an agent's command asks takes a key only once you've typed nothing for a second, and says so until then, so the `y` of a word you were typing isn't a yes. What you type meanwhile goes nowhere, and a paste never answers. A click on either answer gives it, and one outside the box says no.
 
-Reloading a tab moves it to the new build. Press the prefix then `L`, or take "Reload tab" or "Reload all tabs" in the palette. It always asks first.
+Reloading a tab moves it to the new build. Press the prefix then `L`, take "Reload tab" or "Reload all tabs" in the palette, or ask an agent to. It always asks first.
 
 - **What happens:** the small process that keeps the tab's program running (its holder) is swapped for the new build, and the program carries on.
 - **A forum, board or notes tab** is InOut's own program, so that starts again too, unless something is half written in it.
@@ -602,6 +602,8 @@ To keep some text from a tab where you can find it again, select it in copy mode
 
 The prefix then `P` (or "Pins" in the palette) opens the tab's pins in a pop-up at the top of the terminal: newest first, each with its time, its first line and how many more lines it has. The arrows (or `j`/`k` with vim on) move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens in the float of its tab's project (the global float for a tab in none), under the shells, as a tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that tab. Closing it doesn't ask, since it only shows the pin, which stays in the list. Pins are kept with the tab across restarts and go when the tab closes.
 
+A session can use its own tab's pins too, so you can say "pin that plan to this session". The harness and main agents can use any tab's. When a session opens a pin, it's added to the float without bringing it up. The last 20 that sessions removed can be put back, until InOut restarts.
+
 ## Copy mode and scrolling back
 
 The wheel scrolls back through a tab's history. Copy mode freezes the view and moves a cursor through it.
@@ -686,7 +688,7 @@ After going to what needs you, the bottom bar offers the way back to where you s
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
-When Claude's sign-in expires every session stops, each at its next request. InOut says so once for all of them: a toast, one notification half a minute after the first ("Signed out: 6 sessions stopped so far. Type /login in one, then "Carry on stopped sessions" in the palette") and one row in Notifications, which opens the first that stopped. Type `/login` in any one session, then pick "Carry on stopped sessions" in the palette. It types "carry on" into every session that stopped for this, in every project, main agents included, and says how many. One where something is half typed, or that isn't at its prompt box, is left alone and named, with its project when another session has the same name. The palette only has it while there are some.
+When Claude's sign-in expires every session stops, each at its next request. InOut says so once for all of them: a toast, one notification half a minute after the first ("Signed out: 6 sessions stopped so far. Type /login in one, then "Carry on stopped sessions" in the palette") and one row in Notifications, which opens the first that stopped. Type `/login` in any one session, then pick "Carry on stopped sessions" in the palette, or ask a session that's working to do it and press `y` when InOut asks. It types "carry on" into every session that stopped for this, in every project, main agents included, and says how many. One where something is half typed, or that isn't at its prompt box, is left alone and named, with its project when another session has the same name. The palette only has it while there are some.
 
 A usage limit is said once too, with when it lifts: "Usage limit until 6:30pm: 8 sessions stopped so far. They should carry on by themselves then". Claude Code starts them again itself, usually within two minutes. It doesn't for one that was restarted while it waited. Any still stopped three minutes after the limit lifts are said as that in Notifications, and "Carry on stopped sessions" starts them.
 
@@ -923,7 +925,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |
 | `inout tab reopen [<n or id>]` | Reopens one: the last, or the one with that number or id |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
-| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
+| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act resize-pane 4 --side wider`, `inout act fold kitchen-timer`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout settings [--project <project>] [<name> [<value>]]` | Lists InOut's settings or a project's, or changes one as an agent does when you ask it to: `inout settings theme nord`, `inout settings --project this about "Rings when the eggs are done."`. `--clear` takes one out so its default counts, `--if-empty` leaves one a project has, `--changes` lists the last changes, and `--undo <id>` puts one back (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
 | `inout notes-path` | Prints this tab's notes file (under `.nvim/fterm/notes/` in the repo), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
@@ -950,17 +952,19 @@ Which tabs a session may touch:
 | `session_open` | anyone | Opens one of those again in a tab, when you ask |
 | `notifications_list` | anyone | Reads your notifications |
 | `agents_list` | anyone | The agents a session can be started on, with their models |
+| `pins` | anyone; harness and main agents for any tab | Lists, adds, opens, removes and restores a tab's pins |
 | `goto_tab` | anyone | Takes your window to a tab, when you ask |
-| `run_action` | anyone | Runs one of InOut's own actions by name, when you ask, as `inout act` does |
+| `run_action` | anyone | Runs one of InOut's own actions, or a plugin's command, by name, when you ask, as `inout act` does |
 | `notes_path` | anyone | The path of its tab's notes file |
 | `start_session` | anyone | Starts a session in a role under the caller, on Claude or another agent, in its project, with a first prompt, key and title, in a folder or a new git worktree |
 | `forum_post`, `forum_read` | anyone | Posts to the project's forum, or to another project's when it's named, which goes to that project's main agent. A post has a one-line `summary` for you, and `needsUser` when you have something to do. `later` names those in `affects` with nothing to do about it now: they aren't woken, and get it at their next turn, or after 45 minutes without one (on low token use, only at their next turn). Reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
-| `board_add`, `board_list`, `board_update` | anyone in a project | Adds, lists and changes cards on the project's board, or on another project's of the same repo when it's named |
+| `board_add`, `board_list`, `board_update` | anyone in a project; harness, by naming one | Adds, lists and changes cards on the repo's board: move, edit, take, leave, clear notes. An archived project's cards can be listed. Deleting a card, bringing one back for 30 days (yours too) and moving one to another project are for the harness and main agents, or the session that added it |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state, and whether each session is finished, what's left in it if not, and the memory closing it frees; a repo's main agent gets the repo's other projects too |
 | `project_set_repo` | harness, main agent; anyone else once you say yes | Sets which repo a project is under in column 1, when you say which |
 | `settings` | any session for InOut's own and its own project's; harness, main agents for any project's; the rest may read those, and you're asked before they change one | Lists settings, sets one or takes it out, lists the last changes and undoes one. A few ask you first (see [Asking an agent to change a setting](#asking-an-agent-to-change-a-setting)) |
+| `themes` | anyone | Lists themes, makes one, changes, renames or deletes one of yours, and undoes any of that |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness; anyone else once you say yes | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
@@ -972,6 +976,14 @@ Which tabs a session may touch:
 | `harness_history` | harness | Searches its earlier conversations |
 | `open_side_view`, `close_side_view` | anyone in a tab column 2 lists | Opens a read-only view beside the session from some text or a file (up to 256 KB), or replaces the one there; closes it |
 
+### Which tab a program is in
+
+A program says which tab it's in with `INOUT_TAB_ID`, which it could set to any tab's. So InOut checks each call against the program that made it, and a session can't pass itself off as another. One that runs in another tab is refused.
+
+Sometimes InOut can't tell, as with a Claude inside tmux or `screen`, which run their programs apart from the tab. It then asks you, once for each program, whether it's in that tab. Until you say yes it's refused, and a Claude is told why at its next prompt. After a yes it works as it would in the tab: its state shows, and your answers and forum posts reach it. That lasts until the program ends, through a restart of InOut too. A no lasts as long.
+
+`inout tab closed` and `inout tab reopen` go by the same check. In a shell of yours they cover every tab that closed, as they do for the harness and main agents. For any other session they cover the tabs it opened and those of its own project or repo.
+
 ### What main agents can do to your tabs
 
 The main harness and every main agent (a project's, a repo's or a standing project's) can read, type into, close, move, rename and flag any tab, in any project and at the top level, shells included. So "restart the stalled sessions" or "close the finished ones" works whoever opened them. Every other session, and a Claude in a float, only touches tabs it opened, or asks you first.
@@ -979,6 +991,8 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 ### What any other session asks you first
 
 You needn't go to a main agent to have something done. Ask whichever session you're in to make, archive or restore a project, set its repo or settings, give a repo a main agent, add a role, start a project's main agent, or move, rename, close or flag a tab it didn't open. InOut puts the question up in its window, such as "Archive the project Kitchen timer?" with the sessions that would close, and nothing happens until you press `y`. What wouldn't work anyway is refused without asking you, and so is everything while no InOut window is open. Typing into a tab it didn't open stays with main agents.
+
+Reloading a tab or all of them, and carrying on the sessions a failed sign-in or a usage limit stopped, are asked about whoever wants them, main agents and the harness included.
 
 ### How main agents do it
 
@@ -995,7 +1009,7 @@ InOut knows a main agent by its own record of the tab, and checks that the call 
 
 ## Plugins
 
-`inout plugin install <folder>` links a plugin's folder into InOut and runs its build. `inout plugin install <git url>@<tag>` clones that tag instead (there is no "latest", so a tag is always needed; `git@host:repo.git@v0.1.0` works), builds it in a temporary folder and only then moves it into place. Either way it shows what the plugin asks to do, the keys it wants and the build command it will run, then InOut's window asks whether to install it, and nothing else can say yes for you: not an agent, and not `--yes`, which only skips the questions about keys. With no InOut window open it asks in the terminal instead, if that isn't one of InOut's tabs, and with `--yes` it stops there. Installing a plugin that's already installed updates it: it asks only about permissions it wasn't granted before, and about a different source if the folder or URL has changed. A build that fails records nothing and prints the build's output.
+`inout plugin install <folder>` links a plugin's folder into InOut and runs its build. `inout plugin install <git url>@<tag>` clones that tag instead (there is no "latest", so a tag is always needed; `git@host:repo.git@v0.1.0` works), builds it in a temporary folder and only then moves it into place. Either way it shows what the plugin asks to do, the keys it wants and the build command it will run, then InOut's window asks whether to install it, and nothing else can say yes for you: not an agent, and not `--yes`, which only skips the questions about keys. With no InOut window open it asks in the terminal instead, if that isn't one of InOut's tabs, and with `--yes` it stops there. Installing a plugin that's already installed updates it: it asks only about permissions it wasn't granted before, commands it newly says agents may run without asking you, a different source if the folder or URL has changed, and turning it on when it's off. A build that fails records nothing and prints the build's output.
 
 **Permissions are not a sandbox.** They limit what a plugin does through InOut, not what it can do on your Mac. A plugin is an ordinary program running as you, so it can read your files, use the network and run anything, InOut's own commands included. Installing one means trusting its code the way you would any program's.
 
@@ -1024,7 +1038,11 @@ If a key the plugin wants is already taken, by InOut or by a plugin installed ea
 
 A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A plugin's keys are changed in Settings, under Keys, like InOut's own. In `settings.json` a command's id is its name in `keys` (`{"tally.reset": "ctrl+shift+r"}`, or `""` for none). When two plugins want the same key, the one installed first has it, after your `keys` setting is applied: moving the first one's command to another key frees it for the second. A plugin's direct key always has ctrl, alt or cmd in it, so a plugin never takes ordinary typing. A plugin's panel opens as a float over the terminal and takes every key but the window's own while it's up, Esc included. A plugin's badges show at the right of its sessions' rows in column 2, and its text and counts at the right of the bottom bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the bottom bar says so once.
 
-InOut can also carry built-in plugins, compiled into `inout` and run as `inout builtin <id>`. They're granted their permissions without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`.
+InOut can also carry built-in plugins, compiled into `inout` and run as `inout builtin <id>`. They're granted their permissions without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off.
+
+`inout plugin off <id>` turns any plugin off and `inout plugin on <id>` turns it on again. Its settings and data stay. When a session runs either, InOut's window asks you first.
+
+You can ask an agent to run a plugin's command ("which links has this session printed?"). InOut's window asks you each time, unless the plugin marks the command as one agents may run. Installing or updating the plugin says which those are and asks. An agent reads a list as text, without opening it in your window, and choosing a row in it always asks.
 
 What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` (so a dotfiles repo can carry them). The plugin folders and data are under `~/.local/share/inout/` in `plugins/` and `plugin-data/`, and each plugin's log is `plugin-<id>.log` there. Writing a plugin is covered in `docs/plugins.md`, with `plugins/tally/` as the example.
 
@@ -1286,6 +1304,10 @@ Each change is written to `settings.json` straight away and applied in every win
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
 These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+
+"Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
+
+"Make me a warmer Nord" works too. An agent can make a theme from another, and change, rename or delete one of yours, with the `themes` tool. Each can be undone, InOut's own themes never change, and you aren't asked first. "Show me the light one" flips a light and dark pair until the computer next changes.
 
 A list or a table, such as `edit` or `keys`, is given whole, so an agent reads what's there first. A value that looks like a password or key isn't shown to the agent, and changing one can't be undone, which the box says.
 

@@ -478,7 +478,7 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
 		project = t.Record.ProjectID
 	}
-	choice, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
+	choice, err := s.chooseForAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +511,10 @@ func startableRole(name string) (roles.Role, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return roles.Role{}, fmt.Errorf("no role %s", name)
 	}
-	return role, err
+	if err != nil {
+		return roles.Role{}, errors.New(roleWhy(name, err))
+	}
+	return role, nil
 }
 
 // openSession opens a session started as role from tab caller, on o.Choice, or

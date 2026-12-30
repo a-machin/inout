@@ -820,7 +820,7 @@ func loadRole(role string) (roles.Role, bool) {
 	}
 	r, err := roles.Load(paths.Roles(), role)
 	if err != nil {
-		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %v", role, err)
+		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %s", role, roleWhy(role, err))
 		return roles.Role{}, false
 	}
 	return r, true
