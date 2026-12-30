@@ -13,7 +13,17 @@ var (
 	notYet      = regexp.MustCompile(`(?i)\b(not|yet|until|once|when|if|before|unless|still|waiting|needs? to be|to be|nobody|nothing|isn't|hasn't|haven't|wasn't|can't)\b|\?`)
 	// How a decision's first sentence says that nothing is decided yet. "Not"
 	// alone doesn't: "Green, not blue" is an answer.
-	putOff      = regexp.MustCompile(`(?i)\b((ask|asking|check with|checking with) (the user|him|her|them|A|again|tomorrow|later|first)|tomorrow|later|pending|undecided|deferr(ed|ing)|defer|put(ting)? (it|this|that) off|no decision|nothing (is )?decided|(not|isn't|hasn't been|haven't|nobody has) (yet )?(decided|settled|agreed|sure)|not yet|(leave|leaving|left|keep|keeping|stays?|still|is|remains) (\w+ )?(open|waiting|undecided)|waiting (for|on)|(his|her|their|the user's|A's) (call|pick|choice)|up to (the user|him|her|them|A))\b|\?`)
+	putOff = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+		`(I'll|I will|we'll|we will|I'd|going to|let me|let's|must|should|need to|have to) (ask|check with)`,
+		`decision: (ask|check with)`, `(ask|asking|check with|checking with) (the user|him|her|them|(?-i:A)|again|tomorrow|later|first)`,
+		`tomorrow|(for|until|till|decide|settle) later|later on|pending|on hold|undecided|defer(red|ring)?|put(ting)? (it|this|that) off`,
+		`no decision|nothing (is )?decided|(can't|cannot|couldn't|won't) (be )?(decide|decided|settle|settled|say)`,
+		`(not|isn't|hasn't been|haven't|hasn't|nobody has) (yet )?(decided|settled|agreed|answered|sure)|not yet`,
+		`(leave|leaving|left|keep|keeping|stays?|still|is|remains) (\w+ )?(open|waiting|undecided)|waiting (for|on)`,
+		`(the user|(?-i:A)|he|she|they) (has to|have to|needs to|need to|must|should|will|is to) (decide|answer|choose|pick|say)`,
+		`(until|without) (the user|(?-i:A)|he|she|they|him|her)`,
+		`(his|her|their|the user's|A's) (call|pick|choice)|up to (the user|him|her|them|(?-i:A))`,
+	}, "|") + `)\b|\?`)
 	sentenceEnd = regexp.MustCompile(`[.!]\s|\n`)
 )
 

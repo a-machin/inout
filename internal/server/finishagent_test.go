@@ -265,6 +265,20 @@ func TestACarryOnThatCantBeTypedIsSaid(t *testing.T) {
 	})
 }
 
+// One that's busy with something else when it's to be told to carry on is told
+// once that is over, as he has given it nothing since.
+func TestCarryOnWaitsOutAnotherTurn(t *testing.T) {
+	srv, ts, dir, id := toldCodex(t)
+	srv.finishUndo()
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Entered = false })
+	if srv.finishType(id) {
+		t.Fatal("it was typed to while it worked")
+	}
+	saidIs(t, ts, id, true, claude.Working)
+	signals(t, dir, id, "state=done")
+	eventually(t, busy, "it to carry on", func() bool { return strings.Contains(typedAt(dir, id), finishUndoText) })
+}
+
 // Nothing goes in after an old prompt A has just brought back, nor while the
 // agent may still be drawing what his last key did.
 func TestFinishUpWaitsForAKeyInAnotherAgent(t *testing.T) {

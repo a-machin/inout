@@ -154,7 +154,7 @@ func (s *Server) finishType(tab string) bool {
 			now := s.tabs.Get(tab)
 			switch {
 			case now == nil || f.row(tab) != nil || now.Entered.After(began):
-			case passes && later.look:
+			case passes: // it's told in a moment, or as the turn that's on ends
 				f.on[tab] = ""
 			default:
 				untold = s.whichTab(now.Record) + " couldn't be told to carry on: " + err.Error()
