@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -165,7 +167,8 @@ func Words(n, of int, others []string, dir, branch string) string {
 		"Keep to your own way, don't wait for them, and don't read or merge their branches.\n"+
 		"Work in %s, on branch %s. Commit there as you finish. Don't merge, push or install.\n"+
 		"End with a reply that says in a few lines what you did, and what's good and bad about going this way. "+
-		"If there's something to look at, start that reply with a picture of it in plain text, in a code block at most %d characters wide and %d lines high.",
+		"If there's something to look at, start that reply with a picture of it in plain text, in a code block at most %d characters wide and %d lines high. "+
+		"If one command run in your folder shows it for real, make the last line Run: and that command.",
 		n, of, who, strings.Join(others, "; "), dir, branch, PictureW, PictureH)
 }
 
@@ -202,6 +205,73 @@ func Picture(reply string) (picture []string, rest string) {
 		}
 	}
 	return nil, strings.TrimSpace(reply)
+}
+
+// maxRun is the longest command a card shows and a shell has typed in it.
+const maxRun = 200
+
+// runLine is a line that gives the command, which may be in bold.
+var runLine = regexp.MustCompile(`^(\*\*|__)?Run:(?:\*\*|__)?[ ]*(.*)$`)
+
+// Run takes the last line that starts with Run: out of reply: the one command
+// that shows what the go made, "" for none. One in a code block isn't it. One
+// that isn't Typable, or that has words after a command in backticks, stays
+// where it is, as what's shown and typed is never something else than was
+// written.
+// It goes by reply as it was written, so before Plain.
+func Run(reply string) (command, rest string) {
+	lines := strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n")
+	fence, fenced := "", make([]bool, len(lines))
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		fenced[i] = fence != ""
+		if fence == "" {
+			fence = fenceOf(t)
+		} else if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
+			fence = ""
+		}
+	}
+	for i, line := range slices.Backward(lines) {
+		if fenced[i] {
+			continue
+		}
+		m := runLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		command = strings.TrimSpace(m[2])
+		if m[1] != "" {
+			command = strings.TrimSpace(strings.TrimSuffix(command, m[1])) // it was all in bold
+		}
+		if n := len(command); n > 2 && command[0] == '`' && strings.IndexByte(command[1:], '`') == n-2 {
+			command = strings.TrimSpace(command[1 : n-1])
+		}
+		if strings.EqualFold(strings.TrimSuffix(command, "."), "none") {
+			command = ""
+		}
+		if command != "" && (command[0] == '`' || !Typable(command)) {
+			return "", strings.TrimSpace(reply)
+		}
+		return command, strings.TrimSpace(strings.Join(slices.Delete(lines, i, i+1), "\n"))
+	}
+	return "", strings.TrimSpace(reply)
+}
+
+// misread is what makes a shell run something else than a line reads as: a !, or
+// a ^ in front, takes a line from its history, and so do fc and zsh's r, and
+// what's after a # is a comment to the reader and in a script, but not at zsh's
+// prompt.
+var misread = regexp.MustCompile("!|^\\^|(^|[\\s;&|(){}<>`])#|(^|[^\\w./=:@%+-])(r|fc)($|[^\\w./=:@%+-])")
+
+// Typable reports whether command can be shown and typed in a shell as it is.
+// A session wrote it, so what the user reads has to be what their enter runs.
+// Only the characters of a plain keyboard are let through, which leaves out all
+// that could enter it, act on the terminal, or draw as nothing or as something
+// else, and nothing that's misread. What a program it names then does isn't
+// looked at.
+func Typable(command string) bool {
+	return command != "" && len(command) <= maxRun && command == strings.TrimSpace(command) &&
+		!strings.ContainsFunc(command, func(r rune) bool { return r < ' ' || r > '~' }) && !misread.MatchString(command)
 }
 
 // fenceOf is the run of ` or ~ that line opens a code block with, "" for none.

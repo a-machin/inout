@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -36,9 +37,48 @@ type Entry struct {
 	// Folder is where it runs, inside the checkout unless it's a full path.
 	Folder string `json:"folder,omitempty"`
 	// Port is where it answers once it's up, 0 for a program that has none.
+	// With PerWorktree it's the first of the Ports they're given.
 	Port int `json:"port,omitempty"`
 	// URL is its address, when that isn't http://localhost:<port>.
 	URL string `json:"url,omitempty"`
+	// PerWorktree is that each checkout of the repo has one of its own, on a
+	// port of its own, which goes in place of PortMark in Command and URL.
+	PerWorktree bool `json:"perWorktree,omitempty"`
+}
+
+const (
+	// PortMark is where a server's port goes, for one with PerWorktree.
+	PortMark = "{port}"
+	// Ports is how many ports from its own up an entry with PerWorktree may use.
+	Ports = 20
+)
+
+// ForPort is e as it runs on port: with PortMark filled in, and PORT set for it.
+func (e Entry) ForPort(port int) Entry {
+	n := strconv.Itoa(port)
+	command := []string{"env", "PORT=" + n}
+	for _, w := range e.Command {
+		command = append(command, strings.ReplaceAll(w, PortMark, n))
+	}
+	e.Command, e.Port, e.URL = command, port, strings.ReplaceAll(e.URL, PortMark, n)
+	return e
+}
+
+// InRange is whether port is one e may be given.
+func (e Entry) InRange(port int) bool { return port >= e.Port && port < e.Port+Ports }
+
+// SaysPort is whether e's command has PortMark in it.
+func (e Entry) SaysPort() bool {
+	return slices.ContainsFunc(e.Command, func(w string) bool { return strings.Contains(w, PortMark) })
+}
+
+// CheckNew is Check for an entry that's being put on the list. A list that has
+// the words already is still read.
+func (e Entry) CheckNew() error {
+	if !e.PerWorktree && (e.SaysPort() || strings.Contains(e.URL, PortMark)) {
+		return fmt.Errorf("%s says %s, which InOut fills in only for a server with --per-worktree", e.Name, PortMark)
+	}
+	return e.Check()
 }
 
 var names = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
@@ -67,6 +107,19 @@ func (e Entry) Check() error {
 	}
 	if e.Port < 0 || e.Port > 65535 {
 		return fmt.Errorf("%s's port is a number from 1 to 65535", e.Name)
+	}
+	switch {
+	case e.PerWorktree && e.Port == 0:
+		return fmt.Errorf("%s needs a port, the first of the %d that InOut gives out to its worktrees", e.Name, Ports)
+	case e.PerWorktree && e.Port+Ports-1 > 65535:
+		return fmt.Errorf("%s's port is too high: InOut gives out the %d from it up", e.Name, Ports)
+	case e.PerWorktree && filepath.IsAbs(e.Folder):
+		return fmt.Errorf("%s's folder has to be one in the checkout, as each worktree runs its own", e.Name)
+	case e.PerWorktree && e.URL != "" && !strings.Contains(e.URL, PortMark):
+		return fmt.Errorf("%s's url needs %s in it, as each worktree's has a port of its own", e.Name, PortMark)
+	}
+	if e.PerWorktree {
+		e.URL = strings.ReplaceAll(e.URL, PortMark, strconv.Itoa(e.Port))
 	}
 	if e.URL != "" {
 		u, err := url.Parse(e.URL)

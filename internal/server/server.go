@@ -483,6 +483,7 @@ type Server struct {
 	// notification centre.
 	history *history
 
+	programs *programWatch // how many each tab has (runaway.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -712,6 +713,16 @@ type tabInput struct {
 	// Only the goroutine touches these.
 	term       *term.Term // the Term the size is for
 	cols, rows int        // 0×0 for a Term not yet sized: Attach sizes only the emulator, not the pty
+	quiet      time.Time  // keys and pastes from before this are dropped (typeAtPrompt)
+	saidQuiet  bool       // the user has been told so
+}
+
+// waitFrom drops keys and pastes from before readWait after at. It never ends a
+// wait sooner: a key that was held up may be older than the wait it's in.
+func (in *tabInput) waitFrom(at time.Time) {
+	if until := at.Add(readWait); until.After(in.quiet) {
+		in.quiet = until
+	}
 }
 
 // newServer makes the server for tabs. build is the server's build, told to
@@ -737,6 +748,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		programs:       newProgramWatch(),
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
 		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
 		history:        newHistory(paths.Notifications()),
@@ -1539,7 +1551,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)

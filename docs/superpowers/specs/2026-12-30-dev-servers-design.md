@@ -98,7 +98,8 @@ SERVERS 2
 
 ## Not in stage 1
 
-- **Stage 2:** one server for each worktree, for entries marked so, with InOut handing out the ports. `inout wait server web`. Enter on a server's row goes to its tab, and restart and stop from the row.
+- **Stage 2:** one server for each worktree: `2026-12-31-dev-servers-per-worktree-design.md`.
+- **Not planned yet:** `inout wait server web`. Enter on a server's row goes to its tab, and restart and stop from the row.
 - **Stage 3:** a session about to run a listed command itself is told of the one that's there.
 
 ## Our calls

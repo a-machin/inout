@@ -332,6 +332,9 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
 			continue
 		}
+		if r, _ := m.runaway(); a == keys.StopPrograms && r.Stop == "" {
+			continue
+		}
 		stopped := 0
 		if a == keys.CarryOn {
 			if stopped = m.toCarryOn(); stopped == 0 {
@@ -350,6 +353,12 @@ func (m *Model) paletteResults() []palItem {
 			}
 		}
 		score := fuzzy(q, a.Label())
+		if a == keys.Return {
+			if p, _ := m.backToGoes(); p != nil {
+				finish = "Back to comparing the ways a job was tried"
+				score = max(score, fuzzy(q, finish))
+			}
+		}
 		for _, was := range a.OldLabels() {
 			score = max(score, fuzzy(q, was))
 		}

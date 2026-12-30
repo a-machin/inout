@@ -349,7 +349,8 @@ func (m *Model) inFloat(id string) bool {
 	return f != nil && id != "" && f.Tab() == id
 }
 
-// goToNeedsYou goes to the toast's tab while one is drawn, else (with the list
+// goToNeedsYou goes to a tab with too many programs, as that can stop the
+// others, else to the toast's tab while one is drawn, else (with the list
 // showing, which hides the toast) to the top unread row of its NEEDS YOU, else
 // to the next tab waiting on A, longest first, going round from the one A is
 // on: the one the open float shows, else the one the terminal shows. From a tab
@@ -364,10 +365,14 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 // them and no run of hops has kept it already.
 func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
+	onGo, _ := m.backToGoes()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := goes()
 	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
+	}
+	if p, _ := m.backToGoes(); p != nil && onGo == nil {
+		m.goesBack = nil // back is to where this started, not to a card from before
 	}
 	return cmd
 }
@@ -385,7 +390,7 @@ func (m *Model) here() string {
 	return here
 }
 
-// goBack returns to where going to what needs A started.
+// goBackFromReview returns to where going to what needs A started.
 func (m *Model) goBackFromReview() tea.Cmd {
 	id := m.reviewFrom
 	m.reviewFrom = ""
@@ -400,6 +405,9 @@ func (m *Model) goBackFromReview() tea.Cmd {
 
 func (m *Model) nextNeedsYou() tea.Cmd {
 	here := m.here()
+	if r, ok := m.runaway(); ok && r.next(here) != "" {
+		return m.goToWaitingTab(r.next(here))
+	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
