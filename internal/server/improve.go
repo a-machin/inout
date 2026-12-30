@@ -349,14 +349,14 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 }
 
 // closeImprover closes a finished run's session, unless it's doing something
-// or a window is on it. It can be reopened from the tab history.
+// or a window is on it. One that low token use ended is asleep, and closes too. It can be reopened from the tab history.
 func (s *Server) closeImprover(id string) {
 	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
 	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 || s.shownInWindow(id) {
 		return
 	}
-	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou || c.State == claude.Error || c.State == claude.Paused) {
+	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou || c.State == claude.Error || c.State == claude.Paused && !tab.Record.Asleep) {
 		return
 	}
 	s.tabs.Close(id)
