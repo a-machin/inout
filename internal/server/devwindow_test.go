@@ -219,6 +219,7 @@ func TestOnlyItsOwnProgramIsEndedByProcessID(t *testing.T) {
 		"InOut's own":      func(r *devRun) { r.PID, r.Began = os.Getpid(), startedAt(os.Getpid()) },
 		"its holder":       func(r *devRun) { r.PID = proc.Parent(r.PID); r.Began = startedAt(r.PID) },
 		"another's folder": func(r *devRun) { r.Dir = w.dir },
+		"gone":             func(r *devRun) { r.PID = 999999 },
 		"process 1":        func(r *devRun) { r.PID = 1 },
 	} {
 		w.srv.dev.change(func(d *devSaved) {
@@ -270,6 +271,10 @@ func TestAServerThatEndedOutOfReachCanBeStarted(t *testing.T) {
 	r := w.lose()
 	syscall.Kill(r.PID, syscall.SIGKILL)
 	eventually(t, busy, "it to end", func() bool { return !lostRuns(r) })
+	holder, runs, known := heldNow(r.Tab)
+	if runs || !known {
+		t.Fatalf("holder %d still runs something: %v, %v", holder, runs, known)
+	}
 	if got := w.must("dev-get", w.a, devArgs{Name: "web"}); got.State != devStopped || !strings.Contains(got.Text, "while InOut couldn't reach it") {
 		t.Errorf("says %q", got.Text)
 	}
@@ -312,5 +317,41 @@ func TestAListChangedDuringTheQuestionRunsNothing(t *testing.T) {
 	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "y"})
 	if m := win.next("a refusal", isType(protocol.TypeError)); !strings.Contains(m.Text, "changed while") || w.shared().Tab != was.Tab {
 		t.Errorf("told %q", m.Text)
+	}
+}
+
+// So too with a holder that's stuck, which goes with it.
+func TestAStuckHolderWithNothingToHoldGoes(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	r := w.lose()
+	holder, runs, _ := heldNow(r.Tab)
+	if !runs || holder != proc.Parent(r.PID) {
+		t.Fatalf("holder %d, running %v", holder, runs)
+	}
+	syscall.Kill(holder, syscall.SIGSTOP)
+	syscall.Kill(r.PID, syscall.SIGKILL)
+	eventually(t, busy, "it to end", func() bool { return !lostRuns(r) })
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	eventually(t, busy, "the holder to go", func() bool { return !holds(holder, r.Tab) })
+}
+
+// A press that does nothing as another window is being asked says so.
+func TestARowInUseInAnotherWindowSaysSo(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	win, other := w.window(), w.window()
+	win.send(protocol.Message{Type: protocol.TypeDevServer, Op: "dev-stop", Project: w.project, Name: "web"})
+	q := win.next("the question", func(m protocol.Message) bool { return m.Type == protocol.TypeAsk && m.Open })
+	if asked, told := w.press(other, "dev-stop", "web", "y"); asked != "" || !strings.Contains(told, "open in a window") {
+		t.Errorf("asked %q, told %q", asked, told)
+	}
+	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "n"})
+	eventually(t, busy, "the row to be free", func() bool { _, on := w.srv.rowsBusy.Load(devKey(w.project, "web")); return !on })
+	if _, told := w.press(other, "dev-stop", "web", "y"); told != "web has stopped." {
+		t.Errorf("after a no: %q", told)
 	}
 }

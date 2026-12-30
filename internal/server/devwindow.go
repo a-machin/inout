@@ -5,9 +5,11 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +30,13 @@ var rowAgain = 3 * time.Second
 // itself once it's told to, as a holder gives any program.
 var lostKillAfter = 3 * time.Second
 
+// rowDoing is what a server's row was last asked for: in which window, and
+// whether to stop it.
+type rowDoing struct {
+	in   *client
+	stop bool
+}
+
 // devServer does what the user asked in window c of a dev server, and is what
 // to tell them. What needs their yes is asked in that window alone.
 func (c *client) devServer(m protocol.Message) (string, error) {
@@ -39,9 +48,12 @@ func (c *client) devServer(m protocol.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	one := devKey(a.project, a.key)
-	if _, busy := c.srv.rowsBusy.LoadOrStore(one, true); busy {
-		return "", nil // what they asked of it is still going, or a question is up
+	one, now := devKey(a.project, a.key), rowDoing{c, m.Op == "dev-stop"}
+	if was, busy := c.srv.rowsBusy.LoadOrStore(one, now); busy {
+		if was == now {
+			return "", nil // pressed twice
+		}
+		return "", fmt.Errorf("%s is still being stopped or started, or a question about it is open in a window, so nothing was done", a.Name)
 	}
 	defer c.srv.rowsBusy.Delete(one)
 	if r, had := c.srv.dev.run(a.project, a.key); m.Op == "dev-restart" && had && c.srv.devLive(r) && time.Since(time.Unix(r.At, 0)) < rowAgain {
@@ -176,18 +188,58 @@ func (s *Server) endLost(a devAsk, r devRun, why string) error {
 }
 
 // forgetDeadLost closes the tabs of project's servers that are out of reach and
-// whose programs have ended since, so that they can be started again.
+// whose programs have ended since, so that they can be started again. What was
+// noted of a program can be wrong, so the system is asked what holds its tab.
 func (s *Server) forgetDeadLost(project string) {
+	dead := func(r devRun) bool {
+		return r.PID > 1 && r.Began != 0 && s.devLive(r) && s.tabs.isHeldAside(r.Tab) && !lostRuns(r)
+	}
 	for _, r := range s.dev.runsOf(project, "") {
-		if r.PID <= 1 || r.Began == 0 || !s.devLive(r) || !s.tabs.isHeldAside(r.Tab) || lostRuns(r) {
+		if !dead(r) {
 			continue
 		}
-		if proc.Alive(r.PID) && holds(proc.Parent(r.PID), r.Tab) {
-			continue // it's there: the clock its start is told by was put right, say
+		done := s.dev.turn(project, r.Entry.Name)
+		holder, runs, known := heldNow(r.Tab)
+		if now, ok := s.dev.run(project, r.key()); ok && now.Tab == r.Tab && dead(now) && known && !runs {
+			if holds(holder, r.Tab) { // stuck, with nothing left to hold
+				syscall.Kill(holder, syscall.SIGKILL)
+			}
+			s.tabs.closeHeldAside(r.Tab, "its program ended while InOut couldn't reach it")
+			s.devEnded(r.Tab, "it ended while InOut couldn't reach it", "", false)
 		}
-		s.tabs.closeHeldAside(r.Tab, "its program ended while InOut couldn't reach it")
-		s.devEnded(r.Tab, "it ended while InOut couldn't reach it", "", false)
+		done()
 	}
+}
+
+// heldNow is the process that holds tab id, 0 for none, and whether anything it
+// started still runs. known is false when the system couldn't say.
+func heldNow(id string) (holder int, runs, known bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,stat=").Output()
+	if err != nil {
+		return 0, false, false
+	}
+	parents := map[int]bool{} // of what runs
+	var all []int
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		parent, _ := strconv.Atoi(f[1])
+		all = append(all, pid)
+		if !strings.HasPrefix(f[2], "Z") {
+			parents[parent] = true
+		}
+	}
+	for _, pid := range all {
+		if holds(pid, id) {
+			return pid, parents[pid], true
+		}
+	}
+	return 0, false, len(all) > 0
 }
 
 func lostRuns(r devRun) bool { return proc.Alive(r.PID) && sameStart(startedAt(r.PID), r.Began) }
