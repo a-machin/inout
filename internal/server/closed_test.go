@@ -782,6 +782,7 @@ func TestATabWhoseFolderHasGoneKeepsItsRepo(t *testing.T) {
 	ts := newTabs(t)
 	repo, gone := goneWorktree(t, dir)
 	id := mustNew(t, ts, "shell", dir, "")
+	eventually(t, busy, "its first folder's repo", func() bool { return ts.Get(id).Record.Repo != "" })
 	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
 	ts.resolveRepo(id, gone)
 	if got := ts.Get(id).Record.Repo; got != repo {
