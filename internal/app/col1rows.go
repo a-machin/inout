@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -193,7 +194,7 @@ func (m *Model) findCol1(all bool) []col1Row {
 		rows[heading].Alone = false
 		rows = append(rows, col1Row{Kind: col1Edit, ID: newRow, Indent: true})
 	} else if heading < 0 {
-		for _, line := range emptyColumn(m.shellLayout().Col1.W - 4) {
+		for _, line := range emptyColumn(m.shellLayout().Col1.W-4, m.keyOr(keys.TopHarness)) {
 			rows = append(rows, col1Row{Kind: col1Empty, ID: "empty", Label: line})
 		}
 	}
@@ -210,12 +211,11 @@ func (m *Model) findCol1(all bool) []col1Row {
 }
 
 // emptyColumn is what stands where the projects would be when there are
-// none, wrapped to w.
-func emptyColumn(w int) []string {
+// none, wrapped to w. main is the main harness's key.
+func emptyColumn(w int, main string) []string {
 	out := []string{"No projects yet.", ""}
 	line := ""
-	// By words: wrapping at hyphens would split AB-901.
-	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do AB-901\") and it makes one. Or name one yourself with n here.") {
+	for _, word := range strings.Fields("A project keeps the sessions for one piece of work together. Say what you're working on to the main harness (" + main + ") and it makes one. Or name one yourself with n here.") {
 		if line != "" && ansi.StringWidth(line+" "+word) > w {
 			out = append(out, line)
 			line = ""

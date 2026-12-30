@@ -1094,3 +1094,13 @@ func TestCol1ArchiveSaysWhoUsesItsServer(t *testing.T) {
 		t.Errorf("it says %q", h.m.notice)
 	}
 }
+
+// With no projects the list says what one is and how to get one.
+func TestNoProjectsSaysWhatOneIs(t *testing.T) {
+	got := strings.Join(emptyColumn(200, "^⇧space"), "\n")
+	for _, want := range []string{"No projects yet.", "keeps the sessions for one piece of work together", "the main harness (^⇧space)", "name one yourself with n here"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("it doesn't say %q:\n%s", want, got)
+		}
+	}
+}

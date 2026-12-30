@@ -837,6 +837,17 @@ func (m *Model) View() tea.View {
 			body = append(body, "")
 		}
 	}
+	if n.loaded && n.text() == "" && h > 0 {
+		about := "Nothing yet. What you type here is saved as you go, and your Claudes can read it."
+		if m.cur > 0 {
+			about = "Nothing yet. What you type here is saved as you go, and is yours alone."
+		}
+		for i, l := range strings.Split(ansi.Wordwrap(about, max(m.w, 1), ""), "\n") {
+			if i < h {
+				body[i] = lipgloss.NewStyle().Faint(true).Render(l)
+			}
+		}
+	}
 	state := "saved"
 	for _, t := range m.tabs {
 		if t.dirty {
