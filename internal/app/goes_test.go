@@ -15,7 +15,7 @@ import (
 func filterSet() protocol.GoSet {
 	return protocol.GoSet{ID: "s1", Name: "Recipe filter", Job: "Let people filter the recipe list by time and type.\nSee docs/filter.md", Project: "p", Made: col1Now.Unix() - 900, Goes: []protocol.Go{
 		{Tab: "float", Way: "A float over the list", Branch: "recipe-filter-go-1", Dir: "/w/1", Looked: true, Known: true, Files: 4, Add: 84, Del: 3, Commits: 2,
-			Picture: []string{"╭ Filter ────────╮", "│ ● quick        │", "│ ○ veg          │", "╰────────────────╯", "Tomato pasta 20m"},
+			Picture: []string{"╭ Filter ────────╮", "│ ● quick        │", "│ ○ veg          │", "╰────────────────╯", "  Tomato pasta 20m"},
 			Reply:   "The filter is a float on f.\n\nGood: nothing moves. Bad: it covers the first few recipes while it's open."},
 		{Tab: "row", Way: "A row on top", Branch: "recipe-filter-go-2", Dir: "/w/2", Looked: true, Known: true, New: 1},
 		{Tab: "page", Way: "A page of its own", Branch: "recipe-filter-go-3", Dir: "/w/3", Looked: true, Known: true, Files: 9, Add: 212, Del: 40, Commits: 1, Reply: "A page with every filter there is."},

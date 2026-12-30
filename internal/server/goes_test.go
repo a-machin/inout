@@ -83,7 +83,7 @@ func TestGoesStartOnceTheUserSaysYes(t *testing.T) {
 		t.Fatal(fail)
 	}
 	askedOnce(t, asked, "Start 3 sessions on Recipe filter, each going about it differently?", "from here.", "1 file in "+filepath.Base(here)+" isn't committed")
-	if !strings.Contains(asked[0].Whole, "What go 2 is told:\nLet people filter") {
+	if !strings.Contains(asked[0].Whole, "What go 1 is told, and the others the same with their own way:\nLet people filter") {
 		t.Errorf("v doesn't show what they're told:\n%s", asked[0].Whole)
 	}
 	set := srv.goesCopy()[0]
@@ -204,6 +204,13 @@ func TestGoesFromAWindow(t *testing.T) {
 	must(t, os.WriteFile(talk, []byte(`{"type":"user","message":{"role":"user","content":"Filter it"}}
 {"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"`+"```\\n╭ Filter ╮\\n```\\nIt floats.\\u001b[2J"+`"}]}}
 `), 0o600))
+	talk2 := filepath.Join(t.TempDir(), "talk2.jsonl")
+	must(t, os.WriteFile(talk2, []byte(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"A row."}]}}
+`), 0o600))
+	ts.update(rows[1].Tab, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s2", Transcript: talk2, State: claude.Done}
+		return true
+	})
 	ts.update(rows[0].Tab, func(r *store.TabRecord) bool {
 		r.Claude = &claude.Session{ID: "s", Transcript: talk, State: claude.Done}
 		return true
@@ -216,7 +223,7 @@ func TestGoesFromAWindow(t *testing.T) {
 	if !one.Known || one.Commits != 1 || one.Files != 1 || one.Add != 2 || one.Del != 0 || one.New != 1 || !slices.Equal(one.Picture, []string{"╭ Filter ╮"}) || one.Reply != "It floats.[2J" {
 		t.Errorf("go 1 is %+v", one)
 	}
-	if !two.Known || two.Commits+two.Files+two.New != 0 || two.Reply != "" {
+	if !two.Known || two.Commits+two.Files+two.New != 0 || two.Reply != "A row." {
 		t.Errorf("go 2 is %+v", two)
 	}
 
@@ -239,6 +246,13 @@ func TestGoesFromAWindow(t *testing.T) {
 	}
 	if goBranches(t, repo) != "recipe-filter-go-1 recipe-filter-go-2" || !there(repo+"-recipe-filter-go-2") {
 		t.Error("the other's branch or folder went")
+	}
+	// Its card still says what it did, and that's kept across a restart.
+	srv.lookAtGoes(started.Set)
+	srv.goes.sets = nil
+	srv.loadGoes()
+	if got, _ := srv.lookAtGo(srv.goSetNow(started.Set).Goes[1], srv.goSetNow(started.Set).From); got.Reply != "A row." {
+		t.Errorf("the closed go's card says %q", got.Reply)
 	}
 	// Opened again it's another tab, found by its folder.
 	back, err := ts.Open("", Opening{Kind: "claude", Cwd: repo + "-recipe-filter-go-2", Project: "recipes"})

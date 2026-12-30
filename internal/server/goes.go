@@ -62,6 +62,9 @@ type goRow struct {
 	Way    string `json:"way"`
 	Branch string `json:"branch"`
 	Dir    string `json:"dir"`
+	// Said is the file of its session's conversation, so its last reply can
+	// still be read once the session is closed.
+	Said string `json:"said,omitempty"`
 
 	seen protocol.Go // what the last look found
 }
@@ -192,11 +195,9 @@ func planGoes(a goes.Ask, opener, project, cwd string) (p goesPlan, err error) {
 // question is what the user is asked before p starts, theirs or an agent's.
 func (s *Server) goesQuestion(p goesPlan) questionArgs {
 	n := len(p.Ways)
-	var ways, prompts strings.Builder
+	var ways strings.Builder
 	for i, w := range p.Ways {
 		fmt.Fprintf(&ways, "%d. %s\n", i+1, w)
-		branch := goes.Branch(p.Name, i+1)
-		fmt.Fprintf(&prompts, "\n\nWhat go %d is told:\n%s", i+1, goes.Prompt(p.Ask, i+1, p.main+"-"+branch, branch))
 	}
 	why := ""
 	switch p.Size {
@@ -216,7 +217,8 @@ func (s *Server) goesQuestion(p goesPlan) questionArgs {
 		Body:  cutTo(strings.Join(strings.Fields(p.Job), " "), 160) + "\n" + strings.TrimSpace(ways.String()) + why + "\n\n" + cost,
 	}
 	q.now = s.goesNow(p)
-	q.Whole = q.Body + "\n\n" + q.now + prompts.String()
+	branch := goes.Branch(p.Name, 1)
+	q.Whole = q.Body + "\n\n" + q.now + "\n\nWhat go 1 is told, and the others the same with their own way:\n" + goes.Prompt(p.Ask, 1, p.main+"-"+branch, branch)
 	return q
 }
 
@@ -484,31 +486,44 @@ func (s *Server) sendGoesTo(c *client) {
 // windows.
 func (s *Server) lookAtGoes(id string) {
 	set := s.goSetNow(id)
-	found := make([]protocol.Go, len(set.Goes))
+	found, said := make([]protocol.Go, len(set.Goes)), make([]string, len(set.Goes))
 	var wg sync.WaitGroup
 	for i, r := range set.Goes {
-		wg.Go(func() { found[i] = s.lookAtGo(r, set.From) })
+		wg.Go(func() { found[i], said[i] = s.lookAtGo(r, set.From) })
 	}
 	wg.Wait()
+	moved := false
 	s.goes.mu.Lock()
 	if x := s.goes.find(id); x != nil {
 		for i := range x.Goes {
 			if x.Goes[i].Dir == set.Goes[i].Dir {
-				x.Goes[i].seen = found[i]
+				moved = moved || x.Goes[i].Said != said[i]
+				x.Goes[i].seen, x.Goes[i].Said = found[i], said[i]
 			}
 		}
 	}
 	s.goes.mu.Unlock()
-	s.goesNews()
+	if !moved {
+		s.goesNews()
+		return
+	}
+	if err := s.changeGoes(func(*goesList) error { return nil }); err != nil {
+		log.Printf("server: can't save where the goes' conversations are: %v", err)
+		s.goesNews()
+	}
 }
 
 // lookAtGo is what go r has done since commit from, and its last reply.
-func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go) {
-	out.Looked = true
+func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string) {
+	out.Looked, said = true, r.Said
 	ctx, cancel := context.WithTimeout(context.Background(), goLookWait)
 	defer cancel()
-	if t := s.goTab(r); t != nil && t.Record.Claude != nil && t.Record.Claude.Transcript != "" {
-		reply, err := lastReply(readers.Claude(s.tabs.homeOfClaude()), t.Record.Claude.Transcript)
+	// One just opened again may not have its conversation's file yet.
+	if t := s.goTab(r); t != nil && t.Record.Claude != nil && there(t.Record.Claude.Transcript) {
+		said = t.Record.Claude.Transcript
+	}
+	if said != "" {
+		reply, err := lastReply(readers.Claude(s.tabs.homeOfClaude()), said)
 		if err != nil {
 			log.Printf("server: can't read what %s said last: %v", r.Branch, err)
 		}
@@ -516,18 +531,22 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go) {
 	}
 	if !there(r.Dir) {
 		out.Gone = true
-		return out
+		return out, said
 	}
-	stat, err := gitSays(ctx, r.Dir, "diff", "--no-ext-diff", "--no-textconv", "--numstat", from, "--")
-	var commits, untracked string
-	if err == nil {
-		commits, err = gitSays(ctx, r.Dir, "rev-list", "--count", from+"..HEAD")
-	}
-	if err == nil {
-		untracked, err = gitSays(ctx, r.Dir, "ls-files", "--others", "--exclude-standard", "-z")
-	}
-	if err != nil {
-		return out
+	// All three at once, as someone is waiting for the page.
+	var stat, commits, untracked string
+	var errs [3]error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		stat, errs[0] = gitSays(ctx, r.Dir, "diff", "--no-ext-diff", "--no-textconv", "--numstat", from, "--")
+	})
+	wg.Go(func() { commits, errs[1] = gitSays(ctx, r.Dir, "rev-list", "--count", from+"..HEAD") })
+	wg.Go(func() {
+		untracked, errs[2] = gitSays(ctx, r.Dir, "ls-files", "--others", "--exclude-standard", "-z")
+	})
+	wg.Wait()
+	if errors.Join(errs[:]...) != nil {
+		return out, said
 	}
 	out.Known = true
 	out.Commits, _ = strconv.Atoi(strings.TrimSpace(commits))
@@ -541,7 +560,7 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go) {
 		del, _ := strconv.Atoi(f[1])
 		out.Files, out.Add, out.Del = out.Files+1, out.Add+add, out.Del+del
 	}
-	return out
+	return out, said
 }
 
 // lastReply is the last thing the agent said in the conversation at path.

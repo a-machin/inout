@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/goes"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -558,13 +559,13 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 		}
 	} else {
 		for _, l := range g.Picture {
-			lines = append(lines, " "+text.Render(ansi.Truncate(cleanLine(l), inner, "…")))
+			lines = append(lines, " "+text.Render(ansi.Truncate(goes.Plain(l), inner, "…")))
 		}
 		if len(lines) > 0 && g.Reply != "" {
 			lines = append(lines, "")
 		}
 		for _, para := range strings.Split(g.Reply, "\n") {
-			for _, l := range strings.Split(ansi.Wrap(cleanLine(para), inner, ""), "\n") {
+			for _, l := range strings.Split(ansi.Wrap(goes.Plain(para), inner, ""), "\n") {
 				lines = append(lines, " "+muted.Render(l))
 			}
 		}
