@@ -528,6 +528,7 @@ type awayDecision struct {
 	Answer    struct {
 		Option     int    `json:"option"`
 		Text       string `json:"text"`
+		Says       string `json:"says"` // the text in a few words, when it's long
 		AnsweredAt string `json:"answeredAt"`
 	} `json:"answer"`
 	Options []struct {
@@ -595,7 +596,9 @@ func readDecision(file string) away.Decision {
 	if n := f.Answer.Option; n > 0 && n <= len(f.Options) {
 		d.Answer = awayLine(f.Options[n-1].Label)
 	}
-	if t := awayLine(f.Answer.Text); t != "" {
+	if says := awayLine(f.Answer.Says); says != "" {
+		d.Answer = says // the text is a whole draft or list
+	} else if t := awayLine(f.Answer.Text); t != "" {
 		d.Answer = strings.TrimPrefix(d.Answer+". "+t, ". ")
 	}
 	return d
