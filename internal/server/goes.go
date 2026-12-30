@@ -332,7 +332,8 @@ func (s *Server) startGoes(p goesPlan) (started goSet, err error) {
 func (s *Server) goesCutShort(p goesPlan, id string, rows []goRow, n int, why error) (goSet, error) {
 	from := s.goSetNow(id).From
 	stopped := fmt.Errorf("go %d of %d didn't start: %w", n+1, len(rows), why)
-	if errors.Is(why, errLeftRunning) { // it did, and is found by its folder once InOut is back
+	// It did start, or the next server may start it: found by its folder then.
+	if errors.Is(why, errLeftRunning) || s.tabs.isLeaving() {
 		stopped = fmt.Errorf("InOut stopped or restarted while go %d of %d was starting, so look at which are there", n+1, len(rows))
 		n++
 	}
