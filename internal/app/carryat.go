@@ -62,10 +62,10 @@ func (m *Model) carryHelp() string {
 	}
 	now := m.now()
 	if at := m.carrySet[m.carrying.project]; at != 0 {
-		return " set for " + timetext.Soon(time.Unix(at, 0), now) + " · type a new time, usage or off"
+		return " now " + timetext.Soon(time.Unix(at, 0), now) + " · new time, usage or off"
 	}
 	if at := m.carryFor(m.carrying.project); at != 0 {
-		return " every project's is " + timetext.Soon(time.Unix(at, 0), now) + " · type a time for this one, usage or off"
+		return " all at " + timetext.Soon(time.Unix(at, 0), now) + " · here: time, usage or off"
 	}
 	o := m.carrying.offer
 	what := map[string]string{protocol.CarryFive: "when your five hours reset", protocol.CarryWeek: "when the week resets",

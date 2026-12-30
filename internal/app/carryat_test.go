@@ -73,7 +73,7 @@ func TestCarryOnAtIsShownAndKept(t *testing.T) {
 	golden(t, h, "carry-on-set")
 	h.m.do(keys.CarryOnAt)
 	carryOffered(h, map[string]int64{"p": at}, at+60, protocol.CarryWeek)
-	if out := h.plain(); !strings.Contains(out, "off clears it") && !strings.Contains(out, "usage or off") {
+	if out := h.plain(); !strings.Contains(out, "new time, usage or off") {
 		t.Errorf("it doesn't say how to clear it:\n%s", out)
 	}
 	h.srv.take()
@@ -88,6 +88,14 @@ func TestCarryOnAtIsShownAndKept(t *testing.T) {
 	if out := h.plain(); !strings.Contains(out, "Carrying on at ") {
 		t.Error("the one for everything isn't shown")
 	}
+	h.m.do(keys.CarryOnAt)
+	carryOffered(h, map[string]int64{"": at}, at+60, protocol.CarryWeek)
+	if out := h.plain(); !strings.Contains(out, " · here: time, usage or off") {
+		t.Errorf("it doesn't say it's for every project:\n%s", out)
+	}
+	h.srv.take()
+	h.press("enter")
+	h.srv.none(t, protocol.TypeCarryAt)
 }
 
 // It gives way to what a session asks in a short block, and a project left out
