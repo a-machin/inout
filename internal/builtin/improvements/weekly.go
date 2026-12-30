@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/settingslog"
+	"github.com/AaronMachin/inout/internal/spend"
 )
 
 // Runs is the weekly run as the settings have it.
@@ -23,6 +24,7 @@ type Runs struct {
 	Late      bool   // turned on, one starts before the next is due
 	Excerpts  bool   // the digest may quote the user
 	Broken    bool   // the settings can't be read, so the rest isn't known
+	Low       bool   // token use is low, so none starts by itself
 	Wrong     string // a mistake in them, so what InOut goes by isn't known here
 }
 
@@ -48,7 +50,7 @@ func (weeklySettings) Runs() Runs {
 	day, hour, minute := i.When()
 	return Runs{
 		On: i.Enabled, Day: day.String(), Time: fmt.Sprintf("%02d:%02d", hour, minute),
-		Late: run.Late(time.Now(), i), Excerpts: i.Excerpts,
+		Late: run.Late(time.Now(), i), Excerpts: i.Excerpts, Low: set.TokenUse == string(spend.Low),
 	}
 }
 
@@ -76,6 +78,8 @@ func (m *Model) offLine() string {
 		return "settings.json can't be read, so no weekly run starts until it's put right."
 	case m.runs != nil && m.runs.Wrong != "":
 		return m.runs.Wrong + ". Until that's put right the weekly run goes by what InOut had before."
+	case m.runs != nil && m.runs.On && m.runs.Low:
+		return spend.Off + " (in Settings). inout improve run starts one."
 	case m.canTurnOn():
 		return m.runs.Day + " runs are off. Press M to turn them on."
 	}
@@ -90,6 +94,9 @@ func (m *Model) turnOnQuestion() string {
 	}
 	s := fmt.Sprintf("Start a run by itself every %s at %s? (y/n) InOut reads your transcripts since the last run (at least a week, at most four) on this machine and starts a Claude session that gets %s.",
 		m.runs.Day, m.runs.Time, what)
+	if m.runs.Low {
+		return s + " But token use is low, so none starts until that's high."
+	}
 	if m.runs.Late {
 		s += " This week's hasn't happened, so one starts as soon as it can, without waiting for next " + m.runs.Day + "."
 	}

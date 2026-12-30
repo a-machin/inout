@@ -198,3 +198,13 @@ func TestWeeklySettings(t *testing.T) {
 		t.Error("wrote over a file it couldn't read")
 	}
 }
+
+func TestSaysTokenUseIsWhyNoRunStarts(t *testing.T) {
+	x, f := switchedOff(t)
+	f.runs.On, f.runs.Low = true, true
+	x.send(tickMsg{})
+	x.shows(t, "Off: token use is low")
+	f.runs.Low = false
+	x.send(tickMsg{})
+	x.hides(t, "token use is low")
+}

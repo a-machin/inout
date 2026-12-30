@@ -60,6 +60,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.pressed = lastPress{}
 	if m.keepForAgents(msg) {
 		return nil
 	}
@@ -95,8 +96,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePluginList:
 		m.pluginListKey(k, msg.Text)
 		return nil
-	case modeThemes:
-		return m.themesKey(k, msg.Text)
 	case modePins:
 		return m.pinsKey(k)
 	case modePluginPopup:
@@ -561,7 +560,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectSettings:
 		return m.openProjectSettings(m.pageProject())
 	case keys.Themes:
-		m.openThemes()
+		return m.openThemes()
 	case keys.ReopenTab:
 		m.askReopen("")
 	case keys.Pins:
@@ -577,11 +576,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		}})
 	case keys.SaveSetup:
-		m.setupTab("save")
+		return m.openPlaceOn(settingRow{key: saveSetupKey}.id(), true)
 	case keys.LoadSetup:
-		m.setupTab("load")
+		return m.openPlaceOn(settingRow{key: loadSetupKey}.id(), true)
 	case keys.UndoSetup:
-		m.setupTab("undo")
+		return m.openPlaceOn(settingRow{key: undoSetupKey}.id(), true)
 	}
 	return nil
 }

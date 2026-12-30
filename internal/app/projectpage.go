@@ -80,7 +80,9 @@ func (m *Model) projectPageRows(id string) []settingRow {
 	for _, set := range settings.ProjectList() {
 		v := settings.Value{Name: set.Name, Value: set.Default(), From: settings.FromDefault}
 		if i := slices.IndexFunc(got.Settings, func(v settings.Value) bool { return v.Name == set.Name }); i >= 0 {
-			v = got.Settings[i]
+			if v = got.Settings[i]; v.Value == nil {
+				v.Value = set.Default() // the palette lists them too, so it mustn't fall over one sent without
+			}
 		}
 		r := m.projectSettingRow(id, set, v, got.Settings)
 		if isHome(info) && set.Name == "archiveAfterHours" {
@@ -260,10 +262,9 @@ type settingAsk struct {
 func (m *Model) askSetting(project, name, text string, clear bool) {
 	p := m.settingsPage
 	m.askSeq++
-	a := settingAsk{id: "project-set-" + strconv.Itoa(m.askSeq), row: settingRow{project: project, key: name}.id(),
-		input: p.input, box: p.box, sent: p.typed()}
-	if r, ok := p.row(); ok {
-		a.label = r.label
+	a := settingAsk{id: "project-set-" + strconv.Itoa(m.askSeq), row: settingRow{project: project, key: name}.id()}
+	if r, ok := p.row(); ok && r.id() == a.row { // the palette changes one that isn't selected
+		a.label, a.input, a.box, a.sent = r.label, p.input, p.box, p.typed()
 	}
 	p.asks = append(p.asks, a)
 	m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: project, Name: name, Text: text, Clear: clear})
@@ -290,7 +291,7 @@ func (m *Model) projectSave(r settingRow, v any) {
 		v = ""
 	}
 	if asks := m.settingsPage.asks; len(asks) > 0 {
-		asks[len(asks)-1].value, asks[len(asks)-1].hoped = v, true
+		asks[len(asks)-1].value, asks[len(asks)-1].hoped, asks[len(asks)-1].label = v, true, r.label
 	}
 }
 
@@ -359,13 +360,21 @@ func (m *Model) projectSetAnswered(id string, err error) bool {
 		m.placeNews(sentence(err.Error()))
 	} else if err != nil {
 		why := err.Error()
+		kept := ""
+		if p.keepText(a) {
+			kept = " What you typed is still in its box."
+		}
 		if m.notice = ""; p.sel == a.row && m.placeShowing() { // that it changed
 			p.said = why
-		} else {
-			m.notice = a.label + " wasn't changed: " + why
+			if kept != "" {
+				p.said = sentence(why) + kept
+			}
+		} else if m.notice = a.label + " wasn't changed: " + why; kept != "" {
+			m.notice = a.label + " wasn't changed: " + strings.TrimSuffix(why, ".") + "." + kept
 		}
 		return true
 	}
+	delete(p.refusedText, a.row)
 	if a.ofBox(p) {
 		p.said = ""
 		if p.typed() == a.sent {
@@ -377,11 +386,28 @@ func (m *Model) projectSetAnswered(id string, err error) bool {
 	return true
 }
 
+// keepText keeps what a sent for when the box it was typed in was left before
+// the answer, and reports whether it did: the setting's box has it when it's
+// next opened.
+func (p *settingsPage) keepText(a settingAsk) bool {
+	if a.ofBox(p) || a.box == nil && a.input == nil {
+		return false
+	}
+	if p.refusedText == nil {
+		p.refusedText = map[string]settingAsk{}
+	}
+	p.refusedText[a.row] = a
+	return true
+}
+
 // asksLost forgets what the server had been asked, as another took its place.
 func (m *Model) asksLost() {
 	p := m.settingsPage
 	if p == nil || len(p.asks) == 0 {
 		return
+	}
+	for _, a := range p.asks {
+		p.keepText(a)
 	}
 	p.asks = nil
 	m.notice = "InOut's server started again, so your last change to the project may not have been saved."
