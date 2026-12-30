@@ -690,6 +690,12 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	switch {
 	case m.canPutBack(r):
+		if !l.stacked && placeFactW+ansi.StringWidth(r.usual)+len(back)+4 > w { // the button goes under it
+			fact(usually, r.usual, "")
+			b, hit := button(placeFactW, back, func(m *Model) tea.Cmd { m.settingsBack(); return nil })
+			add(strings.Repeat(" ", placeFactW)+b, hit)
+			break
+		}
 		value := ansi.Truncate(r.usual, max(w-placeFactW-len(back)-4, 1), "…")
 		b, hit := button(placeFactW+ansi.StringWidth(value)+2, back, func(m *Model) tea.Cmd { m.settingsBack(); return nil })
 		fact(usually, value, "  "+b, hit)

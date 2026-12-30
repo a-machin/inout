@@ -60,3 +60,11 @@ func TestAFileIsSaidWithoutPasswords(t *testing.T) {
 		}
 	}
 }
+
+// The file at that path now is the loaded setup's, not the one coming back.
+func TestAFileNotShownSaysWhenToReadIt(t *testing.T) {
+	got := FileSaid("roles/critic.md", "The password is made-up.")
+	if !strings.Contains(got, "once it's back") {
+		t.Errorf("it says %q", got)
+	}
+}

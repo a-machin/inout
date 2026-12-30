@@ -146,18 +146,17 @@ func (m *Model) placeStripChoices(r settingRow, w int) []stripChoice {
 	return out
 }
 
-// placeStripKey is a key while the window shows over the strip.
+// placeStripKey is a key while the window shows over the strip. No letter
+// changes a setting there, as space in a sentence is what brought it up.
 func (m *Model) placeStripKey(k string) {
 	p := m.settingsPage
 	r, ok := p.row()
 	switch k {
 	case "space", " ", "esc", "enter":
 		p.aside = false
-	case "u":
-		m.settingsBack()
-	case "left", "right", "h", "l":
-		if ok && (m.set.Vim || len(k) > 1) {
-			m.placeSide(r, k == "right" || k == "l", 1)
+	case "left", "right":
+		if ok {
+			m.placeSide(r, k == "right", 1)
 		}
 	case "up", "down", "k", "j", "ctrl+p", "ctrl+n":
 		if len(k) == 1 && !m.set.Vim {
