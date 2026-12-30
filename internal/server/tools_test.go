@@ -4,16 +4,20 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/AaronMachin/inout/internal/fdpass"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -23,15 +27,26 @@ import (
 func askTools(t *testing.T, dial func() net.Conn, tab, folder string) (net.Conn, string) {
 	t.Helper()
 	nc := dial()
+	no, err := askOver(nc, tab, folder)
+	must(t, err)
+	return nc, no
+}
+
+// askOver is askTools over nc.
+func askOver(nc net.Conn, tab, folder string) (string, error) {
 	args, _ := json.Marshal(toolsArgs{Folder: folder, OfferWait: "0"})
-	must(t, protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, Op: "tools", Caller: tab, Args: args}))
+	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, Op: "tools", Caller: tab, Args: args}); err != nil {
+		return "", err
+	}
 	nc.SetReadDeadline(time.Now().Add(busy))
 	line, err := bufio.NewReader(nc).ReadBytes('\n')
-	must(t, err)
+	if err != nil {
+		return "", err
+	}
 	nc.SetReadDeadline(time.Time{})
 	var m protocol.Message
-	must(t, json.Unmarshal(line, &m))
-	return nc, m.Error
+	err = json.Unmarshal(line, &m)
+	return m.Error, err
 }
 
 // toolsOf is a session of tab's with its tools run by the server.
@@ -66,6 +81,7 @@ func useTool(t *testing.T, cs *sdk.ClientSession, name string, args map[string]a
 // Only a program in the tab it names is given that tab's tools.
 func TestToolsAreForAProgramInThatTab(t *testing.T) {
 	srv, ts, ids, dial, win := askServer(t)
+	win.greetAsking()
 	agent := ts.Get(ids["agent"]).Term.ProgramPID()
 	callsFrom(t, agent)
 	for tab, want := range map[string]string{
@@ -81,7 +97,6 @@ func TestToolsAreForAProgramInThatTab(t *testing.T) {
 		t.Errorf("it's told it's %s", says)
 	}
 	// One InOut can't place is asked about, and has them after a yes.
-	win.greetAsking()
 	callsFrom(t, aProgramApart(t))
 	if _, no := askTools(t, dial, ids["agent"], "/"); !strings.Contains(no, "has asked the user") {
 		t.Errorf("apart: %q", no)
@@ -133,13 +148,52 @@ func TestEachToolCallIsChecked(t *testing.T) {
 	cmd := exec.Command("sleep", "60")
 	must(t, cmd.Start())
 	from := toolCaller{conn: nc, pid: cmd.Process.Pid, started: startedAt(cmd.Process.Pid)}
-	in, err := srv.dialAs(from)
-	must(t, err)
-	in.Close()
+	if !srv.takeCall(its, from) {
+		t.Error("a program that's running can't call")
+	}
+	if !slices.ContainsFunc(srv.clientsNow(), func(c *client) bool { as, ok := c.conn.(asProgram); return ok && as.of == nc }) {
+		t.Error("its call doesn't count as from the program at the other end of its socket")
+	}
 	cmd.Process.Kill()
 	cmd.Wait()
-	if _, err := srv.dialAs(from); err == nil {
+	mine, its = net.Pipe()
+	if srv.takeCall(its, from) {
 		t.Error("a program that has ended still calls")
+	}
+	mine.SetReadDeadline(time.Now().Add(busy))
+	if _, err := mine.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Errorf("its call is still open (%v)", err)
+	}
+}
+
+// What the shared program says of a call isn't believed: one that came down a
+// session's line is from that session's tab, whichever tab it names.
+func TestACallThatNamesAnotherTab(t *testing.T) {
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	nc := dial()
+	pid := peerPID(nc)
+	line, its, err := fdpass.Pair()
+	must(t, err)
+	defer line.Close()
+	go srv.callsDown(its, toolCaller{conn: nc, pid: pid, started: startedAt(pid)})
+	ask := func(tab string) protocol.Message {
+		mine, theirs, err := fdpass.Pair()
+		must(t, err)
+		defer mine.Close()
+		defer theirs.Close()
+		must(t, fdpass.Send(line, theirs))
+		must(t, protocol.NewEncoder(mine).Send(protocol.Message{Type: protocol.TypeCall, Op: "whoami", Caller: tab}))
+		mine.SetReadDeadline(time.Now().Add(busy))
+		m, err := protocol.NewDecoder(mine).Next()
+		must(t, err)
+		return m
+	}
+	if m := ask(ids["agent"]); m.Error != "" {
+		t.Errorf("as its own tab: %s", m.Error)
+	}
+	if m := ask(ids["harness"]); !strings.Contains(m.Error, "it came from a program running in tab") {
+		t.Errorf("as another: %q, %s", m.Error, m.Data)
 	}
 }
 
@@ -256,19 +310,8 @@ func TestAToolCallAsTheServerStops(t *testing.T) {
 	if _, no := askTools(t, dial, ids["agent"], "/"); no == "" {
 		t.Error("it still takes sessions")
 	}
-	if _, err := srv.dialAs(toolCaller{pid: os.Getpid(), started: startedAt(os.Getpid())}); err == nil {
+	_, its := net.Pipe()
+	if srv.takeCall(its, toolCaller{pid: os.Getpid(), started: startedAt(os.Getpid())}) {
 		t.Error("it still takes calls")
-	}
-}
-
-// A small program that stops reading is given up on.
-func TestToolsNobodyReads(t *testing.T) {
-	was := toolsWriteWait
-	toolsWriteWait = 50 * time.Millisecond
-	defer func() { toolsWriteWait = was }()
-	mine, its := net.Pipe()
-	defer mine.Close()
-	if _, err := (toolsConn{its}).Write([]byte("x")); err == nil {
-		t.Error("it was written")
 	}
 }

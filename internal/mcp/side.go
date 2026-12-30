@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,13 +139,19 @@ func (s *server) sideContent(ctx context.Context, a openSideArgs) (body, format 
 	if a.Text != "" {
 		return a.Text, format, nil
 	}
-	// A disk that has gone away can hold a read up for as long as it likes, and
-	// InOut waits for its tools as it stops.
+	// A disk that has gone away can hold a read up for as long as it likes, and the
+	// session may end first.
 	read := make(chan struct{})
 	var text string
 	var failed error
 	go func() {
 		defer close(read)
+		defer func() { // here, as nothing else catches one on this goroutine
+			if p := recover(); p != nil {
+				log.Printf("mcp: tab %s: %v", s.tab, panicked("reading a file", p))
+				failed = errToolFailed
+			}
+		}()
 		text, failed = readFile(path)
 	}()
 	select {

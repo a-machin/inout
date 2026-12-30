@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,7 +140,22 @@ func (w *world) inout(reply string) *line {
 	return l
 }
 
-const yes = `{"type":"reply"}`
+const yes = `{"type":"reply","data":{"run":"1"}}`
+
+// asRun is yes from the nth run of InOut, so the cut before it was a restart.
+func asRun(n int) string { return strings.Replace(yes, "1", strconv.Itoa(n), 1) }
+
+// own is the next whole program it starts.
+func (w *world) own() *line {
+	w.t.Helper()
+	select {
+	case l := <-w.whole:
+		return l
+	case <-time.After(20 * time.Second):
+		w.t.Fatal("it didn't start the whole program")
+	}
+	return nil
+}
 
 // start is a relay that has been taken, with its first connection.
 func start(t *testing.T) (*world, *line) {
@@ -165,11 +181,12 @@ func start(t *testing.T) (*world, *line) {
 			return mine, nil
 		}}
 	first := make(chan io.ReadWriteCloser, 1)
-	go func() { nc, _ := dial(o); first <- nc }()
+	var run string
+	go func() { nc, r, _ := dial(o); run = r; first <- nc }()
 	l := w.inout(yes)
 	done := make(chan struct{})
 	nc := <-first
-	go func() { Run(o, nc); close(done) }()
+	go func() { Run(o, nc, run); close(done) }()
 	t.Cleanup(func() {
 		inW.Close()
 		select {
@@ -197,7 +214,12 @@ func opened(t *testing.T) (*world, *line) {
 // back is the connection after a cut, once it has been told Claude's opening.
 func (w *world) back() *line {
 	w.t.Helper()
-	l := w.inout(yes)
+	return w.backFrom(yes)
+}
+
+func (w *world) backFrom(reply string) *line {
+	w.t.Helper()
+	l := w.inout(reply)
 	l.hears(hello)
 	l.say(`{"jsonrpc":"2.0","method":"notifications/message","params":{}}`, welcome) // the first isn't the answer
 	l.hears(helloed)
@@ -323,7 +345,7 @@ func TestCallsThroughManyCuts(t *testing.T) {
 			case l = <-w.conns:
 			}
 			<-l.msgs
-			io.WriteString(l.w, yes+"\n")
+			io.WriteString(l.w, asRun(n)+"\n")
 			<-l.msgs
 			io.WriteString(l.w, welcome+"\n")
 			<-l.msgs
@@ -365,8 +387,15 @@ func TestWithNoInOut(t *testing.T) {
 	w, l := opened(t)
 	w.ln.Close()
 	l.w.Close()
-	w.claude.say(post)
-	w.claude.hears(`{"id":7,"jsonrpc":"2.0","result":{"content":[{"text":"InOut isn't running.","type":"text"}]}}`)
+	const off = `{"id":7,"jsonrpc":"2.0","result":{"content":[{"text":"InOut isn't running.","type":"text"}]}}`
+	for { // one said before it has seen the cut may have been done
+		w.claude.say(post)
+		if says := w.claude.next(); says == off {
+			break
+		} else if text := toolError(t, says, "7"); text != cutOff {
+			t.Fatal(text)
+		}
+	}
 	w.claude.say(`{"jsonrpc":"2.0","id":8,"method":"ping"}`)
 	w.claude.hears(`{"id":8,"jsonrpc":"2.0","result":{}}`)
 	os.Remove(w.socket)
@@ -434,7 +463,7 @@ func TestAnOlderInOut(t *testing.T) {
 	l.w.Close()
 	toolError(t, w.claude.next(), "7")
 	w.inout(`{"type":"reply","error":"the server doesn't know the call \"tools\""}`)
-	whole := <-w.whole
+	whole := w.own()
 	whole.hears(hello)
 	whole.say(welcome)
 	whole.hears(helloed)
@@ -489,10 +518,121 @@ func TestTheListIsAskedForAgain(t *testing.T) {
 	w.claude.hears(`{"id":8,"jsonrpc":"2.0","result":{}}`)
 	os.Remove(w.socket)
 	w.listen()
-	l = w.back()
+	l = w.backFrom(asRun(2))
 	l.hears(list)
 	l.say(listed)
 	w.claude.hears(listed)
 	w.claude.say(post)
 	l.hears(post)
+}
+
+// With no program for every session, it runs a whole one of its own.
+func TestWithNoSharedProgram(t *testing.T) {
+	w, l := opened(t)
+	l.w.Close()
+	raw, _ := json.Marshal(NoShare)
+	w.inout(`{"type":"reply","error":` + string(raw) + `}`)
+	whole := w.own()
+	whole.hears(hello)
+	whole.say(welcome)
+	whole.hears(helloed)
+	w.claude.say(read)
+	whole.hears(read)
+}
+
+// A session whose message was under way both times the shared program ended may be
+// what ends it, so it has a whole one of its own from then on.
+func TestUnderWayInTwoCrashes(t *testing.T) {
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	for _, say := range []string{post, list} {
+		w, l := opened(t)
+		w.claude.say(say)
+		l.hears(say)
+		l.w.Close()
+		if say == post {
+			toolError(t, w.claude.next(), "7")
+		}
+		l = w.back()
+		if say == post {
+			w.claude.say(post)
+		}
+		l.hears(say) // the list is asked for again by itself
+		l.w.Close()
+		if say == post {
+			toolError(t, w.claude.next(), "7")
+		}
+		w.inout(yes) // the same InOut, so it was the program that ended
+		for range 2 {
+			whole := w.own()
+			whole.hears(hello)
+			whole.say(welcome)
+			whole.hears(helloed)
+			if say == list {
+				whole.hears(list)
+			}
+			whole.w.Close() // and it's never given the shared one again
+		}
+		if len(w.conns) > 0 {
+			t.Error("it asked InOut again")
+		}
+	}
+}
+
+// Claude's opening message can be what ends it.
+func TestCrashesAtTheWelcome(t *testing.T) {
+	w, l := start(t)
+	w.claude.say(hello)
+	l.hears(hello)
+	l.w.Close()
+	l = w.inout(yes)
+	l.hears(hello)
+	l.w.Close()
+	w.inout(yes)
+	whole := w.own()
+	whole.hears(hello)
+	whole.say(welcome)
+	w.claude.hears(welcome)
+}
+
+// Neither InOut restarting nor a crash between its calls counts against a session.
+func TestCrashesThatArentItsOwn(t *testing.T) {
+	w, l := opened(t)
+	reply := yes
+	for i := range 6 {
+		if i%2 == 0 {
+			w.claude.say(post)
+			l.hears(post)
+			reply = asRun(i + 2) // InOut restarted
+		}
+		l.w.Close()
+		if i%2 == 0 {
+			toolError(t, w.claude.next(), "7")
+		}
+		l = w.backFrom(reply)
+	}
+	w.claude.say(read)
+	l.hears(read)
+	if len(w.whole) > 0 {
+		t.Error("it started the whole program")
+	}
+}
+
+// A message too long for the shared program isn't passed on, and the session
+// carries on.
+func TestAMessageTooLong(t *testing.T) {
+	w, l := opened(t)
+	long := func(id string) string {
+		return `{"jsonrpc":"2.0",` + id + `"method":"tools/call","params":{"name":"open_side_view","arguments":{"text":"` + strings.Repeat("x", MaxMessage) + `"}}}`
+	}
+	w.claude.say(long(`"id":7,`))
+	if says := toolError(t, w.claude.next(), "7"); !strings.Contains(says, "4 MB") || !strings.Contains(says, "nothing was done") {
+		t.Errorf("it says %q", says)
+	}
+	w.claude.say(long("")) // one with no answer to give
+	most := `{"jsonrpc":"2.0","id":"r","method":"tools/call","params":{"x":"`
+	most += strings.Repeat("x", MaxMessage-len(most)-len(`"}}`)-1) + `"}}`
+	w.claude.say(most)
+	l.hears(most)
+	l.say(reads)
+	w.claude.hears(reads)
 }

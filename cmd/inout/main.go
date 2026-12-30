@@ -32,6 +32,7 @@ import (
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/toolrelay"
+	"github.com/AaronMachin/inout/internal/toolshost"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -112,6 +113,8 @@ func main() {
 		os.Exit(cli.Deliveries(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
+	case "shared-tools":
+		err = toolshost.Main()
 	case "board":
 		err = boardview.Run(os.Args[2:], os.Getenv)
 	case "forum":

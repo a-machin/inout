@@ -1,0 +1,256 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/toolrelay"
+)
+
+// sharedBy has the shared tools program be started by a shell script, whose last line
+// becomes the real one where it says $real. Each run adds its pid to a file, and
+// runs gives them.
+func sharedBy(t *testing.T, script string) (runs func() []int) {
+	t.Helper()
+	was, file := sharedCommand, filepath.Join(t.TempDir(), "runs")
+	real, err := was()
+	must(t, err)
+	sharedCommand = func() ([]string, error) {
+		return []string{"/bin/sh", "-c", "echo $$ >> '" + file + "'; real='" + real[0] + "'; " + script}, nil
+	}
+	t.Cleanup(func() { sharedCommand = was })
+	return func() (pids []int) {
+		b, _ := os.ReadFile(file)
+		for _, f := range strings.Fields(string(b)) {
+			pid, _ := strconv.Atoi(f)
+			pids = append(pids, pid)
+		}
+		return pids
+	}
+}
+
+const becomes = `exec "$real" shared-tools`
+
+// logged is the log while the test runs.
+type logged struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func keepLog(t *testing.T) *logged {
+	l := new(logged)
+	log.SetOutput(l)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return l
+}
+
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+// Many sessions that start at once share one program. It's started for the first of
+// them and not before, and goes with InOut.
+func TestOneProgramForEverySession(t *testing.T) {
+	runs := sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	if n := len(runs()); n != 0 {
+		t.Fatalf("%d started with no session", n)
+	}
+	var wg sync.WaitGroup
+	for range 12 {
+		nc := dial()
+		wg.Go(func() {
+			if no := askShared(nc, ids["agent"]); no != "" {
+				t.Errorf("refused: %s", no)
+			}
+		})
+	}
+	wg.Wait()
+	pids := runs()
+	if len(pids) != 1 || !alive(pids[0]) {
+		t.Fatalf("started %v", pids)
+	}
+	if at := proc.Parent(pids[0]); at != os.Getpid() {
+		t.Errorf("it's under %d", at)
+	}
+	srv.stopTools()
+	if alive(pids[0]) {
+		t.Error("it's still running")
+	}
+	if no := askShared(dial(), ids["agent"]); no == "" || len(runs()) != 1 {
+		t.Errorf("a session that came as InOut stopped was told %q, and %d were started", no, len(runs()))
+	}
+}
+
+// macOS can hold a new program for seconds before any of it runs. Sessions wait for
+// it, and there's never a second.
+func TestASharedProgramThatIsHeld(t *testing.T) {
+	runs := sharedBy(t, "sleep 4; "+becomes)
+	_, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	var wg sync.WaitGroup
+	for range 5 {
+		nc := dial()
+		wg.Go(func() {
+			if no := askShared(nc, ids["agent"]); no != "" {
+				t.Errorf("refused: %s", no)
+			}
+		})
+		time.Sleep(200 * time.Millisecond)
+	}
+	wg.Wait()
+	if n := len(runs()); n != 1 {
+		t.Errorf("%d were started", n)
+	}
+}
+
+// It ends by itself: a call under way isn't answered, and the next session starts
+// another. After it has ended a few times InOut stops trying, and each session runs
+// its own.
+func TestASharedProgramThatKeepsEnding(t *testing.T) {
+	said := keepLog(t)
+	runs := sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	for i := range sharedEnds {
+		cs, nc := toolsOver(t, dial, ids["agent"], "/")
+		if says, bad := useTool(t, cs, "whoami", nil); bad {
+			t.Fatalf("time %d: %s", i, says)
+		}
+		pids := runs()
+		if len(pids) != i+1 {
+			t.Fatalf("time %d: %d started", i, len(pids))
+		}
+		must(t, syscall.Kill(pids[i], syscall.SIGKILL))
+		eventually(t, busy, "the session to be let go of", func() bool {
+			_, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
+			return err != nil
+		})
+		nc.Close()
+	}
+	for range 3 {
+		if no := askShared(dial(), ids["agent"]); no != toolrelay.NoShare {
+			t.Errorf("after the last it was told %q", no)
+		}
+	}
+	if n := len(runs()); n != sharedEnds {
+		t.Errorf("%d were started", n)
+	}
+	for _, want := range []string{"ended by itself", "started again", "each session runs its own"} {
+		if !strings.Contains(said.String(), want) {
+			t.Errorf("the log doesn't say %q:\n%s", want, said)
+		}
+	}
+	srv.stopTools()
+}
+
+// One that ends as a session is being given to it isn't a reason for that session
+// to run its own: it gets the next.
+func TestOneThatEndsAsASessionComes(t *testing.T) {
+	first := filepath.Join(t.TempDir(), "first")
+	// The first says it's ready, and ends when it's given a session.
+	runs := sharedBy(t, `if [ ! -e '`+first+`' ]; then touch '`+first+`'; "$real" version >&0; dd bs=1 count=1 of=/dev/null 2>/dev/null; exit; fi; `+becomes)
+	_, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	if no := askShared(dial(), ids["agent"]); no != "" {
+		t.Errorf("refused: %s", no)
+	}
+	if n := len(runs()); n != 2 {
+		t.Errorf("%d were started", n)
+	}
+}
+
+// One that can't start, never says it's ready or is another build is given up on,
+// and is gone before another is tried.
+func TestASharedProgramThatCantStart(t *testing.T) {
+	was := sharedReady
+	sharedReady = 300 * time.Millisecond
+	defer func() { sharedReady = was }()
+	for name, script := range map[string]string{
+		"ends at once":     "exit 3",
+		"says nothing":     "exec sleep 60",
+		"is another build": "echo another >&0; exec sleep 60",
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := sharedBy(t, script)
+			_, ts, ids, dial, _ := askServer(t)
+			callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+			for i := range sharedEnds + 2 {
+				if no := askShared(dial(), ids["agent"]); no != toolrelay.NoShare {
+					t.Errorf("told %q", no)
+				}
+				eventually(t, busy, "it to have gone", func() bool {
+					for _, pid := range runs() {
+						if alive(pid) {
+							return false
+						}
+					}
+					return true
+				})
+				if n := len(runs()); n != min(i+1, sharedEnds) {
+					t.Errorf("%d tries after %d sessions", n, i+1)
+				}
+			}
+		})
+	}
+}
+
+// What it says as it crashes goes in the log without what the panic says, which can
+// have some of a call in it.
+func TestWhatACrashLogs(t *testing.T) {
+	said := keepLog(t)
+	logShared(strings.NewReader(`tools: tab t1: it couldn't
+panic: the surprise party
+is on Friday
+
+goroutine 7 [running]:
+main.host(0x1)
+	/src/main.go:12 +0x34
+` + strings.Repeat("\tmore\n", 1000)))
+	got := said.String()
+	for _, want := range []string{"tab t1: it couldn't", "panic", "goroutine 7", "main.go:12"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("it doesn't have %q", want)
+		}
+	}
+	if strings.Contains(got, "surprise") || strings.Contains(got, "Friday") || strings.Count(got, "\n") > 200 {
+		t.Errorf("logged %d lines: %.400s", strings.Count(got, "\n"), got)
+	}
+	logShared(strings.NewReader("panic: runtime error: index out of range [5] with length 3\n"))
+	if !strings.Contains(said.String(), "index out of range") {
+		t.Error("what Go itself says of a crash is left out")
+	}
+}
+
+func askShared(nc net.Conn, tab string) string {
+	defer nc.Close()
+	no, err := askOver(nc, tab, "/")
+	if err != nil {
+		return "failed: " + err.Error()
+	}
+	return no
+}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -292,10 +293,11 @@ type (
 
 // server is the tools for one tab: "" when not running in an InOut tab.
 type server struct {
-	tab string
-	env func(string) string // the environment `inout mcp` was started with
-	via Via
-	has map[string]bool // the plugins' tools it was given as it started
+	tab   string
+	env   func(string) string // the environment `inout mcp` was started with
+	via   Via
+	hasMu sync.Mutex
+	has   map[string]bool // the plugins' tools it has been given
 	// toolsMissing and rulesMissing are that the server didn't answer when asked
 	// for the plugins' tools, and for their instructions, as this started.
 	toolsMissing, rulesMissing bool
@@ -307,6 +309,10 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	return newServer(&server{tab: tab, env: env, via: Via{Call: client.Call, Reachable: client.Reachable}})
 }
 
+// schemas is what each tool's arguments look like, made once for every session's
+// tools.
+var schemas = sdk.NewSchemaCache()
+
 func newServer(s *server) *sdk.Server {
 	// Asking for the plugins' instructions and tools shares one limit, so a
 	// server that doesn't answer costs a start toolsWait, not twice that.
@@ -315,7 +321,7 @@ func newServer(s *server) *sdk.Server {
 	rules, err := s.pluginInstructions(ctx, false)
 	s.rulesMissing = err != nil
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
-		&sdk.ServerOptions{Instructions: Instructions + rules})
+		&sdk.ServerOptions{Instructions: Instructions + rules, SchemaCache: schemas})
 	m.AddReceivingMiddleware(shortSchemas)
 	add(m, s, "whoami", "This tab's id, name, project, role, key, parent and state, its project's main agent (main), and its repo's home project (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
@@ -512,13 +518,22 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
 			continue
 		}
+		s.hasMu.Lock()
 		if s.has == nil {
 			s.has = map[string]bool{}
 		}
 		s.has[t.Name] = true
+		s.hasMu.Unlock()
 		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
 	}
 	return nil
+}
+
+// hasPlugins is whether it has been given a plugin's tool called name.
+func (s *server) hasPlugins(name string) bool {
+	s.hasMu.Lock()
+	defer s.hasMu.Unlock()
+	return s.has[name]
 }
 
 // firstRetry is how long until the server is asked again for the plugins'

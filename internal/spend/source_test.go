@@ -60,6 +60,7 @@ var reviewed = map[string]spot{
 	"internal/oneshot/oneshot.go Run":                      {1, "calls a model, and refuses to without a Permit"},
 	"internal/plugin/process.go Start":                     {1, "a plugin's program: plugins are told the setting"},
 	"internal/roles/roles.go claudePlugins":                {1, "claude plugin list, which calls no model"},
+	"internal/server/sharedtools.go sharedProgram.start":   {1, "runs the sessions' InOut tools, which call no model"},
 	"internal/server/update.go binaryProtocol":             {1, "inout version"},
 	"internal/toolrelay/toolrelay.go Main":                 {1, "becomes inout mcp again, for the same session"},
 	"internal/toolrelay/toolrelay.go startWhole":           {1, "inout mcp, which calls no model"},

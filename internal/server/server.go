@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -399,6 +400,8 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
+	thisRun      string // which run of the server this is, for toolsAnswer
+	shared       *sharedTools
 	toolsStopped atomic.Bool   // see stopTools
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	acts         actsAsked
@@ -696,6 +699,8 @@ type tabInput struct {
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.programs.noteServer()
 	s := &Server{
+		thisRun:        strconv.FormatInt(time.Now().UnixNano(), 36),
+		shared:         newSharedTools(),
 		tabs:           tabs,
 		build:          build,
 		stopping:       make(chan int, 1),
@@ -1146,6 +1151,7 @@ func (s *Server) stop(how int) {
 // close stops the plugins, drops every client and waits for their
 // goroutines.
 func (s *Server) close() {
+	s.stopTools()
 	s.host.Stop()
 	s.waits.stop()
 	s.mu.Lock()

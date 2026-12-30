@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 )
 
 // Via is how the tools reach InOut's server, and what they're told of the
@@ -24,10 +25,11 @@ type Via struct {
 	Folder    string // the folder that program is in, "" for this process's own
 }
 
-// Host runs the tools for a session of tab inside InOut's server, over conn: its
-// Claude started the small program (internal/toolrelay), which passes on what each
-// says. It returns once conn has closed. A panic in a tool closes conn, as it would
-// otherwise end the server and every tab's tools with it.
+// Host runs the tools for a session of tab in the program every session shares
+// (internal/toolshost), over conn: its Claude started a small program
+// (internal/toolrelay), which passes on what each says. It returns once conn has
+// closed. A panic in a tool closes conn, as it would otherwise end every session's
+// tools.
 func Host(ctx context.Context, tab string, env func(string) string, via Via, conn io.ReadWriteCloser) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -35,15 +37,22 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 			err = panicked("starting", p)
 		}
 	}()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	s := &server{tab: tab, env: env, via: via}
 	m := newServer(s)
+	if s.toolsMissing || s.rulesMissing {
+		go s.addToolsLater(ctx, m)
+	}
 	m.AddReceivingMiddleware(guarded(tab, conn), s.lateTools)
-	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn})
+	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn, MaxLineLength: toolrelay.MaxMessage})
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 		return nil
 	}
 	return err
 }
+
+var errToolFailed = errors.New("InOut's tool failed")
 
 // panicked is panic p as an error. It leaves out what p says, which can have some
 // of the call in it.
@@ -59,7 +68,7 @@ func guarded(tab string, conn io.Closer) sdk.Middleware {
 				if p := recover(); p != nil {
 					conn.Close()
 					log.Printf("mcp: tab %s: %v", tab, panicked(method, p))
-					res, err = nil, errors.New("InOut's tool failed")
+					res, err = nil, errToolFailed
 				}
 			}()
 			return next(ctx, method, req)
@@ -73,7 +82,7 @@ func guarded(tab string, conn io.Closer) sdk.Middleware {
 func (s *server) lateTools(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		call, ok := req.(*sdk.CallToolRequest)
-		if !ok || call.Params == nil || s.has[call.Params.Name] || slices.Contains(plugin.BuiltinTools, call.Params.Name) {
+		if !ok || call.Params == nil || s.hasPlugins(call.Params.Name) || slices.Contains(plugin.BuiltinTools, call.Params.Name) {
 			return next(ctx, method, req)
 		}
 		return s.pluginToolHandler(call.Params.Name)(ctx, call)

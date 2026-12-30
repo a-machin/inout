@@ -1,6 +1,7 @@
 // Package toolrelay is the small program Claude's InOut tools run as in a tab
-// (`inout-hold tools`). It passes what Claude says on to InOut's server, which
-// runs the tools, and passes back the answers. `inout mcp` becomes it, and where
+// (`inout-hold tools`). It passes what Claude says on to one program that runs every
+// session's tools (internal/toolshost), and passes back the answers. It asks InOut's
+// server, which checks which tab it's in and hands its connection to that program. `inout mcp` becomes it, and where
 // it can't do the job goes on as the whole program instead.
 //
 // The connection to the server is cut when InOut restarts. Claude isn't told: the
@@ -31,9 +32,6 @@ const WholeEnv = "INOUT_TOOLS_WHOLE"
 
 const (
 	dialWait = time.Second
-	// answerWait is how long the server has to take the connection, which waits
-	// for a tab that's coming back.
-	answerWait = 4 * time.Second
 	// openWait is how long it has for Claude's opening message, for which it asks
 	// the plugins for their tools.
 	openWait = 10 * time.Second
@@ -45,14 +43,44 @@ const (
 	bigLine = 64 << 10
 )
 
+// AnswerWait is how long the server has to take the connection, which waits for a
+// tab that's coming back and for the shared program to start. Claude gives its MCP
+// servers 30 s.
+const AnswerWait = 20 * time.Second
+
+// MaxMessage is the most one message of Claude's may be, as every session's go to
+// one program. The most a tool takes is open_side_view's 256 KB of text, which JSON
+// can make six times as long.
+const MaxMessage = 4 << 20
+
 // What Claude is told.
 const (
 	noServer = "InOut isn't running." // as the tools say themselves
+	tooLong  = "That's over 4 MB, which is the most InOut's tools take at once, so nothing was done."
 	cutOff   = "The connection to InOut was cut during this call, as when InOut restarts, so it may or may not have been done. Check before doing it again."
 )
 
+// NoShare is an InOut whose one program for every session's tools can't be started,
+// or keeps ending. Sessions keep an older build's small program across an install,
+// so these words never change.
+const NoShare = "InOut's shared tools program isn't running, so this session runs its own"
+
+// Session is what the server tells that program of a session. It's here as this
+// package is small, and the server needs nothing else of the program's.
+type Session struct {
+	Tab       string `json:"tab"`
+	Folder    string `json:"folder"`    // where its Claude started the small program
+	OfferWait string `json:"offerWait"` // its INOUT_OFFER_WAIT
+}
+
+// crashes is how many times that program may end with a message of this session's
+// under way before the session has a whole one of its own, as it may be the cause.
+const crashes = 2
+
 // errOlder is an InOut that doesn't run the tools for a program like this one.
 var errOlder = errors.New("this InOut doesn't know the call")
+
+var errNoShare = errors.New(NoShare)
 
 // Options is what a relay needs.
 type Options struct {
@@ -96,6 +124,9 @@ type relay struct {
 	opened  bool                // Claude has had its answer
 	waiting map[string]*pending // by id
 	again   bool                // something is trying to connect again
+	run     string              // which run of InOut's the last connection was to
+	midway  bool                // that was cut with something of Claude's under way
+	crashed int                 // times it was, by the shared program ending
 }
 
 // Main is `inout-hold tools`. It returns only once Claude has gone, or when it has
@@ -108,21 +139,22 @@ func Main() error {
 	}
 	folder, noFolder := os.Getwd()
 	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Folder: folder, Whole: func() (io.ReadWriteCloser, error) { return startWhole(inout) }}
-	first, err := dial(o)
+	first, run, err := dial(o)
 	if err = errors.Join(err, noFolder); err != nil {
 		// Nothing has been read, so the whole program can start from here.
 		os.Setenv(WholeEnv, "1")
 		return syscall.Exec(inout, []string{inout, "mcp"}, os.Environ())
 	}
-	return Run(o, first)
+	return Run(o, first, run)
 }
 
 // FromEnv names the inout that became this program.
 const FromEnv = "INOUT_TOOLS_FROM"
 
-// Run passes messages on until o.In ends, starting with the connection first.
-func Run(o Options, first io.ReadWriteCloser) error {
-	r := &relay{o: o, server: first, waiting: map[string]*pending{}}
+// Run passes messages on until o.In ends, starting with the connection first, to
+// InOut's run run.
+func Run(o Options, first io.ReadWriteCloser, run string) error {
+	r := &relay{o: o, server: first, run: run, waiting: map[string]*pending{}}
 	go r.answers(first)
 	in := bufio.NewReader(o.In)
 	for {
@@ -160,6 +192,12 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 func (r *relay) fromClaude(line []byte) {
 	var m message
 	json.Unmarshal(line, &m) // one it can't read is for the server to refuse
+	if len(line) > MaxMessage {
+		if m.Method != "" && len(m.ID) > 0 {
+			r.say(failed(m.ID, m.Method == "tools/call", tooLong))
+		}
+		return
+	}
 	if m.Method != "initialize" && m.Method != "notifications/initialized" {
 		r.connect() // unless there's one
 	}
@@ -260,6 +298,7 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 		return
 	}
 	r.server, r.refused = nil, ""
+	r.midway = len(r.waiting) > 0
 	var say [][]byte
 	for id, p := range r.waiting {
 		if p.again != nil || id == r.openID && !r.opened {
@@ -304,10 +343,7 @@ func (r *relay) connect() {
 	if have {
 		return
 	}
-	server, err := dial(r.o)
-	if errors.Is(err, errOlder) {
-		server, err = r.o.Whole()
-	}
+	server, err := r.dial()
 	if err != nil {
 		var no refusal
 		errors.As(err, &no)
@@ -350,6 +386,9 @@ func (r *relay) connect() {
 		answer, err := r.openAnswer(in.r)
 		late.Stop()
 		if err != nil {
+			r.mu.Lock()
+			r.midway = true
+			r.mu.Unlock()
 			server.Close()
 			return
 		}
@@ -361,6 +400,36 @@ func (r *relay) connect() {
 			r.say(answer)
 		}
 	}
+}
+
+// dial is a connection to the server, or to a whole program of this session's own
+// where that's what it needs.
+func (r *relay) dial() (io.ReadWriteCloser, error) {
+	r.mu.Lock()
+	own := r.crashed >= crashes
+	r.mu.Unlock()
+	if own {
+		return r.o.Whole()
+	}
+	server, run, err := dial(r.o)
+	if errors.Is(err, errOlder) || errors.Is(err, errNoShare) {
+		return r.o.Whole()
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	if r.midway && run == r.run { // else InOut restarted
+		r.crashed++
+	}
+	r.run, r.midway = run, false
+	own = r.crashed >= crashes
+	r.mu.Unlock()
+	if own {
+		server.Close()
+		return r.o.Whole()
+	}
+	return server, nil
 }
 
 // openAnswer is the server's answer to Claude's initialize.
@@ -390,21 +459,23 @@ type refusal string
 
 func (e refusal) Error() string { return string(e) }
 
-// dial asks the server to run this tab's tools, over the connection it gives.
-func dial(o Options) (io.ReadWriteCloser, error) {
+// dial asks the server to run this tab's tools, over the connection it gives. run is
+// which run of InOut's it is.
+func dial(o Options) (server io.ReadWriteCloser, run string, err error) {
 	socket := o.Env("INOUT_SOCKET")
 	if socket == "" {
 		socket = paths.Socket()
 	}
 	nc, err := net.DialTimeout("unix", socket, dialWait)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	ask, _ := json.Marshal(map[string]any{"type": "call", "op": "tools", "caller": o.Env("INOUT_TAB_ID"),
 		"args": map[string]string{"folder": o.Folder, "offerWait": o.Env("INOUT_OFFER_WAIT")}})
-	nc.SetDeadline(time.Now().Add(answerWait))
+	nc.SetDeadline(time.Now().Add(AnswerWait))
 	var reply struct {
-		Type, Error, Text string
+		Type, Error string
+		Data        struct{ Run string }
 	}
 	_, err = nc.Write(append(ask, '\n'))
 	if err == nil {
@@ -418,15 +489,17 @@ func dial(o Options) (io.ReadWriteCloser, error) {
 	case err != nil:
 	case strings.Contains(reply.Error, "doesn't know the call") || reply.Type != "reply":
 		err = errOlder
+	case reply.Error == NoShare:
+		err = errNoShare
 	case reply.Error != "":
 		err = refusal(reply.Error)
 	}
 	if err != nil {
 		nc.Close()
-		return nil, err
+		return nil, "", err
 	}
 	nc.SetDeadline(time.Time{})
-	return nc, nil
+	return nc, reply.Data.Run, nil
 }
 
 // offline answers request m while there's no server, or while it won't have this

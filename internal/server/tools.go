@@ -1,23 +1,23 @@
 package server
 
-// This file runs a session's InOut tools for the small program its Claude
-// started (internal/toolrelay), which only passes on what each says. Each tool
-// still makes a call as `inout mcp` would, by a connection of its own inside the
-// server that has the small program at its other end. So every check of who is
-// calling is the one every other call goes through, made again for each call.
+// This file gives a session its InOut tools. Its Claude starts a small program
+// (internal/toolrelay), which only passes on what each says, and the tools run in
+// one program for every session (internal/toolshost), which this server starts and
+// gives each session's connection to. A tool's call comes back down a line made for
+// that session, and counts as coming from the small program, which is what every
+// check of who is calling looks at, again for each call. So the program that runs
+// the tools is never asked, or believed, on whose call one is.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"syscall"
 	"time"
 
-	appclient "github.com/AaronMachin/inout/internal/client"
-	"github.com/AaronMachin/inout/internal/mcp"
+	"github.com/AaronMachin/inout/internal/fdpass"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 )
 
 // toolsArgs is what the small program says of itself. Sessions keep an older
@@ -28,8 +28,14 @@ type toolsArgs struct {
 	OfferWait string `json:"offerWait"` // its INOUT_OFFER_WAIT
 }
 
-// tools answers m, then runs the caller's tools over what's left of the
-// connection until it closes.
+// toolsAnswer tells it which run of the server this is, so it knows a restart from
+// the shared program ending.
+type toolsAnswer struct {
+	Run string `json:"run"`
+}
+
+// tools answers m, then takes the calls of the caller's tools until its connection
+// closes.
 func (c *client) tools(m protocol.Message) {
 	c.mu.Lock()
 	c.watching, c.hasTools = true, true // no window's messages come down it from here
@@ -52,32 +58,27 @@ func (c *client) tools(m protocol.Message) {
 	default:
 		err = c.srv.notItsTab(m, c.conn)
 	}
+	var line *net.UnixConn
+	if err == nil {
+		line, err = c.srv.shared.take(c.conn, toolrelay.Session{Tab: m.Caller, Folder: a.Folder, OfferWait: a.OfferWait})
+	}
 	if err != nil {
 		reply.Error = err.Error()
+	} else {
+		defer hangUp(c.conn)
+		defer line.Close()
+		reply.Data, _ = json.Marshal(toolsAnswer{Run: c.srv.thisRun})
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
-	if sent := c.enc.Send(reply); sent != nil || err != nil {
-		return
-	}
-	dial := func(context.Context) (net.Conn, error) { return c.srv.dialAs(from) }
-	env := func(k string) string {
-		if k == "INOUT_OFFER_WAIT" {
-			return a.OfferWait
-		}
-		return ""
-	}
-	via := mcp.Via{Folder: a.Folder, Reachable: func(context.Context) bool { return true },
-		Call: func(ctx context.Context, op, tab string, args, out any) error {
-			return appclient.CallOver(ctx, dial, op, tab, args, out)
-		}}
-	if err := mcp.Host(context.Background(), m.Caller, env, via, toolsConn{c.conn}); err != nil {
-		log.Printf("server: tab %s's tools: %v", m.Caller, err)
+	if sent := c.enc.Send(reply); sent == nil && err == nil {
+		c.srv.callsDown(line, from)
 	}
 }
 
-// stopTools ends every session's tools, before anything else goes as InOut stops. A
-// call under way isn't answered, so the small program says it may have been done,
-// and none is answered by a server that has let go of its tabs.
+// stopTools ends every session's tools, and the program that runs them, before
+// anything else goes as InOut stops. A call under way isn't answered, so the small
+// program says it may have been done, and none is answered by a server that has let
+// go of its tabs.
 func (s *Server) stopTools() {
 	s.toolsStopped.Store(true)
 	for _, c := range s.clientsNow() {
@@ -85,20 +86,20 @@ func (s *Server) stopTools() {
 		has := c.hasTools
 		c.mu.Unlock()
 		if has {
-			c.conn.Close()
+			hangUp(c.conn)
 		}
 	}
+	s.shared.end()
 }
 
-// toolsConn gives up on a small program that has stopped reading.
-type toolsConn struct{ net.Conn }
-
-func (c toolsConn) Write(p []byte) (int, error) {
-	c.SetWriteDeadline(time.Now().Add(toolsWriteWait))
-	return c.Conn.Write(p)
+// hangUp ends a connection that another program may have a copy of.
+func hangUp(conn net.Conn) {
+	if c, ok := conn.(*net.UnixConn); ok {
+		c.CloseRead()
+		c.CloseWrite()
+	}
+	conn.Close()
 }
-
-var toolsWriteWait = 30 * time.Second // tests shorten it
 
 // toolCaller is the small program on the other end of conn.
 type toolCaller struct {
@@ -107,28 +108,37 @@ type toolCaller struct {
 	started int64
 }
 
-var errToolsGone = errors.New("the program that asked has ended")
-
-// dialAs is a connection to this server from inside it, which counts as coming
-// from the program from is. It's refused once that has ended, when its process id
-// could be another program's.
-func (s *Server) dialAs(from toolCaller) (net.Conn, error) {
-	if s.toolsStopped.Load() {
-		return nil, errStopping
+// callsDown takes the calls of from's tools, each a connection sent down line, until
+// that closes.
+func (s *Server) callsDown(line *net.UnixConn, from toolCaller) {
+	defer line.Close()
+	for {
+		got, err := fdpass.Receive(line, 1)
+		if err != nil {
+			return
+		}
+		line.SetWriteDeadline(time.Now().Add(time.Second))
+		if _, err := line.Write([]byte{0}); err != nil { // it can close its copy
+			got[0].Close()
+			return
+		}
+		s.takeCall(got[0], from)
 	}
-	if startedAt(from.pid) != from.started {
-		return nil, errToolsGone
-	}
-	mine, its := net.Pipe()
-	if !s.addClient(asProgram{Conn: its, of: from.conn}) {
-		mine.Close()
-		return nil, errStopping
-	}
-	return mine, nil
 }
 
-// asProgram is one end of a pipe whose other end counts as the program on the
-// other end of the socket of (see proc.Peer).
+// takeCall serves a connection as one from the program from is, and reports whether
+// it did. It's refused once that has ended, when its process id could be another
+// program's.
+func (s *Server) takeCall(conn net.Conn, from toolCaller) bool {
+	if s.toolsStopped.Load() || startedAt(from.pid) != from.started {
+		conn.Close()
+		return false
+	}
+	return s.addClient(asProgram{Conn: conn, of: from.conn})
+}
+
+// asProgram is a connection whose other end counts as the program on the other end
+// of the socket of (see proc.Peer).
 type asProgram struct {
 	net.Conn
 	of net.Conn

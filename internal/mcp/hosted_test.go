@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,8 +85,8 @@ func filled(schema map[string]any, all bool) any {
 }
 
 // Every tool says the same, and asks InOut for the same, whether `inout mcp` runs
-// it or the server does.
-func TestEveryToolIsTheSameInTheServer(t *testing.T) {
+// it or the shared program does.
+func TestEveryToolIsTheSameWhenShared(t *testing.T) {
 	f := startFake(t)
 	t.Setenv("INOUT_OFFER_WAIT", "0")
 	dir := t.TempDir()
@@ -234,7 +237,7 @@ func TestAPanicEndsOneSession(t *testing.T) {
 	}
 }
 
-// InOut waits for its tools as it stops, and a read can be held up for ever.
+// A read can be held up for ever, and a session that has gone isn't kept for it.
 func TestAReadThatNeverEnds(t *testing.T) {
 	startFake(t)
 	reading, never := make(chan struct{}), make(chan struct{})
@@ -254,5 +257,72 @@ func TestAReadThatNeverEnds(t *testing.T) {
 	case <-ended:
 	case <-time.After(20 * time.Second):
 		t.Fatal("it's still going")
+	}
+}
+
+// A read is on a goroutine of its own, where a panic would end every session's
+// tools and not only this one's.
+func TestAPanicReadingAFile(t *testing.T) {
+	startFake(t)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	readFile = func(string) (string, error) { panic("the surprise party") }
+	defer func() { readFile = readSideFile }()
+	cs, _ := hosted(t, usual("/"))
+	says, bad := callTool(t, cs, "open_side_view", map[string]any{"title": "Plan", "path": "plan.md"})
+	if !bad || !strings.Contains(says, "InOut's tool failed") {
+		t.Errorf("it says %q", says)
+	}
+	if got := logged.String(); !strings.Contains(got, "reading a file") || strings.Contains(got, "surprise") {
+		t.Errorf("logged %q", got)
+	}
+}
+
+// A session that got no answer about the plugins as it started, from an InOut that
+// was busy, has their tools and what they tell Claude once it does.
+func TestAPluginsToolsComeLateWhenSharedToo(t *testing.T) {
+	f := startFake(t)
+	first, longest := firstRetry, longestRetry
+	firstRetry, longestRetry = 5*time.Millisecond, 20*time.Millisecond
+	var busy atomic.Bool
+	busy.Store(true)
+	via := usual("/")
+	via.Call = func(ctx context.Context, op, tab string, args, out any) error {
+		if busy.Load() {
+			return errors.New("busy")
+		}
+		return client.Call(ctx, op, tab, args, out)
+	}
+	f.answers["plugin-tools"] = tally
+	cs, ended := hosted(t, via)
+	defer func() {
+		cs.Close()
+		<-ended
+		time.Sleep(50 * time.Millisecond)
+		firstRetry, longestRetry = first, longest
+	}()
+	busy.Store(false)
+	for end := time.Now().Add(20 * time.Second); !slices.Contains(toolNames(t, cs), "tally_get"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it never has them")
+		}
+	}
+	for _, c := range f.all() {
+		if c.Op == "plugin-instructions" && strings.Contains(string(c.Args), `"late":true`) {
+			return
+		}
+	}
+	t.Error("it never asked for what they tell Claude")
+}
+
+// Every session has the same tools, so what describes them is made once and not for
+// each: the program that runs them all would hold a copy a session.
+func TestToolsAreDescribedOnce(t *testing.T) {
+	startFake(t)
+	one := func() { newServer(&server{tab: "", env: os.Getenv, via: usual("/")}) }
+	one()
+	if n := testing.AllocsPerRun(5, one); n > 15000 {
+		t.Errorf("another session's tools took %.0f allocations", n)
 	}
 }

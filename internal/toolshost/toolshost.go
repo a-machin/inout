@@ -1,0 +1,171 @@
+// Package toolshost is `inout shared-tools`: one program that runs the InOut tools
+// of every session, so each session has only a small program of its own
+// (internal/toolrelay). InOut's server starts it, and it ends when that does.
+//
+// It reaches nothing by itself. The server passes it each session: the connection
+// to that session's small program, and a line to the server made for that session.
+// It makes a call by sending the server one end of a new pair of sockets down the
+// session's line, and the server knows whose call it is by the line it came down.
+package toolshost
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/fdpass"
+	"github.com/AaronMachin/inout/internal/mcp"
+	"github.com/AaronMachin/inout/internal/toolrelay"
+	"github.com/AaronMachin/inout/internal/version"
+)
+
+// writeWait is how long a small program may leave what it's sent unread, and
+// lineWait how long the server may take to have a call.
+const (
+	writeWait = 30 * time.Second
+	lineWait  = 10 * time.Second
+)
+
+// Main runs it for the server that started it, which is on the other end of its
+// standard input.
+func Main() error {
+	log.SetFlags(0) // the server's log has the time
+	// By default Go lets what has been finished with grow to as much again before
+	// it's cleared.
+	debug.SetGCPercent(20)
+	in, err := net.FileConn(os.Stdin)
+	control, ok := in.(*net.UnixConn)
+	if err != nil || !ok {
+		return errors.New("InOut's server starts this")
+	}
+	return Serve(control)
+}
+
+// Serve says which build it is, then runs the sessions that come over control
+// until that closes.
+func Serve(control *net.UnixConn) error {
+	defer control.Close()
+	if _, err := io.WriteString(control, version.Version+"\n"); err != nil {
+		return err
+	}
+	for {
+		got, err := fdpass.Receive(control, 2)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("being given a session: %w", err)
+		}
+		line, ok := got[1].(*net.UnixConn)
+		if !ok {
+			return errors.New("being given a session: its line isn't a socket")
+		}
+		go serve(got[0], line)
+	}
+}
+
+// serve runs one session's tools until its small program or the server ends it.
+func serve(small net.Conn, line *net.UnixConn) {
+	defer small.Close()
+	defer line.Close()
+	in := bufio.NewReader(line)
+	raw, err := in.ReadBytes('\n')
+	var s toolrelay.Session
+	if err == nil {
+		err = json.Unmarshal(raw, &s)
+	}
+	if err == nil {
+		_, err = line.Write([]byte{0}) // it has both now
+	}
+	if err != nil {
+		log.Printf("tools: being told of a session: %v", err)
+		return
+	}
+	c := &calls{line: line}
+	go func() {
+		c.acknowledged(in)
+		small.Close() // the server has let go of it
+	}()
+	env := func(k string) string {
+		if k == "INOUT_OFFER_WAIT" {
+			return s.OfferWait
+		}
+		return ""
+	}
+	via := mcp.Via{Folder: s.Folder, Reachable: func(context.Context) bool { return true },
+		Call: func(ctx context.Context, op, tab string, args, out any) error {
+			return client.CallOver(ctx, c.dial, op, tab, args, out)
+		}}
+	if err := mcp.Host(context.Background(), s.Tab, env, via, patient{small}); err != nil {
+		log.Printf("tools: tab %s: %v", s.Tab, err)
+	}
+}
+
+// patient gives up on a small program that has stopped reading.
+type patient struct{ net.Conn }
+
+func (p patient) Write(b []byte) (int, error) {
+	p.SetWriteDeadline(time.Now().Add(writeWait))
+	return p.Conn.Write(b)
+}
+
+// calls makes a session's calls, each a connection of its own.
+type calls struct {
+	mu    sync.Mutex
+	line  *net.UnixConn
+	sent  []net.Conn // the server's end of each, until it says it has it
+	ended bool
+}
+
+func (c *calls) dial(context.Context) (net.Conn, error) {
+	mine, its, err := fdpass.Pair()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	err = net.ErrClosed
+	if !c.ended {
+		c.line.SetWriteDeadline(time.Now().Add(lineWait))
+		err = fdpass.Send(c.line, its)
+	}
+	if err != nil {
+		mine.Close()
+		its.Close()
+		return nil, err
+	}
+	c.sent = append(c.sent, its)
+	return mine, nil
+}
+
+// acknowledged closes this program's copy of each connection it sent once the server
+// says it has it, one byte for each, until the line ends.
+func (c *calls) acknowledged(in *bufio.Reader) {
+	for {
+		_, err := in.ReadByte()
+		c.mu.Lock()
+		if err != nil {
+			for _, its := range c.sent {
+				its.Close()
+			}
+			c.sent, c.ended = nil, true
+			c.mu.Unlock()
+			return
+		}
+		if len(c.sent) > 0 {
+			c.sent[0].Close()
+			c.sent = c.sent[1:]
+		}
+		c.mu.Unlock()
+	}
+}
