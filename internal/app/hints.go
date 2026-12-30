@@ -194,6 +194,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pinsHints(), true
 	case modeTabHistory:
 		return m.dropHints("reopen", len(m.closed)), true
+	case modeOpened:
+		return m.dropHints("go there", len(m.opened.rows)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
 	case modeArrange:
@@ -400,6 +402,7 @@ func (m *Model) barPress(x int) tea.Cmd {
 	if h, ok := m.hintAt(x); ok {
 		before, was, _ := m.barParts()
 		cmd := m.runHint(h)
+		m.pressed.keyed = false // its key is this click's own
 		if lead, hints, _ := m.barParts(); lead != before || !slices.Equal(hints, was) {
 			m.barChanged = m.now()
 		}
@@ -415,6 +418,10 @@ func (m *Model) barPress(x int) tea.Cmd {
 			if sp.jump {
 				m.barChanged = m.now()
 				return m.goToNeedsYou()
+			}
+			if sp.opened {
+				m.barChanged = m.now()
+				return m.awayFromHere(m.goToOpened)
 			}
 			if sp.cmd != "" {
 				m.runPlugin(sp.cmd)

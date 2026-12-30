@@ -109,6 +109,23 @@ func TestEndingTheImproverKeepsItsTab(t *testing.T) {
 	}
 }
 
+// A session whose Claude goes just as it's being ended isn't started again.
+func TestEndingTheImproverNeverStartsItAgain(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	s, err := srv.openImprover(weekly.Opening{Key: "W52", Title: "x", Cwd: t.TempDir(), Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(s.Tab, func(r *store.TabRecord) bool { r.Claude = nil; return true })
+	program := ts.Get(s.Tab).Term.ProgramPID()
+	if err := ts.Renew(s.Tab, srv.pausedImprover); err == nil {
+		t.Error("it said the session had been ended")
+	}
+	if tab := ts.Get(s.Tab); tab == nil || tab.Term.ProgramPID() != program {
+		t.Error("its program was started again")
+	}
+}
+
 // Low ends what InOut started, leaves what the user asked for, and on high
 // nothing starts again by itself.
 func TestLowEndsWhatIsGoing(t *testing.T) {

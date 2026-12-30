@@ -37,10 +37,16 @@ func (e *themesEditor) Took(m *Model) {
 	e.idle = themesPop{key: e.key, all: l.all, lines: l.lines, dropList: dropList{sel: max(themeAt(l.all, m.themeOf(e.key)), 0)}}
 }
 
-func (e *themesEditor) Items() []placeItem    { return nil }
-func (e *themesEditor) Goto(*Model, string)   {}
-func (e *themesEditor) Hints(m *Model) []Hint { return m.themesHints() }
-func (e *themesEditor) Fills() bool           { return true }
+func (e *themesEditor) Items() []placeItem  { return nil }
+func (e *themesEditor) Goto(*Model, string) {}
+func (e *themesEditor) Fills() bool         { return true }
+
+func (e *themesEditor) Hints(m *Model) []Hint {
+	if m.themes == nil {
+		return nil // it's only just been gone into, and the list comes at the end of the Update
+	}
+	return m.themesHints()
+}
 
 func (e *themesEditor) Unsaved() string {
 	switch p := e.m.themes; {

@@ -641,7 +641,6 @@ func TestAnotherSettingAsksAboutColours(t *testing.T) {
 	if h.m.themes == nil || h.m.themes.edit == nil || !strings.Contains(h.plain(), "isn't saved") {
 		t.Fatalf("it didn't ask:\n%s", h.plain())
 	}
-	h.m.settingsPage.askedAt = time.Time{} // not a double click
 	clickOn(t, h, "Time format", 2)
 	if h.m.themes != nil || h.m.theme != was {
 		t.Error("it's still there after the second time")

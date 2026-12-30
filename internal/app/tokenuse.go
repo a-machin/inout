@@ -51,7 +51,7 @@ func summaryOff(f sessionFacts) string {
 	case f.Main && t.LastPrompt == "" && t.PromptAt == 0:
 		return spend.Off + ", so it waits for your first message"
 	}
-	return spend.Off
+	return "Summary off: token use is low"
 }
 
 // openTokenUse opens Settings on the setting.
@@ -69,7 +69,7 @@ func ownUse(use spend.Mean) string {
 	if use.Days == 1 {
 		over = "one day"
 	}
-	return fmt.Sprintf("On this computer, over %s, that was about %s calls and %s tokens a day, not counting text it had read before or plugins you've added.",
+	return fmt.Sprintf("On this computer, over %s, InOut's own use was about %s calls and %s tokens a day, not counting text it had read before or plugins you've added.",
 		over, roughly(use.Calls), roughly(use.Tokens))
 }
 
@@ -89,12 +89,12 @@ func roughly(n int) string {
 // drawing.
 func (m *Model) readOwnUse() {
 	var use spend.Mean
-	m.later(fileWork{do: func() error {
-		var err error
-		use, err = spend.PerDay(paths.TokenUse(), time.Now())
-		return err
-	}, then: func(m *Model, err error) tea.Cmd {
-		if err == nil { // without it there's only no number
+	var failed error // not work's own, as a window that closes says that wasn't saved
+	m.later(fileWork{apart: true, do: func() error {
+		use, failed = spend.PerDay(paths.TokenUse(), time.Now())
+		return nil
+	}, then: func(m *Model, _ error) tea.Cmd {
+		if failed == nil { // without it there's only no number
 			m.ownUse = ownUse(use)
 		}
 		return nil

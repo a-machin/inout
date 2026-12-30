@@ -506,6 +506,9 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 			// The server is stopping, so this wasn't a try: the next one makes
 			// it. Or token use became low, and nothing was begun.
 			l.Tried = tried
+			if errors.Is(context.Cause(work), spend.ErrLow) {
+				l.Low, l.Skipped = true, now // it may be high again by now, and this isn't made up for
+			}
 			return "", errors.Join(err, l.save())
 		}
 		r.Notify("Weekly improvements didn't start: " + err.Error() + r.again(*l, now, set))
@@ -530,7 +533,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		}
 		if errors.Is(context.Cause(work), spend.ErrLow) {
 			// Said here, as it may be high again by now, and not made up for then.
-			l.Low = true
+			l.Low, l.Skipped = true, now
 			_, ferr := fail(ctx, s.ID, improve.Digesting, improve.StoppedByLow, now)
 			return "", errors.Join(spend.ErrLow, ferr, r.follow(ctx, l, now, set, setErr))
 		}
