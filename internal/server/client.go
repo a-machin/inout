@@ -418,7 +418,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.history(m)
 	case protocol.TypeActive:
 		// The window A is scrolling or searching in is the one in use.
-		c.srv.used(c)
+		c.srv.usedByHand(c)
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeClosedTabs:
@@ -686,10 +686,10 @@ func (c *client) handle(m protocol.Message) bool {
 				return
 			}
 			c.send(protocol.Message{Type: protocol.TypeAway, Away: c.srv.awayPage()})
+			// No longer to be offered. This window hears it too: the key that
+			// opened the page may have had it offered again.
 			for _, w := range c.srv.windows() {
-				if w != c {
-					w.send(protocol.Message{Type: protocol.TypeAway}) // no longer to be offered
-				}
+				w.send(protocol.Message{Type: protocol.TypeAway})
 			}
 		}()
 	case protocol.TypeHarness:

@@ -14,7 +14,7 @@ Written from batch-6 at 108d07b5.
 - In a window that was open all along, the page doesn't open by itself, as your first keys may be meant for a session. The Catch me up button says "You've been away 15 days" instead, and that button or its usual key (the prefix then `y`) opens this page. With no top bar, the bottom bar says it. It says so until you've opened it.
 - At any other time: `w` in Catch me up, on a line at its top, or "While you were away" in the palette.
 
-**B, not too token heavy.** It spends none. Everything comes from records InOut already keeps and from git. Time is the cost to watch instead: at most 500ms for 12 projects and 2,000 decisions, git aside, measured by `BenchmarkAwayDigest`. Git gets 5 seconds a repo, and the page says so when it doesn't answer.
+**B, not too token heavy.** It spends none. Everything comes from records InOut already keeps and from git. Time is the cost to watch instead: at most 500ms for 12 projects and 2,000 decisions, git aside, measured by `BenchmarkAwayDigest`. It takes 106ms on an M3 Pro. Git gets 5 seconds a repo, and the page says so when it doesn't answer.
 
 **C, informative, not misrepresenting.** Every line is a fact, and `space` on it shows where it came from: the commit, the post, the decision, or the session and when its summary was written. A count is only ever of lines you can open. What InOut doesn't know, it says. No live question may be folded as one that no longer matters: `TestNoLiveQuestionIsFolded` has made-up records with known answers, and the number allowed is 0.
 
@@ -66,10 +66,13 @@ It's folded only when one of these is on record. Anything else stays in the list
 
 - **Three days**, and no setting for it. A weekend is under three days, a long weekend is over.
 - **The page opens by itself only in a new window**, for the reason under A.
-- **A page that opens or refreshes by itself isn't you being back.** Your first key or click is. Otherwise InOut restarting while you're away would cut the time short.
+- **A page that opens or refreshes by itself isn't you being back.** Your first key, click or paste is, and nothing a window asks for by itself, such as the main harness it opens on. Otherwise InOut restarting while you're away would cut the time short.
+- **The page opens over the main harness.** A new window with nothing waiting opens on the harness by itself, so the page takes its place there. `esc` then goes to the tab under it, with the harness on its usual key.
+- **With focus mode on, the page doesn't open by itself.** Focus mode keeps the window to one project, and this page names them all. The Catch me up button still says "You've been away 15 days", which names no project, and the page you open from it covers every project, as Catch me up does. Focus mode isn't in this branch, so the place is marked `FOCUS MODE` in `internal/app/away.go`: one condition to add when both are merged.
 - **"A later one in its group was answered" isn't a rule**, though the plan had it. A group is often one review with many separate findings. Counted on real records, it would have folded 16 of 324 open questions, and none of the 16 had anything saying it was replaced.
 - **What the page covers**: from when you left to when you came back. Opened more than 14 days after you came back, or with no break on record, it covers the last 7 days and says so.
 - **Parked decisions aren't listed**, as you set those aside yourself.
+- **A decision its session marked as already decided isn't a question**, as an earlier answer settles it, so it isn't on the page.
 - **Every open question is listed or counted.** Those from sessions InOut has no record of, and those in projects archived already, are counts at the end, pointing at the decisions pane. Sessions in no project are under "Top level".
 - **The state is one small file**, `away.json` in InOut's state folder: when a window was last used, the last break, and the branch each session was last on and when (a closed tab's record doesn't have it). It's written in the background, at most once a minute.
 - **"Away" goes by the clock on the wall.** The one Go measures with stops while a Mac sleeps, which is most of a fortnight.
@@ -82,7 +85,7 @@ It's folded only when one of these is on record. Anything else stays in the list
 - A few sentences of story written by a model. If this reads too thin, that's a separate piece with its cost posted first.
 - A branch renamed, and its folder moved, after a question was asked reads as deleted.
 - A shell where another agent was typed and has since ended shows the last thing that agent said it was doing.
-- A session InOut can't reach until it next starts shows what it last asked, and nothing if it was working. The page says how many there are.
+- A session InOut can't reach until it next starts, or that's still coming back after InOut started, shows what it last asked, and nothing if it was working. The page says how many there are of each. It doesn't fill them in by itself: opening it again does.
 - A repo that has gone is said only when it's a project's, not when only a session was in it.
 
 ## Tests

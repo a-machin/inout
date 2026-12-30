@@ -113,7 +113,13 @@ func (m *Model) awayTouched() {
 // awayCame takes what the server says of a time away: what happened, for the
 // page, or that there's one to show. The page opens by itself only in a window
 // nothing has been typed or clicked in, so it never takes a key meant for
-// something else. Any other says so on its Catch me up button.
+// something else. It opens over the main harness, or a shell waiting on Ash,
+// that such a window opened on by itself. Any other window says so on its Catch
+// me up button.
+//
+// FOCUS MODE: once it's in, a window that's on one project says so on the
+// button too, as this page names every project. Add "nobody is focused" to the
+// condition that opens the page below. Opened by Ash, it shows them all.
 func (m *Model) awayCame(a *protocol.Away) {
 	page := m.awayUp()
 	switch {
@@ -132,7 +138,8 @@ func (m *Model) awayCame(a *protocol.Away) {
 		return
 	}
 	m.awayOffer = a
-	if !m.touched && m.shell.float == nil && m.mode == modeTab {
+	_, started := m.shell.float.(*scopeFloat)
+	if !m.touched && (m.shell.float == nil || started) && m.mode == modeTab {
 		m.awayOffer = nil
 		m.peekAway(a)
 		m.OpenFloat(&awayPage{open: map[string]bool{}, alone: true})

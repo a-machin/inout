@@ -248,9 +248,21 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 		clear(ts.returning)
 		clear(ts.heldAside)
 	})
-	for _, pr := range srv.awayPage().Projects {
-		if pr.ID == p.ID && (len(pr.Left) != 1 || len(pr.Questions) != 1 || pr.Finished) {
+	// Their programs have gone: one saved as working isn't, and what one asked
+	// is only what InOut last heard.
+	first := srv.awayPage()
+	if !strings.Contains(strings.Join(first.Missing, "\n"), "still coming back after InOut started, so what they're doing isn't here: 3.") {
+		t.Fatalf("missing: %q", first.Missing)
+	}
+	for _, pr := range first.Projects {
+		if pr.ID != p.ID {
+			continue
+		}
+		if len(pr.Left) != 0 || len(pr.Questions) != 1 || pr.Finished {
 			t.Fatalf("%+v", pr)
+		}
+		if !strings.Contains(pr.Questions[0].Source, "last heard from it") {
+			t.Fatalf("said as if it's so now: %q", pr.Questions[0].Source)
 		}
 	}
 	ts.mu.Lock()
@@ -267,7 +279,7 @@ func TestAwayPageHasTheSessionsStillComingBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(decisionsDir(), "shop", "session-st5.json"), []byte(`{"summary":"The font is half done"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	list, _, unheard := srv.awayTabs()
+	list, _, unheard, _ := srv.awayTabs()
 	for _, s := range srv.awaySessions(list, unheard, nil) {
 		if s.ID == "t5" && s.Summary != "The font is half done" {
 			t.Fatalf("its agent's summary isn't there: %+v", s)
@@ -310,6 +322,17 @@ func TestAwayIsOfferedToAWindowAndNotAgain(t *testing.T) {
 	late.hello()
 	if o := late.next("still offered", isType(protocol.TypeAway)); o.Away == nil || o.Away.From != left {
 		t.Fatalf("offered %+v", o.Away)
+	}
+	// Nor is a window asking for the main harness it opens on.
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "harness-1"})
+	c.next("the harness's answer", func(m protocol.Message) bool { return m.ID == "harness-1" })
+	later := dial(t)
+	later.hello()
+	if o := later.next("the same offer", isType(protocol.TypeAway)); o.Away == nil || o.Away.From != left || o.Away.To < offer.Away.To {
+		t.Fatalf("offered %+v", o.Away)
+	}
+	if f, err := os.ReadFile(awayPath()); err != nil || strings.Contains(string(f), `"from"`) {
+		t.Fatalf("away.json says Ash is back: %s, %v", f, err)
 	}
 	c.send(protocol.Message{Type: protocol.TypeAway})
 	if page := c.next("the page", isType(protocol.TypeAway)); page.Away == nil || !page.Away.Read || page.Away.From != left {

@@ -71,7 +71,7 @@ type Session struct {
 	Repo, Branch     string // Branch is the last InOut saw it on, "" when it saw none
 	BranchSeen       int64  // when InOut last knew it was there, 0 for never
 	FolderGone       bool
-	Unheard          bool // InOut can't reach it until it next starts, so State is what it last said
+	Unheard          bool // InOut can't reach it, or it's still coming back after a start, so State is what it last said
 }
 
 // Decision is one of the decisions plugin's records. An id is only its own
@@ -214,6 +214,10 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 			continue
 		}
 		item := protocol.AwayItem{At: s.Since, Tab: s.ID}
+		heard := ""
+		if s.Unheard {
+			heard = ", when InOut last heard from it"
+		}
 		says := s.Name + ": " + cmp.Or(s.Summary, "no summary was written for this session")
 		written := "No summary was written for this session."
 		if s.Summary != "" {
@@ -224,7 +228,7 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 		}
 		source := "The session is waiting on you now. It last changed " + when(s.Since)
 		if s.Unheard {
-			source = "The session was waiting on you, since " + when(s.Since) + ", when InOut last heard from it"
+			source = "The session was waiting on you, since " + when(s.Since) + heard
 		}
 		if s.Open && (s.State == "needs_you" || s.Waiting && (s.Asks != "" || !asked[s.ID])) {
 			p.Questions = append(p.Questions, protocol.AwayItem{Kind: "asks", Text: s.Name + ": " + cmp.Or(s.Asks, "waiting on you"),
@@ -243,12 +247,12 @@ func (in Input) sessions(at map[string]*protocol.AwayProject, asked map[string]b
 			p.Left = append(p.Left, item)
 		case s.State == "done" && in.during(s.Since):
 			item.Kind, item.Text = Finished, says
-			item.Source = "Its last turn finished " + when(s.Since) + "\n" + written
+			item.Source = "Its last turn finished " + when(s.Since) + heard + "\n" + written
 			p.Facts = append(p.Facts, item)
 		case (s.State == "error" || s.State == "paused") && in.during(s.Since):
 			why := cmp.Or(s.Why, map[string]string{"error": "it stopped on an error", "paused": "paused"}[s.State])
 			item.Kind, item.Text = Stopped, s.Name+": "+why
-			item.Source = "Stopped " + when(s.Since) + ": " + why + "\n" + written
+			item.Source = "Stopped " + when(s.Since) + heard + ": " + why + "\n" + written
 			p.Facts = append(p.Facts, item)
 		}
 	}
@@ -286,7 +290,7 @@ func (in Input) cards(p *protocol.AwayProject, cards []board.Card) {
 // GitHub write and in "Merge login: what it does".
 // Made on first use: this package is in every inout process, hooks included.
 var mergeNames = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`^Merge (?:pull request #\d+ from |remote-tracking branch |branch )?['"]?([^\s'":,]+)`)
+	return regexp.MustCompile(`^Merge (pull request #\d+ from |remote-tracking branch |branch )?['"]?([^\s'":,]+)`)
 })
 
 // from reports whether c brought in branch, whose last commit here is tip
@@ -299,7 +303,14 @@ func (c Commit) from(branch, tip string) bool {
 		return true
 	}
 	m := mergeNames().FindStringSubmatch(c.Subject)
-	return m != nil && (m[1] == branch || strings.HasSuffix(m[1], "/"+branch))
+	if m == nil {
+		return false
+	}
+	name := strings.TrimPrefix(m[2], "origin/")
+	if strings.HasPrefix(m[1], "pull request") {
+		_, name, _ = strings.Cut(m[2], "/") // whose it is comes first
+	}
+	return name == branch
 }
 
 // commits puts each commit on a repo's main branch with the project whose

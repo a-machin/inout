@@ -885,9 +885,15 @@ func (s *Server) used(c *client) {
 	s.mu.Lock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
 	s.lastInput = s.clock()
-	at := s.lastInput.Unix()
 	s.mu.Unlock()
-	if s.away.used(at) {
+}
+
+// usedByHand is a key, a click or a paste in window c. Only that ends a time
+// away: a window also asks for things by itself, such as the main harness it
+// opens on.
+func (s *Server) usedByHand(c *client) {
+	s.used(c)
+	if s.away.used(s.now().Unix()) {
 		s.cameBack()
 	}
 }

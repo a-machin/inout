@@ -282,8 +282,11 @@ func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 	branches := s.away.branches()
 	in := away.Input{From: from, To: to, Posts: map[string][]work.Post{}, Cards: map[string][]board.Card{}}
 	var missing []string
-	list, coming, unheard := s.awayTabs()
-	if n := len(unheard); n > 0 {
+	list, coming, unheard, back := s.awayTabs()
+	if back > 0 {
+		missing = append(missing, fmt.Sprintf("Sessions still coming back after InOut started, so what they're doing isn't here: %d. Open this again in a moment to see.", back))
+	}
+	if n := len(unheard) - back; n > 0 {
 		missing = append(missing, fmt.Sprintf("Sessions InOut can't reach until it next starts, so what they're doing isn't here: %d.", n))
 	}
 	in.Projects = append(in.Projects, away.Project{Name: "Top level", About: "Sessions in no project", Stays: true})
@@ -341,15 +344,20 @@ func (s *Server) awayIn(from, to int64, none bool) *protocol.Away {
 // awayTabs is every open tab, those the server is still bringing back after a
 // start included, as their records left them. A page opened in a window's first
 // moments would otherwise miss most of them. Those held aside
-// are there too, and in unheard by id. coming is the projects with either,
+// are there too. unheard is the sessions among both, by id: what they were doing
+// is only what InOut last heard, and back is how many are on their way. coming is the projects with either,
 // which can't be said to have nothing left.
-func (s *Server) awayTabs() (list []*Tab, coming, unheard map[string]bool) {
+func (s *Server) awayTabs() (list []*Tab, coming, unheard map[string]bool, back int) {
 	list, coming, unheard = s.tabs.Listed(), map[string]bool{}, map[string]bool{}
 	here := map[string]bool{}
 	for _, t := range list {
 		here[t.Record.ID] = true
 		if t.Returning {
 			coming[t.Record.ProjectID] = true
+			if isSession(t.Record) {
+				unheard[t.Record.ID] = true // its program has gone, whatever it was doing
+				back++
+			}
 		}
 	}
 	for _, t := range s.tabs.asideTabs() {
@@ -363,7 +371,7 @@ func (s *Server) awayTabs() (list []*Tab, coming, unheard map[string]bool) {
 			unheard[r.ID] = true
 		}
 	}
-	return list, coming, unheard
+	return list, coming, unheard, back
 }
 
 // asideTabs is the tabs held aside until the next start.
@@ -400,7 +408,7 @@ func awayLine(s string) string {
 func awayLines(s string) string { return claude.Lines(ansi.Strip(s), awayText) }
 
 // awaySessions is every session InOut has a record of: those open, and those
-// closed lately. unheard is the open ones InOut can't reach, branches the branch
+// closed lately. unheard is as awayTabs gives it, branches the branch
 // each was last seen on.
 func (s *Server) awaySessions(list []*Tab, unheard map[string]bool, branches map[string]awayBranch) []away.Session {
 	called := s.calledFor()

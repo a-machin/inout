@@ -371,3 +371,20 @@ func TestAwayFor(t *testing.T) {
 		}
 	}
 }
+
+// A merge's subject names one branch: one that only ends the same is another.
+func TestTheBranchAMergeNames(t *testing.T) {
+	for subject, want := range map[string]bool{
+		"Merge branch 'login'":                         true,
+		"Merge branch 'login' into main":               true,
+		"Merge remote-tracking branch 'origin/login'":  true,
+		"Merge pull request #7 from sam/login":         true,
+		"Merge login: people can sign in":              true,
+		"Merge branch 'feature/login'":                 false,
+		"Merge pull request #8 from sam/feature/login": false,
+	} {
+		if got := (Commit{Merged: "x1", Subject: subject}).from("login", ""); got != want {
+			t.Errorf("%q: %v", subject, got)
+		}
+	}
+}

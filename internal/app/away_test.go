@@ -81,6 +81,19 @@ func TestAwayOpensByItselfInANewWindow(t *testing.T) {
 	wantText(t, h, "You've been away 15 days, 9 Dec to 24 Dec. 1 question is waiting.")
 }
 
+// With nothing waiting, a new window opens on the main harness by itself.
+func TestAwayOpensOverTheHarnessAWindowStartsOn(t *testing.T) {
+	h := col1Window(t, overviewProjects, catchupTabs(), "o")
+	h.m.touched = false
+	h.m.startHarness = true
+	h.m.startOnHarness()
+	if _, ok := h.m.shell.float.(*scopeFloat); !ok {
+		t.Fatalf("the window opened on %T", h.m.shell.float)
+	}
+	h.server(awayOffered())
+	awayShown(h)
+}
+
 // awayRowOf is the key of the row that says text.
 func awayRowOf(t *testing.T, p *awayPage, text string) string {
 	t.Helper()
