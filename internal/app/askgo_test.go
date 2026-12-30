@@ -167,3 +167,34 @@ func TestGFromAQuestionAboutAnotherTab(t *testing.T) {
 		t.Error("it offers to go where it is")
 	}
 }
+
+// Another question waits only while she starts to read, or it could run out with
+// nobody having seen it.
+func TestAnotherQuestionDoesntWaitForEver(t *testing.T) {
+	h, now := noteHarness(t)
+	h.server(askFrom("q1", "a"))
+	other := askFrom("q2", "b")
+	other.Name = "Remove Tally?"
+	h.server(other)
+	*now = now.Add(time.Second)
+	h.press("g")
+	*now = now.Add(asideAlone + time.Second)
+	h.update(nil)
+	if !strings.Contains(h.plain(), "Remove Tally?") {
+		t.Fatal("the other never came up")
+	}
+	*now = now.Add(time.Second)
+	h.press("n")
+	if !strings.Contains(h.plain(), "answer: Install Tally") {
+		t.Errorf("the first can't be answered now:\n%s", h.plain())
+	}
+}
+
+// x on another session's row asks with g too.
+func TestClosingFromTheListHasG(t *testing.T) {
+	h, _ := noteHarness(t)
+	h.m.shell.session.AskClose(h.m, "d")
+	if h.m.confirm == nil || h.m.confirm.goes != "d" {
+		t.Errorf("asked %+v", h.m.confirm)
+	}
+}

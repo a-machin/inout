@@ -8,7 +8,7 @@ var callWants = map[string]string{
 	"hook": "", "report": "", "tests": "", "build": "", "tab-hints": "", "dev-running": "",
 	"finish-given": "", "forum-delivered": "", "forum-pending": "", "rules-given": "", "waits-given": "", "stopped-given": "",
 	"stop-took": "", "goes-on": "", "offer-result": "", "esc-used": "", "esc-unused": "", "notes-line": "",
-	"draft-open": "", "draft-closed": "", "plugins-changed": "", "plugin-status": "", "plugin-tools": "", "plugin-instructions": "",
+	"draft-open": "", "draft-closed": "", "plugin-status": "", "plugin-tools": "", "plugin-instructions": "",
 	"deliveries-watch": "", "deliveries-claim": "", "deliveries-ack": "", "forum-view": "",
 
 	"whoami":             "ask which session it's in, and use InOut from there",
@@ -66,6 +66,7 @@ var callWants = map[string]string{
 	"settings":           "read or change your settings",
 	"themes":             "read or change your themes",
 	"usage":              "read how much of your plan is used",
+	"plugins-changed":    "load a plugin that was added or changed",
 	"plugin-tool":        "use a plugin's tool",
 	"improve-run":        "look for improvements to your instructions",
 	"goes":               "start sessions that each try the same job",

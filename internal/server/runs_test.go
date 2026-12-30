@@ -83,7 +83,7 @@ func TestARunIsKnownByWhenItStarted(t *testing.T) {
 	tab, err := ts.New("command", dir, "one", []string{"sleep", "60"})
 	must(t, err)
 	pid := cmd.Process.Pid
-	srv.runs.note(pid, startedAt(pid)-1, tab.Record.ID)
+	srv.runs.note(pid, startedAt(pid)-int64(time.Minute), tab.Record.ID)
 	if got := srv.tabOf(pid); got != "" {
 		t.Errorf("it's in %q", got)
 	}
@@ -99,7 +99,7 @@ func TestTheQuestionAboutAProgramCanBeAnswered(t *testing.T) {
 		t.Fatal("taken")
 	}
 	q := answerApart(t, win, "n")
-	if q.Name != "Let a program use InOut as the session agent?" || q.Tab != ids["agent"] {
+	if q.Name != "Let a program act as agent?" || q.Tab != ids["agent"] {
 		t.Errorf("asked %q from %q", q.Name, q.Tab)
 	}
 	for _, want := range []string{"read this project's forum", "Yes:", "No:", "nothing is lost", "If you don't know"} {
@@ -109,5 +109,37 @@ func TestTheQuestionAboutAProgramCanBeAnswered(t *testing.T) {
 	}
 	if strings.Contains(q.Text, "sleep") || !strings.Contains(q.Whole, "sleep") || !strings.Contains(q.Whole, strconv.Itoa(pid)) {
 		t.Errorf("the program is in the wrong place:\n%s\n---\n%s", q.Text, q.Whole)
+	}
+}
+
+// A daemon that one session started runs programs for the others. One that says
+// it's in another's tab isn't refused outright, the user is asked.
+func TestADaemonsWorkForAnotherSessionIsAskedAbout(t *testing.T) {
+	srv, ts, ids, _, win := askServer(t)
+	win.greetAsking()
+	dir := t.TempDir()
+	pid, tab := leftByACommand(t, srv, ts, dir, srv.noteRuns)
+	must(t, srv.placeCaller(pid, tab, "forum-read"))
+	if err := srv.placeCaller(pid, ids["agent"], "forum-read"); err == nil || !strings.Contains(err.Error(), "has asked the user") {
+		t.Fatalf("refused with %v", err)
+	}
+	answerApart(t, win, "y")
+	eventually(t, busy, "the yes", func() bool { return srv.placeCaller(pid, ids["agent"], "forum-read") == nil })
+}
+
+// Once its tab has closed, what a command left isn't taken for the user's.
+func TestWhatAClosedTabsCommandLeftIsntTheUsers(t *testing.T) {
+	srv, ts, _, dir, _ := harnessServer(t, "agent")
+	pid, tab := leftByACommand(t, srv, ts, dir, srv.noteRuns)
+	if srv.leftBy(pid) {
+		t.Error("its tab is still open")
+	}
+	ts.CloseFor(tab, "")
+	eventually(t, busy, "the tab to close", func() bool { return ts.Get(tab) == nil })
+	if !srv.leftBy(pid) || srv.usersOwn(pid, "", nil) {
+		t.Error("it's taken for the user's own")
+	}
+	if got := srv.whoAsks(pid); got != "a program left running by a tab that has closed" {
+		t.Errorf("a question says it's from %q", got)
 	}
 }

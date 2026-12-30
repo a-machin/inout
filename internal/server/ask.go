@@ -202,11 +202,11 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 }
 
 // goesTo is the tab a window goes to for what runs in tab id: its owner, for a
-// plugin's page over it or a panel. It's "" when it isn't open.
+// plugin's page over it or a panel. It's "" when there's none to go to.
 func (s *Server) goesTo(id string) string {
 	r, ok := s.tabs.listedRecord(id)
 	switch {
-	case !ok:
+	case !ok, r.SpaceTab(): // a plugin's own page is no session
 		return ""
 	case r.PanelOf != "":
 		return r.PanelOf
@@ -220,7 +220,10 @@ func (s *Server) goesTo(id string) string {
 // session that asked each has.
 func (s *Server) asksByTab() map[string][]protocol.Attention {
 	out := map[string][]protocol.Attention{}
-	for _, q := range s.asksInOrder() {
+	s.askMu.Lock()
+	asks := s.asksSorted()
+	s.askMu.Unlock()
+	for _, q := range asks {
 		if q.msg.Tab != "" {
 			out[q.msg.Tab] = append(out[q.msg.Tab], protocol.Attention{Source: protocol.AttentionAsks, Text: "InOut asks: " + claude.OneLine(q.msg.Name), Mark: "?", At: q.at.Unix()})
 		}
@@ -228,10 +231,8 @@ func (s *Server) asksByTab() map[string][]protocol.Attention {
 	return out
 }
 
-// asksInOrder is a copy of each question waiting, oldest first.
-func (s *Server) asksInOrder() []asked {
-	s.askMu.Lock()
-	defer s.askMu.Unlock()
+// asksSorted is a copy of each question waiting, oldest first. s.askMu must be held.
+func (s *Server) asksSorted() []asked {
 	var out []asked
 	for _, q := range s.asks {
 		out = append(out, *q)
@@ -307,7 +308,9 @@ func (s *Server) sendAsksTo(c *client) {
 	if !c.showsAsks() {
 		return
 	}
-	for _, q := range s.asksInOrder() {
+	s.askMu.Lock() // to the end, so none is sent after it's answered
+	defer s.askMu.Unlock()
+	for _, q := range s.asksSorted() {
 		c.send(q.msg)
 	}
 }
@@ -331,6 +334,17 @@ func (s *Server) asksWaiting() bool {
 // when what started it has gone, or whose command that terminal session was
 // (see tabRuns), or the one the user said it's in (see apart).
 func (s *Server) tabOf(pid int) string {
+	if in := s.tabHolds(pid); in != "" {
+		return in
+	}
+	if in := s.runs.tab(proc.Session(pid)); in != "" && s.tabs.Get(in) != nil {
+		return in
+	}
+	return ""
+}
+
+// tabHolds is tabOf without what is only known from tabRuns.
+func (s *Server) tabHolds(pid int) string {
 	program := s.tabPrograms()
 	for p := pid; p > 1; p = proc.Parent(p) {
 		if tab, ok := program[p]; ok {
@@ -344,12 +358,7 @@ func (s *Server) tabOf(pid int) string {
 		}
 	}
 	if first := proc.Session(pid); first > 1 {
-		if in := cmp.Or(program[first], s.tabs.apart.tab(first)); in != "" {
-			return in
-		}
-		if in := s.runs.tab(first); in != "" && s.tabs.Get(in) != nil {
-			return in
-		}
+		return cmp.Or(program[first], s.tabs.apart.tab(first))
 	}
 	return ""
 }
@@ -382,7 +391,7 @@ func (s *Server) whoAsks(pid int) string {
 	r, ok := s.tabs.listedRecord(id)
 	if !ok {
 		if s.leftBy(pid) {
-			return "a program that a session left running. That session has closed"
+			return "a program left running by a tab that has closed"
 		}
 		return "a program outside InOut's tabs"
 	}

@@ -23,7 +23,12 @@ type asideAsk struct {
 	q          protocol.Message
 	been, left bool // whether they've been on its session since, and then gone from it
 	wanted     bool // the key for it was pressed
+	since      time.Time
 }
+
+// asideAlone is how long the other questions wait while a session is read for one.
+// They have a time limit, so it's short.
+const asideAlone = time.Minute
 
 func isAsk(id string) func(protocol.Message) bool {
 	return func(q protocol.Message) bool { return q.ID == id }
@@ -52,7 +57,7 @@ func (m *Model) askArrived(msg protocol.Message) {
 	switch {
 	case !msg.Open:
 	case msg.Choice == protocol.AskAside:
-		m.askAside = append(m.askAside, asideAsk{q: msg})
+		m.askAside = append(m.askAside, asideAsk{q: msg, since: m.now()})
 	default:
 		m.asks = append(m.asks, msg)
 	}
@@ -87,8 +92,8 @@ func (m *Model) syncAsk() {
 		m.showAsk(q)
 		return
 	}
-	// The others wait while the session is read for one.
-	if len(m.asks) == 0 || m.midSentence() || m.asideAt(func(a asideAsk) bool { return a.q.Tab == here }) >= 0 {
+	reading := func(a asideAsk) bool { return a.q.Tab == here && m.now().Sub(a.since) < asideAlone }
+	if len(m.asks) == 0 || m.midSentence() || m.asideAt(reading) >= 0 {
 		return
 	}
 	q := m.asks[0]
@@ -140,6 +145,9 @@ func (m *Model) asideHints() []Hint {
 	i := m.asideAt(func(a asideAsk) bool { return a.q.Tab == here })
 	if i < 0 || k == "" {
 		return nil
+	}
+	if r, ok := m.runaway(); ok && r.next(here) != "" {
+		return nil // the same key goes there first
 	}
 	return []Hint{{Key: k, Label: "answer: " + ansi.Truncate(cleanWhole(m.askAside[i].q.Name), 40, "…"), Action: keys.GoToNeedsYou}}
 }
@@ -257,9 +265,13 @@ func (m *Model) answerAsk(k string) tea.Cmd {
 		return nil
 	}
 	if k == "g" {
-		m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: protocol.AskAside})
 		cmd := m.goToWaitingTab(c.goes)
-		m.askAside = append(m.askAside, asideAsk{q: *c.from})
+		if tabIndex(m.FloatingSpaceTabs(), c.goes) >= 0 && m.here() != c.goes {
+			m.showAsk(*c.from) // there's no room for its float, which the notice says
+			return cmd
+		}
+		m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: protocol.AskAside})
+		m.askAside = append(m.askAside, asideAsk{q: *c.from, since: m.now()})
 		return cmd
 	}
 	m.send(protocol.Message{Type: protocol.TypeAsk, ID: c.asked, Choice: k})

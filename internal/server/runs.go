@@ -3,7 +3,8 @@ package server
 // This file is which tab each command's terminal session was started in. A Claude
 // gives every command it runs a session of its own, so once the command's shell has
 // gone nothing ties what it left running to the tab but that session, which a
-// program can't join from outside. InOut notes each as it sees it under a tab.
+// program can't join from outside. InOut notes each as it sees it under a tab, so not one
+// that came and went between two looks.
 
 import (
 	"sync"
@@ -43,7 +44,7 @@ func (r *tabRuns) tab(first int) string {
 		return ""
 	}
 	// Its pid is nobody else's while anything is left in the session.
-	if now := startedAt(first); now != 0 && now != was.started {
+	if now := startedAt(first); now != 0 && !sameStart(now, was.started) {
 		return ""
 	}
 	return was.tab
@@ -71,13 +72,13 @@ func (s *Server) noteRuns() {
 		s.runs.mu.Unlock()
 		under := false
 		for up, deep := p.PID, 0; up > 1 && deep < len(list) && !under; up, deep = parent[up], deep+1 {
-			under = programs[up] != "" || parent[up] <= 1 && s.runs.tab(proc.Session(up)) != ""
+			under = programs[up] != ""
 		}
 		if !under || proc.Session(p.PID) != p.PID || apartFrom(p.PID) {
 			continue
 		}
 		at := startedAt(p.PID)
-		if at == 0 || known && was.started == at {
+		if at == 0 || known && sameStart(was.started, at) {
 			continue
 		}
 		if tab := s.tabOf(p.PID); tab != "" {
@@ -100,7 +101,7 @@ func (r *tabRuns) forget(list []machine.Process) {
 	}
 	for first, was := range r.by {
 		// One noted since list was made is still running.
-		if now := startedAt(first); now != was.started && (now != 0 || !there[first]) {
+		if now := startedAt(first); now == 0 && !there[first] || now != 0 && !sameStart(now, was.started) {
 			delete(r.by, first)
 		}
 	}

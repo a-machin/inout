@@ -378,7 +378,7 @@ func TestClearingAMainAgentsFlagOnceTheUserSaysYes(t *testing.T) {
 	if fail != "" || !strings.Contains(said, flagCleared) {
 		t.Fatalf("gave %q, %q", said, fail)
 	}
-	askedOnce(t, asked, "Clear the flag on bell?")
+	askedOnce(t, asked, "Clear the flag on bell?", "The flag says: the eggs are done")
 }
 
 // Changing a project's agent takes its model out, which the question says, and

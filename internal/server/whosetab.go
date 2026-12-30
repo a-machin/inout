@@ -174,7 +174,7 @@ type unplaced struct {
 // anyTab are the calls that only list what InOut has, whoever asks. An MCP
 // server makes them once, as it starts, so a refusal would leave its Claude
 // without the plugins' tools even after a yes.
-var anyTab = []string{"plugin-tools", "plugin-instructions"}
+var anyTab = []string{"plugin-tools", "plugin-instructions", "plugin-status"}
 
 // notItsTab is why call m, which came down conn, isn't taken as from the tab
 // it names, nil when it is. One that names a tab that isn't open is left for
@@ -233,7 +233,9 @@ func (s *Server) placeCaller(pid int, id, op string) error {
 	if in == id {
 		return nil
 	}
-	if in != "" {
+	// A daemon that one session's command started can run programs for others, so
+	// where it was started is no reason to refuse them.
+	if in != "" && s.tabHolds(pid) != "" {
 		return fmt.Errorf("this call says it's from %s, but it came from a program running in %s, so nothing was done", s.calledTab(id), s.calledTab(in))
 	}
 	top := apartTop(pid)
@@ -303,7 +305,7 @@ func (s *Server) askAbout(top, pid int, id, op string, started int64) {
 		}
 	}()
 	answer, err := s.put(s.numbered(questionArgs{
-		Title: "Let a program use InOut as the session " + ansi.Truncate(tabTitle(r), 30, "…") + "?", // the body has all of it
+		Title: "Let a program act as " + ansi.Truncate(tabTitle(r), 30, "…") + "?", // the body has all of it
 		Yes:   "let it",
 		Body: "It wants to " + cmp.Or(callWants[op], "use InOut") + ". It says it's part of " + s.tabWords(r) + ", and InOut can't check that. " +
 			"That's usual when a session runs inside tmux or screen, or left something running.\n\n" +

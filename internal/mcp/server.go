@@ -578,7 +578,7 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 }
 
 // settingsWait is how long a settings call gives the server: one that changes
-// something may ask the user first, for 10 minutes at most.
+// something may ask the user first.
 func settingsWait(a settingsArgs) time.Duration {
 	if a.Value != nil || a.Clear || a.Undo != "" {
 		return askWait

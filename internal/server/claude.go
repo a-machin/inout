@@ -95,7 +95,7 @@ func (s *Server) registerClaudeCalls() {
 			time.Sleep(10 * time.Millisecond)
 		}
 		if a.Event.Name == "PostToolUse" || a.Event.Name == "PostToolUseFailure" {
-			go s.noteRuns() // what the tool left running, while its shell is still there
+			go s.noteRuns() // a command the tool has left in the background still has its shell
 		}
 		cleanInChat(&a.Event)
 		if !s.tabs.Hook(caller, a.PID, a.Event) {

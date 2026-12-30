@@ -103,7 +103,7 @@ func TestAProgramApartIsAskedAboutOnce(t *testing.T) {
 		t.Error("the question holds up an update")
 	}
 	q := answerApart(t, win, "y")
-	if q.Name != "Let a program use InOut as the session agent?" {
+	if q.Name != "Let a program act as agent?" {
 		t.Errorf("asked %q: %s", q.Name, q.Text)
 	}
 	eventually(t, 10*time.Second, "the yes", func() bool { return srv.runsIn(pid, id) })
