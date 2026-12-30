@@ -4,6 +4,7 @@ package server
 // session on one.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -314,5 +315,44 @@ func TestAProjectsClearedModelIsTheAgentsOwn(t *testing.T) {
 	})
 	if got := model("new-2"); got != "" {
 		t.Errorf("with its model cleared it started on %q, want the agent's own", got)
+	}
+}
+
+// "New Claude" in a project starts on the model the project's sessions get,
+// when they run Claude. A model chosen for another agent isn't given to it.
+func TestNewClaudeUsesTheProjectsModel(t *testing.T) {
+	onlyPath(t)
+	srv, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	standIn(t, dir, "claude", false)
+	for i, x := range []struct{ mainAgent, agent, model, want string }{
+		{"", "", "", "main-model"},
+		{"", "claude", "own-model", "own-model"},
+		{"codex", "claude", "own-model", "own-model"},
+		{"", "codex", "own-model", "main-model"},
+		{"codex", "codex", "own-model", ""},
+	} {
+		useDefaults(ts, x.mainAgent, "main-model")
+		must(t, srv.setProjectAgent("ab-700", x.agent, x.model))
+		c.show(ids["b1"], 80, 24, ids["b1"])
+		c.took()
+		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: fmt.Sprintf("new-%d", i), Kind: "claude"})
+		r := ts.Get(added).Record
+		if r.Kind != "claude" || r.ProjectID != "ab-700" || slices.Contains(r.Argv, "own-model") != (x.want == "own-model") || slices.Contains(r.Argv, "main-model") != (x.want == "main-model") {
+			t.Errorf("%+v: a %q tab in %q ran %q", x, r.Kind, r.ProjectID, r.Argv)
+		}
+	}
+}
+
+// So does one opened in a project with nothing open.
+func TestNewClaudeInAnEmptyProjectUsesItsModel(t *testing.T) {
+	onlyPath(t)
+	srv, ts, _, c, _ := emptyProject(t, true)
+	standIn(t, t.TempDir(), "claude", false)
+	must(t, srv.setProjectAgent("ab-800", "claude", "own-model"))
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+	if r := ts.Get(added).Record; r.ProjectID != "ab-800" || !slices.Contains(r.Argv, "own-model") {
+		t.Errorf("a tab in %q ran %q", r.ProjectID, r.Argv)
 	}
 }

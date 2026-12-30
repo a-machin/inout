@@ -251,7 +251,7 @@ var list = []Setting{
 	{Name: "model", Project: true, Group: "Sessions", Label: "Model for new sessions", Kind: Text, Unset: "the agent's own choice", Applies: NewTabs,
 		About: "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. \"New Claude\" uses it only while the agent for new sessions is Claude. A project or role with an agent of its own doesn't.",
 		Find:  "ai version opus sonnet haiku default",
-		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. \"New Claude\" doesn't use it.",
+		Own:   "The AI model this project's new sessions use, such as opus or sonnet for Claude. Until you set it here, it follows your main settings, unless this project has its own agent. Clear it for the agent's own choice. Changing the agent clears this. \"New Claude\" uses it too, while this project's sessions run Claude.",
 		field: func(s *Settings) any { return &s.Model }, check: isArgument},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Bring tabs back after a restart", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
 		About: "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in \"Closed tabs\", to open again one by one.",

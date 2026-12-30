@@ -543,17 +543,21 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
+		project := ""
+		if t := c.srv.tabs.Get(on); t != nil {
+			project = t.Record.ProjectID
+		}
 		if m.Agent != "" {
-			project := ""
-			if t := c.srv.tabs.Get(on); t != nil {
-				project = t.Record.ProjectID
-			}
 			choice, err := c.srv.startListed(m.Agent, project)
 			if err != nil {
 				c.fail(m.ID, err.Error())
 				return true
 			}
 			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
+			return true
+		}
+		if m.Kind == "claude" {
+			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, c.srv.newClaude(project), cwd, m.Name))
 			return true
 		}
 		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
@@ -1202,6 +1206,9 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 			c.fail(m.ID, err.Error())
 			return
 		}
+		o.Choice = &choice
+	} else if m.Kind == "claude" {
+		choice := c.srv.newClaude(p.ID)
 		o.Choice = &choice
 	}
 	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
