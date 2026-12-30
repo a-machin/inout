@@ -372,7 +372,7 @@ func ensureRoles() error {
 	return nil
 }
 
-// call makes one server call for tab caller.
+// call makes one server call for tab caller, the one this runs in.
 func call(op, caller string, args, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callWait)
 	defer cancel()
@@ -382,8 +382,8 @@ func call(op, caller string, args, out any) error {
 	return nil
 }
 
-// callFrom has the fake Claude in tab make the call. A main agent's call has
-// to come from a program in its own tab.
+// callFrom has the fake Claude in tab make the call, as a tab's call has to come
+// from a program in it. out is nil when the answer isn't wanted.
 func callFrom(tab, op string, args, out any) error {
 	b, err := json.Marshal(args)
 	if err != nil {
@@ -406,6 +406,9 @@ func callFrom(tab, op string, args, out any) error {
 		}
 		if a.Error != "" {
 			return errors.New(a.Error)
+		}
+		if out == nil {
+			return nil
 		}
 		return json.Unmarshal(a.Data, out)
 	}
@@ -451,7 +454,7 @@ func (s *seeder) session(p demoProject, main string, sess demoSession) error {
 	}
 	var tab string
 	args := map[string]string{"role": "builder", "prompt": sess.Scenario, "key": sess.Key, "title": sess.Title, "cwd": cwd}
-	if err := call("start-session", main, args, &tab); err != nil {
+	if err := callFrom(main, "start-session", args, &tab); err != nil {
 		return fmt.Errorf("%s %s: %w", sess.Key, sess.Title, err)
 	}
 	if sess.Key != "" {
@@ -473,7 +476,7 @@ func (s *seeder) session(p demoProject, main string, sess demoSession) error {
 // notes file, as .claude.json.
 func (s *seeder) writeAuto(tab string, a demoAuto) error {
 	var path string
-	if err := call("notes-path", tab, nil, &path); err != nil {
+	if err := callFrom(tab, "notes-path", nil, &path); err != nil {
 		return err
 	}
 	a.Session, a.At = "demo-"+tab, time.Now().Unix()
@@ -492,7 +495,7 @@ func (s *seeder) agentNotes() error {
 			if len(sess.Notes) == 0 {
 				continue
 			}
-			if err := call("session-notes", s.keys[sess.Key], map[string]any{"notes": sess.Notes}, nil); err != nil {
+			if err := callFrom(s.keys[sess.Key], "session-notes", map[string]any{"notes": sess.Notes}, nil); err != nil {
 				return fmt.Errorf("notes for %s: %w", sess.Key, err)
 			}
 		}
@@ -525,7 +528,7 @@ func (s *seeder) post(p demoPost) error {
 	}
 	args := map[string]any{"kind": p.Kind, "text": p.Text, "affects": p.Affects, "summary": p.Summary, "replyTo": p.ReplyTo}
 	var id string
-	if err := call("forum-post", from, args, &id); err != nil {
+	if err := callFrom(from, "forum-post", args, &id); err != nil {
 		return fmt.Errorf("post from %s: %w", p.From, err)
 	}
 	return nil
