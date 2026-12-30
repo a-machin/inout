@@ -321,7 +321,7 @@ func (s *Server) devServers(project string) ([]devservers.Entry, error) {
 		return nil, err
 	}
 	s.dev.mu.Lock()
-	s.dev.lists[project] = list
+	s.dev.lists[project] = slices.Clone(list) // the caller may change its own
 	s.dev.mu.Unlock()
 	return list, nil
 }

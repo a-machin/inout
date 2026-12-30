@@ -446,3 +446,18 @@ func TestStopInAFolderLeftOfAWorktree(t *testing.T) {
 		t.Error("the main checkout's was stopped, or not the folder's own")
 	}
 }
+
+// The list the window's rows are drawn from is InOut's own: dev add changes the
+// one it read, which may be as they're being drawn.
+func TestAListReadIsntTheOneKept(t *testing.T) {
+	w := devWorldWith(t)
+	w.addQuiet()
+	list, err := w.srv.devServers(w.project)
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	list[0].Name = "another"
+	if got := w.srv.serverInfos(w.project); len(got) != 1 || got[0].Name != "web" {
+		t.Errorf("shows %+v", got)
+	}
+}
