@@ -6,7 +6,7 @@ The README's "Saved commands" says what it does and its keys. This is why it's t
 
 ## The list
 
-`commands.json` in the project's folder, beside its forum (`internal/savedcommands`). One process, the server, writes it. A file that can't be read is never written over. A command that couldn't have been saved, such as one with a hidden character, is left out when it's read, as another program may have written it.
+`commands.json` in the project's folder, beside its forum (`internal/savedcommands`). One process, the server, writes it. A file that can't be read is never written over. A command that couldn't have been saved, such as one with a hidden character or one that's too long, isn't shown, as another program may have written it. It stays in the file, as it may be the user's. One with no id, or another's, gets its own.
 
 A blank is `{name}` in small letters. What shells and other programs use the brackets for isn't one: `${HOME}`, `stash@{0}`, `{{.Name}}`, `{a,b}`, `{}` and `{ print }`. The form says which blanks it found, so a wrong one is seen before it's saved.
 
@@ -19,20 +19,21 @@ It goes through what types a go's command (`typeAtPrompt`, [from a go's card to 
 - It's always a new shell. One that's open may have something half typed at its prompt.
 - The form has the whole command at its top. In a window too low for that, nothing is typed.
 - Enter with a blank still empty goes to the blank.
+- When it can't be typed, the form says why before enter is pressed. When the shell isn't ready in time, the form comes back with what was filled in.
 
 ## What an agent wrote
 
-A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first. An agent changes one that's there only with `--replace`, and what the user had is kept, shown and can be put back. Agents remove none.
+A command from `inout commands save` is marked as that session's until the user has had it typed, or copied it from its form. Copying it from its palette row opens the form first, and nothing is typed or copied until the form has been up for 0.4 seconds, as enter may have been pressed twice. An agent changes one that's there only with `--replace`. What the user had is shown and kept, also after they've used the new one, until they put it back or write their own. Agents remove none.
 
-An agent can also write the file itself, as it can any file of the user's. Then nothing marks it. The user still sees all of it before it's typed, and still has to enter it.
+An agent can also write the file itself, as it can any file of the user's. Then nothing marks it. The user still sees all of it before it's typed or copied, as a palette row that cuts a command opens it, and they still have to enter it.
 
 ## Secrets
 
-What's typed in a blank is sent to the server to be typed, and kept nowhere by InOut. The shell keeps its own history. A command that looks like it has a password or key in it is refused, for the user and for agents, and the answer doesn't repeat it. `--token {token}` and `--token $TOKEN` are fine. This goes by how secrets look, so it can miss one.
+What's typed in a blank is sent to the server to be typed, and isn't kept with the command. The shell keeps its own history, and InOut keeps the first words of a shell's last command for its row, as for any command, leaving out what follows a word like token. A command that looks like it has a password or key in it is refused, for the user and for agents, and the answer doesn't repeat it. `--token {token}` and `--token $TOKEN` are fine. So are a commit's hash and `ssh://git@host`. This goes by how secrets look, so it can miss one, and can refuse one that has none.
 
 ## How it last went
 
-Shells that mark their commands (zsh) say what ran and how it ended. The first command to run in the shell after one was typed there is taken to be it when its first words are the same, and its end is noted as worked or failed. If the user changed an argument, it still counts. `ctrl+c` counts as neither. If the server restarts in between, nothing is noted.
+Shells that mark their commands (zsh) say what ran and how it ended. The first command to run in the shell after one was typed there is taken to be it when its first four words are the same, and its end is noted as worked or failed. If the user changed something after those, it still counts. A shell doesn't say the words of a command it doesn't know, so an unknown one straight after is taken to be it, and failed. `ctrl+c` counts as neither. If the server restarts in between, nothing is noted.
 
 ## Our calls
 
@@ -48,10 +49,10 @@ Token use: none unasked. No session is told about the list, no model is called a
 
 | What | Limit | Measured |
 |---|---|---|
-| Keys to a command in a shell with two blanks filled, beside what's typed | 5 | |
-| Keys to the filled text copied | 5 | |
-| Keys to copy it as it was saved | 2 | |
-| Text added to any session unasked | 0 | |
-| File reads or timers in the window | none | |
-| From the palette opening to the rows, with 50 commands | half under 50 ms | |
-| From enter to the command being typed | half under 1 s | |
+| Keys to a command in a shell with two blanks filled, beside what's typed | 5 | 5 |
+| Keys to the filled text copied | 5 | 4 |
+| Keys to copy it as it was saved | 2 | 2, or 3 when its row hasn't room for all of it or an agent's hasn't been used |
+| Text added to any session unasked | 0 | 0 |
+| File reads or timers in the window | none | none |
+| From the palette opening to the rows, with 50 commands | half under 50 ms | **missed: 81 ms**, worst 108, n=21, on a machine at load 22. The palette with a search that finds none took 100 ms there, so the list adds nothing that shows |
+| From enter to the command being typed | half under 1 s | 0.13 s, worst 0.15, n=9 |

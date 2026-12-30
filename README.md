@@ -881,17 +881,17 @@ npm run publish -- --episode {number} --at {time}
 | `option+e` | Changes its name or the command, or removes it |
 | `option+z` | Puts it back as it was, when a session has changed it |
 
-`option+c` on its row in the palette copies the command as it was saved.
+`option+c` on its row in the palette copies the command as it was saved. When the row hasn't room for all of it, it opens instead, so you can read what you copy.
 
-InOut never enters it: you read it at the shell's prompt and press `enter` there. The shell opens in the folder the form names. That's the folder of the session you're on, or the project's repo. Keys pressed while it opens are left out, and once the command is typed, keys do nothing there until there have been none for half a second. A command with something a shell could take another way, such as a `!`, or a character that isn't on a plain keyboard, isn't typed, and the form says which. You can still copy it.
+InOut never enters it: you read it at the shell's prompt and press `enter` there. The shell opens in the folder the form names. That's the folder of the session you're on, or the project's repo. Keys pressed while it opens are left out, and once the command is typed, keys do nothing there until there have been none for half a second. A command with something a shell could take another way, such as a `!`, or a character that isn't on a plain keyboard, isn't typed, and the form says which. You can still copy it. If the shell isn't ready in time, the form comes back with what you filled in. That's always so in macOS's own bash, which doesn't say when it's ready.
 
-**Saving one.** Press the prefix then `h`, then `+`, then the letter of a command on screen. Give it a name, and put a word in curly brackets wherever a part changes, such as `{number}`. "Save a command to use again" in the palette opens the same form with nothing in it. The same blank twice is asked for once. `${HOME}`, `{a,b}`, `{{name}}` and `{ print }`, with spaces, aren't blanks.
+**Saving one.** Press the prefix then `h`, then `+`, then the letter of a command on screen. Give it a name, and put a word in curly brackets wherever a part changes, such as `{number}`. "Save a command to use again" in the palette opens the same form with nothing in it. The same blank twice is asked for once. `${HOME}`, `{a,b}` and `{{name}}` aren't blanks. `{print}` is one, so for awk or jq write `{ print }`, with spaces.
 
-**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says so, "not used yet", until you've had it typed or copied it from its form. When one changes a command you had, the form shows both. Agents can't remove any.
+**Agents have the same list.** Ask one to "save that command" and it uses `inout commands save`. What an agent saves or changes says "not used yet" until you've had it typed, copied it from its form or changed it yourself. When one changes a command you had, the form shows both, and `option+z` still puts yours back after you've tried the new one. Agents can't remove any.
 
 **How it last went.** A row says "worked 3 days ago", or is grey and says "failed yesterday". InOut knows this only for zsh, and only from the shell it typed the command in.
 
-The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you fill in is never saved. A command that looks like it has a password or key in it is refused, so put a blank there.
+The list is `commands.json` in the project's folder, not in your repo: 50 commands at most, 500 characters each. What you fill in isn't kept with it. (As for any command you run, the shell keeps its history, and InOut keeps the first words of the last one for the shell's row.) A command that looks like it has a password or key in it is refused, so put a blank there.
 
 ## Claude in a tab
 

@@ -46,6 +46,7 @@ type Command struct {
 	By  string `json:"by,omitempty"`
 	New bool   `json:"new,omitempty"`
 	// Was is what Text was before a session changed it, and WasBy who wrote that.
+	// It's kept until the user puts it back or writes their own.
 	Was   string `json:"was,omitempty"`
 	WasBy string `json:"wasBy,omitempty"`
 	Saved int64  `json:"saved"`
@@ -64,7 +65,7 @@ type Part struct {
 }
 
 // blank is a word in curly brackets. What the shell and other programs use the
-// brackets for isn't one: ${HOME}, stash@{0}, {{.Name}}, {a,b}, {}, { print }.
+// brackets for isn't one: ${HOME}, stash@{0}, v1^{commit}, {{.Name}}, {a,b}, {}, { print }.
 var blank = regexp.MustCompile(`\{[a-z][a-z0-9_-]*(?: [a-z0-9_-]+)*\}`)
 
 // Parts is text in pieces.
@@ -72,7 +73,7 @@ func Parts(text string) []Part {
 	var out []Part
 	from := 0
 	for _, m := range blank.FindAllStringIndex(text, -1) {
-		if m[0] > 0 && strings.IndexByte("$@{", text[m[0]-1]) >= 0 || m[1] < len(text) && text[m[1]] == '}' {
+		if m[0] > 0 && strings.IndexByte("$@^{", text[m[0]-1]) >= 0 || m[1] < len(text) && text[m[1]] == '}' {
 			continue
 		}
 		if m[0] > from {
@@ -141,10 +142,19 @@ func (a Ask) Tidy() (Ask, error) {
 	return a, allowed(a.Name, a.Text)
 }
 
+// drawnAsNothing are characters that count as ones that print and draw as
+// nothing or as a space: fillers for Korean, an empty Braille cell, a joiner.
+var drawnAsNothing = &unicode.RangeTable{R16: []unicode.Range16{
+	{Lo: 0x034f, Hi: 0x034f, Stride: 1}, {Lo: 0x115f, Hi: 0x1160, Stride: 1}, {Lo: 0x2800, Hi: 0x2800, Stride: 1},
+	{Lo: 0x3164, Hi: 0x3164, Stride: 1}, {Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
+}}
+
 // allowed is why a command can't be kept as it is, nil when it can. What can't
 // be seen is refused, as the user has to be able to read all of what they copy.
 func allowed(name, text string) error {
-	unseen := func(r rune) bool { return !unicode.IsPrint(r) }
+	unseen := func(r rune) bool {
+		return !unicode.IsPrint(r) || unicode.In(r, drawnAsNothing, unicode.Variation_Selector)
+	}
 	switch {
 	case utf8.RuneCountInString(name) > MaxName:
 		return fmt.Errorf("a name is at most %d characters", MaxName)
@@ -171,6 +181,7 @@ type Store struct {
 type file struct {
 	Next     int       `json:"next"`
 	Commands []Command `json:"commands"`
+	left     []Command // those left out as they couldn't have been saved
 }
 
 // Open is the list in projectDir, which need not have a file yet.
@@ -216,18 +227,20 @@ func (s *Store) Save(a Ask, now time.Time) (Command, error) {
 			return nil
 		}
 		c := &f.Commands[at]
-		if a.Agent {
-			if c.Text != a.Text {
-				if !c.New { // else what the user knew is in Was, if they knew one
-					c.Was, c.WasBy = c.Text, c.By
-				}
-				c.New = true
-			}
-		} else {
-			c.Name, c.New, c.Was, c.WasBy = a.Name, false, "", ""
+		if !a.Agent {
+			c.Name = a.Name
 		}
-		if c.Text != a.Text {
-			c.Text, c.By, c.Saved, c.Ran, c.Failed = a.Text, a.By, now.Unix(), 0, false
+		switch {
+		case c.Text == a.Text:
+		case a.Agent && c.Was == a.Text:
+			c.putBack(now)
+		default:
+			if !a.Agent {
+				c.Was, c.WasBy = "", ""
+			} else if !c.New { // else what the user knew is in Was, if they knew one
+				c.Was, c.WasBy = c.Text, c.By
+			}
+			c.Text, c.By, c.New, c.Saved, c.Ran, c.Failed = a.Text, a.By, a.Agent, now.Unix(), 0, false
 		}
 		out = *c
 		return nil
@@ -242,15 +255,19 @@ func (s *Store) PutBack(id, from string, now time.Time) error {
 		if c.Was == "" {
 			return errors.New("there's nothing to put back")
 		}
-		*c = Command{ID: c.ID, Name: c.Name, Text: c.Was, By: c.WasBy, Saved: now.Unix(), Used: c.Used}
+		c.putBack(now)
 		return nil
 	})
+}
+
+func (c *Command) putBack(now time.Time) {
+	*c = Command{ID: c.ID, Name: c.Name, Text: c.Was, By: c.WasBy, Saved: now.Unix(), Used: c.Used}
 }
 
 // Used notes that the user has used command id as from.
 func (s *Store) Used(id, from string, now time.Time) error {
 	return s.at(id, from, func(c *Command) error {
-		c.Used, c.New, c.Was, c.WasBy = now.Unix(), false, "", ""
+		c.Used, c.New = now.Unix(), false
 		return nil
 	})
 }
@@ -301,6 +318,7 @@ func (s *Store) change(do func(*file) error) error {
 	if err := do(&f); err != nil {
 		return err
 	}
+	f.Commands = append(f.Commands, f.left...)
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
@@ -309,7 +327,8 @@ func (s *Store) change(do func(*file) error) error {
 }
 
 // read is the file, without any command that couldn't have been saved: another
-// program may have written it.
+// program may have written it. Those stay in the file, as one may be the user's.
+// One with no id, or another's, is given its own, the same each time.
 func (s *Store) read() (file, error) {
 	f := file{Next: 1}
 	data, err := os.ReadFile(s.path)
@@ -328,8 +347,19 @@ func (s *Store) read() (file, error) {
 			f.Next = max(f.Next, n+1)
 		}
 	}
-	f.Commands = slices.DeleteFunc(f.Commands, func(c Command) bool {
-		return allowed(c.Name, c.Text) != nil || c.Was != "" && allowed(c.Name, c.Was) != nil || strings.ContainsFunc(c.By+c.WasBy, unicode.IsControl)
-	})
+	all, ids := f.Commands, map[string]bool{}
+	f.Commands = nil
+	for _, c := range all {
+		if c.ID == "" || ids[c.ID] {
+			c.ID = "c" + strconv.Itoa(f.Next)
+			f.Next++
+		}
+		ids[c.ID] = true
+		if allowed(c.Name, c.Text) != nil || c.Was != "" && allowed(c.Name, c.Was) != nil || strings.ContainsFunc(c.By+c.WasBy, unicode.IsControl) {
+			f.left = append(f.left, c)
+		} else {
+			f.Commands = append(f.Commands, c)
+		}
+	}
 	return f, nil
 }

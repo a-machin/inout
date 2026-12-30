@@ -1,8 +1,10 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -185,12 +187,20 @@ func TestAnAgentsCommandIsSeenFirst(t *testing.T) {
 	h.copyKeys("alt+c")
 	h.wantCopied()
 	out := h.plain()
-	for _, want := range []string{"make feed", "2A1 Site changed this", "make old-feed"} {
+	for _, want := range []string{"make feed", "since it was changed, by 2A1 Site", "make old-feed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}
 	h.srv.take()
+	h.copyKeys("alt+c")
+	h.wantCopied()
+	h.press("enter")
+	if sent := h.srv.take(); h.m.shell.float == nil || len(sent) != 0 {
+		t.Fatalf("a second press, before it could be read, sent %+v", sent)
+	}
+	now := h.m.now().Add(offerArm)
+	h.m.now = func() time.Time { return now }
 	h.copyKeys("alt+c")
 	h.wantCopied("make feed")
 	if sent := h.commandsSent(); len(sent) != 1 || sent[0].Commands.Do != protocol.CommandsUsed || sent[0].Commands.CommandID != "c2" || sent[0].Commands.From != "make feed" {
@@ -213,7 +223,14 @@ func TestWhatAShellWouldMisreadIsOnlyCopied(t *testing.T) {
 	typeText(h, "cache")
 	h.press("enter")
 	h.plain()
-	typeText(h, "old!")
+	typeText(h, "old")
+	if out := h.plain(); !strings.Contains(out, "It's typed in") || !strings.Contains(out, "What you fill in isn't saved") {
+		t.Errorf("it doesn't say where it's typed:\n%s", out)
+	}
+	typeText(h, "!")
+	if out := h.plain(); !strings.Contains(out, "because of the !") || strings.Contains(out, "It's typed in") || strings.Contains(strings.ToLower(out), "type it in a shell") {
+		t.Errorf("it doesn't say before enter that it can't be typed:\n%s", out)
+	}
 	h.srv.take()
 	h.press("enter")
 	if out := h.plain(); !strings.Contains(out, "because of the !") {
@@ -226,6 +243,17 @@ func TestWhatAShellWouldMisreadIsOnlyCopied(t *testing.T) {
 	}
 	h.copyKeys("alt+c")
 	h.wantCopied("rm -rf cache/old!")
+}
+
+// A command with no blanks says nothing about what's filled in.
+func TestNoBlanksSaysNothingOfThem(t *testing.T) {
+	h := commandsWindow(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "feed")
+	h.press("enter")
+	if out := h.plain(); !strings.Contains(out, "It's typed in") || strings.Contains(out, "fill in") {
+		t.Errorf("the form:\n%s", out)
+	}
 }
 
 // With no room for all of it, nothing is typed.
@@ -343,5 +371,77 @@ func TestNoListAtTheTopLevel(t *testing.T) {
 	h.m.do(keys.SaveCommand)
 	if h.m.viewed() == "" && (h.m.shell.float != nil || !strings.Contains(h.m.notice, "in a project")) {
 		t.Errorf("at the top level it says %q", h.m.notice)
+	}
+}
+
+// A row that hasn't room for all of a command opens it, rather than copying
+// what can't be read.
+func TestARowThatCutsACommandOpensIt(t *testing.T) {
+	h := commandsWindow(t)
+	h.press("ctrl+alt+p")
+	h.listCame(t, "p", protocol.SavedCommand{ID: "c9", Name: "Long", Text: strings.Repeat("word ", 50) + "end"})
+	typeText(h, "long")
+	h.copyKeys("alt+c")
+	h.wantCopied()
+	if out := h.plain(); !strings.Contains(out, "end") {
+		t.Errorf("it isn't open:\n%s", out)
+	}
+	h.copyKeys("alt+c")
+	h.wantCopied(strings.Repeat("word ", 50) + "end")
+}
+
+// When the shell can't have it typed, the form comes back with what was filled
+// in, and says why.
+func TestWhatWasFilledInComesBack(t *testing.T) {
+	h := commandsWindow(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "cache")
+	h.press("enter")
+	h.plain()
+	typeText(h, "old")
+	h.srv.take()
+	h.press("enter")
+	ask := ""
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew {
+			ask = m.ID
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeInfo, ID: ask, Text: "The shell wasn't ready"})
+	if out := h.plain(); !strings.Contains(out, "rm -rf cache/old") || !strings.Contains(out, "The shell wasn't ready") {
+		t.Errorf("the window:\n%s", out)
+	}
+}
+
+// A copy that fails hasn't used the command.
+func TestACopyThatFailsIsntAUse(t *testing.T) {
+	h := commandsWindow(t)
+	h.m.clipboard = func(string) error { return errors.New("no") }
+	h.press("ctrl+alt+p")
+	typeText(h, "episode")
+	h.srv.take()
+	h.copyKeys("alt+c")
+	for _, m := range h.commandsSent() {
+		if m.Commands.Do == protocol.CommandsUsed {
+			t.Error("it counts as used")
+		}
+	}
+	if !strings.Contains(h.m.notice, "Couldn't copy") {
+		t.Errorf("it says %q", h.m.notice)
+	}
+}
+
+// Whatever a session is called, its command's row says it isn't used yet.
+func TestNotUsedYetIsNeverCutOff(t *testing.T) {
+	h := commandsWindow(t)
+	h.press("ctrl+alt+p")
+	h.listCame(t, "p", protocol.SavedCommand{ID: "c9", Name: "Demo", Text: "make demo", New: true, By: strings.Repeat("Recipe ", 20)})
+	typeText(h, "demo")
+	if out := h.plain(); !strings.Contains(out, "not used yet") {
+		t.Errorf("the row:\n%s", out)
+	}
+	h.press("enter")
+	if out := h.plain(); !strings.Contains(out, "haven't used") {
+		t.Errorf("the form:\n%s", out)
 	}
 }

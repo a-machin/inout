@@ -181,7 +181,7 @@ func TestTheUsersOwnChange(t *testing.T) {
 		t.Errorf("a change to what it isn't any more gives %v", err)
 	}
 	save(t, s, Ask{ID: c.ID, From: "make old", Name: "Ship", Text: "make old"})
-	if got := only(t, s); got.Name != "Ship" || got.New || got.Ran != day.Unix() {
+	if got := only(t, s); got.Name != "Ship" || !got.New || got.Ran != day.Unix() { // a new name isn't a use
 		t.Errorf("renamed it's %+v", got)
 	}
 	save(t, s, Ask{ID: c.ID, From: "make old", Name: "Ship", Text: "make new"})
@@ -226,5 +226,95 @@ func TestOneInTheFileThatCouldntBeSavedIsLeftOut(t *testing.T) {
 	}
 	if c := save(t, s, Ask{Name: "Next", Text: "ls"}); c.ID != "c5" {
 		t.Errorf("the next id is %s", c.ID)
+	}
+}
+
+// What another program wrote badly isn't shown, and isn't thrown away either:
+// it may be the user's own, too long by a word.
+func TestOneLeftOutStaysInTheFile(t *testing.T) {
+	s, path := open(t)
+	long := strings.Repeat("word ", MaxText/5) + "end"
+	if err := os.WriteFile(path, []byte(`{"commands":[{"id":"c1","name":"Long","text":"`+long+`"},{"id":"c2","name":"Good","text":"ls"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Used("c2", "ls", day); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), long) {
+		t.Errorf("the long one is gone:\n%s", b)
+	}
+	only(t, s)
+}
+
+// Two with one id, or none, are still two commands.
+func TestEachHasAnIdOfItsOwn(t *testing.T) {
+	s, path := open(t)
+	if err := os.WriteFile(path, []byte(`{"commands":[{"id":"c1","name":"A","text":"a"},{"id":"c1","name":"B","text":"b"},{"name":"C","text":"c"},{"name":"D","text":"d"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range first {
+		if c.ID == "" || seen[c.ID] {
+			t.Errorf("%s has the id %q", c.Name, c.ID)
+		}
+		seen[c.ID] = true
+	}
+	if again, _ := s.List(); !slices.Equal(first, again) {
+		t.Errorf("read again it's %+v, not %+v", again, first)
+	}
+	if err := s.Remove(first[2].ID, "c"); err != nil {
+		t.Errorf("removing C gives %v", err)
+	}
+}
+
+// What the user had can be put back after they've tried the session's version,
+// and a new name alone says nothing about having used it.
+func TestWhatItWasIsKeptUntilTheUserWritesTheirOwn(t *testing.T) {
+	s, _ := open(t)
+	c := save(t, s, Ask{Name: "Release", Text: "make old"})
+	save(t, s, Ask{Name: "Release", Text: "make new", Agent: true, By: "2A1", Replace: true})
+	save(t, s, Ask{ID: c.ID, From: "make new", Name: "Release it", Text: "make new"})
+	if got := only(t, s); !got.New || got.Was != "make old" || got.Name != "Release it" {
+		t.Errorf("with a new name it's %+v", got)
+	}
+	if err := s.Used(c.ID, "make new", day); err != nil {
+		t.Fatal(err)
+	}
+	if got := only(t, s); got.New || got.Was != "make old" {
+		t.Errorf("once used it's %+v", got)
+	}
+	if err := s.PutBack(c.ID, "make new", day); err != nil {
+		t.Errorf("putting it back gives %v", err)
+	}
+	save(t, s, Ask{Name: "Release it", Text: "make new", Agent: true, By: "2A1", Replace: true})
+	save(t, s, Ask{Name: "Release it", Text: "make old", Agent: true, By: "2A1", Replace: true})
+	if got := only(t, s); got.New || got.Was != "" || got.By != "" {
+		t.Errorf("when the session puts it back itself it's %+v", got)
+	}
+	save(t, s, Ask{Name: "Release it", Text: "make new", Agent: true, By: "2A1", Replace: true})
+	save(t, s, Ask{ID: c.ID, From: "make new", Name: "Release it", Text: "make mine"})
+	if got := only(t, s); got.New || got.Was != "" || got.By != "" {
+		t.Errorf("the user's own is %+v", got)
+	}
+}
+
+func TestLettersThatDrawAsNothingAreRefused(t *testing.T) {
+	for _, r := range "\u3164\u115f\u1160\uffa0\u2800\u034f\ufe0f\u180b" {
+		if _, err := (Ask{Name: "N", Text: "ls " + string(r) + " x"}).Tidy(); err == nil {
+			t.Errorf("%U can be saved", r)
+		}
+	}
+	if _, err := (Ask{Name: "Café", Text: "echo café ✓"}).Tidy(); err != nil {
+		t.Errorf("letters that show are refused: %v", err)
+	}
+}
+
+func TestAGitCommitsBracketsArentABlank(t *testing.T) {
+	if got := Blanks("git rev-parse v1^{commit}"); len(got) != 0 {
+		t.Errorf("blanks %v", got)
 	}
 }

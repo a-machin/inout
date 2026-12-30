@@ -365,6 +365,7 @@ type Model struct {
 	goSets      []protocol.GoSet                   // the sets of goes at a job, the newest last (goespage.go)
 	saved       map[string][]protocol.SavedCommand // each project's saved commands, as last heard
 	commandsSeq int                                // of asks about them
+	savedForm   *commandForm                       // the form that asked for it, kept for if it isn't
 	savedAsk    string                             // the ask for a shell one is about to be typed in
 
 	goesDraft *goesForm // the form for a new one, kept while it is closed

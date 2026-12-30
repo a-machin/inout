@@ -1180,6 +1180,9 @@ func (m *Model) paletteRect() (x, y, w, h int) {
 	return r.X, r.Y, r.W, r.H
 }
 
+// paletteSaidRoom is how wide a row's second line can be in a palette w wide.
+func paletteSaidRoom(w int) int { return max(w-6, 1) }
+
 // paletteRows is how many lines of results the box has, leaving two for the
 // rule and the preview line under them.
 func (m *Model) paletteRows() int {
@@ -1377,7 +1380,7 @@ func (m *Model) paletteBox() string {
 			leftStyle = leftStyle.Foreground(t.Muted).Bold(false)
 		}
 		if l.said {
-			room := max(inner-2, 1)
+			room := paletteSaidRoom(w)
 			said := saidRow(it.said, strings.Fields(strings.ToLower(m.paletteQuery())), room, rightStyle, leftStyle.Bold(true))
 			pad := max(room-ansi.StringWidth(said), 0)
 			rows = append(rows, gap.Render("   ")+said+gap.Render(strings.Repeat(" ", pad+1)))

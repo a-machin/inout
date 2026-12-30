@@ -127,7 +127,7 @@ func (m *Model) savedCommand(project, id string) (protocol.SavedCommand, bool) {
 func (m *Model) commandState(c protocol.SavedCommand) string {
 	switch {
 	case c.New:
-		return cmp.Or(cleanWhole(c.By), "an agent") + "'s, not used yet"
+		return "not used yet · from " + cmp.Or(cleanWhole(c.By), "an agent")
 	case c.Ran == 0:
 		return ""
 	case c.Failed:
@@ -174,32 +174,40 @@ func andList(words []string) string {
 }
 
 // copyFromPalette copies the highlighted saved command as it's written. One of
-// an agent's that hasn't been used opens first, so all of it has been seen.
+// an agent's that hasn't been used opens first, and so does one its row hasn't
+// room for, so all of it has been seen.
 func (m *Model) copyFromPalette(it palItem) tea.Cmd {
 	c, ok := m.savedCommand(it.project, it.saved)
 	if !ok {
 		return nil
 	}
-	if c.New {
+	if c.New || cleanWhole(c.Text) != c.Text || ansi.StringWidth(c.Text) > paletteSaidRoom(m.slotRect(m.shell.float).W) {
 		cmd := m.CloseFloat()
 		return tea.Batch(cmd, m.openCommand(it.project, c))
 	}
-	m.copyCommand(it.project, c, c.Text)
+	m.copyCommand(it.project, c, c.Text, nil)
 	return m.CloseFloat()
 }
 
-// copyCommand copies text, which is c with some of its blanks filled.
-func (m *Model) copyCommand(project string, c protocol.SavedCommand, text string) {
+// copyCommand copies text, which is c with its blanks filled but for left. It
+// counts as used once it's on the clipboard.
+func (m *Model) copyCommand(project string, c protocol.SavedCommand, text string, left []string) {
 	says := "Copied " + ansi.Truncate(text, 60, "…")
-	if left := savedcommands.Blanks(text); len(left) > 0 && text != c.Text {
+	if n := len(left); n > 0 && text != c.Text {
 		is := " is still a blank"
-		if len(left) > 1 {
+		if n > 1 {
 			is = " are still blanks"
 		}
 		says = "Copied, but " + andList(left) + is
 	}
 	m.copySaying(text, "", says)
-	m.askCommands(project, protocol.Commands{Do: protocol.CommandsUsed, CommandID: c.ID, From: c.Text})
+	said := m.copier.last.then
+	m.copier.last.then = func(err error) {
+		said(err)
+		if err == nil {
+			m.askCommands(project, protocol.Commands{Do: protocol.CommandsUsed, CommandID: c.ID, From: c.Text})
+		}
+	}
 }
 
 // ---- the form ----
@@ -213,8 +221,8 @@ type commandForm struct {
 	boxes   []*textbox.Box
 	on      int
 	why     string
-	drawn   bool // it has been on screen
-	top     int  // the line the first box was last drawn at
+	shown   time.Time // when it was first on screen, zero before
+	top     int       // the line the first box was last drawn at
 	formButtons
 }
 
@@ -281,40 +289,71 @@ func (f *commandForm) enter(m *Model) tea.Cmd {
 		f.to(at)
 		return nil
 	}
-	text := f.text()
-	if why := shelltext.WhyNot(text, savedcommands.MostTyped); why != "" {
-		f.why = "This can't be typed for you, as " + why + ". ⌥c copies it"
-		if strings.HasPrefix(why, "of ") {
-			f.why = "This can't be typed for you, because " + why + ". ⌥c copies it"
-		}
-		return nil
-	}
-	if !f.drawn {
-		return nil // pressed before it could be read
-	}
-	if !f.fits(m) {
-		m.notice = "It isn't typed, as all of it doesn't show here. A taller window has room"
-		return nil
-	}
-	dir := m.commandFolder(f.project)
-	if dir == "" {
-		f.why = "There's no folder to open a shell in, as this project has no repo. ⌥c copies it"
+	if f.cantType(m) != "" || !f.read(m, "typed") {
 		return nil
 	}
 	m.CloseFloat()
-	m.askNewTab(protocol.Message{Kind: "shell", Cwd: dir, Name: f.c.Name, Text: text,
+	m.askNewTab(protocol.Message{Kind: "shell", Cwd: m.commandFolder(f.project), Name: f.c.Name, Text: f.text(),
 		Commands: &protocol.Commands{Project: f.project, CommandID: f.c.ID, From: f.c.Text}})
-	m.savedAsk = "new-" + strconv.Itoa(m.newSeq)
+	m.savedAsk, m.savedForm = "new-"+strconv.Itoa(m.newSeq), f
 	return nil
+}
+
+// cantType is why the command can't be typed with what's in its blanks so far,
+// "" when it can. It shows before enter is pressed.
+func (f *commandForm) cantType(m *Model) string {
+	const copies = ". ⌥c copies it"
+	if why := shelltext.WhyNot(strings.TrimSpace(f.text()), savedcommands.MostTyped); strings.HasPrefix(why, "of ") {
+		return "This can't be typed for you, because " + why + copies
+	} else if why != "" {
+		return "This can't be typed for you, as " + why + copies
+	}
+	if m.commandFolder(f.project) == "" {
+		return "There's no folder to open a shell in, as this project has no repo" + copies
+	}
+	return ""
+}
+
+// read reports whether the user can have read all of the command, and says so
+// when it hasn't room, so it isn't done. A session's that hasn't been used has
+// to have been up for a moment too, as enter may have been pressed twice.
+func (f *commandForm) read(m *Model, done string) bool {
+	if f.shown.IsZero() || f.c.New && m.now().Sub(f.shown) < offerArm {
+		return false
+	}
+	if !f.fits(m) {
+		m.notice = "It isn't " + done + ", as all of it doesn't show here. A taller window has room"
+		return false
+	}
+	return true
+}
+
+// commandNotTyped brings back the form whose shell was asked for in message
+// ask, with what was filled in, as the shell hasn't got it.
+func (m *Model) commandNotTyped(ask, why string) {
+	if ask == "" || ask != m.savedAsk {
+		return
+	}
+	f := m.savedForm
+	m.savedAsk, m.savedForm = "", nil
+	if f != nil && m.shell.float == nil {
+		f.why = why
+		m.copyCmd = tea.Batch(m.copyCmd, m.OpenFloat(f))
+	}
 }
 
 // copy copies what shows, blanks and all.
 func (f *commandForm) copy(m *Model) tea.Cmd {
-	if f.c.New && (!f.drawn || !f.fits(m)) {
-		m.notice = "It isn't copied, as all of it doesn't show here. A taller window has room"
+	if !f.read(m, "copied") {
 		return nil
 	}
-	m.copyCommand(f.project, f.c, f.text())
+	var left []string
+	for i, b := range f.boxes {
+		if strings.TrimSpace(b.Value()) == "" {
+			left = append(left, f.blanks[i])
+		}
+	}
+	m.copyCommand(f.project, f.c, f.text(), left)
 	return m.CloseFloat()
 }
 
@@ -389,8 +428,11 @@ func (f *commandForm) Paste(_ *Model, text string) bool {
 	return true
 }
 
-func (f *commandForm) Hints(*Model) []Hint {
-	out := []Hint{{Key: "⏎", Label: "type it in a shell", Press: "enter"}, {Key: "⌥c", Label: "copy", Press: copyCommandKey}}
+func (f *commandForm) Hints(m *Model) []Hint {
+	out := []Hint{{Key: "⌥c", Label: "copy", Press: copyCommandKey}}
+	if f.cantType(m) == "" {
+		out = slices.Insert(out, 0, Hint{Key: "⏎", Label: "type it in a shell", Press: "enter"})
+	}
 	if len(f.boxes) > 1 {
 		out = append(out, Hint{Key: "⇥", Label: "next blank", Press: "tab"})
 	}
@@ -489,15 +531,18 @@ func (f *commandForm) lines(m *Model, inner int) (head, rest []string, buttons i
 	for _, l := range drawCommand(m, f.c.Text, f.values(), room) {
 		head = append(head, " "+l)
 	}
-	by := cmp.Or(cleanWhole(f.c.By), "An agent")
+	by := cmp.Or(cleanWhole(f.c.By), "an agent")
 	switch {
-	case f.c.Was != "":
-		add(&head, muted, by+" changed this. You haven't used it since. It was:", 2)
+	case f.c.New && f.c.Was != "":
+		add(&head, muted, "You haven't used this since it was changed, by "+by, 2)
+		add(&head, muted, "It was:", 1)
 		for _, l := range drawCommand(m, f.c.Was, nil, room) {
 			head = append(head, " "+l)
 		}
+	case f.c.Was != "":
+		add(&head, muted, "⌥z puts back what it was before it was changed, by "+by, 2)
 	case f.c.New:
-		add(&head, muted, by+" saved this. You haven't used it yet.", 2)
+		add(&head, muted, "You haven't used this yet. It was saved by "+by, 2)
 	}
 	rest = append(rest, "")
 	labelW := f.labelW()
@@ -511,11 +556,15 @@ func (f *commandForm) lines(m *Model, inner int) (head, rest []string, buttons i
 	if len(f.boxes) > 0 {
 		rest = append(rest, "")
 	}
-	where := "a new shell"
-	if dir := m.commandFolder(f.project); dir != "" {
-		where += " in " + folder(dir, m.home, max(room/2, 10))
+	if why := f.cantType(m); why != "" {
+		add(&rest, lipgloss.NewStyle().Foreground(m.theme.Red), cleanWhole(why), 3)
+	} else {
+		says := "It's typed in a new shell in " + folder(m.commandFolder(f.project), m.home, max(room/2, 10)) + ", and runs when you press ⏎ there."
+		if len(f.boxes) > 0 {
+			says += " What you fill in isn't saved."
+		}
+		add(&rest, muted, says, 3)
 	}
-	add(&rest, muted, "It's typed in "+where+", and runs when you press ⏎ there. What you fill in isn't saved.", 3)
 	rest = append(rest, "", "")
 	buttons = len(rest) - 1
 	if f.why != "" {
@@ -526,9 +575,15 @@ func (f *commandForm) lines(m *Model, inner int) (head, rest []string, buttons i
 }
 
 func (f *commandForm) View(m *Model, w, h int) string {
-	f.drawn = true
+	if f.shown.IsZero() {
+		f.shown = m.now()
+	}
 	head, rest, buttonsAt := f.lines(m, max(w-2, 1))
-	rest[buttonsAt] = f.draw(m, []buttonSays{{"Type it in a shell", "⏎", "enter"}, {"Copy", "⌥c", copyCommandKey}})
+	buttons := []buttonSays{{"Copy", "⌥c", copyCommandKey}}
+	if f.cantType(m) == "" {
+		buttons = slices.Insert(buttons, 0, buttonSays{"Type it in a shell", "⏎", "enter"})
+	}
+	rest[buttonsAt] = f.draw(m, buttons)
 	off := 0
 	if over := len(head) + len(rest) - (h - 2); over > 0 { // the box that's typed in stays in view
 		off = min(over, f.on+1, len(rest))

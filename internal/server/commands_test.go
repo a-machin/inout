@@ -89,6 +89,9 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		"curl -H 'Authorization: Bearer abcdef0123456789abcd' https://example.com",
 		"deploy --token hunter2hunter2", "PGPASSWORD=hunter2 psql", "curl https://sam:hunter2@example.com",
 		"deploy --token=hunter2 --at {time}", "deploy --key sk-ant-api03-a1B2a1B2a1B2a1B2",
+		`curl -d '{"password":"hunter2"}' https://example.com/login`, `curl --json '{"user":"{user}","password":"hunter2"}' https://example.com`,
+		`PGPASSWORD='$up3rhunter' psql`, `deploy --token '$ecret123' now`, "deploy --token {env}hunter2hunter2", "deploy --token hunter2hunter2 $HOST",
+		"git clone https://0123456789abcdef0123456789abcdef01234567@example.com/site.git",
 	} {
 		if !hasSecretIn(text) {
 			t.Errorf("%q can be saved", text)
@@ -98,6 +101,11 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		publish, "deploy --token {token} --at {time}", "deploy --token={token}", `deploy --token "{token}" now`, "PGPASSWORD={password} psql",
 		"deploy --token $TOKEN now", "curl -H 'Authorization: Bearer {token}' https://example.com", "make feed", "kubectl get secret -o yaml",
 		"git show 1a569c2f", "ssh sam@example.com uptime", "curl https://{user}:{password}@example.com", "op read op://Site/key",
+		`curl -H "X-Api-Key: {key}" https://example.com`, `curl -H "X-Api-Key: $API_KEY" https://example.com`, "curl -u sam:{password} https://example.com",
+		"mysql -u root -p{password} site", `curl -d '{"password":"{password}"}' https://example.com`, "git clone ssh://{user}@example.com/site.git",
+		"git clone ssh://git@example.com/site.git", "psql postgres://sam@localhost/site", "git show 0123456789abcdef0123456789abcdef01234567",
+		"docker pull site@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "sort --key=2 list.txt",
+		"aws s3api get-object --bucket site --key site/index.html out.html",
 	} {
 		if hasSecretIn(text) {
 			t.Errorf("%q can't be saved", text)
@@ -206,4 +214,43 @@ func TestASavedCommandAShellWouldMisreadIsntTyped(t *testing.T) {
 	if got := ask(protocol.Commands{Do: protocol.CommandsList}).List[0]; got.Used != 0 {
 		t.Error("it counts as used")
 	}
+}
+
+// The shell gives the first four words of what it ran, past any VAR=value and
+// any cd, and none for a name it doesn't know.
+func TestWhatRanIsTheCommandThatWasTyped(t *testing.T) {
+	for _, x := range []struct {
+		typed, ran string
+		its        bool
+	}{
+		{"make feed", "make feed", true},
+		{"npm run publish -- --episode 42", "npm run publish --", true},
+		{"make feed|tee out.txt", "make feed | tee", true},
+		{"cd site && A=1 B='2' make feed", "make feed", true},
+		{"cd site; make feed", "make feed", true},
+		{"lsof -i :3000", "ls", false},
+		{"git stash && git push", "git push", false},
+		{"make feed", "make", false},
+		{"make feed", "make feed-all", false},
+	} {
+		if got := isCommand(x.typed, x.ran); got != x.its {
+			t.Errorf("typed %q, ran %q: %v", x.typed, x.ran, got)
+		}
+	}
+}
+
+func TestACommandTheShellDoesntKnowFailed(t *testing.T) {
+	_, ts, c, _, project, ask := commandsWorld(t)
+	saved := ask(protocol.Commands{Do: protocol.CommandsSave, Name: "Gone", Text: "gone-program now"}).List[0]
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-7", Kind: "shell", Cwd: os.Getenv("HOME"), Text: "gone-program now",
+		Commands: &protocol.Commands{Project: project, CommandID: saved.ID, From: saved.Text}})
+	tab := c.next("the shell", func(m protocol.Message) bool { return m.Type == protocol.TypeNew && m.ID == "new-7" }).Tab
+	tm := ts.Get(tab).Term
+	eventually(t, busy, "it to be typed", func() bool { return strings.Contains(lastLines(tm, 24), "ready> gone-program now") })
+	time.Sleep(readWait + 100*time.Millisecond)
+	tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	eventually(t, busy, "it to be noted", func() bool {
+		got := ask(protocol.Commands{Do: protocol.CommandsList}).List[0]
+		return got.Ran != 0 && got.Failed
+	})
 }

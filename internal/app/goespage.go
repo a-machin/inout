@@ -355,9 +355,6 @@ func (m *Model) forGosCommand(ask string) bool {
 
 // goNotTyped notes that the command sent with message ask wasn't typed.
 func (m *Model) goNotTyped(ask string) {
-	if ask != "" && ask == m.savedAsk {
-		m.savedAsk = ""
-	}
 	for dir, s := range m.goShells {
 		if ask != "" && s.ask == ask {
 			s.run = ""

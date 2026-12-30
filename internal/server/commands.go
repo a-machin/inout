@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,17 +64,79 @@ func (s *Server) commandsOf(project string) (*savedcommands.Store, error) {
 
 // ---- secrets ----
 
-// blankValue is an option, a variable or a header whose value is a blank or a
-// variable of the shell's, so what it's called gives nothing away.
-var blankValue = regexp.MustCompile(`(?i)(?:(?:^|\s)--?[\w-]+[= ]|\b\w+=|\bauthorization: *(?:\w+ +)?|://[^/\s:@{]*(?:\{[^{}]+\})?:)["']?(?:\{[^{}]+\}|\$\{?\w+\}?)["']?`)
-
 const secretInCommand = "this looks like it has a password or key in it, so it isn't saved. Put a blank there, such as {token}, and it's asked for each time"
+
+// askedFor stands for a blank, or a variable of the shell's, while a command is
+// looked at.
+const askedFor = "\x01"
+
+// shellVariable is $TOKEN or ${TOKEN}.
+var shellVariable = regexp.MustCompile(`^\$(?:\w+|\{\w+\})`)
+
+// notSecret are values that give nothing away though what's beside them sounds
+// like it, each with what it becomes. The value has to end there: {env}abc is
+// still looked at.
+var notSecret = []struct {
+	find *regexp.Regexp
+	with string
+}{
+	// A name and a value that's asked for: --token {t}, sam:{p}, "key": "{k}".
+	{regexp.MustCompile(`(?i)(?:["']?[\w-]+["']? *[:=] *|(?:^|\s)--?[\w-]+ +)(?:(?:bearer|basic|token) +)?["']?` + askedFor + `["']?($|[\s,;}@"'&|)])`), " - $1"},
+	{regexp.MustCompile(`(^|\s)-\w` + askedFor + `($|\s)`), "$1-$2"},
+	// Who signs in, with no password: ssh://git@host.
+	{regexp.MustCompile(`(?i)\b((?:ssh|git|sftp|postgres|postgresql|mysql|redis|mongodb)://)[a-z][\w.-]{0,19}@`), "$1"},
+	{regexp.MustCompile(`://(?:` + askedFor + `:)?` + askedFor + `@`), "://"},
+	// What names a commit or an image.
+	{regexp.MustCompile(`(\bgit [^;&|]*\s)[0-9a-f]{40}($|[\s:^~.])`), "$1-$2"},
+	{regexp.MustCompile(`\bsha256:[0-9a-f]{64}\b`), "-"},
+	// A --key that's a column to sort by or a file.
+	{regexp.MustCompile(`(^|\s)--key[= ](?:\d[\d.,a-z]{0,7}|[\w./-]+\.[a-z]{2,5})($|\s)`), "$1-$2"},
+}
 
 // hasSecretIn reports whether a command looks like it has a password or key in
 // it. It's said to whoever saves it, so one that's wrong costs them a blank.
 func hasSecretIn(text string) bool {
-	text = blankValue.ReplaceAllString(text, " - ")
+	text = withAsked(text)
+	for _, n := range notSecret {
+		text = n.find.ReplaceAllString(text, n.with)
+	}
+	text = strings.ReplaceAll(text, askedFor, "x")
 	return setupfile.Said(text) == setupfile.NotSaid || cleanSecrets(text) != text
+}
+
+// withAsked is text with askedFor in place of each blank, and for each variable where the
+// shell would put its value: not in single quotes.
+func withAsked(text string) string {
+	var blanks strings.Builder
+	for _, p := range savedcommands.Parts(text) {
+		if p.Blank {
+			blanks.WriteString(askedFor)
+		} else {
+			blanks.WriteString(strings.ReplaceAll(p.Text, askedFor, "?"))
+		}
+	}
+	text = blanks.String()
+	var out strings.Builder
+	single, double := false, false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == '\\' && !single && i+1 < len(text):
+			out.WriteByte(c)
+			i++
+		case c == '\'' && !double:
+			single = !single
+		case c == '"' && !single:
+			double = !double
+		case c == '$' && !single:
+			if v := shellVariable.FindString(text[i:]); v != "" {
+				out.WriteString(askedFor)
+				i += len(v) - 1
+				continue
+			}
+		}
+		out.WriteByte(text[i])
+	}
+	return out.String()
 }
 
 // saveCommand is list.Save, without one that has a secret in it.
@@ -161,13 +224,18 @@ func (x typedCommand) note(do func() error) {
 // stoppedByHand is how a command ends that the user stopped with ctrl+c.
 const stoppedByHand = 130
 
+// notFound is how a command ends that the shell doesn't know.
+const notFound = 127
+
 // commandRan is told what tab's shell runs. The first command after a saved one
 // was typed there is that one, unless the user has made it another, and says
 // how it went. Only a shell that marks its commands says so.
 func (s *Server) commandRan(tab string, run shellmarks.Run) {
 	s.commands.mu.Lock()
 	x, ok := s.commands.typed[tab]
-	its := run.Words != "" && strings.Contains(" "+x.words, " "+run.Words)
+	// The shell doesn't say the words of a command it doesn't know.
+	unknown := run.Words == "" && (!run.Ended || run.Exit == notFound)
+	its := unknown || isCommand(x.words, run.Words)
 	if ok && (run.Ended || !its) {
 		delete(s.commands.typed, tab)
 	}
@@ -176,6 +244,37 @@ func (s *Server) commandRan(tab string, run shellmarks.Run) {
 		return
 	}
 	go x.note(func() error { return x.list.Went(x.id, x.from, run.Exit == 0, s.now()) })
+}
+
+// mostRan is how many words of a command its shell gives.
+const mostRan = 4
+
+var (
+	shellOperator = regexp.MustCompile(`[|&;<>]+`)
+	setsVariable  = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+)
+
+// isCommand reports whether ran, a command's first words as its shell gives
+// them (zshenv), are those of typed. The shell leaves out any VAR=value in
+// front, and a cd that something follows.
+func isCommand(typed, ran string) bool {
+	words := func(s string) []string { return strings.Fields(shellOperator.ReplaceAllString(s, " $0 ")) }
+	t, r := words(typed), words(ran)
+	for len(t) > 0 {
+		if setsVariable.MatchString(t[0]) {
+			t = t[1:]
+			continue
+		}
+		next := slices.IndexFunc(t, func(w string) bool { return w == "&&" || w == ";" })
+		if t[0] != "cd" || next < 0 || next == len(t)-1 {
+			break
+		}
+		t = t[next+1:]
+	}
+	if len(r) == 0 || len(r) > len(t) || len(r) < mostRan && len(r) != len(t) {
+		return false
+	}
+	return slices.Equal(t[:len(r)], r)
 }
 
 // ---- agents ----
