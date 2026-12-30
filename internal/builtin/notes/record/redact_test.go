@@ -84,7 +84,7 @@ func TestRedactKeepsUpWithALongCommand(t *testing.T) {
 			text := strings.Repeat(piece, size/len(piece)) + ".a.a"
 			start := time.Now()
 			Redact(text)
-			if took := time.Since(start); took > 5*time.Second {
+			if took := time.Since(start); took > longest {
 				t.Errorf("%d KB took %s", len(text)>>10, took.Round(time.Millisecond))
 			}
 		})
