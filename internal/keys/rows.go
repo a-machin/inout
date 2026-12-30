@@ -142,7 +142,7 @@ var actionWords = map[Action]words{
 	ReloadAllTabs:    {"Moves every tab onto the newest InOut you have installed. It asks first.", "restart update"},
 	TabHistory:       {"Lists tabs you closed, to reopen one.", "history recent"},
 	ReopenTab:        {"Reopens the tab you closed last.", "undo restore"},
-	RecordFloat:      {"Shows what Claude has done in this session.", "summary plan"},
+	RecordFloat:      {"Shows what Claude has done in this session. While token use is low, r there gets one summary.", "summary summarise recap plan"},
 	Timeline:         {"Shows what happened in this session, in order.", "history log events"},
 	SessionDecisions: {"Goes to this session's decisions.", "questions answer"},
 	ImprovePrompt:    {"Rewrites what you've typed to Claude as a clearer request.", "brief better"},

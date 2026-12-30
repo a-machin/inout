@@ -203,7 +203,14 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if harness != nil && len(list) == 0 && harness.State != "working" && !harness.NeedsAttention() && accountOf(*harness) == (account{}) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
-		rows = append(rows, wrapRows(lrText, mainAgentLine(harness, now), w, doing, true)...)
+		line := mainAgentLine(harness, now)
+		if harness != nil {
+			text, _ := doingNow(*harness, now)
+			if off := m.offLabel(*harness, text); off != "" {
+				line = off + text
+			}
+		}
+		rows = append(rows, wrapRows(lrText, line, w, doing, true)...)
 	}
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
@@ -731,7 +738,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		line := "No harness running. " + m.keyOr(keys.TopHarness) + " starts it."
 		if top != nil {
 			text, _ := doingNow(*top, now)
-			line = "Harness: " + text
+			line = "Harness: " + m.offLabel(*top, text) + text
 		}
 		if !strings.HasSuffix(line, ".") {
 			line += "."

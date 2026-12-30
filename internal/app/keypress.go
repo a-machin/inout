@@ -60,8 +60,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	unread := m.answersUnread(k)
 	m.pressed.keyed = true
-	if m.answersUnread(k) {
+	if unread {
 		return nil
 	}
 	if m.keepForAgents(msg) {

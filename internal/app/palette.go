@@ -676,7 +676,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		what = cleanWhole(t.Look)
 	}
 	if a := accountOf(t); what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
+		what = m.accountWords(t)
 	}
 	if what != "" {
 		if len(line) > 0 {
