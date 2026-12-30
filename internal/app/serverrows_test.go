@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,9 @@ import (
 )
 
 func withServers(t *testing.T, servers ...protocol.ServerInfo) *harness {
+	for i := range servers {
+		servers[i].Key = cmp.Or(servers[i].Key, servers[i].Name)
+	}
 	return keyedWindow(t, nil, func(_ []protocol.TabInfo, p *protocol.ProjectInfo) { p.Servers = servers })
 }
 
@@ -39,13 +43,13 @@ func TestServersShowOverTheSessions(t *testing.T) {
 	want := strings.Join([]string{
 		" SERVERS 4",
 		" ✓ web :5173             tag-filter",
-		"   1a2b3c4, by 1B1 Tag filter",
+		"   1a2b3c4, by 1B1 Tag filter   ↻ ×",
 		" ✗ api                      stopped",
-		"   exited with status 1 (hangup)",
+		"   exited with status 1 (han… start",
 		" ○ mail :8025",
-		"   not running",
+		"   not running                start",
 		" ✗ docs :4000                  main",
-		"   not answering, by you",
+		"   not answering, by you        ↻ ×",
 		"",
 	}, "\n")
 	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
@@ -87,11 +91,11 @@ func TestEachWorktreesServerHasItsRows(t *testing.T) {
 	want := strings.Join([]string{
 		" SERVERS 3",
 		" ✓ web :5173             tag-filter",
-		"   1a2b3c4, by 1B1 Tag filter",
+		"   1a2b3c4, by 1B1 Tag filter   ↻ ×",
 		" ✓ web :5174                 photos",
-		"   5d6e7f8, by 1C1 Photos",
+		"   5d6e7f8, by 1C1 Photos       ↻ ×",
 		" ○ api :4000",
-		"   none up, one for each worktree",
+		"   one for each worktree      start",
 		"",
 	}, "\n")
 	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
@@ -101,7 +105,7 @@ func TestEachWorktreesServerHasItsRows(t *testing.T) {
 
 // A click on either row of a server opens its tab, which is under the sessions
 // and may be out of sight. One that isn't running, or whose tab the window hasn't
-// got, does nothing and lights nothing.
+// got, has the cursor put on it.
 func TestAClickOnAServerOpensItsTab(t *testing.T) {
 	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "the user"}, protocol.ServerInfo{Name: "api", State: "off"}, protocol.ServerInfo{Name: "gone", State: "silent", Tab: "nowhere", By: "Sam"})
 	other := h.m.tabs[len(h.m.tabs)-1].ID
@@ -120,13 +124,16 @@ func TestAClickOnAServerOpensItsTab(t *testing.T) {
 		return 0, 0
 	}
 	was := h.m.focused
-	for _, row := range []string{"api", "  not running", "gone", "  not answering, by Sam"} {
+	for row, on := range map[string]string{"api": "api", "  not running": "api", "gone": "gone", "  its tab can't be reached": "gone"} {
+		h.m.Focus(BlockTerminal)
 		x, y := at(row)
 		h.clicked(x, y)
-		if h.m.focused != was || h.m.shell.list.HoverAt(h.m, 4, y-area.Y-1) != (hoverSpot{}) {
-			t.Errorf("%q does something", row)
+		r, _ := h.m.shell.list.row(colRows(h))
+		if h.m.focused != was || r.Server != on || h.m.FocusedBlock() != BlockList {
+			t.Errorf("%q: on %q, the cursor on %q", row, h.m.focused, r.Server)
 		}
 	}
+	h.srv.none(t, protocol.TypeDevServer)
 	for _, row := range []string{"web", "  by you"} {
 		h.m.SelectTab(was)
 		h.plain()
@@ -150,5 +157,95 @@ func TestClosingAServersTabSaysHowToStartIt(t *testing.T) {
 	h.m.askClose(tab, nil)
 	if got := h.m.confirm.body; got != `The project's dev server web stops, for every session using it. "inout dev start web" starts it again.` {
 		t.Errorf("says %q", got)
+	}
+}
+
+// onServer puts the cursor on server key's row.
+func onServer(t *testing.T, h *harness, key string) {
+	t.Helper()
+	h.m.Focus(BlockList)
+	rows := colRows(h)
+	i := slices.IndexFunc(rows, func(r listRow) bool { return r.Server == key && r.Selectable })
+	if i < 0 {
+		t.Fatalf("no row for %s", key)
+	}
+	h.m.shell.list.put(rows, i)
+}
+
+func TestKeysOnAServersRow(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", Key: "web@/src/tags", State: "up", By: "Sam"}, protocol.ServerInfo{Name: "api", State: "off"},
+		protocol.ServerInfo{Name: "gone", State: "silent", Tab: "nowhere", By: "Sam"})
+	for _, c := range []struct{ on, key, op, hints string }{
+		{"web@/src/tags", "x", "dev-stop", "stop restart"},
+		{"web@/src/tags", "r", "dev-restart", "stop restart"},
+		{"gone", "x", "dev-stop", "stop restart"},
+		{"api", "r", "dev-restart", "start"},
+		{"api", "x", "", "start"},
+		{"api", "enter", "", "start"},
+		{"web@/src/tags", "m", "", "stop restart"},
+		{"web@/src/tags", "space", "", "stop restart"},
+		{"web@/src/tags", "o", "", "stop restart"},
+	} {
+		onServer(t, h, c.on)
+		var hints []string
+		for _, hint := range h.m.shell.list.Hints(h.m) {
+			hints = append(hints, hint.Label)
+		}
+		if got := strings.Join(hints, " "); !strings.HasPrefix(got, c.hints+" ") {
+			t.Errorf("%s: the bar says %q", c.on, got)
+		}
+		h.srv.take()
+		h.press(c.key)
+		if c.op == "" {
+			h.srv.none(t, protocol.TypeDevServer)
+			continue
+		}
+		if m := h.srv.last(t, protocol.TypeDevServer); m.Op != c.op || m.Name != c.on || m.Project != h.m.viewed() {
+			t.Errorf("%s on %s sent %+v", c.key, c.on, m)
+		}
+	}
+	h.srv.none(t, protocol.TypeClose)
+}
+
+// j and k stop at a server once, and show the output of one that runs.
+func TestTheCursorStopsAtAServer(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "Sam"}, protocol.ServerInfo{Name: "api", State: "off"})
+	other := h.m.tabs[len(h.m.tabs)-1].ID
+	h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers[0].Tab = other
+	onServer(t, h, "api")
+	h.press("k")
+	if r, _ := h.m.shell.list.row(colRows(h)); r.Server != "web" || h.m.focused != other || h.m.FocusedBlock() != BlockList {
+		t.Errorf("on %q, showing %q, the keys on %v", r.Server, h.m.focused, h.m.FocusedBlock())
+	}
+	h.press("enter")
+	if h.m.focused != other || h.m.FocusedBlock() != BlockTerminal {
+		t.Errorf("enter: on %q, the keys on %v", h.m.focused, h.m.FocusedBlock())
+	}
+}
+
+func TestMarksOnAServersRow(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "Sam"}, protocol.ServerInfo{Name: "api", State: "off"})
+	lines := strings.Split(h.plain(), "\n")
+	for _, c := range []struct{ line, mark, op, name string }{
+		{"by Sam", "↻", "dev-restart", "web"},
+		{"by Sam", "×", "dev-stop", "web"},
+		{"by Sam", "by", "", "web"},
+		{"not running", "start", "dev-restart", "api"},
+		{"not running", "not", "", "api"},
+	} {
+		y := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, c.line) })
+		if y < 0 {
+			t.Fatalf("no row says %q", c.line)
+		}
+		before, _, _ := strings.Cut(lines[y], c.mark)
+		h.srv.take()
+		h.clicked(ansi.StringWidth(before), y)
+		if c.op == "" {
+			h.srv.none(t, protocol.TypeDevServer)
+			continue
+		}
+		if m := h.srv.last(t, protocol.TypeDevServer); m.Op != c.op || m.Name != c.name {
+			t.Errorf("%s sent %+v", c.mark, m)
+		}
 	}
 }

@@ -97,6 +97,8 @@ func idOf(r listRow) rowID {
 		return rowID{r.Kind, r.Tab}
 	case r.Kind == lrHeading:
 		return rowID{r.Kind, r.Group}
+	case r.Kind == lrServer:
+		return rowID{r.Kind, r.Server}
 	case r.Kind == lrText && r.Selectable:
 		return rowID{r.Kind, "global float"}
 	}
@@ -312,7 +314,11 @@ func (b *listBlock) Hints(m *Model) []Hint {
 				act.Label = "unfold"
 			}
 		}
-		hints = append(hints, act)
+		if r.Kind == lrServer {
+			hints = append(hints, m.serverHints(r)...)
+		} else {
+			hints = append(hints, act)
+		}
 		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && !r.Float && ok && kindOf(t, false) != kindShell {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
@@ -430,6 +436,16 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	r, ok := b.row(rows)
+	if ok && r.Kind == lrServer {
+		switch a {
+		case keys.CloseTab, keys.RenameTab:
+			b.reveal(m, rows)
+			m.doServer(r, map[keys.Action]string{keys.CloseTab: stopServer, keys.RenameTab: restartServer}[a])
+			return true, nil
+		case keys.ListFold, keys.Record, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
+			return true, nil
+		}
+	}
 	if ok && r.Float {
 		switch a {
 		case keys.CloseTab, keys.Record, keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
@@ -546,6 +562,10 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 		return m.showFixed(m.viewed(), "notes")
 	case lrSession:
 		return m.SelectTab(r.Tab)
+	case lrServer:
+		if r.Opens != "" {
+			return m.SelectTab(r.Opens)
+		}
 	}
 	return nil
 }
@@ -589,6 +609,11 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return m.OpenScope(GlobalFloat, "")
 	case r.Float:
 		return m.goToWaitingTab(r.Tab)
+	case r.Kind == lrServer:
+		if r.Opens == "" {
+			return nil
+		}
+		return m.goTo(r.Opens)
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)
@@ -660,8 +685,8 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].name(m) {
 		return m.settingsFromName()
 	}
-	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].Opens != "" {
-		return m.goTo(rows[i].Opens)
+	if e.Button == tea.MouseLeft && e.Y >= 0 && i < len(rows) && rows[i].Kind == lrServer {
+		return b.serverPress(m, rows, i, e.X)
 	}
 	if e.Button != tea.MouseLeft || e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
 		return nil

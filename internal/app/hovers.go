@@ -40,13 +40,17 @@ func (b *listBlock) HoverAt(m *Model, x, y int) hoverSpot {
 	r, _ := m.blockRect(BlockList)
 	rows := b.rows(m)
 	i := b.top + y
-	if y < 0 || i >= len(rows) || !rows[i].Selectable && !rows[i].name(m) && rows[i].Opens == "" || b.renaming(m) {
+	if y < 0 || i >= len(rows) || !rows[i].Selectable && !rows[i].name(m) && rows[i].Server == "" || b.renaming(m) {
 		return hoverSpot{}
 	}
 	w := r.W - 2
 	isNew := func(x int) bool { return b.newAt(m, rows[i], len(rows), x) }
 	decision := func(x int) bool { return rows[i].Kind == lrSession && b.decisionAt(m, rows[i], len(rows), x) }
+	mark := func(x int) bool { return b.serverMark(m, rows, i, x) != "" }
 	switch {
+	case mark(x):
+		is := b.serverMark(m, rows, i, x)
+		return spanSpot(x, y, 0, w, func(x int) bool { return b.serverMark(m, rows, i, x) == is })
 	case isNew(x):
 		return spanSpot(x, y, 0, w, isNew)
 	case decision(x):

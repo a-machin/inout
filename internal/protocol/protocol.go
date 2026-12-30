@@ -431,6 +431,9 @@ const (
 	// TypeSideClose, from a window, closes tab Tab's side view if it is
 	// still the one titled Title.
 	TypeSideClose = "side-close"
+	// TypeDevServer, from a window, does Op, "dev-stop" or "dev-restart", to dev
+	// server Name, a ServerInfo.Key, of project Project.
+	TypeDevServer = "dev-server"
 )
 
 // What inout restart and inout update ask first. A yes to one lets the program
@@ -1263,8 +1266,11 @@ type SessionLink struct {
 // and Why says how). Where is the branch or folder it runs from and Commit what
 // that was at as By started it. Tab is the one it runs in, while it runs.
 type ServerInfo struct {
-	Tab    string `json:"tab,omitempty"`
-	Name   string `json:"name"`
+	Tab  string `json:"tab,omitempty"`
+	Name string `json:"name"`
+	// Key is what TypeDevServer calls it: its name, or a worktree's own one's
+	// name@checkout.
+	Key    string `json:"key,omitempty"`
 	State  string `json:"state"`
 	Port   int    `json:"port,omitempty"`
 	Where  string `json:"where,omitempty"`
