@@ -492,3 +492,16 @@ func TestAProjectsBudgetIsItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// A description has a button that saves it, for a hand on the mouse.
+func TestADescriptionIsSavedByAClick(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "What it's for")
+	h.press("enter")
+	if h.m.settingsPage.box == nil {
+		t.Fatal("no box opened")
+	}
+	typeText(h, "Panes for all")
+	clickOn(t, h, " Save ", 2)
+	wantSet(t, h, "about", "Panes for all", false)
+}
