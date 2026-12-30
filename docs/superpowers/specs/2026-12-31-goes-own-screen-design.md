@@ -17,7 +17,7 @@ Each session of a set is told, in its first prompt, to end its reply with a line
 
 The window sends the command with its ask for the shell, so what's typed is what the card showed. If the reply has given another since the card was drawn, nothing opens, and the card shows the new one first. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've pressed any key first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card hasn't shown all of it, as in a low window.
 
-InOut never enters it. There's no setting for that. An `enter` pressed early can't run it unread either: keys pressed while the shell is coming are left out, and once the command is typed, keys and pastes do nothing in that shell until there have been none for half a second. The bottom bar says so.
+InOut never enters it. There's no setting for that. An `enter` pressed early can't run it unread either: keys pressed while the shell is coming are left out, and once the command is typed, keys and pastes do nothing in that shell until it has been on screen for half a second and it's two seconds since the last enter ([how](2026-12-31-saved-commands-design.md)). The bottom bar says so.
 
 The folder has to be the one that was saved when the go started. If it has become a link to another, no shell opens, and nothing is typed. `s` never goes to a shell that a session opened, as what's at its prompt is that session's.
 

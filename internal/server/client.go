@@ -1258,11 +1258,12 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 // which is nil when it didn't open.
 func (c *client) typeFirst(tab *Tab, m protocol.Message) {
 	if tab != nil && m.Kind == "shell" && m.Cwd != "" && m.Text != "" {
+		c.send(protocol.Message{Type: protocol.TypeTyping, ID: m.ID, Tab: tab.Record.ID})
 		if m.Commands != nil {
 			go c.typeSaved(tab.Record.ID, m)
 			return
 		}
-		go c.typeAtPrompt(m.ID, tab.Record.ID, m.Cwd, m.Text, goes.Typable, func() {})
+		go c.typeAtPrompt(m, tab.Record.ID, m.Cwd, goes.Typable, func() {})
 	}
 }
 

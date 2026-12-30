@@ -63,6 +63,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = m.heldLine()
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.heldEnter = m.mayBeHeld(k)
+	defer func() { m.heldEnter = false }()
 	unread := m.answersUnread(k)
 	m.pressed.keyed = true
 	if unread {

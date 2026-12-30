@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/improve/run"
@@ -369,6 +370,13 @@ type Model struct {
 	saved       map[string][]protocol.SavedCommand // each project's saved commands, as last heard
 	commandsSeq int                                // of asks about them
 	savedForm   *commandForm                       // the form that asked for it, kept for if it isn't
+	toRead      map[string]*typedForThem           // the commands typed for the user, by tab, until they enter them
+	enters      int                                // how many enters have come
+	enterAt     time.Time                          // when the last did
+	readAsked   int                                // how many questions the terminal has been asked
+	readAsks    []readAsk                          // the questions the terminal hasn't answered (typedforthem.go)
+	termAnswers bool                               // it has answered one
+	heldEnter   bool                               // the key being taken may be the last enter, held
 	savedAsk    string                             // the ask for a shell one is about to be typed in
 
 	goesDraft *goesForm // the form for a new one, kept while it is closed
@@ -579,6 +587,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.noJump()       // before it is handled, which may ask again
 		m.settingsPage.pressed(msg)
 	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && isEnter(k.Code, k.Mod) {
+		m.enters, m.enterAt = m.enters+1, m.now()
+	}
 	if m.past = m.forPast(msg); m.past == pastOver {
 		return m, m.stopTick() // what it says goes once Ash pauses
 	}
@@ -714,6 +725,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideDone(msg)
 	case sideTimeUp:
 		m.sideLate(msg)
+	case readTick:
+		return m.askTerminal(msg)
+	case readLate:
+		m.terminalLate(msg)
+	case uv.PrimaryDeviceAttributesEvent:
+		m.terminalAnswered()
 	case tea.KeyboardEnhancementsMsg:
 		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.FocusMsg:
@@ -892,6 +909,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointsReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
+		m.commandsReconnected()
 		m.historyReconnected()
 		m.finishedAgain()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server

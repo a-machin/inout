@@ -598,6 +598,19 @@ func TestAnEarlyEnterDoesntRunAGosCommand(t *testing.T) {
 	eventually(t, busy, "a later enter to run it", func() bool { return there(filepath.Join(dir, "made")) })
 }
 
+// The window that asked is told before the command is typed and as it is, so
+// that it can keep the user's keys back until it has been read.
+func TestTheWindowIsToldOfTheTyping(t *testing.T) {
+	_, _, c, _, open := goShell(t, "PROMPT='ready> '\n")
+	id := open("touch made").Record.ID
+	c.next("that it's coming", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTyping && m.ID == "new-1" && m.Tab == id
+	})
+	c.next("that it's typed", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTyped && m.ID == "new-1" && m.Tab == id
+	})
+}
+
 // A key held up behind the typing is older than the wait, and doesn't end it.
 func TestAGosWaitIsNeverCutShort(t *testing.T) {
 	now := time.Now()

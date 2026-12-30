@@ -117,7 +117,7 @@ func (c *client) commands(m protocol.Message) {
 // shell, in tab. It's the user's own from then on, and how it goes is kept.
 func (c *client) typeSaved(tab string, m protocol.Message) {
 	can := func(text string) bool { return shelltext.WhyNot(text, savedcommands.MostTyped) == "" }
-	c.typeAtPrompt(m.ID, tab, sameplace.Real(m.Cwd), m.Text, can, func() {
+	c.typeAtPrompt(m, tab, sameplace.Real(m.Cwd), can, func() {
 		list, err := c.srv.commandsOf(m.Commands.Project)
 		if err != nil {
 			return

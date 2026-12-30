@@ -329,6 +329,10 @@ func (f *commandForm) read(m *Model, done string) bool {
 	if f.shown.IsZero() || f.c.New && m.now().Sub(f.shown) < offerArm {
 		return false
 	}
+	if f.c.New && m.heldEnter {
+		m.notice = enterMayBeHeld
+		return false
+	}
 	if !f.fits(m) {
 		m.notice = "It isn't " + done + ", as all of it doesn't show here. A taller window has room"
 		return false
