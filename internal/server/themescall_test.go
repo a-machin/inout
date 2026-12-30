@@ -306,3 +306,16 @@ func TestTheOtherSideSaysNoPassword(t *testing.T) {
 		t.Errorf("it says %v", err)
 	}
 }
+
+// Undoing that turns closing questions back on among others, and says what they cost.
+func TestSeveralSettingsAtOnceSayWhatOneCosts(t *testing.T) {
+	srv, _, ids := ownServer(t, `{"vim": true, "shell": "/bin/zsh", "askClosingQuestions": true}`, "agent")
+	got, asked, fail := ownCall(t, srv, ids["agent"], askYes, settingsAsked{Name: "all", Clear: true})
+	if fail != "" || len(asked) != 1 || strings.Contains(asked[0].Body, "60,000") {
+		t.Fatalf("turning it off gave %q, asked %+v", fail, asked)
+	}
+	_, asked, fail = ownCall(t, srv, ids["agent"], askYes, settingsAsked{Undo: got.Change})
+	if fail != "" || len(asked) != 1 || !strings.Contains(asked[0].Body, "60,000") {
+		t.Errorf("turning it on gave %q, asked %+v", fail, asked)
+	}
+}

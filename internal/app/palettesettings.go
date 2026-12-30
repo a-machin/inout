@@ -22,6 +22,8 @@ const (
 	// settingScore ranks a setting under a row found by its name or its state,
 	// and over one that only has the letters scattered in it.
 	settingScore = 400
+	// settingCosts is what's said of one that spends the user's plan.
+	settingCosts = "Uses some of your Claude plan: ⏎ opens Settings, which says how much"
 	// shortcutsScore is over any row's, for somebody looking for their shortcuts.
 	shortcutsScore = 5000
 )
@@ -158,10 +160,11 @@ func (k *paletteRowsKept) row(id string) (settingRow, bool) {
 
 // paletteChoose lists the choices of a setting, and is false for one that's
 // changed in Settings: what's typed, the themes, which are seen as they're
-// chosen, and what a file that won't read has.
+// chosen, one that spends the user's plan, as the palette has one line and what
+// it costs takes more, and what a file that won't read has.
 func (m *Model) paletteChoose(it palItem) bool {
 	r, ok := m.settingsListed().row(it.setting)
-	if !ok || r.kind != rowBool && r.kind != rowChoice || r.listsThemes() || m.settingsPage.stuck(r) {
+	if !ok || r.kind != rowBool && r.kind != rowChoice || r.listsThemes() || r.costs || m.settingsPage.stuck(r) {
 		return false
 	}
 	p := m.palette
@@ -234,6 +237,9 @@ func (m *Model) paletteSettingSays(it palItem) string {
 	}
 	if it.kind == palSetting && m.settingsPage.broken != nil && r.project == "" {
 		return "settings.json can't be read: ⏎ opens Settings, which says why"
+	}
+	if r.costs {
+		return settingCosts
 	}
 	return cleanWhole(r.about)
 }

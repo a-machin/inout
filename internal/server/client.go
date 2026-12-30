@@ -344,7 +344,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
+			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(c.srv.outOfFocus), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.takesAsks = m.TakesAsks

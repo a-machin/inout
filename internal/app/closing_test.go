@@ -191,3 +191,32 @@ func TestTheBlockKnowsTheClosingSetting(t *testing.T) {
 		t.Error("off reads as on")
 	}
 }
+
+// In a narrow block the words get fewer before any that matter are cut. 33 is
+// what a window 180 wide has.
+func TestClosingLinesSayItInFewerWords(t *testing.T) {
+	cost := sessionFacts{Now: sessionNow, Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.State, t.Closing = "done", &protocol.Closing{Answers: []string{"The refund"}, Cost: &protocol.ClosingCost{Read: 1, About: 4500, At: ago(4 * time.Minute)}}
+	})}
+	at := clockTime(ago(4*time.Minute), sessionNow)
+	off := sessionFacts{Now: sessionNow, Low: true, AsksClosing: true, Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.State, t.Closing = "done", &protocol.Closing{Worked: true}
+	})}
+	for _, c := range []struct {
+		f    sessionFacts
+		w    int
+		want string
+	}{
+		{cost, 60, "asked at " + at + " · about 4,500 tokens"},
+		{cost, 33, "asked " + at + " · about 4,500 tokens"},
+		{cost, 28, at + " · about 4,500 tokens"},
+		{cost, 20, "about 4,500 tokens"},
+		{off, 60, "Closing questions off: token use is low"},
+		{off, 33, "Questions off: token use is low"},
+		{off, 24, "Off: token use is low"},
+	} {
+		if got := lineTexts(c.f, c.w); !slices.Contains(got, c.want) {
+			t.Errorf("%d wide has no %q:\n%s", c.w, c.want, strings.Join(got, "\n"))
+		}
+	}
+}

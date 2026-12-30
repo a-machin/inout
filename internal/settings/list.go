@@ -69,6 +69,7 @@ type Setting struct {
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
+	Costs          bool   // it has InOut spend the user's plan by itself, so it's only changed where About shows whole
 	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
 	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
@@ -236,7 +237,7 @@ var list = []Setting{
 		About: "What InOut may use of your Claude plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly suggestions, or send a first message to the projects that are always there. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",
 		field: func(s *Settings) any { return &s.TokenUse }},
-	{Name: "askClosingQuestions", Group: "Sessions", Label: "Ask closing questions by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+	{Name: "askClosingQuestions", Group: "Sessions", Label: "Ask closing questions by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now, Costs: true,
 		About: "InOut asks a session that has done real work and gone quiet what it didn't test, what to know next and what got in its way. On one Mac that was reckoned at 0.3% to 0.5% of what its sessions use, asked once each, and about 1% at most. The one real run cost about 60,000 tokens, after an exit and resume. What it really cost shows beside the answers when InOut can work it out. Never by itself while token use is low. From the palette you can ask whatever this is set to.",
 		Find:  "closing questions tokens usage cost spend quiet finished untested hand over handover",
 		field: func(s *Settings) any { return &s.AskClosingQuestions }},

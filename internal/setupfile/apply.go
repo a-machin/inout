@@ -338,6 +338,7 @@ func (c Computer) between(b *Back, was, now []byte, files []write) {
 	for _, p := range before {
 		if in(after, p) < 0 && !reflect.DeepEqual(p.Value(), p.Default()) {
 			change := changed(p, showHere(p, p.Value(), declared), show(p, p.Default(), declared))
+			change.Costs = "" // it goes back to off
 			if p.Setting.Name == "theme" && !change.unsaid() {
 				change = themeChange(p, p.Value(), p.Default(), here, comes)
 			}

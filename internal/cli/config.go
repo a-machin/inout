@@ -376,9 +376,7 @@ func (c configCmd) rows(rows []setups.Row) {
 func (c configCmd) agreedToUndo(back setupfile.Back) (own, yes bool, err error) {
 	var said, files strings.Builder
 	in := configCmd{out: &said, width: 1000}
-	for _, s := range back.Settings {
-		in.rows([]setups.Row{{Name: s.What, Says: s.Was + " → " + s.Now}})
-	}
+	in.rows(setups.Changes(back.Settings))
 	for _, f := range back.Files {
 		in.rows([]setups.Row{{Name: f}})
 	}

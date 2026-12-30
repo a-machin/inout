@@ -376,8 +376,23 @@ func (m *Model) placeAct(r settingRow) {
 	}
 }
 
-// placePick gives r its choice i.
+// What's said when one that spends the user's plan isn't turned on, as what it
+// costs isn't all in view.
+const (
+	costUnread = "Not turned on: make the window bigger to read what it costs first"
+	costFirst  = "Not turned on: press ⏎ to read what it costs first"
+)
+
+// placePick gives r its choice i. One that spends the user's plan is only turned
+// on with what it costs in view.
 func (m *Model) placePick(r settingRow, i int) {
+	if r.costs && i < len(r.choices) && r.choices[i].value == true && !m.costShown() {
+		m.notice = costUnread
+		if !m.settingsPage.inside {
+			m.notice = costFirst
+		}
+		return
+	}
 	if i < len(r.choices) && (r.misfit || r.choices[i].value != m.settingsPage.now(r)) {
 		m.settingsSave(r, r.choices[i].value)
 		soundChosen(r, r.choices[i].value)

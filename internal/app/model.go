@@ -182,6 +182,7 @@ type Model struct {
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
+	nothing    bool               // focus mode left the window with nothing open (see neighbour)
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
 	fellAway   string             // the tab in another project that the window fell to under a float (see nothingOpen)
 	awaiting   bool               // the server is about to name the tab it moves the window to; no show until then (floatmove.go)
