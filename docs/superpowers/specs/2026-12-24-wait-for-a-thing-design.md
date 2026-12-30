@@ -28,6 +28,21 @@ If it had happened before the wait was set, the command says so (`TestAWaitForWh
 
 **Measured** on 24 December in a throwaway InOut: with no waits the server used 0.25% of one processor, and with 20 (18 on branches, 2 on sessions) 0.28%, over five and a half minutes. By the code, that's about 500 file looks a minute, and git for each branch every 5 minutes.
 
+**Tried** on 30 December in a throwaway InOut with a stand-in for Claude. Each woke its session exactly once:
+
+| What was done | What it was told | After |
+|---|---|---|
+| Nothing: the limit was a minute | "The time ran out: still waiting for T1 to finish." | 62 s after it was set |
+| InOut was stopped and started in between, then the session finished | "T2 has finished." | 7 s |
+| InOut was paused for 130 s, past the limit, as if the Mac slept, and the branch was merged meanwhile | "offline-mode (ca454f78c) is in main." | 1 s after it went on |
+| The same, waiting for a time | "13:20 has passed: it's 13:22 now." | 1 s after it went on |
+| The branch was deleted | "It can't happen any more: the branch dark-theme was deleted, and the last commit InOut saw on it, 5f16e8a26, isn't in main..." | 3 s |
+| The session was closed | "It can't happen any more: T5 has closed." | 2 s |
+| main moved without the branch | "The time ran out: still waiting for photo-crop to reach main. main has moved since, but without it." | 63 s after it was set |
+| A pull request was merged, by a stand-in for `gh` | "gh pr view 41 says MERGED." | 15 s, as it's asked once a minute |
+| A command ended in a shell | "The command in Build has ended. InOut can't say whether it worked..." | 2 s |
+| The session waited for went on for 12 s with the end of a wait of its own | "T7 has finished." | under 1 s after it really had |
+
 ## What a session can wait for
 
 | Command | Ends when |
