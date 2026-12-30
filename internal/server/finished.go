@@ -15,7 +15,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -551,18 +550,18 @@ type didFile struct {
 
 var (
 	// asksIn finds a question in the last paragraph an agent wrote.
-	asksIn = regexp.MustCompile("\\?[*_)\"'`]*(\\s|$)")
+	asksIn = onUse("\\?[*_)\"'`]*(\\s|$)")
 	// mayAskIn finds a line further up that ends with one, or words that wait
 	// for the user.
-	mayAskIn = regexp.MustCompile("(?m)\\?[*_)\"'`]*[ \t]*$|(?i:say the word|waiting (for|on) you|your go-ahead|your call\\b|needs? your)")
+	mayAskIn = onUse("(?m)\\?[*_)\"'`]*[ \t]*$|(?i:say the word|waiting (for|on) you|your go-ahead|your call\\b|needs? your)")
 	// changesGit finds a command that has git change something.
-	changesGit = regexp.MustCompile(`\bgit\b[^\n;|&]*\b(commit|merge|rebase|cherry-pick|revert|am|apply|add|stash|switch|checkout|worktree)\b`)
-	usesStash  = regexp.MustCompile(`\bgit\b[^\n;|&]*\bstash\b`)
+	changesGit = onUse(`\bgit\b[^\n;|&]*\b(commit|merge|rebase|cherry-pick|revert|am|apply|add|stash|switch|checkout|worktree)\b`)
+	usesStash  = onUse(`\bgit\b[^\n;|&]*\bstash\b`)
 	// goesTo finds the folders a command goes to, or has git work in.
-	goesTo = regexp.MustCompile("(?:\\b(cd|pushd)|\\bgit -C|\\bworktree add(?: -[bB] [^\\s;|&]+| -q| --quiet)*)\\s+(?:\"([^\"]+)\"|'([^']+)'|([^\\s\"';|&)]+))")
+	goesTo = onUse("(?:\\b(cd|pushd)|\\bgit -C|\\bworktree add(?: -[bB] [^\\s;|&]+| -q| --quiet)*)\\s+(?:\"([^\"]+)\"|'([^']+)'|([^\\s\"';|&)]+))")
 	// makesBranch finds the branches one makes.
-	makesBranch = regexp.MustCompile("\\bgit\\b[^\\n;|&]*\\b(?:switch|checkout|worktree add)\\b[^\\n;|&]*?\\s(?:-q?[bBcC]|--create)\\s+([^\\s;|&)]+)")
-	endsAsking  = regexp.MustCompile("\\?[*_)\"'`]*$")
+	makesBranch = onUse("\\bgit\\b[^\\n;|&]*\\b(?:switch|checkout|worktree add)\\b[^\\n;|&]*?\\s(?:-q?[bBcC]|--create)\\s+([^\\s;|&)]+)")
+	endsAsking  = onUse("\\?[*_)\"'`]*$")
 )
 
 // didIn reads r's conversation and its subagents', only what they have
@@ -662,8 +661,8 @@ func (d *deeds) take(e *conversation.Entry) {
 			if name := p.Call.Name; p.Call.Kind == conversation.Timer || name == "CronDelete" || strings.HasSuffix(name, "__unwatch") {
 				d.timers = append(d.timers, timer{e.Time, name})
 			}
-			if c := p.Call.Command; p.Call.Kind == conversation.Shell && changesGit.MatchString(c) {
-				d.stashed = d.stashed || usesStash.MatchString(c)
+			if c := p.Call.Command; p.Call.Kind == conversation.Shell && changesGit().MatchString(c) {
+				d.stashed = d.stashed || usesStash().MatchString(c)
 				d.follow(c)
 			}
 			if p.Call.Kind != conversation.EditFile {
@@ -683,10 +682,10 @@ func (d *deeds) take(e *conversation.Entry) {
 			paragraphs := strings.Split(strings.TrimSpace(p.Text), "\n\n")
 			// One asked before it went on working is easy to lose sight of.
 			d.asked = d.asked || d.endsAsking
-			d.endsAsking = endsAsking.MatchString(strings.TrimSpace(p.Text))
+			d.endsAsking = endsAsking().MatchString(strings.TrimSpace(p.Text))
 			d.failed = false
-			d.asks, d.cutShort = asksIn.MatchString(paragraphs[len(paragraphs)-1]), false
-			d.mayAsk = mayAskIn.MatchString(p.Text)
+			d.asks, d.cutShort = asksIn().MatchString(paragraphs[len(paragraphs)-1]), false
+			d.mayAsk = mayAskIn().MatchString(p.Text)
 		case p.Kind == conversation.Message && p.Origin == conversation.Person:
 			d.asks, d.mayAsk, d.endsAsking, d.asked, d.cutShort = false, false, false, false, true
 		case p.Kind == conversation.Message && (p.Origin == conversation.InOut || p.Origin == conversation.Session || p.Origin == conversation.TaskNotice):
@@ -699,7 +698,7 @@ func (d *deeds) take(e *conversation.Entry) {
 // follow notes the folders command c goes to and the branches it makes.
 func (d *deeds) follow(c string) {
 	at := d.cwd
-	for _, m := range goesTo.FindAllStringSubmatch(c, -1) {
+	for _, m := range goesTo().FindAllStringSubmatch(c, -1) {
 		dir := cmp.Or(m[2], m[3], m[4])
 		if strings.ContainsAny(dir, "$`") || strings.HasPrefix(dir, "-") {
 			continue
@@ -716,7 +715,7 @@ func (d *deeds) follow(c string) {
 		}
 		d.went[dir] = true
 	}
-	for _, m := range makesBranch.FindAllStringSubmatch(c, -1) {
+	for _, m := range makesBranch().FindAllStringSubmatch(c, -1) {
 		if b := strings.Trim(m[1], `"'`); !strings.ContainsAny(b, "$`") {
 			d.made[b] = true
 		}
