@@ -244,7 +244,7 @@ func TestNoInputForAPastScreenReachesAProgram(t *testing.T) {
 // just after rewinding ended isn't the pause that lets typing on again: it may
 // have been for the past screen, and what's pressed next too.
 func TestTheMouseElsewhereIsNoPauseAfterRewinding(t *testing.T) {
-	for _, on := range []string{"the top bar", "another session", "this session's row", "the wheel over the lists"} {
+	for _, on := range []string{"a column's title", "a notice", "another session", "this session's row", "the wheel over the lists"} {
 		t.Run(on, func(t *testing.T) {
 			p := startPastTable(t)
 			p.m.zoomed = false
@@ -257,7 +257,16 @@ func TestTheMouseElsewhereIsNoPauseAfterRewinding(t *testing.T) {
 				t.Fatal("it hasn't ended")
 			}
 			at := image.Point{X: 1}
-			if on != "the top bar" {
+			switch on {
+			case "a column's title":
+			case "a notice":
+				p.m.startToast(&toast{kind: toastNote, tab: "a", line: "the scones are done", until: p.now.Add(time.Minute)})
+				if !toastShows(p.harness) {
+					t.Fatal("it doesn't show")
+				}
+				r := toastAt(p.harness)
+				at = image.Point{X: r.X + 2, Y: r.Y}
+			default:
 				name := "logs"
 				if on == "this session's row" {
 					name = "zsh"
