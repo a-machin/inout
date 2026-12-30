@@ -105,8 +105,13 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	if a.Title == "" || a.Yes == "" {
 		return "", errors.New("ask needs a title and what yes does")
 	}
-	if of, ok := s.pluginProgram(pid); ok && m.Caller != "" {
+	if of, ok := s.pluginProgram(pid); ok {
 		return "", notForPlugin(of, m.Op)
+	}
+	if m.Caller == "" {
+		if err := s.cantKnow(pid); err != nil {
+			return "", err
+		}
 	}
 	return s.put(a, m.Caller, pid, gone)
 }
