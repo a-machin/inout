@@ -60,11 +60,13 @@ Token use: nothing unasked. A set is started by you, or by an agent once you've 
 
 ## Limits, set before building
 
-| What | Limit |
-|---|---|
-| InOut's words in each session of a set, without the job and the ways | 220 tokens (characters / 4) |
-| Text in any other session | 0 |
-| The page with three goes, from the key to git and replies shown | half under 300 ms, none over 1 s |
+| What | Limit | Measured on 31 December |
+|---|---|---|
+| InOut's words in each session of a set, without the job and the ways | 220 tokens (characters / 4) | 147 |
+| Text in any other session | 0 | 0: no tool, instruction or hook was added |
+| The page with three goes, from the key to git and replies shown | half under 300 ms, none over 1 s | half under 263 ms, the slowest 425 ms, over 30 looks |
+
+The page was measured in a copy of this repo (1,857 files), with three worktrees and a 3 MB conversation each, on a machine with a load of about 10. The window's own part, opening and drawing it, was 4 ms. Nearly all of the rest is `git diff`, which reads every file again in a worktree nothing has run `git status` in yet: about 205 ms, and 16 ms after that. With other sessions pushing the load to 20 it went over: half under 389 ms, and the slowest 2 s. The page is up and can be used meanwhile, with "looking at git…" where git's part goes.
 
 What the question says it costs is "about 3 times what one session would use on it". There's no figure in tokens: that depends on the job, and InOut would be guessing.
 
@@ -77,6 +79,11 @@ What the question says it costs is "about 3 times what one session would use on 
 5. An agent doesn't own the goes it started, so closing or typing into one takes your yes, unless it's a main agent, which may do that to any session.
 6. Picking only marks, and closing is a second yes. No merge.
 7. A set drops off a week after it was started, once none of its sessions is open. The branches and folders stay.
+
+## Known limits
+
+- A project's dev server runs from one worktree, so goes that are websites are looked at one after another.
+- The picture is text, drawn by the session. It's what the session says it made, not a screenshot.
 
 ## Later
 
