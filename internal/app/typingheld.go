@@ -188,6 +188,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			}
 			return
 		}
+		if m.mode == modeCard {
+			if k.String() == "esc" {
+				m.mode, m.cardAt = modeTab, "" // or what's typed next would work the card
+			}
+			return
+		}
 		if m.mode == modeArrange {
 			if k.String() == "esc" || k.String() == "enter" {
 				m.mode = modeTab // or what's typed next would arrange

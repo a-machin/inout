@@ -372,7 +372,7 @@ func TestToastFadesInThreeSteps(t *testing.T) {
 	if cmd := h.update(toastFadeMsg{seq: h.m.toastSeq}); cmd != nil || h.m.toast != nil || toastShows(h) {
 		t.Fatalf("after 4.3 s the toast is still there: %+v", h.m.toast)
 	}
-	if len(h.m.shell.overlays) != 0 {
+	if slices.ContainsFunc(h.m.shell.overlays, func(o Overlay) bool { return o.Name() == "toast" }) {
 		t.Fatal("the overlay stayed up")
 	}
 }

@@ -332,6 +332,9 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
 			continue
 		}
+		if a == keys.StuckCard && len(m.stuckCards()) == 0 {
+			continue
+		}
 		if r, _ := m.runaway(); a == keys.StopPrograms && r.Stop == "" {
 			continue
 		}

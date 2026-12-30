@@ -194,6 +194,7 @@ type shellState struct {
 // and focus on the terminal, so keys go to the program as they always have.
 func newShellState() shellState {
 	return shellState{
+		overlays:   []Overlay{cardOverlay{}}, // under the toast, which goes by itself
 		focus:      BlockTerminal,
 		focusWas:   BlockTerminal,
 		everything: newEverythingBlock(),

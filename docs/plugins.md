@@ -521,7 +521,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
-| `tab/attention` | `tab`, `text` (empty clears), `mark` (optional: one character for its row, `◇` when left out) | `null` | `ui.notify` |
+| `tab/attention` | `tab`, `text` (empty clears), `mark` (optional: one character for its row, `◇` when left out), `about` (optional: what the tab's session can't go on without, oldest first, each an `id` and a `title`. A card says so until the person dismisses it. An `id` is the same for the same thing and never used again, and the list can change while `text` stays) | `null` | `ui.notify` |
 | `strip/say` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it), `visible` (optional: as a prompt) | `{"queued": true, "watching": false}`. `queued` is `false` when Claude had it already, and `watching` is `true` when InOut's mod in that session has it | `claude.deliver` |
 | `claude/takeBack` | `tab`, `id` | `{"takenBack": true, "given": false}` | `claude.deliver` |

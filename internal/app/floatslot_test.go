@@ -426,6 +426,7 @@ func TestOverlayNeverTakesKeys(t *testing.T) {
 
 func TestShowOverlayReplacesSameName(t *testing.T) {
 	h := shellHarness(t)
+	h.m.shell.overlays = nil // the card about a stuck session is always there
 	a, b, a2 := &testOverlay{name: "a"}, &testOverlay{name: "b"}, &testOverlay{name: "a"}
 	h.m.ShowOverlay(a)
 	h.m.ShowOverlay(b)

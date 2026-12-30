@@ -88,6 +88,7 @@ const (
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
+	modeCard                      // the card about a stuck session has the keys (stuckcard.go)
 	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 	modeGrab                      // letters are on what can be copied (grab.go)
 )
@@ -277,6 +278,7 @@ type Model struct {
 	find          *findJob // a search waiting for history rows
 
 	palette      *palette               // the command palette, while its float is open
+	cardAt       string                 // the tab whose stuck card the user stepped to
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
 	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
 	namesKeys    bool                   // the terminal names each key it sends (splitkeys.go)
@@ -718,10 +720,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange || m.mode == modeGrab {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab {
 			return nil
 		}
-		if m.overToast(msg.X, msg.Y) {
+		if m.overToast(msg.X, msg.Y) || m.overOverlay("card", msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does
 		}
 		if m.overPrefixMenu(msg.X, msg.Y) {
@@ -773,7 +775,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange || m.mode == modeGrab:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeOpened || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeCard || m.mode == modeArrange || m.mode == modeGrab:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm && m.confirm.asked != "":
 			m.askTyped() // only an answer takes it away, and a paste isn't one

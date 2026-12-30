@@ -125,6 +125,7 @@ var actionWords = map[Action]words{
 	CatchUp:       {"Shows how your sessions are now: which wait for you, which have finished and which are working, full screen.", "recap summary"},
 	Away:          {"Shows what happened in each project during your last break of three days or more from InOut, and what is left to do. With no such break lately, it covers the last 7 days.", "holiday break recap summary since"},
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
+	StuckCard:     {"Gives the keys to the card at the top left, about a session that can't go on without you: g goes to the session, x dismisses the card, and n and p step through several.", "stuck blocked decision question popup dismiss close top left waiting"},
 	StopPrograms:  {"Stops every program a session's command has started, when there are far too many and the bottom bar says so in red. It checks with you first, and the Claude or shell carries on.", "kill runaway processes fork bomb loop end"},
 	FocusProject:  {"Turns focus mode on: other projects' sessions, counts and notifications are hidden until you leave it. Their sessions carry on working.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Turns focus mode off, so every project shows again, and lists the sessions in other projects that asked for you meanwhile.", "quiet unmute focus off"},

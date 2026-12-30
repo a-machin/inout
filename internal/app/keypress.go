@@ -136,6 +136,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeSplitSide:
 		m.splitSideKey(k)
 		return nil
+	case modeCard:
+		return m.cardKey(k)
 	case modeArrange:
 		m.arrangeKey(k)
 		return nil
@@ -463,6 +465,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
+	case keys.StuckCard:
+		m.useCard()
 	case keys.StopPrograms:
 		m.askStopPrograms()
 	case keys.CarryOn:

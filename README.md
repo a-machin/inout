@@ -192,6 +192,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
 | `\|` | Global float |
 | `N` | Notifications: today's, in the global float |
+| `j` | Give the keys to [the card about a stuck session](#a-session-stuck-on-you) |
 | `w` | Session overview, full screen; again to close |
 | `y` | Catch me up, full screen; again to close |
 | `g` | Go to what needs you |
@@ -974,6 +975,14 @@ InOut runs alongside the floatterm, the floating terminal in nvim that InOut rep
 
 A session InOut started can also stop at a question before it does anything, such as whether you trust the repo, or to sign in. It needs you too, within about 10 seconds, and its row says what it asks. InOut never answers it. A `claude` you typed in a shell yourself isn't marked until it has started.
 
+### A session stuck on you
+
+When a session that works by itself can't go on without you, a card says so at the top left of the window, over whatever is there: which session, what it's working on and what it's stuck on. It stays until you answer, dismiss it or it's settled some other way, and it's still there after InOut restarts. It never takes the keyboard. If you're typing on a line it would cover, it goes to the bottom left.
+
+A session brings one when it flags its tab, or when a decision that blocks it waits for you. A finished turn, a permission question, a question in a reply or a decision it's carrying on without doesn't. Nor does the session you're looking at. One you prompted yourself in the last 5 minutes has its card after that, if it's still stuck.
+
+`ctrl+shift+g` goes to the session, and to the decision if that's what it is. The prefix then `j` gives the card the keys: `g` goes there, `x` dismisses it, `n` and `p` step through several, and `esc` gives the keys back. With the mouse, click the card to go, `×` to dismiss it, or `+2 more ›` for the next. Dismissing answers nothing: the session goes on showing as needing you, but the same question brings no second card. Set `whenStuck` to `"notification"` for no cards.
+
 ## A question in a reply
 
 A Claude session that ends its turn by asking you something in its reply needs you, as one with a question box up does, and its row says what it asked. It counts as a question when:
@@ -1364,6 +1373,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `notifications.stopped` | Notify when a session fails | `true` | now |
 | `notifications.sound` | Notification sound | `"off"` | now |
 | `notifications.quiet` | Quiet hours | `"off"` | now |
+| `whenStuck` | When a session is stuck on you | `"card"` | now |
 | `memoryNotice` | Warn when memory is short | `true` | now |
 | `tokenUse` | InOut's token use | `"high"` | now |
 | `askClosingQuestions` | Ask closing questions automatically | `false` | now |
@@ -1512,7 +1522,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
