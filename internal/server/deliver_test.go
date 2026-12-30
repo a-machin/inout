@@ -406,6 +406,8 @@ func TestInstructionsAreOfferedUntilPrinted(t *testing.T) {
 		"a compaction whose hook gave up":      {"SessionStart s1+", "printed s1", "SessionStart s1+", "PostToolUse s1+", "printed s1", "PostToolUse s1"},
 		"a late word about the session before": {"SessionStart s1+", "SessionStart s2+", "printed s1", "UserPromptSubmit s2+"},
 		"a hook that never says":               {"SessionStart s1+", "PostToolUse s1+", "PostToolUse s1+", "PostToolUse s1", "UserPromptSubmit s1"},
+		"InOut couldn't be reached at all":     {"late", "UserPromptSubmit s1+", "printed s1", "UserPromptSubmit s1"},
+		"only the MCP server got no answer":    {"SessionStart s1+", "printed s1", "late", "UserPromptSubmit s1"},
 		"a tab from before InOut restarted":    {"UserPromptSubmit s1", "PostToolUse s1"},
 	} {
 		tab, err := ts.New("claude", dir, "", nil)
@@ -419,6 +421,10 @@ func TestInstructionsAreOfferedUntilPrinted(t *testing.T) {
 			switch what {
 			case "mcp":
 				if data, _ := rawCall(t, srv, "plugin-instructions", id, nil); string(data) != `{"text":""}` {
+					t.Fatalf("%s: the MCP server was given %s", name, data)
+				}
+			case "late":
+				if data, _ := rawCall(t, srv, "plugin-instructions", id, map[string]any{"late": true}); string(data) != `{"text":""}` {
 					t.Fatalf("%s: the MCP server was given %s", name, data)
 				}
 			case "printed":

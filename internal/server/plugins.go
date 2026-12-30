@@ -413,11 +413,19 @@ func (s *Server) registerPluginCalls() {
 		}
 		return out, nil
 	}
-	s.calls["plugin-instructions"] = func(caller string, _ json.RawMessage) (any, error) {
+	s.calls["plugin-instructions"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Text string `json:"text"`
 		}
-		if s.toldAtStart(caller) {
+		// late is that the MCP server got no answer as it started, so only a
+		// hook can give them now, whatever the tab.
+		var in struct {
+			Late bool `json:"late"`
+		}
+		if err := pluginParams(raw, &in); err != nil {
+			return nil, err
+		}
+		if in.Late || s.toldAtStart(caller) {
 			s.rulesOwed(caller)
 		} else {
 			a.Text = s.pluginInstructions()

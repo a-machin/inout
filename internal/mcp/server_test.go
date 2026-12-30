@@ -130,7 +130,7 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 const (
 	mostTools        = 19000 // characters of the whole tool list
 	mostTool         = 1200  // of one tool in it
-	mostInstructions = 2000 // over about this, some versions of Claude Code cut them short
+	mostInstructions = 2000  // over about this, some versions of Claude Code cut them short
 )
 
 func TestToolsAndInstructions(t *testing.T) {

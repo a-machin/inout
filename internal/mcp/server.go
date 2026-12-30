@@ -63,7 +63,7 @@ func run(ctx context.Context, tab string, env func(string) string, over sdk.Tran
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	m, s := newServer(tab, env)
-	if s.toolsMissing {
+	if s.toolsMissing || s.rulesMissing {
 		go s.addToolsLater(ctx, m)
 	}
 	return m.Run(ctx, over)
@@ -293,9 +293,9 @@ type (
 type server struct {
 	tab string
 	env func(string) string // the environment `inout mcp` was started with
-	// toolsMissing is that the server didn't answer when asked for the plugins'
-	// tools as this started.
-	toolsMissing bool
+	// toolsMissing and rulesMissing are that the server didn't answer when asked
+	// for the plugins' tools, and for their instructions, as this started.
+	toolsMissing, rulesMissing bool
 }
 
 // NewServer is the MCP server for tab ("" outside an InOut tab), started
@@ -311,8 +311,10 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 	// server that doesn't answer costs a start toolsWait, not twice that.
 	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
 	defer cancel()
+	rules, err := s.pluginInstructions(ctx, false)
+	s.rulesMissing = err != nil
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
-		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
+		&sdk.ServerOptions{Instructions: Instructions + rules})
 	m.AddReceivingMiddleware(shortSchemas)
 	add(m, s, "whoami", "This tab's id, name, project, role, key, parent and state, its project's main agent (main), and its repo's home project (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
@@ -475,18 +477,18 @@ type pluginToolArgs struct {
 
 // pluginInstructions asks the server for what the plugins tell Claude, to go
 // after InOut's own instructions. Outside an InOut tab, or with no server,
-// there is none.
-func (s *server) pluginInstructions(ctx context.Context) string {
+// there is none. late is that this server started without an answer.
+func (s *server) pluginInstructions(ctx context.Context, late bool) (string, error) {
 	if s.tab == "" {
-		return ""
+		return "", nil
 	}
 	var a struct {
 		Text string `json:"text"`
 	}
-	if err := client.Call(ctx, "plugin-instructions", s.tab, nil, &a); err != nil {
-		return ""
-	}
-	return a.Text
+	err := client.Call(ctx, "plugin-instructions", s.tab, struct {
+		Late bool `json:"late,omitempty"`
+	}{late}, &a)
+	return a.Text, err
 }
 
 // addPluginTools asks the server for the plugins' tools and adds each beside
@@ -519,7 +521,9 @@ func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) error {
 // last. Vars so tests can shorten them.
 var firstRetry, longestRetry = time.Second, time.Minute
 
-// addToolsLater asks for the plugins' tools until the server answers.
+// addToolsLater asks for the plugins' tools until the server answers, and has it
+// give their instructions with a hook, as this server's own went out without
+// them and can't be sent again.
 func (s *server) addToolsLater(ctx context.Context, m *sdk.Server) {
 	for wait := firstRetry; ; wait = min(2*wait, longestRetry) {
 		select {
@@ -528,9 +532,15 @@ func (s *server) addToolsLater(ctx context.Context, m *sdk.Server) {
 		case <-time.After(wait):
 		}
 		try, cancel := context.WithTimeout(ctx, toolsWait)
-		err := s.addPluginTools(try, m)
+		if s.rulesMissing {
+			_, err := s.pluginInstructions(try, true)
+			s.rulesMissing = err != nil
+		}
+		if s.toolsMissing {
+			s.toolsMissing = s.addPluginTools(try, m) != nil
+		}
 		cancel()
-		if err == nil {
+		if !s.rulesMissing && !s.toolsMissing {
 			return
 		}
 	}
