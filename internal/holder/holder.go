@@ -74,6 +74,11 @@ type holder struct {
 	closing bool   // a hangup was sent: the program is on its way out
 	newest  uint64 // seq of the newest connection that has attached
 
+	// first is closed once a server has connected to a holder that was just
+	// started; nil for one carried over from an older build.
+	first     chan struct{}
+	firstOnce sync.Once
+
 	done     chan struct{} // closed once the program has exited and been reaped
 	killOnce sync.Once     // one SIGKILL timer, however many Close frames arrive
 
@@ -161,7 +166,7 @@ func Run(o Options) error {
 	}
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
-		ln: ln.(*net.UnixListener), input: newInputQueue(), inout: o.Inout}
+		ln: ln.(*net.UnixListener), input: newInputQueue(), inout: o.Inout, first: make(chan struct{})}
 	h.noteWidth(o.Cols)
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
@@ -169,6 +174,11 @@ func Run(o Options) error {
 		return exitCode(cmd.ProcessState)
 	})
 }
+
+// firstWait is how long a holder whose program ended before any server had
+// connected waits for the one that started it, which looks every 20 ms or, on a
+// busy Mac, a good deal later. Swapped by tests.
+var firstWait = 2 * time.Second
 
 // run serves the program until wait (which reaps it) returns, then writes
 // the exit file and tells the connected server. The caller closes the pty
@@ -192,6 +202,14 @@ func (h *holder) run(o Options, wait func() int) error {
 	}{code})
 	// The exit file comes first, so a server that gets Exit can clean it up.
 	werr := writeExitFile(o.ExitFile, result)
+	if h.first != nil {
+		// A program that ends at once is over before the server that started
+		// it connects, which then has what it printed and how it ended.
+		select {
+		case <-h.first:
+		case <-time.After(firstWait):
+		}
+	}
 
 	h.mu.Lock()
 	h.exited = true
@@ -308,6 +326,9 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 	h.newest = seq
 	old := h.client
 	h.client = c
+	if h.first != nil {
+		h.firstOnce.Do(func() { close(h.first) })
+	}
 	replay := h.ring.Bytes()
 	hello := h.hello
 	wrapped := h.ring.Wrapped()

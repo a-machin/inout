@@ -22,6 +22,18 @@ func useSmall(t *testing.T, path string) {
 	t.Cleanup(func() { smallHolder = was })
 }
 
+// useRealSmall has tabs held by the small holder built from this source, whose
+// path it returns.
+func useRealSmall(t *testing.T) string {
+	t.Helper()
+	small := filepath.Join(testBinDir, "inout-hold-test")
+	if err := testprocs.Build(small, "cmd/inout-hold"); err != nil {
+		t.Fatal(err)
+	}
+	useSmall(t, small)
+	return small
+}
+
 // heldBy is the program that holds tab id, and its Hello.
 func heldBy(t *testing.T, id string) (string, holder.HelloInfo) {
 	t.Helper()
@@ -97,11 +109,7 @@ func TestASmallHolderThatMayHaveRunTheProgram(t *testing.T) {
 // itself for on a reload and says nothing of it to the program.
 func TestTheSmallHolderHoldsATab(t *testing.T) {
 	dir := setup(t)
-	small := filepath.Join(testBinDir, "inout-hold-test")
-	if err := testprocs.Build(small, "cmd/inout-hold"); err != nil {
-		t.Fatal(err)
-	}
-	useSmall(t, small)
+	small := useRealSmall(t)
 	if err := SpawnHolder("s1", []string{"sh", "-c", `echo "[$INOUT_HOLDER_FROM]" >` + dir + "/env; exec cat"}, dir, 80, 24); err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +146,34 @@ func TestAnotherBuildsHolderIsItsOwn(t *testing.T) {
 	}
 	if got := smallHolder("/other/inout", "/this/inout"); got != "" {
 		t.Fatalf("it would start %q for another", got)
+	}
+}
+
+// A tab on a program that ends at once opens and closes as any other does, with
+// what the program printed, however soon the small holder is done with it.
+func TestAProgramThatEndsAtOnceInTheSmallHolder(t *testing.T) {
+	dir := setup(t)
+	useRealSmall(t)
+	ts := newTabs(t)
+	ends := filepath.Join(dir, "ends")
+	if err := os.WriteFile(ends, []byte("#!/bin/sh\necho printed\nexit 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const tabs = 40
+	failed, silent := 0, 0
+	for range tabs {
+		tab, err := ts.New("command", dir, "", []string{ends})
+		if err != nil {
+			failed++
+			t.Log(err)
+			continue
+		}
+		eventually(t, busy, "the tab to go", func() bool { return ts.Get(tab.Record.ID) == nil })
+		if lines, _, _ := tab.Term.Screen(); !strings.Contains(strings.Join(lines, "\n"), "printed") {
+			silent++
+		}
+	}
+	if failed != 0 || silent != 0 || len(ts.ClosedTabs()) != tabs {
+		t.Fatalf("of %d tabs, %d failed to open and %d lost what was printed; %d are in the tab history", tabs, failed, silent, len(ts.ClosedTabs()))
 	}
 }
