@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/gitstate"
 	"github.com/AaronMachin/inout/internal/goes"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -697,36 +698,54 @@ func lastReply(r conversation.Reader, path string) (text string, last bool, err 
 // can shorten it.
 var promptWait = 5 * time.Second
 
+// shellReady reports whether t's program is a shell waiting at its prompt, and
+// not something its start-up files put in its place, such as tmux.
+func shellReady(t *Tab) bool {
+	if !shellAtPrompt(t.Record, t.Term) || !t.Term.Modes().BracketedPaste {
+		return false
+	}
+	args := proc.Args(t.Term.ProgramPID())
+	return len(args) > 0 && hasShell(append([]string{strings.TrimPrefix(args[0], "-")}, args[1:]...))
+}
+
 // typeAtPrompt types command in tab, a shell the user has just had opened in
 // dir, and never enters it: that's theirs to do. It waits for the prompt, so
 // that nothing the shell starts with takes the letters as an answer, and types
 // nothing in another folder or after something of theirs. Then it says so.
 func (c *client) typeAtPrompt(tab, dir, command string) {
 	s := c.srv
-	not := func(why string) {
-		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "Its command wasn't typed, as " + why})
-	}
 	if !goes.Typable(command) {
-		not("it has something in it that can't be shown")
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "Its command wasn't typed, as it has something in it that can't be shown"})
 		return
 	}
+	not := func(why string) {
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "This wasn't typed, as " + why + ": " + command})
+	}
+	theirs := func(t *Tab) bool { return t.Record.Draft || !t.Typed.IsZero() }
 	for by := time.Now().Add(promptWait); ; {
 		t := s.tabs.Get(tab)
 		switch {
 		case t == nil:
 			return // it has closed
-		case t.Record.Draft || !t.Typed.IsZero():
+		case theirs(t):
 			not("you had typed something")
 			return
-		case shellAtPrompt(t.Record, t.Term) && t.Term.Modes().BracketedPaste:
+		case shellReady(t):
 			if sameplace.Real(liveCwd(t)) != sameplace.Real(dir) {
 				not("the shell started in another folder")
-			} else if err := s.typeInto(tab, command, false); err != nil {
-				not(err.Error())
+			} else if !s.input(tab, "text from Claude", func(in *tabInput) {
+				// The keys come this way too, and some may have come since.
+				if t := s.tabs.Get(tab); t == nil || theirs(t) || !shellReady(t) {
+					not("you had typed something")
+				} else if _, err := in.typeText(s, command, false); err != nil {
+					not("it " + err.Error())
+				}
+			}) {
+				not(notTakingInput)
 			}
 			return
 		case time.Now().After(by):
-			not("the shell didn't say it was ready. It's on the go's card")
+			not("the shell didn't say it was ready")
 			return
 		}
 		select {

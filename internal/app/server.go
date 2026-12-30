@@ -323,6 +323,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeAgents:
 		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
+		m.goShellCame(msg.ID, msg.Tab)
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)

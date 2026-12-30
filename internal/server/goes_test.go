@@ -580,6 +580,15 @@ func TestAGosCommandThatCouldRunIsntTyped(t *testing.T) {
 	}
 }
 
+func python(t *testing.T) string {
+	t.Helper()
+	path, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 here")
+	}
+	return path
+}
+
 // Something the shell asks as it starts isn't answered with the command, and a
 // shell that goes to another folder isn't given one meant for this.
 func TestAGosCommandWaitsForThePrompt(t *testing.T) {
@@ -587,8 +596,9 @@ func TestAGosCommandWaitsForThePrompt(t *testing.T) {
 	promptWait = 700 * time.Millisecond
 	t.Cleanup(func() { promptWait = was })
 	for name, c := range map[string]struct{ rc, why string }{
-		"asks first": {"PROMPT='ready> '\nread -k1 '?update? '\n", "didn't say it was ready"},
-		"goes away":  {"PROMPT='ready> '\ncd /\n", "another folder"},
+		"asks first":      {"PROMPT='ready> '\nread -k1 '?update? '\n", "didn't say it was ready"},
+		"becomes another": {"exec " + python(t) + " -c 'import sys,time; sys.stdout.write(\"\\x1b[?2004h\"); sys.stdout.flush(); time.sleep(60)'\n", "didn't say it was ready"},
+		"goes away":       {"PROMPT='ready> '\ncd /\n", "another folder"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, ts, w, _, open := goShell(t, c.rc)

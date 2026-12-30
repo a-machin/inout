@@ -243,7 +243,10 @@ func TestAShellInAGosFolder(t *testing.T) {
 	if len(asked) != 1 || asked[0].Kind != "shell" || asked[0].Cwd != "/w/1" || asked[0].Tab != "float" || asked[0].Text != "go run ./cmd/recipes --demo" || asked[0].Name != "Recipe filter 1 · shell" {
 		t.Fatalf("it asked %+v", asked)
 	}
-	h.tabs(overviewProjects, append(goTabs(), goShellTab("1")), "shell1")
+	// What runs in it takes the tab's folder with it.
+	shell := goShellTab("1")
+	shell.Cwd = "/elsewhere"
+	h.tabs(overviewProjects, append(goTabs(), shell), "shell1")
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: asked[0].ID, Tab: "shell1"})
 	h.m.SelectTab("shell1")
 	h.press("ctrl+b", "G")
@@ -257,8 +260,46 @@ func TestAShellInAGosFolder(t *testing.T) {
 			t.Errorf("a second s asked %+v", m)
 		}
 	}
-	if h.m.focused != "shell1" {
-		t.Errorf("a second s went to %s", h.m.focused)
+	if h.m.focused != "shell1" || strings.Contains(h.m.notice, "open already") {
+		t.Errorf("a second s went to %s and says %q", h.m.focused, h.m.notice)
+	}
+	// The card has another command by now, which isn't the one at the prompt.
+	h.m.do(keys.Return)
+	h.m.goSets[0].Goes[0].Run = "make new"
+	h.press("s")
+	if !strings.Contains(h.m.notice, "wasn't typed in it: make new") {
+		t.Errorf("with another command it says %q", h.m.notice)
+	}
+}
+
+// Going to what needs them from elsewhere, back is to where that started, not
+// to a card they left before.
+func TestBackFromWhatNeedsYouBeatsAnOldCard(t *testing.T) {
+	h := goesWindow(t)
+	h.press("1", "enter")
+	h.m.SelectTab("o")
+	h.m.awayFromHere(func() tea.Cmd { return h.m.SelectTab("row") })
+	h.m.do(keys.Return)
+	if h.m.goesUp() != nil || h.m.focused != "o" {
+		t.Errorf("back went to %s, page %v", h.m.focused, h.m.goesUp() != nil)
+	}
+}
+
+// A command the card has no room to show all of isn't typed.
+func TestACommandThatDoesntFitIsntTyped(t *testing.T) {
+	h := goesWindow(t)
+	h.m.goSets[0].Goes[0].Run = "make demo" + strings.Repeat(" ", 150) + "; more"
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 16})
+	h.plain()
+	h.srv.take()
+	h.press("s")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew && m.Text != "" {
+			t.Errorf("it asked for %q", m.Text)
+		}
+	}
+	if !strings.Contains(h.m.notice, "too low") {
+		t.Errorf("it says %q", h.m.notice)
 	}
 }
 

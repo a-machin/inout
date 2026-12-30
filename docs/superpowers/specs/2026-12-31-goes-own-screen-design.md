@@ -9,13 +9,13 @@ The second stage of [several goes at one job](2026-12-30-three-goes-design.md). 
 - **`s` on a card**, or its Shell button, goes to a shell in the go's folder, opening one if none is there. When the session said how to run what it made, the command is typed there and **not** entered. You read it and press `enter`, or don't. It works for a go whose session has closed, as its folder is kept.
 - The card says the command: "to run it: make demo".
 
-So seeing three goes is `s`, `enter`, look, `prefix G`, `→`, `s`, `enter`. Pressing `s` again goes back to the same shell, with what you ran still there.
+So seeing three goes is `s`, `enter`, look, `prefix G`, `→`, `s`, `enter`. Pressing `s` again goes back to the same shell, with what you ran still there. If the card's command isn't the one typed in it, the bottom bar says so.
 
 ## How the command is known
 
-Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line, without control or invisible characters, 200 characters at most, and one that's longer isn't used. A reply with no such line gives a plain shell.
+Each session of a set is told, in its first prompt, to end its reply with a line `Run: ` and the one command that shows what it made, when there is one. InOut takes that line out of the reply. It's one line, without control or invisible characters, 200 characters at most. One that isn't like that is refused whole and stays in the reply, and so is one with words round it. A reply with no such line gives a plain shell.
 
-The window sends the command with its ask for the shell, so what's typed is what the card showed. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've typed something first, nothing is typed and the bottom bar gives you the command.
+The window sends the command with its ask for the shell, so what's typed is what the card showed. The server waits until the shell is at its prompt, up to 5 seconds, so that nothing in your shell's start-up takes the letters as an answer. If the prompt never says it's there, or you've typed something first, nothing is typed and the bottom bar gives you the command. Nor is it typed when the card is too low to show all of it.
 
 InOut never enters it. There's no setting for that.
 
@@ -23,12 +23,12 @@ Token use: nothing unasked. About 25 tokens more go into each session of a set, 
 
 ## Limits, set before building
 
-| What | Limit |
-|---|---|
-| InOut's words in each session of a set | 220 tokens (characters / 4), as before |
-| Text in any other session | 0 |
-| Files read or timers added in the window | none |
-| From `s` to the command being typed, with a zsh that has nothing in its start-up | half under 1 s |
+| What | Limit | Measured on 31 December |
+|---|---|---|
+| InOut's words in each session of a set | 220 tokens (characters / 4), as before | 171 |
+| Text in any other session | 0 | 0 |
+| Files read or timers added in the window | none | none |
+| From `s` to the command being typed, with a zsh that has nothing in its start-up | half under 1 s | half under 119 ms, slowest 779 ms, over 12, at a load of 11 |
 
 ## Our calls
 
@@ -42,3 +42,4 @@ Token use: nothing unasked. About 25 tokens more go into each session of a set, 
 
 - Two goes that serve on the same port can't run at once, unless the command takes a port. The second one says so in its shell.
 - A shell that doesn't turn on bracketed paste (macOS's own bash) is never seen to be at its prompt, so its command isn't typed and the bottom bar says it.
+- With every session of a set closed, a shell opens in the project you're looking at, which may not be the set's. Its folder is right.

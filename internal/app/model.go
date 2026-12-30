@@ -173,6 +173,7 @@ type Model struct {
 	screens    map[string]*screen
 	sides      map[string]*sideState                                            // each tab's side view (sideview.go)
 	sideFormat *sideFormat                                                      // the side view's text being formatted, nil for none
+	goShells   map[string]goShell                                               // the shells opened from goes' cards, by the go's folder
 	formatView func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order

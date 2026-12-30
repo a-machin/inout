@@ -108,6 +108,8 @@ func TestRun(t *testing.T) {
 		{"the last of two", "Run: make old\nRun: make demo", "make demo", "Run: make old"},
 		{"a command that ends in a backtick", "Run: echo `date`", "echo `date`", ""},
 		{"spaces in quotes stay", `Run: demo "a  b"`, `demo "a  b"`, ""},
+		{"words after it", "Run: `make demo` then open it", "", "Run: `make demo` then open it"},
+		{"in the picture", "```\nRun: make demo\n```\nIt floats.", "", "```\nRun: make demo\n```\nIt floats."},
 		{"none", "It floats. Run: it to see.", "", "It floats. Run: it to see."},
 		{"nothing to run", "It floats.\nRun: none", "", "It floats."},
 		{"empty", "It floats.\nRun:", "", "It floats."},

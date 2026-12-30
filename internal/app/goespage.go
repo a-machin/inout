@@ -30,6 +30,7 @@ type goesPage struct {
 	end    int // the furthest that goes
 	states string
 	spots  []goesSpot // what can be clicked, as last drawn
+	short  bool       // the highlighted one's command didn't fit on its card
 }
 
 // goesSpot is a button, or a card, n being its go.
@@ -278,10 +279,18 @@ func (p *goesPage) shell(m *Model, i int) tea.Cmd {
 		m.notice = "Its folder has been taken away"
 		return nil
 	}
-	if at := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return isGoShell(t, g) }); at >= 0 {
-		cmd := m.openSession(m.allTabs[at].ID)
+	run := goRun(g)
+	if t, ok := m.goShell(g); ok {
+		cmd := m.openSession(t.ID)
 		m.goesBack = p
+		// What's at its prompt may not be what the card says.
+		if s := m.goShells[g.Dir]; run != "" && (s.tab != t.ID || s.run != run) {
+			m.notice = "This shell was open already, so this wasn't typed in it: " + run
+		}
 		return cmd
+	}
+	if i == p.sel && p.short && run != "" {
+		run, m.notice = "", "Its command wasn't typed, as the card is too low to show all of it"
 	}
 	// Beside its session or, with that closed, another of the set's, so it's in
 	// their project.
@@ -292,13 +301,49 @@ func (p *goesPage) shell(m *Model, i int) tea.Cmd {
 		}
 		t, ok = m.goTab(other)
 	}
-	m.askNewTab(protocol.Message{Kind: "shell", Tab: t.ID, Cwd: g.Dir, Name: x.Name + " " + strconv.Itoa(i+1) + " · shell", Text: goRun(g)})
+	m.askNewTab(protocol.Message{Kind: "shell", Tab: t.ID, Cwd: g.Dir, Name: x.Name + " " + strconv.Itoa(i+1) + " · shell", Text: run})
+	if m.goShells == nil {
+		m.goShells = map[string]goShell{}
+	}
+	m.goShells[g.Dir] = goShell{ask: "new-" + strconv.Itoa(m.newSeq), run: run}
 	m.goesBack = p
 	return nil
 }
 
-// isGoShell reports whether t is a shell opened in g's folder.
-func isGoShell(t protocol.TabInfo, g protocol.Go) bool { return t.Kind == "shell" && t.Cwd == g.Dir }
+// goShell is the shell asked for with message ask from a go's card, and the
+// command sent to be typed in it. tab is "" until the server has answered.
+type goShell struct{ ask, tab, run string }
+
+// goShellCame notes which tab a go's shell is, as its program may take it to
+// another folder.
+func (m *Model) goShellCame(ask, tab string) {
+	for dir, s := range m.goShells {
+		if ask != "" && s.ask == ask {
+			s.tab = tab
+			m.goShells[dir] = s
+		}
+	}
+}
+
+// goShell is g's open shell: the one opened from its card, else any in its
+// folder.
+func (m *Model) goShell(g protocol.Go) (protocol.TabInfo, bool) {
+	if s := m.goShells[g.Dir]; s.tab != "" {
+		if i := tabIndex(m.allTabs, s.tab); i >= 0 {
+			return m.allTabs[i], true
+		}
+	}
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return m.isGoShell(t, g) }); i >= 0 {
+		return m.allTabs[i], true
+	}
+	return protocol.TabInfo{}, false
+}
+
+// isGoShell reports whether t is a shell of g's: opened from its card, or in
+// its folder or one inside that. A tab's folder is that of what runs in it.
+func (m *Model) isGoShell(t protocol.TabInfo, g protocol.Go) bool {
+	return t.Kind == "shell" && (t.ID == m.goShells[g.Dir].tab || t.Cwd == g.Dir || strings.HasPrefix(t.Cwd, g.Dir+"/"))
+}
 
 // backToGoes is the page the user went to a go from and the go they're at now,
 // in its session or a shell in its folder. It's nil anywhere else.
@@ -313,7 +358,7 @@ func (m *Model) backToGoes() (p *goesPage, at int) {
 	}
 	at = slices.IndexFunc(x.Goes, func(g protocol.Go) bool {
 		its, open := m.goTab(g)
-		return open && its.ID == t.ID || isGoShell(t, g)
+		return open && its.ID == t.ID || m.isGoShell(t, g)
 	})
 	if at < 0 {
 		return nil, 0
@@ -663,6 +708,9 @@ func (p *goesPage) card(m *Model, x *protocol.GoSet, i, x0, y0, w, h int) string
 			line = run[j]
 		}
 		add(text.Render(line))
+	}
+	if selected {
+		p.short = len(run) > 0 && len(head)+3 > h // the frame and the buttons
 	}
 	head = append(head, "")
 

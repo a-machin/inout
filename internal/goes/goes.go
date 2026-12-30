@@ -214,12 +214,27 @@ const maxRun = 200
 var runLine = regexp.MustCompile(`^(\*\*|__)?Run:(?:\*\*|__)?[ ]*(.*)$`)
 
 // Run takes the last line that starts with Run: out of reply: the one command
-// that shows what the go made, "" for none. One that isn't Typable stays where
-// it is, as what's shown and typed is never something else than was written.
+// that shows what the go made, "" for none. One in a code block isn't it. One
+// that isn't Typable, or that has words round a command in backticks, stays
+// where it is, as what's shown and typed is never something else than was
+// written.
 // It goes by reply as it was written, so before Plain.
 func Run(reply string) (command, rest string) {
 	lines := strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n")
+	fence, fenced := "", make([]bool, len(lines))
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		fenced[i] = fence != ""
+		if fence == "" {
+			fence = fenceOf(t)
+		} else if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
+			fence = ""
+		}
+	}
 	for i, line := range slices.Backward(lines) {
+		if fenced[i] {
+			continue
+		}
 		m := runLine.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
 			continue
@@ -234,7 +249,7 @@ func Run(reply string) (command, rest string) {
 		if strings.EqualFold(strings.TrimSuffix(command, "."), "none") {
 			command = ""
 		}
-		if command != "" && !Typable(command) {
+		if command != "" && (command[0] == '`' || !Typable(command)) {
 			return "", strings.TrimSpace(reply)
 		}
 		return command, strings.TrimSpace(strings.Join(slices.Delete(lines, i, i+1), "\n"))

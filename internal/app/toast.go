@@ -364,10 +364,14 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 // them and no run of hops has kept it already.
 func (m *Model) awayFromHere(goes func() tea.Cmd) tea.Cmd {
 	before := m.here()
+	onGo, _ := m.backToGoes()
 	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := goes()
 	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
+	}
+	if p, _ := m.backToGoes(); p != nil && onGo == nil {
+		m.goesBack = nil // back is to where this started, not to a card from before
 	}
 	return cmd
 }
