@@ -229,14 +229,8 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	if s := waitingFor(t); s != "" {
 		return s
 	}
-	a := accountOf(t)
-	switch {
-	case a.Now != "" && a.Old:
-		return nowLabel(a, m.now()) + a.Now
-	case a.Now != "":
-		return a.Now
-	case a.Summary != "":
-		return a.Summary
+	if a := accountOf(t); a.Now != "" || a.Summary != "" {
+		return strings.TrimPrefix(m.accountWords(t), "Now: ")
 	}
 	if p := cleanWhole(t.LastPrompt); p != "" {
 		return "\"" + p + "\"" // as the Session block has it

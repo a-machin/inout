@@ -447,11 +447,8 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 	}
 	a := accountOf(t)
 	what := underState(t, inner)
-	if what == "" && a.Now != "" {
-		what = nowLabel(a, now) + a.Now
-	}
 	if what == "" {
-		what = a.Summary
+		what = m.accountWords(t)
 	}
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
 	says := 2

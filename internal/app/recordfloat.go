@@ -396,7 +396,9 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	} else {
 		section("PURPOSE", a.Summary)
 	}
-	if a.Old {
+	if off == "" && notUpdated(t, a.Now, m.summariesOff, facts.Now) != "" {
+		section(clockTime(a.At, facts.Now)+", NOT UPDATED", a.Now)
+	} else if a.Old {
 		section("AT "+clockTime(a.At, facts.Now), a.Now)
 	} else {
 		section("NOW", a.Now)

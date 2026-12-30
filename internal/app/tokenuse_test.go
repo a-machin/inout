@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -123,5 +126,62 @@ func TestCatchUpSaysAQuestionCanBeMissed(t *testing.T) {
 	}
 	if onLow(h); !strings.Contains(h.plain(), "can miss a question while token use is low") {
 		t.Errorf("on low:\n%s", h.plain())
+	}
+}
+
+// On low, what InOut wrote about a session says it isn't updated wherever it's
+// drawn, and what the session's own agent keeps up is as it was.
+func TestNothingOutOfDateLooksCurrentOnLow(t *testing.T) {
+	const words = "the box work"
+	at := col1Now.Add(-time.Hour).Unix()
+	for name, tc := range map[string]struct {
+		auto, own *protocol.SessionRecord
+		marked    bool
+	}{
+		"its summary":            {&protocol.SessionRecord{Summary: words, UpdatedAt: at}, nil, true},
+		"its now line":           {&protocol.SessionRecord{Summary: "other", Now: words, UpdatedAt: at}, nil, true},
+		"the agent's":            {&protocol.SessionRecord{Summary: "other", UpdatedAt: at}, &protocol.SessionRecord{Summary: "mine", Now: words, UpdatedAt: at}, false},
+		"now under the agent's":  {&protocol.SessionRecord{Now: words, UpdatedAt: at}, &protocol.SessionRecord{Summary: "other", UpdatedAt: at}, true},
+		"the same in both of it": {&protocol.SessionRecord{Summary: words, UpdatedAt: at}, &protocol.SessionRecord{Summary: words, UpdatedAt: at}, false},
+	} {
+		tabs := []protocol.TabInfo{{ID: "m", Name: "main", Kind: "claude", Role: "harness", ProjectID: "p", State: "done", Running: true, Auto: tc.auto, Record: tc.own},
+			{ID: "top", Name: "top", Kind: "claude", Role: "harness", State: "done", Running: true, Order: 1, Auto: tc.auto, Record: tc.own}}
+		h := col1Window(t, []protocol.ProjectInfo{{ID: "p", Name: "Plugins", Main: "m"}}, tabs, "m")
+		text := func(rows []listRow) string {
+			var out []string
+			for _, r := range rows {
+				out = append(out, r.Left)
+			}
+			return strings.Join(out, " ")
+		}
+		places := map[string]func() string{
+			"Overview":             func() string { return (&overviewPage{}).card(h.m, "m", 90, false) },
+			"a peek":               func() string { return (&peekFloat{ids: []string{"m"}}).View(h.m, 90, 30) },
+			"Catch me up":          func() string { return h.m.catchupLine(h.m.allTabs[0]) },
+			"the project's column": func() string { return text((&listBlock{}).projectRows(h.m, 90)) },
+			"everything's column":  func() string { return text((&listBlock{}).everythingRows(h.m, 90)) },
+			"the session's block":  func() string { return strings.Join(lineTexts(h.m.factsOf(h.m.allTabs[0]), 90), " ") },
+			"Claude's record":      func() string { h.m.OpenFloat(&recordFloat{tab: "m"}); defer h.m.CloseFloat(); return h.plain() },
+			"the palette's session": func() string {
+				h.m.palette = &palette{}
+				defer func() { h.m.palette = nil }()
+				return h.m.palettePreview([]palItem{{kind: palSession, project: "p", tabID: "m", label: "main"}}).text()
+			},
+		}
+		for place, draw := range places {
+			if got := ansi.Strip(draw()); !strings.Contains(got, words) && place != "the palette's session" || strings.Contains(strings.ToLower(got), "not updated") {
+				t.Errorf("%s in %s on high:\n%s", name, place, got)
+			}
+		}
+		onLow(h)
+		for place, draw := range places {
+			got := ansi.Strip(draw())
+			if !strings.Contains(got, words) {
+				continue
+			}
+			if said := strings.Contains(strings.ToLower(got), "not updated"); said != tc.marked {
+				t.Errorf("%s in %s on low, marked %v:\n%s", name, place, said, got)
+			}
+		}
 	}
 }
