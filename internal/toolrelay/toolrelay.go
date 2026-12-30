@@ -48,7 +48,7 @@ const (
 // What Claude is told.
 const (
 	noServer = "InOut isn't running." // as the tools say themselves
-	cutOff   = "InOut restarted during this call, so it may or may not have been done. Check before doing it again."
+	cutOff   = "The connection to InOut was cut during this call, as when InOut restarts, so it may or may not have been done. Check before doing it again."
 )
 
 // errOlder is an InOut that doesn't run the tools for a program like this one.
@@ -151,33 +151,34 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 func (r *relay) fromClaude(line []byte) {
 	var m message
 	json.Unmarshal(line, &m) // one it can't read is for the server to refuse
+	if m.Method != "initialize" && m.Method != "notifications/initialized" {
+		r.connect() // unless there's one
+	}
 	request := m.Method != "" && len(m.ID) > 0
 	r.mu.Lock()
+	to, why := r.server, r.refused
+	if request {
+		r.waiting[string(m.ID)] = m.Method == "tools/call"
+	}
+	// The next connection is told the opening messages whatever comes of this one.
+	opening := true
 	switch m.Method {
 	case "initialize":
 		r.opening, r.openID, r.opened = [][]byte{line}, string(m.ID), false
 	case "notifications/initialized":
 		r.opening = append(r.opening, line)
-	case "notifications/cancelled":
+	default:
+		opening = false
+	}
+	if m.Method == "notifications/cancelled" {
 		delete(r.waiting, string(m.Params.RequestID)) // it gets no answer
 	}
-	none := r.server == nil
-	r.mu.Unlock()
-	if none {
-		if m.Method == "initialize" || m.Method == "notifications/initialized" {
-			return // connect says it
-		}
-		r.connect()
-	}
-
-	r.mu.Lock()
-	to, why := r.server, r.refused
-	if to != nil && request {
-		r.waiting[string(m.ID)] = m.Method == "tools/call"
+	if to == nil && request && !opening {
+		delete(r.waiting, string(m.ID))
 	}
 	r.mu.Unlock()
 	if to == nil {
-		if request {
+		if request && !opening {
 			r.say(offline(m, why))
 		}
 		return
@@ -309,7 +310,7 @@ func (r *relay) connect() {
 			continue // it isn't answered
 		}
 		late := time.AfterFunc(openWait, func() { server.Close() })
-		answer, err := readLine(in.r)
+		answer, err := r.openAnswer(in.r)
 		late.Stop()
 		if err != nil {
 			server.Close()
@@ -321,6 +322,20 @@ func (r *relay) connect() {
 			r.opened = true
 			r.mu.Unlock()
 			r.say(answer)
+		}
+	}
+}
+
+// openAnswer is the server's answer to Claude's initialize.
+func (r *relay) openAnswer(in *bufio.Reader) ([]byte, error) {
+	for {
+		line, err := readLine(in)
+		if err != nil {
+			return nil, err
+		}
+		var m message
+		if json.Unmarshal(line, &m) == nil && m.Method == "" && len(m.ID) > 0 {
+			return line, nil
 		}
 	}
 }

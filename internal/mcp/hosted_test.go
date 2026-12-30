@@ -1,0 +1,235 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// hosted is a session of tab t1 with its tools run by Host, and what Host gives
+// once it ends.
+func hosted(t *testing.T, via Via) (*sdk.ClientSession, chan error) {
+	t.Helper()
+	mine, its := net.Pipe()
+	ended := make(chan error, 1)
+	go func() { ended <- Host(context.Background(), "t1", os.Getenv, via, its) }()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(context.Background(), &sdk.IOTransport{Reader: mine, Writer: mine}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mine.Close() })
+	return cs, ended
+}
+
+func usual(folder string) Via {
+	return Via{Call: client.Call, Reachable: client.Reachable, Folder: folder}
+}
+
+// filled is arguments that fit schema, with every property given when all is true
+// and otherwise only those it needs.
+func filled(schema map[string]any, all bool) any {
+	if e, ok := schema["enum"].([]any); ok {
+		return e[0]
+	}
+	kind, _ := schema["type"].(string)
+	if kinds, ok := schema["type"].([]any); ok {
+		for _, k := range kinds {
+			if k != "null" {
+				kind = k.(string)
+			}
+		}
+	}
+	switch kind {
+	case "object":
+		out := map[string]any{}
+		needed, _ := schema["required"].([]any)
+		props, _ := schema["properties"].(map[string]any)
+		for name, p := range props {
+			need := false
+			for _, n := range needed {
+				need = need || n == name
+			}
+			if sub, ok := p.(map[string]any); ok && (all || need) {
+				out[name] = filled(sub, all)
+			}
+		}
+		return out
+	case "array":
+		if items, ok := schema["items"].(map[string]any); ok {
+			return []any{filled(items, all)}
+		}
+		return []any{}
+	case "integer", "number":
+		return 3
+	case "boolean":
+		return true
+	}
+	return "some/words.md"
+}
+
+// Every tool says the same, and asks InOut for the same, whether `inout mcp` runs
+// it or the server does.
+func TestEveryToolIsTheSameInTheServer(t *testing.T) {
+	f := startFake(t)
+	t.Setenv("INOUT_OFFER_WAIT", "0")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	os.Mkdir(filepath.Join(dir, "some"), 0o700)
+	os.WriteFile(filepath.Join(dir, "some", "words.md"), []byte("words"), 0o600)
+	here, _ := os.Getwd()
+	f.answers["plugin-tools"] = []pluginTool{{Name: "tally", Description: "Counts", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+	f.answers["plugin-instructions"] = map[string]string{"text": "Tally counts."}
+	f.answers["plugin-tool"] = sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "3"}}}
+	f.answers["offer"] = "o1"
+
+	old := connect(t, "t1")
+	now, _ := hosted(t, usual(here))
+	ctx := context.Background()
+	if a, b := old.InitializeResult(), now.InitializeResult(); !reflect.DeepEqual(a, b) {
+		t.Errorf("opening:\n%+v\n%+v", a, b)
+	}
+	listOld, err := old.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listNow, err := now.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(listOld)
+	b, _ := json.Marshal(listNow)
+	if string(a) != string(b) {
+		t.Error("the lists of tools differ")
+	}
+	if len(listOld.Tools) != len(plugin.BuiltinTools)+1 {
+		t.Fatalf("%d tools", len(listOld.Tools))
+	}
+	try := func(cs *sdk.ClientSession, name string, args any) string {
+		f.mu.Lock()
+		f.calls = nil
+		f.mu.Unlock()
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		says, _ := json.Marshal(res)
+		calls, _ := json.Marshal(f.all())
+		if err != nil {
+			says = []byte(err.Error())
+		}
+		return string(says) + "\n" + string(calls)
+	}
+	asked := 0
+	for _, tool := range listOld.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		var schema map[string]any
+		json.Unmarshal(raw, &schema)
+		for _, args := range []any{filled(schema, false), filled(schema, true), map[string]any{"nothing_like_it": 1}} {
+			was, is := try(old, tool.Name, args), try(now, tool.Name, args)
+			if was != is {
+				t.Errorf("%s with %v:\n%s\n%s", tool.Name, args, was, is)
+			}
+			if strings.Contains(is, `"type":"call"`) {
+				asked++
+			}
+		}
+	}
+	if asked < len(listOld.Tools) {
+		t.Errorf("only %d calls reached InOut", asked)
+	}
+}
+
+// A session keeps the list of tools it was given across an install. One that has
+// gone since, or takes other arguments now, is an error Claude can read, and
+// nothing is done.
+func TestAToolFromAnOlderList(t *testing.T) {
+	f := startFake(t)
+	f.fails["plugin-tool"] = `no plugin has a tool called "tab_paint"`
+	cs, _ := hosted(t, usual("/"))
+	says, bad := callTool(t, cs, "tab_paint", map[string]any{"colour": "red"})
+	if !bad || !strings.Contains(says, "tab_paint") {
+		t.Errorf("one that has gone: %q", says)
+	}
+	for _, m := range f.got() {
+		if m.Op != "plugin-tool" {
+			t.Errorf("it made the call %s", m.Op)
+		}
+	}
+	before := len(f.all())
+	for _, args := range []map[string]any{{"tab": "t2"}, {"id": 4}, {}} {
+		says, bad := callTool(t, cs, "close_tab", args)
+		if !bad || !strings.Contains(says, "id") && !strings.Contains(says, "tab") {
+			t.Errorf("close_tab with %v: %q", args, says)
+		}
+	}
+	if n := len(f.all()); n != before {
+		t.Errorf("it made %d calls", n-before)
+	}
+}
+
+// A plugin that isn't back yet when a session connects again still has its tools.
+func TestAPluginsToolAfterARestart(t *testing.T) {
+	f := startFake(t)
+	cs, _ := hosted(t, usual("/"))
+	f.mu.Lock()
+	f.answers["plugin-tool"] = sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "3"}}}
+	f.mu.Unlock()
+	if says, bad := callTool(t, cs, "tally", nil); bad || says != "3" {
+		t.Errorf("it says %q", says)
+	}
+}
+
+// A panic in one session's tools ends its connection and no other's, and what was
+// in the call isn't logged.
+func TestAPanicEndsOneSession(t *testing.T) {
+	startFake(t)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	other, _ := hosted(t, usual("/"))
+	via := usual("/")
+	via.Call = func(ctx context.Context, op, tab string, args, out any) error {
+		if op == "forum-post" {
+			raw, _ := json.Marshal(args)
+			panic(string(raw))
+		}
+		return client.Call(ctx, op, tab, args, out)
+	}
+	cs, ended := hosted(t, via)
+	if _, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "forum_post", Arguments: map[string]any{"kind": "note", "text": "the surprise party"}}); err == nil {
+		t.Error("it was answered")
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("its connection is still open")
+	}
+	if says, bad := callTool(t, other, "whoami", nil); bad {
+		t.Errorf("the other session: %s", says)
+	}
+	if got := logged.String(); !strings.Contains(got, "tools/call") || strings.Contains(got, "surprise") {
+		t.Errorf("logged %q", got)
+	}
+
+	// And one as the session starts.
+	via.Call = func(context.Context, string, string, any, any) error { panic("the surprise party") }
+	mine, its := net.Pipe()
+	go func() { ended <- Host(context.Background(), "t1", os.Getenv, via, its) }()
+	if _, err := protocol.NewDecoder(mine).Next(); err == nil {
+		t.Error("it's still open")
+	}
+	if err := <-ended; err == nil || strings.Contains(err.Error(), "surprise") {
+		t.Errorf("got %v", err)
+	}
+}

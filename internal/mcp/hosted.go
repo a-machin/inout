@@ -25,18 +25,18 @@ type Via struct {
 
 // Host runs the tools for a session of tab inside InOut's server, over conn: its
 // Claude started the small program (internal/toolrelay), which passes on what each
-// says. It returns once conn has closed. A panic in a tool is that call's error,
-// as it would otherwise end the server and every tab's tools with it.
+// says. It returns once conn has closed. A panic in a tool closes conn, as it would
+// otherwise end the server and every tab's tools with it.
 func Host(ctx context.Context, tab string, env func(string) string, via Via, conn io.ReadWriteCloser) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			log.Printf("mcp: tab %s's tools stopped: %v\n%s", tab, p, debug.Stack())
-			err = fmt.Errorf("InOut's tools failed: %v", p)
+			conn.Close()
+			err = panicked("starting", p)
 		}
 	}()
 	s := &server{tab: tab, env: env, via: via}
 	m := newServer(s)
-	m.AddReceivingMiddleware(guarded(tab), s.lateTools)
+	m.AddReceivingMiddleware(guarded(tab, conn), s.lateTools)
 	err = m.Run(ctx, &sdk.IOTransport{Reader: conn, Writer: conn})
 	if errors.Is(err, io.EOF) || ctx.Err() != nil {
 		return nil
@@ -44,14 +44,21 @@ func Host(ctx context.Context, tab string, env func(string) string, via Via, con
 	return err
 }
 
-// guarded turns a panic in a request into its error.
-func guarded(tab string) sdk.Middleware {
+// panicked is panic p as an error. It leaves out what p says, which can have some
+// of the call in it.
+func panicked(doing string, p any) error {
+	return fmt.Errorf("InOut's tools failed (%T) at %s\n%s", p, doing, debug.Stack())
+}
+
+// guarded ends the session's connection when a request panics.
+func guarded(tab string, conn io.Closer) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (res sdk.Result, err error) {
 			defer func() {
 				if p := recover(); p != nil {
-					log.Printf("mcp: %s for tab %s failed: %v\n%s", method, tab, p, debug.Stack())
-					res, err = nil, fmt.Errorf("InOut's tool failed: %v", p)
+					conn.Close()
+					log.Printf("mcp: tab %s: %v", tab, panicked(method, p))
+					res, err = nil, errors.New("InOut's tool failed")
 				}
 			}()
 			return next(ctx, method, req)
