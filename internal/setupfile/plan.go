@@ -427,7 +427,11 @@ func standingRun(p settings.Part, back bool) Run {
 	if e.Role != "" {
 		does += ", as the role " + clean(e.Role)
 	}
-	if e.Prompt != "" {
+	switch {
+	case e.Prompt == "":
+	case back && mayHaveSecret(e.Prompt):
+		does += ". What the session is first told is " + PromptNotSaid
+	default:
 		does += ". The session is first told: " + quoted(e.Prompt)
 	}
 	return Run{What: label(p), Does: does}

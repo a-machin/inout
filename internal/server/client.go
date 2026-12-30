@@ -348,6 +348,11 @@ func (c *client) handle(m protocol.Message) bool {
 				Text: fmt.Sprintf("this server speaks protocol version %d, not %d", protocol.Version, m.Version)})
 			return false
 		}
+		if err := c.srv.notAWindow(peerPID(c.conn)); err != nil {
+			c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+			c.enc.Send(protocol.Message{Type: protocol.TypeError, ID: m.ID, Text: err.Error()})
+			return false
+		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
 			TakesActive: true, TakesFind: true, TakesFinished: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()

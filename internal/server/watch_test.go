@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -508,6 +509,51 @@ func TestQueuingAgainRacingTheHook(t *testing.T) {
 			t.Fatalf("round %d: handed over %d times", i, n)
 		}
 	}
+}
+
+// Queuing it again just as its watcher claims it, which is how an answer to a
+// decision reaches Claude, while a hook looks for it too: Claude is given it once.
+func TestQueuingAgainRacingTheClaim(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	c := claiming(t, srv, id)
+	for i := range 200 {
+		x := delivery{Plugin: "fake", ID: fmt.Sprint(i), Text: "x", Session: "s1", Visible: true}
+		queue := func() {
+			if _, _, err := srv.queueDelivery(id, x); err != nil {
+				t.Error(err)
+			}
+			srv.feed(id)
+		}
+		var given atomic.Int32
+		claim := func(token string) {
+			if claimAs(srv, id, "s1", x.ID, token) == claimX {
+				given.Add(1)
+				if err := ackAs(srv, id, x.ID, token, true); err != "" {
+					t.Error(err)
+				}
+			}
+		}
+		hook := func() {
+			now, _ := srv.deliveries.take(id, "s1", false)
+			given.Add(int32(len(now)))
+		}
+		queue()
+		deliveryTo(t, c)
+		var wg sync.WaitGroup
+		at := []func(){queue, func() { claim("k" + x.ID) }, hook}
+		for n := range at { // the last one started tends to run first
+			wg.Go(at[(n+i)%len(at)])
+		}
+		wg.Wait()
+		queue() // and once more, now that it went
+		claim("again" + x.ID)
+		hook()
+		if n := given.Load(); n != 1 {
+			t.Fatalf("round %d: given %d times", i, n)
+		}
+	}
+	quiet(t, c)
 }
 
 // A watcher from before claims may give Claude what it has at any time, so none of
