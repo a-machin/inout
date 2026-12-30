@@ -347,6 +347,10 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if a == keys.Rewind {
+		notice := m.notice
+		defer func() { m.rewindStarted(notice) }()
+	}
 	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}

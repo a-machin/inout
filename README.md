@@ -655,7 +655,7 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 | `pgup` / `pgdn` | A minute back or forward |
 | `home` / `end` | The earliest kept, the newest |
 | Enter | Copy mode's cursor, on the screen shown. A mouse drag copies from it too |
-| `esc` | Back to now |
+| `esc` | Back to now, or from copy mode's cursor back to stepping |
 
 Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
 

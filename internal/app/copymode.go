@@ -183,6 +183,9 @@ func (m *Model) copyHints() []Hint {
 			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
 		}
 	}
+	if last := &hints[len(hints)-1]; m.copy.past != nil && last.Key == "esc" {
+		last.Label = "back"
+	}
 	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" || h.Press == "pp" })
 	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }

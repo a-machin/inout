@@ -449,7 +449,7 @@ func (r *rewinder) sent() int {
 // only once Ash has let go for a moment, and gets any other at once.
 func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 	for name, keys := range map[string][]string{
-		"esc": {"esc"}, "q": {"q"}, "esc from the cursor": {"enter", "esc"}, "enter after copying": {"enter", "v", "enter"},
+		"esc": {"esc"}, "q": {"q"}, "esc from the cursor": {"enter", "esc", "esc"}, "enter after copying": {"enter", "v", "enter"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := eleven(t)
@@ -461,14 +461,25 @@ func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 				t.Fatal("still rewound")
 			}
 			last := keys[len(keys)-1]
-			for range 20 {
-				now = now.Add(500 * time.Millisecond)
+			x, y := r.m.termOrigin()
+			r.m.screens["a"].wantsWheel = true
+			for i := range 20 {
+				wait := 90 * time.Millisecond
+				if i == 0 {
+					wait = 660 * time.Millisecond // as long as some computers wait to repeat
+				}
+				now = now.Add(wait)
 				r.update(key(last))
+			}
+			r.m.leftPast.wheel = now
+			for range 5 {
+				now = now.Add(100 * time.Millisecond)
+				r.update(tea.MouseWheelMsg{X: x + 2, Y: y + 2, Button: tea.MouseWheelUp})
 			}
 			if n := r.sent(); n != 0 {
 				t.Errorf("the program got %d", n)
 			}
-			now = now.Add(time.Second)
+			now = now.Add(300 * time.Millisecond)
 			r.update(key(last))
 			if n := r.sent(); n != 1 {
 				t.Errorf("a new press: the program got %d", n)
@@ -481,6 +492,25 @@ func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 				t.Errorf("x and esc: the program got %d", n)
 			}
 		})
+	}
+}
+
+// Esc with the cursor on a past screen goes back to stepping, so the arrows and
+// enter after it are still for the past screens.
+func TestEscFromTheCursorStepsOn(t *testing.T) {
+	r := eleven(t)
+	r.keys("ctrl+b", "]", "left", "enter", "v", "esc")
+	if !r.m.stepping() || r.m.copy.sel != selNone {
+		t.Fatal("it isn't stepping")
+	}
+	r.keys("left")
+	r.want("screen 8", "24 s ago")
+	if _, _, ok := r.m.termCursor(); ok {
+		t.Error("the cursor still shows")
+	}
+	r.keys("esc")
+	if r.m.copy != nil {
+		t.Error("esc again doesn't leave")
 	}
 }
 
@@ -498,8 +528,9 @@ func TestTheKeyThatLeavesWithTheServerAway(t *testing.T) {
 // Rewind that can't start says so, and the arrows after it aren't the program's.
 func TestRewindThatCannotStartStopsTyping(t *testing.T) {
 	for name, do := range map[string]func(*rewinder){
-		"no screen yet":      func(r *rewinder) { delete(r.m.screens, "a") },
-		"the server is away": func(r *rewinder) { r.m.link = linkReconnecting },
+		"no screen yet":         func(r *rewinder) { delete(r.m.screens, "a") },
+		"another tab is coming": func(r *rewinder) { r.m.do(keys.NewTab) },
+		"the server is away":    func(r *rewinder) { r.m.link = linkReconnecting },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := eleven(t)
