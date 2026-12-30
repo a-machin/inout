@@ -8,12 +8,12 @@ Token use: none unasked, but for one sentence. A waiting session uses none. When
 
 ## The bars
 
-| His condition, as we read it | The bar | How it's met | Test |
+| Their condition, as we read it | The bar | How it's met | Test |
 |---|---|---|---|
 | No paying to find out that nothing has happened | 0 tokens between asking and being woken | InOut looks. Nothing is typed or given to the session until the wait ends | `TestAWaitSaysNothingUntilItEnds` |
 | The wake always comes | Every wait ends in exactly one message: it happened, the time ran out, or it can't happen any more | Tried again every 2 seconds until it's given. A wait with no limit is refused | `TestEveryEndingIsGivenOnce`, `TestAWaitNeedsALimit` |
 | It outlives the process | Lasts through InOut restarting, and the session being reloaded, compacted or put to sleep | InOut keeps it in `waits.json`, by tab | `TestAWaitLastsThroughARestart`, `TestAWaitWakesAReloadedSession` |
-| The user sees it | He can tell a waiting session from a working or finished one, and end it | The row says `◷38m`, and the Session block says for what | `TestARowSaysItWaits`, `TestTheUserEndsAWait` |
+| The user sees it | They can tell a waiting session from a working or finished one, and end it | The row says `◷38m`, and the Session block says for what | `TestARowSaysItWaits`, `TestTheUserEndsAWait` |
 | It's cheap for the Mac | 20 waits: under 0.5% of one processor, under 1,000 file looks a minute, git only when a branch moved or every 5 minutes | It looks at file times, not git | Measured in a throwaway InOut before hand-over |
 
 The three ways this goes wrong elsewhere:
@@ -67,9 +67,9 @@ The message reads "InOut: a wait you set at 14:24, for 1B1 to finish, has ended.
 
 **How it's given.** By the same rules, and with the same typing, as a forum post: only when the session's turn is over, never over something half typed, a question or a menu, and a sleeping session is started first. If the session is in a turn, its next hook gives it instead. Whichever is first has it. The end stays in the list until the session is known to have it (the hook says once it has printed it, or any hook of the turn that a typed one started comes; another agent says it has started), so one that got lost on the way is given again after 10 seconds, or a minute if typed. If it's still in the box then, as its Enter didn't take, only Enter is pressed. InOut can't read another agent's box, so one that has said nothing since gets Enter once more and the end counts as given. What was typed is kept in `waits.json`, so InOut still knows its own text in a box after a restart. No more than about 600 characters are typed at once, as Claude Code shows a longer paste as "[Pasted text]": the rest goes with that prompt's own hook, in the same turn. If InOut dies in the second between, the session could hear twice, never not at all.
 
-**A session that was started again** says nothing until its next prompt, so it's woken if its box is empty. So is one that stopped on an error, once its limit has lifted. One the user paused with `esc` isn't: it's told with his next prompt there.
+**A session that was started again** says nothing until its next prompt, so it's woken if its box is empty. So is one that stopped on an error, once its limit has lifted. One the user paused with `esc` isn't: it's told with their next prompt there.
 
-One thing differs from a forum post. A post waits while the user is looking at the session. A wait doesn't, or one he sits watching would never wake: it only waits until he hasn't pressed a key there for 30 seconds.
+One thing differs from a forum post. A post waits while the user is looking at the session. A wait doesn't, or one they sit watching would never wake: it only waits until they haven't pressed a key there for 30 seconds.
 
 **While a project is stopped** (by Finish up and stop, or its budget), an ended wait is held and given once the sessions are let carry on. That joins with the finish-up-and-stop branch at the place marked STOPS NOW.
 

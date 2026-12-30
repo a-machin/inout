@@ -34,7 +34,7 @@ The user: "If startup load time takes time to get non-laggy, a loading screen is
 
 - On a computer set to light, the loading screen is still in the dark side of a light and dark theme: the server says which side it is, and hasn't answered yet. The window has the right one from the start.
 
-**3. What's typed before the tab shows.** The user can't see yet which tab he'll land on, so text is kept (up to 4 KB) and put in that tab in one go, and enter isn't passed on: "yes" and enter mustn't answer a question he hasn't seen, or run something in a shell. The window says so. If the tab is asking him something, or no tab is open, what he typed is dropped, and the window says that. ctrl+c leaves.
+**3. What's typed before the tab shows.** The user can't see yet which tab they'll land on, so text is kept (up to 4 KB) and put in that tab in one go, and enter isn't passed on: "yes" and enter mustn't answer a question they haven't seen, or run something in a shell. The window says so. If the tab is asking them something, or no tab is open, what they typed is dropped, and the window says that. ctrl+c leaves.
 
 Once the tab shows, typing works as before: kept, enter included, until its program is back.
 

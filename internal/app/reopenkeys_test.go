@@ -191,7 +191,7 @@ func (h *harness) clickAnswer(key string) {
 }
 
 // A sleeping session whose worktree has gone is asked about as the user goes to it.
-// A y of what he's typing is no answer, and one from another window, or going
+// A y of what they're typing is no answer, and one from another window, or going
 // somewhere else, takes the question away.
 func TestASleepingTabWhoseWorktreeHasGone(t *testing.T) {
 	sent := func(h *harness) (out []string) {
@@ -231,7 +231,7 @@ func TestASleepingTabWhoseWorktreeHasGone(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
 	typeText(h, "still typing at it")
 	h.server(treeGone("", h.m.focused, true))
-	wantText(t, h, "Where should Fix the kiln open?") // at once: nothing takes what he types
+	wantText(t, h, "Where should Fix the kiln open?") // at once: nothing takes what they type
 	h = open(t)
 	h.server(treeGone("", h.m.focused, false))
 	if h.m.mode != modeTab {

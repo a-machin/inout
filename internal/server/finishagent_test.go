@@ -184,7 +184,7 @@ func neverTyped(t *testing.T, dir, id, text string) {
 // One that couldn't be told to carry on, as A had something half typed there,
 // isn't told once it has done that instead.
 func TestCarryOnDoesntFollowWhatAGaveAnotherAgent(t *testing.T) {
-	t.Run("a draft when he said so", func(t *testing.T) {
+	t.Run("a draft when they said so", func(t *testing.T) {
 		srv, ts, dir, id := toldCodex(t)
 		signals(t, dir, id, "state=done")
 		wantFinish(t, srv, id, "it to have stopped", func(r protocol.FinishRow) bool { return r.Over() })
@@ -195,7 +195,7 @@ func TestCarryOnDoesntFollowWhatAGaveAnotherAgent(t *testing.T) {
 		goesOnTo(t, srv, ts, dir, id)
 		neverTyped(t, dir, id, finishUndoText)
 	})
-	t.Run("a prompt of his while it stopped", func(t *testing.T) {
+	t.Run("a prompt of theirs while it stopped", func(t *testing.T) {
 		srv, ts, dir, id := toldCodex(t)
 		srv.finishUndo()
 		goesOnTo(t, srv, ts, dir, id)
@@ -266,7 +266,7 @@ func TestACarryOnThatCantBeTypedIsSaid(t *testing.T) {
 }
 
 // One that's busy with something else when it's to be told to carry on is told
-// once that is over, as he has given it nothing since.
+// once that is over, as they have given it nothing since.
 func TestCarryOnWaitsOutAnotherTurn(t *testing.T) {
 	srv, ts, dir, id := toldCodex(t)
 	srv.finishUndo()
@@ -280,7 +280,7 @@ func TestCarryOnWaitsOutAnotherTurn(t *testing.T) {
 }
 
 // Nothing goes in after an old prompt A has just brought back, nor while the
-// agent may still be drawing what his last key did.
+// agent may still be drawing what their last key did.
 func TestFinishUpWaitsForAKeyInAnotherAgent(t *testing.T) {
 	for name, key := range map[string]uv.Key{"up": {Code: uv.KeyUp}, "left": {Code: uv.KeyLeft}} {
 		t.Run(name, func(t *testing.T) {

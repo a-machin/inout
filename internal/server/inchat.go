@@ -1,7 +1,7 @@
 package server
 
 // This file is a session asking the user something in the reply that ends its
-// turn, by claude.AsksInChat: it needs him until a prompt answers it or it's
+// turn, by claude.AsksInChat: it needs the user until a prompt answers it or it's
 // settled in a plugin. It reads the reply the Stop hook hands over and nothing
 // else, and asks no model.
 
@@ -262,7 +262,7 @@ func shownState(c *claude.Session) (state, asks string) {
 	return string(st), asks
 }
 
-// askedNews tells the user that the session in tab id asked him something in
+// askedNews tells the user that the session in tab id asked them something in
 // chat, as claudeNews does of what else it did, once for each question.
 func (s *Server) askedNews(id string, r store.TabRecord) {
 	if _, ok := s.tabs.changeClaude(id, func(c *claude.Session) bool {

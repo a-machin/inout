@@ -314,7 +314,7 @@ func TestOtherNewsDoesntHoldUpTheEcho(t *testing.T) {
 }
 
 // The first screen of a tab the user has just gone to is drawn as it comes, though
-// what he typed last went to another, and so is a program's at a new size.
+// what they typed last went to another, and so is a program's at a new size.
 func TestTheFirstScreenAfterASwitchOrAResizeIsDrawnAtOnce(t *testing.T) {
 	r := pacedWindowRun(t, 5*time.Millisecond)
 	was := r.open()

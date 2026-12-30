@@ -9,7 +9,7 @@ import (
 )
 
 // The server is told when the user goes to another app and comes back, by the
-// terminal's word or by his keys, and only when that changes.
+// terminal's word or by their keys, and only when that changes.
 func TestTheServerIsToldWhenTheUserIsInAnotherApp(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	for _, c := range []struct {

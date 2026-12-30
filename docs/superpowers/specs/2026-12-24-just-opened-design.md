@@ -1,6 +1,6 @@
 # Go to what was just started
 
-The user asks an agent for a prototype, it says "I've started a session", and his next message is "take me there". InOut knows which tab that is, so a key can do it. He said yes to this if it solves the case where an agent starts six sessions at once.
+The user asks an agent for a prototype, it says "I've started a session", and their next message is "take me there". InOut knows which tab that is, so a key can do it. The user said yes to this if it solves the case where an agent starts six sessions at once.
 
 Status: built, tested and tried by hand.
 
@@ -9,14 +9,14 @@ Status: built, tested and tried by hand.
 - **One opened:** the bottom bar says "just opened Photo prototype ^⇧g go there". `^b g` is the same key.
 - **Several opened:** "just opened 6 sessions in Recipe app ^⇧g pick one". The key lists them, newest first, with each one's name and project. It never jumps to the last of six.
 - **The palette** has "Just opened: ..." as its first row.
-- The window never moves unless he asks.
+- The window never moves unless they ask.
 
 ## Our calls
 
-- **A question wins the key.** `^b g` goes to the toast's session, then to what needs the user, as it does today. It goes to what was just opened only when it would otherwise have done nothing. While something waits, the session he's on included, the line shows without a key, and a click or the palette goes there.
-- **How long:** a minute from the last one opened, or until he's been there. Going to one of six leaves the other five.
+- **A question wins the key.** `^b g` goes to the toast's session, then to what needs the user, as it does today. It goes to what was just opened only when it would otherwise have done nothing. While something waits, the session they're on included, the line shows without a key, and a click or the palette goes there.
+- **How long:** a minute from the last one opened, or until they've been there. Going to one of six leaves the other five.
 - **Grouping:** everything agents have opened since the line came up is one line, whichever agent it was. Two agents at once would otherwise need two lines. The project is named only when they're all in it.
-- **The list keeps its rows** while it's up: another session opening doesn't move the row he's about to pick, and the minute running out doesn't close it.
+- **The list keeps its rows** while it's up: another session opening doesn't move the row they're about to pick, and the minute running out doesn't close it.
 - **The palette's highlight doesn't start on the new row.** The palette then enter goes back to the last session today, and that shouldn't change for a minute because an agent opened something. It's one press up.
 - **A project goes by its own name**, not "Project harness", which is what its session is called elsewhere.
 - **The line takes room from the hints.** In a bar of about 90 columns most of the hints and the plugins' badges go for that minute. What's waiting keeps its place.

@@ -6,7 +6,7 @@ import (
 )
 
 // This file is what goes over when the board tab's program is swapped for a
-// new build of itself (tabprog.Swap): where the user is on the board. What he has
+// new build of itself (tabprog.Swap): where the user is on the board. What they have
 // typed doesn't: the swap waits until no box is up, and drafts are in files.
 
 // place is where the user is.

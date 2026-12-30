@@ -7,7 +7,7 @@ import (
 )
 
 // This file is what goes over when the forum tab's program is swapped for a
-// new build of itself (tabprog.Swap): where the user is in the forum. What he has
+// new build of itself (tabprog.Swap): where the user is in the forum. What they have
 // written doesn't: the swap waits until there's none.
 
 // place is where the user is.
@@ -37,7 +37,7 @@ func (m *Model) carry() (at any, ok bool) {
 		p.Status = "" // the new one says so itself, while it's so
 	}
 	if m.goTo != "" {
-		p.Cursor = m.goTo // a post of his own that hasn't been read yet
+		p.Cursor = m.goTo // a post of their own that hasn't been read yet
 	} else if i := m.cursorRow(); i >= 0 {
 		p.Above = m.laid().rows[i].y - m.top
 	}

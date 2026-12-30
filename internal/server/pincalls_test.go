@@ -96,7 +96,7 @@ func TestASessionsOwnPins(t *testing.T) {
 	}
 }
 
-// What the user deletes himself is not kept to be put back.
+// What the user deletes themselves is not kept to be put back.
 func TestAPinTheUserDeletesIsGone(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	me, _ := sessionTab(t, ts, dir, "1B1", claude.Done)

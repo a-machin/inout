@@ -79,7 +79,7 @@ func TestOwnPostComesBeforeItsAnswer(t *testing.T) {
 	}
 }
 
-// Another session's word on it doesn't settle what needs the user. His own does, a
+// Another session's word on it doesn't settle what needs the user. Their own does, a
 // later one from the session that asked, or a main agent's that it's settled.
 func TestWhoSettlesNeedsYou(t *testing.T) {
 	asked := busy[12].From
