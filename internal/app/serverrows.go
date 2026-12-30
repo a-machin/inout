@@ -37,6 +37,9 @@ func serverRows(m *Model, p protocol.ProjectInfo) []listRow {
 			row.Symbol, row.Right, from = "✗", "stopped", s.Why
 		default:
 			row.Symbol, row.Dim, from = "○", true, "not running"
+			if s.PerWorktree {
+				from = "none up, one for each worktree"
+			}
 		}
 		rows = append(rows, row, listRow{Kind: lrNote, Left: "  " + cleanLine(from), Dim: true})
 	}

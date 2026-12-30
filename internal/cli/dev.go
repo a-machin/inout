@@ -16,6 +16,7 @@ var devFlags = []flagDoc{
 	{"--port", "<number>", "For add: the port it answers on, which is how InOut tells it's up"},
 	{"--folder", "<path>", "For add: where it runs, in the checkout, or a full path"},
 	{"--url", "<address>", "For add: its address, when that isn't http://localhost:<port>"},
+	{"--per-worktree", "", "For add: each worktree has one of its own, on a port InOut picks from --port up, which goes in place of {port} in the command and address, and in PORT"},
 }
 
 var devUsage = usage{
@@ -28,12 +29,13 @@ var devUsage = usage{
 		`inout dev start <name>`,
 		`inout dev restart <name>`,
 		`inout dev stop <name>`,
-		`inout dev add <name> [--port <number>] [--folder <path>] [--url <address>] -- <command>`,
+		`inout dev add <name> [--port <number>] [--folder <path>] [--url <address>] [--per-worktree] -- <command>`,
 		`inout dev remove <name>`,
 	},
 	flags: devFlags,
 	examples: []string{
 		`inout dev add web --port 5173 -- npm run dev`,
+		`inout dev add web --per-worktree --port 5173 -- npm run dev -- --port {port}`,
 		`inout dev start web`,
 	},
 }
@@ -56,6 +58,7 @@ type devArgs struct {
 	Name  string            `json:"name,omitempty"`
 	Cwd   string            `json:"cwd,omitempty"`
 	Entry *devservers.Entry `json:"entry,omitempty"`
+	Root  string            `json:"root,omitempty"`
 }
 
 type devReply struct {
@@ -152,6 +155,8 @@ func parseDev(args []string) (do string, a devArgs, err error) {
 		case args[i] == "--":
 			e.Command = args[i+1:]
 			i = len(args)
+		case args[i] == "--per-worktree":
+			e.PerWorktree = true
 		case to != nil && joined:
 			*to = value
 		case to != nil && i+1 < len(args) && args[i+1] != "--":

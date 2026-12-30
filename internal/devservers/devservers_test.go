@@ -138,3 +138,29 @@ func TestQuoteShowsEachWordAsItIs(t *testing.T) {
 		}
 	}
 }
+
+func TestPerWorktree(t *testing.T) {
+	good := Entry{Name: "web", Command: []string{"npm", "run", "dev", "--", "--port={port}"}, Port: 5173, URL: "http://recipe.test:{port}/app", PerWorktree: true}
+	if err := good.Check(); err != nil {
+		t.Fatal(err)
+	}
+	at := good.ForPort(5180)
+	if got := Quote(at.Command); got != "env PORT=5180 npm run dev -- --port=5180" || at.Address() != "http://recipe.test:5180/app" || good.Port != 5173 || !good.SaysPort() {
+		t.Errorf("it runs %s at %s, and the entry is %+v", got, at.Address(), good)
+	}
+	if !good.InRange(5173) || !good.InRange(5192) || good.InRange(5193) || good.InRange(5172) {
+		t.Error("its ports are the 20 from its own up")
+	}
+	for name, change := range map[string]func(*Entry){
+		"no port":            func(e *Entry) { e.Port = 0 },
+		"a full path":        func(e *Entry) { e.Folder = "/srv/site" },
+		"one address":        func(e *Entry) { e.URL = "http://recipe.test" },
+		"no room for ports":  func(e *Entry) { e.Port = 65530 },
+		"a mark when shared": func(e *Entry) { e.PerWorktree = false },
+	} {
+		e := good
+		if change(&e); e.Check() == nil {
+			t.Errorf("%s: %+v is taken", name, e)
+		}
+	}
+}

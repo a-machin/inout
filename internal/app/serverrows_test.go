@@ -77,3 +77,23 @@ func TestServersSayTheLineIsOffOnLow(t *testing.T) {
 		t.Errorf("drew\n%s", got)
 	}
 }
+
+func TestEachWorktreesServerHasItsRows(t *testing.T) {
+	h := withServers(t,
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5173, Where: "tag-filter", Commit: "1a2b3c4", By: "1B1 Tag filter", PerWorktree: true},
+		protocol.ServerInfo{Name: "web", State: "up", Port: 5174, Where: "photos", Commit: "5d6e7f8", By: "1C1 Photos", PerWorktree: true},
+		protocol.ServerInfo{Name: "api", State: "off", Port: 4000, PerWorktree: true})
+	want := strings.Join([]string{
+		" SERVERS 3",
+		" ✓ web :5173             tag-filter",
+		"   1a2b3c4, by 1B1 Tag filter",
+		" ✓ web :5174                 photos",
+		"   5d6e7f8, by 1C1 Photos",
+		" ○ api :4000",
+		"   none up, one for each worktree",
+		"",
+	}, "\n")
+	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
+		t.Errorf("drew\n%s\nwant\n%s", got, want)
+	}
+}
