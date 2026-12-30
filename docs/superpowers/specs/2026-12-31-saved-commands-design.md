@@ -29,7 +29,7 @@ An agent can also write the file itself, as it can any file in the project's fol
 
 ## Secrets
 
-What's typed in a blank is sent to the server to be typed, and isn't kept with the command. The shell keeps its own history, and InOut keeps the first words of a shell's last command for its row, as for any command, leaving out what follows a word like token. A command that looks like it has a password or key in it is refused, for the user and for agents, and the answer doesn't repeat it. `--token {token}` and `--token $TOKEN` are fine. So are a commit's hash and `ssh://git@host`. This goes by how secrets look, so it can miss one, and can refuse one that has none.
+What's typed in a blank is sent to the server to be typed, and isn't kept with the command. The shell keeps its own history, and InOut keeps the first words of a shell's last command for its row, as for any command, leaving out what follows a word like token. A command that looks like it has a password or key in it is refused, for the user and for agents, and the answer doesn't repeat it. `--token {token}` and `--token $TOKEN` are fine. So are a commit's hash and `ssh://git@host`. `-phunter2 {db}` and `$(echo -n sam:hunter2 | base64)` aren't, as the secret is written there beside what's asked for. This goes by how secrets look, so it can miss one, and can refuse one that has none.
 
 ## How it last went
 
@@ -54,5 +54,5 @@ Token use: none unasked. No session is told about the list, no model is called a
 | Keys to copy it as it was saved | 2 | 2, or 3 when its row hasn't room for all of it or an agent's hasn't been used |
 | Text added to any session unasked | 0 | 0 |
 | File reads or timers in the window | none | none |
-| From the palette opening to the rows, with 50 commands | half under 50 ms | **missed: 81 ms**, worst 108, n=21, on a machine at load 22. The palette with a search that finds none took 100 ms there, so the list adds nothing that shows |
+| From the palette opening to the rows, with 50 commands | half under 50 ms | **17 ms** by the prefix then `:`, 25 with a fresh row's letters typed too, n=24. **Missed by `⌃⌥p` in tmux: 68 ms**, 81 with the letters. All at load 24. The difference is about the 50 ms the terminal library waits after an escape byte, which is how tmux sends `⌥`. The list isn't what costs it |
 | From enter to the command being typed | half under 1 s | 0.13 s, worst 0.15, n=9 |

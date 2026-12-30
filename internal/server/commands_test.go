@@ -92,6 +92,11 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		`curl -d '{"password":"hunter2"}' https://example.com/login`, `curl --json '{"user":"{user}","password":"hunter2"}' https://example.com`,
 		`PGPASSWORD='$up3rhunter' psql`, `deploy --token '$ecret123' now`, "deploy --token {env}hunter2hunter2", "deploy --token hunter2hunter2 $HOST",
 		"git config --global github.token 0123456789abcdef0123456789abcdef01234567", "deploy --key 9f8e7d6c", "deploy --key 48213377",
+		"mysqldump -u root -phunter2 {db} > out.sql", "mysql -h {host} -u root -phunter2 {db}", `mysql -u root -phunter2 "$DB"`,
+		`curl -H "Authorization: Basic $(echo -n sam:hunter2 | base64)" https://example.com`, "deploy --token $(echo hunter2)",
+		"deploy --token $(printf %s hunter2)", "PGPASSWORD=$(echo hunter2) psql", "deploy --token $(cat <<< hunter2)",
+		"git clone https://ghp_abcdefghij0123456789abcdefghij012345:{x}@github.com/a.git",
+		"curl -u ghp_abcdefghij0123456789abcdefghij012345:$X https://api.example.com", "deploy --token hunter2:{region}", "deploy --token=hunter2:{region}",
 		"unlock --key hunter2.prod", "redis-cli -u redis://hunter2@cache", "deploy --token $ENV'hunter2'",
 		`curl -H "Authorization: Bearer $(deploy --token hunter2)" https://example.com`,
 		"git clone https://0123456789abcdef0123456789abcdef01234567@example.com/site.git",
@@ -114,6 +119,14 @@ func TestACommandWithASecretInItIsntSaved(t *testing.T) {
 		`curl -u "{user}:{password}" https://example.com`, `curl -d "{\"password\":\"{password}\"}" https://example.com`,
 		`curl -d '{"password":"'"$PASSWORD"'"}' https://example.com`, `curl -H "Authorization: ApiKey {key}" https://example.com`,
 		`curl -H "Authorization: Bearer $(gcloud auth print-access-token)" https://example.com`, "ssh example.com 'deploy --token $TOKEN'",
+		`curl -H "Authorization: Basic $(echo -n {user}:{password} | base64)" https://example.com`, `deploy --token "$(cat ~/token.txt)"`,
+		"ssh {host} 'TOKEN=$TOKEN deploy'", "ssh example.com 'deploy --token=$TOKEN'", `ssh example.com 'deploy --token "$TOKEN"'`,
+		"git fetch origin 0123456789abcdef0123456789abcdef01234567", "git push origin 0123456789abcdef0123456789abcdef01234567:main",
+		"git -C site show 0123456789abcdef0123456789abcdef01234567", "git diff main...0123456789abcdef0123456789abcdef01234567",
+		"curl --key /etc/ssl/client.pem https://example.com", "ansible-playbook site.yml --private-key ~/.ssh/deploy",
+		"aws s3api get-object --bucket b --key index.html out", `aws s3api get-object --bucket b --key "site/{file}" out`, "aws s3api get-object --bucket b --key site/{name}.tar.gz out",
+		"deploy --token {env}-{token}", "openssl rsa --key {key}.pem", "deploy --token ${TOKEN:?}", "redis-cli -u redis://:{password}@cache",
+		"git clone https://sam@example.com/site.git", "aws secretsmanager get-secret-value --secret-id site/db",
 	} {
 		if hasSecretIn(text) {
 			t.Errorf("%q can't be saved", text)
@@ -241,6 +254,15 @@ func TestWhatRanIsTheCommandThatWasTyped(t *testing.T) {
 		{"lsof -i :3000", "ls", false},
 		{"git stash && git push", "git push", false},
 		{"make feed", "make", false},
+		{`git commit -m "a b"`, `git commit -m "a?b"`, true},
+		{`curl -H "Accept: text/html" https://example.com -o out`, `curl -H "Accept:?text/html" https://example.com`, true},
+		{"A=$(date +%s) make feed", "make feed", true},
+		{`A=a\ b make feed`, "make feed", true},
+		{`cd "a;b" && make feed`, "make feed", true},
+		{"cd; make feed", "make feed", true},
+		{"cd site", "cd site", true},
+		{`grep "a|b" f`, `grep "a|b" f`, true},
+		{`grep "a|b" f extra`, `grep "a|b" f`, false},
 		{"make feed", "make feed-all", false},
 	} {
 		if got := isCommand(x.typed, x.ran); got != x.its {

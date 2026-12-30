@@ -10,17 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/savedcommands"
-	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/shellmarks"
 	"github.com/AaronMachin/inout/internal/shelltext"
 	"github.com/AaronMachin/inout/internal/work"
@@ -62,113 +60,13 @@ func (s *Server) commandsOf(project string) (*savedcommands.Store, error) {
 	return list, nil
 }
 
-// ---- secrets ----
-
-const secretInCommand = "this looks like it has a password or key in it, so it isn't saved. Put a blank there, such as {token}, and it's asked for each time"
-
-// askedFor stands for a blank, or a variable of the shell's, while a command is
-// looked at.
-const askedFor = "\x01"
-
-var (
-	// shellVariable is $TOKEN or ${TOKEN}, and loudVariable one in capitals.
-	shellVariable = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$(?:\w+|\{\w+\})`) })
-	loudVariable  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$(?:[A-Z_][A-Z0-9_]*\b|\{[A-Z_][A-Z0-9_]*\})`) })
-	// shellRuns is $(a command), with no other in it.
-	shellRuns = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\$\(([^()]*)\)`) })
-)
-
-// notSecret are values that give nothing away though what's beside them sounds
-// like it, each with what it becomes. They're made when first needed. The value has to end there: {env}abc is
-// still looked at.
-var notSecret = sync.OnceValue(func() []harmless {
-	return []harmless{
-		{regexp.MustCompile(`://(?:` + askedFor + `:)?` + askedFor + `@`), "://"},
-		// A name and a value that's asked for: --token {t}, sam:{p}, "key": "{k}".
-		{regexp.MustCompile(`(?i)(?:\bauthorization[\\"']*: *[\\"']*[a-z]{3,10} +|[\w-]+[\\"']* *[:=] *|(?:^|\s)--?[\w-]+ +)[\\"']*` +
-			askedFor + `(?::` + askedFor + `)?[\\"']*($|[\s,;}@&|)])`), " - $1"},
-		{regexp.MustCompile(`(^|\s)-\w` + askedFor + `($|\s)`), "$1-$2"},
-		// Who signs in, with no password: ssh://git@host.
-		{regexp.MustCompile(`(?i)\b((?:ssh|git|sftp|postgres|postgresql|mysql)://)[a-z][\w.-]{0,19}@`), "$1"},
-		// What names a commit or an image.
-		{regexp.MustCompile(`(\bgit (?:show|log|diff|checkout|switch|branch|tag|merge|rebase|reset|revert|cherry-pick|rev-parse|worktree) (?:[^;&|]*\s)?)[0-9a-f]{40}($|[\s:^~.])`), "$1-$2"},
-		{regexp.MustCompile(`\bsha256:[0-9a-f]{64}\b`), "-"},
-		// A --key that's a column to sort by, or a file in a folder.
-		{regexp.MustCompile(`(\bsort (?:[^;&|]*\s)?)--key[= ]\d[\d.,a-z]{0,7}($|\s)`), "$1-$2"},
-		{regexp.MustCompile(`(^|\s)--key[= ](?:(?:[\w.-]+|` + askedFor + `)/)+(?:[\w.-]+\.[a-z0-9]{2,5}|` + askedFor + `(?:\.[a-z0-9]{2,5})?)($|\s)`), "$1-$2"},
-	}
-})
-
-// harmless is what gives nothing away, and what takes its place.
-type harmless struct {
-	find *regexp.Regexp
-	with string
-}
-
-// hasSecretIn reports whether a command looks like it has a password or key in
-// it. It's said to whoever saves it, so one that's wrong costs them a blank.
-func hasSecretIn(text string) bool {
-	text = withAsked(text)
-	for _, n := range notSecret() {
-		// Again while it finds more: one may end with the space the next needs.
-		for was := ""; was != text; {
-			was, text = text, n.find.ReplaceAllString(text, n.with)
-		}
-	}
-	text = strings.ReplaceAll(text, askedFor, "x")
-	return setupfile.Said(text) == setupfile.NotSaid || cleanSecrets(text) != text
-}
-
-// withAsked is text with askedFor in place of each blank, and of each variable
-// and $(command) whose value the shell would put there. In single quotes it
-// wouldn't, but one in capitals after a space is for the shell at the other end
-// of an ssh.
-func withAsked(text string) string {
-	var blanks strings.Builder
-	for _, p := range savedcommands.Parts(text) {
-		if p.Blank {
-			blanks.WriteString(askedFor)
-		} else {
-			blanks.WriteString(strings.ReplaceAll(p.Text, askedFor, "?"))
-		}
-	}
-	text = blanks.String()
-	var out strings.Builder
-	single, double := false, false
-	for i := 0; i < len(text); i++ {
-		switch c := text[i]; {
-		case c == '\\' && !single && i+1 < len(text):
-			out.WriteByte(c)
-			i++
-		case c == '\'' && !double:
-			single = !single
-		case c == '"' && !single:
-			double = !double
-		case c == '$':
-			v := ""
-			if single {
-				if text[i-1] == ' ' {
-					v = loudVariable().FindString(text[i:])
-				}
-			} else if m := shellRuns().FindStringSubmatch(text[i:]); m != nil && !hasSecretIn(m[1]) {
-				v = m[0]
-			} else {
-				v = shellVariable().FindString(text[i:])
-			}
-			if v != "" {
-				out.WriteString(askedFor)
-				i += len(v) - 1
-				continue
-			}
-		}
-		out.WriteByte(text[i])
-	}
-	return out.String()
-}
-
 // saveCommand is list.Save, without one that has a secret in it.
 func saveCommand(list *savedcommands.Store, a savedcommands.Ask, now time.Time) (savedcommands.Command, error) {
-	if hasSecretIn(a.Text) || hasSecretIn(a.Name) {
+	a, err := a.Tidy() // which also says when it's too long to look through
+	if err != nil {
+		return savedcommands.Command{}, err
+	}
+	if hasSecretIn(a.Text) || record.Redact(a.Name) != a.Name {
 		return savedcommands.Command{}, errors.New(secretInCommand)
 	}
 	return list.Save(a, now)
@@ -271,37 +169,6 @@ func (s *Server) commandRan(tab string, run shellmarks.Run) {
 		return
 	}
 	go x.note(func() error { return x.list.Went(x.id, x.from, run.Exit == 0, s.now()) })
-}
-
-// mostRan is how many words of a command its shell gives.
-const mostRan = 4
-
-var (
-	shellOperator = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[|&;<>]+`) })
-	setsVariables = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+`) })
-)
-
-// isCommand reports whether ran, a command's first words as its shell gives
-// them (zshenv), are those of typed. The shell leaves out any VAR=value in
-// front, and a cd that something follows.
-func isCommand(typed, ran string) bool {
-	words := func(s string) []string { return strings.Fields(shellOperator().ReplaceAllString(s, " $0 ")) }
-	for {
-		typed = strings.TrimSpace(setsVariables().ReplaceAllString(typed, ""))
-		_, then, more := strings.Cut(typed, "&&")
-		if _, after, ok := strings.Cut(typed, ";"); ok && (!more || len(after) > len(then)) {
-			then, more = after, true
-		}
-		if !strings.HasPrefix(typed, "cd ") || !more || strings.TrimSpace(then) == "" {
-			break
-		}
-		typed = strings.TrimSpace(then)
-	}
-	t, r := words(typed), words(ran)
-	if len(r) == 0 || len(r) > len(t) || len(r) < mostRan && len(r) != len(t) {
-		return false
-	}
-	return slices.Equal(t[:len(r)], r)
 }
 
 // ---- agents ----

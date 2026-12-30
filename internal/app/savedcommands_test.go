@@ -472,3 +472,36 @@ func TestOneFromNobodyKnownIsMarked(t *testing.T) {
 		t.Errorf("the form:\n%s", out)
 	}
 }
+
+// The shell may take seconds to say it can't, and by then the form may be open
+// again, or another one have been.
+func TestWhatWasFilledInWaitsForTheAnswer(t *testing.T) {
+	for _, between := range []string{"", "episode"} {
+		h := commandsWindow(t)
+		open := func(name string) string {
+			h.press("ctrl+alt+p")
+			typeText(h, name)
+			h.press("enter")
+			return h.plain()
+		}
+		open("cache")
+		typeText(h, "old")
+		h.srv.take()
+		h.press("enter")
+		ask := ""
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeNew {
+				ask = m.ID
+			}
+		}
+		if between != "" {
+			open(between)
+			h.press("esc")
+		}
+		open("cache")
+		h.server(protocol.Message{Type: protocol.TypeInfo, ID: ask, Text: "The shell wasn't ready"})
+		if out := h.plain(); !strings.Contains(out, "rm -rf cache/old") {
+			t.Errorf("after opening %q the form is\n%s", between, out)
+		}
+	}
+}

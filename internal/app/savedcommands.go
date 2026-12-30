@@ -242,11 +242,9 @@ func (m *Model) openCommand(project string, c protocol.SavedCommand) tea.Cmd {
 		f.boxes[0].Focus()
 	}
 	if was := m.savedForm; was != nil && was.failed && was.project == project && was.c.ID == c.ID && was.c.Text == c.Text {
-		for i, b := range was.boxes {
-			f.boxes[i].SetValue(b.Value())
-		}
+		f.fillFrom(was)
+		m.savedForm = nil
 	}
-	m.savedForm = nil
 	return m.OpenFloat(f)
 }
 
@@ -344,7 +342,21 @@ func (f *commandForm) read(m *Model, done string) bool {
 func (m *Model) commandNotTyped(ask string) {
 	if f := m.savedForm; ask != "" && ask == m.savedAsk && f != nil { // nil once another has been opened
 		f.failed = true
+		if open, ok := m.shell.float.(*commandForm); ok && open.project == f.project && open.c.ID == f.c.ID && open.c.Text == f.c.Text && open.empty() {
+			open.fillFrom(f) // opened again before this came
+			m.savedForm = nil
+		}
 	}
+}
+
+func (f *commandForm) fillFrom(was *commandForm) {
+	for i, b := range was.boxes {
+		f.boxes[i].SetValue(b.Value())
+	}
+}
+
+func (f *commandForm) empty() bool {
+	return !slices.ContainsFunc(f.boxes, func(b *textbox.Box) bool { return b.Value() != "" })
 }
 
 // copy copies what shows, blanks and all.
