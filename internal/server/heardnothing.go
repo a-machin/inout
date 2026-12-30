@@ -27,11 +27,12 @@ const pastAfter = 24 * time.Hour
 const longestRest = 5 * time.Minute
 
 // restLook is what a look at a Claude, by its process, came to: whether its
-// box was empty with nothing going on by it, and the mod time of a transcript
+// box was up, and empty with nothing going on by it, and the mod time of a transcript
 // that couldn't tell whether it's at rest. The next look is at next, wait after
 // this one.
 type restLook struct {
 	pid   int
+	open  bool
 	empty bool
 	read  time.Time
 	next  time.Time
@@ -55,7 +56,7 @@ func notHeard(r store.TabRecord) bool {
 
 // findClaudes looks at each tab whose Claude InOut has heard nothing from. Its
 // process is the tab's own program, once its first hook is long overdue and
-// its input box is up. It's at rest when the box has been empty for two looks
+// its input box has been up for two looks. It's at rest when the box has been empty for two looks
 // with nothing going on by it, and its transcript has no turn under way. What
 // can't be told is left. One is found at rest a look, so that what waited for
 // them doesn't start all their turns at once.
@@ -91,25 +92,24 @@ func (ts *Tabs) findClaudes() {
 			if started = proc.Started(pid); started.IsZero() || time.Since(started) < hookLimit {
 				continue // taken now, its first hook would look like a second
 			}
-			if c.PID == 0 {
-				if _, open := promptBox(l.tm.SolidLines()); open {
-					c.PID = pid
-				}
+			_, open := promptBox(l.tm.SolidLines())
+			if open && l.last.open && l.last.pid == pid {
+				c.PID = pid
 			}
-			if mayRest = mayRest && l.r.SwitchedPID != pid && startedOn(l.r.Argv, c.ID); !mayRest && l.r.Claude != nil && l.r.Claude.PID != 0 {
-				continue
-			}
-			now = restLook{pid: pid, empty: mayRest && c.PID != 0 && atRest(plainScreen(l.tm))}
+			mayRest = mayRest && l.r.SwitchedPID != pid && startedOn(l.r.Argv, c.ID)
+			now = restLook{pid: pid, open: open, empty: mayRest && c.PID != 0 && atRest(plainScreen(l.tm))}
 		}
 		if l.last.pid == now.pid {
 			now.read, now.wait = l.last.read, l.last.wait
 		}
-		if c.Transcript == "" {
+		if c.Transcript == "" && (now.empty || c.PID != 0 && !(l.r.Claude != nil && l.r.Claude.PID != 0)) {
 			c.Transcript = claude.TranscriptPath(ts.homeOfClaude(), c.ID)
 		}
 		rests := false
 		if mayRest && now.empty && (l.r.Asleep || l.last.empty && l.last.pid == now.pid) && !found {
-			if info, err := os.Stat(c.Transcript); err == nil && !info.ModTime().Equal(now.read) {
+			if info, err := os.Stat(c.Transcript); err != nil {
+				now.empty = false // it hasn't had a turn
+			} else if !info.ModTime().Equal(now.read) {
 				var at time.Time
 				if at, rests = claude.TranscriptAtRest(c.Transcript, started); rests {
 					c.Rested = at
@@ -121,6 +121,8 @@ func (ts *Tabs) findClaudes() {
 		switch {
 		case rests:
 			now = restLook{}
+		case now.open && !l.last.open:
+			now.wait = 0 // it has just come up
 		case !now.empty || now.read != (time.Time{}):
 			now.wait = min(max(2*now.wait, claudeCheckEvery), longestRest)
 			now.next = time.Now().Add(now.wait)
@@ -145,6 +147,14 @@ func (ts *Tabs) findClaudes() {
 			ts.tellHook(l.r.ID, claude.Event{}, after, "")
 		}
 	}
+}
+
+// mayBeBusy reports whether r's Claude has no state and InOut can't tell that
+// it's idle: its hooks may have been lost, and its box is open while it works.
+// One that's asleep, was found at rest or was just cleared is known to be.
+func mayBeBusy(r store.TabRecord) bool {
+	c := r.Claude
+	return r.Kind == "claude" && c != nil && c.State == "" && c.Rested.IsZero() && !r.Asleep && (c.PID == 0 || r.SwitchedPID != c.PID)
 }
 
 // startedOn reports whether argv starts Claude in conversation session.

@@ -49,7 +49,7 @@ func says(t *testing.T, transcript string, lines ...string) {
 
 // looks has InOut look for such sessions as often as finding one takes.
 func looks(ts *Tabs) {
-	for range 3 {
+	for range 5 {
 		ts.findClaudes()
 	}
 }
@@ -258,10 +258,79 @@ func TestTheLooksGetFewer(t *testing.T) {
 		t.Errorf("waits %s at most", last)
 	}
 	paint(t, srv, id, idleBox)
-	look()
-	look()
+	for range 3 {
+		look()
+	}
 	if r := ts.Get(id).Record; notHeard(r) {
 		t.Errorf("still looked at: %+v", r.Claude)
+	}
+}
+
+// One that has had no turn, or was cleared, is looked at less often too.
+func TestTheLooksGetFewerWithNothingToFind(t *testing.T) {
+	for name, change := range map[string]func(r *store.TabRecord){
+		"no transcript yet": func(r *store.TabRecord) { r.Claude.Transcript += "x" },
+		"cleared":           func(r *store.TabRecord) { r.SwitchedPID = r.Claude.PID },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ts, id, _, _ := unheard(t)
+			pid := ts.Get(id).Term.ProgramPID()
+			ts.update(id, func(r *store.TabRecord) bool {
+				c := *r.Claude
+				c.PID = pid
+				r.Claude = &c
+				change(r)
+				return true
+			})
+			looks(ts)
+			ts.mu.Lock()
+			defer ts.mu.Unlock()
+			if l := ts.tabs[id].restLook; l.wait < claudeCheckEvery || !l.next.After(time.Now()) {
+				t.Errorf("looked at again at once: %+v", l)
+			}
+		})
+	}
+}
+
+// One whose turn nobody heard start has its box open as it works. What came
+// of a wait, and a "carry on", aren't typed into it.
+func TestNothingIsTypedIntoAnUnheardTurn(t *testing.T) {
+	srv, ts, id, out, transcript := unheard(t)
+	says(t, transcript, transcriptLine("user", time.Now().Add(time.Minute)))
+	looks(ts)
+	tab := ts.Get(id)
+	if tab.Record.Claude.PID == 0 || srv.mayGive(tab) {
+		t.Errorf("a wait's end may be typed into %+v", tab.Record.Claude)
+	}
+	if err := srv.typeResting(tab, "carry on", finishRests); err == nil || typed(out) != "" {
+		t.Errorf("typed %q, error %v", typed(out), err)
+	}
+	now := time.Now().Add(time.Minute)
+	says(t, transcript, transcriptLine("user", now), transcriptLine("system/turn_duration", now))
+	ts.mu.Lock()
+	ts.tabs[id].restLook = restLook{}
+	ts.mu.Unlock()
+	looks(ts)
+	if !srv.mayGive(ts.Get(id)) {
+		t.Errorf("not once it's over: %+v", ts.Get(id).Record.Claude)
+	}
+}
+
+// A server that takes over a session found at rest looks again: a prompt may
+// have come while there was none.
+func TestRestIsntTrustedAfterASwap(t *testing.T) {
+	_, ts, id, _, _ := unheard(t)
+	looks(ts)
+	if !ts.Get(id).Record.Claude.TurnOver() {
+		t.Fatal("not found at rest")
+	}
+	tm, rec, launched, _, err := ts.bringBack(ts.Get(id).Record, false, func() {})
+	if err != nil || launched {
+		t.Fatalf("launched %v, %v", launched, err)
+	}
+	defer tm.Detach()
+	if c := rec.Claude; c.TurnOver() || c.PID == 0 {
+		t.Errorf("taken over as %+v", c)
 	}
 }
 
@@ -291,10 +360,10 @@ func TestSessionsAreFoundOneALook(t *testing.T) {
 		}
 		return known, n
 	}
-	for i, want := range []int{0, 1, 2, 3, 3} {
+	for i, want := range []struct{ known, rest int }{{0, 0}, {3, 0}, {3, 1}, {3, 2}, {3, 3}, {3, 3}} {
 		ts.findClaudes()
-		if known, n := over(); n != want || known != 3 {
-			t.Fatalf("after %d looks %d at rest and %d known, want %d and 3", i+1, n, known, want)
+		if known, n := over(); n != want.rest || known != want.known {
+			t.Fatalf("after %d looks %d at rest and %d known, want %+v", i+1, n, known, want)
 		}
 	}
 }
