@@ -1581,10 +1581,12 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
 	countPluginFlags(facts, infos)
+	all := s.tabs.allRecords()
 	for i := range facts {
 		facts[i].Budget = s.budgetSays(facts[i].ID)
 		facts[i].BudgetStops = s.budgetStopped(facts[i].ID)
 		facts[i].Servers = s.serverInfos(facts[i].ID)
+		facts[i].ServersUsedBy = s.devUsedOutside(all, facts[i].ID, "", false)
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""], FocusMode: s.focusNow()}
 }

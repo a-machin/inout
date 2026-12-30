@@ -117,6 +117,9 @@ func (s *Server) callOrAsk(m protocol.Message, ask asker) (any, error) {
 		return nil, err
 	}
 	if err := saidYes(ask(s.numbered(q))); err != nil {
+		if using, _ := q.about.([]string); op == "project-close" && len(using) > 0 {
+			err = fmt.Errorf("%w (its dev servers are in use: %s)", err, strings.Join(using, ", "))
+		}
 		return nil, err
 	}
 	// The answer can take minutes, and was to what the question said.
@@ -315,6 +318,10 @@ func askToArchive(s *Server, r store.TabRecord, raw json.RawMessage) (q question
 	for _, why := range s.closeBlocked(p.ID, r.ID, false) {
 		why, _, _ = strings.Cut(why, " (ask the user")
 		q.Body += "\n" + claude.OneLine(why) + "."
+	}
+	if using := s.devUsedOutside(s.tabs.allRecords(), p.ID, r.ID, true); len(using) > 0 {
+		q.about = using
+		q.Body += "\nIts dev servers stop. " + usingWords(using)
 	}
 	q.Body += "\n\nRestoring the project brings it back."
 	return q, nil

@@ -716,6 +716,44 @@ func (s *Server) devTabUsers(r store.TabRecord, but string) []string {
 	return []string{lostUsers}
 }
 
+// devUsedOutside is who uses the dev servers whose tabs are in project besides
+// its own sessions, which close with it, and the one in tab but: sessions in
+// other projects, and the user when user. all is every tab's record.
+func (s *Server) devUsedOutside(all []store.TabRecord, project, but string, user bool) []string {
+	var out []string
+	for _, r := range all {
+		of, name, ok := strings.Cut(r.Server, "/")
+		if !ok || r.ProjectID != project || r.Closing || s.tabs.isHeldAside(r.ID) { // which archiving leaves
+			continue
+		}
+		run, ok := s.dev.run(of, name)
+		if !ok || run.Tab != r.ID {
+			if user { // for a window it would come and go as one starts
+				out = append(out, lostUsers)
+			}
+			continue
+		}
+		if !s.devLive(run) {
+			continue
+		}
+		run.User = run.User && user
+		run.Users = slices.DeleteFunc(run.Users, func(id string) bool {
+			id = s.tabs.record.Now(id)
+			return slices.ContainsFunc(all, func(u store.TabRecord) bool { return u.ID == id && s.devProject(u) == project })
+		})
+		out = append(out, s.devOthers(run, but, false)...)
+	}
+	// Always in one order, as a yes is to these words. The user first, as
+	// usingWords has them.
+	slices.SortFunc(out, func(a, b string) int {
+		if (a == theUser) != (b == theUser) {
+			return map[bool]int{true: -1, false: 1}[a == theUser]
+		}
+		return strings.Compare(a, b)
+	})
+	return slices.Compact(out)
+}
+
 func (s *Server) listDev(a devAsk) (devReply, error) {
 	on, err := s.devServers(a.project)
 	list := s.withRunning(a.project, on)
