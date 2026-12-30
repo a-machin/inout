@@ -507,7 +507,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	d.lines = append(d.lines, detailLine{text: fitStyled(name, l.detail.W-len(tag), base) + base.Foreground(t.Focus).Render(tag)})
 
 	if p.broken != nil {
-		wrapped(settingsUnreadable(p.broken)+" Choose \"Open settings.json\" at the top of any group to fix it.", red)
+		wrapped(settingsUnreadable(p.broken)+" Choose \"Open settings.json\" at the top of any group to fix it."+
+			" Each time InOut starts with it like this, sessions don't share its tools, which takes about 9 MB more for each.", red)
 	}
 	say := func() {
 		if p.said == "" {

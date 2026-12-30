@@ -20,6 +20,7 @@ import (
 func askServer(t *testing.T) (*Server, *Tabs, map[string]string, func() net.Conn, *testClient) {
 	t.Helper()
 	srv, ts, ids, dir, _ := harnessServer(t, "agent")
+	shareTools(ts)
 	ln, err := net.Listen("unix", filepath.Join(dir, "s.sock"))
 	if err != nil {
 		t.Fatal(err)

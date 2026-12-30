@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -195,6 +196,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	stopped := time.Now()
 	log.Printf("server: stopping: %s", why)
+	srv.stopTools()
 	if how != stopShutdown {
 		tabs.leaving()
 	}
@@ -426,7 +428,12 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
-	slowCall     time.Duration // what a slow call is; tests shorten it
+	thisRun      string // which run of the server this is, for toolsAnswer
+	shared       *sharedTools
+	sessions     map[*client]bool // the ones that are a session's tools, not in clients; under mu
+	toolsStopped atomic.Bool      // see stopTools
+	toolKeys     sync.Map         // each session's connection by its key, for those whose tools are shared
+	slowCall     time.Duration    // what a slow call is; tests shorten it
 	acts         actsAsked
 	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)
 	tabs         *Tabs
@@ -740,6 +747,9 @@ func (in *tabInput) waitFrom(at time.Time) {
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.programs.noteServer()
 	s := &Server{
+		thisRun:        strconv.FormatInt(time.Now().UnixNano(), 36),
+		shared:         newSharedTools(func() bool { return tabs.cfg().ShareTools }),
+		sessions:       map[*client]bool{},
 		tabs:           tabs,
 		build:          build,
 		stopping:       make(chan int, 1),
@@ -1199,6 +1209,7 @@ func (s *Server) stop(how int) {
 // close stops the plugins, drops every client and waits for their
 // goroutines.
 func (s *Server) close() {
+	s.stopTools()
 	s.host.Stop()
 	s.waits.stop()
 	s.mu.Lock()
@@ -1217,11 +1228,16 @@ func (s *Server) close() {
 func (s *Server) remove(c *client) {
 	s.mu.Lock()
 	delete(s.clients, c)
+	session := s.sessions[c]
+	delete(s.sessions, c)
 	s.byUse = slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c })
 	delete(s.focusSent, c)
 	panels := s.docked[c]
 	delete(s.docked, c)
 	s.mu.Unlock()
+	if session {
+		return
+	}
 	select {
 	case s.windowLeft <- struct{}{}:
 	default:

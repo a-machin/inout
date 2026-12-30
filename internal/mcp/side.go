@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/side"
 )
 
@@ -66,10 +66,10 @@ func (s *server) addSideTools(m *sdk.Server) {
 			if s.tab == "" {
 				return text(notInTab), nil, nil
 			}
-			if !client.Reachable(ctx) {
+			if !s.via.Reachable(ctx) {
 				return text(noServer), nil, nil
 			}
-			body, format, err := sideContent(a)
+			body, format, err := s.sideContent(ctx, a)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -111,7 +111,7 @@ var errArgv = errors.New("open_side_view no longer runs commands: run it with Ba
 // sideContent is the text and format to send for a: the text given or the
 // file read. The title and format are checked before anything is read, with
 // the server's own rules and words.
-func sideContent(a openSideArgs) (body, format string, err error) {
+func (s *server) sideContent(ctx context.Context, a openSideArgs) (body, format string, err error) {
 	if a.Argv != nil {
 		return "", "", errArgv
 	}
@@ -120,7 +120,7 @@ func sideContent(a openSideArgs) (body, format string, err error) {
 		return "", "", errors.New("give one of text or path")
 	}
 	if path != "" {
-		path = absolute(path)
+		path = s.absolute(path)
 	}
 	format = a.Format
 	if format == "" {
@@ -139,9 +139,31 @@ func sideContent(a openSideArgs) (body, format string, err error) {
 	if a.Text != "" {
 		return a.Text, format, nil
 	}
-	body, err = readSideFile(path)
-	return body, format, err
+	// A disk that has gone away can hold a read up for as long as it likes, and the
+	// session may end first.
+	read := make(chan struct{})
+	var text string
+	var failed error
+	go func() {
+		defer close(read)
+		defer func() { // here, as nothing else catches one on this goroutine
+			if p := recover(); p != nil {
+				log.Printf("mcp: tab %s: %v", s.tab, panicked("reading a file", p))
+				failed = errToolFailed
+			}
+		}()
+		text, failed = readFile(path)
+	}()
+	select {
+	case <-read:
+		return text, format, failed
+	case <-ctx.Done():
+		return "", "", ctx.Err()
+	}
 }
+
+// readFile is readSideFile. Tests set it.
+var readFile = readSideFile
 
 // readSideFile is the text of the regular file at path, cut at the limit.
 // It is opened without waiting, so a named pipe can't hold the call, and

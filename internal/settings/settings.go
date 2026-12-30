@@ -195,6 +195,9 @@ type Settings struct {
 	// StopPkill is whether inout hook refuses an agent's command that uses
 	// pkill or killall.
 	StopPkill bool `json:"stopPkill"`
+	// ShareTools is whether one program runs InOut's tools for every session's
+	// Claude. Without it each session has a whole one of its own.
+	ShareTools bool `json:"shareTools"`
 	// StopServerCopies is whether a session is kept from starting a second copy
 	// of one of its project's dev servers while that runs.
 	StopServerCopies bool `json:"stopServerCopies"`
@@ -302,6 +305,7 @@ func plainDefaults() Settings {
 		WheelLines:        3,
 		AutoUpdate:        true,
 		StopPkill:         true,
+		ShareTools:        true,
 		StopServerCopies:  true,
 
 		ContextWindows:   map[string]int{},

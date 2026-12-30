@@ -1388,6 +1388,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `improvements.excerpts` | Weekly suggestions read your typing | `false` | now |
 | `autoUpdate` | Install updates automatically | `true` | now |
 | `stopPkill` | Stop agents using pkill | `true` | now |
+| `shareTools` | Share InOut's tools across sessions | `true` | now |
 | `stopServerCopies` | Stop second copies of dev servers | `true` | now |
 | `standingProjects` | Projects that are always there | `[]` | next start |
 | `plugins` | Extra plugin settings | `{}` | now |
@@ -1478,6 +1479,7 @@ What each setting does, by its name in `settings.json`:
 - **`improvements.day`** and **`improvements.time`**: when the run is due, in local time. If InOut isn't running then, it starts when InOut next does. With a mistake in one of them, the Weekly suggestions page and `inout improve status` say what it is rather than when the next run is.
 - **`improvements.excerpts`**: whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read. Off, as it is until you switch it on, the digest has only counts and labels.
 - **`autoUpdate`**: whether a released build updates itself. `inout update` works either way.
+- **`shareTools`**: whether one program runs InOut's own tools for every session's Claude. Off, each session has a whole one of its own, which takes about 9 MB more for each. Turning it off needs no restart: open sessions change over by themselves, also when the shared program has hung or keeps ending. A call under way then is answered with an error saying it may or may not have been done. Turned on again, a session shares from when its Claude next starts. It's also off after a start while `settings.json` can't be read. At most 16 sessions in one tab share it, and any more there have their own.
 
 `tabBarWidth`, from an older InOut, does nothing now. A file that still has it loads as it did.
 
@@ -1592,7 +1594,7 @@ Each change is written to `settings.json` straight away and applied in every win
 
 Tell any session what you want: "make my theme Nord", "no notifications after ten", "put sessions to sleep after a day". It changes the setting with the `settings` tool or `inout settings`, it applies as if you'd done it on the settings page, and the change is in the same list, with the session's name. "Undo that" puts it back, and so does `ctrl+z` on the settings page. An agent can also undo a change you made, but only when it gives that change's id.
 
-These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
+These ask you first, in a box in InOut's window with the old value and the new one, because they stop agents doing something, decide which programs run, let an agent do more, send more to a model, or could leave you without your shortcuts: `stopPkill`, `stopServerCopies`, `shell`, `view`, `edit`, `agent`, `plugins`, `standingProjects`, `autoUpdate`, `shareTools`, `improvements.enabled`, `improvements.excerpts`, `askClosingQuestions`, `tokenUse` (unless to `low`), `prefix` and `keys`. Undoing one asks as well. With no window open the agent is told so and nothing changes. The box guards against a mistake or an agent that has been misled. An agent that can run commands runs as you, so it could still edit the file itself.
 
 "Put all my settings back as InOut comes" is one change, asked about once and undone by one id (`inout settings all --clear`). A setting whose value isn't kept for undo stays, and the agent says which.
 
