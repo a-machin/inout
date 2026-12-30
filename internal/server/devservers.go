@@ -27,7 +27,6 @@ import (
 	"github.com/AaronMachin/inout/internal/devservers"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/spend"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -605,7 +604,7 @@ func (s *Server) devRoot(a devAsk) string {
 		return ""
 	}
 	if repo := s.devRepo(a.project); repo != "" {
-		if main, _ := repos.Root(root); !sameDir(main, repo) {
+		if main, _ := s.tabs.roots.of(root); !sameDir(main, repo) {
 			return ""
 		}
 	}
@@ -666,7 +665,7 @@ func (s *Server) startDev(a devAsk) (devReply, error) {
 			return devReply{}, err
 		}
 	}
-	return s.launchDev(a)
+	return s.launchDev(a, nil)
 }
 
 // restartDev stops a's server and starts it from a's checkout.
@@ -682,12 +681,13 @@ func (s *Server) restartDev(a devAsk) (devReply, error) {
 	if _, _, err := s.devPlace(a); err != nil {
 		return devReply{}, err // before anything is stopped
 	}
-	if live {
-		if err := s.endDev(a, r); err != nil {
-			return devReply{}, err
-		}
+	if !live {
+		return s.launchDev(a, nil)
 	}
-	return s.launchDev(a)
+	if err := s.endDev(a, r); err != nil {
+		return devReply{}, err
+	}
+	return s.launchDev(a, r.Users) // they still use it, wherever it runs from
 }
 
 func (s *Server) stopDev(a devAsk) (devReply, error) {
@@ -727,8 +727,13 @@ func (s *Server) useDev(a devAsk) {
 	if a.user {
 		return
 	}
+	// Most asks are from a session that's noted already, and a write takes
+	// longer than all the rest.
+	if r, ok := s.dev.run(a.project, a.Name); !ok || slices.Contains(r.Users, a.caller) {
+		return
+	}
 	s.dev.change(func(d *devSaved) {
-		if r := d.Runs[a.project][a.Name]; r != nil && !slices.Contains(r.Users, a.caller) {
+		if r := d.Runs[a.project][a.Name]; r != nil {
 			r.Users = append(r.Users, a.caller)
 		}
 	})
@@ -751,8 +756,9 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 	return root, dir, nil
 }
 
-// launchDev starts a's server. Its turn must be held, and none running.
-func (s *Server) launchDev(a devAsk) (devReply, error) {
+// launchDev starts a's server, which users use as well as a's session. Its turn
+// must be held, and none running.
+func (s *Server) launchDev(a devAsk, users []string) (devReply, error) {
 	root, dir, err := s.devPlace(a)
 	if err != nil {
 		return devReply{}, err
@@ -763,9 +769,9 @@ func (s *Server) launchDev(a devAsk) (devReply, error) {
 	}
 	// What the user agreed to is kept only now, as this is what they said yes to.
 	s.dev.change(func(d *devSaved) { agreeTo(d, a.project, a.entry) })
-	run := devRun{Entry: a.entry, Root: root, Dir: dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix()}
-	if !a.user {
-		run.Users = []string{a.caller}
+	run := devRun{Entry: a.entry, Root: root, Dir: dir, Branch: branchOf(root), Commit: devCommit(root), By: a.by, At: time.Now().Unix(), Users: slices.Clone(users)}
+	if !a.user && !slices.Contains(run.Users, a.caller) {
+		run.Users = append(run.Users, a.caller)
 	}
 	tab, err := s.tabs.Open("", Opening{Kind: "command", Project: a.project, Group: devGroup, Server: a.Name, Cwd: dir,
 		Name: a.Name, Argv: devArgv(s.tabs.cfg().Shell, a.entry.Command)})

@@ -1059,6 +1059,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
 | `inout wait main\|session\|check\|time ... --for <how long>` | Has InOut wake this session when something happens (see [Waiting for a thing](#waiting-for-a-thing)). `inout wait list` and `inout wait end [<id>]` go with it |
+| `inout dev [start\|restart\|stop\|add\|remove] [<name>]` | The project's dev servers: lists them, or gives the one that's running and starts it when there is none (see [Dev servers](#dev-servers)) |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout tab closed [--all]` | Lists the tabs that closed lately, with when and why. `--all` lists every one in the longer record, with its id |

@@ -237,6 +237,11 @@ func TestOneInUseIsNotTakenAway(t *testing.T) {
 	if w.isUp(w.a); w.started() != 1 {
 		t.Errorf("started %d times", w.started())
 	}
+	// After a yes the session it was taken from still counts as using it.
+	w.must("dev-restart", w.b, devArgs{Name: "web"})
+	if text := w.isUp(w.b); !strings.Contains(text, "Also using it: Tag filter") {
+		t.Errorf("after a restart: %q", text)
+	}
 	// With the other closed there's nobody to ask about.
 	w.ts.Close(w.a)
 	eventually(t, busy, "the session to go", func() bool { return w.ts.ended(w.a) })
