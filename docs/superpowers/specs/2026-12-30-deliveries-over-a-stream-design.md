@@ -52,3 +52,15 @@ The program asking has to be running in the tab it names. Anything else is refus
 Claude Code loads a mod again when its files change, and the mod then forgets what it had just given. So an InOut that finds an older mod replaces it 45 s after it starts, once sessions have come back and said what they were given. With no mod there at all it's written at once.
 
 Token use: none. No model is called, and Claude is given the same text as before.
+
+## Measured on 30 December
+
+| | With the program | With a stream |
+| --- | --- | --- |
+| The program, each session | 9.2 to 10 MB (10 of 80 measured) | none |
+| InOut's server, 80 idle sessions, processor a minute | 0.33 s | 0.34 s |
+| InOut's server, memory after those 10 minutes | 120 MB | 111 MB |
+| A real idle Claude, processor a minute | 0.02 to 0.03 s | 0.02 to 0.03 s |
+| A real idle Claude, memory | 66 to 69 MB | 67 to 68 MB |
+
+Each pair was measured side by side over 10 minutes, with the Mac's load between 6 and 14. The 80 were stand-ins for Claude, and the real ones were three on each build.
