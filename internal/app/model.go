@@ -872,7 +872,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.focusLeft = nil // the server may not have heard
-		m.moment = nil // a server that has just started says when again
+		m.moment = nil    // a server that has just started says when again
 		m.awayAgain()
 		m.goesAgain()
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them

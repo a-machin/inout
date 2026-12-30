@@ -50,8 +50,8 @@ func (m *Model) momentLine(room int) string {
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	quiet := m.now().Sub(time.Unix(m.moment.Since, 0))
-	whole := "Nothing has needed you for " + plural(int(quiet/time.Minute), "minute") + ". " + momentShort + hintSep + momentStop
-	for _, text := range []string{whole, momentShort} {
+	short := momentShort + hintSep + momentStop
+	for _, text := range []string{"Nothing has needed you for " + plural(int(quiet/time.Minute), "minute") + ". " + short, short} {
 		if ansi.StringWidth(text) <= room {
 			return muted.Render(text)
 		}

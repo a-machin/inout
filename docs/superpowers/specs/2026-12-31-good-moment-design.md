@@ -20,27 +20,27 @@ The idea was "Nothing needs you for about 12 minutes". That was measured on 511 
 | **25 min** | **8** | **8** | **7** | **7** |
 | 30 min | 7 | 6 | 6 | 4 |
 
-How many sessions were working made no difference that held up. Eight is few, and 25 minutes was picked by looking at the same eight, so it will do worse than that. It's not enough to put a number of minutes on. So the line says what has happened, which is so, and leaves the rest to the user. Keys pressed aren't on record, so only messages sent stood in for them.
+How many sessions were working made no difference that held up. Eight is few, and 25 minutes was picked by looking at the same eight, so it will do worse than that. It's not enough to put a number of minutes on. So the line says what has happened, which is so, and leaves the rest to the user. Keys pressed aren't on record, so only messages sent stood in for them, and the two rules about keys below aren't in the table. They can only make it come less often.
 
 ## When it shows
 
 All of these, looked at every 10 seconds in the server (`internal/server/goodmoment.go`):
 
-- a session is working
-- nothing in any project needs the user, a decision that's still open included, and nothing has for 25 minutes
-- no session has been on a message of theirs in that time
-- they've pressed, clicked and pasted nothing for 3 minutes, but have in the last 30: after that they've got up already
-- they've been back for 30 minutes since they last pressed nothing for 30
+- a session is on a turn. One that has replied and left something running doesn't count, as that may only be a server
+- nothing in any project needs the user, and nothing has for 25 minutes: a question, a flag, a stop on an error, a budget reached, a question of InOut's own or a plugin's, or a decision still open, one from a session that has closed included
+- no session has been on a message or command of theirs in that time
+- they last pressed, clicked or pasted something between 3 and 5 minutes ago: sooner they may be typing, later they may have got up already and would come back to it
+- they've been back for 30 minutes since they last pressed nothing for 10
 - it hasn't been said for an hour, and isn't stopped for today
 
-It goes at the next key, click, paste or turn of the wheel, when something needs the user, when nothing works any more, and after 10 minutes.
+It goes at the next key, click, paste or turn of the wheel, when something needs the user, when nothing works any more, and after 5 minutes.
 
 `good-moment.json` in the state folder has when it was last said and the day it's stopped for, so a restart doesn't have it said again. If that can't be written it isn't said.
 
 ## Our picks
 
 - **On by default.** It says only what's so, comes seldom, takes no room from anything and asks for nothing.
-- **It takes only the gap in the bottom bar.** With too little room it's "A good moment to get up", and with less nothing. `TestTheGoodMomentLinePushesNothingOut` compares the bar with and without it at every width from 40 to 220.
+- **It takes only the gap in the bottom bar.** With too little room it's "A good moment to get up · stop for today", and with less nothing. `TestTheGoodMomentLinePushesNothingOut` compares the bar with and without it at every width from 40 to 220.
 - **A click anywhere on it stops it for the day**, as does "Stop saying when to get up today" in the palette. It has no key. The day ends at 4 in the morning.
 - **No sound.** Desktop notifications tell the user when a session needs them, with a sound if they've picked one. Another would be the same news twice.
 - **Focus mode**: it goes by every project, so it never says nothing needs them while the bar says "2 need you elsewhere".
@@ -52,5 +52,5 @@ It goes at the next key, click, paste or turn of the wheel, when something needs
 ## Known limits
 
 - Something that needs the user and is settled between two looks isn't seen.
-- Pressing nothing and reading for half an hour counts as having got up.
+- Pressing nothing for 10 minutes, to read say, counts as having got up.
 - Two windows show it at once, and a key in one takes it from the other within 10 seconds.

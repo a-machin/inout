@@ -172,7 +172,7 @@ type entry struct {
 	contextAt      time.Time             // when the transcript was last read for the context figure
 	readingContext bool                  // a read of it is going
 	answering      bool                  // its Claude is on a turn, as the points go by it (see turn)
-	answersUser    bool                  // that turn has a message of the user's (see usersTurn)
+	answersUser    bool                  // it has yet to reply to a message of the user's (see usersTurn)
 	notHis         []string              // what InOut or an agent typed in it lately (see typedFor)
 	byInOut        []string              // what of that InOut typed by itself (see typedByInOut)
 	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included

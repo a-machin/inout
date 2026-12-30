@@ -37,10 +37,13 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	case "UserPromptSubmit":
 		answering := s.tabs.turn(tab, true)
 		if !s.tabs.isHis(tab, e.Prompt) {
+			if s.tabs.commandIsHis(tab, e.Prompt) {
+				s.tabs.answersUser(tab, true)
+			}
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, false, false) })
 			return ""
 		}
-		s.tabs.answersUser(tab)
+		s.tabs.answersUser(tab, true)
 		now := s.clock()
 		list, ok := points.Split(e.Prompt)
 		if !ok {
@@ -77,11 +80,15 @@ func (s *Server) points(tab string, e claude.Event, blocked bool) string {
 	case "SessionStart":
 		if e.Source != "compact" { // which happens part way through a turn
 			s.tabs.turn(tab, false)
+			s.tabs.answersUser(tab, false)
 			s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return onlyNamed(lists, true, true) })
 		}
 	case "Stop":
 		ended := !blocked && e.Running == 0
 		s.tabs.turn(tab, !ended)
+		if !blocked {
+			s.tabs.answersUser(tab, false) // whatever is left running
+		}
 		s.tabs.changePoints(tab, func(lists []protocol.PointList) []protocol.PointList { return replied(lists, e.Reply, ended) })
 	}
 	return ""
@@ -210,7 +217,6 @@ func (ts *Tabs) turn(tab string, on bool) (was bool) {
 	defer ts.mu.Unlock()
 	if e := ts.tabs[tab]; e != nil {
 		was, e.answering = e.answering, on
-		e.answersUser = e.answersUser && was && on // a turn that's just begun is nobody's yet
 	}
 	return was
 }

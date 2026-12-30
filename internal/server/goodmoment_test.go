@@ -127,13 +127,33 @@ func TestNoGoodMomentJustAfterABreak(t *testing.T) {
 	c.busy(time.Hour)
 	c.m.saved.Said = c.at.Unix()
 	c.run(2 * time.Hour)
-	c.busy(10 * time.Minute)
-	if c.run(10 * time.Minute); c.said != 0 {
-		t.Fatal("it came up ten minutes after they came back")
-	}
 	c.busy(20 * time.Minute)
+	if c.run(momentLate); c.said != 0 {
+		t.Fatal("it came up twenty minutes after they came back")
+	}
+	c.busy(10 * time.Minute)
 	if c.run(momentStill); c.said != 1 {
 		t.Errorf("it came up %d times after half an hour back, want once", c.said)
+	}
+}
+
+// Somebody who has got up isn't told to, and doesn't come back to the line.
+func TestNoGoodMomentForSomebodyWhoHasGone(t *testing.T) {
+	c := newMomentClock()
+	c.busy(momentQuiet - 15*time.Minute)
+	c.run(25 * time.Minute) // the quiet is long enough while they're out
+	if c.said != 0 {
+		t.Fatal("it came up with nobody there")
+	}
+	c.busy(5 * time.Minute)
+	if c.run(momentLate); c.said != 0 {
+		t.Error("it came up just after they were back")
+	}
+	c = newMomentClock()
+	c.busy(time.Hour)
+	c.at = c.at.Add(20 * time.Minute) // the lid was shut
+	if c.run(time.Minute); c.said != 0 {
+		t.Error("it came up as the computer woke")
 	}
 }
 
@@ -165,8 +185,8 @@ func TestGoodMomentsAreKept(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(os.Getenv("INOUT_STATE_DIR"), "good-moment.json"), []byte("{"), 0o600))
 	var broken moments
 	broken.load(at)
-	if broken.saved.Said != at.Unix() {
-		t.Error("with a file it can't read it may come up at once")
+	if broken.saved.Said != at.Unix() || !broken.stopped(at) {
+		t.Error("with a file it can't read it may come up today")
 	}
 }
 
@@ -214,8 +234,27 @@ func TestWhoseTurnItIs(t *testing.T) {
 		t.Error("the user's own message doesn't count once a post has come")
 	}
 	srv.points(id, claude.Event{Name: "Stop"}, false)
+	says("<task-notification>a test run ended</task-notification>")
 	if ts.usersTurn(id) {
-		t.Error("it's still the user's turn once it has ended")
+		t.Error("the turn after the user's still counts as theirs")
+	}
+	says("/tidy the form")
+	if !ts.usersTurn(id) {
+		t.Error("a command of the user's doesn't count")
+	}
+	srv.points(id, claude.Event{Name: "Interrupt"}, false)
+	if !ts.usersTurn(id) {
+		t.Error("one sent before esc doesn't count")
+	}
+	says("carry on")
+	srv.points(id, claude.Event{Name: "Stop", Running: 2}, false)
+	if ts.usersTurn(id) {
+		t.Error("it has replied, and still counts for what it left running")
+	}
+	ts.typedFor(id, "/compact")
+	says("/compact")
+	if ts.usersTurn(id) {
+		t.Error("a command InOut typed counts as the user's")
 	}
 }
 
@@ -237,6 +276,10 @@ func TestWhatALookGoesBy(t *testing.T) {
 		t.Errorf("on a turn from before the server started: %+v", f)
 	}
 	at(time.Now().Add(-time.Minute))
+	if f := srv.momentFrom(srv.tabsMessage(ts.List())); !f.answering {
+		t.Errorf("on a turn no prompt started: %+v", f)
+	}
+	srv.points(id, claude.Event{Name: "UserPromptSubmit", Prompt: "<task-notification>done</task-notification>"}, false)
 	if f := srv.momentFrom(srv.tabsMessage(ts.List())); !f.working || f.answering || f.needs {
 		t.Errorf("on a turn of its own: %+v", f)
 	}
@@ -244,20 +287,118 @@ func TestWhatALookGoesBy(t *testing.T) {
 	if f := srv.momentFrom(srv.tabsMessage(ts.List())); !f.answering {
 		t.Errorf("on the user's message: %+v", f)
 	}
+	list := srv.tabsMessage(ts.List())
+	list.Tabs[0].Background = 1
+	if f := srv.momentFrom(list); f.working {
+		t.Errorf("with its turn over and a server left running: %+v", f)
+	}
+	list.Topbar = []protocol.Decoration{{Plugin: "decisions", Text: "◆3"}}
+	if f := srv.momentFrom(list); !f.needs {
+		t.Errorf("with a decision open from a session that has closed: %+v", f)
+	}
 	ts.flagLook(id, "which form?", false)
 	if f := srv.momentFrom(srv.tabsMessage(ts.List())); !f.needs {
 		t.Errorf("flagged: %+v", f)
 	}
 }
 
-func BenchmarkGoodMomentLook(b *testing.B) {
-	list := protocol.Message{}
-	for i := range 40 {
-		list.Tabs = append(list.Tabs, protocol.TabInfo{ID: string(rune('a' + i)), State: "done", Decorations: []protocol.Decoration{{Text: "◆0"}, {Text: "main"}}})
+// One look from end to end: a window is told, a restart remembers, and stopping
+// it reaches the file and takes the line away.
+func TestAGoodMomentReachesTheWindow(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "form")
+	id := ids["form"]
+	withSession(ts, id, "s1")
+	w := splitsWindow(t, srv)
+	on := ts.cfg()
+	on.GoodMoments = true
+	ts.setSettings(on)
+	at := time.Now()
+	clock := func(now time.Time) { srv.mu.Lock(); srv.clock = func() time.Time { return now }; srv.mu.Unlock() }
+	srv.moments.started = at.Add(-2 * time.Hour)
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "s1", State: claude.Working, Since: at.Add(-time.Hour)}
+		return true
+	})
+	srv.points(id, claude.Event{Name: "UserPromptSubmit", Prompt: "<task-notification>done</task-notification>"}, false)
+	told := func() (out []*protocol.Moment) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		for _, m := range w.queue {
+			if m.Type == protocol.TypeGoodMoment {
+				out = append(out, m.Moment)
+			}
+		}
+		w.queue = nil
+		return out
 	}
-	s := newServer(NewTabs(testSettings), "test")
-	defer s.close()
-	for b.Loop() {
-		s.momentFrom(list)
+	quiet := func() {
+		srv.moments.moments = moments{busy: at.Add(-momentQuiet), used: at.Add(-momentStill)}
+		srv.away.used(at.Add(-momentStill).Unix())
+		clock(at)
+	}
+	quiet()
+	srv.lookForMoment()
+	if got := told(); len(got) != 1 || got[0] == nil || got[0].Since != at.Add(-momentQuiet).Unix() {
+		t.Fatalf("the window was told %+v", got)
+	}
+	var kept moments
+	if kept.load(at); kept.saved.Said != at.Unix() {
+		t.Error("when it was said isn't kept")
+	}
+	w.handle(protocol.Message{Type: protocol.TypeGoodMoment})
+	eventually(t, 5*time.Second, "the stop to be kept", func() bool {
+		var kept moments
+		kept.load(at)
+		return kept.stopped(at)
+	})
+	eventually(t, 5*time.Second, "the window to be told it's over", func() bool {
+		got := told()
+		return len(got) == 1 && got[0] == nil
+	})
+
+	for name, change := range map[string]func() (back func()){
+		"the setting off": func() func() {
+			set := ts.cfg()
+			set.GoodMoments = false
+			ts.setSettings(set)
+			return func() { set.GoodMoments = true; ts.setSettings(set) }
+		},
+		"no window": func() func() {
+			srv.mu.Lock()
+			delete(srv.clients, w)
+			srv.mu.Unlock()
+			return func() { srv.mu.Lock(); srv.clients[w] = true; srv.mu.Unlock() }
+		},
+		"a question on screen": func() func() {
+			srv.askMu.Lock()
+			srv.asks = map[string]*asked{"q": {stays: true}}
+			srv.askMu.Unlock()
+			return func() { srv.askMu.Lock(); srv.asks = nil; srv.askMu.Unlock() }
+		},
+	} {
+		quiet()
+		back := change()
+		srv.lookForMoment()
+		up := srv.moments.up
+		back()
+		if up {
+			t.Errorf("it came up with %s", name)
+		}
+	}
+
+	// What it costs, whole, with 40 more tabs.
+	for range 40 {
+		_, err := ts.New("command", os.TempDir(), "till", []string{"sleep", "60"})
+		must(t, err)
+	}
+	from := time.Now()
+	const looks = 200
+	for range looks {
+		srv.momentNow()
+	}
+	took := time.Since(from) / looks
+	t.Logf("a look with 41 tabs takes %v", took)
+	if took > 10*time.Millisecond { // it's to be under 1ms, on a computer with nothing else to do
+		t.Errorf("a look with 41 tabs takes %v", took)
 	}
 }

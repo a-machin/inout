@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,11 +32,15 @@ const (
 	// tried on past sessions it's the shortest after which nothing did for five
 	// more minutes, each time.
 	momentQuiet = 25 * time.Minute
-	momentStill = 3 * time.Minute  // how long they've pressed nothing
-	momentGone  = 30 * time.Minute // pressing nothing for this long is having got up
+	// It's said between momentStill and momentLate after they last pressed
+	// something: sooner they may be typing, later they may have got up already
+	// and would come back to it.
+	momentStill = 3 * time.Minute
+	momentLate  = 5 * time.Minute
+	momentGone  = 10 * time.Minute // pressing nothing for this long is having got up
 	momentBack  = 30 * time.Minute // how long they're back after that before it's said again
 	momentAgain = time.Hour        // the least time between two
-	momentStays = 10 * time.Minute // how long the line stays
+	momentStays = 5 * time.Minute // how long the line stays
 	// momentDay is when the day it's stopped for ends, after midnight.
 	momentDay = 4 * time.Hour
 )
@@ -79,7 +84,7 @@ func (m *moments) look(at time.Time, f momentFacts) {
 		m.up = may && f.used.Before(said) && at.Sub(said) < momentStays
 		return
 	}
-	if may && at.Sub(m.busy) >= momentQuiet && still >= momentStill && still < momentGone &&
+	if may && at.Sub(m.busy) >= momentQuiet && still >= momentStill && still < momentLate &&
 		(m.back.IsZero() || at.Sub(m.back) >= momentBack) && at.Sub(said) >= momentAgain {
 		m.up, m.saved.Said = true, at.Unix()
 	}
@@ -95,7 +100,7 @@ func (m *moments) stopped(at time.Time) bool { return m.saved.Off == momentToday
 func momentFile() string { return filepath.Join(paths.StateDir(), "good-moment.json") }
 
 // load reads what was kept. A file that can't be read is as if it had just been
-// said, so a fault never has it said more often.
+// said, and stopped for today, so a fault never has it said more often.
 func (m *moments) load(at time.Time) {
 	data, err := os.ReadFile(momentFile())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -107,7 +112,7 @@ func (m *moments) load(at time.Time) {
 	}
 	if err != nil {
 		log.Printf("server: can't read when it last said it's a good moment to get up: %v", err)
-		saved = savedMoments{Said: at.Unix()}
+		saved = savedMoments{Said: at.Unix(), Off: momentToday(at)}
 	}
 	m.saved = saved
 }
@@ -149,6 +154,7 @@ func (s *Server) lookForMoment() {
 	at := s.now()
 	s.moments.mu.Lock()
 	defer s.moments.mu.Unlock()
+	f.used = s.away.lastUsed() // a key pressed meanwhile
 	was, said := s.moments.up, s.moments.saved.Said
 	s.moments.look(at, f)
 	if s.moments.saved.Said != said {
@@ -194,17 +200,18 @@ func (s *Server) momentNow() momentFacts {
 		return f
 	}
 	from := s.momentFrom(s.tabsMessage(s.tabs.List()))
-	f.needs, f.answering, f.working = from.needs, from.answering, from.working
+	f.needs, f.answering, f.working = from.needs || s.questionUp(), from.answering, from.working
 	return f
 }
 
 // momentFrom is the part of a look that's about the sessions in list.
 func (s *Server) momentFrom(list protocol.Message) (f momentFacts) {
-	f.needs = slices.ContainsFunc(list.Tabs, tabNeedsUser) ||
+	// The top bar's count has the decisions of sessions that have closed too.
+	f.needs = slices.ContainsFunc(list.Tabs, tabNeedsUser) || slices.ContainsFunc(list.Topbar, openDecision) ||
 		slices.ContainsFunc(list.Projects, func(p protocol.ProjectInfo) bool { return p.BudgetStops && !p.Archived })
 	for _, t := range list.Tabs {
-		if t.State != "working" {
-			continue
+		if t.State != "working" || t.Background > 0 {
+			continue // or its turn is over, and what it left running may be a server
 		}
 		f.working = true
 		// Whose message it's on isn't known of another agent, or of a turn from
@@ -214,7 +221,7 @@ func (s *Server) momentFrom(list protocol.Message) (f momentFacts) {
 	return f
 }
 
-// openDecisions is the decisions plugin's count of a tab's open ones.
+// openDecisions is the decisions plugin's count of open ones.
 var openDecisions = regexp.MustCompile(`◆ *[1-9]`)
 
 // tabNeedsUser reports whether anything in t is waiting for the user, a
@@ -222,23 +229,49 @@ var openDecisions = regexp.MustCompile(`◆ *[1-9]`)
 func tabNeedsUser(t protocol.TabInfo) bool {
 	return t.NeedsAttention() || t.Look != "" || t.AskedAt != 0 ||
 		slices.ContainsFunc(t.Waits, func(w protocol.Wait) bool { return w.Held }) ||
-		slices.ContainsFunc(t.Decorations, func(d protocol.Decoration) bool { return openDecisions.MatchString(d.Text) })
+		slices.ContainsFunc(t.Decorations, openDecision)
 }
 
-// usersTurn reports whether tab's Claude is on a turn with a message of the
-// user's in it.
+func openDecision(d protocol.Decoration) bool { return openDecisions.MatchString(d.Text) }
+
+// questionUp reports whether InOut itself or a plugin has a question on screen.
+func (s *Server) questionUp() bool {
+	s.askMu.Lock()
+	asks := len(s.asks) > 0
+	s.askMu.Unlock()
+	return asks || s.popupOpen()
+}
+
+// usersTurn reports whether tab's Claude, at work, is on a message of the
+// user's. It is too when no prompt started the turn: that's one they sent before
+// they pressed esc.
 func (ts *Tabs) usersTurn(tab string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	e := ts.tabs[tab]
-	return e != nil && e.answering && e.answersUser
+	return e == nil || !e.answering || e.answersUser
 }
 
-// answersUser notes that the turn tab's Claude is on has a message of the user's.
-func (ts *Tabs) answersUser(tab string) {
+// answersUser notes whether tab's Claude has a message of the user's to answer.
+// It has until it replies: a turn that fails or is stopped leaves it to do.
+func (ts *Tabs) answersUser(tab string, on bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if e := ts.tabs[tab]; e != nil {
-		e.answersUser = true
+		e.answersUser = on
 	}
+}
+
+// commandIsHis reports whether prompt is a slash command the user sent, which isHis
+// leaves out, as there are no points in one.
+func (ts *Tabs) commandIsHis(id, prompt string) bool {
+	text := oneSpace(prompt)
+	if !strings.HasPrefix(text, "/") {
+		return false
+	}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && !slices.Contains(e.notHis, text) &&
+		(e.tab.Record.OpenedBy == nil || !slices.ContainsFunc(e.tab.Record.Argv, func(a string) bool { return oneSpace(a) == text }))
 }
