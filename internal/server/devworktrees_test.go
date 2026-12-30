@@ -1,13 +1,16 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/devservers"
 	"github.com/AaronMachin/inout/internal/sameplace"
@@ -206,4 +209,181 @@ func TestArchivingCountsAWorktreesServer(t *testing.T) {
 	if got := w.srv.devUsedOutside(w.ts.allRecords(), w.project, "", true); len(got) != 1 || got[0] != "Photo upload" {
 		t.Errorf("used by %v", got)
 	}
+}
+
+// quietTree is an entry with one for each worktree that never answers.
+func quietTree(w *devWorld) devservers.Entry {
+	return devservers.Entry{Name: "web", Port: w.port, PerWorktree: true, Command: []string{"sleep", "100"}}
+}
+
+// addQuiet puts it on the list, and gives another worktree.
+func (w *devWorld) addQuiet() (photos string) {
+	w.t.Helper()
+	e := quietTree(w)
+	w.must("dev-add", w.a, devArgs{Name: "web", Entry: &e})
+	return sameplace.Real(w.worktree())
+}
+
+// A start that waits for its last port to be let go of doesn't take one that
+// another start was given and noted meanwhile.
+func TestAPortGivenMeanwhileIsPassedOver(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: photos})
+	w.must("dev-stop", w.b, devArgs{Name: "web", Cwd: photos})
+	ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	a := devAsk{project: w.project, devArgs: devArgs{Name: "web"}, entry: quietTree(w)}
+	got := make(chan int)
+	go func() { // past the turn, as two projects' servers aren't in each other's
+		port, done, err := w.srv.devGivePort(a, photos)
+		if err != nil {
+			t.Error(err)
+		}
+		done()
+		got <- port
+	}()
+	time.Sleep(300 * time.Millisecond)
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	if port, first := <-got, w.runIn(w.repo).Port; port == first {
+		t.Errorf("both were given %d", port)
+	}
+}
+
+func TestAnAskFromInsideAWorktreeIsAboutIt(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: photos})
+	in := filepath.Join(photos, "vendor", "theme")
+	if err := os.MkdirAll(in, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, in, "init", "-q")
+	if r := w.must("dev-start", w.b, devArgs{Name: "web", Cwd: in}); !strings.Contains(r.Text, "(branch photos)") {
+		t.Errorf("in a repo inside it, it's given %q", r.Text)
+	}
+	// From elsewhere it's never a guess what's stopped.
+	for _, op := range []string{"dev-stop", "dev-restart"} {
+		if _, _, err := w.do(op, w.b, askYes, devArgs{Name: "web", Cwd: w.t.TempDir()}); err == nil || !strings.Contains(err.Error(), "from the worktree it's for") {
+			t.Errorf("%s from no worktree: %v", op, err)
+		}
+	}
+	if r := w.must("dev-start", w.a, devArgs{Name: "web", Cwd: t.TempDir()}); !strings.Contains(r.Text, "main checkout's") {
+		t.Errorf("asked for from no worktree: %q", r.Text)
+	}
+	_, q, err := w.do("dev-stop", w.a, askNo, devArgs{Name: "web", Cwd: in})
+	if err == nil || q == nil || !strings.Contains(q.Body, fmt.Sprintf("port %d", w.runIn(photos).Port)) || !strings.Contains(q.Body, photos) {
+		t.Errorf("the question is %+v, %v", q, err)
+	}
+	w.must("dev-stop", w.a, devArgs{Name: "web", Cwd: in})
+	if !w.srv.devLive(w.runIn(w.repo)) || w.srv.devLive(w.runIn(photos)) {
+		t.Error("the wrong one was stopped")
+	}
+}
+
+func TestSlowGitStopsNoOthersServer(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	w.must("dev-start", w.b, devArgs{Name: "web"})
+	w.ts.roots = newRepoRoots(func(string) (string, bool) { return "", false })
+	if err := w.srv.work.SetRepo(w.project, w.repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.do("dev-stop", w.b, askYes, devArgs{Name: "web", Cwd: photos}); err == nil || !strings.Contains(err.Error(), "git was too slow") || !w.srv.devLive(w.runIn(w.repo)) {
+		t.Errorf("stopped from photos while git was slow: %v", err)
+	}
+}
+
+func TestOneWorktreeHasOneServerHoweverItsPathIsTyped(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	other := filepath.Join(filepath.Dir(photos), "Recipe-Photos")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("capitals matter in this file system")
+	}
+	w.must("dev-start", w.a, devArgs{Name: "web", Cwd: photos})
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: other})
+	if n := w.serverTabs(); n != 1 {
+		t.Errorf("it has %d", n)
+	}
+	if k, _ := devservers.Typed("sleep 100", other, w.known(w.b)); k.Name != "web" {
+		t.Error("its command is let through")
+	}
+}
+
+func TestASharedServerIsKeptOffAGivenPort(t *testing.T) {
+	w := devWorldWith(t)
+	w.addQuiet()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	api := devservers.Entry{Name: "api", Port: w.runIn(w.repo).Port, Command: []string{"sleep", "100"}}
+	w.must("dev-add", w.a, devArgs{Name: "api", Entry: &api})
+	if _, _, err := w.do("dev-start", w.a, askYes, devArgs{Name: "api"}); err == nil || !strings.Contains(err.Error(), "dev server web has port") {
+		t.Errorf("it was started on web's: %v", err)
+	}
+}
+
+func TestACopyOnTheEntrysOwnPort(t *testing.T) {
+	w := devWorldWith(t)
+	w.addQuiet()
+	ln, err := net.Listen("tcp", "localhost:"+strconv.Itoa(w.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	for _, line := range []string{"sleep 100", "PORT=" + strconv.Itoa(w.port) + " sleep 100"} {
+		if k, _ := devservers.Typed(line, w.repo, w.known(w.b)); k.Name != "web" || !k.Running {
+			t.Errorf("%q is let through", line)
+		}
+	}
+}
+
+// Two calls that were both read before either had its turn, once the entry has
+// become one for all.
+func TestTwoCallsAfterItBecomesOneForAll(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: photos})
+	one := devservers.Entry{Name: "web", Port: w.port, Command: []string{"sleep", "100"}}
+	w.must("dev-add", w.b, devArgs{Name: "web", Entry: &one, Cwd: photos})
+	if r := w.must("dev-get", w.a, devArgs{Name: "web"}); strings.Contains(r.Text, "gives you your own") {
+		t.Errorf("one for all says %q", r.Text)
+	}
+	ask := func(op string) devAsk {
+		raw, _ := json.Marshal(devArgs{Name: "web", Cwd: photos})
+		a, err := w.srv.devAsk(op, w.b, w.ts.Get(w.b).Term.ProgramPID(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	restart, start := ask("dev-restart"), ask("dev-start")
+	if _, err := w.srv.restartDev(restart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.srv.startDev(start); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.serverTabs(); n != 1 {
+		t.Errorf("one for all has %d", n)
+	}
+}
+
+func TestAServerOfADeletedWorktree(t *testing.T) {
+	w := devWorldWith(t)
+	photos := w.addQuiet()
+	w.must("dev-start", w.b, devArgs{Name: "web", Cwd: photos})
+	git(t, w.repo, "worktree", "remove", "--force", photos)
+	if _, _, err := w.do("dev-remove", w.a, askYes, devArgs{Name: "web"}); err == nil || !strings.Contains(err.Error(), "close tab") {
+		t.Errorf("removed: %v", err)
+	}
+	w.ts.Close(w.runIn(photos).Tab)
+	eventually(t, busy, "its notes to go", func() bool {
+		w.must("dev-list", w.a, devArgs{})
+		return len(w.srv.dev.runsOf(w.project, "web")) == 0
+	})
 }

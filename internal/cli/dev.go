@@ -177,7 +177,7 @@ func parseDev(args []string) (do string, a devArgs, err error) {
 			return do, a, fmt.Errorf("--port is a number from 1 to 65535, not %q", port)
 		}
 	}
-	if err := e.Check(); err != nil {
+	if err := e.CheckNew(); err != nil {
 		return do, a, err
 	}
 	a.Name, a.Entry = e.Name, &e

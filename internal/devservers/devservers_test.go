@@ -159,8 +159,16 @@ func TestPerWorktree(t *testing.T) {
 		"a mark when shared": func(e *Entry) { e.PerWorktree = false },
 	} {
 		e := good
-		if change(&e); e.Check() == nil {
+		if change(&e); e.CheckNew() == nil {
 			t.Errorf("%s: %+v is taken", name, e)
 		}
+	}
+}
+
+// One from before servers could have a port of their own is still read.
+func TestAnOldEntryWithTheMarkIsRead(t *testing.T) {
+	old := Entry{Name: "web", Command: []string{"serve", "{port}"}, Port: 5173}
+	if old.Check() != nil || old.CheckNew() == nil {
+		t.Error("it's to be read, and not added")
 	}
 }

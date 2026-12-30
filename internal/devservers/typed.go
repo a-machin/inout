@@ -1,6 +1,7 @@
 package devservers
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -78,6 +79,10 @@ func which(r shellcmd.Run, list []Known) *Known {
 			continue
 		}
 		if slices.Equal(its, typed) && slices.Equal(own[0].Set, r.Set) {
+			// One not running with the very words may be the entry of one that is.
+			if i := slices.IndexFunc(near, func(n *Known) bool { return n.Name == k.Name && n.Running }); i >= 0 && !k.Running {
+				return near[i]
+			}
 			return k
 		}
 		near = append(near, k)
@@ -95,11 +100,17 @@ func (k *Known) runsIn(dir string) bool {
 		return dir == k.Folder
 	}
 	root, repo := sameplace.Find(dir)
-	if repo != k.Repo || k.Root != "" && root != k.Root {
+	if repo != k.Repo || k.Root != "" && !sameFile(root, k.Root) {
 		return false
 	}
 	in, err := filepath.Rel(root, dir)
 	return err == nil && in == filepath.Clean(k.Folder)
+}
+
+func sameFile(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return a == b || errX == nil && errY == nil && os.SameFile(x, y)
 }
 
 // sameProgram is whether a and b name one program: the same path, or a name

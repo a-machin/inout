@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -148,7 +147,7 @@ type devList struct {
 	watching map[string]bool               // tabs whose port is being tried
 	early    map[string]devRun             // tabs that ended before their run was noted
 	ports    map[int]bool                  // given out to servers that are being started
-	turns    sync.Map                      // project/key -> *sync.Mutex: one start or stop at a time
+	turns    sync.Map                      // project/name -> *sync.Mutex: one start or stop at a time
 	writing  sync.Mutex
 	saves    int // under mu
 	written  int // under writing
@@ -226,24 +225,26 @@ func (d *devList) change(f func(*devSaved)) {
 	write()
 }
 
-// turn waits for project's server key to be nobody else's to start or stop.
-func (d *devList) turn(project, key string) (done func()) {
-	one, _ := d.turns.LoadOrStore(project+"/"+key, new(sync.Mutex))
+// turn waits for project's server name to be nobody else's to start or stop.
+func (d *devList) turn(project, name string) (done func()) {
+	one, _ := d.turns.LoadOrStore(project+"/"+name, new(sync.Mutex))
 	one.(*sync.Mutex).Lock()
 	return one.(*sync.Mutex).Unlock
 }
 
-// runsOf is copies of project's runs of the server name, or of all with "", by
-// port.
+// runsOf is copies of project's runs of the server name, or of all with "" for
+// either, by port.
 func (d *devList) runsOf(project, name string) []devRun {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []devRun
-	for _, r := range d.saved.Runs[project] {
-		if name == "" || r.Entry.Name == name {
-			c := *r
-			c.Users = slices.Clone(r.Users)
-			out = append(out, c)
+	for of, runs := range d.saved.Runs {
+		for _, r := range runs {
+			if (project == "" || project == of) && (name == "" || r.Entry.Name == name) {
+				c := *r
+				c.Users = slices.Clone(r.Users)
+				out = append(out, c)
+			}
 		}
 	}
 	slices.SortFunc(out, func(a, b devRun) int {
@@ -637,6 +638,8 @@ type devAsk struct {
 	user        bool             // the user typed it themselves, in a shell of theirs
 	entry       devservers.Entry // Name's on the list, but for dev-add
 	key         string           // what the server's run is kept by
+	tree        string           // for a server with one for each worktree: the checkout whose it is
+	away        bool             // the caller isn't in one, so tree is the project's own
 }
 
 func (s *Server) registerDev() {
@@ -684,12 +687,30 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 	if op == "dev-list" {
 		return a, nil // which says it itself
 	}
-	if op == "dev-add" {
-		a.key = a.Name
-	} else if e, on := devservers.Find(list, a.Name); on {
+	a.key = a.Name
+	if op != "dev-add" {
+		e, on := devservers.Find(list, a.Name)
+		if !on {
+			e.Name = a.Name
+			for _, r := range s.dev.runsOf(a.project, a.Name) {
+				if s.devLive(r) {
+					e = r.Entry // off the list, and it runs
+				}
+			}
+		}
+		if e.PerWorktree || slices.ContainsFunc(s.dev.runsOf(a.project, a.Name), func(r devRun) bool { return r.Entry.PerWorktree && s.devLive(r) }) {
+			known := true
+			if a.tree = a.Root; a.tree == "" {
+				a.tree, a.away, known = s.devTree(a)
+			}
+			switch {
+			case !known:
+				return a, errSlowGit
+			case a.away && e.PerWorktree && (op == "dev-stop" || op == "dev-restart"):
+				return a, fmt.Errorf("each worktree has its own %s, and this folder isn't in one of the project's: run this from the worktree it's for", a.Name)
+			}
+		}
 		a.key = s.devKeyFor(a, e)
-	} else {
-		a.key = s.devKeyFor(a, devservers.Entry{Name: a.Name})
 	}
 	switch r, had := s.dev.run(a.project, a.key); {
 	case (op == "dev-get" || op == "dev-stop" || op == "dev-copy") && had && s.devLive(r):
@@ -707,7 +728,7 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 		if a.Entry == nil {
 			return a, errors.New("dev-add needs a server")
 		}
-		if err := a.Entry.Check(); err != nil {
+		if err := a.Entry.CheckNew(); err != nil {
 			return a, err
 		}
 		a.entry, a.Name = *a.Entry, a.Entry.Name
@@ -731,28 +752,39 @@ func (s *Server) devAsk(op, caller string, pid int, raw json.RawMessage) (devAsk
 // has, or the one all share. A server that was started before e was changed from
 // one kind to the other is still the one to find while it runs.
 func (s *Server) devKeyFor(a devAsk, e devservers.Entry) string {
-	root := cmp.Or(a.Root, s.devTree(a))
 	own := e.Name
 	if e.PerWorktree {
-		own = worktreeKey(e.Name, root)
+		own = worktreeKey(e.Name, a.tree)
 	}
 	if r, ok := s.dev.run(a.project, own); ok && s.devLive(r) {
 		return own
 	}
 	other := ""
 	for _, r := range s.dev.runsOf(a.project, e.Name) {
-		if s.devLive(r) && (r.Root == root || !e.PerWorktree && other == "") {
+		if s.devLive(r) && (r.Root == a.tree || !e.PerWorktree && other == "") {
 			other = r.key()
 		}
 	}
 	return cmp.Or(other, own)
 }
 
-// devTree is the checkout a's caller is in, else the project's repo's.
-func (s *Server) devTree(a devAsk) string {
-	root, _ := s.devRoot(a)
-	return cmp.Or(root, checkoutOf(s.devRepo(a.project)))
+// devTree is the checkout a's caller is in, else the project's repo's, which
+// away says. known is false when git couldn't say.
+func (s *Server) devTree(a devAsk) (root string, away, known bool) {
+	if root, known = s.devRoot(a); root != "" || !known {
+		return root, false, known
+	}
+	return checkoutOf(s.devRepo(a.project)), true, true
 }
+
+// devTurn is turn for a's server, whose key may have changed while it waited.
+func (s *Server) devTurn(a *devAsk) (done func()) {
+	done = s.dev.turn(a.project, a.Name)
+	a.key = s.devKeyFor(*a, a.entry)
+	return done
+}
+
+var errSlowGit = errors.New("git was too slow to say which checkout this is, so nothing was changed: try again")
 
 const devAddHint = `"inout dev add web --port 5173 -- npm run dev" puts one on its list, once the user has said yes`
 
@@ -902,9 +934,10 @@ func (s *Server) listDev(a devAsk) (devReply, error) {
 	on, err := s.devServers(a.project)
 	s.forgetGoneTrees(a.project)
 	list := s.shownDev(a.project, on)
+	tree, _, known := s.devTree(a)
 	for _, e := range on { // the caller's own too, when it isn't there
-		own := worktreeKey(e.Name, s.devTree(a))
-		if e.PerWorktree && !slices.ContainsFunc(list, func(d devShown) bool { return d.entry.Name == e.Name && (d.key == own || d.key == e.Name) }) {
+		own := worktreeKey(e.Name, tree)
+		if e.PerWorktree && known && !slices.ContainsFunc(list, func(d devShown) bool { return d.entry.Name == e.Name && (d.key == own || d.key == e.Name) }) {
 			list = append(list, devShown{own, e})
 		}
 	}
@@ -999,8 +1032,10 @@ func (s *Server) devText(a devAsk, state string, r devRun) string {
 		b.WriteString("\nIts entry on the list has changed since it started.")
 	}
 	others := s.devOthers(r, a.caller, a.user)
-	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root && r.Entry.PerWorktree {
+	if root, _ := s.devRoot(a); root != "" && r.Root != "" && root != r.Root && a.entry.PerWorktree {
 		fmt.Fprintf(&b, "\nThat's another worktree's. \"inout dev start %s\" gives you your own.", a.Name)
+	} else if a.away {
+		b.WriteString("\nThis folder isn't in one of the project's worktrees, so that's its main checkout's.")
 	} else if root != "" && r.Root != "" && root != r.Root {
 		fmt.Fprintf(&b, "\nThat isn't your checkout, which is %s (%s), so your changes aren't in it. \"inout dev restart %s\" runs it from yours.", short(root), branchOf(root), a.Name)
 		_, dir, err := s.devPlace(a)
@@ -1032,16 +1067,16 @@ func devCommit(root string) string {
 // repo, or of any while the project has none. Else it's "". known is false when
 // git couldn't say.
 func (s *Server) devRoot(a devAsk) (root string, known bool) {
-	root = checkoutOf(a.Cwd)
-	if root == "" {
-		return "", true
-	}
-	if repo := s.devRepo(a.project); repo != "" {
+	repo := s.devRepo(a.project)
+	for root = checkoutOf(a.Cwd); root != "" && repo != ""; root = checkoutOf(filepath.Dir(root)) {
 		main, answered := s.tabs.roots.of(root)
 		if !answered {
 			return "", false
 		}
-		if !sameDir(main, repo) {
+		if sameDir(main, repo) {
+			break
+		}
+		if filepath.Dir(root) == root { // else another repo inside one of its checkouts
 			return "", true
 		}
 	}
@@ -1063,12 +1098,14 @@ func sameDir(a, b string) bool {
 }
 
 // checkoutOf is the root of the checkout dir is in, a worktree's own for a
-// worktree, or "".
+// worktree, or "". It's the path on the disk, so one checkout has one.
 func checkoutOf(dir string) string {
 	if !filepath.IsAbs(dir) {
 		return ""
 	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
+	if real, err := holder.RealPath(dir); err == nil {
+		dir = real
+	} else if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real
 	}
 	for {
@@ -1085,7 +1122,7 @@ func checkoutOf(dir string) string {
 
 // startDev gives a's server: the one that's running, else one it starts.
 func (s *Server) startDev(a devAsk) (devReply, error) {
-	defer s.dev.turn(a.project, a.key)()
+	defer s.devTurn(&a)()
 	r, had := s.dev.run(a.project, a.key)
 	if had && s.devLive(r) && s.tabs.closingDown(r.Tab) {
 		if err := s.waitDevGone(a.Name, r.Tab); err != nil {
@@ -1120,7 +1157,7 @@ func stillUsed(r devRun) devRun {
 
 // restartDev stops a's server and starts it from a's checkout.
 func (s *Server) restartDev(a devAsk) (devReply, error) {
-	defer s.dev.turn(a.project, a.key)()
+	defer s.devTurn(&a)()
 	r, had := s.dev.run(a.project, a.key)
 	live := had && s.devLive(r)
 	seen, root, err := s.devSees(a)
@@ -1161,7 +1198,7 @@ func (s *Server) devMayClose(a devAsk, seen devSeen) error {
 }
 
 func (s *Server) stopDev(a devAsk) (devReply, error) {
-	defer s.dev.turn(a.project, a.key)()
+	defer s.devTurn(&a)()
 	r, had := s.dev.run(a.project, a.key)
 	if !had || !s.devLive(r) {
 		return devReply{State: devOff, Text: a.Name + " isn't running."}, nil
@@ -1251,11 +1288,16 @@ func isRealFolder(dir string) bool {
 // devPlace is the checkout a's server runs from, and its real folder: the
 // caller's checkout, else the project's repo.
 func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
-	root, known := s.devRoot(a)
-	if !known && !filepath.IsAbs(a.entry.Folder) {
-		return "", "", errors.New("git was too slow to say which checkout this is, so nothing was changed: try again")
+	root, known := a.tree, true
+	if root == "" {
+		root, known = s.devRoot(a)
 	}
-	root = cmp.Or(root, s.devRepo(a.project))
+	if !known && !filepath.IsAbs(a.entry.Folder) {
+		return "", "", errSlowGit
+	}
+	if root = cmp.Or(root, s.devRepo(a.project)); a.entry.PerWorktree {
+		root = checkoutOf(root)
+	}
 	dir = a.entry.Dir(root)
 	if dir == "" {
 		return "", "", fmt.Errorf("%s has %w: run this from a checkout, or give it a full path with --folder", a.Name, errNoDevFolder)
@@ -1272,7 +1314,17 @@ func (s *Server) devPlace(a devAsk) (root, dir string, err error) {
 
 // devPortTaken is why a's server can't have its port, nil when it can.
 func (s *Server) devPortTaken(a devAsk) error {
-	if port := a.entry.Port; port != 0 && s.devTaken(port) {
+	port := a.entry.Port
+	if port == 0 {
+		return nil
+	}
+	s.dev.mu.Lock()
+	given := s.dev.ports[port]
+	s.dev.mu.Unlock()
+	for _, r := range s.dev.runsOf("", "") { // one starting on a port it was given doesn't answer yet
+		given = given || r.Port == port && s.devLive(r)
+	}
+	if given || s.devTaken(port) {
 		if of := s.devOnPort(port); of != "" {
 			return fmt.Errorf("%s has port %d, so %s wasn't started", of, port, a.Name)
 		}
@@ -1280,6 +1332,20 @@ func (s *Server) devPortTaken(a devAsk) error {
 			port, portHolder(port), a.Name)
 	}
 	return nil
+}
+
+// devPortKnown is whether a server that runs has port, or another than a's is
+// listed with it.
+func (s *Server) devPortKnown(a devAsk, port int) bool {
+	s.dev.mu.Lock()
+	for project, list := range s.dev.lists {
+		if slices.ContainsFunc(list, func(e devservers.Entry) bool { return e.Port == port && (project != a.project || e.Name != a.Name) }) {
+			s.dev.mu.Unlock()
+			return true
+		}
+	}
+	s.dev.mu.Unlock()
+	return slices.ContainsFunc(s.dev.runsOf("", ""), func(r devRun) bool { return r.port() == port && s.devLive(r) })
 }
 
 // devGivePort is the port a's server is to run on, in the checkout root: its
@@ -1291,22 +1357,6 @@ func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err 
 	if !a.entry.PerWorktree {
 		return 0, func() {}, s.devPortTaken(a)
 	}
-	taken := map[int]bool{}
-	s.dev.mu.Lock()
-	for project, list := range s.dev.lists {
-		for _, e := range list {
-			if project != a.project || e.Name != a.Name {
-				taken[e.Port] = true
-			}
-		}
-	}
-	projects := slices.Collect(maps.Keys(s.dev.saved.Runs))
-	s.dev.mu.Unlock()
-	for _, project := range projects {
-		for _, r := range s.dev.runsOf(project, "") {
-			taken[r.port()] = taken[r.port()] || s.devLive(r)
-		}
-	}
 	var try []int
 	if last, ok := s.dev.run(a.project, worktreeKey(a.Name, root)); ok && a.entry.InRange(last.port()) {
 		try = append(try, last.port())
@@ -1316,7 +1366,7 @@ func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err 
 	}
 	for i, port := range try {
 		s.dev.mu.Lock()
-		free := !taken[port] && !s.dev.ports[port]
+		free := !s.dev.ports[port]
 		if free {
 			s.dev.ports[port] = true
 		}
@@ -1329,8 +1379,11 @@ func (s *Server) devGivePort(a devAsk, root string) (port int, done func(), err 
 			delete(s.dev.ports, port)
 			s.dev.mu.Unlock()
 		}
-		// The one it had may take a moment to be let go of.
-		if first := i == 0 && len(try) > devservers.Ports; first && !s.devTaken(port) || !first && !devAnswers(port) {
+		// Whose it is is looked at once it's kept for a, as a start that has let
+		// go of it has noted its run by then. The one a had may take a moment to
+		// be let go of.
+		first := i == 0 && len(try) > devservers.Ports
+		if !s.devPortKnown(a, port) && (first && !s.devTaken(port) || !first && !devAnswers(port)) {
 			return port, done, nil
 		}
 		done()
@@ -1521,13 +1574,16 @@ func (s *Server) addDev(a devAsk) (devReply, error) {
 
 // removeDev takes a's server off the list.
 func (s *Server) removeDev(a devAsk) (devReply, error) {
-	defer s.dev.turn(a.project, a.key)()
+	defer s.devTurn(&a)()
 	runs := s.dev.runsOf(a.project, a.Name)
 	for _, r := range runs {
 		if s.devLive(r) {
 			in := ""
 			if r.Entry.PerWorktree {
 				in = " for " + devservers.Quote([]string{r.Root})
+				if _, err := os.Stat(r.Root); os.IsNotExist(err) {
+					return devReply{}, fmt.Errorf("%s is running%s, which has gone: close tab %s first, which stops it", a.Name, in, cmp.Or(s.numberOf(r.Tab), r.Tab))
+				}
 			}
 			return devReply{}, fmt.Errorf("%s is running%s: stop it first, with \"inout dev stop %s\" there", a.Name, in, a.Name)
 		}
@@ -1577,6 +1633,9 @@ func askAboutDev(op string) func(*Server, store.TabRecord, int, json.RawMessage)
 		if op == "dev-restart" && len(seen.using) > 0 && !runs {
 			run, _ := s.dev.run(a.project, a.key)
 			body = append(body, fmt.Sprintf("It runs from %s, and would run from %s.", devservers.Quote([]string{run.Dir}), devservers.Quote([]string{seen.dir})))
+		}
+		if run, _ := s.dev.run(a.project, a.key); op == "dev-stop" && run.Port != 0 {
+			body = append(body, fmt.Sprintf("It's the one on port %d, which runs from %s.", run.Port, devservers.Quote([]string{run.Dir})))
 		}
 		if op == "dev-add" || runs {
 			body = append(body, devWords(seen))

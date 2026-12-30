@@ -72,6 +72,15 @@ func (e Entry) SaysPort() bool {
 	return slices.ContainsFunc(e.Command, func(w string) bool { return strings.Contains(w, PortMark) })
 }
 
+// CheckNew is Check for an entry that's being put on the list. A list that has
+// the words already is still read.
+func (e Entry) CheckNew() error {
+	if !e.PerWorktree && (e.SaysPort() || strings.Contains(e.URL, PortMark)) {
+		return fmt.Errorf("%s says %s, which InOut fills in only for a server with --per-worktree", e.Name, PortMark)
+	}
+	return e.Check()
+}
+
 var names = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 
 // Check is what's wrong with e.
@@ -100,8 +109,6 @@ func (e Entry) Check() error {
 		return fmt.Errorf("%s's port is a number from 1 to 65535", e.Name)
 	}
 	switch {
-	case !e.PerWorktree && (e.SaysPort() || strings.Contains(e.URL, PortMark)):
-		return fmt.Errorf("%s says %s, which InOut fills in only for a server with --per-worktree", e.Name, PortMark)
 	case e.PerWorktree && e.Port == 0:
 		return fmt.Errorf("%s needs a port, the first of the %d that InOut gives out to its worktrees", e.Name, Ports)
 	case e.PerWorktree && e.Port+Ports-1 > 65535:
