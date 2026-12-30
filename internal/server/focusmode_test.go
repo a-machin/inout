@@ -28,7 +28,9 @@ func TestFocusModeQuietsTheOtherProjects(t *testing.T) {
 	}
 	login, err := srv.work.Create("Login page", "", srv.clock())
 	must(t, err)
+	srv.quietBut.mu.Lock()
 	srv.quietBut.on = &protocol.Focus{Project: recipe.ID, Since: 100}
+	srv.quietBut.mu.Unlock()
 	srv.setFocus(login.ID)
 	if on := srv.focusNow(); on == nil || on.Project != login.ID || on.Since != 100 {
 		t.Errorf("moved to another project it's %+v, want it on since 100 still", on)
