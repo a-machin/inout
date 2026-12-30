@@ -22,8 +22,9 @@ type lastPress struct {
 	at    time.Time
 	x, y  int
 	on    pressedOn
-	keyed bool // a key has come since, so the next isn't a double click's second
-	drag  bool // it became a drag, so the next isn't one either, and can still answer nothing
+	keyed bool   // a key has come since, so the next isn't a double click's second
+	enter string // the question that enter would have answered then
+	drag  bool   // it became a drag, so the next isn't one either, and can still answer nothing
 }
 
 // pressedOn is what a press is on.
@@ -61,6 +62,10 @@ func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 		m.pressed.at = now
 		return true
 	}
+	if e := m.entered; on.asked != "" && on.asked != e.asked && !e.at.IsZero() && now.Sub(e.at) < doubleClick {
+		m.entered.at = now
+		return true // enter brought it up
+	}
 	dx, dy := max(c.X-last.x, last.x-c.X), max(c.Y-last.y, last.y-c.Y)
 	near := dy == 0 && (dx <= pressSlip || on.says != "" && on == last.on)
 	if m.inSettings(on) && dy == 1 && dx <= pressSlip {
@@ -73,7 +78,7 @@ func (m *Model) changedUnder(c tea.MouseClickMsg) bool {
 		m.pressed.at = now
 		return true
 	}
-	m.pressed = lastPress{at: now, x: c.X, y: c.Y, on: on}
+	m.pressed = lastPress{at: now, x: c.X, y: c.Y, on: on, enter: m.enterAnswers()}
 	return false
 }
 
@@ -100,26 +105,39 @@ const enterHeld = 750 * time.Millisecond
 // anything.
 type lastEnter struct {
 	at    time.Time // zero once another key has come
-	asked string
+	asked string    // as pressedOn has it
+	enter string    // and with where the keys are (enterAnswers)
+}
+
+// enterAnswers is askedInSettings, and the setting whose own lines have the
+// keys, where they may be on a button straight away.
+func (m *Model) enterAnswers() string {
+	asked := m.askedInSettings()
+	if p := m.settingsPage; m.placeShowing() && p.inside && m.editorNow() != nil {
+		asked += " in " + p.sel
+	}
+	return asked
 }
 
 // answersUnread reports whether the key called k does nothing: it's an enter
-// within enterHeld of the last, and it would answer a question that has come up
-// since.
+// within enterHeld of the last, or of a click, and it would answer a question
+// that has come up since.
 func (m *Model) answersUnread(k string) bool {
 	if k != "enter" {
 		m.entered = lastEnter{} // whoever moves has read it
 		return false
 	}
-	now, asked := m.now(), m.askedInSettings()
-	if p := m.settingsPage; m.placeShowing() && p.inside && m.editorNow() != nil {
-		asked += " in " + p.sel // where the keys may be on a button straight away
+	now, enter := m.now(), m.enterAnswers()
+	last := m.entered
+	if p := m.pressed; !p.keyed && p.at.After(last.at) {
+		last = lastEnter{p.at, p.on.asked, p.enter} // a click brought it up
 	}
-	if last := m.entered; asked != "" && asked != last.asked && !last.at.IsZero() && now.Sub(last.at) < enterHeld {
-		m.entered.at = now
+	if enter != "" && enter != last.enter && !last.at.IsZero() && now.Sub(last.at) < enterHeld {
+		last.at = now
+		m.entered = last
 		return true
 	}
-	m.entered = lastEnter{now, asked}
+	m.entered = lastEnter{now, m.askedInSettings(), enter}
 	return false
 }
 
@@ -221,10 +239,13 @@ func (m *Model) saysAt(x, y int) string {
 	return withoutCount(said)
 }
 
-// askedInSettings is the question that's up in Settings or the palette, or what
-// would be undone, loaded or taken out there, "" for none. A button that goes on
+// askedInSettings is the y/n question that's up, or the one in Settings or the
+// palette, or what would be undone, loaded or taken out there, "" for none. A button that goes on
 // to the next thing asks about each by its own name.
 func (m *Model) askedInSettings() string {
+	if m.mode == modeConfirm {
+		return "y/n " + m.confirm.asked + " " + m.confirm.title
+	}
 	if m.paletteUp() && m.palette.choosing != nil {
 		return "which " + m.palette.choosing.row.id()
 	}

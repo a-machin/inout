@@ -5,6 +5,7 @@ package app
 // for. What InOut used of itself is beside the setting.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -46,12 +47,45 @@ func summaryOff(f sessionFacts) string {
 	switch {
 	case !f.SummariesOff, t.Record != nil && cleanWhole(t.Record.Summary) != "":
 		return ""
-	case t.Auto != nil && cleanWhole(t.Auto.Summary) != "" && t.Auto.UpdatedAt > 0:
+	case t.Auto != nil && cleanWhole(t.Auto.Summary+t.Auto.Now) != "" && t.Auto.UpdatedAt > 0:
 		return "From " + clockTime(t.Auto.UpdatedAt, f.Now) + ". Not updated: token use is low"
 	case f.Main && t.LastPrompt == "" && t.PromptAt == 0:
 		return spend.Off + ", so it waits for your first message"
 	}
 	return "Summary off: token use is low"
+}
+
+// notUpdated starts words that t's account has, where there's no line to say why:
+// "13:30, not updated: " when InOut wrote them and off says it writes no more,
+// else "". What the session's own agent wrote is still kept up.
+func notUpdated(t protocol.TabInfo, words string, off bool, now time.Time) string {
+	if !off || words == "" || t.Auto == nil || t.Auto.UpdatedAt <= 0 {
+		return ""
+	}
+	if r := t.Record; r != nil && (words == cleanWhole(r.Summary) || words == cleanWhole(r.Now)) {
+		return ""
+	}
+	return clockTime(t.Auto.UpdatedAt, now) + ", not updated: "
+}
+
+// offLabel is notUpdated for what a main agent is doing (doingNow), which can be
+// its state in words instead.
+func (m *Model) offLabel(t protocol.TabInfo, doing string) string {
+	if a := accountOf(t); doing != a.Now && doing != a.Summary {
+		return ""
+	}
+	return notUpdated(t, doing, m.summariesOff, m.now())
+}
+
+// accountWords is what t says about itself in a line: its now line, else its
+// summary, and when they're from if they're old or no longer kept up.
+func (m *Model) accountWords(t protocol.TabInfo) string {
+	a, now := accountOf(t), m.now()
+	words, label := a.Summary, ""
+	if a.Now != "" {
+		words, label = a.Now, nowLabel(a, now)
+	}
+	return cmp.Or(notUpdated(t, words, m.summariesOff, now), label) + words
 }
 
 // openTokenUse opens Settings on the setting.

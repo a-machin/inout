@@ -22,7 +22,7 @@ func release(x, y int) tea.MouseReleaseMsg {
 // second of a double click.
 func (h *harness) clicked(x, y int) {
 	h.t.Helper()
-	h.m.pressed = lastPress{}
+	h.m.pressed, h.m.entered = lastPress{}, lastEnter{}
 	h.clickedAgain(x, y)
 }
 

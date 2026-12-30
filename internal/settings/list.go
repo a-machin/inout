@@ -233,7 +233,7 @@ var list = []Setting{
 		Find:  "memory ram slow swap ping alert notice warning low",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
 	{Name: "tokenUse", Group: "Sessions", Label: "InOut's token use", Kind: Pick, Choices: said("low", "low", "high", "high"), Applies: Now,
-		About: "What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. You can still ask for a summary. What your own sessions use doesn't change, and that's usually far more.",
+		About: "What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
 		Find:  "tokens usage plan limit allowance cost money spend cheap save credits summary summaries quota",
 		field: func(s *Settings) any { return &s.TokenUse }},
 	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent for new sessions", Kind: Text, Unset: "claude", Applies: NewTabs, DefaultIs: "`\"claude\"`",

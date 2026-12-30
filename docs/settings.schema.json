@@ -388,7 +388,7 @@
     },
     "tokenUse": {
       "default": "high",
-      "description": "What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. You can still ask for a summary. What your own sessions use doesn't change, and that's usually far more.",
+      "description": "What InOut uses of your plan by itself. On low you may not be told when a session has asked you something, and InOut doesn't write session summaries or Ask answer cards, start the weekly improvements, or send always-there projects their first message. For one summary, press r in Claude's record. What your own sessions use doesn't change, and that's usually far more.",
       "enum": [
         "low",
         "high"
