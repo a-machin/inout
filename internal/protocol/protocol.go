@@ -194,7 +194,16 @@ const (
 	// of the conversation Session, has gone. Name is the tab's, Text says so
 	// and Path is the folder it can open in instead: its repo's main folder, or
 	// the home folder. A reopen with that Path, and no AskFolder, opens it.
+	//
+	// For a git worktree, Choices are the answers there are, OpenInWorktree and
+	// OpenInMain, and the reopen has the one picked as its Choice.
+	//
+	// With no ID it answers nothing. With Open true it asks where Tab, which is
+	// asleep, opens, and an open-where has the answer. Without, that has been
+	// answered in another window.
 	TypeFolderGone = "folder-gone"
+	// TypeOpenWhere is the answer about the sleeping Tab: Choice.
+	TypeOpenWhere = "open-where"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
 	// those only, and "closed" with no Text for the last closed. Kind "recent"
@@ -1324,6 +1333,9 @@ type ProjectInfo struct {
 	Waiting  int  `json:"waiting,omitempty"`
 	// Servers are its dev servers, in its list's order.
 	Servers []ServerInfo `json:"servers,omitempty"`
+	// ServersUsedBy names the sessions in other projects that use the dev
+	// servers archiving it would stop.
+	ServersUsedBy []string `json:"serversUsedBy,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last
@@ -1722,6 +1734,13 @@ type PluginPanel struct {
 	// Dock is "below" for a strip under the terminal, "" for a float.
 	Dock string `json:"dock,omitempty"`
 }
+
+// Where a tab whose git worktree has gone opens: in the worktree, made again on
+// its branch, or in the main folder of its repo.
+const (
+	OpenInWorktree = "worktree"
+	OpenInMain     = "main"
+)
 
 // Choice is one answer a plugin's popup offers: the key that picks it and
 // its label.

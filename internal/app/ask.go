@@ -32,7 +32,7 @@ func (m *Model) askArrived(msg protocol.Message) {
 
 // dropAsks forgets the questions: a new server sends its own.
 func (m *Model) dropAsks() {
-	m.asks = nil
+	m.asks, m.whereAsked = nil, nil
 	if m.mode == modeConfirm && m.confirm.asked != "" {
 		m.mode, m.confirm = modeTab, nil
 	}
@@ -41,7 +41,14 @@ func (m *Model) dropAsks() {
 // syncAsk shows the next question when nothing else is up and A isn't in the
 // middle of typing, after every update.
 func (m *Model) syncAsk() {
-	if m.mode != modeTab || m.typing() || m.midNote() || m.midSentence() || m.link != linkUp || len(m.asks) == 0 {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
+		return
+	}
+	if m.whereAsked != nil {
+		m.syncWhere() // what he's typing goes nowhere, so there's nothing to wait for
+		return
+	}
+	if len(m.asks) == 0 || m.midSentence() {
 		return
 	}
 	q := m.asks[0]
@@ -50,15 +57,18 @@ func (m *Model) syncAsk() {
 	for _, c := range q.Choices {
 		labels[c.Key] = cleanLine(c.Label)
 	}
-	clean := func(body string) string {
-		lines := strings.Split(body, "\n")
-		for i, l := range lines {
-			lines[i] = cleanWhole(l) // never cut, or askCut couldn't tell
-		}
-		return strings.TrimSpace(strings.Join(lines, "\n"))
+	m.ask(cleanWhole(q.Name), cleanLines(q.Text), labels["y"], labels["n"], nil)
+	m.confirm.asked, m.confirm.other, m.confirm.opened = q.ID, cleanLines(q.Whole), m.now()
+}
+
+// cleanLines is body, a question's, clean on each line. It's never cut, or
+// askCut couldn't tell.
+func cleanLines(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		lines[i] = cleanWhole(l)
 	}
-	m.ask(cleanWhole(q.Name), clean(q.Text), labels["y"], labels["n"], nil)
-	m.confirm.asked, m.confirm.other, m.confirm.opened = q.ID, clean(q.Whole), m.now()
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // pauseToAnswer is what a command's question says until it takes a key.
@@ -78,6 +88,12 @@ func (m *Model) askKey(k string) {
 		m.answerAsk("y")
 	case "n", "esc":
 		m.answerAsk("n")
+	case "m":
+		if m.confirm.main == nil {
+			m.askTyped()
+			return
+		}
+		m.answerAsk("m")
 	case "v":
 		m.askOther()
 	default:
@@ -123,7 +139,17 @@ func (m *Model) answerAsk(k string) {
 		m.askOther()
 		return
 	}
-	if k == "y" && m.askCut() {
+	if (k == "y" || k == "m") && m.askCut() {
+		return
+	}
+	if c := m.confirm; c.yes != nil { // it's about a tab, and no command waits on it
+		m.mode, m.confirm = modeTab, nil
+		switch k {
+		case "y":
+			c.yes()
+		case "m":
+			c.main()
+		}
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeAsk, ID: m.confirm.asked, Choice: k})
@@ -141,8 +167,8 @@ func (m *Model) askCut() bool {
 	room := m.confirmRoom()
 	lines := strings.Count(ansi.Wrap(c.body, min(popupBodyWidth, room), ""), "\n") + 1
 	least := tabH - 5 // its edges, the gap and up to two rows of answers
-	if c.other != "" && answersWidth([]confirmAnswer{{"y", "y", c.yesLabel}, {"n", "n / esc", c.noLabel}, c.otherAnswer()}) > room {
-		least-- // and one for v
+	if all := c.answers(); answersWidth(all) > room {
+		least -= len(all) - 2 // and one for each more
 	}
 	return ansi.StringWidth(c.title) > room || lines > least
 }

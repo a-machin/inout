@@ -206,7 +206,7 @@ These follow `$INOUT_CONFIG_DIR` and `$INOUT_STATE_DIR`. Set both to temporary f
 
 The server reads every enabled plugin's manifest when it starts, and their commands, keys, panels and tools appear straight away whether or not the plugin is running. The process starts the first time something on its activation list happens: the server starting (`startup`), one of its commands or keys, one of its panels being shown, Claude calling one of its tools, or an event it lists (`event:claude/stop`). Whatever started it is held and delivered once `initialize` is done. Once started it runs until the server stops.
 
-The process is started in its folder with the server's environment, less every `INOUT_*` variable, plus:
+The process is started in its folder with the server's environment, less every `INOUT_*` variable but `INOUT_DECISIONS_DIR` (where decisions are kept, when that isn't `~/.claude/decisions`, as in a trial InOut), plus:
 
 | Variable | What |
 | --- | --- |

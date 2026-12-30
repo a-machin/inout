@@ -119,9 +119,20 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 	if len(running) > 0 {
 		says = append(says, "stops "+strings.Join(running, ", "))
 	}
+	if using := usedElsewhere(m.projectInfo(r.Project)); using != "" {
+		says = slices.Insert(says, 0, using) // first, as the line is cut at its end
+	}
 	// Leave room in the bottom bar for the y and n after it.
 	m.notice = ansi.Truncate(strings.Join(says, " · "), max(m.shellLayout().Bar.W-24, 10), "…")
 	return nil
+}
+
+// usedElsewhere is who loses a dev server when p is archived, or "".
+func usedElsewhere(p protocol.ProjectInfo) string {
+	if len(p.ServersUsedBy) == 0 {
+		return ""
+	}
+	return "stops a dev server used by " + cleanLine(strings.Join(p.ServersUsedBy, ", "))
 }
 
 // startAddAgent asks on r, the heading of a repo with no project of its own,

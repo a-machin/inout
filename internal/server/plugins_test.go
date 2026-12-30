@@ -1379,7 +1379,7 @@ func TestPopupReplaced(t *testing.T) {
 
 // listMessage is the tabs message a server of build would send for list.
 func listMessage(list []*Tab, build string) protocol.Message {
-	s := &Server{build: build, clock: time.Now, host: plugin.NewHost(plugin.Options{})}
+	s := &Server{tabs: &Tabs{}, build: build, clock: time.Now, host: plugin.NewHost(plugin.Options{})}
 	return s.tabsMessage(list)
 }
 

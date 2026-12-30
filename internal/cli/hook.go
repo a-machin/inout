@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/devservers"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/sameplace"
@@ -24,6 +26,11 @@ import (
 // hookWait is all the time inout hook gives the server: it must never hold
 // Claude up.
 const hookWait = time.Second
+
+// copyWait is all the time the hook gives the server to say whether a command
+// may start a second dev server, which leaves the rest of hookWait for the hook
+// itself.
+const copyWait = 200 * time.Millisecond
 
 // forumWait is all the time the hook gives the server for the forum posts
 // waiting for this session.
@@ -141,7 +148,8 @@ type hookAnswer struct {
 // and, when InOut started its program again, that it did; the note goes out
 // even when the server can't be reached. Before an edit what comes back can be
 // that another session has changed the same place, which never stops the edit. A command that stops programs by
-// matching their names is refused before it runs (see refusal). It always
+// matching their names is refused before it runs (see refusal), and so is one
+// that would start a dev server that's running (see secondCopy). It always
 // returns 0, gives up on the server after a second, never starts one, and
 // prints nothing else: anything on stdout changes what Claude does.
 func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
@@ -159,15 +167,22 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if err != nil {
 		return 0
 	}
-	if why := refusal(ev); why != "" {
+	why := refusal(ev)
+	if why == "" && ev.Command != "" {
+		why = secondCopy(ctx, tab, ev)
+	}
+	if why != "" {
 		writeRefusal(stdout, ev.Name, why)
 		return 0 // it never runs, so the tab doesn't show it running
 	}
 	// INOUT_RESTARTED lasts as long as Claude's environment does, so only a
 	// resume (not a /clear or compaction after it) is news.
-	restarted := ""
+	restarted, moved := "", ""
 	if ev.Name == "SessionStart" && ev.Source == "resume" {
 		restarted = env("INOUT_RESTARTED")
+		if ev.SessionID == env("INOUT_START_NOTE_FOR") { // not another it's switched to since
+			moved = env("INOUT_START_NOTE")
+		}
 	}
 	ev.Edit = editOf(ev.Input)
 	var answer hookAnswer
@@ -184,6 +199,9 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 			}
 			answer.Context += text
 		}
+	}
+	if moved != "" { // where it is now goes last, as it's what matters most
+		answer.Context = strings.TrimLeft(answer.Context+"\n\n"+moved, "\n")
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
 	if answer.Finish {
@@ -266,6 +284,31 @@ func refusal(ev claude.Event) string {
 	return "InOut stopped this before any of it ran, as it uses " + name + ". That ends every program its pattern matches, which has ended the user's own sessions. " +
 		"To stop programs you started, list them (ps -axo pid,command), check each one is running from your own folder, and stop those with kill and their process ids. Don't give kill whatever a pattern finds without looking at it first. " +
 		"Turning this off (stopPkill in InOut's settings) is for the user to do, not you."
+}
+
+// secondCopy is why Claude may not run the command in ev when it would start
+// another copy of a dev server that's running, "" when it wouldn't or that
+// can't be told in time. The command stays here: the server says what runs, and
+// it's compared with that.
+func secondCopy(ctx context.Context, tab string, ev claude.Event) string {
+	var known []devservers.Known
+	asking, stop := context.WithTimeout(ctx, copyWait)
+	defer stop()
+	if err := call(asking, "dev-running", tab, nil, &known); err != nil || len(known) == 0 {
+		return ""
+	}
+	name, dir := devservers.Typed(ev.Command, ev.Cwd, known)
+	if name == "" {
+		return ""
+	}
+	// Nothing else is asked of the server when it's refused, so this has the rest
+	// of the hook's time.
+	var said devReply
+	if err := call(ctx, "dev-copy", tab, devArgs{Name: name, Cwd: dir}, &said); err != nil && ctx.Err() != nil {
+		// It was running a moment ago, and only the words are missing.
+		return fmt.Sprintf("Not run: %s is running already. `inout dev` says where. To run both: `env %s=1 <command>`.", name, devservers.OwnCopy)
+	}
+	return said.Text
 }
 
 // writeRefusal prints Claude Code's hook output that stops a tool call, with

@@ -862,6 +862,9 @@ func (s *Server) carryOnFinished(t *Tab) error {
 		return s.typeCarryOn(t, finishRests)
 	}
 	id := t.Record.ID
+	if s.asksWhere(id) {
+		return s.whyAsleep(id) // theirs to open first
+	}
 	_, _, err := s.queueDelivery(id, delivery{Plugin: "inout", ID: newID(), Text: carryOnText, Session: currentSession(t.Record), Visible: true, At: time.Now()})
 	if err == nil {
 		s.feed(id)

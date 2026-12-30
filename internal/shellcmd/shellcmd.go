@@ -66,10 +66,11 @@ const onFound = "kill on whatever pgrep, pidof or a search of ps finds"
 const byName = "\x00"
 
 // command is a simple command: its words, with their quotes taken off, and
-// what is piped into it.
+// what is piped into it. brackets is how many ( ) it's in.
 type command struct {
-	words []string
-	fed   found
+	words    []string
+	fed      found
+	brackets int
 }
 
 // found is what a pipeline has in it so far.
@@ -126,26 +127,41 @@ func givenIDs(args []string) bool {
 // it, such as sudo, and its arguments. xargs is whether it gets more of them
 // from what it's fed.
 func program(words []string) (name string, args []string, xargs bool) {
+	words, _, xargs = past(words)
+	if len(words) == 0 {
+		return "", nil, xargs
+	}
+	return path.Base(words[0]), words[1:], xargs
+}
+
+// past is words from the program they run, and the variables set for it on the
+// way there. xargs is as program's.
+func past(words []string) (rest, set []string, xargs bool) {
 	for len(words) > 0 {
-		if slices.Contains(before, words[0]) || assignment.MatchString(words[0]) {
+		if assignment.MatchString(words[0]) {
+			set = append(set, words[0])
 			words = words[1:]
 			continue
 		}
-		name, args = path.Base(words[0]), words[1:]
+		if slices.Contains(before, words[0]) {
+			words = words[1:]
+			continue
+		}
+		name, args := path.Base(words[0]), words[1:]
 		if words[0] == "function" && len(args) > 0 {
 			words = args[1:] // its name
 			continue
 		}
 		takes, starts := starters[name]
 		if !starts || name == "command" && len(args) > 0 && (args[0] == "-v" || args[0] == "-V") { // says where it is
-			return name, args, xargs
+			return words, set, xargs
 		}
 		xargs = xargs || name == "xargs"
 		if words = afterOptions(args, takes); strings.HasSuffix(name, "timeout") && len(words) > 0 {
 			words = words[1:] // how long
 		}
 	}
-	return "", nil, xargs
+	return nil, set, xargs
 }
 
 // runs is what the simple command c uses to stop programs by name.
@@ -242,6 +258,7 @@ type lexer struct {
 	open      int  // the ( read here that no ) has closed
 	piped     bool // the next command is fed by the last
 	last      found
+	defines   bool // it defines a function
 	finds     bool // a pipeline in it finds programs by name
 
 	words   []string
@@ -317,7 +334,7 @@ func (l *lexer) keyword(w string) {
 func (l *lexer) endCommand() {
 	l.endWord()
 	l.skip, l.docNext, l.test = false, false, false
-	c := command{words: l.words}
+	c := command{words: l.words, brackets: l.open}
 	if len(c.words) > 0 {
 		if l.piped {
 			c.fed = l.last
@@ -387,6 +404,7 @@ func (l *lexer) read() {
 			l.addByte(c)
 		case l.started && l.peek("()"):
 			// A function's name. What it does is read as if it were run.
+			l.defines = true
 			l.at += 2
 			l.word.Reset()
 			l.started = false
@@ -418,13 +436,13 @@ func (l *lexer) read() {
 			l.endCommand()
 			l.piped = true
 		case strings.IndexByte(";&()", c) >= 0:
+			l.at++
+			l.endCommand()
 			if c == '(' {
 				l.open++
 			} else if c == ')' {
 				l.open--
 			}
-			l.at++
-			l.endCommand()
 		default:
 			l.at++
 			l.addByte(c)

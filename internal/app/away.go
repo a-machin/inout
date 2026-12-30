@@ -433,7 +433,11 @@ func (p *awayPage) archive(m *Model, r awayRow) {
 	if !ok {
 		return
 	}
-	m.ask("Archive "+cleanWhole(pr.Name)+"?", "Its sessions and shells close. Its forum, board and notes are kept, and it can be restored.", "archive", "keep it", func() tea.Cmd {
+	using := usedElsewhere(m.projectInfo(pr.ID))
+	if using != "" {
+		using = "It " + using + ". "
+	}
+	m.ask("Archive "+cleanWhole(pr.Name)+"?", using+"Its sessions and shells close. Its forum, board and notes are kept, and it can be restored.", "archive", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: pr.ID})
 		return nil
 	})

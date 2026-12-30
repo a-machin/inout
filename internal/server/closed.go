@@ -153,6 +153,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, ClosingAnswers: r.ClosingAnswers,
 		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
+		Worktree: r.Worktree, StartNote: r.StartNote,
 	}
 }
 
@@ -251,19 +252,50 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	return ts.reopen(id, index, focused, false, false)
+	return ts.reopen(id, index, focused, false, whereItWas)
 }
 
 // goneFolder is why a tab isn't reopened by a caller that asks first: its
 // folder, Was, has gone. Dir is where it can open instead (see insteadOf).
-type goneFolder struct{ Tab, Name, Was, Dir string }
+type goneFolder struct {
+	Tab, Name, Was, Dir string
+	Tree                *treeState // of the worktree it was, nil when it wasn't one
+}
 
-func (e *goneFolder) Error() string { return tildePath(e.Was, os.Getenv("HOME")) + " has gone" }
+// question asks the user where it opens.
+func (e *goneFolder) question() protocol.Message {
+	m := protocol.Message{Type: protocol.TypeFolderGone, Tab: e.Tab, Name: e.Name, Text: e.offer(), Path: e.Dir}
+	if e.Tree != nil {
+		m.Choices = []protocol.Choice{{Key: protocol.OpenInMain, Label: "open it in the main folder"}}
+		if e.Tree.back {
+			m.Choices = slices.Insert(m.Choices, 0, protocol.Choice{Key: protocol.OpenInWorktree, Label: "make the worktree again"})
+		}
+	}
+	return m
+}
+
+func (e *goneFolder) Error() string {
+	was := tildePath(e.Was, os.Getenv("HOME"))
+	if e.Tree != nil {
+		return "The worktree " + was + " has gone" // its folder may not have
+	}
+	return was + " has gone"
+}
 
 // offer says where it can open instead.
 func (e *goneFolder) offer() string {
 	to := inFolder(e.Dir)
-	if to != yourHome {
+	switch {
+	case e.Tree != nil:
+		to += ", the main folder of its repo"
+		if e.Tree.main != "" {
+			to += ", which is on " + e.Tree.main
+		}
+		if e.Tree.back {
+			return e.Error() + ".\n" + e.Tree.said + "\nOr it can open in " + to + "."
+		}
+		return e.Error() + ".\n" + e.Tree.said + "\nIt can open in " + to + "."
+	case to != yourHome:
 		to += ", the main folder of its repo"
 	}
 	return e.Error() + ". It can open in " + to + "."
@@ -281,10 +313,15 @@ func inFolder(dir string) string {
 
 // insteadOf is where closed tab rec opens when its folder has gone: its repo's
 // main folder, for one that was in a worktree or a folder inside it, else the
-// home folder. gone is false while its folder is there.
+// home folder. One in a worktree that's still there opens at the top of that.
+// gone is false while its folder is there.
 func insteadOf(rec store.TabRecord) (dir string, gone bool) {
-	if rec.Cwd == "" || isFolder(rec.Cwd) {
+	w, treeGone := goneTree(rec)
+	switch {
+	case rec.Cwd == "" || !treeGone && isFolder(rec.Cwd):
 		return rec.Cwd, false
+	case !treeGone && w.Dir != "" && isFolder(w.Dir):
+		return w.Dir, true // only the folder in it has gone
 	}
 	if rec.Repo != "" && isFolder(rec.Repo) {
 		return rec.Repo, true
@@ -292,10 +329,47 @@ func insteadOf(rec store.TabRecord) (dir string, gone bool) {
 	return usableDir(rec.Cwd), true
 }
 
+// openWhere is where a tab whose folder has gone opens.
+type openWhere string
+
+const (
+	// whereItWas is nobody having said: its repo's main folder or the home
+	// folder, but not for a session whose worktree has gone.
+	whereItWas openWhere = ""
+	// whereAsked has it stay closed, with a goneFolder for the error.
+	whereAsked  openWhere = "ask"
+	whereInMain openWhere = protocol.OpenInMain
+	whereInTree openWhere = protocol.OpenInWorktree // made again
+)
+
+// settle is rec in the folder it opens in, and the one it was in when that has
+// gone.
+func (ts *Tabs) settle(rec store.TabRecord, where openWhere) (_ store.TabRecord, moved string, err error) {
+	dir, gone := insteadOf(rec)
+	_, tree := goneTree(rec)
+	switch {
+	case !gone:
+		return rec, "", nil
+	case where == whereAsked:
+		return rec, "", ts.whereGone(rec, dir)
+	case where == whereInTree && tree:
+		ts.treeMu.Lock()
+		defer ts.treeMu.Unlock()
+		made, err := ts.remakeTree(rec, nil)
+		return made, "", err
+	case ts.stranded(rec):
+		if where != whereInMain {
+			return rec, "", errUsersToOpen
+		}
+		return inMainFolder(rec, dir), rec.Cwd, nil
+	}
+	moved, rec.Cwd = rec.Cwd, dir
+	return rec, moved, nil
+}
+
 // reopen is Reopen, with retry for the second try of a Claude whose resume
-// failed. With ask, a tab whose folder has gone stays closed, and the error is
-// a goneFolder.
-func (ts *Tabs) reopen(id string, index int, focused string, retry, ask bool) (Reopened, error) {
+// failed, and where for one whose folder has gone.
+func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where openWhere) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -370,12 +444,10 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry, ask bool) (R
 		}
 	}
 	got := Reopened{Was: c.Record.ID}
-	if dir, gone := insteadOf(c.Record); gone {
-		if ask {
-			back = true
-			return Reopened{}, &goneFolder{c.Record.ID, tabTitle(c.Record), c.Record.Cwd, dir}
-		}
-		got.Moved, c.Record.Cwd = c.Record.Cwd, dir
+	var err error
+	if c.Record, got.Moved, err = ts.settle(c.Record, where); err != nil {
+		back = true
+		return Reopened{}, err
 	}
 	rec, _ := ts.restored(c.Record)
 	rec.ID, rec.Order = newID(), 0
@@ -560,16 +632,24 @@ func (s *Server) closedTabsChanged() {
 func (c *client) reopen(m protocol.Message) {
 	var got Reopened
 	var err error
+	where := openWhere(m.Choice)
+	switch {
+	case m.AskFolder:
+		where = whereAsked
+	case where == "" && m.Path != "":
+		where = whereInMain // a window of another build
+	}
 	if m.Session != "" {
-		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), m.AskFolder)
+		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), where)
 	} else {
-		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, m.AskFolder)
+		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, where)
 	}
 	var gone *goneFolder
 	switch {
 	case errors.As(err, &gone):
-		c.send(protocol.Message{Type: protocol.TypeFolderGone, ID: m.ID, Tab: gone.Tab, Session: m.Session,
-			Name: gone.Name, Text: gone.offer(), Path: gone.Dir})
+		q := gone.question()
+		q.ID, q.Session = m.ID, m.Session
+		c.send(q)
 		return
 	case errors.Is(err, errNoClosed):
 		c.fail(m.ID, err.Error())

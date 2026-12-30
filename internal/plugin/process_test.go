@@ -70,6 +70,7 @@ func setVar[T any](t *testing.T, v *T, to T) {
 func TestStartInitialises(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", "/tmp/not-for-plugins.sock")
 	t.Setenv("INOUT_TAB_ID", "0123456789abcdef")
+	t.Setenv("INOUT_DECISIONS_DIR", "/tmp/a-trials/decisions") // so a trial's plugin leaves the user's alone
 	l, msgs := fakeLaunch(t, map[string]any{"subscribe": []string{"tab/closed"}})
 	l.Manifest.Run.Env = map[string]string{"FAKE_RUN_ENV": "from-manifest"}
 	l.Init = InitParams{
@@ -116,6 +117,7 @@ func TestStartInitialises(t *testing.T) {
 	}
 	wantEnv := []string{
 		"FAKE_RUN_ENV=from-manifest",
+		"INOUT_DECISIONS_DIR=/tmp/a-trials/decisions",
 		"INOUT_PLUGIN_API=1",
 		"INOUT_PLUGIN_DATA=" + l.DataDir,
 		"INOUT_PLUGIN_DIR=" + l.Manifest.Dir,

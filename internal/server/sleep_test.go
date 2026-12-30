@@ -993,13 +993,15 @@ func dropWhileEnding(t *testing.T, ts *Tabs, id string) {
 	t.Cleanup(func() { nc.Close() })
 }
 
-// One asleep whose worktree has gone wakes in the repo's main folder, and says
-// so: it can wake for a forum post, with nobody there to ask.
+// One asleep whose folder has gone, one inside its repo's main folder, wakes in
+// that, and says so: it's on the same branch there. See
+// TestNothingWakesASessionWhoseWorktreeHasGone for a worktree.
 func TestWakingInTheMainFolder(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
 	wakesInto(t, drawBox+"; exec cat")
 	srv.sleepIdle(later2h())
-	repo, gone := goneWorktree(t, t.TempDir())
+	repo, _ := goneWorktree(t, t.TempDir())
+	gone := filepath.Join(repo, "kiln-fix")
 	ts.update(id, func(r *store.TabRecord) bool { r.Cwd, r.Repo = gone, repo; return true })
 	c := pipeClient(t, srv)
 	c.hello()

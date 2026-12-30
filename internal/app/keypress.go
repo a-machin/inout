@@ -823,6 +823,11 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 		c := m.confirm
 		m.mode, m.confirm = modeTab, nil
 		return c.yes()
+	case "m":
+		if c := m.confirm; c.main != nil {
+			m.mode, m.confirm = modeTab, nil
+			return c.main()
+		}
 	case "n", "esc":
 		m.mode, m.confirm = modeTab, nil
 	}
