@@ -271,52 +271,42 @@ func (s *Server) warningsIn(list []machine.Process) map[string]warning {
 
 // programName is what args start, for a line that others may see and that may
 // be kept: the program, and the script's name when that's a shell or the like.
-// Everything else could hold a secret, so it's left out, and "" is given when
-// where the name is can't be told.
+// Everything else could hold a secret, so it's left out. It's "" when a Claude
+// ran more than one simple command, as which of them it is can't be told.
 func programName(args []string) string {
-	text, evaled := claudesCommand(args)
 	words := args
-	if evaled {
-		// The first part that does more than set up for the next. With a quote
-		// or the like in there the parts can't be told apart.
-		parts := []string{text}
-		if !strings.ContainsAny(text, "\"'`\\$(){}") {
-			parts = strings.FieldsFunc(text, func(r rune) bool { return r == ';' || r == '&' || r == '|' || r == '\n' })
+	if text, evaled := claudesCommand(args); evaled {
+		text = strings.TrimSuffix(strings.TrimSpace(noRedirects.Replace(text)), "&")
+		text = goesFirst.ReplaceAllString(text, "")
+		if strings.ContainsAny(text, ";&|\n") {
+			return ""
 		}
-		words = nil
-		for _, part := range parts {
-			words = strings.Fields(part)
-			for len(words) > 0 && setsVariable.MatchString(words[0]) {
-				if _, value, _ := strings.Cut(words[0], "="); strings.ContainsAny(value, "\"'`\\$(){}") {
-					return "" // where the value ends can't be told
-				}
-				words = words[1:]
-			}
-			if len(words) > 0 && !setsUp[words[0]] {
-				break
-			}
-			words = nil
+		words = strings.Fields(text)
+		for len(words) > 0 && setsVariable.MatchString(words[0]) {
+			words = words[1:]
 		}
 	}
-	if len(words) == 0 {
+	// Each word is looked at whole: the end of one that isn't plainly a path
+	// could be anything.
+	if len(words) == 0 || !plainPath.MatchString(words[0]) {
 		return ""
 	}
 	name := filepath.Base(words[0])
-	if !plainName.MatchString(name) || strings.Contains(words[0], "://") {
-		return ""
-	}
 	if runs := strings.TrimRight(strings.ToLower(name), "0123456789."); runsScripts[runs] && len(words) > 1 {
-		if script := filepath.Base(words[1]); plainName.MatchString(script) && !strings.HasPrefix(words[1], "-") {
-			name += " " + script
+		if script := words[1]; plainPath.MatchString(script) && !strings.HasPrefix(script, "-") {
+			name += " " + filepath.Base(script)
 		}
 	}
 	return ansi.Truncate(name, 40, "…")
 }
 
 var (
-	setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	plainName    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	setsUp       = map[string]bool{"cd": true, "export": true, "set": true, "unset": true, "source": true, ".": true}
+	noRedirects = strings.NewReplacer("2>&1", " ", ">&2", " ", "&>", ">")
+	goesFirst   = regexp.MustCompile(`^cd [A-Za-z0-9._/~-]+ *&& *`)
+	// setsVariable is a whole word that sets one: with a quote or the like in
+	// it, where the value ends can't be told.
+	setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9._/~:@%+,=-]*$`)
+	plainPath    = regexp.MustCompile(`^[A-Za-z0-9._/~-]+$`)
 	runsScripts  = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true,
 		"python": true, "node": true, "ruby": true, "perl": true}
 )
