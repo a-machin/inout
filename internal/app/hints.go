@@ -48,7 +48,7 @@ func (m *Model) barHints() []Hint {
 	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {
 		return append([]Hint{{Key: m.rowKey(keys.Return), Label: "back to comparing", Action: keys.Return, Spare: true}}, hs...)
 	}
-	if moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+	if moded || m.shell.float != nil || !m.saysWayBack() {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)

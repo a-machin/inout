@@ -435,6 +435,12 @@ type Model struct {
 
 	reviewFrom string    // where going to what needs A started, "" for nowhere
 	goesBack   *goesPage // the page A went to a go from, nil for none
+	// reviewOn is the tab that took the user to, or one they've gone on to since,
+	// reviewMoves how often they have, and reviewAt when it took them: the bottom
+	// bar doesn't say the way back for ever (saysWayBack).
+	reviewOn    string
+	reviewMoves int
+	reviewAt    time.Time
 
 	spun int // frames the working mark has turned
 
@@ -555,6 +561,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.selectionMoved()
 		if m.reviewFrom != "" && m.here() == m.reviewFrom {
 			m.reviewFrom = "" // back by some other way
+		}
+		if on := m.Selection().Tab; m.reviewFrom != "" && on != m.reviewOn { // a float over it is no move
+			m.reviewOn = on
+			m.reviewMoves++
 		}
 		m.noteVisit()
 		m.noteProject()
