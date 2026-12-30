@@ -310,6 +310,35 @@ func TestLowLeavesARunTheUserStarted(t *testing.T) {
 	}
 }
 
+// One cut off by low as it starts isn't tried again, nor said to be, even when
+// it's high again at once.
+func TestLowAndHighAgainAsARunStartsMakesUpForNothing(t *testing.T) {
+	w := newWorld(t)
+	w.Spend = spend.New(spend.High)
+	opens := 0
+	w.Open = func(Opening) (improve.Session, error) {
+		opens++
+		w.Spend.Set(spend.Low)
+		w.Spend.Set(spend.High)
+		return improve.Session{}, errors.New("stopped")
+	}
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	w.pass(3 * time.Minute)
+	w.now = at(t, "UTC", "2026-12-22 10:00")
+	w.tick()
+	if opens != 1 {
+		t.Errorf("it was started %d times", opens)
+	}
+	if r := w.run("2026-W52"); r.State != improve.Failed || r.Error != improve.StoppedByLow {
+		t.Errorf("the run is %s, %q", r.State, r.Error)
+	}
+	if said := strings.Join(w.said, "\n"); strings.Contains(said, "again") {
+		t.Errorf("it promised another try: %q", said)
+	}
+}
+
 // Token use put back to high while InOut was closed makes up for nothing.
 func TestARunLowSkippedStaysSkippedAfterARestart(t *testing.T) {
 	w := newWorld(t)

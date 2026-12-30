@@ -900,6 +900,9 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	k := msg.String()
 	before := p.input.Value()
 	res := m.paletteResults()
+	if p.choosing != nil && k != "enter" {
+		p.choosing.at = time.Time{} // whoever moves has read them
+	}
 	switch {
 	case p.choosing != nil && (k == openOnlyKey || k == closedOnlyKey || k == typedKey || k == "tab" || k == "shift+tab"):
 	case k == openOnlyKey:
@@ -932,6 +935,9 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		switch p.input.Feed(k, msg.Text) {
 		case Accepted:
+			if p.choosing.tooSoon(m.now()) {
+				return true, nil
+			}
 			return true, m.paletteAccept(res)
 		case Cancelled:
 			if p.choosing != nil {

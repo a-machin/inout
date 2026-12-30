@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/setupfile"
 	"github.com/AaronMachin/inout/internal/setups"
 )
@@ -193,6 +194,40 @@ func TestUndoASetup(t *testing.T) {
 	}
 	if h.m.set.Motion != "on" {
 		t.Error("the window didn't take it")
+	}
+}
+
+// What an undo lists of what was here never has a password, one that only its
+// setting's name gives away included.
+func TestUndoingASetupSaysNoPassword(t *testing.T) {
+	const was = `{"motion":"on","edit":["env","NOTES_TOKEN=Madeup-1","vi"],"shell":"PGPASS=Madeup-2 zsh",` +
+		`"standingProjects":[{"name":"Garden","prompt":"The password: Madeup-3"}],"plugins":{"tally":{"token":"madeup"}}}`
+	h, path, home := setupHarness(t, was)
+	h.m.computer.Declared = func() settings.PluginSettings {
+		return settings.PluginSettings{"plugins.tally.token": {Type: "string", Runs: true}}
+	}
+	putFile(t, filepath.Join(home, "s.json"), `{"inoutSetup":1,"settings":{"motion":"off","edit":["vi"],"shell":"zsh",`+
+		`"standingProjects":[{"name":"Garden"}],"plugins":{"tally":{"token":"other"}}}}`)
+	h.palettePick("load a setup")
+	typeText(h, "~/s.json")
+	h.press("enter", "end", "y")
+	if fileValue(t, path, "motion") != `"off"` {
+		t.Fatalf("not loaded:\n%s", h.setupRoom())
+	}
+	h.palettePick("undo the last setup")
+	e := h.m.setupUp()
+	said := h.setupRoom()
+	for !e.seen {
+		h.press("pgdown")
+		said += h.setupRoom()
+	}
+	for _, want := range []string{"Animation: off → on", "Garden", "Plugin tally", setupfile.NotSaid[:9]} {
+		if !strings.Contains(said, want) {
+			t.Errorf("%q isn't listed, so this tests nothing:\n%s", want, said)
+		}
+	}
+	if strings.Contains(strings.ToLower(said), "madeup") {
+		t.Errorf("a password is said:\n%s", said)
 	}
 }
 
