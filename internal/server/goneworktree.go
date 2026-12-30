@@ -124,34 +124,69 @@ func isTree(dir string) bool {
 	if record == "" {
 		return false // there's nothing of use in its .git
 	}
-	why, _ := os.ReadFile(filepath.Join(record, "locked"))
-	return strings.TrimSpace(string(why)) != "initializing" // what git has there until it's done
+	why, err := os.ReadFile(filepath.Join(record, "locked"))
+	if err != nil {
+		return true
+	}
+	// Git has it locked, saying so in the user's language, until it's done, and
+	// writes the index when the files are all there.
+	_, err = os.Lstat(filepath.Join(record, "index"))
+	return err == nil && strings.TrimSpace(string(why)) != "initializing"
 }
 
-// making is the worktrees git is making again, whose folders fill up as it goes.
+// making is the folders git is filling, each with whether it was told to stop
+// and hasn't.
 var making struct {
 	sync.Mutex
-	dirs []string
+	dirs map[string]bool
 }
 
-// markMaking has dir be one of those until done is called.
-func markMaking(dir string) (done func()) {
-	making.Lock()
-	defer making.Unlock()
-	making.dirs = append(making.dirs, dir)
-	return func() {
+// markMaking has dir be one of those until over is called. When ended, git
+// having ended, isn't closed by then, it stays one until that is.
+func markMaking(dir string) (over func(ended <-chan struct{})) {
+	set := func(there, late bool) {
 		making.Lock()
 		defer making.Unlock()
-		i := slices.Index(making.dirs, dir)
-		making.dirs = slices.Delete(making.dirs, i, i+1)
+		if !there {
+			delete(making.dirs, dir)
+			return
+		}
+		if making.dirs == nil {
+			making.dirs = map[string]bool{}
+		}
+		making.dirs[dir] = late
+	}
+	set(true, false)
+	return func(ended <-chan struct{}) {
+		select {
+		case <-ended:
+			set(false, false)
+		default:
+			set(true, true)
+			go func() {
+				<-ended
+				set(false, false)
+			}()
+		}
 	}
 }
 
 // beingMade reports whether path is in one of those.
-func beingMade(path string) bool {
+func beingMade(path string) bool { return inMaking(path, false) }
+
+// wontStop reports whether path is in one that git was told to stop filling and
+// hasn't.
+func wontStop(path string) bool { return inMaking(path, true) }
+
+func inMaking(path string, late bool) bool {
 	making.Lock()
 	defer making.Unlock()
-	return slices.ContainsFunc(making.dirs, func(dir string) bool { return under(path, dir) })
+	for dir, is := range making.dirs {
+		if (is || !late) && under(path, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // stranded reports whether r is a session that would carry on its conversation
@@ -284,6 +319,8 @@ func treeNow(repo string, w store.Worktree, last string, older bool) treeState {
 	left, err := os.ReadDir(st.dir)
 	up := filepath.Dir(st.dir)
 	switch {
+	case wontStop(st.dir):
+		st.said = "Git was making it again, was told to stop and hasn't stopped yet, so InOut can't make it now."
 	case len(left) > 0:
 		st.said = "That folder is there with other files in it, so the worktree can't be made again over them."
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
@@ -302,7 +339,7 @@ func treeNow(repo string, w store.Worktree, last string, older bool) treeState {
 			break
 		}
 		st.back = true
-		st.said = "Git still has it " + st.on() + ", with what was staged, so the worktree can be made again. Changes that weren't staged won't come back. If you moved it, don't: that breaks the one you moved. Run git worktree repair in that one instead."
+		st.said = "Git still has it " + st.on() + ", with what was staged, so the worktree can be made again. Changes that weren't staged won't come back. If you moved it, or it's on a disk that isn't connected, don't: that breaks the one you have. In one you moved, run git worktree repair instead."
 	case st.branch == "":
 		st.said = "It wasn't on a branch, or InOut doesn't know which, so it can't make the worktree again."
 	default:
@@ -312,7 +349,27 @@ func treeNow(repo string, w store.Worktree, last string, older bool) treeState {
 		}
 		st.back, st.said = true, "Its branch "+st.branch+" is still there, so the worktree can be made again. What wasn't committed won't come back."
 	}
+	for _, dir := range leftBeside(st.dir) {
+		st.said += " InOut stopped part way through making it before and left " + tildePath(dir, os.Getenv("HOME")) + ", which you can delete."
+	}
 	return st
+}
+
+// besideIt is what's after a worktree's name in that of the folder it's filled
+// in.
+const besideIt = "-being-made-"
+
+// leftBeside is the folders an InOut that ended was filling for the worktree at
+// dir.
+func leftBeside(dir string) (left []string) {
+	up := filepath.Dir(dir)
+	in, _ := os.ReadDir(up)
+	for _, e := range in {
+		if at := filepath.Join(up, e.Name()); e.IsDir() && strings.HasPrefix(e.Name(), filepath.Base(dir)+besideIt) && !beingMade(at) {
+			left = append(left, at)
+		}
+	}
+	return left
 }
 
 // on is where the worktree's commits are, in words.
@@ -373,14 +430,17 @@ func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (sto
 		return rec, errors.New(st.said)
 	}
 	w.Dir = st.dir
-	defer markMaking(w.Dir)()
+	over, ended := markMaking(w.Dir), atOnce()
+	defer func() { over(ended) }()
 	lost := "What was committed is there. Anything that wasn't, and files git ignores, are not"
 	var err error
 	if st.listed {
 		err = st.refill()
 		lost = "What was committed or staged is there. Other changes, files git ignores and submodules' files are not"
 	} else {
-		err = runGit(exec.Command("git", "-C", rec.Repo, "worktree", "add", w.Dir, st.branch))
+		cmd := exec.Command("git", "-C", rec.Repo, "worktree", "add", w.Dir, st.branch)
+		cmd.Env = gitEnv()
+		ended, err = runGit(cmd)
 		if err != nil && isTree(w.Dir) {
 			err = nil // it's there: only a hook of the user's failed
 		}
@@ -407,15 +467,32 @@ func (ts *Tabs) remakeTree(rec store.TabRecord, keep func(store.TabRecord)) (sto
 // afresh would lose all of those. It's filled beside its place and moved there
 // once it's whole, so one that's part filled is never taken for it.
 func (st treeState) refill() error {
-	dir := st.dir + "-being-made-" + newID()
+	new, err := st.told()
+	if err != nil {
+		return errors.New("git can't read what it has of it")
+	}
+	dir, ended := st.dir+besideIt+newID(), atOnce()
 	if err := os.Mkdir(dir, 0o777); err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir) // it's only there when this failed
+	over := markMaking(dir)
+	defer func() {
+		over(ended)
+		tidy := func() { <-ended; os.RemoveAll(dir) } // it's only there when this failed
+		select {
+		case <-ended:
+			tidy()
+		default:
+			go tidy()
+		}
+	}()
 	cmd := exec.Command("git", "checkout-index", "--all")
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_DIR="+st.record, "GIT_WORK_TREE="+dir)
-	if err := runGit(cmd); err != nil {
+	cmd.Dir, cmd.Env = dir, append(gitEnv(), "GIT_DIR="+st.record, "GIT_WORK_TREE="+dir)
+	if ended, err = runGit(cmd); err != nil {
 		return err
+	}
+	for _, name := range new {
+		os.Remove(filepath.Join(dir, name)) // empty, and git would take that for what it had
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+st.record+"\n"), 0o666); err != nil {
 		return err
@@ -424,6 +501,32 @@ func (st treeState) refill() error {
 		return errors.New("the folder is back")
 	}
 	return os.Rename(dir, st.dir) // which refuses one with anything in it
+}
+
+// told is the files git was only told of (git add -N): it has their names and
+// not what was in them. They're those it lists one way counting that and
+// another way not.
+func (st treeState) told() ([]string, error) {
+	in := func(how string) (map[string]string, error) {
+		out, err := gitSays(context.Background(), filepath.Dir(st.record), "--git-dir="+st.record, "--work-tree=.", "diff", "--cached", "--name-status", "--no-renames", "-z", how)
+		did := map[string]string{}
+		for words := strings.Split(out, "\x00"); len(words) > 1; words = words[2:] {
+			did[words[1]] = words[0]
+		}
+		return did, err
+	}
+	with, err := in("--ita-visible-in-index")
+	if err != nil {
+		return nil, err
+	}
+	without, err := in("--ita-invisible-in-index")
+	var names []string
+	for name, did := range with {
+		if without[name] != did {
+			names = append(names, name)
+		}
+	}
+	return names, err
 }
 
 // unfit is why the worktree can't be filled from what git has of it, "" when it
@@ -452,47 +555,112 @@ func (st treeState) unfit(repo string) string {
 	if err != nil {
 		return "Its branch " + st.branch + " has gone too."
 	}
-	if strings.TrimSpace(tip) != lastAt(st.record) {
+	at := lastAt(st.record)
+	switch {
+	case at == "":
+		return "InOut can't tell whether its branch " + st.branch + " has moved on since, as git no longer has the log of it" + cant
+	case rebasedIn(filepath.Dir(filepath.Dir(st.record)), st.branch):
+		return "Its branch " + st.branch + " is being rebased in another folder" + cant
+	case strings.TrimSpace(tip) != at:
 		return "Its branch " + st.branch + " has moved on since, and what git has of the worktree hasn't" + cant
 	}
 	return ""
 }
 
 // lastAt is the commit the checkout git keeps in record was last on, by its log
-// of that, "" when it has none.
+// of that, "" when it has none. Its branch being given another name is in there
+// too, with the commit that's on then, which the checkout may never have had.
 func lastAt(record string) string {
 	b, _ := os.ReadFile(filepath.Join(record, "logs", "HEAD"))
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if f := strings.Fields(lines[len(lines)-1]); len(f) > 1 {
-		return f[1] // after the one it was on before
+	for _, l := range slices.Backward(lines) {
+		who, what, _ := strings.Cut(l, "\t")
+		if f := strings.Fields(who); len(f) > 1 && !strings.HasPrefix(what, "Branch: renamed ") {
+			return f[1] // after the one it was on before
+		}
 	}
 	return ""
 }
 
+// rebasedIn reports whether branch is part way through a rebase in a checkout of
+// the repo whose .git is common. Git lists one as on no branch until it's done.
+func rebasedIn(common, branch string) bool {
+	in := []string{common}
+	records, _ := os.ReadDir(filepath.Join(common, "worktrees"))
+	for _, r := range records {
+		in = append(in, filepath.Join(common, "worktrees", r.Name()))
+	}
+	for _, dir := range in {
+		for _, how := range []string{"rebase-merge", "rebase-apply"} {
+			if b, _ := os.ReadFile(filepath.Join(dir, how, "head-name")); strings.TrimSpace(string(b)) == "refs/heads/"+branch {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// gitEnv is what InOut was started with, without what points git at some other
+// repo, index or objects, as it has when a git hook or alias started it.
+func gitEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		switch name {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX":
+			return true
+		}
+		return false
+	})
+}
+
+// atOnce is ended for a command that never ran.
+func atOnce() <-chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
+}
+
+// gitGrace is how long git gets to stop once it has been told to: longer than
+// what a hook of the user's started can hold its output for once git has.
+var gitGrace = 10 * time.Second
+
 // runGit runs cmd, a git command that can take a while. An error is what git
-// said.
-func runGit(cmd *exec.Cmd) error {
+// said. One that was told to stop and won't isn't waited for: ended is closed
+// once cmd has.
+func runGit(cmd *exec.Cmd) (ended <-chan struct{}, err error) {
 	defer perflog.Ran("git")()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
-		return err
+		return atOnce(), err
 	}
-	late := time.AfterFunc(worktreeWait, func() { cmd.Process.Signal(syscall.SIGTERM) }) // git takes away what add had half made
-	err := cmd.Wait()
-	switch {
-	case !late.Stop():
-		return fmt.Errorf("git took longer than %v, so it was stopped", worktreeWait)
+	done := make(chan struct{})
+	var failed error
+	go func() {
+		failed = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(worktreeWait):
+		cmd.Process.Signal(syscall.SIGTERM) // git takes away what add had half made
+		select {
+		case <-done:
+		case <-time.After(gitGrace):
+		}
+		return done, fmt.Errorf("git took longer than %v, so it was told to stop", worktreeWait)
+	}
+	switch err = failed; {
 	case errors.Is(err, exec.ErrWaitDelay):
-		return nil // it's done, and something a hook of theirs started has its output
+		return done, nil // it's done, and something a hook of theirs started has its output
 	case err != nil:
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 		if said := strings.TrimPrefix(lines[len(lines)-1], "fatal: "); said != "" {
-			return errors.New("git says: " + said)
+			return done, errors.New("git says: " + said)
 		}
 	}
-	return err
+	return done, err
 }
 
 // recordOf is where git keeps what it has of the worktree at dir, in the repo
@@ -586,7 +754,7 @@ func (s *Server) asksWhere(id string) bool {
 // goroutine of its own.
 func (s *Server) askWhere(id string, only *client) {
 	t := s.tabs.Get(id)
-	if t == nil || !s.asksWhere(id) || beingMade(t.Record.Cwd) {
+	if t == nil || !s.asksWhere(id) || beingMade(t.Record.Cwd) && !wontStop(t.Record.Cwd) {
 		return
 	}
 	dir, _ := insteadOf(t.Record)
