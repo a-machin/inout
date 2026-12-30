@@ -84,12 +84,14 @@ func TestSideToolDescriptions(t *testing.T) {
 	for _, tool := range res.Tools {
 		got[tool.Name] = tool.Description
 	}
-	const open = `Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. Give one of text or path (a file). It's a snapshot: call again to refresh it. It doesn't take the user's keys. To have them open or edit a file, such as a plan to approve, use offer_file instead. It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. Markdown headings, lists, tables and code blocks are drawn. Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. One view per session, so put two things in one text under headings. At most 256 KB.`
-	if got["open_side_view"] != open {
-		t.Errorf("open_side_view's description is %q", got["open_side_view"])
+	for _, want := range []string{"Give text or path.", "snapshot", "45 columns", "not Mermaid", "box characters in a code block", "use offer_file"} {
+		if !strings.Contains(got["open_side_view"], want) {
+			t.Errorf("open_side_view's description lacks %q: %q", want, got["open_side_view"])
+		}
 	}
 	for _, tool := range res.Tools {
-		if schema, _ := json.Marshal(tool.InputSchema); tool.Name == "open_side_view" && !strings.Contains(string(schema), `"a short title, shown above the view"`) {
+		// argv is still taken, to say what to do instead (see errArgv).
+		if schema, _ := json.Marshal(tool.InputSchema); tool.Name == "open_side_view" && strings.Contains(string(schema), "argv") {
 			t.Errorf("open_side_view's arguments are %s", schema)
 		}
 	}

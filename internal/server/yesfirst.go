@@ -479,10 +479,17 @@ func askToMove(s *Server, from store.TabRecord, raw json.RawMessage) (q question
 			q.Body += fmt.Sprintf("\n%s stops being the main agent of %s.", tabTitle(t), s.projectWords(t.ProjectID))
 		}
 	}
-	if r.ProjectID != "" && r.ProjectID != a.Project {
-		q.Body += "\n\nA project left with no sessions is archived."
+	if s.emptiedBy(r.ProjectID, moving) {
+		q.Body += "\n\n" + s.projectWords(r.ProjectID) + " is archived, as nothing else is open in it."
 	}
 	return q, nil
+}
+
+// emptiedBy is whether project goes to the archive once the tabs in moving
+// have left it.
+func (s *Server) emptiedBy(project string, moving map[string]bool) bool {
+	p, err := s.project(project)
+	return err == nil && !p.Archived && !s.staysOpen(p) && !s.hasSessions(project, moving)
 }
 
 func askToUpdateTab(s *Server, _ store.TabRecord, raw json.RawMessage) (q questionArgs, err error) {

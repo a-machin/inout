@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,6 +86,15 @@ func TestPluginToolsComeOnceTheServerIsBack(t *testing.T) {
 	}
 	if got, isErr := callTool(t, cs, "tally_get", nil); got != "4 turns" || isErr {
 		t.Fatalf("tally_get gave %q (error %v)", got, isErr)
+	}
+	late := 0
+	for _, c := range f.all() {
+		if c.Op == "plugin-instructions" && strings.Contains(string(c.Args), `"late":true`) {
+			late++
+		}
+	}
+	if late != 1 {
+		t.Errorf("it asked %d times for the instructions to come with a hook", late)
 	}
 	n := asked(f)
 	time.Sleep(100 * time.Millisecond)

@@ -383,7 +383,7 @@ func TestBoardKeylessTab(t *testing.T) {
 func TestBoardListUnknownColumn(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
-	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"column": "later"}, nil); fail != `unknown column "later"` {
+	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"column": "later"}, nil); fail != `unknown column "later": it's todo, doing or done` {
 		t.Fatalf("an unknown column gave %q", fail)
 	}
 }

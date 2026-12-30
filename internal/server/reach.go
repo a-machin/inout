@@ -32,6 +32,9 @@ var (
 	errHeldDraft  = errors.New("has something typed and not sent")
 	errHeldAsking = errors.New("is waiting on an answer from the user")
 	errNoPrompt   = errors.New("isn't at a prompt")
+	// errNotKnownIdle is for a Claude that mayBeBusy, which InOut may soon find
+	// at rest (findClaudes).
+	errNotKnownIdle = errors.New("may be in a turn InOut didn't see start")
 )
 
 // typeFor is sendFor without why Enter was left out.

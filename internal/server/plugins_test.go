@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -1482,6 +1483,7 @@ func TestPluginsMessage(t *testing.T) {
 // message has each plugin's spaces, lists, selections and settings, a key's
 // group, a command's space or list, and which commands are a built-in's.
 func TestPluginsMessageCarriesSpacesListsSettings(t *testing.T) {
+	long := strings.Repeat(" It says where the file is.", 12) // a page wraps it, so none of it goes
 	setup(t)
 	plugin.RegisterBuiltin(plugin.Builtin{ID: "inner", Manifest: []byte(`schema = 1
 id = "inner"
@@ -1546,7 +1548,7 @@ label = "add to notes"
 [[settings]]
 key = "record"
 title = "Claude's record"
-about = "Keeps a record."
+about = "Keeps a record.`+long+`"
 type = "bool"
 default = true
 
@@ -1583,7 +1585,7 @@ default = "haiku"
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
-			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
+			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record." + long, Type: "bool", Default: true},
 			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},
 			{Plugin: "fake", Key: "model", Title: "Model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
 		},
@@ -2314,6 +2316,35 @@ func TestPluginInstructions(t *testing.T) {
 	}
 	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
+	}
+
+	// A Claude InOut started is given them by its SessionStart hook, so once is
+	// enough, but only when that hook is there.
+	file := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", file)
+	cl, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(id string) string {
+		t.Helper()
+		data, fail := rawCall(t, srv, "plugin-instructions", id, nil)
+		if fail != "" {
+			t.Fatalf("plugin-instructions: %s", fail)
+		}
+		return string(data)
+	}
+	if got := ask(cl.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with no hook, a Claude tab got %s", got)
+	}
+	if _, err := claudewire.UpdateSettings(file, `"/opt/x/inout" hook`, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(cl.Record.ID); got != `{"text":""}` {
+		t.Errorf("with the hook, a Claude tab got %s", got)
+	}
+	if got := ask(c.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with the hook, a shell tab got %s", got)
 	}
 }
 
@@ -3519,5 +3550,16 @@ perWindow = true
 	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
 	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.strip" || got["tab"] != tab.Record.ID {
 		t.Fatalf("command/run %v", got)
+	}
+}
+
+// A setting's help is whole at any length it's likely to be, but can't fill
+// the page its value is on.
+func TestPluginProseHasALimit(t *testing.T) {
+	if s := strings.Repeat("a", 600); pluginProse(s) != s {
+		t.Error("600 characters are cut")
+	}
+	if got := pluginProse(strings.Repeat("a", 5000)); utf8.RuneCountInString(got) != 600 || !strings.HasSuffix(got, "…") {
+		t.Errorf("5000 characters gave %d", utf8.RuneCountInString(got))
 	}
 }
