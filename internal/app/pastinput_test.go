@@ -17,25 +17,22 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// pastInputs is every kind of input, each as it comes to the window. at is a
-// cell on the program's screen.
-// The bar has a button of the program's own at hint.
-func pastInputs(x, y int, hint, row image.Point) map[string][]tea.Msg {
+// pastInputs is every kind of input, each as it comes to the window: x, y is
+// a cell on the program's screen, and hint a button of its own on the bar.
+func pastInputs(x, y int, hint image.Point) map[string][]tea.Msg {
 	click := func(x, y int) []tea.Msg {
 		return []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}}
 	}
 	in := map[string][]tea.Msg{
-		"a paste":                               {tea.PasteMsg{Content: "rm -r recipes"}},
-		"a click on the bar":                    click(hint.X, hint.Y),
-		"a click on the top bar, up, enter":     append(click(1, 0), key("up"), key("enter")),
-		"a click on another session, up, enter": append(click(row.X, row.Y), key("up"), key("enter")),
-		"a click on the bar, up, enter":         append(click(hint.X, hint.Y), key("up"), key("enter")),
-		"a plugin's key that isn't for here":    {key("ctrl+shift+y")},
-		"a click":                               click(x, y),
-		"a right click":                         {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight}},
-		"a drag":                                {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x + 4, Y: y, Button: tea.MouseLeft}},
-		"wheel up":                              {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp}},
-		"wheel down":                            {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown}},
+		"a paste":                            {tea.PasteMsg{Content: "rm -r recipes"}},
+		"a click on the bar":                 click(hint.X, hint.Y),
+		"a click on the bar, up, enter":      append(click(hint.X, hint.Y), key("up"), key("enter")),
+		"a plugin's key that isn't for here": {key("ctrl+shift+y")},
+		"a click":                            click(x, y),
+		"a right click":                      {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight}},
+		"a drag":                             {tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x + 4, Y: y, Button: tea.MouseLeft}},
+		"wheel up":                           {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp}},
+		"wheel down":                         {tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown}},
 	}
 	for _, k := range []string{"left", "right", "up", "down", "pgup", "pgdown", "home", "end", "enter", "esc", "q", "y", "v", "h", "x", "space", "tab", "backspace", "ctrl+c", "ctrl+d"} {
 		in[k] = []tea.Msg{key(k)}
@@ -61,14 +58,7 @@ func (p *pastTable) inputs() map[string][]tea.Msg {
 	a := p.m.progArea()
 	hint := p.hint
 	hint.Y = p.m.shellLayout().Bar.Y
-	row := image.Point{X: 1} // the top bar, when the lists don't show
-	for y, line := range strings.Split(p.plain(), "\n") {
-		if i := strings.Index(line, "logs"); i >= 0 {
-			row = image.Point{X: ansi.StringWidth(line[:i]) + 1, Y: y}
-			break
-		}
-	}
-	return pastInputs(a.X+3, a.Y+3, hint, row)
+	return pastInputs(a.X+3, a.Y+3, hint)
 }
 
 // pastTabs are threeTabs, the first with a program that has a button.
@@ -217,11 +207,8 @@ func TestNoInputForAPastScreenReachesAProgram(t *testing.T) {
 		}}},
 	} {
 		for _, reading := range end.reading {
-			for in := range pastInputs(0, 0, image.Point{}, image.Point{}) {
+			for in := range pastInputs(0, 0, image.Point{}) {
 				up := strings.HasPrefix(name, "still up")
-				if up && in == "a click on another session, up, enter" {
-					continue // Ash's own way out, so what follows is that session's
-				}
 				t.Run(name+map[bool]string{true: ", from the cursor"}[reading]+"/"+in, func(t *testing.T) {
 					p := startPastTable(t)
 					p.rewind(reading)
@@ -251,6 +238,63 @@ func TestNoInputForAPastScreenReachesAProgram(t *testing.T) {
 	}
 }
 
+// In a window with its lists beside the session, what the mouse does on them
+// just after rewinding ended isn't the pause that lets typing on again: it may
+// have been for the past screen, and what's pressed next too.
+func TestTheMouseElsewhereIsNoPauseAfterRewinding(t *testing.T) {
+	for _, on := range []string{"the top bar", "another session", "this session's row", "the wheel over the lists"} {
+		t.Run(on, func(t *testing.T) {
+			p := startPastTable(t)
+			p.m.zoomed = false
+			p.input(tea.WindowSizeMsg{Width: 170, Height: 40})
+			p.screens()
+			p.rewind(false)
+			p.input(tea.WindowSizeMsg{Width: 168, Height: 38})
+			p.screens()
+			if p.m.pastEnded.IsZero() {
+				t.Fatal("it hasn't ended")
+			}
+			at := image.Point{X: 1}
+			if on != "the top bar" {
+				name := "logs"
+				if on == "this session's row" {
+					name = "zsh"
+				}
+				at.Y = -1
+				for y, line := range strings.Split(p.plain(), "\n") {
+					if i := strings.Index(line, name); y > 0 && i >= 0 && !p.m.overSessions(ansi.StringWidth(line[:i]), y) {
+						at = image.Point{X: ansi.StringWidth(line[:i]) + 1, Y: y}
+						break
+					}
+				}
+			}
+			if at.Y < 0 || p.m.overSessions(at.X, at.Y) {
+				t.Fatalf("%v isn't on the lists:\n%s", at, p.plain())
+			}
+			var msg tea.Msg = tea.MouseClickMsg{X: at.X, Y: at.Y, Button: tea.MouseLeft}
+			if on == "the wheel over the lists" {
+				msg = tea.MouseWheelMsg{X: at.X, Y: at.Y, Button: tea.MouseWheelDown}
+			}
+			p.now = p.now.Add(750 * time.Millisecond)
+			p.input(msg)
+			p.now = p.now.Add(150 * time.Millisecond)
+			p.input(key("up"), key("enter"))
+			if len(p.got) != 0 {
+				t.Errorf("programs were given %v", p.got)
+			}
+			if p.m.stoppedAt.IsZero() {
+				t.Error("nothing says to pause")
+			}
+			p.settled()
+			p.m.Focus(BlockTerminal)
+			p.input(key("x"))
+			if len(p.got) != 1 {
+				t.Errorf("then x: %v", p.got)
+			}
+		})
+	}
+}
+
 func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {
 	refused := func(p *pastTable) {
 		p.server(protocol.Message{Type: protocol.TypeError, ID: p.m.asked[len(p.m.asked)-1].id, Text: "no room"})
@@ -263,7 +307,7 @@ func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {
 		"another tab on its way":          func(p *pastTable) { p.m.do(keys.NewTab) },
 		"a float on its way":              func(p *pastTable) { p.m.do(keys.Float) },
 	} {
-		for in := range pastInputs(0, 0, image.Point{}, image.Point{}) {
+		for in := range pastInputs(0, 0, image.Point{}) {
 			t.Run(name+"/"+in, func(t *testing.T) {
 				p := startPastTable(t)
 				do(p)

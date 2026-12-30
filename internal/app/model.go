@@ -521,7 +521,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.settingsPage.pressed(msg)
 	}
 	if m.past = m.forPast(msg); m.past == pastOver {
-		return m, nil
+		return m, m.stopTick() // what it says goes once Ash pauses
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)

@@ -82,9 +82,9 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 // endedStill says what msg is just after rewinding ended by itself, or didn't
 // start, before Ash can have seen that: until they pause, as typing does when
 // it's stopped. All of it goes nowhere, except what is plainly for InOut: its
-// own keys that open something, which end the wait, and a click on its lists
-// and pop-ups, which doesn't, as it may have been for the past screen too. No
-// program gets those either.
+// own keys that open something, which end the wait, and a click or the wheel on
+// its lists and pop-ups, which start it again as anything else does, as they
+// may have been for the past screen too. No program gets those either.
 func (m *Model) endedStill(msg tea.Msg) pastInput {
 	if m.pastEnded.IsZero() {
 		return pastNo
@@ -102,12 +102,14 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 	case tea.PasteMsg:
 	case tea.MouseWheelMsg:
 		if !m.overSessions(msg.X, msg.Y) {
+			m.pastEnded = m.now()
 			return pastOn
 		}
 	case tea.MouseClickMsg:
 		// The bar's buttons were rewinding's a moment ago.
 		bar := m.mode == modeTab && within(m.shellLayout().Bar, msg.X, msg.Y)
 		if !bar && !m.overSessions(msg.X, msg.Y) {
+			m.pastEnded = m.now()
 			return pastOn
 		}
 	default:
