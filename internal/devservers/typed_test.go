@@ -44,8 +44,12 @@ func TestTyped(t *testing.T) {
 		{Name: "admin", Command: []string{"npm", "run", "dev"}, Repo: git, Folder: "admin"},
 		{Name: "api", Command: []string{"env", "APP=shop", "./serve", "--port", "4000"}, Repo: git, Folder: ".", Running: true},
 		{Name: "api-two", Command: []string{"env", "APP=shop", "./serve", "--port", "4001"}, Repo: git, Folder: "."},
-		{Name: "docs", Command: []string{"python3", "-m", "http.server", "8000"}, Repo: git, Folder: ".", Running: true},
+		{Name: "docs", Command: []string{"python3", "-m", "http.server", "8000"}, Port: 8000, Repo: git, Folder: ".", Running: true},
 		{Name: "mail", Command: []string{"mailbox"}, Folder: made("mail"), Running: true},
+		{Name: "shop", Command: []string{"cargo", "run", "-p", "shop"}, Port: 4100, Repo: git, Folder: ".", Running: true},
+		{Name: "mock", Command: []string{"env", "MOCK=1", "yarn", "dev"}, Repo: git, Folder: ".", Running: true},
+		{Name: "jobs", Command: []string{"node", "worker.js"}, Port: 4200, Repo: git, Folder: ".", Running: true},
+		{Name: "builds", Command: []string{"watch", "-n", "5", "make", "build"}, Repo: git, Folder: ".", Running: true},
 	}
 	site, tagSite := filepath.Join(repo, "site"), filepath.Join(tags, "site")
 	for _, c := range []struct{ dir, command, want string }{
@@ -65,6 +69,27 @@ func TestTyped(t *testing.T) {
 		{repo, "python3 -m http.server 8123", "docs"},
 		{filepath.Join(base, "mail"), "mailbox", "mail"},
 
+		{repo, "cargo run -p shop", "shop"},
+		{repo, "MOCK=1 PORT=4001 yarn dev -p 4001", "mock"},
+		{repo, "node worker.js --host box.local", "jobs"},
+		{site, ". ~/.nvm/nvm.sh && npm run dev", "web"},
+
+		{repo, "cargo run -p api", ""},
+		{repo, "cargo run", ""},
+		{repo, "cargo run -p $CRATE", ""},
+		{repo, "yarn dev", ""},
+		{repo, "node worker.js 2024", ""},
+		{repo, "node worker.js -b main", ""},
+		{repo, "make build", ""},
+		{site, "DB_HOST=staging npm run dev", ""},
+		{site, ". ./.env.staging && npm run dev", ""},
+		{site, "set -a; source .env; set +a; npm run dev", ""},
+		{site, "env -C ../admin npm run dev", ""},
+		{site, "dev() { npm run dev; }", ""},
+		{site, "INOUT_OWN_COPY=1 npm run dev", ""},
+		{site, "INOUT_OWN_COPY=1 npm i && npm run dev", ""},
+		{tags, "INOUT_OWN_COPY=1 cd site && npm run dev", ""},
+		{site, "env INOUT_OWN_COPY=1 PORT=4000 npm run dev &", ""},
 		{repo, "npm run dev", ""},   // no server runs there
 		{other, "npm run dev", ""},  // another repo
 		{site, "npm run build", ""}, // another script

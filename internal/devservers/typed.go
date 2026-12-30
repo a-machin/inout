@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/sameplace"
@@ -18,6 +19,8 @@ type Known struct {
 	// any of them. With no Repo, Folder is a full path.
 	Repo   string `json:"repo,omitempty"`
 	Folder string `json:"folder"`
+	// Port is where it answers, 0 for none.
+	Port int `json:"port,omitempty"`
 	// Running is that it's up now. The others are here to be told apart from.
 	Running bool `json:"running,omitempty"`
 }
@@ -34,7 +37,15 @@ func TypedWords(words []string, dir string, list []Known) string {
 	return copied(shellcmd.RunsWords(words, dir), list)
 }
 
+// OwnCopy is the variable a session sets to run a copy of its own all the same.
+const OwnCopy = "INOUT_OWN_COPY"
+
 func copied(runs []shellcmd.Run, list []Known) string {
+	for _, r := range runs {
+		if slices.ContainsFunc(r.Set, func(set string) bool { return strings.HasPrefix(set, OwnCopy+"=") }) {
+			return "" // said of one, it's meant for the line
+		}
+	}
 	for _, r := range runs {
 		if k := which(r, list); k != nil && k.Running {
 			return k.Name
@@ -57,7 +68,9 @@ func which(r shellcmd.Run, list []Known) *Known {
 			continue
 		}
 		its, typed := own[0].Words[1:], r.Words[1:]
-		if !slices.Equal(noPort(its), noPort(typed)) || !k.runsIn(r.Dir) {
+		// A number by itself is a port only where the entry has its own so.
+		bare := len(its) > 0 && k.Port != 0 && portOf(its[len(its)-1]) == strconv.Itoa(k.Port)
+		if !slices.Equal(noPort(its, bare), noPort(typed, bare)) || !k.runsIn(r.Dir) {
 			continue
 		}
 		if slices.Equal(its, typed) && slices.Equal(own[0].Set, r.Set) {
@@ -95,37 +108,66 @@ func sameProgram(a, b string) bool {
 	return a == b || filepath.Base(a) == filepath.Base(b) && (!filepath.IsAbs(a) || !filepath.IsAbs(b))
 }
 
-// setsPlace is a variable that changes only where a server answers, or whether
-// it opens a browser.
-var setsPlace = regexp.MustCompile(`^(\w*_)?(PORT|HOST|HOSTNAME|BROWSER)$`)
+// setsPlace are the variables that change only where a server answers, or
+// whether it opens a browser. One like DB_HOST is another service's.
+var setsPlace = []string{"PORT", "HOST", "HOSTNAME", "BROWSER"}
 
-// alike is whether typed, the variables set for a program, leave it the server
-// that has its: any other one could make it a different site.
+// alike is whether a program with the variables typed is the server that has
+// its: any other difference could make it another site.
 func alike(its, typed []string) bool {
-	for _, set := range typed {
-		name, _, _ := strings.Cut(set, "=")
-		if !setsPlace.MatchString(name) && !slices.Contains(its, set) {
-			return false
-		}
+	within := func(a, b []string) bool {
+		return !slices.ContainsFunc(a, func(set string) bool {
+			name, _, _ := strings.Cut(set, "=")
+			return set == shellcmd.Unknown || !slices.Contains(setsPlace, name) && !slices.Contains(b, set)
+		})
 	}
-	return true
+	return within(its, typed) && within(typed, its)
 }
 
 var (
-	placeOptions = []string{"--port", "-p", "--host", "-H", "--hostname", "--bind", "-b", "--addr", "--address"}
-	bareOptions  = []string{"--", "--host", "--open", "--no-open", "--strictPort"}
-	portWord     = regexp.MustCompile(`^([\w.\[\]:-]*:)?\d{4,5}$`)
+	portOptions = []string{"--port", "-p"}
+	// hostOptions take any name, and addressOptions, which mean other things to
+	// other programs, only what is plainly an address.
+	hostOptions    = []string{"--host", "--hostname", "--bind", "--addr", "--address"}
+	addressOptions = []string{"-H", "-b"}
+	bareOptions    = []string{"--", "--host", "--open", "--no-open", "--strictPort"}
+
+	port     = regexp.MustCompile(`^(\d{2,5}|\$\{?\w*(?i:port)\w*\}?)$`)
+	address  = regexp.MustCompile(`^(localhost|[\d.]+|\[?::1?\]?)?(:\d{2,5})?$`)
+	barePort = regexp.MustCompile(`^((?:localhost|[\d.]+)?:)?(\d{4,5})$`)
 )
 
-// noPort is args less what ends them by saying only where to answer.
-func noPort(args []string) []string {
+// portOf is the port in word, a port by itself or after an address, or "".
+func portOf(word string) string {
+	if m := barePort.FindStringSubmatch(word); m != nil {
+		return m[2]
+	}
+	return ""
+}
+
+// saysWhere is whether option with value says only where to answer.
+func saysWhere(option, value string) bool {
+	switch {
+	case value == "" || strings.HasPrefix(value, "-"):
+		return false
+	case slices.Contains(portOptions, option):
+		return port.MatchString(value)
+	case slices.Contains(addressOptions, option):
+		return address.MatchString(value)
+	}
+	return slices.Contains(hostOptions, option)
+}
+
+// noPort is args less what ends them by saying only where to answer. bare is
+// that a port may be there by itself.
+func noPort(args []string, bare bool) []string {
 	for n := len(args); n > 0; n = len(args) {
 		last := args[n-1]
-		option, _, valued := strings.Cut(last, "=")
+		option, value, _ := strings.Cut(last, "=")
 		switch {
-		case n > 1 && slices.Contains(placeOptions, args[n-2]) && !strings.HasPrefix(last, "-"):
+		case n > 1 && saysWhere(args[n-2], last):
 			args = args[:n-2]
-		case slices.Contains(bareOptions, last), portWord.MatchString(last), valued && slices.Contains(placeOptions, option):
+		case slices.Contains(bareOptions, last), saysWhere(option, value), bare && portOf(last) != "":
 			args = args[:n-1]
 		default:
 			return args

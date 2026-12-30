@@ -67,7 +67,7 @@ func (s *Server) devKnown(project string) []devservers.Known {
 	}
 	var out []devservers.Known
 	for _, r := range live {
-		k := devservers.Known{Name: r.Entry.Name, Command: r.Entry.Command, Folder: r.Dir, Running: true}
+		k := devservers.Known{Name: r.Entry.Name, Command: r.Entry.Command, Folder: r.Dir, Port: r.Entry.Port, Running: true}
 		if root, repo := sameplace.Find(r.Dir); repo != "" && !filepath.IsAbs(r.Entry.Folder) {
 			if in, err := filepath.Rel(root, r.Dir); err == nil {
 				k.Repo, k.Folder = repo, in
@@ -80,7 +80,7 @@ func (s *Server) devKnown(project string) []devservers.Known {
 		if slices.ContainsFunc(live, func(r devRun) bool { return r.Entry.Name == e.Name }) {
 			continue
 		}
-		k := devservers.Known{Name: e.Name, Command: e.Command, Folder: filepath.Clean(e.Folder)}
+		k := devservers.Known{Name: e.Name, Command: e.Command, Folder: filepath.Clean(e.Folder), Port: e.Port}
 		if !filepath.IsAbs(e.Folder) {
 			k.Repo = repo
 		}
@@ -91,66 +91,106 @@ func (s *Server) devKnown(project string) []devservers.Known {
 
 // devCopy is what a's session is told instead of starting another copy of a's
 // server, and notes that it uses that one. It's "" when that isn't running
-// after all, or neither answers nor can be restarted, so a copy may be all
-// that would work.
+// after all, or can't be reached and isn't known to answer, so a copy may be
+// all that would work.
 func (s *Server) devCopy(a devAsk) string {
 	got, err := s.getDev(a)
 	r, _ := s.dev.run(a.project, a.Name)
-	if err != nil || got.State != devUp && got.State != devStarting && (got.State != devSilent || s.tabs.isHeldAside(r.Tab)) {
+	if err != nil || got.State != devUp && got.State != devStarting && got.State != devSilent {
+		return ""
+	}
+	if s.tabs.isHeldAside(r.Tab) && (got.State == devSilent || r.Entry.Port == 0) {
 		return ""
 	}
 	s.useDev(a)
-	home, _ := os.UserHomeDir()
-	at := cmp.Or(r.Entry.Address(), "tab "+cmp.Or(s.numberOf(r.Tab), r.Tab))
-	from := devservers.Quote([]string{tildePath(r.Dir, home)})
-	is := "is running already, at " + at
-	switch got.State {
-	case devStarting:
-		is = "is starting already, and will be at " + at
-	case devSilent:
-		is = "is running already, but doesn't answer at " + at
-	}
 	root, _ := s.devRoot(a)
-	elsewhere := root != "" && r.Root != "" && root != r.Root
-	restart := fmt.Sprintf("`inout dev restart %s`", a.Name)
+	home, _ := os.UserHomeDir()
+	c := devCopyText{name: a.Name, state: got.State, at: r.Entry.Address(), from: tildePath(r.Dir, home), branch: r.Branch, commit: r.Commit,
+		elsewhere: root != "" && r.Root != "" && root != r.Root, others: len(s.devOthers(r, a.caller, a.user))}
+	if c.at == "" {
+		c.at = "tab " + cmp.Or(s.numberOf(r.Tab), r.Tab)
+	} else if len(c.at) > 40 {
+		c.at = fmt.Sprintf("port %d", r.Entry.Port)
+	}
+	return s.spend.Text(spend.DevServerCopy, c.full(), c.short())
+}
 
-	short := fmt.Sprintf("Not run: %s %s, from %s.", a.Name, is, from)
-	full := fmt.Sprintf("InOut stopped this before any of it ran, as it would start a second copy of %s, which %s. It runs from %s", a.Name, is, from)
-	if r.Branch != "" {
-		full += fmt.Sprintf(" (branch %s, started at %s)", r.Branch, cmp.Or(r.Commit, "a commit InOut couldn't read"))
+// devCopyText is what goes in the words a session is told. Its long parts are
+// cut, which keeps full under 150 tokens and short under 50.
+type devCopyText struct {
+	name, state, at, from, branch, commit string
+	elsewhere                             bool // it runs from another checkout than the session's
+	others                                int  // how many others use it
+}
+
+func (c devCopyText) is() string {
+	switch c.state {
+	case devStarting:
+		return "is starting already, at " + c.at
+	case devSilent:
+		return "is running already, but doesn't answer at " + c.at
 	}
-	full += ". "
-	switch {
-	case elsewhere:
-		short += fmt.Sprintf(" %s runs it from yours, or put %s before the command if you need both.", restart, ownCopy)
-		full += fmt.Sprintf("That isn't your checkout, so your changes aren't in it: %s runs it from yours", restart)
-		if n := len(s.devOthers(r, a.caller, a.user)); n > 0 {
-			full += fmt.Sprintf(", once the user agrees, as %d other%s using it", n, map[bool]string{true: " is", false: "s are"}[n == 1])
+	return "is running already, at " + c.at
+}
+
+func (c devCopyText) full() string {
+	text := fmt.Sprintf("InOut stopped this before any of it ran: %s %s, from %s", c.name, c.is(), devservers.Quote([]string{endOf(c.from, 60)}))
+	if c.branch != "" {
+		text += " (branch " + endOf(c.branch, 30)
+		if c.commit != "" {
+			text += ", started at " + c.commit
 		}
-		full += fmt.Sprintf(". Only if both have to run at once, put %s before the command, with another port, and stop yours when you're done.", ownCopy)
-	case got.State == devSilent:
-		short += " " + restart + " starts it again."
-		full += "To start it again: " + restart + "."
-	default:
-		full += "Use that one. " + restart + " starts it again if it needs it."
+		text += ")"
 	}
-	return s.spend.Text(spend.DevServerCopy, full, short)
+	text += ". "
+	restart := "`inout dev restart " + c.name + "`"
+	switch {
+	case c.elsewhere:
+		text += "That isn't your checkout, so your changes aren't in it: " + restart + " runs it from yours"
+		if c.others > 0 {
+			text += fmt.Sprintf(", once the user agrees, as %d other%s using it", c.others, map[bool]string{true: " is", false: "s are"}[c.others == 1])
+		}
+		text += ". "
+	case c.state == devSilent:
+		text += "To start it again: " + restart + ". "
+	default:
+		text += "Use that one. "
+	}
+	return text + "If both have to run, or this isn't that server, put `" + ownCopy + "` right before the command, and stop yours when you're done."
+}
+
+func (c devCopyText) short() string {
+	return fmt.Sprintf("Not run: %s %s. `inout dev restart %s` runs yours. For both: `%s <command>`.",
+		c.name, strings.NewReplacer(" already", "", "doesn't answer", "silent").Replace(c.is()), c.name, ownCopy)
+}
+
+// endOf is text, or the end of it when it's longer than most.
+func endOf(text string, most int) string {
+	if r := []rune(text); len(r) > most {
+		return "..." + string(r[len(r)-most+3:])
+	}
+	return text
 }
 
 // ownCopy is what a session puts before a server's command to run a copy of
-// its own all the same. Any variable a server might read makes it another one
-// to devservers.Typed, so nothing looks for this by name.
-const ownCopy = "INOUT_OWN_COPY=1"
+// its own all the same. It starts with env as a tab's command has no shell to
+// read a variable by itself.
+const ownCopy = "env " + devservers.OwnCopy + "=1"
 
-// noDevCopy refuses what a session is about to start or type in a tab when
-// typed says it's the command of a server that's running. The user's own goes
-// through.
-func (s *Server) noDevCopy(op, caller string, pid int, dir string, typed func([]devservers.Known) string) error {
+// noDevCopy refuses what a session is about to start or type in a tab, when
+// it's the command of a server that's running. typed gives that server's name
+// and the folder the command would run in, and is asked only while one runs. The
+// user's own goes through.
+func (s *Server) noDevCopy(op, caller string, pid int, typed func([]devservers.Known) (name, dir string)) error {
 	r, err := s.callerRecord(op, caller)
 	if err != nil {
 		return nil // which the call itself says
 	}
-	name := typed(s.devKnown(s.devProject(r)))
+	list := s.devKnown(s.devProject(r))
+	if len(list) == 0 {
+		return nil
+	}
+	name, dir := typed(list)
 	if name == "" {
 		return nil
 	}
@@ -173,23 +213,28 @@ func (s *Server) noDevCopyOpened(caller string, pid int, argv []string, dir stri
 	if len(argv) == 0 {
 		return nil
 	}
-	if t := s.tabs.Get(caller); dir == "" && t != nil {
-		dir = liveCwd(t)
-	}
-	return s.noDevCopy("new-tab", caller, pid, dir, func(list []devservers.Known) string {
-		return devservers.TypedWords(argv, dir, list)
+	return s.noDevCopy("new-tab", caller, pid, func(list []devservers.Known) (string, string) {
+		if t := s.tabs.Get(caller); dir == "" && t != nil {
+			dir = liveCwd(t)
+		}
+		return devservers.TypedWords(argv, dir, list), dir
 	})
 }
 
-// noDevCopyTyped is noDevCopy for text typed into tab id and sent. What's left
-// there unsent is the user's to send.
+// noDevCopyTyped is noDevCopy for text typed into tab id and sent, while a
+// shell on this computer reads it: another program there, such as ssh, does
+// what it likes with it. What's left there unsent is the user's to send.
 func (s *Server) noDevCopyTyped(caller string, pid int, id, text string, enter bool) error {
 	tab := s.tabs.Get(id)
-	if tab == nil || !enter && !strings.ContainsAny(text, "\r\n") || runsClaude(tab) || otherAgent(tab) {
+	if tab == nil || !enter && !strings.ContainsAny(text, "\r\n") {
 		return nil
 	}
-	dir := liveCwd(tab)
-	return s.noDevCopy("send-tab", caller, pid, dir, func(list []devservers.Known) string {
-		return devservers.Typed(text, dir, list)
+	return s.noDevCopy("send-tab", caller, pid, func(list []devservers.Known) (string, string) {
+		if !shellAtPrompt(tab.Record, tab.Term) {
+			return "", ""
+		}
+		tab.Term.AskAgain() // it may have just been sent a cd
+		dir := liveCwd(tab)
+		return devservers.Typed(text, dir, list), dir
 	})
 }

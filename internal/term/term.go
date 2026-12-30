@@ -734,6 +734,14 @@ func continues(l uv.Line, width int) bool {
 	return false
 }
 
+// AskAgain has the next Info ask the holder, however new the last answer is,
+// for one that goes by where the program is this moment.
+func (t *Term) AskAgain() {
+	t.infoMu.Lock()
+	t.infoAge = time.Time{}
+	t.infoMu.Unlock()
+}
+
 // Info is the foreground process's pid, name and folder, from the holder's
 // newest answer. An answer is reused for infoMaxAge; when it is older, Info
 // asks again and waits up to infoTimeout for the answer. An answer that comes

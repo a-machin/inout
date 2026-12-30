@@ -597,7 +597,8 @@ func TestHookRefusesASecondDevServer(t *testing.T) {
 			return nil
 		case "dev-copy":
 			if copyFails {
-				return errors.New("too slow")
+				<-ctx.Done()
+				return ctx.Err()
 			}
 			asked = args.(devArgs)
 			out.(*devReply).Text = "web is at http://localhost:5173"

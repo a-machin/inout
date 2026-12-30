@@ -78,7 +78,7 @@ var list = []Entry{
 	{DevServers, "A session starting in a project with dev servers is told their names and how to get the one that's running, in at most 60 tokens", Stops,
 		"No session is told. inout dev still answers one that asks, and the servers still show in the sessions list."},
 	{DevServerCopy, "A session about to start a second copy of a dev server that's running is told where that one is, in at most 150 tokens", Shorter,
-		"It's stopped just the same, and told in at most 50."},
+		"It's stopped just the same, and told in at most 50, without the folder it runs from."},
 	{Goes, "Two to four sessions are started on one job, each told in about 200 tokens how to go about it and that it's one of several", Kept,
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 }

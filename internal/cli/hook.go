@@ -28,9 +28,9 @@ import (
 const hookWait = time.Second
 
 // copyWait is all the time the hook gives the server to say whether a command
-// would start a second dev server, which leaves the rest of hookWait for the
-// hook itself.
-const copyWait = 600 * time.Millisecond
+// may start a second dev server, which leaves the rest of hookWait for the hook
+// itself.
+const copyWait = 200 * time.Millisecond
 
 // forumWait is all the time the hook gives the server for the forum posts
 // waiting for this session.
@@ -285,20 +285,22 @@ func refusal(ev claude.Event) string {
 // can't be told in time. The command stays here: the server says what runs, and
 // it's compared with that.
 func secondCopy(ctx context.Context, tab string, ev claude.Event) string {
-	ctx, cancel := context.WithTimeout(ctx, copyWait)
-	defer cancel()
 	var known []devservers.Known
-	if err := call(ctx, "dev-running", tab, nil, &known); err != nil || len(known) == 0 {
+	asking, stop := context.WithTimeout(ctx, copyWait)
+	defer stop()
+	if err := call(asking, "dev-running", tab, nil, &known); err != nil || len(known) == 0 {
 		return ""
 	}
 	name := devservers.Typed(ev.Command, ev.Cwd, known)
 	if name == "" {
 		return ""
 	}
+	// Nothing else is asked of the server when it's refused, so this has the rest
+	// of the hook's time.
 	var said devReply
-	if err := call(ctx, "dev-copy", tab, devArgs{Name: name, Cwd: ev.Cwd}, &said); err != nil {
+	if err := call(ctx, "dev-copy", tab, devArgs{Name: name, Cwd: ev.Cwd}, &said); err != nil && ctx.Err() != nil {
 		// It was running a moment ago, and only the words are missing.
-		return fmt.Sprintf("Not run: %s is running already. `inout dev` says where.", name)
+		return fmt.Sprintf("Not run: %s is running already. `inout dev` says where. To run both: `env %s=1 <command>`.", name, devservers.OwnCopy)
 	}
 	return said.Text
 }

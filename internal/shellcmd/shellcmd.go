@@ -258,6 +258,7 @@ type lexer struct {
 	open      int  // the ( read here that no ) has closed
 	piped     bool // the next command is fed by the last
 	last      found
+	defines   bool // it defines a function
 	finds     bool // a pipeline in it finds programs by name
 
 	words   []string
@@ -403,6 +404,7 @@ func (l *lexer) read() {
 			l.addByte(c)
 		case l.started && l.peek("()"):
 			// A function's name. What it does is read as if it were run.
+			l.defines = true
 			l.at += 2
 			l.word.Reset()
 			l.started = false

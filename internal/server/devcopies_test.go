@@ -66,7 +66,7 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 	tabs := len(w.ts.List())
 	for _, cwd := range []string{w.repo, photos} {
 		_, err := w.callAs("new-tab", w.b, newTabArgs{Kind: "command", Argv: argv, Cwd: cwd})
-		if err == nil || !strings.Contains(err.Error(), "second copy of web") || !strings.Contains(err.Error(), "http://localhost") {
+		if err == nil || !strings.Contains(err.Error(), "web is running already") || !strings.Contains(err.Error(), "http://localhost") {
 			t.Errorf("a tab with it in %s: %v", cwd, err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 		Text  string `json:"text"`
 		Enter bool   `json:"enter"`
 	}
-	if _, err := w.callAs("send-tab", w.b, sent{shell.Record.ID, line, true}); err == nil || !strings.Contains(err.Error(), "second copy of web") {
+	if _, err := w.callAs("send-tab", w.b, sent{shell.Record.ID, line, true}); err == nil || !strings.Contains(err.Error(), "web is running already") {
 		t.Errorf("typed in a shell: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -95,7 +95,7 @@ func TestASessionsOwnCommandStartsNoSecondCopy(t *testing.T) {
 	}
 
 	// Something else is let through, and so is one it asks for by name.
-	if _, err := w.callAs("send-tab", w.b, sent{shell.Record.ID, "echo hello", true}); err != nil && strings.Contains(err.Error(), "second copy") {
+	if _, err := w.callAs("send-tab", w.b, sent{shell.Record.ID, "echo hello", true}); err != nil && strings.Contains(err.Error(), "running already") {
 		t.Errorf("another command: %v", err)
 	}
 	if err := w.srv.noDevCopyTyped(w.b, 0, shell.Record.ID, ownCopy+" "+line, true); err != nil {
@@ -135,9 +135,6 @@ func TestWhatASessionIsToldOfTheRunningCopy(t *testing.T) {
 	}
 	same := say(w.b, w.repo)
 	has("the same checkout", same, "before any of it ran", "Use that one", "(branch recipe, started at ")
-	if strings.Contains(same, ownCopy) {
-		t.Errorf("the same code needs no second copy: %q", same)
-	}
 	other := say(w.b, photos)
 	has("another worktree", other, "isn't your checkout", "inout dev restart web", "once the user agrees, as 1 other is using it", ownCopy)
 
@@ -183,4 +180,46 @@ func TestACopyIsLetThroughOnceTheServerHasStopped(t *testing.T) {
 	if err != nil || got.(devReply).Text != "" {
 		t.Errorf("said %+v, %v", got, err)
 	}
+}
+
+// What the spend list says of its length holds for the longest there can be.
+func TestWhatASessionIsToldOfACopyIsShort(t *testing.T) {
+	long := strings.Repeat("recipe-photos/", 20)
+	for _, state := range []string{devUp, devStarting, devSilent} {
+		c := devCopyText{name: strings.Repeat("w", 24), state: state, at: strings.Repeat("a", 40), from: long, branch: long, commit: "1a2b3c4", elsewhere: true, others: 12}
+		if n := len(c.full()); n > 600 {
+			t.Errorf("%s: %d characters, over 150 tokens: %s", state, n, c.full())
+		}
+		if n := len(c.short()); n > 200 {
+			t.Errorf("%s: %d characters, over 50 tokens on low: %s", state, n, c.short())
+		}
+	}
+}
+
+// A shell's folder is the one it's in as the text is sent, and what another
+// program there does with it isn't InOut's to say.
+func TestOnlyWhatAShellRunsIsACopy(t *testing.T) {
+	w := devWorldWith(t)
+	w.add()
+	w.must("dev-start", w.a, devArgs{Name: "web"})
+	w.isUp(w.a)
+	line := strings.Join(w.entry().Command, " ")
+	shell, err := w.ts.Open(w.b, Opening{Kind: "shell", Cwd: w.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := shell.Record.ID
+	refused := func() bool { return w.srv.noDevCopyTyped(w.b, 0, id, line, true) != nil }
+	eventually(t, busy, "the shell's own copy to be refused", refused)
+	if _, err := w.srv.sendFor(w.b, id, "cd /", true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond) // less than an answer about its folder is kept
+	if refused() {
+		t.Error("refused in a folder it has just left for")
+	}
+	if _, err := w.srv.sendFor(w.b, id, "cd "+w.repo+"; sleep 60", true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "what's typed at another program to be let through", func() bool { return !refused() })
 }
