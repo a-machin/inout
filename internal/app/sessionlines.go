@@ -798,7 +798,18 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		roomy -= max(len(doing)-1, 0)
 		tight = roomy
 	}
-	roomy -= min(len(pointsHead), 1) + min(len(closing), 1)
+	roomy -= min(len(pointsHead), 1)
+	if len(closing) > 0 { // which give way before the rest of these do
+		roomy -= 1 + max(len(summary)-1, 0) + max(len(pointsHead)-1, 0)
+		if !asks {
+			roomy -= max(len(doing)-1, 0)
+		}
+		if whole := notes; len(whole) > 0 {
+			notes = noteRows(noteTextRows)
+			roomy -= len(notesAt(1)) - len(countRow())
+			notes = whole
+		}
+	}
 	if lines := shareRows(under(h < sameRoom), under(true), roomy, tight); len(lines) > 0 {
 		end := len(lines) - 1
 		head = append(head, slices.Concat(lines[:end]...)...)
@@ -850,6 +861,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
 			return fit(out)
 		}
+	}
+	if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+		return fit(out)
 	}
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the

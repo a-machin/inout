@@ -633,6 +633,36 @@ func TestTheBlockWithEverythingOn(t *testing.T) {
 	}
 }
 
+// The points and the closing answers each have a row from the height where
+// there's one for everything, and at every height above it: the lines under the
+// state line take their second rows after that.
+func TestThePointsAndClosingAnswersKeepARow(t *testing.T) {
+	notes := func(tab *protocol.TabInfo) { tab.AgentNotes = []string{"Try it on a phone"} }
+	for name, c := range map[string]struct {
+		change          func(*protocol.TabInfo)
+		points, closing int // the first height with each
+	}{
+		"no notes": {func(*protocol.TabInfo) {}, 11, 15},
+		"a note":   {notes, 11, 17},
+	} {
+		f := everythingOn()
+		f.Tab = withTab(f.Tab, c.change)
+		for h := 5; h <= 45; h++ {
+			var out []string
+			for _, l := range blockLines(theme.Default(), f, 40, h) {
+				out = append(out, l.text())
+			}
+			got := strings.Join(out, "\n")
+			if has := strings.Contains(got, "You said 3 things"); has != (h >= c.points) {
+				t.Errorf("%s, in %d rows, the points show: %v\n%s", name, h, has, got)
+			}
+			if has := strings.Contains(got, "2 closing answers") || strings.Contains(got, "Not tested:"); has != (h >= c.closing) {
+				t.Errorf("%s, in %d rows, the closing answers show: %v\n%s", name, h, has, got)
+			}
+		}
+	}
+}
+
 func stagedTab() protocol.TabInfo {
 	return withTab(textBoxTab(), func(t *protocol.TabInfo) {
 		t.Stage, t.StageWhy, t.StageAt = "passed", "the 12 tests it ran passed on what's committed", ago(58*time.Minute)
