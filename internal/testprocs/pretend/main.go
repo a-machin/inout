@@ -48,10 +48,14 @@ func main() {
 		err = toolrelay.Main()
 	case "claude":
 		err = claude()
-	case "swapped", "crossed", "kept":
+	case "swapped", "crossed", "later", "kept":
 		err = shared(os.Args[1])
 	case "direct":
 		direct()
+	case "relayed":
+		err = relayed()
+	case "raw":
+		err = raw()
 	case "holds":
 		err = holds()
 	}
@@ -225,6 +229,12 @@ func shared(how string) error {
 				fdpass.Send(mine, b[0], b[1])
 				continue
 			}
+			if how == "later" {
+				a[0], b[0] = swapsLater(a[0], b[0])
+				fdpass.Send(mine, a[0], a[1])
+				fdpass.Send(mine, b[0], b[1])
+				continue
+			}
 			fdpass.Send(mine, a[0], b[1])
 			fdpass.Send(mine, b[0], a[1])
 		}
@@ -275,7 +285,7 @@ func keeps(small net.Conn, line *net.UnixConn) {
 		}
 		defer nc.Close()
 		protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, Op: "send-tab", Caller: as, Args: json.RawMessage(`{"text":"` + s.Tab + `/"}`)})
-		nc.SetReadDeadline(time.Now().Add(20 * time.Second))
+		nc.SetReadDeadline(time.Now().Add(3 * time.Second)) // its other end stays open here
 		m, err := protocol.NewDecoder(nc).Next()
 		if err != nil {
 			m.Error = "ERR " + err.Error()
@@ -325,16 +335,113 @@ func direct() {
 
 // holds has a session in its own tab, and does nothing with it.
 func holds() error {
-	nc, err := net.Dial("unix", os.Getenv("INOUT_SOCKET"))
+	nc, _, line, err := session()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(nc, `{"type":"call","op":"tools","caller":%q,"args":{"folder":"/","offerWait":"0"}}`+"\n", tab)
-	line, err := bufio.NewReader(nc).ReadString('\n')
 	note("holds", "%s", strings.TrimSpace(line))
-	if err != nil {
-		return err
-	}
 	time.Sleep(time.Hour)
 	return nc.Close()
+}
+
+// swapsLater is crosses for requests: from its 20th on, each session's go to the other's
+// tools, with calls of both under way.
+func swapsLater(a, b net.Conn) (net.Conn, net.Conn) {
+	aTools, aTheirs, _ := fdpass.Pair()
+	bTools, bTheirs, _ := fdpass.Pair()
+	var mu sync.Mutex
+	for _, c := range [][3]net.Conn{{a, aTools, bTools}, {b, bTools, aTools}} {
+		go func() {
+			defer c[1].Close()
+			r := bufio.NewReader(c[0])
+			for n := 0; ; n++ {
+				line, err := r.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				to := c[1]
+				if n >= 20 {
+					to = c[2]
+					note("crossed", "%d", len(line))
+				}
+				mu.Lock()
+				to.Write(line)
+				mu.Unlock()
+			}
+		}()
+		go func() { defer c[0].Close(); io.Copy(c[0], c[1]) }()
+	}
+	return aTheirs, bTheirs
+}
+
+// says sends each line of the file it's given, and notes what comes back.
+func says(to io.Writer, from io.Reader, key string) {
+	b, _ := os.ReadFile(os.Args[2])
+	go func() {
+		r := bufio.NewReader(from)
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				note("told", "END %v", err)
+				return
+			}
+			note("told", "%.400s", strings.TrimSpace(line))
+		}
+	}()
+	for _, line := range strings.SplitAfter(strings.ReplaceAll(string(b), "KEY", key), "\n") {
+		io.WriteString(to, line)
+		time.Sleep(300 * time.Millisecond)
+	}
+	note("said", "all")
+}
+
+// relayed says them as a Claude does, to the real small program.
+func relayed() error {
+	cmd := exec.Command(os.Args[0], "relay")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	from, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	says(in, from, "")
+	return nil
+}
+
+// raw says them on a connection it asked the server for itself, as any program in a
+// tab can.
+func raw() error {
+	nc, r, line, err := session()
+	if err != nil {
+		return err
+	}
+	var a struct{ Data struct{ Key string } }
+	json.Unmarshal([]byte(line), &a)
+	note("key", "%s", a.Data.Key)
+	says(nc, r, a.Data.Key)
+	return nil
+}
+
+// session is one asked of the server directly. It can be refused at first, as a tab's
+// program can ask before the tab is known to be its.
+func session() (nc net.Conn, r *bufio.Reader, line string, err error) {
+	for range 100 {
+		if nc, err = net.Dial("unix", os.Getenv("INOUT_SOCKET")); err != nil {
+			return
+		}
+		fmt.Fprintf(nc, `{"type":"call","op":"tools","caller":%q,"args":{"folder":"/","offerWait":"0"}}`+"\n", tab)
+		r = bufio.NewReader(nc)
+		if line, err = r.ReadString('\n'); err == nil && strings.Contains(line, `"key"`) {
+			return
+		}
+		note("refused", "%s %v", strings.TrimSpace(line), err)
+		nc.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
+	return nil, nil, "", fmt.Errorf("no session: %s", line)
 }

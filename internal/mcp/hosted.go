@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -102,41 +103,57 @@ func keyed(next sdk.MethodHandler) sdk.MethodHandler {
 }
 
 // Every session's calls are held by one program, so each has a limit on its own.
-// mostCalls run at once and the rest wait their turn, and one that would take what
-// they hold over mostHeld is refused. That's far over what an agent does: it's eight
-// of the largest messages, or two thousand small calls.
+// mostCalls run at once, and mostOthers of what else it asks, and the rest wait their
+// turn. A call that would take what they hold over mostHeld is refused. That's far over
+// what an agent does: it's eight of the largest messages, or two thousand small calls.
+// Each counts until its answer has been sent, as a list of the tools is much larger
+// than the message that asks for it.
 const (
-	mostCalls = 100
-	mostHeld  = 32 << 20
-	callCosts = 16 << 10 // at the least, whatever is in it
+	mostCalls  = 100
+	mostOthers = 16
+	mostHeld   = 32 << 20
+	callCosts  = 16 << 10 // at the least, whatever is in it
 )
 
 type limits struct {
-	held    atomic.Int64
-	once    sync.Once
-	running chan struct{}
+	held            atomic.Int64
+	once            sync.Once
+	running, others chan struct{}
 }
 
 func (l *limits) middleware(next sdk.MethodHandler) sdk.MethodHandler {
-	l.once.Do(func() { l.running = make(chan struct{}, mostCalls) })
+	l.once.Do(func() { l.running, l.others = make(chan struct{}, mostCalls), make(chan struct{}, mostOthers) })
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		call, ok := req.(*sdk.CallToolRequest)
-		if !ok || call.Params == nil {
+		if strings.HasPrefix(method, "notifications/") {
 			return next(ctx, method, req)
 		}
-		size := int64(callCosts + len(call.Params.Arguments))
-		defer l.held.Add(-size)
-		if l.held.Add(size) > mostHeld {
+		turn, size := l.others, int64(0)
+		if call, ok := req.(*sdk.CallToolRequest); ok && call.Params != nil {
+			turn, size = l.running, int64(callCosts+len(call.Params.Arguments))
+		}
+		if l.held.Add(size) > mostHeld && size > 0 {
+			l.held.Add(-size)
 			res := text("This session has too many calls under way, so nothing was done. Try again once some have been answered.")
 			res.IsError = true
 			return res, nil
 		}
 		select {
-		case l.running <- struct{}{}:
-			defer func() { <-l.running }()
+		case turn <- struct{}{}:
 		case <-ctx.Done():
+			l.held.Add(-size)
 			return nil, ctx.Err()
 		}
+		// It's over once this has returned and the library has let go of ctx, which it
+		// does when the answer has gone. One that's cancelled is let go of at once.
+		var ends atomic.Int32
+		end := func() {
+			if ends.Add(1) == 2 {
+				l.held.Add(-size)
+				<-turn
+			}
+		}
+		context.AfterFunc(ctx, end)
+		defer end()
 		return next(ctx, method, req)
 	}
 }

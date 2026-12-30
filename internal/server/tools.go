@@ -35,6 +35,7 @@ import (
 type toolsArgs struct {
 	Folder    string `json:"folder"`    // where Claude started it
 	OfferWait string `json:"offerWait"` // its INOUT_OFFER_WAIT
+	Again     bool   `json:"again"`     // its Claude has had its opening answer, from a connection before
 }
 
 // toolsAnswer tells it which run of the server this is, so it knows a restart from
@@ -72,18 +73,20 @@ func (c *client) tools(m protocol.Message) {
 	var line *net.UnixConn
 	var by *sharedProgram
 	if err == nil {
-		line, by, err = c.srv.shared.take(c.conn, toolrelay.Session{Tab: m.Caller, Folder: a.Folder, OfferWait: a.OfferWait})
+		line, by, err = c.srv.shared.take(c.conn, toolrelay.Session{Tab: m.Caller, Folder: a.Folder, OfferWait: a.OfferWait, Again: a.Again})
 	}
 	if err != nil {
 		reply.Error = err.Error()
 	} else {
 		defer hangUp(c.conn)
 		defer line.Close()
+		c.srv.toolKeys.Store(from.key, c.conn)
+		defer c.srv.toolKeys.Delete(from.key)
 		reply.Data, _ = json.Marshal(toolsAnswer{Run: c.srv.thisRun, Key: from.key})
 	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
 	if sent := c.enc.Send(reply); sent == nil && err == nil {
-		c.srv.callsDown(line, from, by.mixedUp)
+		c.srv.callsDown(line, from, func() { by.mixedUp(m.Caller) })
 	}
 }
 
@@ -143,7 +146,9 @@ type toolCaller struct {
 }
 
 // callsDown takes the calls of from's tools, each a connection sent down line, until
-// that closes. mixedUp is told when one was another session's, which ends it too.
+// that closes. One without from's key isn't done, and ends it. mixedUp is told when that
+// key is another session's, which is hung up too, so that both get new ones: any other
+// is only what this session sent by itself, which is to end no other's tools.
 func (s *Server) callsDown(line *net.UnixConn, from toolCaller, mixedUp func()) {
 	defer line.Close()
 	for {
@@ -156,31 +161,41 @@ func (s *Server) callsDown(line *net.UnixConn, from toolCaller, mixedUp func()) 
 			got[0].Close()
 			return
 		}
-		if !forThisSession(got[0], from.key) {
-			log.Print("server: a call came down one session's line with another's key, so it wasn't done")
-			refuseCall(got[0])
-			mixedUp()
+		if key := keyOfCall(got[0]); from.key == "" || subtle.ConstantTimeCompare(key, []byte(from.key)) != 1 {
+			its, others := s.toolKeys.Load(string(key))
+			if others {
+				hangUp(its.(net.Conn))
+				log.Print("server: a call came down one session's line with another's key, so it wasn't done")
+				mixedUp()
+			}
+			refuseCall(got[0], others)
 			return
 		}
-		s.takeCall(got[0], from)
+		if !s.takeCall(got[0], from) {
+			return
+		}
 	}
 }
 
-// forThisSession is whether the call on conn is for a request that had key. The shared program
-// writes the request's before it sends conn, so it's there to read.
-func forThisSession(conn net.Conn, key string) bool {
-	has := make([]byte, toolrelay.KeyLen)
+// keyOfCall is the key of the request that the call on conn is for. The shared program
+// writes it before it sends conn, so it's there to read.
+func keyOfCall(conn net.Conn) []byte {
+	key := make([]byte, toolrelay.KeyLen)
 	conn.SetReadDeadline(time.Now().Add(time.Second))
 	defer conn.SetReadDeadline(time.Time{})
-	_, err := io.ReadFull(conn, has)
-	return err == nil && key != "" && subtle.ConstantTimeCompare(has, []byte(key)) == 1
+	io.ReadFull(conn, key) // one that's cut short is no session's
+	return key
 }
 
 // refuseCall answers the call on conn, and reads what there is of it so the answer isn't
 // lost to a reset.
-func refuseCall(conn net.Conn) {
+func refuseCall(conn net.Conn, mixedUp bool) {
+	why := "This didn't come with this session's key, so nothing was done."
+	if mixedUp {
+		why = "InOut's tools mixed this session up with another, so nothing was done. They're being started again."
+	}
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	protocol.NewEncoder(conn).Send(protocol.Message{Type: protocol.TypeReply, Error: "InOut's tools mixed this session up with another, so nothing was done. They're being started again."})
+	protocol.NewEncoder(conn).Send(protocol.Message{Type: protocol.TypeReply, Error: why})
 	go func() { defer conn.Close(); bufio.NewReader(conn).ReadBytes('\n') }()
 }
 
@@ -188,7 +203,7 @@ func refuseCall(conn net.Conn) {
 // it did. It's refused once that has ended, when its process id could be another
 // program's.
 func (s *Server) takeCall(conn net.Conn, from toolCaller) bool {
-	if s.toolsStopped.Load() || startedAt(from.pid) != from.started {
+	if s.toolsStopped.Load() || !stillRuns(from.pid, from.started) {
 		conn.Close()
 		return false
 	}
@@ -206,7 +221,7 @@ type asProgram struct {
 
 // gone is whether that program has ended. On Linux its socket goes on naming it, when
 // its process id could be another's.
-func (a asProgram) gone() bool { return a.pid != 0 && startedAt(a.pid) != a.started }
+func (a asProgram) gone() bool { return a.pid != 0 && !stillRuns(a.pid, a.started) }
 
 func (a asProgram) SyscallConn() (syscall.RawConn, error) {
 	c, ok := a.of.(syscall.Conn)

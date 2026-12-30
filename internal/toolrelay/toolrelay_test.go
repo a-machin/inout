@@ -25,12 +25,14 @@ const (
 
 // world is a relay with the test as its Claude and as InOut.
 type world struct {
-	t      *testing.T
-	socket string
-	ln     net.Listener
-	conns  chan *line // each connection to InOut
-	whole  chan *line // and each whole program started
-	claude *line
+	t        *testing.T
+	socket   string
+	ln       net.Listener
+	conns    chan *line // each connection to InOut
+	whole    chan *line // and each whole program started
+	claude   *line
+	wasAgain chan bool
+	again    bool // what the last connection, or whole program, was told
 }
 
 // line is one end of a connection, read a message at a time.
@@ -130,12 +132,16 @@ func (w *world) inout(reply string) *line {
 	}
 	var ask struct {
 		Op, Caller string
-		Args       struct{ Folder, OfferWait string }
+		Args       struct {
+			Folder, OfferWait string
+			Again             bool
+		}
 	}
 	json.Unmarshal([]byte(l.next()), &ask)
 	if ask.Op != "tools" || ask.Caller != "tab1" || ask.Args.Folder != "/work/kitchen" || ask.Args.OfferWait != "3" {
 		w.t.Fatalf("it asked %+v", ask)
 	}
+	w.again = ask.Args.Again
 	l.say(reply)
 	return l
 }
@@ -150,6 +156,7 @@ func (w *world) own() *line {
 	w.t.Helper()
 	select {
 	case l := <-w.whole:
+		w.again = <-w.wasAgain
 		return l
 	case <-time.After(20 * time.Second):
 		w.t.Fatal("it didn't start the whole program")
@@ -165,7 +172,7 @@ func start(t *testing.T) (*world, *line) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	w := &world{t: t, socket: filepath.Join(dir, "s"), conns: make(chan *line, 100), whole: make(chan *line, 100)}
+	w := &world{t: t, socket: filepath.Join(dir, "s"), conns: make(chan *line, 100), whole: make(chan *line, 100), wasAgain: make(chan bool, 100)}
 	w.listen()
 	t.Cleanup(func() { w.ln.Close() })
 	inR, inW := io.Pipe()
@@ -175,14 +182,15 @@ func start(t *testing.T) (*world, *line) {
 		Env: func(k string) string {
 			return map[string]string{"INOUT_SOCKET": w.socket, "INOUT_TAB_ID": "tab1", "INOUT_OFFER_WAIT": "3"}[k]
 		},
-		Whole: func() (io.ReadWriteCloser, error) {
+		Whole: func(again bool) (io.ReadWriteCloser, error) {
+			w.wasAgain <- again
 			mine, its := net.Pipe()
 			w.whole <- newLine(t, its, its)
 			return mine, nil
 		}}
 	first := make(chan io.ReadWriteCloser, 1)
 	var run string
-	go func() { nc, r, _ := dial(o); run = r; first <- nc }()
+	go func() { nc, r, _ := dial(o, false); run = r; first <- nc }()
 	l := w.inout(yes)
 	done := make(chan struct{})
 	nc := <-first
@@ -483,7 +491,7 @@ func TestAnAnswerThatCameWithTheCut(t *testing.T) {
 		outR, outW := io.Pipe()
 		claude := newLine(t, outR, nil)
 		from, _ := net.Pipe()
-		r := &relay{o: Options{Out: outW, Env: func(string) string { return "/nowhere" }}, server: from, waiting: map[string]*pending{"7": {call: true}}}
+		r := &relay{o: Options{Out: outW, Env: func(string) string { return "/nowhere" }}, server: from, again: true, waiting: map[string]*pending{"7": {id: []byte("7"), call: true}}}
 		if first == "the cut" {
 			r.cut(from)
 			r.answered(from, []byte(posted+"\n"))
@@ -640,9 +648,7 @@ func TestAMessageTooLong(t *testing.T) {
 // A whole program that keeps ending before it's ready isn't started for ever. It's
 // tried again when Claude next asks for something.
 func TestAWholeProgramThatWontOpen(t *testing.T) {
-	was := firstAgain
-	firstAgain = 5 * time.Millisecond
-	defer func() { firstAgain = was }()
+	defer firstAgain.Store(firstAgain.Swap(int64(5 * time.Millisecond)))
 	w, l := opened(t)
 	l.w.Close()
 	raw, _ := json.Marshal(NoShare)
@@ -726,5 +732,92 @@ func TestAnAnswerThatIsAnothersIsntPassedOn(t *testing.T) {
 			t.Errorf("Claude is told %q", says)
 		}
 		w.backWithKey()
+	}
+}
+
+// Once Claude has had its opening answer, the tools it's connected to next are told so,
+// or they'd have the session given the plugins' instructions again.
+func TestAConnectionAfterTheFirstSaysSo(t *testing.T) {
+	w, l := start(t)
+	if w.again {
+		t.Error("the first does")
+	}
+	w.claude.say(hello)
+	l.hears(hello)
+	l.w.Close() // before it's answered
+	l = w.inout(yes)
+	if w.again {
+		t.Error("the one that answers Claude's opening message does")
+	}
+	l.hears(hello)
+	l.say(welcome)
+	w.claude.hears(welcome)
+	w.claude.say(helloed)
+	l.hears(helloed)
+	l.w.Close()
+	l = w.back()
+	if !w.again {
+		t.Error("the next doesn't")
+	}
+	l.w.Close()
+	w.inout(`{"type":"reply","error":"` + NoShare + `"}`)
+	w.again = false
+	if w.own(); !w.again {
+		t.Error("a whole program doesn't know")
+	}
+}
+
+// The library writes an id's characters its own way.
+func TestAnIdWrittenAnotherWay(t *testing.T) {
+	w, l := opened(t)
+	for asks, has := range map[string]string{`"<a> & b"`: `"\u003ca\u003e \u0026 b"`, `"\u0061"`: `"a"`, `7.0`: `7`, `7`: `7`, `"7"`: `"7"`} {
+		w.claude.say(`{"jsonrpc":"2.0","id":` + asks + `,"method":"tools/call","params":{"name":"x"}}`)
+		l.next()
+		answer := `{"jsonrpc":"2.0","id":` + has + `,"result":{"content":[]}}`
+		l.say(answer)
+		w.claude.hears(answer)
+	}
+	if idKey([]byte(`7`)) == idKey([]byte(`"7"`)) {
+		t.Error("a number and text are the same")
+	}
+	w.claude.say(`{"jsonrpc":"2.0","id":"<a>","method":"tools/call","params":{"name":"x"}}`)
+	l.next()
+	l.w.Close()
+	if says := toolError(t, w.claude.next(), `"\u003ca\u003e"`); says != cutOff {
+		t.Errorf("cut off, it says %q", says)
+	}
+}
+
+// An error has no key, so one could be another session's, and the library's repeat what
+// was sent.
+func TestAnErrorThatCouldBeAnothersIsntPassedOn(t *testing.T) {
+	w, l := openedWithKey(t)
+	w.claude.say(post)
+	l.next()
+	l.say(`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"not yours"}}`)
+	if says := toolError(t, w.claude.next(), "7"); says != noKey {
+		t.Errorf("Claude is told %s", says)
+	}
+}
+
+// A list of messages is refused, each request in it by its id, and the server is sent
+// none of it.
+func TestAListOfCallsIsRefused(t *testing.T) {
+	w, l := openedWithKey(t)
+	w.claude.say(`[` + post + `,` + helloed + `,{"jsonrpc":"2.0","id":"p","method":"ping"}]`)
+	if says := toolError(t, w.claude.next(), "7"); says != aList {
+		t.Errorf("a call is told %q", says)
+	}
+	for _, id := range []string{`"p"`, `null`} {
+		if says := w.claude.next(); !strings.Contains(says, `"id":`+id) || !strings.Contains(says, "one at a time") {
+			t.Errorf("%s is told %s", id, says)
+		}
+		if id != `null` {
+			w.claude.say(` []`)
+		}
+	}
+	w.claude.say(read)
+	if got := l.next(); !strings.Contains(got, "forum_read") {
+		t.Errorf("the server was sent %s", got)
 	}
 }

@@ -426,6 +426,7 @@ type Server struct {
 	shared       *sharedTools
 	sessions     map[*client]bool // the ones that are a session's tools, not in clients; under mu
 	toolsStopped atomic.Bool      // see stopTools
+	toolKeys     sync.Map         // each session's connection by its key, for those whose tools are shared
 	slowCall     time.Duration    // what a slow call is; tests shorten it
 	acts         actsAsked
 	restarts     agreedRestarts // who may restart it from a tab (windowfrom.go)

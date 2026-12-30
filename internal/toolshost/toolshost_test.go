@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -389,4 +391,42 @@ func TestEachCallHasItsRequestsKey(t *testing.T) {
 			t.Errorf("a request with %q has an answer with %q", c[0], has)
 		}
 	}
+}
+
+// A session that asks and doesn't read the answers is read from no further, until it
+// does: what it asks would otherwise fill the memory every session shares.
+func TestASessionThatDoesntReadItsAnswers(t *testing.T) {
+	h := start(t)
+	other, one := h.give("other"), h.give("one")
+	still := other.open()
+	io.WriteString(one.claude, string(toolrelay.WithKey([]byte(`{"jsonrpc":"2.0","id":"open","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`+"\n"), one.key))+
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	const asks = 1000
+	var taken atomic.Int64
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for i := range asks {
+			one.claude.Write(toolrelay.WithKey(fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{"_meta":{"pad":%q}}}`+"\n", i, strings.Repeat("x", 1000)), one.key))
+			taken.Add(1)
+		}
+	}()
+	for was := int64(-1); was != taken.Load(); time.Sleep(time.Second) { // until it takes no more
+		was = taken.Load()
+	}
+	if n := taken.Load(); n > 200 {
+		t.Errorf("it took %d of them", n)
+	}
+	got := use(still, "whoami")
+	other.next().answer("me")
+	says(t, got, "me")
+
+	in := bufio.NewReader(one.claude)
+	one.claude.SetReadDeadline(time.Now().Add(2 * long))
+	for range asks + 1 {
+		if _, err := in.ReadString('\n'); err != nil {
+			t.Fatalf("once it reads, with %d taken: %v", taken.Load(), err)
+		}
+	}
+	<-sent
 }

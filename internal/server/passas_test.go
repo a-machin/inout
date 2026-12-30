@@ -5,8 +5,12 @@ package server
 // and the server looks at which program each call is from as it does in use.
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math/rand/v2"
 	"net"
@@ -24,6 +28,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/testprocs"
+	"github.com/AaronMachin/inout/internal/toolrelay"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type pretend struct {
@@ -233,11 +239,17 @@ func aLine(t *testing.T, srv *Server, nc net.Conn, mixedUp func()) (*net.UnixCon
 	}
 }
 
-// A call for a request of another session's, or of none, isn't done, and the program
-// that sent it is told of as mixed up.
+// A call for a request of another session's isn't done, and the program that sent it is
+// told of as mixed up. Nor is one with a key that's no session's, but only this session
+// can have sent that.
 func TestACallWithAnotherSessionsKey(t *testing.T) {
-	for _, key := range []string{strings.Repeat("z", len(lineKey)), strings.Repeat("-", len(lineKey))} {
+	for _, others := range []bool{true, false} {
 		srv, ts, ids, dial, _ := askServer(t)
+		key := strings.Repeat("z", len(lineKey))
+		its, small := net.Pipe()
+		if others {
+			srv.toolKeys.Store(key, its)
+		}
 		callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
 		mixed := make(chan struct{}, 1)
 		line, call := aLine(t, srv, dial(), func() { mixed <- struct{}{} })
@@ -247,12 +259,21 @@ func TestACallWithAnotherSessionsKey(t *testing.T) {
 			t.Errorf("with its own: %s", m.Error)
 		}
 		if m := call(key, who); !strings.Contains(m.Error, "nothing was done") {
-			t.Errorf("with %s: %q, %s", key, m.Error, m.Data)
+			t.Errorf("another's %v: %q, %s", others, m.Error, m.Data)
 		}
-		select {
-		case <-mixed:
-		case <-time.After(busy):
-			t.Error("it isn't told")
+		small.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if _, err := small.Read(make([]byte, 1)); errors.Is(err, io.EOF) != others {
+			t.Errorf("another's %v: that session's connection: %v", others, err)
+		}
+		if told := len(mixed) == 1; told != others { // it's told before the answer
+			t.Errorf("another's %v: told %v", others, told)
+		}
+		if _, err := line.Read(make([]byte, 10)); err != nil {
+			t.Error(err)
+		}
+		line.SetReadDeadline(time.Now().Add(busy))
+		if _, err := line.Read(make([]byte, 10)); !errors.Is(err, io.EOF) {
+			t.Errorf("another's %v: its line is still open: %v", others, err)
 		}
 	}
 }
@@ -268,7 +289,12 @@ func TestACallFromAProgramThatHasEnded(t *testing.T) {
 	if err := srv.notItsTab(m, conn); err != nil {
 		t.Errorf("while it runs: %v", err)
 	}
-	conn.started--
+	conn.started += int64(time.Second) // as when a Linux clock is put right
+	_, its := net.Pipe()
+	if err := srv.notItsTab(m, conn); err != nil || !srv.takeCall(its, toolCaller{conn: conn.of, pid: pid, started: conn.started}) {
+		t.Errorf("once the clock was put right: %v", err)
+	}
+	conn.started -= int64(time.Hour)
 	if err := srv.notItsTab(m, conn); err == nil || !strings.Contains(err.Error(), "it has ended") {
 		t.Errorf("once its process id is another's: %v", err)
 	}
@@ -390,5 +416,152 @@ func TestACallReadAfterItsProgramHasGone(t *testing.T) {
 	m, err := protocol.NewDecoder(mine).Next()
 	if err != nil || !strings.Contains(m.Error, "can't see which program") {
 		t.Errorf("%q %s (%v)", m.Error, m.Data, err)
+	}
+}
+
+// A session can send what it likes by itself, with a key it made up or none. That ends
+// its own tools and no other's: only another session's key is a mix-up.
+func TestASessionThatGetsItsOwnKeyWrong(t *testing.T) {
+	runs := sharedBy(t, becomes)
+	_, ts, ids, dial, _ := askServer(t)
+	callsFrom(t, ts.Get(ids["agent"]).Term.ProgramPID())
+	other, _ := toolsOver(t, dial, ids["agent"], "/")
+	for _, key := range []string{"", "short", strings.Repeat("z", toolrelay.KeyLen), strings.Repeat("-", toolrelay.KeyLen)} {
+		nc, no := askTools(t, dial, ids["agent"], "/")
+		if no != "" {
+			t.Fatalf("after %d: %s", len(runs()), no)
+		}
+		in := bufio.NewReader(nc)
+		_, err := asSmall{nc}.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}` + "\n"))
+		must(t, err)
+		nc.SetReadDeadline(time.Now().Add(busy))
+		_, err = in.ReadString('\n')
+		must(t, err)
+		_, err = nc.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"))
+		must(t, err)
+		_, err = nc.Write(toolrelay.WithKey([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whoami","arguments":{}}}`+"\n"), key))
+		must(t, err)
+		for err == nil { // until it's hung up
+			var line string
+			if line, err = in.ReadString('\n'); strings.Contains(line, ids["agent"]) {
+				t.Errorf("with %q it was done: %s", key, line)
+			}
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("with %q it's still connected", key)
+		}
+		nc.Close()
+	}
+	res, err := other.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
+	if err != nil || res.IsError {
+		t.Errorf("another session's call: %v, %v", res, err)
+	}
+	if pids := runs(); len(pids) != 1 || !alive(pids[0]) {
+		t.Errorf("the shared program was started %d times", len(pids))
+	}
+}
+
+const (
+	greets = `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}` + "\n" + `{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"
+	sends  = `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"send_to_tab","arguments":{"id":"x","text":"me/"}`
+)
+
+// one session says lines, how, while another only waits. It's what the first was told, and
+// whether the shared program both were in was ended for it.
+func (p *pretend) oneSays(how, lines string, runs func() []int, said *logged) (told []string, ended bool) {
+	p.t.Helper()
+	bystander, err := p.ts.New("command", p.out, "bystander", []string{p.bin, "holds"})
+	must(p.t, err)
+	eventually(p.t, busy, "the bystander", func() bool { return len(p.lines("holds")) > 0 && len(runs()) > 0 })
+	if h := p.lines("holds")[0]; !strings.Contains(h, `"key"`) {
+		p.t.Fatalf("the bystander has no session: %s", h)
+	}
+	file := filepath.Join(p.out, "lines")
+	must(p.t, os.WriteFile(file, []byte(lines), 0o600))
+	pids := runs()
+	was := pids[len(pids)-1]
+	id := p.tab("one", how, file)
+	eventually(p.t, busy, "it to be said", func() bool { return len(p.lines("said")) > 0 })
+	time.Sleep(200 * time.Millisecond)
+	told, ended = p.lines("told"), !alive(was)
+	for _, k := range p.lines("key") {
+		if strings.Contains(said.String(), k) {
+			p.t.Errorf("its key is in the log")
+		}
+	}
+	p.ts.Close(id)
+	p.ts.Close(bystander.Record.ID)
+	return told, ended
+}
+
+// A session can't have the program every session shares ended by what it sends.
+func TestASessionCantEndTheSharedProgram(t *testing.T) {
+	old := strings.Replace(greets, "2025-06-18", "2025-03-26", 1)
+	wrong := strings.Repeat("Z", toolrelay.KeyLen)
+	keyed := func(key string) string {
+		return strings.ReplaceAll(greets, `"params":{`, `"params":{"_meta":{"inout/session":"`+key+`"},`)
+	}
+	for _, c := range []struct{ name, how, lines string }{
+		{"a usual call", "relayed", greets + sends + "}}\n"},
+		{"its own key in _meta", "relayed", greets + sends + `,"_meta":{"inout/session":"` + wrong + `"}}}` + "\n"},
+		{"_meta and _Meta", "relayed", greets + sends + `,"_meta":{},"_Meta":{"inout/session":"` + wrong + `"}}}` + "\n"},
+		{"_meta that's text", "relayed", greets + sends + `,"_meta":"x"}}` + "\n"},
+		{"params that are a list", "relayed", greets + `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":["send_to_tab"]}` + "\n"},
+		{"a list of calls", "relayed", old + "[" + sends + "}}]\n"},
+		{"the newest protocol", "relayed", greets + sends + `,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"x","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}` + "\n"},
+		{"calls that ask, settings and a plugin's tool", "relayed", greets +
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project_create","arguments":{"name":"Egg cup","shape":"single","role":"builder","prompt":"x","about":"A thing for the kitchen"}}}` + "\n" +
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"settings","arguments":{}}}` + "\n" +
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tally_get","arguments":{}}}` + "\n"},
+		{"a name that's a number", "relayed", greets + strings.Replace(sends, `"send_to_tab"`, `5`, 1) + "}}\n"},
+		{"a program of its own with no key", "raw", "KEY" + keyed("KEY") + sends + "}}\n"},
+		{"a program of its own with a wrong key", "raw", wrong + keyed(wrong)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			said := keepLog(t)
+			runs := sharedBy(t, becomes)
+			p := pretending(t)
+			told, ended := p.oneSays(c.how, c.lines, runs, said)
+			t.Logf("ended %v, %d ran, told:\n%s", ended, p.count(), strings.Join(told, "\n"))
+			if c.how == "relayed" && strings.Contains(strings.Join(told, ""), "inout/session") {
+				t.Error("Claude is told its key")
+			}
+			if c.name == "a list of calls" && !strings.Contains(strings.Join(told, ""), "one at a time") {
+				t.Error("Claude isn't told why")
+			}
+			if ended {
+				t.Error("the shared program was ended, and every session's tools with it")
+			}
+		})
+	}
+}
+
+// Two sessions' requests are mixed up part of the way through, with calls under way.
+func TestRequestsSwappedLater(t *testing.T) {
+	said := keepLog(t)
+	p := pretending(t)
+	sharedBy(t, "exec '"+p.bin+"' later")
+	p.tab("one", "claude")
+	p.tab("two", "claude")
+	eventually(t, 2*busy, "it to be found out", func() bool { return strings.Contains(said.String(), "mixed two sessions up") })
+	p.touch("stop")
+	p.check()
+	t.Logf("%d requests went to the other's tools", len(p.lines("crossed")))
+}
+
+// A session that has somehow got another's key can't end the program with it: the two are
+// hung up, and get new ones. It's the program that's at fault once two tabs' calls have
+// come with others' keys, as they do when it mixes two up.
+func TestAKeyThatLeaked(t *testing.T) {
+	p := &sharedProgram{mixed: make(chan struct{}, 1)}
+	for range 5 {
+		p.mixedUp("one")
+	}
+	if len(p.mixed) != 0 {
+		t.Error("one tab ended it")
+	}
+	p.mixedUp("two")
+	if len(p.mixed) != 1 {
+		t.Error("two didn't")
 	}
 }

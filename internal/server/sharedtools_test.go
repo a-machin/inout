@@ -19,7 +19,9 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/toolrelay"
 )
 
@@ -429,5 +431,45 @@ func TestTurningSharedToolsOnTriesAgain(t *testing.T) {
 	askShared(dial(), ids["agent"])
 	if n := len(runs()); n != sharedEnds+1 {
 		t.Errorf("%d were started", n)
+	}
+}
+
+// The plugins' instructions are given to a session once. Its tools connect again when
+// InOut, or the program that runs them, has restarted, and that isn't a session
+// starting, so the next prompt gives none.
+func TestToolsConnectingAgainGiveNoInstructions(t *testing.T) {
+	sharedBy(t, becomes)
+	srv, ts, ids, dial, _ := askServer(t)
+	id := ids["agent"]
+	callsFrom(t, ts.Get(id).Term.ProgramPID())
+	owed := func(again bool) bool {
+		t.Helper()
+		nc := dial()
+		defer nc.Close()
+		args, _ := json.Marshal(toolsArgs{Folder: "/", OfferWait: "0", Again: again})
+		no, err := askWith(nc, id, args)
+		if must(t, err); no != "" {
+			t.Fatal(no)
+		}
+		_, err = sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(context.Background(), &sdk.IOTransport{Reader: nc, Writer: asSmall{nc}}, nil)
+		must(t, err)
+		srv.rulesMu.Lock()
+		defer srv.rulesMu.Unlock()
+		_, is := srv.rules[id]
+		return is
+	}
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", settings)
+	_, err := claudewire.UpdateSettings(settings, `"/opt/x/inout" hook`, false, false)
+	must(t, err)
+	ts.update(id, func(r *store.TabRecord) bool { r.Kind = "claude"; return true })
+	if !srv.toldAtStart(id) {
+		t.Fatal("this tab's hook doesn't give them, so it shows nothing")
+	}
+	if owed(true) {
+		t.Error("a session that was open is to be given them at its next prompt")
+	}
+	if !owed(false) {
+		t.Error("a session that has just started isn't")
 	}
 }

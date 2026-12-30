@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/toolrelay"
 )
 
 // hosted is a session of tab t1 with its tools run by Host, and what Host gives
@@ -458,4 +459,25 @@ func TestAPluginsToolThatCantBeAdded(t *testing.T) {
 		}
 	}
 	time.Sleep(50 * time.Millisecond) // for a try under way
+}
+
+// Tools for a Claude that has had its opening answer don't ask for what goes in it,
+// which InOut would have the session given again.
+func TestToolsForAClaudeThatHasStarted(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		f := startFake(t)
+		if again {
+			t.Setenv(toolrelay.AgainEnv, "1")
+		}
+		cs, _ := hosted(t, usual("/"))
+		connect(t, "t1") // a program of its own
+		toolNames(t, cs)
+		asked := map[string]int{}
+		for _, m := range f.all() {
+			asked[m.Op]++
+		}
+		if want := map[bool]int{false: 2, true: 0}[again]; asked["plugin-instructions"] != want || asked["plugin-tools"] != 2 {
+			t.Errorf("again %v: they asked %v", again, asked)
+		}
+	}
 }

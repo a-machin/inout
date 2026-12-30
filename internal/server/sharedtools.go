@@ -70,6 +70,9 @@ type sharedProgram struct {
 	mixed chan struct{} // has something once it has mixed two sessions up
 	err   error         // why it won't, set before ready is closed
 
+	mixedMu   sync.Mutex
+	mixedFrom string // the tab of the first call that came with another session's key
+
 	giving  sync.Mutex
 	control *net.UnixConn
 }
@@ -245,9 +248,19 @@ func (t *sharedTools) endNow() {
 	}
 }
 
-// mixedUp ends the program as one that went wrong, for sending one session's call as
-// another's.
-func (p *sharedProgram) mixedUp() {
+// mixedUp is that a call came down the line of a session in tab with another session's
+// key. The program is ended as one that went wrong once that has come from two tabs, as
+// it does when two are mixed up. From one alone it could be a key that leaked, and no
+// session is to end the tools of the rest.
+func (p *sharedProgram) mixedUp(tab string) {
+	p.mixedMu.Lock()
+	defer p.mixedMu.Unlock()
+	if p.mixedFrom == "" {
+		p.mixedFrom = tab
+	}
+	if p.mixedFrom == tab {
+		return
+	}
 	select {
 	case p.mixed <- struct{}{}:
 	default:

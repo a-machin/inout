@@ -115,8 +115,11 @@ func serve(small net.Conn, line *net.UnixConn) {
 	small.SetReadDeadline(time.Time{})
 	c.key = string(key)
 	env := func(k string) string {
-		if k == "INOUT_OFFER_WAIT" {
+		switch {
+		case k == "INOUT_OFFER_WAIT":
 			return s.OfferWait
+		case k == toolrelay.AgainEnv && s.Again:
+			return "1"
 		}
 		return ""
 	}
@@ -124,7 +127,7 @@ func serve(small net.Conn, line *net.UnixConn) {
 		Call: func(ctx context.Context, op, tab string, args, out any) error {
 			return client.CallOver(ctx, c.dial, op, tab, args, out)
 		}}
-	if err := mcp.Host(context.Background(), s.Tab, env, via, patient{small}); err != nil {
+	if err := mcp.Host(context.Background(), s.Tab, env, via, &patient{Conn: small}); err != nil {
 		badOnes.add(time.Now(), s.Tab, err)
 	}
 }
@@ -156,12 +159,31 @@ func (b *badEnds) add(now time.Time, tab string, err error) {
 	b.say(line)
 }
 
-// patient gives up on a small program that has stopped reading.
-type patient struct{ net.Conn }
+// patient gives up on a small program that has stopped reading. While one hasn't read
+// what it's sent, nothing more is read from it, or what it asks would pile up here with
+// the answers. mostRead at a time is, as many small messages can come at once.
+type patient struct {
+	net.Conn
+	writing sync.Mutex
+}
 
-func (p patient) Write(b []byte) (int, error) {
+const mostRead = 16 << 10
+
+func (p *patient) Read(b []byte) (int, error) {
+	p.writing.Lock()
+	p.writing.Unlock()
+	return p.Conn.Read(b[:min(len(b), mostRead)])
+}
+
+func (p *patient) Write(b []byte) (int, error) {
+	p.writing.Lock()
+	defer p.writing.Unlock()
 	p.SetWriteDeadline(time.Now().Add(writeWait))
-	return p.Conn.Write(b)
+	n, err := p.Conn.Write(b)
+	if err != nil {
+		p.Conn.Close()
+	}
+	return n, err
 }
 
 // calls makes a session's calls, each a connection of its own.

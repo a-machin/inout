@@ -52,6 +52,10 @@ func (w asSmall) Close() error { return w.nc.Close() }
 // askOver is askTools over nc.
 func askOver(nc net.Conn, tab, folder string) (string, error) {
 	args, _ := json.Marshal(toolsArgs{Folder: folder, OfferWait: "0"})
+	return askWith(nc, tab, args)
+}
+
+func askWith(nc net.Conn, tab string, args []byte) (string, error) {
 	if err := protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeCall, Op: "tools", Caller: tab, Args: args}); err != nil {
 		return "", err
 	}

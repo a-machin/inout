@@ -320,7 +320,7 @@ var list = []Setting{
 		Find:  "kill killall processes end programs sessions safety guard",
 		field: func(s *Settings) any { return &s.StopPkill }},
 	{Name: "shareTools", Group: "InOut", Label: "Share InOut's tools across sessions", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Claude in each session has tools for InOut itself, such as opening a tab. On, one program runs them for every session, which takes about 15 MB less memory for each. Off, each session runs its own, so try that if those tools keep failing. Open sessions change over without restarting, and one using a tool just then may be told it might not have been done. Back on, each joins when its Claude next starts.",
+		About: "Claude in each session has tools for InOut itself, such as opening a tab. On, one program runs them for every session, which takes about 10 MB less memory for each. Off, each session runs its own, so try that if those tools keep failing. Open sessions change over without restarting, and one using a tool just then may be told it might not have been done. Back on, each joins when its Claude next starts.",
 		Find:  "memory ram mcp server program shared broken failing own each",
 		field: func(s *Settings) any { return &s.ShareTools }},
 	{Name: "standingProjects", Group: "InOut", Label: "Projects that are always there", Kind: Table, Unit: "projects", Unset: "no projects listed", Applies: NextStart,

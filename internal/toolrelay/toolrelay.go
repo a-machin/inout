@@ -19,8 +19,10 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +31,11 @@ import (
 
 // WholeEnv, set, has `inout mcp` run the tools itself.
 const WholeEnv = "INOUT_TOOLS_WHOLE"
+
+// AgainEnv, set, is that the session's Claude has had its opening answer, from tools
+// that ran before these. So they don't ask for what goes in it, the plugins'
+// instructions: InOut would have them given to the session a second time.
+const AgainEnv = "INOUT_TOOLS_AGAIN"
 
 const (
 	dialWait = time.Second
@@ -41,7 +48,13 @@ const (
 
 // A cut connection is tried again after firstAgain, then twice as long each time up to
 // lastAgain. Tests shorten the first.
-var firstAgain = 200 * time.Millisecond
+var firstAgain = newWait(200 * time.Millisecond)
+
+func newWait(d time.Duration) *atomic.Int64 {
+	var w atomic.Int64
+	w.Store(int64(d))
+	return &w
+}
 
 const lastAgain = 30 * time.Second
 
@@ -60,6 +73,8 @@ const (
 	noServer = "InOut isn't running." // as the tools say themselves
 	cantRun  = "InOut's tools keep ending as they start in this session, so nothing was done."
 	tooLong  = "That's over 4 MB, which is the most InOut's tools take at once, so nothing was done."
+	aList    = "InOut's tools take messages one at a time, so nothing in this list was done."
+	noKey    = "InOut's tools gave an error that nothing shows to be for this session, so it's left out. This may or may not have been done. Check before doing it again."
 	cutOff   = "The connection to InOut was cut during this call, as when InOut restarts, so it may or may not have been done. Check before doing it again."
 )
 
@@ -75,6 +90,7 @@ type Session struct {
 	Tab       string `json:"tab"`
 	Folder    string `json:"folder"`    // where its Claude started the small program
 	OfferWait string `json:"offerWait"` // its INOUT_OFFER_WAIT
+	Again     bool   `json:"again"`     // see AgainEnv
 }
 
 // crashes is how many times that program may end with a message of this session's
@@ -98,8 +114,8 @@ type Options struct {
 	// Folder is where Claude started the program, which may be deleted since.
 	Folder string
 	// Whole starts the whole `inout mcp`, for an older InOut that a running
-	// session finds itself with.
-	Whole func() (io.ReadWriteCloser, error)
+	// session finds itself with. again is as AgainEnv.
+	Whole func(again bool) (io.ReadWriteCloser, error)
 }
 
 // message is what the relay reads of one, whichever way it's going.
@@ -113,6 +129,7 @@ type message struct {
 
 // pending is a request of Claude's with no answer yet.
 type pending struct {
+	id    json.RawMessage
 	call  bool   // a tool's, which may do something, so is never sent twice
 	keyed bool   // its answer has this session's key (key.go)
 	again []byte // one to send on the next connection, nil for the others
@@ -129,9 +146,10 @@ type relay struct {
 	server  io.ReadWriteCloser  // nil while there's none
 	refused string              // why the server last wouldn't have it, "" for none there
 	opening [][]byte            // Claude's initialize, and that it has the answer
-	openID  string              // the initialize's id
+	openRaw json.RawMessage     // the initialize's id
+	openID  string              // the initialize's idKey
 	opened  bool                // Claude has had its answer
-	waiting map[string]*pending // by id
+	waiting map[string]*pending // by idKey
 	again   bool                // something is trying to connect again
 	run     string              // which run of InOut's the last connection was to
 	midway  bool                // that was cut with something of Claude's under way
@@ -148,8 +166,8 @@ func Main() error {
 		return errors.New("inout mcp starts this")
 	}
 	folder, noFolder := os.Getwd()
-	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Folder: folder, Whole: func() (io.ReadWriteCloser, error) { return startWhole(inout) }}
-	first, run, err := dial(o)
+	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Folder: folder, Whole: func(again bool) (io.ReadWriteCloser, error) { return startWhole(inout, again) }}
+	first, run, err := dial(o, false)
 	if err = errors.Join(err, noFolder); err != nil {
 		// Nothing has been read, so the whole program can start from here.
 		os.Setenv(WholeEnv, "1")
@@ -189,6 +207,24 @@ func Run(o Options, first io.ReadWriteCloser, run string) error {
 	}
 }
 
+// idKey is a request's id as the other end reads it, which can write the same one in
+// other characters: "<a>" comes back as "\u003ca\u003e".
+func idKey(id json.RawMessage) string {
+	var text string
+	if json.Unmarshal(id, &text) == nil {
+		return "text " + text
+	}
+	var n json.Number
+	if json.Unmarshal(id, &n) == nil {
+		if _, err := n.Int64(); err != nil {
+			if f, err := n.Float64(); err == nil {
+				return strconv.FormatInt(int64(f), 10)
+			}
+		}
+	}
+	return string(id)
+}
+
 // readLine is the next line, with its end. One at the end of r may have none.
 func readLine(r *bufio.Reader) ([]byte, error) {
 	line, err := r.ReadBytes('\n')
@@ -208,6 +244,10 @@ func (r *relay) fromClaude(line []byte) {
 		}
 		return
 	}
+	if bytes.HasPrefix(bytes.TrimSpace(line), []byte("[")) {
+		r.refuseList(line)
+		return
+	}
 	if m.Method != "initialize" && m.Method != "notifications/initialized" {
 		r.connect() // unless there's one
 	}
@@ -215,28 +255,29 @@ func (r *relay) fromClaude(line []byte) {
 	r.mu.Lock()
 	to, why := r.server, r.refused
 	if request {
-		p := &pending{call: m.Method == "tools/call", keyed: needsKey(m.Method)}
+		p := &pending{id: m.ID, call: m.Method == "tools/call", keyed: needsKey(m.Method)}
 		if m.Method == "tools/list" {
 			p.again = line // told no, the session would have no tools
 		}
-		r.waiting[string(m.ID)] = p
+		r.waiting[idKey(m.ID)] = p
 	}
 	// The next connection is told the opening messages whatever comes of this one.
 	opening := true
 	switch m.Method {
 	case "initialize":
-		r.opening, r.openID, r.opened = [][]byte{line}, string(m.ID), false
+		r.opening, r.openID, r.opened = [][]byte{line}, idKey(m.ID), false
+		r.openRaw = m.ID
 	case "notifications/initialized":
 		r.opening = append(r.opening, line)
 	default:
 		opening = false
 	}
 	if m.Method == "notifications/cancelled" {
-		delete(r.waiting, string(m.Params.RequestID)) // it gets no answer
+		delete(r.waiting, idKey(m.Params.RequestID)) // it gets no answer
 	}
 	held := r.again && (opening || m.Method == "tools/list") // for the next connection
 	if to == nil && request && !held {
-		delete(r.waiting, string(m.ID))
+		delete(r.waiting, idKey(m.ID))
 	}
 	r.mu.Unlock()
 	if to == nil {
@@ -247,6 +288,23 @@ func (r *relay) fromClaude(line []byte) {
 	}
 	if _, err := to.Write(WithKey(line, keyOf(to))); err != nil {
 		r.cut(to)
+	}
+}
+
+// refuseList answers each request in a list of messages, which older versions of the
+// protocol allow, with an error: a key is put in one request at a time.
+func (r *relay) refuseList(line []byte) {
+	var list []message
+	json.Unmarshal(line, &list)
+	said := false
+	for _, m := range list {
+		if m.Method != "" && len(m.ID) > 0 {
+			r.say(failed(m.ID, m.Method == "tools/call", aList))
+			said = true
+		}
+	}
+	if !said {
+		r.say(failed(json.RawMessage("null"), false, aList))
 	}
 }
 
@@ -275,13 +333,13 @@ func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
 	var m message
 	json.Unmarshal(line, &m)
 	if m.Method == "" && len(m.ID) > 0 {
-		id := string(m.ID)
+		id := idKey(m.ID)
 		r.mu.Lock()
 		p, waits := r.waiting[id]
 		waits = waits && r.server == from
 		if key := keyOf(from); waits && p.keyed && key != "" {
 			own := false
-			if line, own = withoutKey(line, key); !own {
+			if line, own = withoutKey(line, key, p); !own {
 				r.mu.Unlock()
 				r.cut(from) // another session's: this one's may have been done
 				return
@@ -324,7 +382,7 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 			continue // the next connection answers it
 		}
 		delete(r.waiting, id)
-		say = append(say, failed(json.RawMessage(id), p.call, cutOff))
+		say = append(say, failed(p.id, p.call, cutOff))
 	}
 	start := !r.again
 	r.again = true
@@ -338,7 +396,7 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 }
 
 func (r *relay) connectAgain() {
-	for wait := firstAgain; ; wait = min(wait*2, lastAgain) {
+	for wait := time.Duration(firstAgain.Load()); ; wait = min(wait*2, lastAgain) {
 		time.Sleep(wait)
 		if r.gaveUp() {
 			return
@@ -364,8 +422,8 @@ func (r *relay) gaveUp() bool {
 	}
 	r.again, r.refused = false, cantRun
 	var say [][]byte
-	for id, p := range r.waiting {
-		say = append(say, failed(json.RawMessage(id), p.call, cantRun))
+	for _, p := range r.waiting {
+		say = append(say, failed(p.id, p.call, cantRun))
 	}
 	clear(r.waiting)
 	r.mu.Unlock()
@@ -430,7 +488,10 @@ func (r *relay) connect() {
 		late.Stop()
 		own := true
 		if key := keyOf(server); err == nil && key != "" {
-			answer, own = withoutKey(answer, key)
+			r.mu.Lock()
+			asked := &pending{id: r.openRaw}
+			r.mu.Unlock()
+			answer, own = withoutKey(answer, key, asked)
 		}
 		if err != nil || !own {
 			r.mu.Lock()
@@ -453,12 +514,12 @@ func (r *relay) connect() {
 // where that's what it needs.
 func (r *relay) dial() (io.ReadWriteCloser, error) {
 	r.mu.Lock()
-	own := r.crashed >= crashes
+	own, again := r.crashed >= crashes, r.opened
 	r.mu.Unlock()
 	if own {
 		return r.whole()
 	}
-	server, run, err := dial(r.o)
+	server, run, err := dial(r.o, again)
 	if errors.Is(err, errOlder) || errors.Is(err, errNoShare) {
 		return r.whole()
 	}
@@ -482,8 +543,9 @@ func (r *relay) dial() (io.ReadWriteCloser, error) {
 func (r *relay) whole() (io.ReadWriteCloser, error) {
 	r.mu.Lock()
 	r.wholes++
+	again := r.opened
 	r.mu.Unlock()
-	return r.o.Whole()
+	return r.o.Whole(again)
 }
 
 // openAnswer is the server's answer to Claude's initialize.
@@ -514,8 +576,8 @@ type refusal string
 func (e refusal) Error() string { return string(e) }
 
 // dial asks the server to run this tab's tools, over the connection it gives. run is
-// which run of InOut's it is.
-func dial(o Options) (server io.ReadWriteCloser, run string, err error) {
+// which run of InOut's it is. again is as AgainEnv.
+func dial(o Options, again bool) (server io.ReadWriteCloser, run string, err error) {
 	socket := o.Env("INOUT_SOCKET")
 	if socket == "" {
 		socket = paths.Socket()
@@ -525,7 +587,7 @@ func dial(o Options) (server io.ReadWriteCloser, run string, err error) {
 		return nil, "", err
 	}
 	ask, _ := json.Marshal(map[string]any{"type": "call", "op": "tools", "caller": o.Env("INOUT_TAB_ID"),
-		"args": map[string]string{"folder": o.Folder, "offerWait": o.Env("INOUT_OFFER_WAIT")}})
+		"args": map[string]any{"folder": o.Folder, "offerWait": o.Env("INOUT_OFFER_WAIT"), "again": again}})
 	nc.SetDeadline(time.Now().Add(AnswerWait))
 	var reply struct {
 		Type, Error string
@@ -595,9 +657,12 @@ func encode(id json.RawMessage, key string, v any) []byte {
 }
 
 // startWhole is the whole `inout mcp`, as if it were a connection.
-func startWhole(inout string) (io.ReadWriteCloser, error) {
+func startWhole(inout string, again bool) (io.ReadWriteCloser, error) {
 	cmd := exec.Command(inout, "mcp")
 	cmd.Env = append(os.Environ(), WholeEnv+"=1")
+	if again {
+		cmd.Env = append(cmd.Env, AgainEnv+"=1")
+	}
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
