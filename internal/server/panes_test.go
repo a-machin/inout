@@ -44,6 +44,39 @@ func TestClosingThePaneWithTheKeysGoesToTheNextPane(t *testing.T) {
 	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-616")
 }
 
+// showFilled shows on at 60x20 with hidden panes behind it, each to be 40x10.
+func (c *testClient) showFilled(on string, hidden ...string) {
+	c.t.Helper()
+	m := protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: on, Cols: 60, Rows: 20}}, Focused: on, Input: true}
+	for _, id := range hidden {
+		m.HiddenPanes = append(m.HiddenPanes, protocol.ShownTab{Tab: id, Cols: 40, Rows: 10, Pane: true})
+	}
+	c.send(m)
+	c.took()
+}
+
+// b2 is the next of its project, and where the window would go with no split.
+func TestClosingThePaneThatFillsThePanelGoesToAnotherOfItsSplit(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.showFilled(ids["b1"], ids["top"], ids["a2"])
+	ts.Close(ids["top"])
+	eventually(t, 5*time.Second, "the first hidden pane to go", func() bool { return ts.Get(ids["top"]) == nil })
+	ts.Close(ids["b1"])
+	c.focusedOn(ids["a2"])
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
+	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-616")
+}
+
+// What it hid is that tab's: gone somewhere else, the next in the list is next.
+func TestHiddenPanesAreOnlyForTheTabThatHidThem(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.showFilled(ids["main"], ids["top"])
+	window(srv).goTo(ids["b1"])
+	c.focusedOn(ids["b1"])
+	ts.Close(ids["b1"])
+	c.focusedOn(ids["b2"])
+}
+
 func TestClosingAPanePassesOverOneThatHasGone(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
 	c.showPanes(ids["b1"], ids["a2"], ids["top"])

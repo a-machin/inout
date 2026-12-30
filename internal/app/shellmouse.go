@@ -253,6 +253,9 @@ func (r listRow) pressKey() string {
 	if r.Kind == lrText && r.Bold {
 		return "name"
 	}
+	if r.Opens != "" {
+		return "opens " + r.Opens
+	}
 	if !r.Selectable {
 		return ""
 	}

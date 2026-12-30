@@ -185,6 +185,13 @@ func TestALateCopyKeepsTheNoticeOfHeldTyping(t *testing.T) {
 	if h.m.notice != "Gone. "+typeAgain || h.m.lastCopy == nil {
 		t.Errorf("said %q, to pin %+v", h.m.notice, h.m.lastCopy)
 	}
+	made = ask(h, "two\nlines") // out of a past screen, which it ended
+	h.m.notice = backToNow + ". " + typeAgain
+	c.let <- nil
+	h.m.Update(made())
+	if h.m.notice != "Copied 2 lines. "+typeAgain {
+		t.Errorf("said %q", h.m.notice)
+	}
 	made = ask(h, "two")
 	c.let <- errors.New("no pbcopy")
 	h.m.Update(made())

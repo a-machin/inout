@@ -580,7 +580,7 @@ func (s *Server) serverInfos(project string) []protocol.ServerInfo {
 		case devStopped:
 			info.Why, info.Port = r.How, r.port()
 		case devUp, devStarting, devSilent:
-			info.Port, info.Commit, info.By = r.port(), r.Commit, r.By
+			info.Tab, info.Port, info.Commit, info.By = r.Tab, r.port(), r.Commit, r.By
 			info.Where = cmp.Or(r.Branch, filepath.Base(r.Dir))
 		}
 		out = append(out, info)

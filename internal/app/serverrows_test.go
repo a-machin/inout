@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func serversDrawn(h *harness, first, last string, w int) string {
 func TestServersShowOverTheSessions(t *testing.T) {
 	h := withServers(t,
 		protocol.ServerInfo{Name: "web", State: "up", Port: 5173, Where: "tag-filter", Commit: "1a2b3c4", By: "1B1 Tag filter"},
-		protocol.ServerInfo{Name: "api", State: "stopped", Why: "its program exited with status 1"},
+		protocol.ServerInfo{Name: "api", State: "stopped", Why: "its program exited with status 1 (hangup)"},
 		protocol.ServerInfo{Name: "mail", State: "off", Port: 8025},
 		protocol.ServerInfo{Name: "docs", State: "silent", Port: 4000, Where: "main", By: "the user"})
 	want := strings.Join([]string{
@@ -40,11 +41,11 @@ func TestServersShowOverTheSessions(t *testing.T) {
 		" ✓ web :5173             tag-filter",
 		"   1a2b3c4, by 1B1 Tag filter",
 		" ✗ api                      stopped",
-		"   its program exited with status 1",
+		"   exited with status 1 (hangup)",
 		" ○ mail :8025",
 		"   not running",
 		" ✗ docs :4000                  main",
-		"   not answering, by the user",
+		"   not answering, by you",
 		"",
 	}, "\n")
 	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
@@ -73,7 +74,7 @@ func TestAServersRowsStayAsMany(t *testing.T) {
 func TestServersSayTheLineIsOffOnLow(t *testing.T) {
 	h := withServers(t, protocol.ServerInfo{Name: "web", State: "off"})
 	h.m.set.TokenUse = "low"
-	if got := serversDrawn(h, "SERVERS", "SESSIONS", 50); !strings.Contains(got, spend.Off) {
+	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); !strings.Contains(got, "Sessions aren't told of these\n") || !strings.Contains(got, spend.Off) {
 		t.Errorf("drew\n%s", got)
 	}
 }
@@ -95,5 +96,59 @@ func TestEachWorktreesServerHasItsRows(t *testing.T) {
 	}, "\n")
 	if got := serversDrawn(h, "SERVERS", "SESSIONS", 35); got != want {
 		t.Errorf("drew\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A click on either row of a server opens its tab, which is under the sessions
+// and may be out of sight. One that isn't running, or whose tab the window hasn't
+// got, does nothing and lights nothing.
+func TestAClickOnAServerOpensItsTab(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up", By: "the user"}, protocol.ServerInfo{Name: "api", State: "off"}, protocol.ServerInfo{Name: "gone", State: "silent", Tab: "nowhere", By: "Sam"})
+	other := h.m.tabs[len(h.m.tabs)-1].ID
+	if other == h.m.focused {
+		t.Fatal("it's the open one already")
+	}
+	h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers[0].Tab = other
+	area, _ := h.m.blockRect(BlockList)
+	at := func(first string) (x, y int) {
+		for i, r := range colRows(h) {
+			if strings.HasPrefix(r.Left, first) {
+				return area.X + 5, area.Y + 1 + i - h.m.shell.list.top
+			}
+		}
+		t.Fatalf("no row %q", first)
+		return 0, 0
+	}
+	was := h.m.focused
+	for _, row := range []string{"api", "  not running", "gone", "  not answering, by Sam"} {
+		x, y := at(row)
+		h.clicked(x, y)
+		if h.m.focused != was || h.m.shell.list.HoverAt(h.m, 4, y-area.Y-1) != (hoverSpot{}) {
+			t.Errorf("%q does something", row)
+		}
+	}
+	for _, row := range []string{"web", "  by you"} {
+		h.m.SelectTab(was)
+		h.plain()
+		x, y := at(row)
+		if h.m.shell.list.HoverAt(h.m, 4, y-area.Y-1) == (hoverSpot{}) {
+			t.Errorf("%q doesn't light up", row)
+		}
+		h.clicked(x, y)
+		if h.m.focused != other || h.m.FocusedBlock() != BlockTerminal {
+			t.Errorf("%q: on %q, the keys on %v", row, h.m.focused, h.m.FocusedBlock())
+		}
+	}
+}
+
+// Closing a server's tab stops the server, which can be started again.
+func TestClosingAServersTabSaysHowToStartIt(t *testing.T) {
+	h := withServers(t, protocol.ServerInfo{Name: "web", State: "up"})
+	tab := h.m.tabs[len(h.m.tabs)-1]
+	tab.Kind, tab.State, tab.ProjectID = "command", "", h.m.viewed()
+	h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == h.m.viewed() })].Servers[0].Tab = tab.ID
+	h.m.askClose(tab, nil)
+	if got := h.m.confirm.body; got != `The project's dev server web stops, for every session using it. "inout dev start web" starts it again.` {
+		t.Errorf("says %q", got)
 	}
 }

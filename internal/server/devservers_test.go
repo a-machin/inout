@@ -284,6 +284,9 @@ func TestRestartRunsTheCallersCheckout(t *testing.T) {
 	if len(infos) != 1 || infos[0].State != devUp || infos[0].Where != "tag-filter" || infos[0].By != "Tag filter" || len(infos[0].Commit) != 7 {
 		t.Errorf("the window has %+v", infos)
 	}
+	if tab := w.ts.Get(infos[0].Tab); tab == nil || tab.Record.Server == "" {
+		t.Errorf("its tab is %q", infos[0].Tab)
+	}
 	// One that can't be put in the new place is left running.
 	e := w.entry()
 	e.Folder = "nowhere"

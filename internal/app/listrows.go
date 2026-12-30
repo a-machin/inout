@@ -56,7 +56,8 @@ type listRow struct {
 	Moving                        bool   // Stage isn't the heading's it's under, so it always shows (bays.go)
 	Waiting, Leaving              int    // on a stage's heading: how many under it want A, and are waiting to move
 	Dim, Purple, Bold, Selectable bool
-	Float                         bool // a float's shell or pin: it opens there, and is no session
+	Opens                         string // the tab a click goes to, on a row the keys pass over
+	Float                         bool   // a float's shell or pin: it opens there, and is no session
 }
 
 // spacer reports whether the row is a blank one between the parts of the list.

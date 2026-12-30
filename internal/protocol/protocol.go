@@ -294,7 +294,9 @@ const (
 	// page that opened or is read again by itself, which isn't Ash being back.
 	TypeAway = "away"
 	// TypeBoard moves the window to project Project's board tab, opening
-	// it when it isn't open.
+	// it when it isn't open. Its repo has one between its projects, and any
+	// others are closed: Tab is the one to keep, when the window has it in a
+	// pane.
 	TypeBoard = "board"
 	// TypeNotes moves the window to project Project's notes tab ("" is the
 	// top level's), opening it when it isn't open; an error (ID pairs it)
@@ -597,6 +599,11 @@ type Message struct {
 	// Viewing, in show, is the project column 2 lists while the window is on
 	// its repo's main agent, which is in another project: A is in it too.
 	Viewing string `json:"viewing,omitempty"`
+	// HiddenPanes, in show, is the panes of the split of the window's own tab that
+	// aren't on screen, as that tab fills the panel or there's no room for them:
+	// in the order they'd take the keys if it closed, each at the size it would
+	// then have.
+	HiddenPanes []ShownTab `json:"hiddenPanes,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new
@@ -1254,8 +1261,9 @@ type SessionLink struct {
 // ServerInfo is one of a project's dev servers. State is off, starting, up,
 // silent (it runs and its port doesn't answer) or stopped (it ended by itself,
 // and Why says how). Where is the branch or folder it runs from and Commit what
-// that was at as By started it.
+// that was at as By started it. Tab is the one it runs in, while it runs.
 type ServerInfo struct {
+	Tab    string `json:"tab,omitempty"`
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Port   int    `json:"port,omitempty"`

@@ -140,9 +140,7 @@ func (m *Model) holdUnsplit(c tea.MouseClickMsg) bool {
 // unsplit takes tab out of its split for the mouse. The prefix is over then, as
 // after a drop.
 func (m *Model) unsplit(tab string) {
-	if m.mode == modePrefix {
-		m.mode, m.popupShown = modeTab, false
-	}
+	m.prefixOver()
 	if tab == m.focused {
 		m.dockLeave()
 	}

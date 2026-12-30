@@ -314,6 +314,58 @@ func TestAnotherPaneClosingDoesntEndFilling(t *testing.T) {
 	}
 }
 
+// The tab after a in the list is n, in no split. The server is told of the
+// hidden panes, so that it goes to the same one (vanished).
+func TestThePaneThatFillsThePanelClosingGoesToAnotherOfItsSplit(t *testing.T) {
+	n := protocol.TabInfo{ID: "n", Name: "notes on paper", Kind: "shell"}
+	list := []protocol.TabInfo{threeTabs[0], n, threeTabs[1], threeTabs[2]}
+	h := start(t, testSettings(t), 200, 50, list)
+	h.m.SplitBeside("b", "a", layout.SideRight)
+	h.m.SplitBeside("c", "b", layout.SideDown)
+	all := h.m.panes()
+	h.m.fillPanel()
+	h.view()
+	show := h.srv.last(t, protocol.TypeShow)
+	if len(show.Shown) != 1 || len(show.HiddenPanes) != 2 || show.HiddenPanes[0].Tab != "b" || show.HiddenPanes[1].Tab != "c" {
+		t.Fatalf("shown %v, behind it %v", show.Shown, show.HiddenPanes)
+	}
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: list[1:]})
+	if h.m.focused != "b" || len(h.m.panes()) != 2 {
+		t.Fatalf("on %s, panes %v (they were %v)", h.m.focused, h.m.panes(), all)
+	}
+	// The server has b at the size it's shown at now, so it's sized once.
+	now := h.srv.last(t, protocol.TypeShow).Shown
+	if was := show.HiddenPanes[0]; now[0].Cols != was.Cols || now[0].Rows != was.Rows {
+		t.Fatalf("b was to be %v and is %v", was, now[0])
+	}
+	// With one pane left, and with none hidden, there's nothing more to say.
+	h.m.fillPanel()
+	show = h.srv.last(t, protocol.TypeShow)
+	if len(show.HiddenPanes) != 1 || show.HiddenPanes[0].Cols != show.Shown[0].Cols || show.HiddenPanes[0].Rows != show.Shown[0].Rows {
+		t.Fatalf("shown %v, behind it %v", show.Shown, show.HiddenPanes)
+	}
+	h.m.fillPanel()
+	if show = h.srv.last(t, protocol.TypeShow); len(show.HiddenPanes) != 0 {
+		t.Fatalf("behind %v with every pane on screen", show.HiddenPanes)
+	}
+}
+
+// A window too small for the split hides the others as filling does.
+func TestAPaneWithNoRoomForTheOthersClosingGoesToOneOfThem(t *testing.T) {
+	h := splitWindow(t)
+	h.m.SplitBeside("c", "a", layout.SideLeft) // c, a, b, and c is after b in the list
+	h.m.SelectTab("b")
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 50})
+	if len(h.m.panes()) != 0 {
+		t.Fatalf("there's room for %v", h.m.panes())
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{threeTabs[0], threeTabs[2]}})
+	if h.m.focused != "a" {
+		t.Fatalf("on %s", h.m.focused)
+	}
+}
+
 // With a pane filling the panel, its side view can sit beside it, as with no split.
 func TestAFilledPanelTakesItsSideView(t *testing.T) {
 	h := splitWithView(t)
@@ -598,5 +650,23 @@ func TestHiddenPanesShowBesideALongTitle(t *testing.T) {
 	h.update(tea.MouseWheelMsg{X: 150, Y: 20, Button: tea.MouseWheelUp})
 	if want := "2 panes hidden · " + linesBack(wheelstep.Lines()); !strings.Contains(top(), want) || !strings.Contains(top(), "long name") {
 		t.Fatalf("scrolled back, want %q: %q", want, top())
+	}
+}
+
+// Where the title only just leaves room for the note of where the keys go, the
+// note is left out: run straight on from the title it reads as part of it.
+func TestTheFocusNoteNeverRunsIntoTheTitle(t *testing.T) {
+	h := start(t, testSettings(t), 200, 40, lookTabs)
+	h.m.Focus(BlockTerminal)
+	title, _, _ := h.m.frameEdge(150)
+	least := ansi.StringWidth(title) + ansi.StringWidth(termFocusNote)
+	for spare, want := range map[int]string{2: "", 4: "", 5: termFocusNote} {
+		if _, _, got := h.m.frameEdge(least + spare); got != want {
+			t.Errorf("with %d cells to spare it's %q", spare, got)
+		}
+	}
+	h.m.mode = modeArrange
+	if _, _, got := h.m.frameEdge(least); got != "arranging" {
+		t.Errorf("arranging says %q", got)
 	}
 }
