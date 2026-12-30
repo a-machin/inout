@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -338,6 +339,7 @@ type Model struct {
 	agentsSeq      int                           // counts the asks for them
 	summariesOff   bool                          // token use is low, and that's what stops the summaries
 	ownUse         string                        // what InOut's own calls come to in a day, beside the setting
+	weekly         *run.Last                     // when the weekly suggestions last ran, beside theirs, nil until it's read
 	themes         *themesPop                    // the list of themes, while its row has been gone into (themesplace.go)
 	paletteKept    paletteRowsKept               // the settings as the open palette lists them
 	themesKept     themesList                    // every theme, worked out

@@ -549,8 +549,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	says := r.about
-	if r.key == tokenUseSetting && r.project == "" && m.ownUse != "" {
-		says += " " + m.ownUse
+	if more := m.saysMore(r); more != "" {
+		says += " " + more
 	}
 	about := strings.Split(ansi.Wrap(says, w, ""), "\n")
 	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {

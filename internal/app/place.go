@@ -242,6 +242,7 @@ func (settingsPlace) Shown(m *Model) {
 	m.settingsRead()
 	m.placeFactsRead()
 	m.readOwnUse()
+	m.readWeekly()
 	if r, ok := p.row(); p.finding() && !p.typing() && !p.inside && m.unsaved() == "" {
 		// The last search is over with, and what it found is where it's in its group.
 		m.placeGroup(cmp.Or(groupOf(r), p.group))
