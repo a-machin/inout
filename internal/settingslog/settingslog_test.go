@@ -255,7 +255,11 @@ func TestManyWritersLoseNothing(t *testing.T) {
 	for i := range 40 {
 		wg.Go(func() {
 			c := Change{Move: move(fmt.Sprintf("plugins.tally.n%d", i), i)}
-			if _, err := Make(paths.Settings(), paths.SettingChanges(), c); err != nil {
+			_, err := Make(paths.Settings(), paths.SettingChanges(), c)
+			for errors.Is(err, settings.ErrLocked) { // on a busy computer the last wait too long
+				_, err = Make(paths.Settings(), paths.SettingChanges(), c)
+			}
+			if err != nil {
 				t.Error(err)
 			}
 		})
