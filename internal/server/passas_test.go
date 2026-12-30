@@ -105,6 +105,13 @@ func (p *pretend) touch(file string) {
 	must(p.t, os.WriteFile(filepath.Join(p.out, file), nil, 0o600))
 }
 
+// sharedBy has the stand-in run as the shared program, mixed up as how says. It's ended
+// before what starts it is put back.
+func (p *pretend) sharedBy(how string) {
+	sharedBy(p.t, "exec '"+p.bin+"' "+how)
+	p.t.Cleanup(p.srv.stopTools)
+}
+
 func (p *pretend) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -304,7 +311,7 @@ func TestACallFromAProgramThatHasEnded(t *testing.T) {
 // tab, and goes to the server by itself.
 func TestASharedProgramThatIsWrongAboutItsSessions(t *testing.T) {
 	p := pretending(t)
-	sharedBy(t, "exec '"+p.bin+"' kept")
+	p.sharedBy("kept")
 	other, err := p.ts.New("command", p.out, "other", []string{"sleep", "60"})
 	must(t, err)
 	t.Setenv("PRETEND_OTHER", other.Record.ID)
@@ -333,7 +340,7 @@ func TestASharedProgramThatIsWrongAboutItsSessions(t *testing.T) {
 func TestTwoLinesSwapped(t *testing.T) {
 	said := keepLog(t)
 	p := pretending(t)
-	sharedBy(t, "exec '"+p.bin+"' swapped")
+	p.sharedBy("swapped")
 	p.tab("one", "claude")
 	p.tab("two", "claude")
 	eventually(t, 2*busy, "a round", func() bool { return len(p.lines("rounds")) >= 2 })
@@ -352,7 +359,7 @@ func TestTwoLinesSwapped(t *testing.T) {
 // did.
 func TestAnswersToTheWrongSession(t *testing.T) {
 	p := pretending(t)
-	sharedBy(t, "exec '"+p.bin+"' crossed")
+	p.sharedBy("crossed")
 	p.tab("one", "claude")
 	p.tab("two", "claude")
 	eventually(t, 2*busy, "a round", func() bool { return len(p.lines("rounds")) >= 2 })
@@ -540,7 +547,7 @@ func TestASessionCantEndTheSharedProgram(t *testing.T) {
 func TestRequestsSwappedLater(t *testing.T) {
 	said := keepLog(t)
 	p := pretending(t)
-	sharedBy(t, "exec '"+p.bin+"' later")
+	p.sharedBy("later")
 	p.tab("one", "claude")
 	p.tab("two", "claude")
 	eventually(t, 2*busy, "it to be found out", func() bool { return strings.Contains(said.String(), "mixed two sessions up") })
