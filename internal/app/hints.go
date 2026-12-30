@@ -29,8 +29,13 @@ const hintSep = " · "
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
-	// The way back from going to what needs A comes first.
-	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+	// The way back from a go to its card, or from going to what needs A, comes
+	// first.
+	_, moded := m.modeHints()
+	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {
+		return append([]Hint{{Key: m.rowKey(keys.Return), Label: "back to comparing", Action: keys.Return, Spare: true}}, hs...)
+	}
+	if moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)

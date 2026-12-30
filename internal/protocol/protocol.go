@@ -59,7 +59,8 @@ const (
 	// ended at once may be in no list. It answers a new-project (with the
 	// main agent's tab) and a reopen in the same way, before it moves the
 	// window there. One it can't do is answered with an error with that ID.
-	// A server from before this never answers.
+	// A server from before this never answers. A shell's Text is typed at its
+	// prompt once it's there, and never entered.
 	TypeNew    = "new"
 	TypeClose  = "close"
 	TypeRename = "rename"
@@ -1963,7 +1964,8 @@ type GoSet struct {
 // Go is one of them. The rest is only there once it's been Looked at: Known is
 // that git answered, about what has changed since it started, New is files
 // git doesn't have yet, and Gone that its folder has been taken away. Picture is
-// the code block its last reply had, and Reply the rest of that.
+// the code block its last reply had, Run the command that reply gives to see
+// what it made, which is Typable (internal/goes), and Reply the rest of that.
 type Go struct {
 	Tab     string   `json:"tab,omitempty"`
 	Way     string   `json:"way"`
@@ -1978,5 +1980,6 @@ type Go struct {
 	Add     int      `json:"add,omitempty"`
 	Del     int      `json:"del,omitempty"`
 	Picture []string `json:"picture,omitempty"`
+	Run     string   `json:"run,omitempty"`
 	Reply   string   `json:"reply,omitempty"`
 }

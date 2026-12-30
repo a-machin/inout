@@ -385,7 +385,7 @@ func (m *Model) here() string {
 	return here
 }
 
-// goBack returns to where going to what needs A started.
+// goBackFromReview returns to where going to what needs A started.
 func (m *Model) goBackFromReview() tea.Cmd {
 	id := m.reviewFrom
 	m.reviewFrom = ""

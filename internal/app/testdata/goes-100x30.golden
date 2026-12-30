@@ -7,6 +7,7 @@
 │  │││ +84 -3 in 4 files · 2 commits                                                              ││
 │  │││ ✓ tests passed                                                                             ││
 │  │││ recipe-filter-go-1                                                                         ││
+│  │││ to run it: go run ./cmd/recipes --demo                                                     ││
 │  │││                                                                                            ││
 │  │││ ╭ Filter ────────╮                                                                         ││
 │  │││ │ ● quick        │                                                                         ││
@@ -22,9 +23,8 @@
 │  │││                                                                                            ││
 │  │││                                                                                            ││
 │  │││                                                                                            ││
-│  │││                                                                                            ││
-│  │││  Pick   Open                                                                               ││
+│  │││  Pick   Open   Shell                                                                       ││
 │  ││╰────────────────────────────────────────────────────────────────────────────────────────────╯│
 │  ││ Pick the one to keep. Nothing is merged.                                                     │
 ╰──╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-p pick it · ⏎ open · ←→ move · ↑↓ scroll · r look again · esc close       ● 1 needs you ^⇧g go to it
+p pick it · ⏎ open · s shell · ←→ move · ↑↓ scroll · esc close            ● 1 needs you ^⇧g go to it

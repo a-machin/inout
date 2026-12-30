@@ -422,7 +422,8 @@ type Model struct {
 	changes map[string]*changesState // each project's Changes page as A left it
 	gits    atomic.Int32             // the gits Changes has running
 
-	reviewFrom string // where going to what needs A started, "" for nowhere
+	reviewFrom string    // where going to what needs A started, "" for nowhere
+	goesBack   *goesPage // the page A went to a go from, nil for none
 
 	spun int // frames the working mark has turned
 

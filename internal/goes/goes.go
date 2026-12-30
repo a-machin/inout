@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -165,7 +167,8 @@ func Words(n, of int, others []string, dir, branch string) string {
 		"Keep to your own way, don't wait for them, and don't read or merge their branches.\n"+
 		"Work in %s, on branch %s. Commit there as you finish. Don't merge, push or install.\n"+
 		"End with a reply that says in a few lines what you did, and what's good and bad about going this way. "+
-		"If there's something to look at, start that reply with a picture of it in plain text, in a code block at most %d characters wide and %d lines high.",
+		"If there's something to look at, start that reply with a picture of it in plain text, in a code block at most %d characters wide and %d lines high. "+
+		"If one command run in your folder shows it for real, make the last line Run: and that command.",
 		n, of, who, strings.Join(others, "; "), dir, branch, PictureW, PictureH)
 }
 
@@ -202,6 +205,52 @@ func Picture(reply string) (picture []string, rest string) {
 		}
 	}
 	return nil, strings.TrimSpace(reply)
+}
+
+// maxRun is the longest command a card shows and a shell has typed in it.
+const maxRun = 200
+
+// runLine is a line that gives the command, which may be in bold.
+var runLine = regexp.MustCompile(`^(\*\*|__)?Run:(?:\*\*|__)?[ ]*(.*)$`)
+
+// Run takes the last line that starts with Run: out of reply: the one command
+// that shows what the go made, "" for none. One that isn't Typable stays where
+// it is, as what's shown and typed is never something else than was written.
+// It goes by reply as it was written, so before Plain.
+func Run(reply string) (command, rest string) {
+	lines := strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n")
+	for i, line := range slices.Backward(lines) {
+		m := runLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		command = strings.TrimSpace(m[2])
+		if m[1] != "" {
+			command = strings.TrimSpace(strings.TrimSuffix(command, m[1])) // it was all in bold
+		}
+		if n := len(command); n > 2 && command[0] == '`' && strings.IndexByte(command[1:], '`') == n-2 {
+			command = strings.TrimSpace(command[1 : n-1])
+		}
+		if strings.EqualFold(strings.TrimSuffix(command, "."), "none") {
+			command = ""
+		}
+		if command != "" && !Typable(command) {
+			return "", strings.TrimSpace(reply)
+		}
+		return command, strings.TrimSpace(strings.Join(slices.Delete(lines, i, i+1), "\n"))
+	}
+	return "", strings.TrimSpace(reply)
+}
+
+// Typable reports whether command can be shown and typed in a shell as it is.
+// A session wrote it, so anything that could enter it, act on the terminal or
+// not be seen in it refuses the whole of it: a line break, a control character,
+// one that draws as nothing or like a space, or one that joins another.
+func Typable(command string) bool {
+	return command != "" && len([]rune(command)) <= maxRun && !strings.ContainsFunc(command, func(r rune) bool {
+		return !unicode.IsPrint(r) || r == unicode.ReplacementChar || r == '\u2800' || unicode.Is(unicode.M, r) ||
+			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	})
 }
 
 // fenceOf is the run of ` or ~ that line opens a code block with, "" for none.

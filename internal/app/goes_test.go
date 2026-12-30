@@ -14,7 +14,7 @@ import (
 // picture, one still at work, and one whose session is closed.
 func filterSet() protocol.GoSet {
 	return protocol.GoSet{ID: "s1", Name: "Recipe filter", Job: "Let people filter the recipe list by time and type.\nSee docs/filter.md", Project: "p", Made: col1Now.Unix() - 900, Goes: []protocol.Go{
-		{Tab: "float", Way: "A float over the list", Branch: "recipe-filter-go-1", Dir: "/w/1", Looked: true, Known: true, Files: 4, Add: 84, Del: 3, Commits: 2,
+		{Tab: "float", Way: "A float over the list", Branch: "recipe-filter-go-1", Dir: "/w/1", Looked: true, Known: true, Files: 4, Add: 84, Del: 3, Commits: 2, Run: "go run ./cmd/recipes --demo",
 			Picture: []string{"╭ Filter ────────╮", "│ ● quick        │", "│ ○ veg          │", "╰────────────────╯", "  Tomato pasta 20m"},
 			Reply:   "The filter is a float on f.\n\nGood: nothing moves. Bad: it covers the first few recipes while it's open."},
 		{Tab: "row", Way: "A row on top", Branch: "recipe-filter-go-2", Dir: "/w/2", Looked: true, Known: true, New: 1},
@@ -155,6 +155,155 @@ func TestGoesPageKeysAndClicks(t *testing.T) {
 	h.press("1", "enter")
 	if h.m.goesUp() != nil || h.m.focused != "float" {
 		t.Errorf("enter went to %s", h.m.focused)
+	}
+}
+
+// goShellTab is a shell the user opened in go n's folder.
+func goShellTab(n string) protocol.TabInfo {
+	return protocol.TabInfo{ID: "shell" + n, Name: "Recipe filter " + n + " · shell", Kind: "shell", Running: true, ProjectID: "p", Order: 20, Cwd: "/w/" + n}
+}
+
+// From a finished go's card one key shows its session's live screen, and the
+// back key comes back to the same card, scrolled where it was.
+func TestFromACardToItsScreenAndBack(t *testing.T) {
+	h := goesWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 100, Height: 20}) // too low to show all of it
+	h.plain()
+	h.press("down", "down")
+	h.plain()
+	was := *h.m.goesUp()
+	if was.scroll == 0 {
+		t.Fatal("it didn't scroll")
+	}
+	h.press("enter")
+	if h.m.goesUp() != nil || h.m.focused != "float" || h.m.shell.focus != BlockTerminal {
+		t.Fatalf("enter went to %s", h.m.focused)
+	}
+	if out := h.plain(); !strings.Contains(out, "back to comparing") {
+		t.Errorf("the bottom bar doesn't say the way back:\n%s", out)
+	}
+	h.srv.take()
+	h.press("ctrl+b", "G")
+	h.plain()
+	p := h.m.goesUp()
+	if p == nil || p.set != was.set || p.sel != was.sel || p.scroll != was.scroll {
+		t.Fatalf("back is on %+v, not %+v", p, was)
+	}
+	if sent := goesSent(h, protocol.GoesLook); len(sent) != 1 {
+		t.Errorf("it looked %d times", len(sent))
+	}
+	// Closing it is where the user was, as from the palette.
+	h.press("esc")
+	if h.m.goesUp() != nil {
+		t.Error("esc didn't close it")
+	}
+	if p, _ := h.m.backToGoes(); p != nil {
+		t.Error("there's a way back to a page that was closed")
+	}
+}
+
+// Going on from one go to the next, back is to the card of the one they're at.
+// Anywhere else there's no such way back, and the other one works as it did.
+func TestBackIsToTheGoTheyreAt(t *testing.T) {
+	h := goesWindow(t)
+	h.press("1", "enter")
+	h.m.SelectTab("row")
+	h.m.do(keys.Return)
+	if p := h.m.goesUp(); p == nil || p.sel != 1 {
+		t.Fatalf("back from the second is %+v", p)
+	}
+	h.press("1", "enter")
+	h.m.SelectTab("o")
+	if strings.Contains(h.plain(), "back to comparing") {
+		t.Error("it's offered from a session that isn't a go")
+	}
+	h.m.reviewFrom = "float"
+	h.m.do(keys.Return)
+	if h.m.goesUp() != nil || h.m.focused != "float" {
+		t.Fatalf("back from what needed them went to %s", h.m.focused)
+	}
+	h.m.do(keys.Return)
+	if h.m.goesUp() == nil {
+		t.Error("and from there there's no way back to the card")
+	}
+}
+
+// s opens a shell in the go's folder with its command to be typed there, once,
+// and goes to that shell the next time. Back from it is the go's card.
+func TestAShellInAGosFolder(t *testing.T) {
+	h := goesWindow(t)
+	h.srv.take()
+	h.press("s")
+	var asked []protocol.Message
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew {
+			asked = append(asked, m)
+		}
+	}
+	if len(asked) != 1 || asked[0].Kind != "shell" || asked[0].Cwd != "/w/1" || asked[0].Tab != "float" || asked[0].Text != "go run ./cmd/recipes --demo" || asked[0].Name != "Recipe filter 1 · shell" {
+		t.Fatalf("it asked %+v", asked)
+	}
+	h.tabs(overviewProjects, append(goTabs(), goShellTab("1")), "shell1")
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: asked[0].ID, Tab: "shell1"})
+	h.m.SelectTab("shell1")
+	h.press("ctrl+b", "G")
+	if p := h.m.goesUp(); p == nil || p.sel != 0 {
+		t.Fatalf("back from the shell is %+v", p)
+	}
+	h.srv.take()
+	h.press("s")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew {
+			t.Errorf("a second s asked %+v", m)
+		}
+	}
+	if h.m.focused != "shell1" {
+		t.Errorf("a second s went to %s", h.m.focused)
+	}
+}
+
+// A go whose session has closed still has its folder, and one with no command,
+// or one that can't be shown as it is, gets a plain shell.
+func TestAShellWithNoCommand(t *testing.T) {
+	h := goesWindow(t)
+	h.m.goSets[0].Goes[1].Run = "make\u200b demo"
+	for key, want := range map[string]string{"2": "/w/2", "3": "/w/3"} {
+		if h.m.goesUp() == nil {
+			h.m.do(keys.CompareGoes)
+		}
+		if out := h.plain(); strings.Contains(out, "make") {
+			t.Errorf("the card has a command that can't be shown:\n%s", out)
+		}
+		h.srv.take()
+		h.press(key, "s")
+		n := 0
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeNew {
+				n++
+				if m.Cwd != want || m.Text != "" || m.Tab == "" {
+					t.Errorf("go %s asked %+v", key, m)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("go %s asked %d times", key, n)
+		}
+	}
+	h.m.do(keys.CompareGoes)
+	h.m.goSets[0].Goes[2].Gone = true
+	h.srv.take()
+	h.press("3", "s")
+	if h.m.goesUp() == nil || !strings.Contains(h.m.notice, "taken away") {
+		t.Errorf("with its folder gone it says %q", h.m.notice)
+	}
+}
+
+// The card has all of a long command, as that's what will be typed.
+func TestACardShowsAllOfTheCommand(t *testing.T) {
+	h := goesWindow(t)
+	h.m.goSets[0].Goes[0].Run = strings.Repeat("a", 90) + "END"
+	if out := h.plain(); !strings.Contains(out, "END") {
+		t.Errorf("it's cut:\n%s", out)
 	}
 }
 

@@ -506,6 +506,10 @@ func (c *client) handle(m protocol.Message) bool {
 			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), `"`+keys.Detach.Label()+`" in the palette`)+") and run inout again.")
 			return true
 		}
+		if m.Kind == "shell" && m.Cwd != "" && !there(m.Cwd) {
+			c.fail(m.ID, "That folder has been taken away") // and not one in the home folder
+			return true
+		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
 				c.fail(m.ID, err.Error()+`. "`+keys.NewAgentTab.Label()+`" in the palette starts another.`)
@@ -542,7 +546,9 @@ func (c *client) handle(m protocol.Message) bool {
 			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
 			return true
 		}
-		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+		tab, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv)
+		c.openedFrom(on, m.ID)(tab, err)
+		c.typeFirst(tab, m)
 	case protocol.TypeAgents:
 		project := m.Project
 		if project == "" && !m.Global {
@@ -1170,7 +1176,17 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 		}
 		o.Choice = &choice
 	}
-	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
+	tab, err := c.srv.tabs.Open("", o)
+	c.openedFrom("", m.ID)(tab, err)
+	c.typeFirst(tab, m)
+}
+
+// typeFirst has the text that came with m, an ask for a shell, typed in tab,
+// which is nil when it didn't open.
+func (c *client) typeFirst(tab *Tab, m protocol.Message) {
+	if tab != nil && m.Kind == "shell" && m.Cwd != "" && m.Text != "" {
+		go c.typeAtPrompt(tab.Record.ID, m.Cwd, m.Text)
+	}
 }
 
 // openedFrom is opened for a tab of the window's own, asked for from tab

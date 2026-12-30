@@ -631,7 +631,12 @@ func (s *Server) lookAtGo(r goRow, from string) (out protocol.Go, said string, l
 			log.Printf("server: can't read what %s said last: %v", r.Branch, err)
 		}
 		late = done && !last && err == nil
-		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(cleanSecrets(reply)), goReplyMost))
+		wrote, _ := goes.Run(reply)
+		out.Run, reply = goes.Run(cleanSecrets(reply)) // before it's cut, as it comes last
+		if out.Run != wrote {
+			out.Run = "" // with a secret taken out it's another command
+		}
+		out.Picture, out.Reply = goes.Picture(cutTo(goes.Plain(reply), goReplyMost))
 	}
 	if !there(r.Dir) {
 		out.Gone = true
@@ -686,6 +691,50 @@ func lastReply(r conversation.Reader, path string) (text string, last bool, err 
 		return text == ""
 	})
 	return text, last, err
+}
+
+// promptWait is how long a new shell gets to be at its prompt. A var so tests
+// can shorten it.
+var promptWait = 5 * time.Second
+
+// typeAtPrompt types command in tab, a shell the user has just had opened in
+// dir, and never enters it: that's theirs to do. It waits for the prompt, so
+// that nothing the shell starts with takes the letters as an answer, and types
+// nothing in another folder or after something of theirs. Then it says so.
+func (c *client) typeAtPrompt(tab, dir, command string) {
+	s := c.srv
+	not := func(why string) {
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: tab, Text: "Its command wasn't typed, as " + why})
+	}
+	if !goes.Typable(command) {
+		not("it has something in it that can't be shown")
+		return
+	}
+	for by := time.Now().Add(promptWait); ; {
+		t := s.tabs.Get(tab)
+		switch {
+		case t == nil:
+			return // it has closed
+		case t.Record.Draft || !t.Typed.IsZero():
+			not("you had typed something")
+			return
+		case shellAtPrompt(t.Record, t.Term) && t.Term.Modes().BracketedPaste:
+			if sameplace.Real(liveCwd(t)) != sameplace.Real(dir) {
+				not("the shell started in another folder")
+			} else if err := s.typeInto(tab, command, false); err != nil {
+				not(err.Error())
+			}
+			return
+		case time.Now().After(by):
+			not("the shell didn't say it was ready. It's on the go's card")
+			return
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-s.done:
+			return
+		}
+	}
 }
 
 // goes is what a window asks about sets. Only a window can start one without
