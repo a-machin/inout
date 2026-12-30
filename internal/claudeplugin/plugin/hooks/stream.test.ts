@@ -274,6 +274,21 @@ test('the program put out by a stream that was given up on is not the end of it'
   expect(f.waits()).toEqual([])
 })
 
+test('two that keep putting each other out do not go on for ever', async () => {
+  const f = fake()
+  await settle()
+  for (let i = 0; i < 5; i++) {
+    await f.pass(FIRST_LINE_MS)
+    f.last().finish({ code: 3 })
+    await settle()
+    await f.pass(Math.min(FIRST_WAIT_MS * 2 ** i, 30_000))
+  }
+  await f.pass(FIRST_LINE_MS)
+  f.last().finish({ code: 3 })
+  await settle()
+  expect(f.waits()).toEqual([])
+})
+
 test('one that goes silent is ended by Claude Code\'s limit, and what was missed comes on the next', async () => {
   const f = fake()
   await settle()

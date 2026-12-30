@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -253,7 +254,7 @@ func TestProgramEnvironmentRules(t *testing.T) {
 	got := programEnv([]string{"TERM=dumb", "NVIM=/tmp/n", "INOUT_SOCKET=/old.sock", "FLOATTERM_TAB_ID=3",
 		"COLORTERM=no", "KEEP=1", "INOUT_TAB_ID=parent"}, "t2", "/s/inout.sock")
 	want := []string{"KEEP=1", "TERM=xterm-256color", "COLORTERM=truecolor", "INOUT_TAB_ID=t2", "INOUT_SOCKET=/s/inout.sock",
-		"CLAUDE_CODE_PLUGIN_DIRS=" + filepath.Join(state, "claude-plugin")}
+		"CLAUDE_CODE_PLUGIN_DIRS=" + claudeplugin.Dir()}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -276,8 +277,9 @@ func TestHelloSaysDrafts(t *testing.T) {
 }
 
 func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "claude-plugin")
-	t.Setenv("INOUT_STATE_DIR", filepath.Dir(dir))
+	state := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", state)
+	dir := claudeplugin.Dir()
 	find := func(env []string) []string {
 		var out []string
 		for _, kv := range env {
@@ -294,6 +296,12 @@ func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
 	got = find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=/a:" + dir}, "t1", "/s"))
 	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
 		t.Fatalf("already there: got %v", got)
+	}
+	// Another build's isn't kept beside it, as in a tab started from a tab.
+	older := filepath.Join(state, "claude-plugin")
+	got = find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=" + older + ":/a:" + older + "-0123456789ab"}, "t1", "/s"))
+	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
+		t.Fatalf("beside another build's: got %v", got)
 	}
 }
 

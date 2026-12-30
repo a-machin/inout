@@ -34,7 +34,7 @@ To the server a stream is a watcher like the program was, and goes through the s
 
 - **Across a renewal**: what was sent and not claimed is sent again on the next stream. The session's place is kept for 10 s, and what it had been sent isn't queued on the way, so a hook in between doesn't take what was meant as a prompt.
 - **Across a restart of InOut**: as before, hooks leave these deliveries alone for 45 s (it was 35: a silent stream can now take 5 s of it), and the mod remembers what it gave and hadn't heard back about.
-- **A stream the mod gave up on** can still be on its way through the server. Connections are numbered as they come, and an earlier one never replaces a later one.
+- **A stream the mod gave up on** can still be on its way through the server. Connections are numbered as they come, and an earlier one never replaces a later one. One that has been closed replaces nothing. The mod, told it was replaced after giving up on a stream, listens again, five times at most.
 - **A session that stops reading** is cut off after 5 s and holds up nothing else.
 
 ## When there's no stream
@@ -47,9 +47,15 @@ A Claude started by an older build runs the older mod, which only knows the prog
 
 The program asking has to be running in the tab it names. Anything else is refused.
 
-## Replacing the mod
+## A build with another mod
 
-Claude Code loads a mod again when its files change, and the mod then forgets what it had just given. So an InOut that finds an older mod replaces it 45 s after it starts, once sessions have come back and said what they were given. With no mod there at all it's written at once.
+Claude Code loads a mod again when its files change, up to 37 s later when tried. The old copy stops wherever it was, so a message it had claimed and not yet given Claude would be lost, and InOut would count it as given.
+
+So InOut never changes a mod's files. Each build with another mod writes its own to a folder named after what's in it (`claude-plugin-<12 letters and digits>` in the state folder). A Claude started from then on loads that, and an open one keeps the mod it has. The folders of earlier builds stay, at about 1 MB each with the types Claude Code writes there, as an open shell may still name one.
+
+A session that was open during the install therefore keeps its program, and gives its memory back when its Claude next starts: when it's restarted, wakes from sleep or is opened again.
+
+Waiting for claims to be settled, changing the files and refusing the old copy any more was built first. A review found four more ways to lose a message or give it twice, so it went.
 
 Token use: none. No model is called, and Claude is given the same text as before.
 
@@ -62,5 +68,7 @@ Token use: none. No model is called, and Claude is given the same text as before
 | InOut's server, memory after those 10 minutes | 120 MB | 111 MB |
 | A real idle Claude, processor a minute | 0.02 to 0.03 s | 0.02 to 0.03 s |
 | A real idle Claude, memory | 66 to 69 MB | 67 to 68 MB |
+
+With 80 stand-ins coming back at once after the server was killed, three times, no stream took more than 0.17 s to begin and all were back within 2.4 s.
 
 Each pair was measured side by side over 10 minutes, with the Mac's load between 6 and 14. The 80 were stand-ins for Claude, and the real ones were three on each build.

@@ -3,13 +3,17 @@
 package claudeplugin
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/AaronMachin/inout/internal/paths"
 )
@@ -17,8 +21,34 @@ import (
 //go:embed all:plugin
 var embedded embed.FS
 
-// Dir is where Install puts the mod, and what each tab's CLAUDE_CODE_PLUGIN_DIRS names.
-func Dir() string { return filepath.Join(paths.StateDir(), "claude-plugin") }
+// Dir is where Install puts the mod, and what each tab's CLAUDE_CODE_PLUGIN_DIRS
+// names. It's named after what the mod says, so a build with another mod has a
+// folder of its own: an open Claude loads its mod again when the files change, and
+// a message the old copy was about to give it would be lost. The folders of earlier
+// builds stay, as a Claude or a shell that's open may be using one.
+func Dir() string { return filepath.Join(paths.StateDir(), dirName+"-"+digest()) }
+
+// dirName is the whole name builds before 30 December 2026 gave it.
+const dirName = "claude-plugin"
+
+// Ours reports whether dir is where some build puts its mod.
+func Ours(dir string) bool {
+	name := filepath.Base(dir)
+	return filepath.Dir(dir) == filepath.Clean(paths.StateDir()) && (name == dirName || strings.HasPrefix(name, dirName+"-"))
+}
+
+// digest is short for what is in this build's mod.
+var digest = sync.OnceValue(func() string {
+	h := sha256.New()
+	fs.WalkDir(embedded, "plugin", func(p string, d fs.DirEntry, err error) error {
+		if rel := strings.TrimPrefix(p, "plugin/"); err == nil && !d.IsDir() && shipped(rel) {
+			data, _ := embedded.ReadFile(p)
+			fmt.Fprintf(h, "%s %d\n%s", rel, len(data), data)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12]
+})
 
 // shipped says whether a file (slash-separated, relative to the mod folder)
 // is one Claude Code needs at run time. Tests, installed packages, generated
@@ -40,17 +70,6 @@ func shipped(rel string) bool {
 	return !strings.HasSuffix(base, ".test.ts") && !strings.HasSuffix(base, ".test.tsx")
 }
 
-// Installed reports whether dir holds a whole mod, of whichever build. Install
-// writes watch.ts last.
-func Installed(dir string) bool {
-	for _, f := range []string{".claude-plugin/plugin.json", "hooks/register.tsx", "hooks/watch.ts"} {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
 // Current reports whether dir holds this build's mod.
 func Current(dir string) bool {
 	same := true
@@ -68,8 +87,12 @@ func Current(dir string) bool {
 }
 
 // Install makes dir hold exactly the shipped mod: files that differ are
-// rewritten, and anything else in dir is removed.
+// rewritten, and anything else in dir is removed. A dir that has it whole is left
+// as it is, with what Claude Code has put there.
 func Install(dir string) error {
+	if Current(dir) {
+		return nil
+	}
 	want := map[string]bool{}
 	err := fs.WalkDir(embedded, "plugin", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

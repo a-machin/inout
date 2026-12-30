@@ -20,6 +20,9 @@ const STREAM_MS = 600_000
 /** How many times in a row a stream that worked before may fail before the process is run instead: InOut may be starting again. */
 export const STREAM_TRIES = 3
 
+/** How often in all a watcher may be put out by a stream given up on. More than that is another session's watcher in the tab. */
+const PUT_OUT_MOST = 5
+
 /** Where this tab's streams are: InOut's socket, and the tab. */
 export type Where = { socket: string; tab: string }
 
@@ -262,6 +265,7 @@ export async function watchLoop($: Engine, session: string, turn: Turn, signal: 
   let tries = 0
   // A stream given up on may still reach InOut, and put out the watcher that came after it.
   let gaveUp = false
+  let putOut = 0
   try {
     while (!signal.aborted) {
       const startedAt = await $.clock.now()
@@ -274,11 +278,12 @@ export async function watchLoop($: Engine, session: string, turn: Turn, signal: 
       } else {
         run = await runOnce($, session, turn, signal, held)
       }
-      if (signal.aborted || (run.end === 'replaced' && !gaveUp)) {
+      if (signal.aborted || (run.end === 'replaced' && (!gaveUp || putOut === PUT_OUT_MOST))) {
         return
       }
       if (run.end === 'replaced') {
         gaveUp = false
+        putOut++
       }
       const ranAWhile = (await $.clock.now()) - startedAt >= RAN_A_WHILE_MS
       if (ranAWhile || run.delivered) {

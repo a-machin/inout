@@ -74,6 +74,23 @@ func TestInstallRemovesStaleFiles(t *testing.T) {
 	}
 }
 
+// What Claude Code adds to the folder isn't taken away under it.
+func TestInstallLeavesAWholeOneAlone(t *testing.T) {
+	dir := t.TempDir()
+	if err := Install(dir); err != nil {
+		t.Fatal(err)
+	}
+	types := filepath.Join(dir, ".claude-plugin", "types", "index.d.ts")
+	os.MkdirAll(filepath.Dir(types), 0o755)
+	os.WriteFile(types, []byte("x"), 0o644)
+	if err := Install(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(types); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestShippedLeavesOutDevelopmentFiles(t *testing.T) {
 	for p, want := range map[string]bool{
 		".claude-plugin/plugin.json":      true,

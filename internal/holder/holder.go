@@ -113,12 +113,10 @@ func programEnv(base []string, id, serverSocket string) []string {
 	for _, kv := range base {
 		switch k, v, _ := strings.Cut(kv, "="); k {
 		case "CLAUDE_CODE_PLUGIN_DIRS":
-			// Kept, with InOut's mod added once at the end.
-			if v != "" && slices.Contains(filepath.SplitList(v), pluginDirs) {
-				pluginDirs = v
-			} else if v != "" {
-				pluginDirs = v + string(os.PathListSeparator) + pluginDirs
-			}
+			// Kept, with InOut's mod added once at the end, in place of any
+			// other build's: a Claude with two would be given everything twice.
+			dirs := slices.DeleteFunc(filepath.SplitList(v), claudeplugin.Ours)
+			pluginDirs = strings.Join(append(dirs, pluginDirs), string(os.PathListSeparator))
 			continue
 		case "TERM", "COLORTERM", "FLOATTERM_TAB_ID", "NVIM", "INOUT_TAB_ID", "INOUT_SOCKET":
 			continue

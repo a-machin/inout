@@ -4,14 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -44,11 +40,6 @@ type watchers struct {
 	sent  map[string][]delivery
 	// claims are the claims made for the tabs there are, by token.
 	claims map[string]claim
-	// modChanged is when the mod was last changed, or is about to be, and refused
-	// has each older copy of it that was refused a claim since: true once it's to
-	// be refused no more (see refuseLocked).
-	modChanged time.Time
-	refused    map[string]bool
 }
 
 // watcherWait is how long after InOut starts a watcher may take to connect again:
@@ -75,115 +66,6 @@ type watcher struct {
 	// order is when its connection came, after every lower one's.
 	order int
 	c     listener
-}
-
-// modWait is how long after a start a mod that's there already is brought up to
-// date: by then sessions have said what they were given before the start. An open
-// Claude loads the mod again when it changes, and what the old copy had claimed and
-// not yet given Claude would be lost, so that waits for every claim to be settled,
-// modSettle at most, and is tried again after modRetry.
-var modWait, modSettle, modRetry = watcherWait, 10 * time.Second, time.Minute
-
-// modReload is how long a mod loaded before the change is refused claims, from its
-// first. Claude Code took up to 37 s to load it again when tried.
-var modReload = time.Minute
-
-// updateMod writes this build's mod over an older one. A server that stops first
-// leaves that to the next.
-func (s *Server) updateMod() {
-	defer s.wg.Done()
-	for wait := modWait; ; wait = modRetry {
-		select {
-		case <-time.After(wait):
-		case <-s.done:
-			return
-		}
-		if claudeplugin.Current(claudeplugin.Dir()) {
-			return
-		}
-		s.watchers.changeMod(time.Now())
-		if s.claimsSettle() {
-			installMod()
-			s.watchers.changeMod(time.Now()) // one loaded while it was written is the old one
-			return
-		}
-		s.watchers.changeMod(time.Time{})
-	}
-}
-
-// changeMod has a mod loaded before at refused claims (see loadedBefore).
-func (w *watchers) changeMod(at time.Time) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.modChanged = at
-}
-
-// claimsSettle waits for every claim to be settled, and reports whether they were
-// within modSettle.
-func (s *Server) claimsSettle() bool {
-	for end := time.Now().Add(modSettle); ; {
-		s.watchers.mu.Lock()
-		open := false
-		for _, c := range s.watchers.claims {
-			open = open || !c.ended
-		}
-		s.watchers.mu.Unlock()
-		if !open || time.Now().After(end) {
-			return !open
-		}
-		select {
-		case <-time.After(50 * time.Millisecond):
-		case <-s.done:
-			return false
-		}
-	}
-}
-
-// refuseLocked is whether a claim under token, from tab's watcher for session, is
-// refused as the mod making it is about to be loaded again. What it asked for stays
-// sent, for the new copy, and is sent to this one again after modReload, when it's
-// refused no more: its Claude keeps the mod it has. watchers.mu is held.
-func (s *Server) refuseLocked(tab, session, token string) bool {
-	run, ok := loadedBefore(token, session, s.watchers.modChanged)
-	if !ok {
-		return false
-	}
-	over, refused := s.watchers.refused[run]
-	if refused {
-		return !over
-	}
-	if s.watchers.refused == nil {
-		s.watchers.refused = map[string]bool{}
-	}
-	s.watchers.refused[run] = false
-	time.AfterFunc(modReload, func() {
-		s.watchers.mu.Lock()
-		defer s.watchers.mu.Unlock()
-		s.watchers.refused[run] = true
-		if w := s.watchers.byTab[tab]; w != nil && w.session == session {
-			w.give(s.watchers.sent[tab])
-		}
-	})
-	return true
-}
-
-// loadedBefore reports whether the mod that named a claim token began listening
-// before at, and gives what it puts in all its tokens: the session and when that
-// was, in milliseconds, and then a count (see watchLoop in watch.ts).
-func loadedBefore(token, session string, at time.Time) (run string, before bool) {
-	rest, ok := strings.CutPrefix(token, session+"-")
-	began, _, counted := strings.Cut(rest, "-")
-	ms, err := strconv.ParseInt(began, 10, 64)
-	if !ok || !counted || err != nil {
-		return "", false
-	}
-	return session + "-" + began, ms < at.UnixMilli()
-}
-
-func installMod() {
-	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
-		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
-	}
 }
 
 // listener is the connection a watcher is sent things on: a client of the
@@ -467,9 +349,6 @@ func (s *Server) deliveriesClaim(caller string, raw json.RawMessage) (any, error
 	sent := s.watchers.sent[tab]
 	i := slices.IndexFunc(sent, func(o delivery) bool { return o.Plugin == a.Plugin && o.ID == a.ID })
 	if i < 0 {
-		return reply{}, nil
-	}
-	if s.refuseLocked(tab, a.Session, a.Token) {
 		return reply{}, nil
 	}
 	x := sent[i]

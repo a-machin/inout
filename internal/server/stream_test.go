@@ -438,128 +438,28 @@ func TestAStreamThatWasGivenUpOnReplacesNothing(t *testing.T) {
 	}
 }
 
-// runToken is what a mod loaded at names its nth claim.
-func runToken(session string, at time.Time, n int) string {
-	return fmt.Sprintf("%s-%d-%d", session, at.UnixMilli(), n)
-}
-
-// A Claude loads the mod again when InOut changes it, and what the old one had
-// claimed and not yet given would be lost. So InOut waits for what is claimed to be
-// given, and then has the old one claim nothing: the new one gets it instead.
-func TestNothingIsClaimedByAModAboutToGo(t *testing.T) {
-	short(t, &modWait, 0)
-	short(t, &modRetry, 50*time.Millisecond)
-	short(t, &modSettle, 200*time.Millisecond)
-	srv, tab, _, _ := watchTab(t, "s1")
-	id := tab.Record.ID
-	takeStreams(t, srv, true)
-	watch := filepath.Join(claudeplugin.Dir(), "hooks", "watch.ts")
-	must(t, claudeplugin.Install(claudeplugin.Dir()))
-	must(t, os.WriteFile(watch, []byte("older"), 0o600))
-	changed := func() bool { b, _ := os.ReadFile(watch); return string(b) != "older" }
-
-	loaded := time.Now().Add(-time.Hour)
-	st := openStream(t, id, "s1")
-	st.says(t, saysWatching)
-	deliver(t, srv, id, "d1", "being given", "s1", true)
-	st.says(t, line("d1", "being given"))
-	claimAs(srv, id, "s1", "d1", runToken("s1", loaded, 1))
-	srv.wg.Add(1)
-	go srv.updateMod()
-	time.Sleep(500 * time.Millisecond)
-	if changed() {
-		t.Fatal("the mod was changed with a message on its way to Claude")
-	}
-	ackAs(srv, id, "d1", runToken("s1", loaded, 1), true)
-	eventually(t, busy, "the mod to be changed", changed)
-
-	deliver(t, srv, id, "d2", "for the new one", "s1", true)
-	st.says(t, line("d2", "for the new one"))
-	if got := claimAs(srv, id, "s1", "d2", runToken("s1", loaded, 2)); got != `{"claimed":false}` {
-		t.Fatalf("the old mod claimed %s", got)
-	}
-	hookGets(t, srv, tab, "s1", "")
-	st = openStream(t, id, "s1")
-	st.says(t, saysWatching)
-	st.says(t, line("d2", "for the new one"))
-	now := time.Now().Add(time.Second)
-	if got := claimAs(srv, id, "s1", "d2", runToken("s1", now, 1)); got != fmt.Sprintf(claimed, "for the new one") {
-		t.Errorf("the new mod claimed %s", got)
-	}
-}
-
-// A Claude that doesn't load it again is given what waits after a while.
-func TestAClaudeThatKeepsItsMod(t *testing.T) {
-	short(t, &modWait, 0)
-	short(t, &modReload, 300*time.Millisecond)
-	srv, tab, _, _ := watchTab(t, "s1")
-	id := tab.Record.ID
-	takeStreams(t, srv, true)
-	must(t, claudeplugin.Install(claudeplugin.Dir()))
-	must(t, os.WriteFile(filepath.Join(claudeplugin.Dir(), "hooks", "watch.ts"), []byte("older"), 0o600))
-	srv.wg.Add(1)
-	srv.updateMod()
-	st := openStream(t, id, "s1")
-	st.says(t, saysWatching)
-	deliver(t, srv, id, "d1", "x", "s1", true)
-	st.says(t, line("d1", "x"))
-	loaded := time.Now().Add(-time.Hour)
-	if got := claimAs(srv, id, "s1", "d1", runToken("s1", loaded, 1)); got != `{"claimed":false}` {
-		t.Fatalf("claimed %s", got)
-	}
-	st.says(t, line("d1", "x"))
-	if got := claimAs(srv, id, "s1", "d1", runToken("s1", loaded, 2)); got != claimX {
-		t.Errorf("claimed %s", got)
-	}
-}
-
-func short(t *testing.T, d *time.Duration, to time.Duration) {
-	was := *d
-	*d = to
-	t.Cleanup(func() { *d = was })
-}
-
-// InOut's mod is written as it starts when there is none. One an older build left
-// stays until the open Claudes have come back to it: they load a changed one again,
-// and that forgets what they had just been given.
-func TestAnOlderModIsReplacedLater(t *testing.T) {
-	was := modWait
-	t.Cleanup(func() { modWait = was })
+// A server with another mod than the one before leaves that one's files alone: a
+// Claude that's open loads its mod again when they change, and what the old copy was
+// about to give it would be lost.
+func TestAnOlderModIsLeftAlone(t *testing.T) {
 	setup(t)
-	watch := filepath.Join(claudeplugin.Dir(), "hooks", "watch.ts")
-	starting := func(wait time.Duration, up func()) {
-		t.Helper()
-		modWait = wait
-		ctx, stop := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() { defer close(done); _ = run(ctx, paths.Socket(), testSettings, "test") }()
-		dial(t).hello()
-		up()
-		stop()
-		<-done
+	older := []string{filepath.Join(paths.StateDir(), "claude-plugin"), filepath.Join(paths.StateDir(), "claude-plugin-0123456789ab")}
+	for _, dir := range older {
+		must(t, os.MkdirAll(filepath.Join(dir, "hooks"), 0o700))
+		must(t, os.WriteFile(filepath.Join(dir, "hooks", "watch.ts"), []byte("older"), 0o600))
 	}
-	written := func() string { b, _ := os.ReadFile(watch); return string(b) }
-	starting(time.Hour, func() {
-		if written() == "" {
-			t.Error("there was no mod, and none was written at once")
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = run(ctx, paths.Socket(), testSettings, "test") }()
+	dial(t).hello()
+	stop()
+	<-done
+	if !claudeplugin.Current(claudeplugin.Dir()) {
+		t.Error("this build's mod isn't there")
+	}
+	for _, dir := range older {
+		if b, _ := os.ReadFile(filepath.Join(dir, "hooks", "watch.ts")); string(b) != "older" {
+			t.Errorf("%s was changed", dir)
 		}
-	})
-	if err := os.Remove(watch); err != nil {
-		t.Fatal(err)
 	}
-	starting(time.Hour, func() {
-		if written() == "" {
-			t.Error("half a mod was left as it was")
-		}
-	})
-	if err := os.WriteFile(watch, []byte("older"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	starting(time.Hour, func() {})
-	if got := written(); got != "older" {
-		t.Errorf("a changed mod was written at once")
-	}
-	starting(10*time.Millisecond, func() {
-		eventually(t, busy, "the mod to be brought up to date", func() bool { return len(written()) > 1000 })
-	})
 }
