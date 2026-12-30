@@ -431,9 +431,9 @@ func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine)
 	}
 }
 
-// stageRoom is the fewest rows a block has for how far along a session is while
-// it needs A: under that, the row goes to what it asks.
-const stageRoom = 10
+// shortBlock is the rows under which what a session asks comes before how far
+// along it is and what its tests said, whose rows are never cut.
+const shortBlock = 10
 
 // stageNames is each stage as the Session block says it.
 var stageNames = map[string]string{stage.Plan: "Planning", stage.Build: "Building", stage.Test: "Testing", stage.Passed: "Passed", stage.Batch: "In a batch", stage.In: "In main"}
@@ -551,12 +551,19 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if len(state) > 0 {
 		head = append(head, state)
 	}
-	if s := stageLine(th, f); len(s) > 0 && (h >= stageRoom || t.NeedsYou == "" && t.Look == "") {
+	asks := t.NeedsYou != "" || t.Look != ""
+	if s := stageLine(th, f); len(s) > 0 && (h >= shortBlock || !asks) {
 		head = append(head, s)
 	}
-	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" {
+	// In a short block it gives way: its rows are never cut, and what the
+	// session asks would be.
+	rows := testRows
+	if h < shortBlock {
+		rows = 1
+	}
+	if ran := cleanWhole(t.Tests); ran != "" && t.State != "working" && !(asks && h < shortBlock) {
 		label := "Tests at " + clockTime(t.TestsAt, f.Now) + ": "
-		for i, r := range wrapTo(label+ran, w, testRows) {
+		for i, r := range wrapTo(label+ran, w, rows) {
 			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
 				head = append(head, styledLine{{text: label, style: muted}, {text: rest, style: text}})
 				continue
