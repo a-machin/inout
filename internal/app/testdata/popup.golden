@@ -10,7 +10,7 @@
 │ GLOBAL                    PROJECT                SESSION                 VIEW                     │                  │
 │ space   main harness      S    project harness   n p  next, previous     b       column 2         │                  │
 │ |       global float      e    notes             tab  previous session   arrows  focus a block    │                  │
-│ N       notifications     f    forum             1-9  go to session      [       copy mode        │                  │
+│ N       notifications     f    forum             1-9  go to session      [ h     copy mode, grab  │                  │
 │ w       overview          B V  board, changes    t    new shell          z       hide columns     │                  │
 │ y       catch me up       .    its settings      c    new Claude         v       side view        │                  │
 │ g G     needs you, back   \    project float     C    new, pick agent                             │                  │

@@ -355,7 +355,7 @@ func TestHelpGroups(t *testing.T) {
 		"AFTER ctrl+b · VIEW": {
 			{Keys: "b", What: "column 2"},
 			{Keys: "arrows", What: "focus a block"},
-			{Keys: "[", What: "copy mode"},
+			{Keys: "[ h", What: "copy mode, grab"},
 			{Keys: "z", What: "hide columns"},
 			{Keys: "v", What: "side view"},
 		},

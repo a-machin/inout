@@ -6,7 +6,7 @@
 │ w       overview          tab  previous session   VIEW                     │ │
 │ y       catch me up       1-9  go to session      b       column 2         │ │
 │ g G     needs you, back   t    new shell          arrows  focus a block    │ │
-│ : /     palette           c    new Claude         [       copy mode        │ │
+│ : /     palette           c    new Claude         [ h     copy mode, grab  │ │
 │ J K     step projects     C    new, pick agent    z       hide columns     │ │
 │ o ⇧tab  projects, last    x r  close, rename      v       side view        │ │
 │ ? ,     help, settings    X    clear its notes    SPLIT                    │ │

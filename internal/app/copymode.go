@@ -82,6 +82,7 @@ func (m *Model) startCopy() {
 
 // leaveCopy ends copy mode and goes back to the live screen.
 func (m *Model) leaveCopy() {
+	m.leaveGrab() // what ends the one ends the other
 	m.copy, m.find = nil, nil
 	if m.mode == modeCopy {
 		m.mode = modeTab

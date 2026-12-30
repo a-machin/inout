@@ -68,7 +68,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return true
 	}
 	if !a.Goes {
-		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
+		return m.mode == modeCopy || m.mode == modeGrab || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
 	return m.mode != modeTab || m.placeShowing() || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
