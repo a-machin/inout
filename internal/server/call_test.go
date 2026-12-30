@@ -39,6 +39,7 @@ func TestCallRoundTrip(t *testing.T) {
 
 	window := pipeClient(t, srv)
 	window.hello()
+	window.next("the last of what a window opens on", isType(protocol.TypeCarryAt))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
