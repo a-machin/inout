@@ -653,7 +653,7 @@ func TestRecordHasNoHints(t *testing.T) {
 	for _, k := range h.m.OpenFloatNow().Hints(h.m) {
 		keys = append(keys, k.Key)
 	}
-	if want := []string{"tab", "⏎", "d", "y", "j/k", "esc"}; !slices.Equal(keys, want) {
+	if want := []string{"tab", "d", "y", "j/k", "esc"}; !slices.Equal(keys, want) {
 		t.Errorf("hints %q, want %q", keys, want)
 	}
 	openLinks(h, clickRecord(h, "AB-1"))

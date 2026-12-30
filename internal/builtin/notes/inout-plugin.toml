@@ -45,7 +45,7 @@ keys = [{ key = "d", label = "delete", stay = true }]
 [[lists]]
 id = "notes.asks"
 title = "Asks"
-empty = "No Asks yet. Find 'ask a question' in the palette."
+empty = "No Asks yet. Find 'ask a quick question' in the palette."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
 # A key's label is what the prefix menu calls it. Help has the command's title.

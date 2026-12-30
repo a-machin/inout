@@ -488,7 +488,21 @@ func (p *awayPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (p *awayPage) Hints(m *Model) []Hint {
-	out := []Hint{{Key: "⏎", Label: "go there", Press: "enter"}, {Key: "space", Label: "where it's from", Press: "space"}}
+	rows := p.rows()
+	i := p.at(rows)
+	var out []Hint
+	if i >= 0 {
+		out = append(out, Hint{Key: "⏎", Label: "go there", Press: "enter"})
+		if rows[i].folds {
+			label := "where it's from"
+			if p.isOpen(rows[i].key) {
+				label = "fold"
+			} else if rows[i].item == nil {
+				label = "unfold" // a count, with its list under it
+			}
+			out = append(out, Hint{Key: "space", Label: label, Press: "space"})
+		}
+	}
 	if p.what != nil && slices.ContainsFunc(p.what.Projects, func(pr protocol.AwayProject) bool {
 		return slices.ContainsFunc(pr.Questions, func(q protocol.AwayItem) bool { return q.Why != "" })
 	}) {
@@ -498,8 +512,7 @@ func (p *awayPage) Hints(m *Model) []Hint {
 		}
 		out = append(out, Hint{Key: "z", Label: label, Press: "z"})
 	}
-	rows := p.rows()
-	if i := p.at(rows); i >= 0 {
+	if i >= 0 {
 		if _, ok := p.finished(m, rows[i]); ok {
 			out = append(out, Hint{Key: "a", Label: "archive", Press: "a"})
 		}

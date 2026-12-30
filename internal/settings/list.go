@@ -268,7 +268,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
 	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive projects", Kind: Number, Max: MaxArchiveAfter, Step: 24,
 		Before: "after", Unit: "hours idle", Zero: "never", Applies: Now,
-		About: "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. The project a repo gets when you add a main agent to it never moves.",
+		About: "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. Type a number of hours, or 0 for never. A repo's own project, and those that are always there, never move.",
 		Find:  "archive after finished tidy hide clean old",
 		field: func(s *Settings) any { return &s.ArchiveAfterHours }},
 	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Start the harness afresh", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,

@@ -51,14 +51,19 @@ type recordFloat struct {
 	detail *protocol.RecordDetail
 }
 
-// OpenRecord opens Claude's record of tab. It does nothing when tab isn't
-// there or isn't a Claude, but says why for another agent.
+// OpenRecord opens Claude's record of tab. With none to show it says
+// why.
 func (m *Model) OpenRecord(tab string) tea.Cmd {
 	t, ok := m.tabInfo(tab)
-	if ok && otherAgent(t) {
-		m.notice = "No record: " + unread(t)
-	}
 	if !ok || !hasClaude(t) {
+		switch {
+		case !ok:
+			m.notice = "No session is open"
+		case otherAgent(t):
+			m.notice = "No record: " + unread(t)
+		default:
+			m.notice = "No record: only Claude sessions have one"
+		}
 		return nil
 	}
 	f := &recordFloat{tab: tab}
@@ -143,7 +148,13 @@ func (*recordFloat) Closed(m *Model)                       {}
 
 // Hints are the record's keys, in the bottom bar and nowhere else.
 func (f *recordFloat) Hints(m *Model) []Hint {
-	hints := []Hint{{Key: "tab", Label: "links", Press: "tab"}, {Key: "⏎", Label: "open", Press: "enter"}}
+	var hints []Hint
+	if len(f.links(m)) > 0 {
+		hints = append(hints, Hint{Key: "tab", Label: "links", Press: "tab"})
+	}
+	if f.picked(m) > 0 {
+		hints = append(hints, Hint{Key: "⏎", Label: "open", Press: "enter"})
+	}
 	if m.Selection().Tab == f.tab { // d opens the open session's
 		hints = append(hints, Hint{Key: "d", Label: "decisions", Press: "d"})
 	}

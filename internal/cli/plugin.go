@@ -73,7 +73,7 @@ var (
 		examples: []string{"inout plugin on tally"},
 	}
 	pluginUsage = usage{
-		what: "Installs, lists, removes and checks plugins. Run inout plugin <subcommand> --help for its flags.",
+		what: "Installs, lists, removes and checks plugins, and turns them on or off. Run inout plugin <subcommand> --help for its flags.",
 		forms: []string{
 			"inout plugin install [<folder> | <git url>@<tag>] [--yes]",
 			"inout plugin list",
@@ -99,7 +99,7 @@ var permissionLines = map[string]string{
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
 	"claude.deliver":   "leave text for a tab's Claude, given to it through its hooks",
 	"claude.hooks":     "run its own Claude Code hooks, which can stop a tool or send Claude back to work",
-	"ui.notify":        "show toasts and flag tabs",
+	"ui.notify":        "show toasts, flag tabs and say a line in the bottom bar",
 	"ui.popup":         "show a popup that takes an answer",
 }
 
@@ -1038,7 +1038,7 @@ func (c *pluginCmd) remove(id string, data bool) int {
 		}
 		sort.Strings(named)
 		if len(named) > 0 {
-			c.say("Your keys setting still names %s; take it out if you don't want it.", strings.Join(named, ", "))
+			c.say("Your shortcuts still name %s. Settings, under Keys, can take it out.", strings.Join(named, ", "))
 		}
 	}
 	c.changed = true

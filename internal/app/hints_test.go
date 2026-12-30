@@ -166,7 +166,7 @@ func modeStates() []hintState {
 			s := testSettings(t)
 			s.Vim = false
 			return copyHarness(t, s, screenRows("one"), protocol.Cursor{})
-		}, "⏎ copy · shift+arrows select · p pin · / n N search · arrows move · esc leave"},
+		}, "yy copy line · shift+arrows select · pp pin line · / n N search · arrows move · esc leave"},
 		{"copy, searching", func(t *testing.T) *harness {
 			h := copyHarness(t, testSettings(t), screenRows("one"), protocol.Cursor{})
 			h.press("/")

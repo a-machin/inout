@@ -284,8 +284,11 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 	if list, _ := p.picked(m); list != pickNone {
 		return p.listHints(m, list)
 	}
-	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "f/F", Label: "next, previous filter", Press: "f"}}
+	var hints []Hint
+	if p.selected(m) != "" {
+		hints = []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"}}
+	}
+	hints = append(hints, Hint{Key: "f/F", Label: "next, previous filter", Press: "f"})
 	if len(p.cards(m)) > p.perPage(m) {
 		hints = append(hints, Hint{Key: "pgdn", Label: "next page", Press: "pgdown"})
 	}
@@ -293,7 +296,11 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 	if m.set.Vim {
 		move = "hjkl"
 	}
-	return append(append(append(hints, p.pickHints(m)...), p.finishedHints(m)...), Hint{Key: move, Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+	hints = append(append(hints, p.pickHints(m)...), p.finishedHints(m)...)
+	if p.selected(m) != "" {
+		hints = append(hints, Hint{Key: move, Label: "move"})
+	}
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 // filterNames is what each filter's button says: its name, and how many

@@ -746,7 +746,7 @@ const everythingNote = "Once there is work, this lists what needs you, what is w
 // last looked, across every project. Text is wrapped to w cells.
 func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	now := m.now()
-	rows := []listRow{{Kind: lrText, Left: "Everything", Bold: true}}
+	rows := []listRow{{Kind: lrText, Left: "All projects", Bold: true}}
 	repos := map[string]bool{}
 	n := 0
 	for _, p := range m.projects {

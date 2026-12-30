@@ -261,7 +261,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 	}
 	group("SESSIONS",
-		pair(keys.NextTab, keys.PrevTab, "next", "previous", " session in the list"),
+		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in the sessions list"),
 		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in the projects list"),
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
 		helpRow{Keys: direct(keys.NewTab), What: "new shell in this project"},
@@ -327,10 +327,10 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: tab, What: "decisions"},
 		helpRow{Keys: overlay, What: "this session's decisions"},
 		helpRow{Keys: bigPicture, What: "all decisions"},
-		helpRow{Keys: direct(keys.Float), What: "project float, its pop-up shells"},
-		helpRow{Keys: direct(keys.GlobalFloat), What: "global float, shells for no project"},
+		helpRow{Keys: direct(keys.Float), What: "project float: its harness, notes, forum and shells"},
+		helpRow{Keys: direct(keys.GlobalFloat), What: "global float: main harness, notifications, Settings and shells"},
 		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},
-		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
+		helpRow{Keys: joinKeys(" / ", palette...), What: "palette, which has every action"},
 		helpRow{Keys: direct(keys.Help), What: "help"})
 
 	// Copy mode's own keys are copyKey's, and [ and ] work scrolled back too.

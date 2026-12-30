@@ -151,7 +151,7 @@ const (
 	TypeActive = "active"
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
-	// moves the window to it, or says in a toast that there is none.
+	// moves the window to it, or answers with an error that there is none.
 	//
 	// With Session it opens that Claude conversation instead, which a found
 	// row names: the tab already in it, else a tab resuming it.

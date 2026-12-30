@@ -609,7 +609,11 @@ func (f *changesFloat) Hints(m *Model) []Hint {
 	if f.from != nil {
 		leave = "back"
 	}
-	hints := []Hint{{Key: "⏎", Label: open, Press: "enter"}}
+	any := len(f.shown(m)) > 0
+	var hints []Hint
+	if any {
+		hints = append(hints, Hint{Key: "⏎", Label: open, Press: "enter"})
+	}
 	if w, _ := f.size(m); w+2 >= splitFrom {
 		label := "side by side"
 		if f.state(m).split {
@@ -617,8 +621,11 @@ func (f *changesFloat) Hints(m *Model) []Hint {
 		}
 		hints = append(hints, Hint{Key: "s", Label: label, Press: "s"})
 	}
-	return append(hints, Hint{Key: "/", Label: "search", Press: "/"}, Hint{Key: "t", Label: "timeline", Press: "t"},
-		Hint{Key: "o", Label: "go to session", Press: "o"}, Hint{Key: "r", Label: again, Press: "r"},
+	hints = append(hints, Hint{Key: "/", Label: "search", Press: "/"})
+	if any {
+		hints = append(hints, Hint{Key: "t", Label: "timeline", Press: "t"}, Hint{Key: "o", Label: "go to session", Press: "o"})
+	}
+	return append(hints, Hint{Key: "r", Label: again, Press: "r"},
 		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: leave, Press: "esc"})
 }
 
