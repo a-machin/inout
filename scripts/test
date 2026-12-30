@@ -8,14 +8,15 @@
 #                                         that test without this branch's change:
 #                                         on the commit it started from
 #
-# One full run goes at a time, and one run of internal/server beside it. Two
-# runs of other packages, or narrowed with -run, go beside those; one more
-# waits for up to ten minutes and then goes anyway. A narrowed run ends by
-# saying how many tests it picked in each package. While it waits a run says
-# what's ahead of it, so a long queue doesn't look stuck: don't go round it
-# with go test. While memory is short those small runs go one at a time, and
-# while it is nearly out every run waits, for up to five minutes. Every run
-# also waits while scripts/perf is timing a build, for up to 45 minutes.
+# One full run goes at a time, and one run of internal/server beside it. Runs
+# of other packages, or narrowed with -run, go beside those: two at once, or one
+# while memory is nearly out, in the order they asked.
+# If the run at the front has waited five minutes there, it goes as one more. A
+# narrowed run ends by saying how many tests it picked in each package. While it
+# waits a run says what's ahead of it, so a long queue doesn't look stuck: don't
+# go round it with go test. While memory is nearly out every run waits, for up
+# to five minutes. Every run also waits while scripts/perf is timing a build,
+# for up to 45 minutes.
 #
 # Each run's results are kept in the repo's git folder (scripts/testkeep). When
 # tests fail, the output ends with what earlier runs know of them: whether they
@@ -26,9 +27,12 @@ unset INOUT_RESTARTED # set in a tab InOut has reopened, and the tests start tab
 
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
 server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
-small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1 and .2
+small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1, .2 and on
+# Small runs at once: usually, memory short, memory nearly out. Typing beside
+# two with memory short hasn't been measured: if it drags, go back to 2 1 1.
+slots=${INOUT_TEST_SMALL_SLOTS:-2 2 1}
 queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
-small_wait=${INOUT_TEST_SMALL_WAIT:-600}   # seconds
+small_wait=${INOUT_TEST_SMALL_WAIT:-300}   # seconds at the front of the queue
 memory_wait=${INOUT_TEST_MEMORY_WAIT:-300} # seconds
 timing=${INOUT_TEST_TIMING_LOCK:-/tmp/inout-timing.lock} # scripts/perf holds it
 timing_wait=${INOUT_TEST_TIMING_WAIT:-2700} # seconds
@@ -132,6 +136,19 @@ timing_first() {
 	[ "$(date +%s)" -lt "$INOUT_TEST_TIMING_UNTIL" ]
 }
 
+# Go's build cache is trimmed once a day, by a run that finds nothing else
+# going. Off until it's agreed that a test run may delete from it.
+trim=${INOUT_TEST_TRIM:-off}
+trimmed=${INOUT_TEST_TRIMMED:-/tmp/inout-cache-trimmed}
+if [ "$trim" = on ] && [ -z "${INOUT_TEST_HOLDS:-}" ] && [ -z "$(find "$trimmed" -mmin -1440 2>/dev/null)" ]; then
+	scripts/trim-cache 24
+	if [ $? -ne 75 ]; then
+		touch "$trimmed" # also when it refused, which it says once a day
+	elif [ -n "$(find "$trimmed" -mmin +2880 2>/dev/null)" ]; then
+		echo "Go's build cache hasn't been trimmed for over two days, as something is always building."
+	fi
+fi
+
 # Which lock this run needs, if any.
 lock=
 if [ $# -eq 0 ]; then
@@ -182,6 +199,43 @@ memory() {
 	fi
 }
 
+# first is whether no small run that asked before this one still waits. It
+# starts no programs unless one does, as twenty may be asking every 2 seconds.
+first() {
+	for f in "$queue"/*; do
+		pid=${f##*/}
+		[ "$pid" != "$$" ] && IFS='|' read -r at for state _ 2>/dev/null <"$f" || continue
+		[ "$for" = "$lock" ] && [ "$state" = waiting ] || continue
+		[ "$at" -lt "$asked" ] || { [ "$at" -eq "$asked" ] && [ "$pid" -lt "$$" ]; } || continue
+		kill -0 "$pid" 2>/dev/null || continue
+		# One that has stopped looking doesn't hold up the rest. After the Mac
+		# sleeps they all look like that, this run too, so it lets them look first.
+		if [ -n "$(find "$f" -mmin +2 2>/dev/null)" ]; then
+			[ -n "$(find "$INOUT_TEST_ENTRY" -mmin +2 2>/dev/null)" ] || continue
+			touch "$INOUT_TEST_ENTRY"
+			looks=1
+		fi
+		return 1
+	done
+}
+
+# free_slot sets n to a slot this run may try, given how many may be taken. All
+# are looked at, as a run can hold the last while memory runs short. It returns
+# 73 or 66 when a lock can't be opened.
+free_slot() {
+	may=$1 taken=0 n= i=0
+	while [ $i -le "$most" ]; do
+		i=$((i + 1))
+		$try "$small.$i" true
+		case $? in
+		75) taken=$((taken + 1)) ;;
+		73 | 66) return 73 ;;
+		*) [ -n "$n" ] || n=$i ;;
+		esac
+	done
+	[ $taken -lt "$may" ]
+}
+
 if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 	if command -v lockf >/dev/null 2>&1; then
 		try="lockf -s -k -t 0" wait="lockf -k" # try exits 75 when it's held
@@ -198,44 +252,54 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 		export INOUT_TEST_ENTRY INOUT_TEST_HOLDS
 		entry="$(date +%s)|$lock|waiting|$what|$(date +%H:%M)"
 		if [ "$lock" = "$small" ]; then
+			asked=${entry%%|*}
 			echo "$entry" >"$INOUT_TEST_ENTRY"
-			waited=0 said=
+			waited=0 said= looks=0
+			most=${slots%% *}
 			while :; do
+				# Says it is still looking, for first in the runs behind it.
+				[ $((looks % 15)) -ne 0 ] || touch "$INOUT_TEST_ENTRY"
+				looks=$((looks + 1))
 				if timing_first; then # it isn't part of the wait for a turn
 					[ "$said" = timing ] || echo "$timing_why, for up to $((timing_wait / 60)) minutes in all."
 					said=timing
 					sleep 2
 					continue
 				fi
-				turns="1 2" why=
-				if [ "$(memory)" != ok ]; then
-					# One at a time, so not beside one that has the other lock.
-					turns=1 why=", one at a time as memory is short"
-					$try "$small.2" true || turns=
-				fi
-				for n in $turns; do
-					$try "$small.$n" "$PWD/scripts/test" "$@"
-					code=$?
-					# go test never exits 75, so that's a lock someone holds.
-					# Nor 73 or 66: a lock that can't be opened, so go without.
-					case $code in
-					75) ;;
-					73 | 66) exec "$PWD/scripts/test" "$@" ;;
-					*) exit $code ;;
+				why=
+				if first; then
+					case $(memory) in
+					ok) may=$most ;;
+					warning)
+						may=${slots#* } may=${may% *}
+						[ "$may" -eq "$most" ] || why=", fewer at once as memory is short"
+						;;
+					*) may=${slots##* } why=", fewer at once as memory is short" ;;
 					esac
-				done
+					extra=
+					if [ $waited -ge "$small_wait" ]; then # those in front may be stuck
+						may=$((may + 1)) extra=1
+					fi
+					free_slot "$may"
+					case $? in
+					0)
+						[ -z "$extra" ] || echo "Still no turn, so starting as one more than usual."
+						$try "$small.$n" "$PWD/scripts/test" "$@"
+						code=$?
+						# go test never exits 75, so that's a lock someone took.
+						[ $code -eq 75 ] || exit $code
+						;;
+					73) exec "$PWD/scripts/test" "$@" ;; # go without
+					esac
+					waited=$((waited + 2))
+				fi
 				if [ "$said" != "said$why" ]; then # and again if the reason changes
 					said="said$why"
 					before=$(ahead)
-					echo "Waiting for a turn$why, for up to $((small_wait / 60)) minutes. Ahead of this run:"
+					echo "Waiting for a turn$why. They go in the order they asked. Ahead of this run:"
 					echo "${before:-  a run that was stopped, leaving its tests going}"
 				fi
-				if [ $waited -ge "$small_wait" ]; then
-					echo "Still no turn, so starting anyway."
-					exec "$PWD/scripts/test" "$@"
-				fi
 				sleep 2
-				waited=$((waited + 2))
 			done
 		fi
 		if ! $try "$lock" true; then
@@ -278,11 +342,12 @@ while [ $waited -lt "$memory_wait" ] && [ "$(memory)" = critical ]; do
 	waited=$((waited + 5))
 done
 
-# -buildvcs=false is for speed in a worktree: see scripts/build.
+# -buildvcs=false is for speed in a worktree: see scripts/build. -trimpath lets
+# worktrees with the same code share one copy of it in Go's build cache.
+GOFLAGS="${GOFLAGS:-} -buildvcs=false -trimpath"
+export GOFLAGS
 # Run from a tab, the tests would find the InOut the tab is in.
 bare="env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY -u INOUT_TEST_BASE -u INOUT_TEST_MORE"
-GOFLAGS="${GOFLAGS:-} -buildvcs=false"
-export GOFLAGS
 
 # keeper starts scripts/testkeep with its arguments. It's built once, and again
 # when its source changes, as go run takes a second or two each time on a busy
