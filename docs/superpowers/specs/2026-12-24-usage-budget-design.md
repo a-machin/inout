@@ -79,7 +79,7 @@ Ash can change any of these later.
 - An agent that can write files could raise the budget in the project's `settings.json` itself, as with InOut's other settings. The question guards against a mistake.
 - "At once" leaves a session with a question up, and doesn't come back to it once it's answered.
 - Within a week the figure only goes up, as idle sessions send old ones. If the figure drops but the week still ends at the same time, InOut keeps the old one.
-- When he signs in to another account, its figure counts from the first reply of a session that had already given the old account's. If every session was opened since, or InOut has restarted, it counts once it goes up and the old one hasn't for an hour. Until then the old figure stands. Two accounts used at once don't take turns: the one that counted first stays while it keeps going up.
+- When he signs in to another account, its figure counts from the first reply of a session that had already given the old account's. If every session was opened since, or InOut has restarted, it counts once it goes up and the old one hasn't for an hour. Until then the old figure stands. Two accounts used at once don't take turns: the one that counted first stays while it keeps going up. A budget that stops every session on that account is one way it stops going up, so an hour later the other account can count, and the stop ends if that one is under the budget.
 
 - A project is stopped once a week. A session Ash starts himself after that goes on.
 - With "at once", a session's work in the background isn't stopped.

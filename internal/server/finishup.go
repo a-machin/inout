@@ -419,6 +419,9 @@ func (s *Server) finishMoved(tab string, e claude.Event, kept bool) {
 	if e.Cwd != "" {
 		r.Cwd = e.Cwd
 	}
+	if g := f.giving[tab]; g != nil && g.atStop && (e.Name == "PreToolUse" || e.Name == "PostToolUse") {
+		delete(f.giving, tab) // it went on after its stop, so it did get there
+	}
 	if e.Name == "Stop" {
 		r.Held = kept
 	} else if rec.Claude != nil && rec.Claude.State == claude.Working && !rec.Claude.TurnOver() {

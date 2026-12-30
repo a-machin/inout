@@ -40,7 +40,7 @@ type budgetStop struct {
 	Week   float64 `json:"week"`
 	Budget int     `json:"budget"`
 	Lifted bool    `json:"lifted,omitempty"`
-	At     int64   `json:"at,omitempty"` // when it was stopped
+	At     int64   `json:"at,omitempty"` // when it was stopped, in unix nanoseconds
 }
 
 // budgets is each project's budget, as it was last looked at, and those that
@@ -116,7 +116,7 @@ func (s *Server) checkBudgets() {
 				stop = reached && !stopped
 			}
 			if stop {
-				b.stops[p.ID] = budgetStop{Resets: u.Resets, Week: u.Week, Budget: n, At: s.now().Unix()}
+				b.stops[p.ID] = budgetStop{Resets: u.Resets, Week: u.Week, Budget: n, At: s.now().UnixNano()}
 			} else if stopped && reached && !st.Lifted {
 				st.Week, st.Budget = u.Week, n
 				changed = changed || b.stops[p.ID] != st
@@ -135,6 +135,14 @@ func (s *Server) checkBudgets() {
 			s.finishLet(in)
 		}
 		if stop {
+			// A turn that ended before its session could be asked was over when
+			// the project was stopped.
+			b.mu.Lock()
+			if st, ok := b.stops[p.ID]; ok {
+				st.At = s.now().UnixNano()
+				b.stops[p.ID] = st
+			}
+			b.mu.Unlock()
 			s.toast(p.Name + ": " + s.budgetSays(p.ID))
 		}
 	}
@@ -271,7 +279,7 @@ func (s *Server) budgetStoppedAt(project string) (at time.Time, stopped bool) {
 	st, stopped := s.budgets.stops[project]
 	// With every session stopped nothing gives the new week's first figure, so
 	// the old week's end is what ends it.
-	return time.Unix(st.At, 0), stopped && !st.Lifted && now < st.Resets
+	return time.Unix(0, st.At), stopped && !st.Lifted && now < st.Resets
 }
 
 // budgetToLetGo reports whether taking project's budget away starts what it

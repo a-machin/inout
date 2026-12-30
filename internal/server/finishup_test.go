@@ -561,6 +561,23 @@ func TestPostsWakeNoStoppedSession(t *testing.T) {
 	eventually(t, busy, "the report to come once they carry on", func() bool { return strings.Contains(typed(oneOut), wakeText(report)) })
 }
 
+// Only the hook's word that it printed it was lost: the session went on, so it
+// was told.
+func TestFinishUpGoesOnAfterAStop(t *testing.T) {
+	was := hookGives
+	t.Cleanup(func() { hookGives = was })
+	hookGives = 200 * time.Millisecond
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.finishUp()
+	lostHook(t, srv, ts, one, "1B1", claude.Event{Name: "Stop"})
+	lostHook(t, srv, ts, one, "1B1", claude.Event{Name: "PostToolUse", ToolName: "Edit"})
+	time.Sleep(3 * hookGives)
+	if r, ok := finishRowOf(srv, one); !ok || r.Told == 0 || r.Over() {
+		t.Errorf("one that went on to finish up: %v %+v", ok, r)
+	}
+}
+
 // Whoever the user has started since goes on being woken, and one he started
 // after an earlier stop is held by the next.
 func TestStopHoldsUntilTheUserStartsIt(t *testing.T) {
@@ -585,7 +602,7 @@ func TestStopHoldsUntilTheUserStartsIt(t *testing.T) {
 	}
 	main, other := idle("main"), idle("1C1")
 	ended(main, time.Now().Add(-time.Hour))
-	ended(other, time.Now().Add(-time.Hour))
+	ended(other, time.Now()) // its last reply is what reaches the budget
 	week(t, srv, 85, time.Now().Add(48*time.Hour))
 	if !holds(main) || !holds(other) {
 		t.Fatal("one that was idle when the budget was reached isn't held")
