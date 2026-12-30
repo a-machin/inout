@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,6 +86,38 @@ func TestStopAndRemoveTakeOnlyAThrowaway(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("the folder has gone: %v", err)
+	}
+}
+
+// A folder nothing can be deleted from, as Go leaves its modules, goes too, and
+// what a link in it leads to is left as it was.
+func TestRemoveAllTakesReadOnlyFolders(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.Chmod(outside, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "try")
+	mod := filepath.Join(dir, "h", "go", "pkg", "mod", "kiln")
+	if err := os.MkdirAll(mod, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mod, "LICENSE"), []byte("x"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(mod, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder is still there: %v", err)
+	}
+	if st, err := os.Stat(outside); err != nil || st.Mode().Perm() != 0o500 {
+		t.Errorf("what the link leads to is now %v, %v", st, err)
 	}
 }
 

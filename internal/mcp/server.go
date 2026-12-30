@@ -84,7 +84,7 @@ type (
 		Notes []string `json:"notes" jsonschema:"at most 160 characters each; an empty list clears them"`
 	}
 	looseEndsArgs struct {
-		Ends []string `json:"ends" jsonschema:"160 characters each; empty when none are left"`
+		Ends []string `json:"ends" jsonschema:"160 characters each; empty for none"`
 	}
 	offerArgs struct {
 		Path string `json:"path"`
@@ -170,11 +170,11 @@ type (
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the post it answers"`
 		Project string   `json:"project,omitempty" jsonschema:"another project, by id or name"`
 
-		Summary   string `json:"summary,omitempty" jsonschema:"always give this: one plain sentence for the user on what happened and what it changes for them, no ids or jargon"`
-		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"the user has to do or decide something"`
+		Summary   string `json:"summary,omitempty" jsonschema:"always give this: what happened and what it changes for the user, in one plain sentence, no ids or jargon"`
+		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"the user has to act or decide"`
 
-		Corrects string `json:"corrects,omitempty" jsonschema:"your post this puts right: its readers are told"`
-		Wrong    string `json:"wrong,omitempty" jsonschema:"its words that were wrong, if not all"`
+		Corrects string `json:"corrects,omitempty" jsonschema:"your post this puts right"`
+		Wrong    string `json:"wrong,omitempty" jsonschema:"its wrong words, if not all"`
 	}
 	forumReadArgs struct {
 		ID        string `json:"id,omitempty" jsonschema:"one post, whole, with its conversation"`
@@ -341,7 +341,7 @@ func newServer(tab string, env func(string) string) (*sdk.Server, *server) {
 			}
 			return "session-notes", a
 		})
-	add(m, s, "loose_ends", "Records up to 8 things left undone in work you call finished, such as debug code or a missing test. Not what you agreed to leave out. Each call replaces the list. Not for a subagent.",
+	add(m, s, "loose_ends", "Records up to 8 things left undone in finished work (debug code, a missing test), not what you agreed to leave out. Each call replaces the list. Not for a subagent.",
 		func(a looseEndsArgs) (string, any) {
 			if a.Ends == nil {
 				a.Ends = []string{} // an empty list, not null
