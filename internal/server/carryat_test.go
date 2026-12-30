@@ -322,7 +322,8 @@ func TestCarryOnAtOffInOneProject(t *testing.T) {
 	carrySays(t, srv, "", "18:00", "1 session")
 	carrySays(t, srv, project, "off", "The other projects still do at 18:00")
 	carrySays(t, srv, project, "off", "No time was set")
-	setTime(srv, noon.Add(6*time.Hour))
+	carrySays(t, srv, "", "19:00", "none to start yet") // changed, it's still left out
+	setTime(srv, noon.Add(7*time.Hour))
 	srv.checkCarry()
 	nothingTyped(t, out)
 	if n := len(srv.carryMessage().Carry.Set); n != 0 {
@@ -358,8 +359,10 @@ func TestCarryOnAtLooksAtTheClock(t *testing.T) {
 
 // An archived project's time does nothing.
 func TestCarryOnAtArchived(t *testing.T) {
-	srv, _, project, _, out, noon := carryServer(t)
-	carrySays(t, srv, project, "18:00", "18:00")
+	srv, ts, project, one, out, noon := carryServer(t)
+	srv.finishUp()
+	hasFinished(t, srv, ts, one, "1B1")
+	carrySays(t, srv, project, "18:00", "1 session")
 	if err := srv.work.Archive(project); err != nil {
 		t.Fatal(err)
 	}

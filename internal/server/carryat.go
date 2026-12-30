@@ -503,7 +503,6 @@ func (s *Server) setCarry(project, text string) string {
 	if c.at == nil {
 		c.at = map[string]int64{}
 	}
-	c.clear(project)
 	c.at[project] = at.Unix()
 	c.mu.Unlock()
 	if err := s.saveCarry(); err != nil {

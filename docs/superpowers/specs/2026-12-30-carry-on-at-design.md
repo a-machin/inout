@@ -82,7 +82,7 @@ Ash can change any of these later.
 - The time offered for his usage needs the line in his status line script that the budget needs. Without it, only a session stopped at a limit gives one.
 - A session with a question up is named, and told once he has answered it.
 - A session that isn't at its prompt when the time comes is named and not tried again.
+- A project left out with `off`, then given a time of its own, is back in the one for everything once its own has run.
 
 ## Tested by
 
-A made-up clock: set, change and clear; runs once; runs once and late after a restart; a session waiting on him is left; a budget that holds, and one from a week that has ended; one project's sessions and not another's; both kinds of stopped session; waiting out a lifted limit; each row of the table above. A golden screen of the prompt and the line. By hand in a throwaway InOut with fake Claudes.
