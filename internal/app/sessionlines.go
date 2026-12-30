@@ -683,6 +683,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	// His points: what they come to, then as many rows of them as fit.
 	pointsHead, points := pointLines(th, t, w)
+	asks := t.NeedsYou != "" || t.Look != ""
+	if h < pointsRoom {
+		if pointsHead, points = firstCounts(pointsHead), nil; asks {
+			pointsHead = nil // what it asks comes first
+		}
+	}
 	pointCount := len(points)
 	stepCount := 0 // rows of steps build puts under the plan's bar
 
@@ -730,6 +736,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
+		if asks && c.now < len(doing) && len(pointsHead) > 0 {
+			pointsHead = nil // before any of what it asks
+			if out := build(1, len(doing), 0, true, -1); len(out) <= h {
+				return fit(out)
+			}
+		}
 		if out := build(c.sum, c.now, 0, true, -1); len(out) <= h {
 			return fit(out)
 		}

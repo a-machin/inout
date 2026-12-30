@@ -3,8 +3,10 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // pointsMade is a list of three with an answer to the first two.
@@ -118,5 +120,44 @@ func TestPointsListOpensInFullAndDismisses(t *testing.T) {
 	h.press("m", "p")
 	if h.m.shell.float != nil {
 		t.Error("p didn't close the list")
+	}
+}
+
+// In a short block the points are one row, and they never take a row from what
+// the session asks, in a block of any height.
+func TestPointsGiveWay(t *testing.T) {
+	draw := func(h int, tab protocol.TabInfo) string {
+		var out []string
+		for _, l := range blockLines(theme.Default(), sessionFacts{Tab: tab, Now: sessionNow}, 36, h) {
+			out = append(out, l.text())
+		}
+		return strings.Join(out, "\n")
+	}
+	listed := withTab(textBoxTab(), func(tab *protocol.TabInfo) {
+		tab.State, tab.Tool = "idle", ""
+		tab.Points = []protocol.PointList{{ID: "a", At: ago(time.Minute), Current: true, Asked: true, Answered: true, Ended: true, Points: []protocol.Point{
+			{Text: "the map", State: "done"}, {Text: "colours", State: "disagreed"}, {Text: "search"}, {Text: "footer", State: "doing"}}}}
+	})
+	if got := draw(9, listed); !strings.Contains(got, "You said 4 things") || strings.Contains(got, "3 search") || strings.Contains(got, "·\n") {
+		t.Errorf("in 9 rows:\n%s", got)
+	}
+	const long = "Drop the old box, or keep it beside the new one until everybody has moved over to it?"
+	for name, ask := range map[string]func(*protocol.TabInfo){
+		"asks":    func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", long },
+		"flagged": func(tab *protocol.TabInfo) { tab.Look = long },
+	} {
+		with := withTab(listed, ask)
+		without := withTab(with, func(tab *protocol.TabInfo) { tab.Points = nil })
+		if got := draw(5, with); got != draw(5, without) || !strings.Contains(got, "Drop the old box") {
+			t.Errorf("%s, in 5 rows:\n%s", name, got)
+		}
+		for h := 5; h <= 30; h++ {
+			for _, w := range strings.Fields(long) {
+				if got := draw(h, with); strings.Contains(draw(h, without), w) && !strings.Contains(got, w) {
+					t.Errorf("%s, in %d rows, lost %q:\n%s", name, h, w, got)
+					break
+				}
+			}
+		}
 	}
 }

@@ -149,6 +149,21 @@ func pointLines(th theme.Theme, t protocol.TabInfo, w int) (head, open []styledL
 	return head, open
 }
 
+// pointsRoom is how many lines the block needs for more than one of points.
+const pointsRoom = 10
+
+// firstCounts is head cut to its first row, without the dot that led to the next.
+func firstCounts(head []styledLine) []styledLine {
+	if len(head) < 2 {
+		return head
+	}
+	row := slices.Clone(head[0])
+	for len(row) > 0 && strings.Trim(row[len(row)-1].text, "· ") == "" {
+		row = row[:len(row)-1]
+	}
+	return []styledLine{row}
+}
+
 // pointCount is how many points of a list have one look: "4 done".
 type pointCount struct {
 	text string
