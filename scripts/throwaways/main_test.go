@@ -55,7 +55,11 @@ func TestOnlyAThrowawaysFolderIsTaken(t *testing.T) {
 		t.Fatalf("its own folder: %q, %v", got, err)
 	}
 	home, _ := os.UserHomeDir()
-	copied := t.TempDir() // a mark copied somewhere else isn't that folder's
+	copied, err := os.MkdirTemp(in, prefix) // with a mark copied from another
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(copied) })
 	if err := os.WriteFile(filepath.Join(copied, mark), []byte(dir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +67,23 @@ func TestOnlyAThrowawaysFolderIsTaken(t *testing.T) {
 		if got, err := checked(bad); err == nil {
 			t.Errorf("%q was taken, as %s", bad, got)
 		}
+	}
+}
+
+// TestStopAndRemoveTakeOnlyAThrowaway: neither goes by a folder that checked
+// hasn't passed.
+func TestStopAndRemoveTakeOnlyAThrowaway(t *testing.T) {
+	other := t.TempDir()
+	for _, what := range []string{"stop", "remove"} {
+		for _, dir := range []string{"", other} {
+			_, want := checked(dir)
+			if err := do([]string{what, dir}); err == nil || err.Error() != want.Error() {
+				t.Errorf("%s %q: %v, want %v", what, dir, err, want)
+			}
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("the folder has gone: %v", err)
 	}
 }
 
@@ -94,6 +115,7 @@ func TestStopEndsOnlyItsOwn(t *testing.T) {
 	dir := made(t)
 	start := func(name string, args ...string) *exec.Cmd {
 		c := exec.Command(name, args...)
+		c.Args[0] = "inout" // see TestMain
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -101,8 +123,13 @@ func TestStopEndsOnlyItsOwn(t *testing.T) {
 		return c
 	}
 	its := start(filepath.Join(dir, "b", "inout"), "60")
-	other := start("sh", "-c", "sleep 60; : "+dir+"/b/inout")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := start(self, dir+"/b/inout")
 	runs(t, its.Process.Pid)
+	runs(t, other.Process.Pid)
 	ended := make(chan struct{})
 	go func() { its.Wait(); close(ended) }()
 	var said strings.Builder
@@ -140,7 +167,14 @@ func TestStopFindsOnesStartedByNameAndOnesLeftBehind(t *testing.T) {
 	}
 	pidFile := filepath.Join(dir, "t", "pid")
 	parent := exec.Command(filepath.Join(dir, "b", "sh"), "-c",
-		`/bin/sh -c 'trap "" TERM; echo $$ > "$1"; while :; do sleep 1; done' stubborn "$1" & wait`, "parent", pidFile)
+		`/bin/sh -c 'trap "" TERM; echo $$ > "$1"; n=0; while [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done' stubborn "$1" & wait`, "parent", pidFile)
+	t.Cleanup(func() { // before it starts, so it's stopped however the test ends
+		for _, p := range testprocs.List() {
+			if slices.Contains(proc.Args(p.PID), pidFile) {
+				syscall.Kill(p.PID, syscall.SIGKILL)
+			}
+		}
+	})
 	for _, c := range []*exec.Cmd{named, parent} {
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
@@ -157,11 +191,6 @@ func TestStopFindsOnesStartedByNameAndOnesLeftBehind(t *testing.T) {
 	if stubborn == 0 {
 		t.Fatal("the stubborn one never started")
 	}
-	t.Cleanup(func() {
-		if slices.Contains(proc.Args(stubborn), pidFile) {
-			syscall.Kill(stubborn, syscall.SIGKILL)
-		}
-	})
 	var said strings.Builder
 	if err := stop(&said, dir); err != nil {
 		t.Fatalf("%v\n%s", err, said.String())
