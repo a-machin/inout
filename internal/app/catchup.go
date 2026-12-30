@@ -262,6 +262,9 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	rows, sel := p.lines(m), p.selected(m)
 	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })
 	headline := "Nothing needs you."
+	if m.set.TokenUse == string(spend.Low) { // then only a plain rule looks for them
+		headline = "Nothing needs you, but InOut can miss a question while token use is low."
+	}
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
 		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " " + needYou(len(waiting)) + "."
 	}

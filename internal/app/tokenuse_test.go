@@ -112,3 +112,16 @@ func TestOwnUseInWords(t *testing.T) {
 		}
 	}
 }
+
+// On low a session's question can be missed, so Catch me up doesn't say flatly
+// that nothing needs you.
+func TestCatchUpSaysAQuestionCanBeMissed(t *testing.T) {
+	h := sessionWindow(t, "k", autoTab())
+	h.m.openCatchUp()
+	if got := h.plain(); !strings.Contains(got, "Nothing needs you.") {
+		t.Fatalf("on high:\n%s", got)
+	}
+	if onLow(h); !strings.Contains(h.plain(), "can miss a question while token use is low") {
+		t.Errorf("on low:\n%s", h.plain())
+	}
+}
