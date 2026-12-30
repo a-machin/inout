@@ -483,6 +483,7 @@ type Server struct {
 	// notification centre.
 	history *history
 
+	programs *programWatch // how many each tab has (runaway.go)
 	// notify shows A a notification, with a sound unless it's ""; macNotify
 	// unless a test says otherwise. tellDesktop is what calls it.
 	notify   func(title, text, sound string)
@@ -747,6 +748,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		programs:       newProgramWatch(),
 		signOut:        stopsAll{kind: protocol.NotifySignedOut, stopped: signedOut, began: time.Now()},
 		limit:          stopsAll{kind: protocol.NotifyLimit, stopped: atLimit, began: time.Now()},
 		history:        newHistory(paths.Notifications()),
@@ -1548,7 +1550,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created, ByAgent: r.ByAgent,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID)}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Points: pointStarts(r.Points), Returning: tab.Returning, RanBefore: r.RanBefore, Tests: r.Tests, TestsAt: r.TestsAt, Waits: s.waitsShown(r.ID), Runaway: s.programs.of(r.ID)}
 		st := s.stages.of(r.ID)
 		info.Stage, info.StageWhy, info.StageAt = st.Name, st.Why, st.At
 		info.Ran = shownRun(r)

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func TestProcessesHasThisOneAndItsMemory(t *testing.T) {
 }
 
 func TestTreesCountsEachProcessOnceForTheNearestRoot(t *testing.T) {
-	list := []Process{{PID: 1}, {2, 1, "hold"}, {3, 2, "claude"}, {4, 3, "node"}, {5, 1, "hold"}, {6, 5, "zsh"}, {7, 1, "other"}, {8, 9, "a"}, {9, 8, "b"}}
+	list := []Process{{PID: 1}, {PID: 2, Parent: 1, Name: "hold"}, {PID: 3, Parent: 2, Name: "claude"}, {PID: 4, Parent: 3, Name: "node"}, {PID: 5, Parent: 1, Name: "hold"}, {PID: 6, Parent: 5, Name: "zsh"}, {PID: 7, Parent: 1, Name: "other"}, {PID: 8, Parent: 9, Name: "a"}, {PID: 9, Parent: 8, Name: "b"}}
 	got := Trees(list, []int{2, 5, 4, 99}, func(pid int) (uint64, bool) { return uint64(pid), pid != 6 })
 	if len(got) != 3 || got[2] != 5 || got[4] != 4 || got[5] != 5 {
 		t.Errorf("%v", got)
@@ -91,5 +92,24 @@ func TestStartedIsWhenThisProcessWasMade(t *testing.T) {
 	again, _ := Started()
 	if d := again.Sub(at).Abs(); d > 50*time.Millisecond {
 		t.Errorf("asked twice, it's %s apart", d)
+	}
+}
+
+func TestCountIsAboutHowManyRun(t *testing.T) {
+	list, err := Processes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := Count()
+	if err != nil || n < len(list)*9/10 || n > len(list)*11/10+20 {
+		t.Errorf("counted %d of %d: %v", n, len(list), err)
+	}
+	if most := MostPrograms(); most <= 0 {
+		t.Errorf("the most is %d", most)
+	}
+	for _, p := range list {
+		if p.PID == os.Getpid() && (p.Began == 0 || p.Group != syscall.Getpgrp()) {
+			t.Errorf("this one is %+v", p)
+		}
 	}
 }

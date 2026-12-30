@@ -235,6 +235,7 @@ These, and the keys named in the rest of this README, are the ones InOut comes w
 | `m` | Move the session (and those under it) to another project |
 | `<` / `>` | Move the session up / down |
 | `L` | Update the tab to the newest InOut, or the plugin's tab a float shows (asks first) |
+| `k` | Stop what a session started, when the bottom bar says in red that it has far too many programs running (asks first) |
 | `H` | Closed tabs: the ones that closed lately, to reopen one |
 | `u` | Reopen the tab that closed last |
 | `R` | Claude's record of this session |
@@ -1457,6 +1458,7 @@ What each setting does, by its name in `settings.json`:
   - No session's summary is written, and no quick question's answer card. The last one stays, with the time it was written. "Summary off: token use is low" stands where one is missing, and clicking it opens the setting. `r` in the session's record writes one now.
   - No session is asked its [closing questions](#closing-questions) by itself, even with `askClosingQuestions` on. You can still ask one by hand.
   - No session is asked to answer your message point by point.
+  - A main agent isn't told that a session under it has [a command starting programs without end](#a-command-that-starts-programs-without-end). You still are.
   - The weekly suggestions don't start by themselves, and one InOut had started ends. `inout improve run` still starts one when you run it yourself, and that one carries on.
   - The harness and your standing projects' main agents open without their first message, and wait for yours. A main agent isn't asked to write what its project is about.
   - A session about to change what another has already changed isn't told. Both rows still get their `≈`.
@@ -1510,7 +1512,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
@@ -1671,6 +1673,23 @@ A Claude told that InOut is slow, or was at some time, should run `inout perf <t
 The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
 
 When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. For sessions it points to `x` in the [Session overview](#session-overview), which lists those ready to close. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
+
+### A command that starts programs without end
+
+A script that calls itself by mistake can start thousands of programs in a few minutes. Then the computer refuses to start any more, in any tab, and the session can't be reached as it's still inside that command. So InOut warns you well before:
+
+- **The red line:** the bottom bar says which session it is and how many programs it has, such as "✗ 612 programs running in till", over a float and with focus mode on too. It stays until they've gone.
+- **`ctrl+shift+g`** (or the prefix then `g`) goes to that session, before anything else that needs you.
+- **The prefix then `k`** asks whether to stop the command, by its name, and a yes ends that one and everything it started. If it isn't running any more by then, nothing is stopped. The session's Claude or shell carries on, and so does whatever else it started. InOut never stops anything by itself.
+- **A desktop notification** comes once, if you have those on, and not again for that session within ten minutes. When there may be no room left for the program that shows it, InOut asks the terminal to show it instead, which iTerm2, Ghostty and Warp can do.
+- **The project's main agent** is told once, in the forum, unless `tokenUse` is `low`.
+
+500 programs in one session is too many, seen on two looks two seconds apart, or 1,000 on one. The most a real one came to when it was measured was 177, with `make -j64`. A computer that allows fewer than 2,000 warns at a quarter of what it allows, and never at fewer than 200. The looks cost next to nothing: every two seconds InOut asks only how many programs there are, and which they are when that has gone up by a hundred.
+
+Sometimes InOut can't tell what to stop, and then it warns without the key to:
+
+- **A command that starts others and ends at once** leaves nothing to say which session it came from. All there is to go by is the folder they run in, so the line names that and each session with an agent there: "✗ 612 programs running in till, maybe from 1B1 or 1B2". They could also be from another app. When no session's agent works in that folder there's no warning.
+- **Many small commands** rather than one big one, such as a loop typed straight into a shell. Go there and press `ctrl+c`.
 
 ## What's coming
 
