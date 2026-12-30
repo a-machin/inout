@@ -116,7 +116,7 @@ func (m *Model) askStopPrograms() {
 		return
 	}
 	t := r.tabs[0]
-	what := "The command"
+	what := "The command, whose name can't be told as its first program has gone,"
 	if c := cleanWhole(r.Command); c != "" {
 		what = "\"" + c + "\""
 	}

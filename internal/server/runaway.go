@@ -666,7 +666,7 @@ func stopPrograms(find func() []machine.Process) int {
 
 // agentOf is the process in tab id that commands are started by, out of has,
 // all that runs in it: its Claude or other agent, or else its shell. 0 when
-// the tab has gone.
+// the tab has gone, or its agent can't be found.
 func (s *Server) agentOf(id string, has []machine.Process) int {
 	t := s.tabs.Get(id)
 	if t == nil || t.Term == nil {
@@ -676,8 +676,16 @@ func (s *Server) agentOf(id string, has []machine.Process) int {
 	if c := t.Record.Claude; c != nil && c.PID > 0 && slices.ContainsFunc(has, func(p machine.Process) bool { return p.PID == c.PID }) {
 		return c.PID
 	}
-	if t.Record.Kind == "claude" || t.Record.Kind == agentKind {
-		return behindLauncher(has, program)
+	if t.Record.Kind == "claude" || t.Record.Kind == agentKind || t.Record.Claude != nil {
+		at := behindLauncher(has, program)
+		for _, p := range has {
+			// The agent may be what this shell runs, so which is its command
+			// can't be told.
+			if p.PID == at && slices.Contains([]string{"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh"}, strings.TrimPrefix(p.Name, "-")) {
+				return 0
+			}
+		}
+		return at
 	}
 	return program
 }
@@ -687,6 +695,10 @@ func (s *Server) agentOf(id string, has []machine.Process) int {
 // shell that ran it carries on, with whatever else it started. Nothing is
 // stopped when it isn't still that command, run by the same agent.
 func (s *Server) stopRunaway(id, asked string) (int, error) {
+	if !s.begin() { // closing waits for this, as what's held must not be left so
+		return 0, errNotThatCommand
+	}
+	defer s.wg.Done()
 	w := s.programs
 	w.mu.Lock()
 	up, ending := w.warned[id], w.ending[id]

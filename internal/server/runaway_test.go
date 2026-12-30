@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -459,5 +460,56 @@ func TestACrowdThatCouldBeEitherIsWarnedOf(t *testing.T) {
 	}
 	if n, err := w.srv.stopRunaway(w.id, ""); err == nil {
 		t.Errorf("stopped %d of them", n)
+	}
+}
+
+// Closing waits for a stop that has begun, or what it holds would stay so.
+func TestClosingWaitsForAStop(t *testing.T) {
+	stopped := make(chan bool)
+	t.Cleanup(func() { // after the server's own, which closes it
+		select {
+		case <-stopped:
+		default:
+			t.Error("the server closed before the stop was over")
+		}
+	})
+	w := watchPrograms(t)
+	w.has(0, 0)
+	w.list = append(w.list, machine.Process{PID: 3000000, Parent: w.pid, Group: 3000000, Began: 5})
+	w.list = append(w.list, many(3000001, 700, 3000000, 3000000)...)
+	w.srv.lookAtPrograms()
+	w.srv.lookAtPrograms()
+	up := w.srv.programs.of(w.id)
+	if up == nil || up.Stop == "" {
+		t.Fatalf("no command to stop: %+v", up)
+	}
+	list, asked, once := w.list, make(chan bool), sync.Once{}
+	w.srv.programs.all = func() ([]machine.Process, error) {
+		once.Do(func() { close(asked); time.Sleep(500 * time.Millisecond) })
+		return list, nil
+	}
+	go func() {
+		w.srv.stopRunaway(w.id, up.Stop)
+		close(stopped)
+	}()
+	<-asked
+}
+
+// A Claude's tab with no Claude to be found but a shell: what the shell runs
+// may be the Claude, so nothing there can be stopped from here.
+func TestAClaudeThatCantBeFoundIsNotTheCommand(t *testing.T) {
+	w := watchPrograms(t)
+	w.srv.tabs.update(w.id, func(r *store.TabRecord) bool {
+		r.Claude.PID = 0
+		return true
+	})
+	w.has(0, 0)
+	w.list[2].Name = "zsh"
+	w.list = append(w.list, machine.Process{PID: 3000000, Parent: w.pid, Group: 3000000, Began: 5, Name: "claude"})
+	w.list = append(w.list, many(3000001, 700, 3000000, 3000000)...)
+	w.srv.lookAtPrograms()
+	w.srv.lookAtPrograms()
+	if up := w.srv.programs.of(w.id); up == nil || up.Programs < 700 || up.Stop != "" {
+		t.Errorf("the warning is %+v", up)
 	}
 }
