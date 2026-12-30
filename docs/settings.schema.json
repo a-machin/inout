@@ -277,7 +277,7 @@
     },
     "notify": {
       "default": true,
-      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
+      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you're looking at, unless its Claude quits. With InOut behind another app you get that one's too. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
       "title": "Desktop notifications",
       "type": "boolean"
     },
