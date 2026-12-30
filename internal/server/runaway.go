@@ -70,6 +70,7 @@ type programWatch struct {
 	since  int            // looks since that one
 	failed bool           // the system won't say, which is logged once
 	groups map[int]string // the tab each process group was in
+	near   bool           // whether any had half too many at the last look, so the next is soon
 	over   map[string]bool
 	warned map[string]warning   // by tab, or by folder for a crowd
 	told   map[string]time.Time // when the user was last notified about each
@@ -128,7 +129,7 @@ func (w *programWatch) of(id string) *protocol.Runaway {
 // due is whether to look at every program now, given how many there are.
 func (w *programWatch) due(total int) bool {
 	w.since++
-	if w.base == 0 || w.since >= quietLooks || total >= w.base+moreToLook || len(w.over)+len(w.warned) > 0 {
+	if w.base == 0 || w.since >= quietLooks || total >= w.base+moreToLook || w.near || len(w.over)+len(w.warned) > 0 {
 		w.base, w.since = total, 0
 		return true
 	}
@@ -166,11 +167,12 @@ func (s *Server) lookAtPrograms() {
 	found := s.warningsIn(list)
 
 	var fresh []string
-	changed, number := false, tooMany(w.limit)
+	changed, near, number := false, false, tooMany(w.limit)
 	w.mu.Lock()
 	over, warned := map[string]bool{}, map[string]warning{}
 	for key, now := range found {
 		was, up := w.warned[key]
+		near = near || now.n >= number/2
 		switch {
 		case up && now.n >= number/2, now.n >= 2*number, now.n >= number && w.over[key]:
 			warned[key] = now
@@ -184,7 +186,7 @@ func (s *Server) lookAtPrograms() {
 		}
 	}
 	changed = changed || len(warned) != len(w.warned)
-	w.over, w.warned = over, warned
+	w.over, w.warned, w.near = over, warned, near
 	w.mu.Unlock()
 
 	for _, key := range fresh {
@@ -256,14 +258,19 @@ func commandWords(args []string) string {
 				part, after, _ := strings.Cut(rest, "'")
 				b.WriteString(part)
 				if !strings.HasPrefix("'"+after, quote) {
-					return b.String()
+					return shortPaths(strings.Split(b.String(), " "))
 				}
 				b.WriteByte('\'')
 				rest = after[len(quote)-1:]
 			}
 		}
 	}
-	words := slices.Clone(args)
+	return shortPaths(args)
+}
+
+// shortPaths is words with only the last part of each full path.
+func shortPaths(words []string) string {
+	words = slices.Clone(words)
 	for i, a := range words {
 		if filepath.IsAbs(a) {
 			words[i] = filepath.Base(a)

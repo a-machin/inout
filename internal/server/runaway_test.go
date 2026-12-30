@@ -91,7 +91,7 @@ func TestACommandIsNamedAsItWasGiven(t *testing.T) {
 		want string
 	}{
 		{[]string{"/bin/sh", "/made/up/loop.sh", "560"}, "sh loop.sh 560"},
-		{[]string{"/bin/zsh", "-c", wrap + "'sh loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh loop.sh 560"},
+		{[]string{"/bin/zsh", "-c", wrap + "'sh /made/up/loop.sh 560' && pwd -P >| /tmp/claude-1-cwd"}, "sh loop.sh 560"},
 		{[]string{"/bin/zsh", "-c", wrap + `'echo '"'"'a b'"'"' && ./loop' \< /dev/null && pwd -P >| /tmp/claude-1-cwd`}, "echo 'a b' && ./loop"},
 		{nil, ""},
 	} {
@@ -298,6 +298,16 @@ func TestAQuietMacIsOnlyCounted(t *testing.T) {
 	w.has(20+moreToLook, 1)
 	if w.lists != was+1 {
 		t.Error("didn't look though there are many more")
+	}
+}
+
+// One that was near the number at the last look, and has only a few more since.
+func TestOneThatCreepsOverTheNumberIsSeenAtOnce(t *testing.T) {
+	w := watchPrograms(t)
+	w.has(mostUsual-40, 2)
+	w.has(mostUsual+40, 2)
+	if w.shown() < mostUsual {
+		t.Errorf("the window has %d", w.shown())
 	}
 }
 
