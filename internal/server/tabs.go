@@ -2232,10 +2232,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		forgetPrompts(r)
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
-			if time.Since(e.relaunchedAt) > quickExit+relaunchGap {
-				e.cuts = 0
-			}
-			e.relaunchedAt = time.Now()
+			e.cuts, e.relaunchedAt = 0, time.Now()
 		}
 		if launched {
 			e.resumedLocked(rec)

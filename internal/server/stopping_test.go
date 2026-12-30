@@ -259,6 +259,33 @@ func TestOneThatIsAlwaysEnded(t *testing.T) {
 	}
 }
 
+// One that is ended each time it starts is given up on just the same when it has to
+// wait its turn behind other Claudes each time, however long that takes.
+func TestOneAlwaysEndedThatWaitsItsTurn(t *testing.T) {
+	_, ts, dir, id, _ := digging(t)
+	runs := filepath.Join(dir, "runs")
+	must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho run >>'"+runs+"'\nsleep 0.2\nkill -KILL $$\n"), 0o700))
+	must(t, ts.Renew(id, restartRecord))
+	started := func() int { b, _ := os.ReadFile(runs); return strings.Count(string(b), "run") }
+	for n := 1; n < relaunches; n++ {
+		eventually(t, busy, "it to be tried again", func() bool {
+			ts.mu.Lock()
+			defer ts.mu.Unlock()
+			e := ts.tabs[id]
+			if e == nil || e.cuts != n {
+				return false
+			}
+			e.relaunchedAt = time.Now().Add(-time.Hour) // as after a long wait
+			return true
+		})
+		eventually(t, busy, "it to start", func() bool { return started() == n+1 })
+	}
+	eventually(t, busy, "the tab to close", func() bool { return ts.Get(id) == nil })
+	if n := started(); n != relaunches {
+		t.Errorf("started %d times, want %d", n, relaunches)
+	}
+}
+
 // Nor does one closed while it waits its turn to be started again.
 func TestATabClosedWhileItWaitsStaysClosed(t *testing.T) {
 	dir := setup(t)

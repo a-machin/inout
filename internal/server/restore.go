@@ -989,7 +989,7 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 		ts.mu.Unlock()
 		return nil, false
 	}
-	atStart := e.atStart
+	atStart, cuts := e.atStart, e.cuts
 	ts.mu.Unlock()
 	log.Printf("server: tab %s is tried again as it had only just been started: %s", id, exitedWith(code))
 	untilHolderGone(id)
@@ -997,7 +997,9 @@ func (ts *Tabs) startAfterCut(id string, tm *term.Term, code int) (*term.Term, b
 	ts.mayRelaunch(id)              // for its wait: reconnect sees to a tab closed or left meanwhile
 	next, ok := ts.reconnect(id, tm)
 	ts.mu.Lock()
-	e.atStart = atStart // the server's start brought it back, however many tries that took
+	// The server's start brought it back, however many tries that took, and
+	// however long each waited for its turn.
+	e.atStart, e.cuts = atStart, cuts
 	ts.mu.Unlock()
 	return next, ok
 }
