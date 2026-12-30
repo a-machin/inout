@@ -32,7 +32,7 @@ type toolsArgs struct {
 // connection until it closes.
 func (c *client) tools(m protocol.Message) {
 	c.mu.Lock()
-	c.watching = true // no window's messages come down it from here
+	c.watching, c.hasTools = true, true // no window's messages come down it from here
 	c.mu.Unlock()
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
 	var a toolsArgs
@@ -41,6 +41,8 @@ func (c *client) tools(m protocol.Message) {
 	err := json.Unmarshal(m.Args, &a)
 	switch {
 	case err != nil:
+	case c.srv.toolsStopped.Load(): // looked at once hasTools is set, so stopTools misses none
+		err = errStopping
 	case m.Caller == "" || a.Folder == "":
 		err = errors.New("tools needs a tab and a folder")
 	case c.srv.tabs.Get(m.Caller) == nil && !c.srv.tabs.isReturning(m.Caller):
@@ -57,7 +59,6 @@ func (c *client) tools(m protocol.Message) {
 	if sent := c.enc.Send(reply); sent != nil || err != nil {
 		return
 	}
-	c.conn.SetWriteDeadline(time.Time{})
 	dial := func(context.Context) (net.Conn, error) { return c.srv.dialAs(from) }
 	env := func(k string) string {
 		if k == "INOUT_OFFER_WAIT" {
@@ -67,27 +68,37 @@ func (c *client) tools(m protocol.Message) {
 	}
 	via := mcp.Via{Folder: a.Folder, Reachable: func(context.Context) bool { return true },
 		Call: func(ctx context.Context, op, tab string, args, out any) error {
-			err := appclient.CallOver(ctx, dial, op, tab, args, out)
-			if err != nil && c.srv.hasStopped() {
-				// It may have been done all the same. Cutting the session off here
-				// has the small program say so, whichever connection goes first.
-				c.conn.Close()
-			}
-			return err
+			return appclient.CallOver(ctx, dial, op, tab, args, out)
 		}}
-	if err := mcp.Host(context.Background(), m.Caller, env, via, c.conn); err != nil {
+	if err := mcp.Host(context.Background(), m.Caller, env, via, toolsConn{c.conn}); err != nil {
 		log.Printf("server: tab %s's tools: %v", m.Caller, err)
 	}
 }
 
-func (s *Server) hasStopped() bool {
-	select {
-	case <-s.done:
-		return true
-	default:
-		return false
+// stopTools ends every session's tools, before anything else goes as InOut stops. A
+// call under way isn't answered, so the small program says it may have been done,
+// and none is answered by a server that has let go of its tabs.
+func (s *Server) stopTools() {
+	s.toolsStopped.Store(true)
+	for _, c := range s.clientsNow() {
+		c.mu.Lock()
+		has := c.hasTools
+		c.mu.Unlock()
+		if has {
+			c.conn.Close()
+		}
 	}
 }
+
+// toolsConn gives up on a small program that has stopped reading.
+type toolsConn struct{ net.Conn }
+
+func (c toolsConn) Write(p []byte) (int, error) {
+	c.SetWriteDeadline(time.Now().Add(toolsWriteWait))
+	return c.Conn.Write(p)
+}
+
+var toolsWriteWait = 30 * time.Second // tests shorten it
 
 // toolCaller is the small program on the other end of conn.
 type toolCaller struct {
@@ -102,6 +113,9 @@ var errToolsGone = errors.New("the program that asked has ended")
 // from the program from is. It's refused once that has ended, when its process id
 // could be another program's.
 func (s *Server) dialAs(from toolCaller) (net.Conn, error) {
+	if s.toolsStopped.Load() {
+		return nil, errStopping
+	}
 	if startedAt(from.pid) != from.started {
 		return nil, errToolsGone
 	}

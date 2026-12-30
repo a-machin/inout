@@ -71,7 +71,7 @@ func (s *server) addSideTools(m *sdk.Server) {
 			if !s.via.Reachable(ctx) {
 				return text(noServer), nil, nil
 			}
-			body, format, err := s.sideContent(a)
+			body, format, err := s.sideContent(ctx, a)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -113,7 +113,7 @@ var errArgv = errors.New("open_side_view no longer runs commands: run it with Ba
 // sideContent is the text and format to send for a: the text given or the
 // file read. The title and format are checked before anything is read, with
 // the server's own rules and words.
-func (s *server) sideContent(a openSideArgs) (body, format string, err error) {
+func (s *server) sideContent(ctx context.Context, a openSideArgs) (body, format string, err error) {
 	if a.Argv != nil {
 		return "", "", errArgv
 	}
@@ -141,9 +141,25 @@ func (s *server) sideContent(a openSideArgs) (body, format string, err error) {
 	if a.Text != "" {
 		return a.Text, format, nil
 	}
-	body, err = readSideFile(path)
-	return body, format, err
+	// A disk that has gone away can hold a read up for as long as it likes, and
+	// InOut waits for its tools as it stops.
+	read := make(chan struct{})
+	var text string
+	var failed error
+	go func() {
+		defer close(read)
+		text, failed = readFile(path)
+	}()
+	select {
+	case <-read:
+		return text, format, failed
+	case <-ctx.Done():
+		return "", "", ctx.Err()
+	}
 }
+
+// readFile is readSideFile. Tests set it.
+var readFile = readSideFile
 
 // readSideFile is the text of the regular file at path, cut at the limit.
 // It is opened without waiting, so a named pipe can't hold the call, and

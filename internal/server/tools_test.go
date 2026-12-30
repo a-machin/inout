@@ -241,17 +241,7 @@ func TestAToolCallAsTheServerStops(t *testing.T) {
 	for range sessions {
 		<-began
 	}
-	// What close does first, which the test's own end does the rest of, in the
-	// order that has the tools hear of it before their session does.
-	srv.mu.Lock()
-	close(srv.done)
-	clients := srv.clientList()
-	srv.mu.Unlock()
-	for _, c := range clients {
-		if _, inside := c.conn.(asProgram); inside {
-			c.drop()
-		}
-	}
+	srv.stopTools()
 	for range sessions {
 		select {
 		case line := <-answers:
@@ -263,11 +253,22 @@ func TestAToolCallAsTheServerStops(t *testing.T) {
 		}
 	}
 	close(finish)
-	for _, c := range clients {
-		c.drop()
+	if _, no := askTools(t, dial, ids["agent"], "/"); no == "" {
+		t.Error("it still takes sessions")
 	}
-	srv.wg.Wait()
-	srv.mu.Lock()
-	srv.done = make(chan struct{})
-	srv.mu.Unlock()
+	if _, err := srv.dialAs(toolCaller{pid: os.Getpid(), started: startedAt(os.Getpid())}); err == nil {
+		t.Error("it still takes calls")
+	}
+}
+
+// A small program that stops reading is given up on.
+func TestToolsNobodyReads(t *testing.T) {
+	was := toolsWriteWait
+	toolsWriteWait = 50 * time.Millisecond
+	defer func() { toolsWriteWait = was }()
+	mine, its := net.Pipe()
+	defer mine.Close()
+	if _, err := (toolsConn{its}).Write([]byte("x")); err == nil {
+		t.Error("it was written")
+	}
 }

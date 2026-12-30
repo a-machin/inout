@@ -59,6 +59,8 @@ type Options struct {
 	In  io.Reader
 	Out io.Writer
 	Env func(string) string
+	// Folder is where Claude started the program, which may be deleted since.
+	Folder string
 	// Whole starts the whole `inout mcp`, for an older InOut that a running
 	// session finds itself with.
 	Whole func() (io.ReadWriteCloser, error)
@@ -73,6 +75,12 @@ type message struct {
 	} `json:"params"`
 }
 
+// pending is a request of Claude's with no answer yet.
+type pending struct {
+	call  bool   // a tool's, which may do something, so is never sent twice
+	again []byte // one to send on the next connection, nil for the others
+}
+
 type relay struct {
 	o Options
 
@@ -81,13 +89,13 @@ type relay struct {
 	connecting sync.Mutex // held to make a connection, before mu
 
 	mu      sync.Mutex
-	server  io.ReadWriteCloser // nil while there's none
-	refused string             // why the server last wouldn't have it, "" for none there
-	opening [][]byte           // Claude's initialize, and that it has the answer
-	openID  string             // the initialize's id
-	opened  bool               // Claude has had its answer
-	waiting map[string]bool    // Claude's requests with no answer yet, by id: true for a tool call
-	again   bool               // something is trying to connect again
+	server  io.ReadWriteCloser  // nil while there's none
+	refused string              // why the server last wouldn't have it, "" for none there
+	opening [][]byte            // Claude's initialize, and that it has the answer
+	openID  string              // the initialize's id
+	opened  bool                // Claude has had its answer
+	waiting map[string]*pending // by id
+	again   bool                // something is trying to connect again
 }
 
 // Main is `inout-hold tools`. It returns only once Claude has gone, or when it has
@@ -98,9 +106,10 @@ func Main() error {
 	if inout == "" {
 		return errors.New("inout mcp starts this")
 	}
-	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Whole: func() (io.ReadWriteCloser, error) { return startWhole(inout) }}
+	folder, noFolder := os.Getwd()
+	o := Options{In: os.Stdin, Out: os.Stdout, Env: os.Getenv, Folder: folder, Whole: func() (io.ReadWriteCloser, error) { return startWhole(inout) }}
 	first, err := dial(o)
-	if err != nil {
+	if err = errors.Join(err, noFolder); err != nil {
 		// Nothing has been read, so the whole program can start from here.
 		os.Setenv(WholeEnv, "1")
 		return syscall.Exec(inout, []string{inout, "mcp"}, os.Environ())
@@ -113,7 +122,7 @@ const FromEnv = "INOUT_TOOLS_FROM"
 
 // Run passes messages on until o.In ends, starting with the connection first.
 func Run(o Options, first io.ReadWriteCloser) error {
-	r := &relay{o: o, server: first, waiting: map[string]bool{}}
+	r := &relay{o: o, server: first, waiting: map[string]*pending{}}
 	go r.answers(first)
 	in := bufio.NewReader(o.In)
 	for {
@@ -158,7 +167,11 @@ func (r *relay) fromClaude(line []byte) {
 	r.mu.Lock()
 	to, why := r.server, r.refused
 	if request {
-		r.waiting[string(m.ID)] = m.Method == "tools/call"
+		p := &pending{call: m.Method == "tools/call"}
+		if m.Method == "tools/list" {
+			p.again = line // told no, the session would have no tools
+		}
+		r.waiting[string(m.ID)] = p
 	}
 	// The next connection is told the opening messages whatever comes of this one.
 	opening := true
@@ -173,12 +186,13 @@ func (r *relay) fromClaude(line []byte) {
 	if m.Method == "notifications/cancelled" {
 		delete(r.waiting, string(m.Params.RequestID)) // it gets no answer
 	}
-	if to == nil && request && !opening {
+	held := m.Method == "tools/list"
+	if to == nil && request && !opening && !held {
 		delete(r.waiting, string(m.ID))
 	}
 	r.mu.Unlock()
 	if to == nil {
-		if request && !opening {
+		if request && !opening && !held {
 			r.say(offline(m, why))
 		}
 		return
@@ -200,21 +214,33 @@ func (r *relay) answers(from io.ReadWriteCloser) {
 		if len(line) == 0 {
 			continue
 		}
-		var m message
-		json.Unmarshal(line, &m)
-		if m.Method == "" && len(m.ID) > 0 {
-			r.mu.Lock()
-			delete(r.waiting, string(m.ID))
-			if string(m.ID) == r.openID {
-				r.opened = true
-			}
-			r.mu.Unlock()
-		}
-		r.say(line)
+		r.answered(from, line)
 		if len(line) > bigLine {
 			debug.FreeOSMemory()
 		}
 	}
+}
+
+// answered passes on one message from the server. An answer to what isn't waiting for
+// one isn't: Claude has been told the call was cut off, or has cancelled it.
+func (r *relay) answered(from io.ReadWriteCloser, line []byte) {
+	var m message
+	json.Unmarshal(line, &m)
+	if m.Method == "" && len(m.ID) > 0 {
+		id := string(m.ID)
+		r.mu.Lock()
+		_, waits := r.waiting[id]
+		waits = waits && r.server == from
+		if waits {
+			delete(r.waiting, id)
+			r.opened = r.opened || id == r.openID
+		}
+		r.mu.Unlock()
+		if !waits {
+			return
+		}
+	}
+	r.say(line)
 }
 
 // say gives Claude one message.
@@ -235,12 +261,12 @@ func (r *relay) cut(server io.ReadWriteCloser) {
 	}
 	r.server, r.refused = nil, ""
 	var say [][]byte
-	for id, call := range r.waiting {
-		if id == r.openID && !r.opened {
+	for id, p := range r.waiting {
+		if p.again != nil || id == r.openID && !r.opened {
 			continue // the next connection answers it
 		}
 		delete(r.waiting, id)
-		say = append(say, failed(json.RawMessage(id), call, cutOff))
+		say = append(say, failed(json.RawMessage(id), p.call, cutOff))
 	}
 	start := !r.again
 	r.again = true
@@ -296,8 +322,19 @@ func (r *relay) connect() {
 		r.mu.Lock()
 		if said == len(r.opening) {
 			r.server, r.refused = in, ""
+			var again [][]byte
+			for _, p := range r.waiting {
+				if p.again != nil {
+					again = append(again, p.again)
+				}
+			}
 			r.mu.Unlock()
 			go r.answers(in)
+			for _, line := range again {
+				if _, err := in.Write(line); err != nil {
+					break // its reader finds it cut
+				}
+			}
 			return
 		}
 		line, opened := r.opening[said], r.opened
@@ -359,16 +396,12 @@ func dial(o Options) (io.ReadWriteCloser, error) {
 	if socket == "" {
 		socket = paths.Socket()
 	}
-	folder, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
 	nc, err := net.DialTimeout("unix", socket, dialWait)
 	if err != nil {
 		return nil, err
 	}
 	ask, _ := json.Marshal(map[string]any{"type": "call", "op": "tools", "caller": o.Env("INOUT_TAB_ID"),
-		"args": map[string]string{"folder": folder, "offerWait": o.Env("INOUT_OFFER_WAIT")}})
+		"args": map[string]string{"folder": o.Folder, "offerWait": o.Env("INOUT_OFFER_WAIT")}})
 	nc.SetDeadline(time.Now().Add(answerWait))
 	var reply struct {
 		Type, Error, Text string

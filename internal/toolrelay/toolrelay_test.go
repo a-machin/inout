@@ -132,8 +132,7 @@ func (w *world) inout(reply string) *line {
 		Args       struct{ Folder, OfferWait string }
 	}
 	json.Unmarshal([]byte(l.next()), &ask)
-	folder, _ := os.Getwd()
-	if ask.Op != "tools" || ask.Caller != "tab1" || ask.Args.Folder != folder || ask.Args.OfferWait != "3" {
+	if ask.Op != "tools" || ask.Caller != "tab1" || ask.Args.Folder != "/work/kitchen" || ask.Args.OfferWait != "3" {
 		w.t.Fatalf("it asked %+v", ask)
 	}
 	l.say(reply)
@@ -156,7 +155,7 @@ func start(t *testing.T) (*world, *line) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	w.claude = newLine(t, outR, inW)
-	o := Options{In: inR, Out: outW,
+	o := Options{In: inR, Out: outW, Folder: "/work/kitchen",
 		Env: func(k string) string {
 			return map[string]string{"INOUT_SOCKET": w.socket, "INOUT_TAB_ID": "tab1", "INOUT_OFFER_WAIT": "3"}[k]
 		},
@@ -446,4 +445,54 @@ func TestAnOlderInOut(t *testing.T) {
 	// And when that ends it asks InOut again.
 	whole.w.Close()
 	w.back()
+}
+
+// The answer had come, and wasn't passed on yet, as the connection was found to be
+// cut. Claude is told one thing or the other, not both.
+func TestAnAnswerThatCameWithTheCut(t *testing.T) {
+	for _, first := range []string{"the cut", "the answer"} {
+		outR, outW := io.Pipe()
+		claude := newLine(t, outR, nil)
+		from, _ := net.Pipe()
+		r := &relay{o: Options{Out: outW, Env: func(string) string { return "/nowhere" }}, server: from, waiting: map[string]*pending{"7": {call: true}}}
+		if first == "the cut" {
+			r.cut(from)
+			r.answered(from, []byte(posted+"\n"))
+			toolError(t, claude.next(), "7")
+		} else {
+			r.answered(from, []byte(posted+"\n"))
+			r.cut(from)
+			claude.hears(posted)
+		}
+		r.say([]byte("last\n"))
+		claude.hears("last")
+	}
+}
+
+// Asking for the list of tools changes nothing, so it's asked again: a session
+// that was told no would have no tools.
+func TestTheListIsAskedForAgain(t *testing.T) {
+	const list, listed = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`
+	w, l := opened(t)
+	w.claude.say(list)
+	l.hears(list)
+	l.w.Close()
+	l = w.back()
+	l.hears(list)
+	l.say(listed)
+	w.claude.hears(listed)
+
+	w.ln.Close()
+	l.w.Close()
+	w.claude.say(list)
+	w.claude.say(`{"jsonrpc":"2.0","id":8,"method":"ping"}`)
+	w.claude.hears(`{"id":8,"jsonrpc":"2.0","result":{}}`)
+	os.Remove(w.socket)
+	w.listen()
+	l = w.back()
+	l.hears(list)
+	l.say(listed)
+	w.claude.hears(listed)
+	w.claude.say(post)
+	l.hears(post)
 }

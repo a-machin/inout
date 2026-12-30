@@ -172,6 +172,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	stopped := time.Now()
 	log.Printf("server: stopping: %s", why)
+	srv.stopTools()
 	if how != stopShutdown {
 		tabs.leaving()
 	}
@@ -381,6 +382,7 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
+	toolsStopped atomic.Bool   // see stopTools
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	acts         actsAsked
 	tabs         *Tabs

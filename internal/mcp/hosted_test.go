@@ -233,3 +233,26 @@ func TestAPanicEndsOneSession(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// InOut waits for its tools as it stops, and a read can be held up for ever.
+func TestAReadThatNeverEnds(t *testing.T) {
+	startFake(t)
+	reading, never := make(chan struct{}), make(chan struct{})
+	readFile = func(string) (string, error) { close(reading); <-never; return "", nil }
+	defer func() { close(never); readFile = readSideFile }()
+	mine, its := net.Pipe()
+	ended := make(chan error, 1)
+	go func() { ended <- Host(context.Background(), "t1", os.Getenv, usual("/"), its) }()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(context.Background(), &sdk.IOTransport{Reader: mine, Writer: mine}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "open_side_view", Arguments: map[string]any{"title": "Plan", "path": "plan.md"}})
+	<-reading
+	its.Close()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("it's still going")
+	}
+}
