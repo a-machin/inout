@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -725,5 +726,198 @@ func TestShortcutsAndSizesAreKept(t *testing.T) {
 	c = set(t, "contextWindows", map[string]int{"my-credential-model": 1000000})
 	if _, err := undo(c.ID, "", ""); err != nil || !strings.Contains(value(t, "contextWindows"), "200000") {
 		t.Errorf("a size undone left %s, %v", value(t, "contextWindows"), err)
+	}
+}
+
+// stopped is InOut being stopped once c is in the list, before (made false) or
+// just after the settings file has it.
+func stopped(t *testing.T, c Change, made bool) {
+	t.Helper()
+	ms := c.moves()
+	hadIt, err := os.ReadFile(paths.Settings())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	err = locked(paths.SettingChanges(), func() error {
+		_, err := settings.Put(paths.Settings(), ms, func(moves []settings.Move) error {
+			c.setMoves(moves)
+			_, err := notedFirst(paths.Settings(), paths.SettingChanges(), c)
+			return err
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made {
+		return
+	}
+	if hadIt == nil {
+		err = os.Remove(paths.Settings())
+	} else {
+		err = os.WriteFile(paths.Settings(), hadIt, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func list(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(paths.SettingChanges())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestAChangeThatNeverHappenedIsTakenOut(t *testing.T) {
+	for what, before := range map[string]func(){
+		"the first ever":     func() {},
+		"after another":      func() { set(t, "theme", "nord") },
+		"a step of the last": func() { set(t, "vim", false) },
+		"after a hidden one": func() { set(t, "plugins.tally.password", "made-up-secret") },
+	} {
+		home(t)
+		before()
+		was, file := list(t), value(t, "vim")
+		stopped(t, Change{Move: move("vim", true)}, false)
+		if list(t) == was {
+			t.Fatalf("%s: it wasn't in the list first", what)
+		}
+		if err := Settle(paths.SettingChanges()); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(t); got != was || value(t, "vim") != file {
+			t.Errorf("%s: the list is\n%swant\n%s", what, got, was)
+		}
+		if _, err := os.Stat(makingFile(paths.SettingChanges())); !os.IsNotExist(err) {
+			t.Errorf("%s: what was being made is still there: %v", what, err)
+		}
+	}
+}
+
+func TestAChangeThatHappenedKeepsItsUndo(t *testing.T) {
+	home(t)
+	set(t, "theme", "nord")
+	stopped(t, Change{Move: move("vim", true)}, true)
+	if err := Settle(paths.SettingChanges()); err != nil {
+		t.Fatal(err)
+	}
+	all := changes(t)
+	if len(all) != 2 || all[0].Name != "vim" {
+		t.Fatalf("the list has %+v", all)
+	}
+	if _, err := undo(all[0].ID, "", ""); err != nil || value(t, "vim") != "" || value(t, "theme") != `"nord"` {
+		t.Errorf("%v, and vim is %q", err, value(t, "vim"))
+	}
+}
+
+// With no start in between, the next change or undo puts the list right.
+func TestTheNextChangeTakesOutOneThatNeverHappened(t *testing.T) {
+	home(t)
+	first := set(t, "theme", "nord")
+	stopped(t, Change{Move: move("vim", true)}, false)
+	set(t, "wheelLines", 5)
+	if all := changes(t); len(all) != 2 || all[0].Name != "wheelLines" || all[1].ID != first.ID {
+		t.Errorf("the list has %+v", all)
+	}
+	stopped(t, Change{Move: move("theme", "dark"), Undoes: first.ID}, false)
+	if _, err := undo(first.ID, "", ""); err != nil || value(t, "theme") != "" {
+		t.Errorf("an undo that never happened stops the next: %v", err)
+	}
+}
+
+// What's kept meanwhile has none of the settings file in it, as that can have a
+// password.
+func TestWhatIsBeingMadeHasNoValues(t *testing.T) {
+	home(t)
+	set(t, "plugins.tally.password", "made-up-secret")
+	stopped(t, Change{Move: move("plugins.tally.password", "made-up-other")}, true)
+	data, err := os.ReadFile(makingFile(paths.SettingChanges()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m making
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if text := string(data) + string(m.Was) + list(t); strings.Contains(text, "made-up") {
+		t.Errorf("it has %s", text)
+	}
+}
+
+// A settings file that can't be written leaves the list as it was.
+func TestAFailedWriteLeavesTheListAlone(t *testing.T) {
+	home(t)
+	set(t, "vim", false)
+	was := list(t)
+	dir := filepath.Dir(paths.Settings())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if _, err := Make(paths.Settings(), paths.SettingChanges(), Change{Move: move("vim", true)}); err == nil || errors.Is(err, ErrNotNoted) {
+		t.Errorf("the error is %v", err)
+	}
+	if _, err := undo(changes(t)[0].ID, "", ""); err == nil {
+		t.Error("the undo has no error")
+	}
+	if got := list(t); got != was {
+		t.Errorf("the list is\n%swant\n%s", got, was)
+	}
+}
+
+// Whatever else was noted before anybody looked stays, as an older InOut, which
+// doesn't look, may have done.
+func TestOnlyTheChangeThatNeverHappenedIsTakenOut(t *testing.T) {
+	for _, step := range []bool{false, true} {
+		home(t)
+		set(t, "theme", "nord")
+		if step {
+			set(t, "vim", false)
+		}
+		was := list(t)
+		stopped(t, Change{Move: move("vim", true)}, false)
+		const later = `{"id":"later","at":"2026-12-31T09:00:00Z","name":"name","to":"Kiln"}` + "\n"
+		if err := os.WriteFile(paths.SettingChanges(), []byte(list(t)+later), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Settle(paths.SettingChanges()); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(t); got != was+later {
+			t.Errorf("the list is\n%swant\n%s", got, was+later)
+		}
+	}
+}
+
+// It goes by the setting and not the whole file, which may have been changed
+// by hand meanwhile.
+func TestAnUndoThatNeverHappenedIsTakenOutAfterAnotherEdit(t *testing.T) {
+	home(t)
+	first := set(t, "theme", "nord")
+	stopped(t, Change{Move: settings.Move{Name: "theme"}, Undoes: first.ID}, false)
+	if err := os.WriteFile(paths.Settings(), []byte(`{ "theme":  "nord", "wheelLines": 5 }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := undo(first.ID, "", ""); err != nil || value(t, "theme") != "" || value(t, "wheelLines") != "5" {
+		t.Errorf("%v, and the theme is %q", err, value(t, "theme"))
+	}
+}
+
+// The list is full, so noting one drops the oldest: that's back too.
+func TestAFullListLosesNothingToAChangeThatNeverHappened(t *testing.T) {
+	home(t)
+	for i := range kept {
+		makes(t, Change{By: "Helper", Move: move("wheelLines", 1+i%2)})
+	}
+	was := list(t)
+	stopped(t, Change{Move: move("vim", true)}, false)
+	if err := Settle(paths.SettingChanges()); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t); got != was {
+		t.Errorf("the list has %d lines, want the %d there were, the oldest first", strings.Count(got, "\n"), strings.Count(was, "\n"))
 	}
 }

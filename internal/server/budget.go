@@ -179,7 +179,7 @@ func (s *Server) budgetSays(project string) string {
 	case b.set[project] == 0:
 		return ""
 	case unseen != "":
-		return fmt.Sprintf("Budget of %d%% of the week: InOut can't see your usage yet", b.set[project])
+		return fmt.Sprintf("Budget of %d%% of account usage: InOut can't see your usage yet", b.set[project])
 	case !stopped || st.Lifted || !sameWeek(st.Resets, u.Resets):
 		return ""
 	case u.Week < float64(st.Budget):

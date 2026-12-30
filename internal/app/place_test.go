@@ -464,6 +464,18 @@ func TestAPluginsSettingsAreInThePlace(t *testing.T) {
 	wantSaid(t, "the group", pageText(t, h), "NOTES")
 }
 
+// A value that isn't one of a switch's is put right by an arrow, though the
+// default it shows is the last that way.
+func TestAnArrowPutsAPluginsBadValueRight(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"plugins": {"notes": {"record": "maybe"}}}`)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	h.m.placeGoToItem("plugins.notes.record", "")
+	h.press("left")
+	if v := fileValue(t, path, "plugins"); strings.Contains(v, "maybe") {
+		t.Errorf("left on it leaves %s", v)
+	}
+}
+
 // itemsEditor is an editor with two rows, which notes what it's told.
 type itemsEditor struct {
 	on    string

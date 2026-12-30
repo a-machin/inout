@@ -455,6 +455,9 @@ func parseManifest(data []byte, dir string, files fs.FS, run []string, withFiles
 		return nil, err
 	}
 	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+		if m.API > APILevel {
+			return nil, fmt.Errorf("it needs a newer InOut: it's made for plugin API %d, and this one has %d", m.API, APILevel)
+		}
 		return nil, fmt.Errorf("unknown field %s", undecoded[0])
 	}
 	m.Dir = dir

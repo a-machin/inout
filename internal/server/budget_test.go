@@ -57,7 +57,7 @@ func week(t *testing.T, srv *Server, gone float64, resets time.Time) {
 func TestBudgetFinishesUpCloseToIt(t *testing.T) {
 	srv, ts, project, one, _ := budgetServer(t, "85", "finish")
 	resets := time.Now().Add(48 * time.Hour)
-	if got := srv.budgetSays(project); got != "Budget of 85% of the week: InOut can't see your usage yet" {
+	if got := srv.budgetSays(project); got != "Budget of 85% of account usage: InOut can't see your usage yet" {
 		t.Errorf("with no figure it says %q", got)
 	}
 	week(t, srv, 82.9, resets)
@@ -447,7 +447,7 @@ func TestTheFirstFigureReachesTheWindows(t *testing.T) {
 			return slices.ContainsFunc(m.Projects, func(p protocol.ProjectInfo) bool { return p.ID == project && p.Budget == want })
 		}
 	}
-	c.next("no figure yet", says("Budget of 85% of the week: InOut can't see your usage yet"))
+	c.next("no figure yet", says("Budget of 85% of account usage: InOut can't see your usage yet"))
 	week(t, srv, 60, time.Now().Add(48*time.Hour))
 	c.next("nothing to say", says(""))
 }

@@ -1570,7 +1570,7 @@ By mouse, a click on a value in the list turns over one that has two choices, an
 - **"Put all back to how InOut comes"** is in Changed too. It asks first, leaves projects' own settings and your plugins' extra ones alone, and one undo brings it all back. A setting whose value isn't kept (see the next line) stays as it is and is named there, and if the file has got one since, nothing is changed and it says which.
 - **Never kept:** a value that looks like a password or key isn't kept in the list, and neither is a plugin's text unless the plugin says it may be shown (see Plugins' own settings), so that change can't be undone.
 
-The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`.
+The list is `setting-changes.jsonl` in InOut's state folder, not in `settings.json`. A change goes in it just before it's made, so if InOut is stopped in between you don't lose an undo. A change that was never made is taken out of the list when InOut next starts.
 
 If you close the window while another InOut is saving settings, it waits up to 10 seconds to save yours, says so, and tells you if it couldn't.
 

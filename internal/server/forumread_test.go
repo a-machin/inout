@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -241,5 +242,41 @@ func TestForumViewCall(t *testing.T) {
 	}
 	if all := forumLines(t, srv, tab, ""); len(all) != 2 {
 		t.Errorf("forum-read gives the forum's tab %d posts, want both", len(all))
+	}
+}
+
+// The post the user went to in the window is given to the forum's tab once, and
+// not after a while: it would take them there when they came for something else.
+func TestTheForumIsToldWhichPost(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "question", Text: "Which blue?"}); err != nil {
+		t.Fatal(err)
+	}
+	tab, err := srv.ensureForumTab("ab-616")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its own program would take what this asks for.
+	other := mustNew(t, srv.tabs, "shell", t.TempDir(), "")
+	srv.tabs.update(tab, func(r *store.TabRecord) bool { r.ProjectID = ""; return true })
+	srv.tabs.update(other, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	view := func() string {
+		t.Helper()
+		got, err := srv.calls["forum-view"](other, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.(work.ForumView).GoTo
+	}
+	c.send(protocol.Message{Type: protocol.TypeForumAt, Project: "ab-616", Text: "p1"})
+	eventually(t, 5*time.Second, "the post", func() bool { return view() == "p1" })
+	if got := view(); got != "" {
+		t.Errorf("given again: %q", got)
+	}
+	srv.forumTabMu.Lock()
+	srv.forumGoTo["ab-616"] = forumGoTo{post: "p1", at: srv.clock().Add(-2 * forumAtFor)}
+	srv.forumTabMu.Unlock()
+	if got := view(); got != "" {
+		t.Errorf("given late: %q", got)
 	}
 }

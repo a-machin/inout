@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -392,8 +393,16 @@ func (s *Server) putProjectSetting(id, name string, value *string, who by, ifEmp
 	} else if err := settings.ForProject(name); err != nil {
 		return c, err
 	}
+	same := name == "agent" && s.sameAgent(id, value)
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
+	if same {
+		model, err := settings.RawValue(paths.ProjectSettings(id), "model")
+		if err != nil {
+			return c, err
+		}
+		c.With = []settings.Move{{Name: "model", To: model}}
+	}
 	if ifEmpty { // read now, as every window's change waits for projectSetMu
 		if own, err := settings.RawValue(paths.ProjectSettings(id), name); err != nil {
 			return c, err
@@ -417,4 +426,19 @@ func (s *Server) projectSettingsMoved(id string) {
 		s.tellProjectSettings(s.windows())
 		go s.checkBudgets()
 	}
+}
+
+// sameAgent reports whether giving project id the agent value, nil to clear
+// its own, leaves its sessions on the one they get now. Its model is still for
+// that one, so it stays.
+func (s *Server) sameAgent(id string, value *string) bool {
+	own, home, err := s.projectPick(id)
+	if err != nil {
+		return false
+	}
+	others := cmp.Or(home.Agent, s.tabs.cfg().Agent, agent.Default)
+	if value == nil {
+		return own.Agent == others
+	}
+	return own.Agent == "" && *value == others
 }

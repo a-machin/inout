@@ -233,7 +233,13 @@ func TestImproverLookAndClose(t *testing.T) {
 	if ts.Get(s.Tab) == nil {
 		t.Fatal("closed a session that was working")
 	}
-	state(claude.Done)
+	state(claude.Paused)
+	srv.closeImprover(s.Tab)
+	if ts.Get(s.Tab) == nil {
+		t.Fatal("closed a session that has only stopped")
+	}
+	// One that a low token use ended is asleep, and nothing else takes it away.
+	ts.update(s.Tab, func(r *store.TabRecord) bool { r.Asleep = true; return true })
 	srv.closeImprover(s.Tab)
 	eventually(t, 5*time.Second, "the idle session to close", func() bool { return ts.Get(s.Tab) == nil })
 	if l := srv.lookImprover(s.Tab); l.Open {
