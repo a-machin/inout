@@ -548,6 +548,16 @@ func TestSessionsMoveCards(t *testing.T) {
 	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": "b1", "project": "one"}, &c); fail != "" || c.Title != "the user's" {
 		t.Errorf("a main agent moved %+v, %q", c, fail)
 	}
+	at := c.ID
+	if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": at, "from": "One", "project": "ab-616"}, &c); fail != "" || c.Was != "one/"+at {
+		t.Errorf("back from the project named: %+v, %q", c, fail)
+	}
+	for _, args := range []map[string]any{{"do": "delete", "title": "x"}, {"do": "burn"}, {"do": "leave", "take": true}, {"moveTo": "one", "notes": "x"}} {
+		args["id"] = c.ID
+		if fail := boardCall(t, srv, "board-update", main, args, nil); fail != errAlone.Error() {
+			t.Errorf("%v gave %q", args, fail)
+		}
+	}
 	for _, to := range []string{"gone", "elsewhere", ""} {
 		if fail := boardCall(t, srv, "board-move", main, map[string]any{"id": "one/b1", "project": to}, nil); fail == "" {
 			t.Errorf("a move to %q wasn't refused", to)
