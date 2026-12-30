@@ -36,12 +36,17 @@ Nothing pressed for a past screen reaches the program as rewinding ends either:
 
 - When it ends by itself (the server restarts, the window changes size), typing, the wheel and clicks stop until Ash pauses, and none of it is held for the program. The same goes for asking to rewind when it can't start.
 - What the mouse does counts as Ash leaving only if it copied, was on the bar's buttons or took the keys elsewhere. Anything else that ends rewinding, such as taking another pane out of the split, stops typing too.
-- When Ash leaves, the same key again within 750 ms is taken as held down or pressed twice, and dropped. So is the wheel while it runs on. A letter that leaves (`y`, `q`) and starts the next word straight away is lost too: a lost letter shows, and a leaked key might not. If the window stalls for 200 ms while the key is held down, one repeat can still get through.
+- When Ash copies, pins or sends some of a past screen to a plugin, that ends rewinding and typing stops in the same way. The bar had just said that enter copies, so an enter straight after a drag would answer Claude or run what's at the prompt. If the plugin opens something to type in, that has the keys at once.
+- `esc` leaves, and no letter does. `q` did, so typing "quiche" at a past screen gave the program "uiche" and an enter. From the cursor `q` goes back to stepping, as `esc` does.
+- `esc` again within 750 ms of the last is dropped, held down or pressed again, and the bar says to pause when it was pressed. So is the wheel while it runs on. If the window stalls for 750 ms while the key is held down, one repeat can still get through.
+- The prefix pressed twice leaves and sends the prefix to the program, as without rewinding.
 - `esc` from the cursor on a past screen goes back to stepping, not out.
 
 ## Never on disk
 
-A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
+A screen can have a password on it. Past screens are in the server's memory and nowhere else: not in a file, a record, a log or the log of slow moments. What Ash copies, pins or sends to a plugin from one goes where that always goes. They go within ten minutes of when they were last there, when Ash runs `clear` or `reset` on its own in a zsh that InOut started, when the program ends or the tab closes, and when InOut restarts. Updating a tab to the newest InOut starts its history again.
+
+Clearing goes by the shell's own marks for the command, not by the codes that wipe the screen: Claude prints the same ones to draw itself again, which is what rewinding is most for. So `ctrl+l`, `clear && something` and a shell without the marks leave them.
 
 Agents can't read them. `read_tab` stays as it was, there is no MCP tool or command for it, and the server only answers a window that has the tab on screen.
 

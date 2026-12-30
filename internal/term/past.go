@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/past"
+	"github.com/AaronMachin/inout/internal/shellmarks"
 )
 
 // This file keeps what the screen showed, to go back to (see internal/past).
@@ -76,6 +77,22 @@ func (t *Term) Past(from, by int, ago time.Duration) (past.Screen, bool) {
 	}
 	t.mu.Unlock()
 	return t.past.Move(from, by, ago)
+}
+
+// clears reports whether run is the shell having cleared the screen, which is
+// for what it showed before as well. One that something else follows ("clear &&
+// claude") ends too late to tell what came before it.
+func clears(run shellmarks.Run) bool {
+	words := strings.Fields(run.Words)
+	if !run.Ended || len(words) == 0 || words[0] != "clear" && words[0] != "reset" {
+		return false
+	}
+	for _, w := range words[1:] {
+		if !strings.HasPrefix(w, "-") {
+			return false
+		}
+	}
+	return true
 }
 
 // ForgetPast lets go of past screens that are too old to keep.

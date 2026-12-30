@@ -202,9 +202,9 @@ func (m *Model) typedOffline(msg tea.Msg) {
 		}
 		if m.copy != nil && m.copy.past != nil {
 			switch k := k.String(); {
-			case k == "esc" && m.copy.past.reading:
+			case (k == "esc" || k == "q") && m.copy.past.reading:
 				m.copy.stepOn()
-			case k == "esc" || k == "q":
+			case k == "esc":
 				m.leaveCopy()
 			}
 			return // a step through what's past, never the program's
@@ -213,7 +213,10 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return
 		}
-		if _, ok := m.direct(k.String()); ok {
+		if a, ok := m.direct(k.String()); ok {
+			if a == keys.Rewind {
+				m.stopForPast(cantRewind)
+			}
 			return
 		}
 		if f := m.openScope(); f != nil && f.onNotes() && k.String() == "esc" {

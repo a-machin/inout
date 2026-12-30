@@ -163,7 +163,7 @@ func (m *Model) rewindKey(k string) tea.Cmd {
 		m.rewindBy(rewindToEnd, 0)
 	case "enter":
 		m.readRewound()
-	case "esc", "q":
+	case "esc": // no letter leaves, as the rest of the word would be the program's
 		m.leaveCopy()
 	case m.keymap.Prefix():
 		m.leaveCopy()

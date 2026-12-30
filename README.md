@@ -751,10 +751,13 @@ Scrolling back has what scrolled off the top, but not what was drawn over, and C
 
 Nothing you press goes to the program meanwhile, and it carries on. If something else ends it, such as the window changing size, typing pauses first. The prefix goes back to now, so the letters (the prefix then `h`) are for the live screen. A screen that was there for less than a twentieth of a second may not be kept.
 
-The key you leave with is ignored if it comes again within 750 ms, as it's probably held down or pressed twice. That has two limits:
+Only `esc` goes back to now, and no letter does, so typing at a past screen by mistake doesn't send the rest of the word to the program. Copying goes back to now too, and then typing pauses for a moment, as the next Enter may still have been for the past screen: what you type or paste in the first second goes nowhere, and the bar says so.
 
-- Leave with `y` or `q` and type that same letter within 750 ms, and the letter is lost.
-- If the window stalls for 200 ms while you hold the key down, one repeat of it can still reach the program.
+A few things to know about leaving:
+
+- `esc` again within 750 ms of the last one is ignored, as it's probably held down or pressed twice. To send the program an `esc`, wait a moment first.
+- If the window stalls for 750 ms while you hold `esc` down, one repeat of it can still reach the program.
+- The prefix pressed twice goes back to now and sends the prefix to the program, as it does at any other time.
 
 How far back it goes depends on how much was drawn:
 
@@ -767,7 +770,7 @@ How far back it goes depends on how much was drawn:
 
 At the earliest screen the bar says how long ago it was, and "the end: earlier ones have gone" when there were others before it.
 
-Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when the tab closes, when its program ends, when you update the tab to the newest InOut and when InOut restarts.
+Past screens can have passwords and tokens on them, so they are only ever in memory: never in a file, a record or a log unless you copy or pin something from one, and agents can't read them. Each goes about ten minutes after it was last there. They take up to 4 MB a tab and 100 MB in all, with the oldest let go first. They also go when you run `clear` or `reset` on its own in a zsh that InOut started, when the tab closes, when its program ends, when you update the tab to the newest InOut and when InOut restarts. Clearing the screen another way (`ctrl+l`, `clear && something`, over SSH or in another shell) leaves them for their ten minutes.
 
 ## What a shell ran
 

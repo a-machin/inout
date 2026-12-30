@@ -292,6 +292,15 @@ func (t *Tab) Forget(now time.Time) {
 	t.s.trim(t, now)
 }
 
+// Clear lets go of everything held.
+func (t *Tab) Clear() {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	for len(t.chunks) > 0 {
+		t.drop()
+	}
+}
+
 // Close lets go of everything, and keeps nothing from then on.
 func (t *Tab) Close() {
 	t.s.mu.Lock()

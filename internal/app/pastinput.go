@@ -30,7 +30,7 @@ const (
 
 // forPast says what msg, which has just come, is to rewinding.
 func (m *Model) forPast(msg tea.Msg) pastInput {
-	m.pastMouse = pastMouse{}
+	m.pastMouse, m.leftWith = pastMouse{}, leftWith{}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 	default:
@@ -54,7 +54,8 @@ func (m *Model) forPast(msg tea.Msg) pastInput {
 }
 
 // leavingStill reports whether msg is the end of what Ash left rewinding with:
-// the same key held down or pressed twice, or the wheel running on.
+// the same key held down or pressed again, or the wheel running on. A key goes
+// on being that one until it hasn't come for enterHeld, however often it does.
 func (m *Model) leavingStill(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case tea.MouseWheelMsg:
@@ -69,14 +70,14 @@ func (m *Model) leavingStill(msg tea.Msg) bool {
 			return false
 		}
 		m.leftPast.key = ""
-		within, key := enterHeld, msg.String()
-		if left.held {
-			within = heldOn
-		}
-		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) >= within {
+		key := msg.String()
+		if _, direct := m.keymap.Direct(key); key != left.key || direct || key == m.keymap.Prefix() || m.now().Sub(left.at) >= enterHeld {
 			return false
 		}
-		m.leftPast.key, m.leftPast.at, m.leftPast.held = key, m.now(), true
+		if m.now().Sub(left.at) > heldOn {
+			m.notice = "Pause before pressing " + shortKey(key) + " again" // pressed, not held: say why nothing comes of it
+		}
+		m.leftPast.key, m.leftPast.at = key, m.now()
 		return true
 	}
 	return false
@@ -95,6 +96,13 @@ func (m *Model) endedStill(msg tea.Msg) pastInput {
 	if m.now().Sub(m.pastEnded) >= typingPause {
 		m.pastEnded = time.Time{}
 		return pastNo
+	}
+	if k, ok := msg.(tea.KeyPressMsg); m.pastSent != "" && m.programKeys() != m.pastSent && (!ok || !m.opensAnew(k.String())) {
+		if _, paste := msg.(tea.PasteMsg); ok || paste {
+			m.typeAnew() // what it was sent to has opened, and has the keys
+			m.pastEnded = time.Time{}
+			return pastNo
+		}
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
@@ -189,32 +197,48 @@ func (m *Model) replay(msg tea.Msg) tea.Cmd {
 // rewindGone follows msg, which ended rewinding, notice being the one before.
 // When Ash didn't, their typing stops, and none of it is held for the program:
 // up and enter were for the past screens, and in a shell they would run the
-// last command again. What the mouse did is Ash leaving only when it copied, was
-// on the bar's buttons, or took the keys elsewhere: a click on the screen's edge
-// or a pane let go ends it too, by changing the session's size.
+// last command again. The same goes for copying, which ends it when the next
+// enter may still be for the past screen, and for any letter that does. What the
+// mouse did is Ash leaving only when it was on the bar's buttons or took the keys
+// elsewhere: a click on the screen's edge or a pane let go ends it too, by
+// changing the session's size.
 func (m *Model) rewindGone(notice string, msg tea.Msg) {
-	why := "Rewinding stopped: the session has redrawn"
-	if on := m.pastMouse; on.tab != "" && !on.copied && !on.bar && m.programKeys() == on.tab {
+	stop := func(why string) {
+		if m.notice != "" && m.notice != notice {
+			why = m.notice
+		}
 		m.stopForPast(why)
+	}
+	const redrawn = "Rewinding stopped: the session has redrawn"
+	if m.leftWith.took {
+		stop(backToNow)
+		m.pastSent = m.leftWith.sent
 		return
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		if msg.Text != "" {
+			stop(backToNow)
+			return
+		}
 		m.leftPast = leftPast{key: msg.String(), at: m.now(), wheel: m.now()}
-		return
-	case tea.MouseMsg, tea.BlurMsg: // a copy dragged out, and one cut short
+	case tea.MouseMsg, tea.BlurMsg:
+		if on := m.pastMouse; on.tab != "" && !on.bar && m.programKeys() == on.tab {
+			m.stopForPast(redrawn)
+			return
+		}
 		m.leftPast.wheel = m.now()
 		m.barChanged = m.now() // a double click's second isn't for what the bar has now
-		return
+	case tea.WindowSizeMsg:
+		stop("Rewinding stopped: the window changed size")
+	default:
+		stop(redrawn)
 	}
-	if _, sized := msg.(tea.WindowSizeMsg); sized {
-		why = "Rewinding stopped: the window changed size"
-	}
-	if m.notice != "" && m.notice != notice {
-		why = m.notice
-	}
-	m.stopForPast(why)
 }
+
+// backToNow is the bar's text when what Ash did ended rewinding and nothing else
+// says so.
+const backToNow = "Back to now"
 
 // stopForPast stops Ash's typing, saying why, with nothing held for a program:
 // what they press next is for a past screen.
@@ -222,27 +246,30 @@ func (m *Model) stopForPast(why string) {
 	if m.stoppedAt.IsZero() {
 		m.stopTyping(why)
 	}
-	m.stopped.tab, m.pastEnded = "", m.now()
+	m.stopped.tab, m.pastEnded, m.pastSent = "", m.now(), ""
 }
 
 // pastMouse is what the mouse message in hand came to with a past screen up.
 type pastMouse struct {
-	tab    string // the one rewound, "" with none, or for any other message
-	bar    bool   // it was on the bottom bar
-	copied bool   // it copied from the past screen
+	tab string // the one rewound, "" with none, or for any other message
+	bar bool   // it was on the bottom bar
+}
+
+// leftWith is what the message in hand took from a past screen, which ends it.
+type leftWith struct {
+	took bool   // it copied, pinned or sent some of it
+	sent string // the tab it was on, when it was sent to a plugin
 }
 
 // leftPast is the key Ash left rewinding with.
 type leftPast struct {
 	key   string
 	at    time.Time // when it was last pressed
-	held  bool      // it has come again since
 	wheel time.Time // when they left, or the wheel last ran on
 }
 
 const (
-	// heldOn is the longest between two repeats of a key that's held down, once
-	// the first has come (enterHeld is how long that takes).
+	// heldOn is the longest between two repeats of a key that's held down.
 	heldOn = 200 * time.Millisecond
 	// wheelOn is the longest between two notches of a wheel running on.
 	wheelOn = 200 * time.Millisecond

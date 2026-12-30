@@ -47,6 +47,9 @@ var pastPlugins = protocol.PluginsInfo{
 	Keys:     []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "tally.float", When: []string{"float"}}},
 }
 
+// rewindDirect is a key without the prefix that Ash has given rewinding.
+const rewindDirect = "ctrl+shift+u"
+
 // pastTable is a session eleven screens on whose program wants all there is of
 // the mouse, on a clock the test moves.
 type pastTable struct {
@@ -75,6 +78,7 @@ func pastTabs() []protocol.TabInfo {
 func startPastTable(t *testing.T) *pastTable {
 	p := &pastTable{rewinder: eleven(t)}
 	p.m.now = func() time.Time { return p.now }
+	p.m.set.Keys = map[string]string{"rewind": rewindDirect}
 	p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &pastPlugins})
 	p.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pastTabs()})
 	p.screens()
@@ -403,27 +407,32 @@ func TestNoInputAfterRewindDidNotStartReachesAProgram(t *testing.T) {
 		"the server away":                 func(p *pastTable) { p.m.link = linkReconnecting },
 		"another tab on its way":          func(p *pastTable) { p.m.do(keys.NewTab) },
 		"a float on its way":              func(p *pastTable) { p.m.do(keys.Float) },
+		"typing stopped":                  func(p *pastTable) { p.m.stopTyping("The tab closed") },
 	} {
 		for in := range pastInputs(0, 0, image.Point{}) {
-			t.Run(name+"/"+in, func(t *testing.T) {
-				p := startPastTable(t)
-				do(p)
-				p.take()
-				p.input(key("ctrl+b"), key("]"))
-				if p.m.copy != nil {
-					t.Fatal("it started")
-				}
-				if then := after[name]; then != nil {
-					then(p)
-				}
-				for range 3 {
-					p.input(p.inputs()[in]...)
-				}
-				p.settled()
-				if len(p.got) != 0 {
-					t.Errorf("programs were given %v", p.got)
-				}
-			})
+			for _, by := range [][]string{{"ctrl+b", "]"}, {rewindDirect}} {
+				t.Run(name+", by "+strings.Join(by, " ")+"/"+in, func(t *testing.T) {
+					p := startPastTable(t)
+					do(p)
+					p.take()
+					for _, k := range by {
+						p.input(key(k))
+					}
+					if (p.m.copy != nil) != (name == "typing stopped") {
+						t.Fatalf("rewound %v", p.m.copy != nil)
+					}
+					if then := after[name]; then != nil {
+						then(p)
+					}
+					for range 3 {
+						p.input(p.inputs()[in]...)
+					}
+					p.settled()
+					if len(p.got) != 0 {
+						t.Errorf("programs were given %v", p.got)
+					}
+				})
+			}
 		}
 	}
 }
@@ -459,11 +468,11 @@ func TestNoKeptKeyForAPastScreenReachesAProgram(t *testing.T) {
 // theirs for the program.
 func TestWhatLeavesAPastScreenDoesNotRunOn(t *testing.T) {
 	for _, reading := range []bool{false, true} {
-		for _, leave := range [][]string{{"esc"}, {"q"}, {"v", "enter"}, {"v", "y"}} {
+		for _, leave := range [][]string{{"esc"}, {"v", "enter"}, {"v", "y"}} {
 			last := leave[len(leave)-1]
 			t.Run(map[bool]string{true: "from the cursor, "}[reading]+last, func(t *testing.T) {
 				p := startPastTable(t)
-				if len(leave) > 1 != reading && last != "q" && last != "esc" {
+				if len(leave) > 1 != reading && last != "esc" {
 					t.Skip("it copies, which takes the cursor")
 				}
 				p.rewind(reading)
@@ -491,6 +500,123 @@ func TestWhatLeavesAPastScreenDoesNotRunOn(t *testing.T) {
 				p.input(key("x"), key(last))
 				if len(p.got) != 2 {
 					t.Errorf("then x and %s: %v", last, p.got)
+				}
+			})
+		}
+	}
+}
+
+// Copying takes Ash out of the past screen, and what they press next may still
+// be for it: the bar had said that enter copies, or the selection was wrong.
+func TestNothingFollowsACopyFromAPastScreenToAProgram(t *testing.T) {
+	drag := func(p *pastTable) {
+		a := p.m.progArea()
+		p.input(tea.MouseClickMsg{X: a.X + 1, Y: a.Y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: a.X + 5, Y: a.Y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: a.X + 5, Y: a.Y, Button: tea.MouseLeft})
+	}
+	keyed := func(ks ...string) func(*pastTable) {
+		return func(p *pastTable) {
+			for _, k := range append([]string{"enter"}, ks...) {
+				p.input(key(k))
+			}
+		}
+	}
+	for how, leave := range map[string]func(*pastTable){"a drag": drag, "y": keyed("v", "y"), "enter": keyed("v", "enter"), "p": keyed("v", "p")} {
+		for in := range pastInputs(0, 0, image.Point{}) {
+			t.Run(how+"/"+in, func(t *testing.T) {
+				p := startPastTable(t)
+				p.rewind(false)
+				leave(p)
+				if p.m.copy != nil {
+					t.Fatal("still rewound")
+				}
+				for range 3 {
+					p.input(p.inputs()[in]...)
+				}
+				drag(p)
+				p.settled()
+				if len(p.got) != 0 {
+					t.Errorf("programs were given %v", p.got)
+				}
+				p.m.Focus(BlockTerminal)
+				if p.m.mode == modeTab && p.m.shell.float == nil {
+					if p.input(key("x")); len(p.got) != 1 {
+						t.Errorf("then x: %v", p.got)
+					}
+				}
+			})
+		}
+	}
+}
+
+// What a plugin opens on being sent some of a past screen is for Ash to type in
+// at once, and the program behind it still gets nothing.
+func TestAPluginSentSomeOfAPastScreenHasTheKeysAtOnce(t *testing.T) {
+	p := startPastTable(t)
+	info := pastPlugins
+	info.Commands = append(slices.Clone(info.Commands), notesSelection.Commands...)
+	info.Selections = notesSelection.Selections
+	p.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+	p.rewind(true)
+	p.input(key("v"), key("Y"))
+	if p.m.copy != nil || p.m.pastSent != "a" {
+		t.Fatalf("still rewound %v, sent from %q", p.m.copy != nil, p.m.pastSent)
+	}
+	p.input(key("x"))
+	if len(p.got) != 0 {
+		t.Fatalf("programs were given %v", p.got)
+	}
+	p.m.openPalette(false) // stands in for the plugin's own
+	p.input(key("s"), key("p"))
+	if got := p.m.palette.input.Value(); got != "sp" {
+		t.Errorf("what it opened has %q", got)
+	}
+	if len(p.got) != 0 {
+		t.Errorf("programs were given %v", p.got)
+	}
+}
+
+// The key that left, pressed again and again at any pace a held key or an
+// impatient finger has.
+func TestTheLeavingKeyPressedAgainReachesNoProgram(t *testing.T) {
+	for _, every := range []time.Duration{30 * time.Millisecond, 90 * time.Millisecond, 250 * time.Millisecond, 400 * time.Millisecond, 700 * time.Millisecond} {
+		t.Run(every.String(), func(t *testing.T) {
+			p := startPastTable(t)
+			p.rewind(false)
+			p.input(key("esc"))
+			for range 6 {
+				p.now = p.now.Add(every - 100*time.Millisecond)
+				p.input(key("esc"))
+			}
+			if len(p.got) != 0 {
+				t.Errorf("programs were given %v", p.got)
+			}
+			p.settled()
+			if p.input(key("esc")); len(p.got) != 1 {
+				t.Errorf("after a pause: %v", p.got)
+			}
+		})
+	}
+}
+
+// Letters typed at a past screen, as when Ash thinks they're at the prompt, may
+// step or select, and never leave it for the program to have the rest.
+func TestTypingAtAPastScreenReachesNoProgram(t *testing.T) {
+	for _, reading := range []bool{false, true} {
+		for _, text := range []string{"make quiche", "very good pie", "yes please", "quit"} {
+			t.Run(fmt.Sprintf("%s, from the cursor %v", text, reading), func(t *testing.T) {
+				p := startPastTable(t)
+				p.rewind(reading)
+				for _, c := range text {
+					k := string(c)
+					if k == " " {
+						k = "space"
+					}
+					p.input(key(k))
+				}
+				p.input(key("enter"))
+				p.settled()
+				if len(p.got) != 0 {
+					t.Errorf("programs were given %v", p.got)
 				}
 			})
 		}

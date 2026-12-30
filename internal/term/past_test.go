@@ -186,6 +186,52 @@ func TestTheStoreCountsWhatItTakes(t *testing.T) {
 	}
 }
 
+// Clearing the screen at a shell's prompt clears what it showed before too, as
+// there may have been a password on it. Nothing else that wipes the screen does:
+// Claude does that to draw itself again.
+func TestClearLetsGoOfPastScreens(t *testing.T) {
+	const wipe = "\x1b[H\x1b[2J\x1b[3J"
+	mark := func(words string) (start, end string) {
+		return "\x1b]133;C;inout=5;" + words + "\a", "\x1b]133;D;0;inout=5;1\a"
+	}
+	for name, c := range map[string]struct {
+		words string
+		goes  bool
+	}{
+		"clear": {"clear", true}, "reset": {"reset", true}, "with a flag": {"clear -x", true},
+		"clear before something else": {"clear && claude", false}, "claude": {"claude", false}, "a name like it": {"clear-cache", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ownPast(t)
+			synctest.Test(t, func(t *testing.T) {
+				tm := quietTerm(20, 3)
+				defer tm.closeEmulator()
+				tm.output([]byte("a password"))
+				time.Sleep(time.Second)
+				start, end := mark(c.words)
+				tm.output([]byte(start))
+				tm.output([]byte(wipe))
+				time.Sleep(time.Second)
+				tm.output([]byte(end + "~ %"))
+				time.Sleep(time.Second)
+				tm.output([]byte(" ls"))
+				last, ok := tm.Past(0, 0, 0)
+				if !ok || !strings.Contains(top(last), "ls") {
+					t.Fatalf("now: %+v", last)
+				}
+				found := false
+				for n := last.Oldest; n <= last.Newest; n++ {
+					s, _ := tm.Past(n, 0, 0)
+					found = found || strings.Contains(strings.Join(s.Rows, ""), "a password")
+				}
+				if found == c.goes {
+					t.Errorf("the password is still there: %v", found)
+				}
+			})
+		})
+	}
+}
+
 // BenchmarkFiftyTabs is the memory 50 tabs take that all redraw for ten
 // minutes. It takes a minute or two: run it with -benchtime 1x.
 func BenchmarkFiftyTabs(b *testing.B) {

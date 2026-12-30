@@ -64,7 +64,7 @@ func (m *Model) stopTyping(why string) {
 }
 
 // opensAnew reports whether the key called name is one of InOut's own that
-// opens something for A to type in: not typing, so it works while typing is
+// opens something for A to type in, or past screens: not typing, so it works while typing is
 // stopped, and ends that.
 func (m *Model) opensAnew(name string) bool {
 	if name == m.keymap.Prefix() {
@@ -75,7 +75,7 @@ func (m *Model) opensAnew(name string) bool {
 		return false
 	}
 	switch a {
-	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
+	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette, keys.Rewind:
 		return true
 	}
 	return m.keymap.IsPlugin(a)

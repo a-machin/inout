@@ -240,7 +240,10 @@ func runningCommand(tab protocol.TabInfo) string {
 // screen are taken straight away; history rows are asked for first.
 func (m *Model) takeJob(job *copyJob) {
 	c := m.copy
-	m.pastMouse.copied = true
+	m.leftWith = leftWith{took: true}
+	if job.use == takeCommand {
+		m.leftWith.sent = job.tab
+	}
 	r, tab, base := job.region, job.tab, c.base
 	for row := max(r.top, base); row <= r.bottom && row-base < len(c.snapText); row++ {
 		job.screen = append(job.screen, c.snapText[row-base])

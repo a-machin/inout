@@ -239,6 +239,10 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k {
 	case "q":
+		if c.past != nil {
+			c.stepOn()
+			return nil
+		}
 		m.leaveCopy()
 		return nil
 	case "v", "V", "ctrl+v":

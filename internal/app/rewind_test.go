@@ -449,7 +449,7 @@ func (r *rewinder) sent() int {
 // only once Ash has let go for a moment, and gets any other at once.
 func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 	for name, keys := range map[string][]string{
-		"esc": {"esc"}, "q": {"q"}, "esc from the cursor": {"enter", "esc", "esc"}, "enter after copying": {"enter", "v", "enter"},
+		"esc": {"esc"}, "esc from the cursor": {"enter", "esc", "esc"}, "enter after copying": {"enter", "v", "enter"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := eleven(t)
@@ -479,7 +479,7 @@ func TestTheKeyThatLeavesIsNotTheProgramsToo(t *testing.T) {
 			if n := r.sent(); n != 0 {
 				t.Errorf("the program got %d", n)
 			}
-			now = now.Add(300 * time.Millisecond)
+			now = now.Add(typingPause)
 			r.update(key(last))
 			if n := r.sent(); n != 1 {
 				t.Errorf("a new press: the program got %d", n)
@@ -560,8 +560,9 @@ func TestRewindThatCannotStartStopsTyping(t *testing.T) {
 	}
 }
 
-// A copy dragged out of a past screen is Ash's own doing: typing goes on.
-func TestDraggingACopyFromAPastScreenStopsNothing(t *testing.T) {
+// A copy dragged out of a past screen ends rewinding when Ash may think it's
+// still up, and the bar had said that enter copies: typing stops for a moment.
+func TestDraggingACopyFromAPastScreenStopsTyping(t *testing.T) {
 	r := eleven(t)
 	r.keys("ctrl+b", "]", "left")
 	x, y := r.m.termOrigin()
@@ -572,8 +573,12 @@ func TestDraggingACopyFromAPastScreenStopsNothing(t *testing.T) {
 	if r.m.copy != nil {
 		t.Fatal("still rewound")
 	}
-	if !r.m.stoppedAt.IsZero() || strings.Contains(r.m.notice, "stopped") {
-		t.Errorf("typing stopped: %q", r.m.notice)
+	if r.m.stoppedAt.IsZero() || !strings.HasSuffix(r.m.notice, typeAgain) || strings.Contains(r.m.notice, "stopped") {
+		t.Errorf("the bar says %q", r.m.notice)
+	}
+	r.update(key("enter"))
+	if n := r.sent(); n != 0 || len(r.m.stopped.msgs) != 0 {
+		t.Errorf("enter: %d sent, %d held", n, len(r.m.stopped.msgs))
 	}
 }
 
