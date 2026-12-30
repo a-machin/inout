@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,7 +64,7 @@ func TestWhatIsStillFailing(t *testing.T) {
 		{"passed as the files changed", "c", aRun("./app", "TestMap", ""), true, 1, 0},
 	} {
 		got := stillFailing(path, c.tree, func() outcomes { c.o.started = time.Now(); return c.o }(), c.add, time.Now())
-		if got.count() != c.tests || len(got.Broke) != c.broke {
+		if got.Count() != c.tests || len(got.Broke) != c.broke {
 			t.Errorf("%s: %+v, want %d and %d broke", c.what, got, c.tests, c.broke)
 		}
 	}
@@ -191,7 +192,7 @@ func TestACutOffRunIsNoPass(t *testing.T) {
 	} {
 		var s summary
 		r.told(store, "/recipes", "a", "a", c.o, "", &s)
-		left := stillFailing(failuresFile(store, "/recipes"), "a", outcomes{args: []string{"go", "test", "./none"}}, true, time.Now())
+		left := stillFailing(stage.FailingFile(store, "/recipes"), "a", outcomes{args: []string{"go", "test", "./none"}}, true, time.Now())
 		if got := len(left.Tests) + len(left.Broke); got != c.want {
 			t.Errorf("%s: %+v, want %d", c.name, left, c.want)
 		}
@@ -206,7 +207,120 @@ func TestAnEarlierPassClearsNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "me.json")
 	slow := aRun("./app", "TestSave", "")
 	stillFailing(path, "a", aRun("./app", "", "TestSave"), false, slow.started.Add(time.Second))
-	if left := stillFailing(path, "a", slow, false, slow.started.Add(time.Minute)); left.count() != 1 {
+	if left := stillFailing(path, "a", slow, false, slow.started.Add(time.Minute)); left.Count() != 1 {
 		t.Errorf("%+v", left)
+	}
+}
+
+// What fails is there for InOut to find as it happens, without InOut being told
+// and before the run ends, as a run that's killed never gets that far.
+func TestAFailureIsKeptAtOnce(t *testing.T) {
+	r := newRepo(t)
+	end := filepath.Join(t.TempDir(), "end")
+	t.Setenv("END", end)
+	r.write("app/last_test.go", `package app
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestTheLast(t *testing.T) {
+	for range 600 {
+		if _, err := os.Stat(os.Getenv("END")); err == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+`)
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", "slow")
+	tree := filepath.Join(t.TempDir(), "login")
+	r.git("worktree", "add", "-q", tree, "-b", "login-page")
+	t.Chdir(tree)
+	root := stage.Worktree(tree)
+	at := treeOf("")
+	passed := stage.Run{Tree: at, At: 5, Tests: 2}
+	is := func(tree string) stage.Run {
+		t.Helper()
+		got, err := stage.StillFailing(root, tree, passed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := is(at); got != passed {
+		t.Errorf("before any failed: %+v", got)
+	}
+	var out screen
+	done := make(chan int)
+	go func() {
+		done <- runner{files: t.TempDir(), command: []string{"go", "test", "./app"}, out: &out, errOut: &out, stopped: make(chan os.Signal, 1)}.run()
+	}()
+	for until := time.Now().Add(50 * time.Second); is(at).Failing == 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	select {
+	case <-done:
+		t.Fatal("it had ended already")
+	default:
+	}
+	if got := is(at); got.Failing != 1 || got.At == 5 {
+		t.Errorf("as it runs: %+v", got)
+	}
+	if err := os.WriteFile(end, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if <-done == 0 {
+		t.Error("it passed")
+	}
+	if got := is(at); got.Failing != 1 {
+		t.Errorf("when it ended: %+v", got)
+	}
+	if got := is("other"); got != passed {
+		t.Errorf("other files: %+v", got)
+	}
+}
+
+// When git doesn't say what was tested, what failed counts against any files,
+// until a run that git does name passes it.
+func TestAFailureOnUnknownFiles(t *testing.T) {
+	t.Setenv("INOUT_SOCKET", "")
+	common := t.TempDir()
+	left := func(tree string) int {
+		t.Helper()
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: "+filepath.Join(common, "worktrees", "login")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(stage.FailingFile(common, "/recipes"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := put(stage.FailingFile(common, root), string(b)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := stage.StillFailing(root, tree, stage.Run{Tree: tree, Tests: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Failing
+	}
+	run := func(before string, o outcomes) {
+		runner{}.told(common, "/recipes", before, before, o, "", &summary{})
+	}
+	run("", aRun("./app", "TestMap", "TestSave"))
+	if left("a") != 1 || left("b") != 1 {
+		t.Error("it isn't counted against any files")
+	}
+	run("a", aRun("-run TestMap ./app", "TestMap", ""))
+	if left("a") != 1 {
+		t.Error("another test passing hides it")
+	}
+	run("a", aRun("./app", "TestMap TestSave", ""))
+	if left("a") != 0 {
+		t.Error("it still counts once it has passed")
 	}
 }

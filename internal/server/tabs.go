@@ -1438,13 +1438,6 @@ func (ts *Tabs) isReturning(id string) bool {
 	return ts.comingLocked(id)
 }
 
-// anyReturning says whether a tab is still to be brought back after a restart.
-func (ts *Tabs) anyReturning() bool {
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	return len(ts.returning) > 0
-}
-
 // List returns copies of every tab, by Order.
 func (ts *Tabs) List() []*Tab {
 	ts.mu.Lock()

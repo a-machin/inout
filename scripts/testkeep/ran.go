@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -35,15 +33,7 @@ func treeOf(root string) string {
 // tested, so that going back to files that failed finds it again.
 const treesKept = 50
 
-// failing is what runs in a worktree left failing on one tree: tests, and
-// packages and runs that ended without a test failing.
-type failing struct {
-	Tree string `json:"tree"`
-	// Each is with the flags it failed with, and when that was known (unix
-	// nanoseconds).
-	Tests map[string]int64 `json:"tests,omitempty"`
-	Broke map[string]int64 `json:"broke,omitempty"`
-}
+type failing = stage.Failing
 
 // outcomes is what one run says of its tree.
 type outcomes struct {
@@ -56,17 +46,6 @@ type outcomes struct {
 	stopped      bool // from outside, so what didn't end isn't known
 	cut          bool // stopped or killed, so there's no line to give for it
 }
-
-// failuresFile is where the failures of the worktree at root are kept.
-func failuresFile(store, root string) string {
-	return filepath.Join(store, "failing", fmt.Sprintf("%x.json", sha256.Sum256([]byte(root))))
-}
-
-// restartWait is how long a failure is tried again for while InOut doesn't take it.
-const restartWait = 10 * time.Second
-
-// goneWait is how long of that is given to one whose socket isn't there.
-const goneWait = 3 * time.Second
 
 // stillFailing adds what failed in this run to what was failing on the same
 // tree and takes off what passed with the same flags. So a run of one test that
@@ -91,6 +70,12 @@ func stillFailing(path, tree string, o outcomes, add bool, now time.Time) failin
 		if from[what] < o.started.UnixNano() {
 			delete(from, what)
 		}
+	}
+	// One that failed on files git didn't name may be of these.
+	if i := slices.IndexFunc(kept, func(f failing) bool { return f.Tree == "" }); i >= 0 && tree != "" {
+		maps.Copy(tests, kept[i].Tests)
+		maps.Copy(broke, kept[i].Broke)
+		kept = slices.Delete(kept, i, i+1)
 	}
 	name := func(pkg, what string) string { return pkg + " " + what + "\t" + flags }
 	if !add {
@@ -141,16 +126,6 @@ func stillFailing(path, tree string, o outcomes, add bool, now time.Time) failin
 	return left
 }
 
-// count is how many tests are failing, one that fails with different flags once.
-func (f failing) count() int {
-	names := map[string]bool{}
-	for t := range f.Tests {
-		name, _, _ := strings.Cut(t, "\t")
-		names[name] = true
-	}
-	return len(names)
-}
-
 // flagsOf is the flags in args that can change what a test does, such as -race,
 // and those that pick tests. Whatever isn't known counts as one that can.
 func flagsOf(args []string) (flags, picked string) {
@@ -188,32 +163,70 @@ func flagsOf(args []string) (flags, picked string) {
 	return strings.Join(does, " "), strings.Join(picks, " ")
 }
 
+// lockWait is how long a run waits for another to have kept its failures.
+const lockWait = 5 * time.Second
+
+// lock has the failures in path to itself until the file it returns is closed.
+func lock(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for until := time.Now().Add(lockWait); ; { // one that was suspended would hold it for ever
+		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+			return f, nil
+		}
+		if time.Now().After(until) {
+			f.Close()
+			return nil, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// atOnce is what keeps each failure of the run o as it happens, as the run may
+// be killed before it ends: a test, or with "" a package that broke.
+func (r runner) atOnce(path func() string, tree string, o outcomes) func(pkg, test string) {
+	stuck := false
+	return func(pkg, test string) {
+		o := o
+		o.failed, o.stopped = true, r.toldToStop()
+		if test != "" {
+			o.packages = map[string]result{pkg: {Fail: map[string][]string{test: nil}}}
+		} else if o.broke = map[string]bool{pkg: true}; o.stopped {
+			return
+		}
+		at := path()
+		if stuck || at == "" {
+			return
+		}
+		held, err := lock(at)
+		if stuck = err != nil; stuck {
+			return // it's kept at the end
+		}
+		defer held.Close()
+		stillFailing(at, tree, o, true, time.Now())
+	}
+}
+
 // told keeps what o says and gives InOut what there is to say of it. before and
-// after are the tree when the run started and when it ended.
-func (r runner) told(store, root, before, after string, o outcomes, line string, s *summary) {
-	path := failuresFile(store, root)
-	if before == "" && after != "" { // it can count against the files, and never for them
+// after are the tree when the run started and when it ended, "" when git didn't
+// say.
+func (r runner) told(common, root, before, after string, o outcomes, line string, s *summary) {
+	path := stage.FailingFile(common, root)
+	if before == "" { // it can count against the files, and never for them
 		s.Changed = true
 		before = after
 	}
-	if before == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		s.Changed = true
-		o.tell(line, nil)
-		return
-	}
 	// One run at a time from here until InOut has it, so that a pass which
 	// didn't know of a failure can't arrive after it.
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	held, err := lock(path)
 	if err == nil {
-		defer lock.Close()
-		for range 50 { // one that was suspended would hold it for ever
-			if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
-	if err != nil {
+		defer held.Close()
+	} else {
 		s.Changed = true // so it's never said to have passed
 	}
 	for _, p := range o.packages {
@@ -226,6 +239,9 @@ func (r runner) told(store, root, before, after string, o outcomes, line string,
 	}
 	s.Changed = s.Changed || o.cut
 	run := s.run(before, after, left, now)
+	if before == "" {
+		run = nil // InOut finds what failed in the file
+	}
 	if run != nil {
 		run.Root = root
 	}
@@ -245,17 +261,8 @@ func (o outcomes) tell(line string, run *stage.Run) {
 	if len(args) == 0 {
 		return
 	}
-	// A failure is worth another try while InOut restarts, as until it's told the
-	// pass before it stands.
-	for until := time.Now().Add(restartWait); time.Now().Before(until); {
-		if tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), args) || run == nil || run.Failing == 0 && !run.Broke {
-			return
-		}
-		if _, err := os.Stat(os.Getenv("INOUT_SOCKET")); err != nil && time.Until(until) < restartWait-goneWait {
-			return // it's closed, not restarting
-		}
-		time.Sleep(time.Second)
-	}
+	// If InOut isn't there to be told, it finds what failed in the file.
+	tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), args)
 }
 
 // run is what InOut is told of this run beside its failures. It's nil when that
@@ -268,5 +275,5 @@ func (s *summary) run(before, after string, left failing, now time.Time) *stage.
 	if len(left.Tests)+len(left.Broke) == 0 && (s.Changed || s.Ran == 0 || os.Getenv("INOUT_TEST_MORE") != "") {
 		return nil
 	}
-	return &stage.Run{Tree: before, At: now.Unix(), Tests: s.Ran, Failing: left.count(), Broke: len(left.Broke) > 0}
+	return &stage.Run{Tree: before, At: now.Unix(), Tests: s.Ran, Failing: left.Count(), Broke: len(left.Broke) > 0}
 }

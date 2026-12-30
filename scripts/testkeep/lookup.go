@@ -327,22 +327,19 @@ func (s summary) line() string {
 const tellWait = 2 * time.Second
 
 // tell gives InOut what a run in tab did. One from before it took any answers
-// with an error, and that's all right. It reports whether InOut
-// has it, false when it's worth another try.
-func tell(socket, tab string, args map[string]any) bool {
+// with an error, and that's all right.
+func tell(socket, tab string, args map[string]any) {
 	if socket == "" || tab == "" {
-		return true
+		return
 	}
 	conn, err := net.DialTimeout("unix", socket, tellWait)
 	if err != nil {
-		return false
+		return
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(tellWait))
 	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) != nil {
-		return false
+		return
 	}
-	var reply struct{ Text string }
-	err = json.NewDecoder(conn).Decode(&reply) // the server drops a call whose caller has gone
-	return err == nil && !strings.HasSuffix(reply.Text, "try again")
+	conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
 }

@@ -701,22 +701,5 @@ func TestInOutIsTold(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("nothing came")
 	}
-	go func() {
-		for _, reply := range []string{`{"type":"error","text":"InOut is bringing its tabs back: try again"}`, `{"type":"error","text":"no such op"}`} {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			json.NewDecoder(conn).Decode(&map[string]any{})
-			fmt.Fprintln(conn, reply)
-			conn.Close()
-		}
-	}()
-	if tell(filepath.Join(dir, "s"), "t1", nil) {
-		t.Error("one still bringing its tabs back is taken to have it")
-	}
-	if !tell(filepath.Join(dir, "s"), "t1", nil) {
-		t.Error("one that will never take it is worth another try")
-	}
 	tell(filepath.Join(dir, "gone"), "t1", nil) // no server is no trouble
 }

@@ -199,5 +199,11 @@ func (s *Server) stageOf(r store.TabRecord, root string) stage.Stage {
 		}
 		return stage.Stage{}
 	}
+	if run.Tree != "" && f.Tree != "" {
+		if run, err = stage.StillFailing(root, f.Tree, run); err != nil {
+			log.Printf("server: can't tell which tests fail for %s: %v", r.ID, err)
+			return stage.Stage{}
+		}
+	}
 	return stage.Of(f, run)
 }

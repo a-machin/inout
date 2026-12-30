@@ -129,6 +129,23 @@ func TestATabHasItsStage(t *testing.T) {
 	}
 	want(false, stage.Passed, false, "a run that doesn't say what it ran on")
 
+	// A run that failed while InOut wasn't there to be told.
+	kept := stage.FailingFile(filepath.Join(main, ".git"), stage.Worktree(tree))
+	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lost, _ := json.Marshal([]stage.Failing{{Tree: at, Tests: map[string]int64{"login TestLogin\t": 7e9}}})
+	if err := os.WriteFile(kept, lost, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(stageAgain)
+	want(true, stage.Test, true, "a failure it wasn't told of")
+	if err := os.WriteFile(kept, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(stageAgain)
+	want(true, stage.Passed, true, "and it passes again")
+
 	ts.update(other, func(r *store.TabRecord) bool { r.Cwd = tree; return true })
 	want(false, "", true, "another session in the same worktree")
 	ts.update(other, func(r *store.TabRecord) bool { r.Role = "reviewer"; return true })

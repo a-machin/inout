@@ -24,6 +24,9 @@ type relay struct {
 	// ended is whether each package that ran passed, and
 	// broke those that failed with tests not run: it didn't build, or stopped.
 	ended, broke map[string]bool
+	// failed, unless nil, is told of each test as it fails, and of each package
+	// that broke, with "" for the test.
+	failed func(pkg, test string)
 }
 
 // pkg is a package whose tests are running.
@@ -77,6 +80,9 @@ func (r *relay) line(line []byte) {
 		if e.Test != "" {
 			if p.tests[e.Test] != "fail" {
 				p.tests[e.Test] = e.Action
+				if e.Action == "fail" && r.failed != nil && !strings.Contains(e.Test, "/") {
+					r.failed(e.Package, e.Test)
+				}
 			}
 			return
 		}
@@ -90,6 +96,9 @@ func (r *relay) line(line []byte) {
 		}
 		if e.Action == "fail" && (len(res.Fail) == 0 || p.hung || p.unfinished()) {
 			r.broke[e.Package] = true
+			if r.failed != nil {
+				r.failed(e.Package, "")
+			}
 		}
 		delete(r.going, e.Package)
 	}

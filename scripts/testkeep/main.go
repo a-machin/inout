@@ -25,8 +25,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/stage"
 )
 
 func main() {
@@ -81,13 +84,19 @@ func (r runner) run() int {
 	if how == plain {
 		return r.start(r.command, r.dir, nil)
 	}
-	state := make(chan gitState, 1)
-	go func() { state <- readState("") }() // now, as files may change while it runs
+	state := sync.OnceValue(func() gitState { return readState("") })
+	go state() // now, as files may change while it runs
 	started := time.Now()
 	tree := treeOf("") // before it starts, so it's of what is tested
 	rel := newRelay(r.out, r.errOut, how == verbose)
+	rel.failed = r.atOnce(func() string {
+		if st := state(); st.common != "" {
+			return stage.FailingFile(st.common, st.root)
+		}
+		return ""
+	}, tree, outcomes{dir: r.dir, args: r.command, started: started})
 	code := r.start(args, r.dir, rel)
-	st := <-state
+	st := state()
 	// Outside a git repo there's nowhere to keep them. One that was stopped or
 	// killed isn't kept: go counts the test it was in as failed.
 	if st.common == "" {
@@ -254,7 +263,7 @@ func (r runner) summarise(found []finding, failed bool, tree string, st gitState
 		json.Unmarshal(b, &s)
 	}
 	s.add(found, failed)
-	r.told(storeDir(st.common), st.root, tree, treeOf(""), o, s.line(), &s)
+	r.told(st.common, st.root, tree, treeOf(""), o, s.line(), &s)
 	if b, err := json.Marshal(s); err == nil {
 		os.WriteFile(path, b, 0o600)
 	}
