@@ -29,12 +29,14 @@ type weekUsage struct {
 type usageKept struct {
 	mu     sync.Mutex
 	last   weekUsage
+	five   int64 // when the five hours that are running reset, 0 for not known
 	saving sync.Mutex
 }
 
 // savedUsage is the file: the last figure, and the projects it stopped.
 type savedUsage struct {
 	weekUsage
+	Five  int64                 `json:"five,omitempty"`
 	Stops map[string]budgetStop `json:"stops,omitempty"`
 }
 
@@ -59,7 +61,7 @@ func (s *Server) loadUsage() {
 		return
 	}
 	s.usage.mu.Lock()
-	s.usage.last = u.weekUsage
+	s.usage.last, s.usage.five = u.weekUsage, u.Five
 	s.usage.mu.Unlock()
 	s.budgets.mu.Lock()
 	s.budgets.stops = u.Stops
@@ -84,11 +86,18 @@ func (s *Server) usageNow() (u weekUsage, why string) {
 
 // usageGiven is the usage call: a figure from a session's status line.
 func (s *Server) usageGiven(_ string, raw json.RawMessage) (any, error) {
-	var u weekUsage
-	if err := json.Unmarshal(raw, &u); err != nil {
+	var given struct {
+		weekUsage
+		Five int64 `json:"fiveResets"`
+	}
+	if err := json.Unmarshal(raw, &given); err != nil {
 		return nil, err
 	}
-	now := s.now()
+	u, now := given.weekUsage, s.now()
+	s.fiveGiven(given.Five, now)
+	if given.Five != 0 && u == (weekUsage{}) {
+		return "ok", nil // either limit can be missing
+	}
 	if u.Week < 0 || u.Week > 100 || u.Resets <= now.Unix() || u.Resets > now.Add(8*24*time.Hour).Unix() {
 		return nil, errors.New("that isn't a week's usage")
 	}
@@ -112,11 +121,28 @@ func (s *Server) usageGiven(_ string, raw json.RawMessage) (any, error) {
 	return "ok", nil
 }
 
+// fiveGiven is told when the five hours reset, 0 for not known. An idle session
+// may give one that's over, or from before.
+func (s *Server) fiveGiven(resets int64, now time.Time) {
+	if resets <= now.Unix() || resets > now.Add(6*time.Hour).Unix() {
+		return
+	}
+	s.usage.mu.Lock()
+	later := resets > s.usage.five
+	if later {
+		s.usage.five = resets
+	}
+	s.usage.mu.Unlock()
+	if later {
+		go s.saveUsage()
+	}
+}
+
 func (s *Server) saveUsage() {
 	s.usage.saving.Lock()
 	defer s.usage.saving.Unlock()
 	s.usage.mu.Lock()
-	kept := savedUsage{weekUsage: s.usage.last}
+	kept := savedUsage{weekUsage: s.usage.last, Five: s.usage.five}
 	s.usage.mu.Unlock()
 	s.budgets.mu.Lock()
 	kept.Stops = s.budgets.stops

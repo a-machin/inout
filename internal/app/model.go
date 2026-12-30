@@ -384,6 +384,11 @@ type Model struct {
 
 	budgeting string // the project whose budget modeRename asks for, "" for a tab's name
 
+	// carrying is that modeRename asks when stopped sessions carry on, and
+	// carrySet when they do by project, unix seconds (see carryat.go).
+	carrying *carryAsk
+	carrySet map[string]int64
+
 	// finish is how the sessions asked to finish up are getting on, nil when
 	// none has been (see finishup.go).
 	finish *protocol.Finish

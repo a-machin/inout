@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // tabNumberScore ranks a tab found by its number above any name match.
@@ -356,6 +357,11 @@ func (m *Model) paletteResults() []palItem {
 			}
 			if a == keys.LeaveFocus {
 				label += m.focusCount()
+			}
+			if a == keys.CarryOnAt {
+				if at := m.carryFor(m.viewed()); at != 0 {
+					label = "Carry on at " + timetext.Soon(time.Unix(at, 0), m.now()) + " · change it"
+				}
 			}
 			if stopped > 0 {
 				label += " · " + strconv.Itoa(stopped)

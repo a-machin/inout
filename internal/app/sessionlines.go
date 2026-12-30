@@ -37,6 +37,7 @@ type sessionFacts struct {
 	Same     []samePlace            // the sessions with unmerged changes in the same place
 	// SummariesOff is that token use is low, so InOut writes no summaries by itself.
 	SummariesOff bool
+	CarryAt      int64 // when its project's stopped sessions carry on, 0 for not set
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -603,6 +604,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 	}
 	under = append(under, same)
+	// When its stopped sessions carry on goes last of all, over the context.
+	var carry []styledLine
+	if f.CarryAt != 0 && !(asks && h < sameRoom) {
+		carry = plain("Carrying on at "+timetext.Soon(time.Unix(f.CarryAt, 0), f.Now), 1, text)
+	}
+	under = append(under, carry)
 	if len(last) > 0 {
 		tail = append(tail, last)
 	}
@@ -774,7 +781,10 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		roomy -= max(len(doing)-1, 0)
 		tight = roomy
 	}
-	head = append(head, shareRows(under, roomy, tight)...)
+	under = shareRows(under, roomy, tight)
+	carry = under[len(under)-1]
+	head = append(head, slices.Concat(under[:len(under)-1]...)...)
+	tail = append(slices.Clone(carry), tail...)
 
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
@@ -844,10 +854,10 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	return cutTo(fit(append(slices.Clone(head), tail...)), h)
 }
 
-// shareRows is groups one after another. When they take more than roomy rows
+// shareRows is groups cut to the room there is. When they take more than roomy rows
 // each goes down to its first, the last group first, and when that's still more
 // than tight they go altogether, the last first again.
-func shareRows(groups [][]styledLine, roomy, tight int) []styledLine {
+func shareRows(groups [][]styledLine, roomy, tight int) [][]styledLine {
 	groups = slices.Clone(groups)
 	total := 0
 	for _, g := range groups {
@@ -860,7 +870,7 @@ func shareRows(groups [][]styledLine, roomy, tight int) []styledLine {
 			}
 		}
 	}
-	return slices.Concat(groups...)
+	return groups
 }
 
 // cutTo is rows cut to h, from the end.

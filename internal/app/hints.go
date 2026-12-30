@@ -183,6 +183,9 @@ func (m *Model) modeHints() ([]Hint, bool) {
 	case modeConfirm:
 		return m.confirm.hints(), true
 	case modeRename:
+		if m.carrying != nil {
+			return fieldHints("set"), true
+		}
 		return fieldHints("save"), true
 	case modeCopy:
 		return m.copyHints(), true

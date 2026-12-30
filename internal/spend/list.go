@@ -20,6 +20,7 @@ const (
 	SamePlace     Use = "same-place"
 	PointsNote    Use = "points-note"
 	FinishUp      Use = "finish-up"
+	CarryOnAt     Use = "carry-on-at"
 )
 
 // OnLow is what low does to a Use.
@@ -63,6 +64,8 @@ var list = []Entry{
 		"The points are still listed, and ticked off when the session happens to answer by number."},
 	{FinishUp, "Working sessions are told to finish up and stop, and later to carry on", Kept,
 		"Only the user asks for it, and stopping is what saves tokens."},
+	{CarryOnAt, "Stopped sessions are started again at a time the user picked", Kept,
+		"Only the user can set it, for a time they pick. Each session it starts reads its conversation again."},
 }
 
 // List is everything that spends tokens.

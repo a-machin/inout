@@ -59,6 +59,13 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeCarryAt has the stopped sessions of Project, "" for every session,
+	// carry on at the time in Text: "18:00", "6pm" or "usage", for when the
+	// user's usage comes back. "off" clears it, and the window hears how that
+	// went as an info. With no Text it asks what "usage" would be. From the
+	// server it's what is set, in Carry: sent to every window when that
+	// changes, and to one that asked, with the Offer.
+	TypeCarryAt = "carry-at"
 	// TypeFinishUp asks every working session to finish the step it's on,
 	// commit and stop. From the server it's how that is going, in Finish: sent
 	// to every window when it changes, with no Finish once nobody is on it.
@@ -508,6 +515,8 @@ type Message struct {
 
 	// finish-up, from the server.
 	Finish *Finish `json:"finish,omitempty"`
+	// carry-at, from the server.
+	Carry *Carry `json:"carry,omitempty"`
 
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
@@ -1668,6 +1677,28 @@ const (
 	GitDirty   = "dirty"
 	GitNone    = "none"    // the folder is in no checkout
 	GitUnknown = "unknown" // git didn't answer
+)
+
+// Carry is when stopped sessions carry on, in unix seconds, by project, "" for
+// every one. Offer is only there for a window that asked.
+type Carry struct {
+	Set   map[string]int64 `json:"set,omitempty"`
+	Offer *CarryOffer      `json:"offer,omitempty"`
+}
+
+// CarryOffer is when usage comes back for Project, 0 when that isn't known,
+// and What resets then.
+type CarryOffer struct {
+	Project string `json:"project,omitempty"`
+	At      int64  `json:"at,omitempty"`
+	What    string `json:"what,omitempty"`
+}
+
+// What a CarryOffer's What can be.
+const (
+	CarryFive  = "five"
+	CarryWeek  = "week"
+	CarryLimit = "limit" // one that a session is stopped at
 )
 
 // Finish is the sessions asked to finish up and stop, in the order they were

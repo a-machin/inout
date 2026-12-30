@@ -115,6 +115,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		if !tabs.isClosed() {
 			srv.budgets.ready.Store(true)
 			srv.checkBudgets()
+			srv.startCarry()
 		}
 	}()
 	srv.spend.Log = paths.TokenUse()
@@ -563,6 +564,8 @@ type Server struct {
 	usage usageKept
 	// budgets is what each project may use of the week (see budget.go).
 	budgets budgets
+	// carry is when stopped sessions carry on (see carryat.go).
+	carry carrying
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// looking is held by whoever is finding out what is left to do in
@@ -756,6 +759,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSplits()
 	s.loadFinish()
 	s.loadUsage()
+	s.loadCarry()
 	s.registerClaudeCalls()
 	s.registerReport()
 	s.registerTests()
