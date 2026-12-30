@@ -226,10 +226,11 @@ func TestWhatWaitedForTheTerminalIsPutDownToIt(t *testing.T) {
 func TestTimingAWriteOnlyLooksAtTheClockTwice(t *testing.T) {
 	h := newHeldTerminal(t)
 	const n = 100
-	h.out.Write([]byte("x"))
+	one := []byte("x")
+	h.out.Write(one)
 	h.clocks.Store(0)
 	h.usages.Store(0)
-	allocs := testing.AllocsPerRun(n-1, func() { h.out.Write([]byte("x")) }) // and once to warm up
+	allocs := testing.AllocsPerRun(n-1, func() { h.out.Write(one) }) // and once to warm up
 	if c, u := h.clocks.Load(), h.usages.Load(); c != 2*n || u != 0 || allocs != 0 {
 		t.Errorf("%d looks at the clock and %d at what was used in %d writes, %v allocations each", c, u, n, allocs)
 	}
@@ -254,6 +255,7 @@ func TestAKeyThatWaitsForAProgramSaysWhatSortOfTab(t *testing.T) {
 				m.allTabs = slices.Delete(slices.Clone(m.allTabs), i, i+1)
 				m.floats = append(m.floats, tab)
 			}
+			m.inputTab = id // as typing does
 			r.p.timing.updated(m, key("a"), perflog.Begin(), id, m.sentShown, true)
 			f := r.p.timing.felt
 			if f == nil || f.parts.Tab != want {
