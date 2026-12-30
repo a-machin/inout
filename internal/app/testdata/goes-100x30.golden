@@ -1,4 +1,4 @@
-╭──╮╭ Session › Goes at a job ────────────────────────────────────────────────────────────── esc × ╮
+╭──╮╭ Session › Ways a job was tried ─────────────────────────────────────────────────────── esc × ╮
 │ ✳││ Recipe filter · Let people filter the recipe list by time and type. See docs/filter.md       │
 │ ⌂││  1 A float over the list   2 A row on top   3 A page of its own                              │
 │ ━││╭ 1 ─────────────────────────────────────────────────────────────────────────────────────────╮│
@@ -7,6 +7,7 @@
 │  │││ +84 -3 in 4 files · 2 commits                                                              ││
 │  │││ ✓ tests passed                                                                             ││
 │  │││ recipe-filter-go-1                                                                         ││
+│  │││ to run it: go run ./cmd/recipes --demo                                                     ││
 │  │││                                                                                            ││
 │  │││ ╭ Filter ────────╮                                                                         ││
 │  │││ │ ● quick        │                                                                         ││
@@ -22,9 +23,8 @@
 │  │││                                                                                            ││
 │  │││                                                                                            ││
 │  │││                                                                                            ││
-│  │││                                                                                            ││
-│  │││  Pick   Open                                                                               ││
+│  │││  Pick   Open   Shell                                                                       ││
 │  ││╰────────────────────────────────────────────────────────────────────────────────────────────╯│
 │  ││ Pick the one to keep. Nothing is merged.                                                     │
 ╰──╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-p pick it · ⏎ open · ←→ move · ↑↓ scroll · r look again · esc close       ● 1 needs you ^⇧g go to it
+p pick it · ⏎ open · s shell · ←→ move · ↑↓ scroll · esc close            ● 1 needs you ^⇧g go to it

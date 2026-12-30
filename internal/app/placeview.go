@@ -4,6 +4,7 @@ package app
 // and what each line says. The mouse goes by the same lines (placekeys.go).
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,7 +167,7 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		if len(p.list) == 0 && y == 0 {
 			why := "Everything is as InOut comes."
 			if p.finding() {
-				why = "No setting is like that."
+				why = cmp.Or(p.noKey, "No setting is like that.")
 			}
 			return fitStyled(lipgloss.NewStyle().Foreground(t.Muted).Render("  "+why), l.list.W, lipgloss.NewStyle())
 		}
@@ -248,6 +249,9 @@ func (m *Model) placeGroupRow(g placeGroupLine, w int) string {
 	if g.group == p.group && !p.finding() {
 		base = base.Background(t.Open)
 		text, mark = base.Foreground(t.Focus).Bold(true), yoursMark
+	}
+	if p.finding() && !slices.ContainsFunc(p.list, func(l placeLine) bool { return l.row >= 0 && groupOf(p.rows[l.row]) == g.group }) {
+		text = base.Foreground(t.Muted)
 	}
 	left := base.Foreground(t.Focus).Render(mark)
 	if g.group == groupProject {
@@ -546,8 +550,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	says := r.about
-	if r.key == tokenUseSetting && r.project == "" && m.ownUse != "" {
-		says += " " + m.ownUse
+	if more := m.saysMore(r); more != "" {
+		says += " " + more
 	}
 	about := strings.Split(ansi.Wrap(says, w, ""), "\n")
 	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {
@@ -575,6 +579,13 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		for _, one := range strings.Split(ansi.Strip(p.box.View(w)), "\n") {
 			add(text.Render(one))
 		}
+		gap()
+		b, hit := button(0, "Save", func(m *Model) tea.Cmd {
+			m.projectTyped(r, strings.TrimSpace(p.box.Value()))
+			m.typedAway() // the box went as they asked
+			return nil
+		})
+		add(b, hit)
 		if m.tabPutsBack(r) {
 			wrapped("With nothing typed, enter leaves it empty, and tab takes it off, so that an agent can write one.", muted)
 		}

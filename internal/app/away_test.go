@@ -376,3 +376,25 @@ func TestAwayNotesArentCut(t *testing.T) {
 		t.Error("the arrow stops on the second row")
 	}
 }
+
+// Enter on a question from a forum opens the forum at it.
+func TestAwayGoesToThePost(t *testing.T) {
+	h := awayWindow(t)
+	ans := awayAnswer()
+	ans.Away.Projects[0].Questions[0] = protocol.AwayItem{Kind: "question", Text: "Which blue the glaze is", At: awayOn(10), Post: "p7", Source: "Post p7 in the forum"}
+	h.server(ans)
+	p := awayShown(h)
+	p.sel = awayRowOf(t, p, "Which blue the glaze is")
+	h.srv.take()
+	h.press("enter")
+	var order []string
+	for _, m := range h.srv.take() {
+		switch m.Type {
+		case protocol.TypeForumAt, protocol.TypeForum:
+			order = append(order, m.Type+" "+m.Project+" "+m.Text)
+		}
+	}
+	if want := []string{"forum-at p p7", "forum p "}; !slices.Equal(order, want) {
+		t.Errorf("sent %q, want %q", order, want)
+	}
+}

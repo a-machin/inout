@@ -30,6 +30,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -164,6 +165,9 @@ func runApp() error {
 	defer perflog.Start(paths.Perf(), perflog.Window)()
 
 	opening.Step(perflog.StepSettings)
+	if err := settingslog.Settle(paths.SettingChanges()); err != nil {
+		log.Printf("app: the list of changes to settings: %v", err)
+	}
 	s, err := settings.Load(paths.Settings())
 	notice := ""
 	if err != nil {

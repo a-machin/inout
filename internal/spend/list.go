@@ -9,24 +9,26 @@ package spend
 type Use string
 
 const (
-	Records       Use = "records"
-	AskCards      Use = "ask-cards"
-	ImprovePrompt Use = "improve-prompt"
-	Weekly        Use = "weekly-improvements"
-	FirstMessage  Use = "first-message"
-	AboutAsk      Use = "about-ask"
-	ForumWake     Use = "forum-wake"
-	Stopped       Use = "stopped-part-way"
-	SamePlace     Use = "same-place"
-	PointsNote    Use = "points-note"
-	FinishUp      Use = "finish-up"
-	CarryOnAt     Use = "carry-on-at"
-	Closing       Use = "closing-questions"
-	WaitEnded     Use = "wait-ended"
-	DevServers    Use = "dev-servers"
-	DevServerCopy Use = "dev-server-copy"
-	Goes          Use = "goes"
-	WorktreeGone  Use = "worktree-gone"
+	Records        Use = "records"
+	AskCards       Use = "ask-cards"
+	ImprovePrompt  Use = "improve-prompt"
+	Weekly         Use = "weekly-improvements"
+	FirstMessage   Use = "first-message"
+	AboutAsk       Use = "about-ask"
+	ForumWake      Use = "forum-wake"
+	Stopped        Use = "stopped-part-way"
+	SamePlace      Use = "same-place"
+	PointsNote     Use = "points-note"
+	FinishUp       Use = "finish-up"
+	CarryOnAt      Use = "carry-on-at"
+	Closing        Use = "closing-questions"
+	WaitEnded      Use = "wait-ended"
+	DevServers     Use = "dev-servers"
+	DevServerCopy  Use = "dev-server-copy"
+	Goes           Use = "goes"
+	WorktreeGone   Use = "worktree-gone"
+	ManyPrograms   Use = "too-many-programs"
+	StoppedCommand Use = "stopped-command"
 )
 
 // OnLow is what low does to a Use.
@@ -84,6 +86,10 @@ var list = []Entry{
 		"Only the user starts them, or says yes to an agent's, and is told each time what they cost."},
 	{WorktreeGone, "A session whose worktree has gone is told, as the user opens it in another folder or has the worktree made again, where it is now, in about 80 tokens", Kept,
 		"Only the user's answer starts it. Without it the session could edit or commit on the wrong branch."},
+	{ManyPrograms, "A main agent is told, once, that a session under it has a command starting programs without end, which starts a turn in it", Stops,
+		"No agent is told. The user still gets the red line and the notification, and only they can stop the programs."},
+	{StoppedCommand, "A Claude whose command the user stopped, as it was starting programs without end, is told so in about 40 tokens, with the command's own result or whatever it's next sent", Kept,
+		"Only the user's yes to stopping it sends this, and it starts no turn. Without it the Claude may run the command again."},
 }
 
 // List is everything that spends tokens.

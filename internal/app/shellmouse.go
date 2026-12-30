@@ -253,8 +253,11 @@ func (r listRow) pressKey() string {
 	if r.Kind == lrText && r.Bold {
 		return "name"
 	}
-	if r.Opens != "" {
-		return "opens " + r.Opens
+	if r.Server != "" {
+		return "server " + strconv.FormatBool(r.Selectable) + " " + r.Server // what it's doing may change under a press
+	}
+	if r.Opens != "" { // from an InOut server that gives it no key
+		return "opens " + strconv.FormatBool(r.Dim) + " " + r.Opens
 	}
 	if !r.Selectable {
 		return ""

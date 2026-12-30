@@ -68,6 +68,8 @@ func repairHooks(exe, settings string, knowsStops func() bool) (bool, error) {
 	var missing []string     // PluginHookEvents with no plugin-hook
 	var missingHook []string // HookEvents with no inout hook
 	var missingStop []string // StopHookEvents with none
+	var installed bool       // inout hook is on one of HookEvents
+	var stopLeft []string    // StopHookEvents with an inout hook
 	updated, added, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
 		for _, kind := range hookKinds {
 			events := kind.events
@@ -76,6 +78,9 @@ func repairHooks(exe, settings string, knowsStops func() bool) (bool, error) {
 			}
 			for _, e := range events {
 				groups, err := hookGroups(hooks, e)
+				if err != nil && slices.Contains(StopHookEvents, e) {
+					continue // the user has something else there, and InOut does without
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -98,6 +103,13 @@ func repairHooks(exe, settings string, knowsStops func() bool) (bool, error) {
 				if !found && kind.subcommand == "plugin-hook" {
 					missing = append(missing, e)
 				}
+				if found && kind.subcommand == "hook" {
+					if slices.Contains(StopHookEvents, e) {
+						stopLeft = append(stopLeft, e)
+					} else {
+						installed = true
+					}
+				}
 				switch {
 				case found || kind.subcommand != "hook":
 				case slices.Contains(StopHookEvents, e):
@@ -106,6 +118,13 @@ func repairHooks(exe, settings string, knowsStops func() bool) (bool, error) {
 					missingHook = append(missingHook, e)
 				}
 			}
+		}
+		if !installed && len(stopLeft) > 0 {
+			// The uninstall of an InOut from before these left them.
+			gone = false
+			left := hookKinds[0]
+			left.events = stopLeft
+			return removeInoutHooks(hooks, left)
 		}
 		if gone || hookCommand == "" {
 			return nil, nil

@@ -68,9 +68,18 @@ func (s *Screen) resizeKeeping(width, height int) {
 // forget drops what was cut from the rows in [top, bottom), which may be off
 // the screen: a cursor put back where a taller one had it is below this one.
 func (s *Screen) forget(top, bottom int) {
-	top, bottom = max(top, 0), min(bottom, len(s.cut))
-	if top < bottom {
-		clear(s.cut[top:bottom])
+	for y := max(top, 0); y < min(bottom, len(s.cut)); y++ {
+		if s.cut[y].end == nil {
+			continue
+		}
+		s.cut[y] = cutRow{}
+		// Half of a wide character at the edge has nothing to go with now.
+		x := s.buf.Width() - 1
+		if half := s.buf.CellAt(x, y); half != nil && half.Width > 1 {
+			blank := *half
+			blank.Empty()
+			s.buf.SetCell(x, y, &blank)
+		}
 	}
 }
 

@@ -3,6 +3,8 @@ package keys
 import (
 	"slices"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // GroupUnknown is the heading over names in the file that are no action of
@@ -85,7 +87,7 @@ func (u Setup) Rows() []Row {
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if _, old := oldNames[name]; !old {
-			add(GroupUnknown, Action(name), name, "", "")
+			add(GroupUnknown, Action(name), settings.Shown(name), "", "")
 		}
 	}
 	var out []Row
@@ -117,6 +119,9 @@ var commandWords = map[string]words{
 	"notes.refresh":     {"Writes Claude's record of this session, a short summary of it, again now.", "summary update"},
 }
 
+// OtherWords is what else people would call a, as Settings finds it by.
+func (a Action) OtherWords() string { return actionWords[a].find }
+
 var actionWords = map[Action]words{
 	TopHarness:    {"Opens the main harness, the Claude that looks after all your projects, over what you're doing. Again closes it.", "main agent top"},
 	GlobalFloat:   {"Opens or closes the global float, a pop-up shell for what belongs to no project. It also has the main harness, notifications and Settings, each in its own tab.", "popup overlay terminal"},
@@ -125,6 +130,7 @@ var actionWords = map[Action]words{
 	CatchUp:       {"Shows how your sessions are now: which wait for you, which have finished and which are working, full screen.", "recap summary"},
 	Away:          {"Shows what happened in each project during your last break of three days or more from InOut, and what is left to do. With no such break lately, it covers the last 7 days.", "holiday break recap summary since"},
 	GoToNeedsYou:  {"Goes to a session that needs you.", "waiting blocked purple question"},
+	StopPrograms:  {"Stops every program a session's command has started, when there are far too many and the bottom bar says so in red. It checks with you first, and the Claude or shell carries on.", "kill runaway processes fork bomb loop end"},
 	FocusProject:  {"Turns focus mode on: other projects' sessions, counts and notifications are hidden until you leave it. Their sessions carry on working.", "quiet mute do not disturb concentrate hide"},
 	LeaveFocus:    {"Turns focus mode off, so every project shows again, and lists the sessions in other projects that asked for you meanwhile.", "quiet unmute focus off"},
 	GroupByStage:  {"Lists each project's sessions under how far their work has got: planning, building, testing, passed, in main. Again lists them by parent.", "progress bays kanban columns sort order status"},
@@ -134,7 +140,7 @@ var actionWords = map[Action]words{
 	FinishUp:      {"Asks every working session, in every project, to finish the step it is on, commit it and stop, and shows which have, and which could not be asked. It checks with you first.", "wind down end day usage limit pause commit"},
 	StartGoes:     {"Starts two to four sessions on one job, each going about it differently, to compare and pick from. It says what that costs first.", "goes attempts variants alternatives options parallel three"},
 	CompareGoes:   {"Shows the sessions that went about one job differently side by side, to pick one.", "goes attempts variants alternatives side by side pick"},
-	Return:        {"Goes back to where you were before you went to a session that needed you.", "previous"},
+	Return:        {"Goes back to where you were before you went to a session that needed you, or to the page comparing the ways a job was tried.", "previous goes card"},
 	Palette:       {"Opens the palette, a box to type in that finds every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in the list of projects.", "step project down"},
 	PrevPlace:     {"Goes to the row before in the list of projects.", "step project up"},

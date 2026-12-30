@@ -5,7 +5,7 @@
 │ GLOBAL                    SESSION                 VIEW                     │                     │
 │ space   main harness      n p  next, previous     b       sessions list    │                     │
 │ |       global float      tab  back to last one   arrows  go to an area    │                     │
-│ N       notifications     1-9  go to session      [ h k   copy, link, menu │                     │
+│ N       notifications     1-9  go to session      [ h q   copy, link, menu │                     │
 │ w       overview          t    new shell          z       hide the lists   │                     │
 │ y       catch me up       c    new Claude         v ]     side view, past  │                     │
 │ g G     needs you, back   C    new, pick agent                             │                     │
@@ -13,7 +13,7 @@
 │ J K     step projects     X    clear its notes    s       split with a tab │                     │
 │ o ⇧tab  projects, back    m    move to project    - M     last or harness  │                     │
 │ ? ,     help, settings    < >  move up, down      % "     new shell beside │                     │
-│ d Q     leave, stop all   L    update tab         +       Claude beside    │                     │
+│ d Q     leave, stop all   L k  update, runaway    +       Claude beside    │                     │
 │ I       suggestions       H u  closed, reopen     F ! =   only, out, even  │                     │
 │                           R Y  record, timeline   ; { }   back, swap panes │                     │
 │ PROJECT                   i    its decisions      Z       arrange panes    │                     │

@@ -465,6 +465,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
 		m.reloadAll()
+	case keys.StopPrograms:
+		m.askStopPrograms()
 	case keys.CarryOn:
 		m.send(protocol.Message{Type: protocol.TypeCarryOn})
 	case keys.FinishUp:
@@ -593,7 +595,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ChangeLayout:
 		return m.changeLayout()
 	case keys.Return:
-		return m.goBackFromReview()
+		return m.goBackHere()
 	case keys.Notifications:
 		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:
@@ -700,6 +702,9 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	} else if s, ok := m.serverIn(tab); ok {
 		name := cleanLine(s.Name)
 		body = "The project's dev server " + name + " stops, for every session using it. \"inout dev start " + name + "\" starts it again."
+		if s.PerWorktree {
+			body = strings.TrimSuffix(body, ".") + ", from its own worktree."
+		}
 	}
 	says := append(closeWaits(tab, m.waitedFor(tab)), body)
 	if asksUser(tab) {

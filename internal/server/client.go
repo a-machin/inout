@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/sameplace"
 	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/starting"
 	"github.com/AaronMachin/inout/internal/store"
@@ -187,6 +188,7 @@ type view struct {
 	focus      bool // the next screen says the client's focus moved to it
 	asked      int  // with focus, the Asked it says so with: as it was when the focus moved
 	claim      bool // before the next screen, use the tab: it was moved to without a show
+	fresh      bool // no show has had it yet: the window was moved to it, or it's from this one
 }
 
 type queuedScreen struct {
@@ -521,6 +523,14 @@ func (c *client) handle(m protocol.Message) bool {
 			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), `"`+keys.Detach.Label()+`" in the palette`)+") and run inout again.")
 			return true
 		}
+		if m.Kind == "shell" && m.Cwd != "" && !there(m.Cwd) {
+			c.fail(m.ID, "That folder has been taken away") // and not one in the home folder
+			return true
+		}
+		if m.Kind == "shell" && c.srv.isGoFolder(m.Cwd) && sameplace.Real(m.Cwd) != m.Cwd {
+			c.fail(m.ID, "That folder is now a link to another, so no shell was opened in it")
+			return true
+		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
 				c.fail(m.ID, err.Error()+`. "`+keys.NewAgentTab.Label()+`" in the palette starts another.`)
@@ -544,11 +554,11 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
+		project := ""
+		if t := c.srv.tabs.Get(on); t != nil {
+			project = t.Record.ProjectID
+		}
 		if m.Agent != "" {
-			project := ""
-			if t := c.srv.tabs.Get(on); t != nil {
-				project = t.Record.ProjectID
-			}
 			choice, err := c.srv.startListed(m.Agent, project)
 			if err != nil {
 				c.fail(m.ID, err.Error())
@@ -557,7 +567,13 @@ func (c *client) handle(m protocol.Message) bool {
 			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
 			return true
 		}
-		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+		if m.Kind == "claude" {
+			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, c.srv.newClaude(project), cwd, m.Name))
+			return true
+		}
+		tab, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv)
+		c.openedFrom(on, m.ID)(tab, err)
+		c.typeFirst(tab, m)
 	case protocol.TypeAgents:
 		project := m.Project
 		if project == "" && !m.Global {
@@ -616,6 +632,15 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
+	case protocol.TypeDevServer:
+		c.srv.used(c)
+		if !c.srv.begin() {
+			return true
+		}
+		go func() {
+			defer c.srv.wg.Done()
+			c.sayHow("", func() (string, error) { return c.devServer(m) })
+		}()
 	case protocol.TypeAsk:
 		c.srv.used(c)
 		c.askAnswer(m)
@@ -742,6 +767,9 @@ func (c *client) handle(m protocol.Message) bool {
 		// Waits for an editor that's closing, and starts one: never on the
 		// reader.
 		go c.goToNotes(m)
+	case protocol.TypeForumAt:
+		// Opening a forum tab holds the lock: never on the reader.
+		go c.srv.forumAt(m.Project, m.Text)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -785,6 +813,9 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reloadAll()
 	case protocol.TypeCarryOn:
 		go c.carryOnStopped()
+	case protocol.TypeStopPrograms:
+		c.srv.used(c)
+		go c.stopPrograms(m.Tab, m.Text)
 	case protocol.TypeCarryAt:
 		go c.carryAt(m.Project, m.Text)
 	case protocol.TypeClosing:
@@ -878,13 +909,14 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	changed := map[string]*view{}
-	came := map[string]bool{} // those it wasn't showing
+	came := map[string]bool{} // those no show has had since the window came to them
 	for id, st := range want {
 		v := c.views[id]
 		if v == nil {
 			v = c.startView(id)
-			came[id] = true
-		} else if v.cols == st.Cols && v.rows == st.Rows {
+		}
+		came[id], v.fresh = v.fresh, false
+		if v.cols == st.Cols && v.rows == st.Rows {
 			continue
 		}
 		v.cols, v.rows, v.full = st.Cols, st.Rows, true
@@ -1101,7 +1133,7 @@ func (c *client) showLate(m *protocol.Message) {
 
 // startView starts showing tab id. c.mu must be held.
 func (c *client) startView(id string) *view {
-	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{})}
+	v := &view{tab: id, dirty: make(chan struct{}, 1), stop: make(chan struct{}), fresh: true}
 	c.views[id] = v
 	go c.runView(v)
 	return v
@@ -1145,6 +1177,17 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
 		if !in.untilStarted(c.srv, typed) {
+			return
+		}
+		if typed.Before(in.quiet) && (m.Type == protocol.TypeKey || m.Type == protocol.TypePaste) {
+			// Pressed before they can have read what was typed for them. The wait
+			// starts again, or a held enter, or a line still being typed, would
+			// outlast it.
+			in.waitFrom(typed)
+			if !in.saidQuiet {
+				in.saidQuiet = true
+				c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Your keys did nothing, as this command has only just been typed for you. Read it first, then press enter"})
+			}
 			return
 		}
 		if cols > 0 {
@@ -1202,8 +1245,21 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 			return
 		}
 		o.Choice = &choice
+	} else if m.Kind == "claude" {
+		choice := c.srv.newClaude(p.ID)
+		o.Choice = &choice
 	}
-	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
+	tab, err := c.srv.tabs.Open("", o)
+	c.openedFrom("", m.ID)(tab, err)
+	c.typeFirst(tab, m)
+}
+
+// typeFirst has the text that came with m, an ask for a shell, typed in tab,
+// which is nil when it didn't open.
+func (c *client) typeFirst(tab *Tab, m protocol.Message) {
+	if tab != nil && m.Kind == "shell" && m.Cwd != "" && m.Text != "" {
+		go c.typeAtPrompt(m.ID, tab.Record.ID, m.Cwd, m.Text)
+	}
 }
 
 // openedFrom is opened for a tab of the window's own, asked for from tab

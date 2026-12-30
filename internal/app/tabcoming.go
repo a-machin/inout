@@ -290,6 +290,10 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 			return false
 		}
 	}
+	if m.forGosCommand(m.comingAsk()) {
+		m.notice = "That key was left out, as a command is about to be typed there for you to read"
+		return true
+	}
 	n := 1
 	if p, ok := msg.(tea.PasteMsg); ok {
 		n += len(p.Content)

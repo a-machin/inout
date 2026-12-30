@@ -21,7 +21,7 @@ func copyMenuHarness(t *testing.T, w, hi int) *harness {
 	h := start(t, testSettings(t), w, hi, tabs)
 	h.press("ctrl+b", "2")
 	h.showRows("b", "⏺ The oven is hot.")
-	h.press("ctrl+b", "k")
+	h.press("ctrl+b", "q")
 	return h
 }
 
@@ -109,22 +109,22 @@ func TestTheCopyMenuByArrowsAndMouse(t *testing.T) {
 	h.press("down", "enter")
 	h.wantCopied("oven-timer")
 
-	h.press("ctrl+b", "k")
+	h.press("ctrl+b", "q")
 	x, y := h.m.centred(h.m.copyMenuBox())
 	h.clicked(x+4, y+3)
 	h.wantCopied("/tmp/bakery/oven")
 
-	h.press("ctrl+b", "k")
+	h.press("ctrl+b", "q")
 	h.clicked(1, 1)
 	if h.m.mode != modeTab {
 		t.Error("a click outside left it up")
 	}
-	h.press("ctrl+b", "k", "ctrl+b", "f")
+	h.press("ctrl+b", "q", "ctrl+b", "f")
 	h.wantNothingTyped()
 	if h.m.mode != modeCopyMenu {
 		t.Error("a key of the window's was taken as the menu's f")
 	}
-	h.press("ctrl+b", "k")
+	h.press("ctrl+b", "q")
 	if h.m.mode != modeTab {
 		t.Error("its own key left it up")
 	}

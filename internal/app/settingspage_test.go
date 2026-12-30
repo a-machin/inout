@@ -226,3 +226,29 @@ func TestShowSaysCoveredUnderSettings(t *testing.T) {
 		t.Fatalf("settings closed: %+v", s)
 	}
 }
+
+// While finding, the groups with nothing found are dimmed.
+func TestGroupsWithNothingFoundAreDimmed(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	draw := func(name string) string { return h.m.placeGroupRow(placeGroupLine{group: name}, 30) }
+	was, keysWas := draw("Notifications"), draw("Keys")
+	h.press("/")
+	typeText(h, "wheel")
+	if draw("Notifications") == was {
+		t.Error("a group with nothing found looks as it did")
+	}
+	if draw("Keys") != keysWas {
+		t.Error("the group it's in is dimmed")
+	}
+}
+
+// Settings are found by how people say it, and the first key by its sign.
+func TestFindingByWhatPeopleSay(t *testing.T) {
+	for typed, want := range map[string]string{"told less": "notifications.", "too many messages": "notifications.", "^b": "prefix", "ctrl+b": "prefix"} {
+		h, _ := settingsPageHarness(t, `{"vim": false}`)
+		typeText(h, typed)
+		if r := h.m.rowNow(); !strings.HasPrefix(r.key, want) {
+			t.Errorf("%q finds %s first of %q", typed, r.key, h.m.settingsPage.find.Value())
+		}
+	}
+}

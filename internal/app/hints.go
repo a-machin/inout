@@ -29,8 +29,26 @@ const hintSep = " · "
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
 	hs := m.escTwice(m.ownBarHints())
-	// The way back from going to what needs A comes first.
-	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+	_, moded := m.modeHints()
+	if !moded {
+		if red := m.runawayHints(); len(red) > 0 {
+			if !m.set.KeyHints && !m.ownHints() && len(m.programHints()) == 0 {
+				return red
+			}
+			// The rest give way to them, but for a float's way out.
+			hs = slices.Clone(hs)
+			for i := range hs {
+				hs[i].Spare = i < len(hs)-1 || m.shell.float == nil
+			}
+			return append(red, hs...)
+		}
+	}
+	// The way back from a go to its card, or from going to what needs A, comes
+	// first.
+	if p, _ := m.backToGoes(); p != nil && !moded && m.shell.float == nil && m.rowKey(keys.Return) != "" {
+		return append([]Hint{{Key: m.rowKey(keys.Return), Label: "back to comparing", Action: keys.Return, Spare: true}}, hs...)
+	}
+	if moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)
@@ -234,7 +252,7 @@ func fieldHints(do string) []Hint {
 // program's, which says them nowhere else.
 func (m *Model) hintsShown() bool {
 	_, instead := m.barText()
-	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0)
+	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0 || len(m.runawayHints()) > 0)
 }
 
 // ownHints reports whether the hints are those of something A has opened to
@@ -320,6 +338,9 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 			}
 		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
 			keep = []Hint{firm[0], firm[n-1]}
+		}
+		if _, moded := m.modeHints(); !moded && len(m.runawayHints()) > 0 {
+			keep = firm
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
 		// The counts stay before all but the way out, where that is what
@@ -531,7 +552,7 @@ func (m *Model) pressHint(name string) tea.Cmd {
 		return tea.Batch(m.key(keyPress("esc")), m.key(keyPress("esc")))
 	}
 	field := m.openField()
-	stops := m.escStops(field) // else what's still there has said why
+	stops := m.escStops(field) || field != nil && field.escStays() // else what's still there has said why
 	cmd := m.key(keyPress(name))
 	if name == "esc" && stops && m.openField() == field {
 		cmd = tea.Batch(cmd, m.key(keyPress(name)))

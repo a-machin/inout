@@ -63,6 +63,9 @@ type hookAnswer struct {
 	// Rules says the plugins' instructions are in there: the hook says once it
 	// has printed them, with the rules-given op.
 	Rules bool `json:"rules,omitempty"`
+	// Stopped says it's in there that the user stopped the Claude's command:
+	// the hook says once it has printed it, with the stopped-given op.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // hookReturnWait is how long a hook waits for its tab to be brought back
@@ -72,6 +75,10 @@ const hookReturnWait = 800 * time.Millisecond
 
 // registerClaudeCalls adds the ops Claude's hooks use.
 func (s *Server) registerClaudeCalls() {
+	s.calls["stopped-given"] = func(caller string, _ json.RawMessage) (any, error) {
+		s.stoppedGiven(caller)
+		return "ok", nil
+	}
 	s.calls["finish-given"] = func(caller string, _ json.RawMessage) (any, error) {
 		s.finishGiven(caller)
 		return "ok", nil
@@ -97,6 +104,9 @@ func (s *Server) registerClaudeCalls() {
 		}
 		if note := s.spend.Text(spend.SamePlace, s.same.hook(caller, a.Event), ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")
+		}
+		if note := s.stoppedFor(caller, a.Event); note != "" {
+			ans.Context, ans.Stopped = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n"), true
 		}
 		if note := s.points(caller, a.Event, ans.Block != ""); note != "" {
 			ans.Context = strings.TrimPrefix(ans.Context+"\n\n"+note, "\n\n")

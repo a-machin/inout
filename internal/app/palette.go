@@ -332,6 +332,12 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.FocusProject && !m.canFocus() || a == keys.LeaveFocus && m.focusOn == nil {
 			continue
 		}
+		if r, _ := m.runaway(); a == keys.StopPrograms && r.Stop == "" {
+			continue
+		}
+		if a.InSplitOnly() && (m.nothingOpen() || m.splitWith(m.focused) < 0) || a == keys.UsageBudget && m.viewed() == "" {
+			continue // it would only say why it can't
+		}
 		stopped := 0
 		if a == keys.CarryOn {
 			if stopped = m.toCarryOn(); stopped == 0 {
@@ -350,9 +356,16 @@ func (m *Model) paletteResults() []palItem {
 			}
 		}
 		score := fuzzy(q, a.Label())
+		if a == keys.Return {
+			if p, _ := m.backToGoes(); p != nil {
+				finish = "Back to comparing the ways a job was tried"
+				score = max(score, fuzzy(q, finish))
+			}
+		}
 		for _, was := range a.OldLabels() {
 			score = max(score, fuzzy(q, was))
 		}
+		score = max(score, otherWords(q, a))
 		ungroup := a == keys.GroupByStage && m.shell.list.bays.on
 		if ungroup {
 			score = max(score, fuzzy(q, stopGrouping))
@@ -886,6 +899,27 @@ func (m *Model) paletteBest(res []palItem) int {
 		}
 	}
 	return best
+}
+
+// otherWordsScore is under what a name with the query in it gets, and over one
+// that only has its letters.
+const otherWordsScore = 100
+
+// otherWords scores a by the other words for it: each word of query has to be
+// the start of one of them or of one in its name. It's -1 when one isn't, or the
+// query is too short to tell.
+func otherWords(query string, a keys.Action) int {
+	asked := strings.Fields(strings.ToLower(query))
+	if len([]rune(strings.Join(asked, ""))) < 3 {
+		return -1
+	}
+	has := strings.Fields(strings.ToLower(a.OtherWords() + " " + a.Label()))
+	for _, q := range asked {
+		if !slices.ContainsFunc(has, func(w string) bool { return strings.HasPrefix(w, q) }) {
+			return -1
+		}
+	}
+	return otherWordsScore
 }
 
 // fuzzy scores text against query, or -1 when it doesn't match. The query's

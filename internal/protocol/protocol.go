@@ -59,7 +59,9 @@ const (
 	// ended at once may be in no list. It answers a new-project (with the
 	// main agent's tab) and a reopen in the same way, before it moves the
 	// window there. One it can't do is answered with an error with that ID.
-	// A server from before this never answers.
+	// A server from before this never answers. A shell's Text is typed at its
+	// prompt once it's there, and never entered. If it wasn't typed, an info
+	// with the ask's ID says why.
 	TypeNew    = "new"
 	TypeClose  = "close"
 	TypeRename = "rename"
@@ -78,6 +80,14 @@ const (
 	// that is still stopped after a usage limit has lifted.
 	// The window hears how it went as an info.
 	TypeCarryOn = "carry-on"
+	// TypeStopPrograms ends the command in Tab that Text names, as the Stop of
+	// the tab's Runaway does, and what it started. The window hears how it went as an info
+	// or an error.
+	TypeStopPrograms = "stop-programs"
+	// TypeDesktop has the window ask its terminal to show Text as a desktop
+	// notification, when the server may not be able to start the program that
+	// does.
+	TypeDesktop = "desktop"
 	// TypeCarryAt has the stopped sessions of Project, "" for every session,
 	// carry on at the time in Text: "18:00", "6pm" or "usage", for when the
 	// user's usage comes back. "off" clears it, and the window hears how that
@@ -300,6 +310,10 @@ const (
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
 	TypeForum = "forum"
+	// TypeForumAt says the user is going to the post with id Text in project
+	// Project's forum, so its tab opens it. The window sends it before it goes
+	// to the tab.
+	TypeForumAt = "forum-at"
 	// TypeForumSeen says a window opened project Project's forum, so the
 	// posts up to now count as seen.
 	TypeForumSeen = "forum-seen"
@@ -453,6 +467,9 @@ const (
 	// TypeSideClose, from a window, closes tab Tab's side view if it is
 	// still the one titled Title.
 	TypeSideClose = "side-close"
+	// TypeDevServer, from a window, does Op, "dev-start", "dev-stop" or "dev-restart", to
+	// dev server Name, a ServerInfo.Key, of project Project.
+	TypeDevServer = "dev-server"
 )
 
 // What inout restart and inout update ask first. A yes to one lets the program
@@ -778,6 +795,9 @@ type Message struct {
 	Topbar []Decoration `json:"topbar,omitempty"`
 	// FocusMode is the project focus mode is on, with a tabs message, nil for off.
 	FocusMode *Focus `json:"focusMode,omitempty"`
+	// Stray is far too many programs that are in no tab, with a tabs message,
+	// nil for none.
+	Stray *Runaway `json:"stray,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.
@@ -1060,6 +1080,9 @@ type TabInfo struct {
 	StageAt  int64  `json:"stageAt,omitempty"`
 	// Waits is what the tab's session waits for with inout wait, oldest first.
 	Waits []Wait `json:"waits,omitempty"`
+	// Runaway is set while the tab has, or may have, far too many programs,
+	// which the window warns of.
+	Runaway *Runaway `json:"runaway,omitempty"`
 	// Ran is the last command of a shell that marks where each starts and
 	// ends, nil when it has run none or doesn't.
 	Ran *ShellRun `json:"ran,omitempty"`
@@ -1313,14 +1336,19 @@ type SessionLink struct {
 // and Why says how). Where is the branch or folder it runs from and Commit what
 // that was at as By started it. Tab is the one it runs in, while it runs.
 type ServerInfo struct {
-	Tab    string `json:"tab,omitempty"`
-	Name   string `json:"name"`
+	Tab  string `json:"tab,omitempty"`
+	Name string `json:"name"`
+	// Key is what TypeDevServer calls it: its name, or a worktree's own one's
+	// name@checkout.
+	Key    string `json:"key,omitempty"`
 	State  string `json:"state"`
 	Port   int    `json:"port,omitempty"`
 	Where  string `json:"where,omitempty"`
 	Commit string `json:"commit,omitempty"`
 	By     string `json:"by,omitempty"`
 	Why    string `json:"why,omitempty"`
+	// PerWorktree is that each worktree has one of its own, this being one.
+	PerWorktree bool `json:"perWorktree,omitempty"`
 }
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's
@@ -1474,6 +1502,18 @@ type Decoration struct {
 	Style  string `json:"style"`
 	// Command is the plugin command a click on a "topbar" item runs, if any.
 	Command string `json:"command,omitempty"`
+}
+
+// Runaway is a command starting programs without end, or so it looks.
+type Runaway struct {
+	Programs int `json:"programs"`
+	// Command is what it was started as, "" when that can't be told, and Stop
+	// names it to TypeStopPrograms, "" when it can't be stopped from here.
+	Command string `json:"command,omitempty"`
+	Stop    string `json:"stop,omitempty"`
+	// Folder is set when all that's known is the folder they run in. Each tab
+	// they could be from has the same one.
+	Folder string `json:"folder,omitempty"`
 }
 
 // Attention is one source's call for A on a tab, with a line saying why.
@@ -2007,7 +2047,8 @@ type GoSet struct {
 // Go is one of them. The rest is only there once it's been Looked at: Known is
 // that git answered, about what has changed since it started, New is files
 // git doesn't have yet, and Gone that its folder has been taken away. Picture is
-// the code block its last reply had, and Reply the rest of that.
+// the code block its last reply had, Run the command that reply gives to see
+// what it made, which is Typable (internal/goes), and Reply the rest of that.
 type Go struct {
 	Tab     string   `json:"tab,omitempty"`
 	Way     string   `json:"way"`
@@ -2022,5 +2063,6 @@ type Go struct {
 	Add     int      `json:"add,omitempty"`
 	Del     int      `json:"del,omitempty"`
 	Picture []string `json:"picture,omitempty"`
+	Run     string   `json:"run,omitempty"`
 	Reply   string   `json:"reply,omitempty"`
 }

@@ -6,13 +6,13 @@
 │ w       overview          tab  back to last one   VIEW                     │ │
 │ y       catch me up       1-9  go to session      b       sessions list    │ │
 │ g G     needs you, back   t    new shell          arrows  go to an area    │ │
-│ : /     palette           c    new Claude         [ h k   copy, link, menu │ │
+│ : /     palette           c    new Claude         [ h q   copy, link, menu │ │
 │ J K     step projects     C    new, pick agent    z       hide the lists   │ │
 │ o ⇧tab  projects, back    x r  close, rename      v ]     side view, past  │ │
 │ ? ,     help, settings    X    clear its notes    SPLIT                    │ │
 │ d Q     leave, stop all   m    move to project    s       split with a tab │ │
 │ I       suggestions       < >  move up, down      - M     last or harness  │ │
-│ PROJECT                   L    update tab         % "     new shell beside │ │
+│ PROJECT                   L k  update, runaway    % "     new shell beside │ │
 │ S       project harness   H u  closed, reopen     +       Claude beside    │ │
 │ e       notes             R Y  record, timeline   F ! =   only, out, even  │ │
 │ f       forum             i    its decisions      ; { }   back, swap panes │ │

@@ -1,6 +1,6 @@
 package app
 
-// This file is the copy menu: prefix k, then a letter copies one thing about
+// This file is the copy menu: prefix q, then a letter copies one thing about
 // the session in front that needn't be on screen, where prefix h (grab.go) is
 // for what is. The branch and folder are in the window already. The last
 // answer and the last link are the server's to read, asked for as it opens.

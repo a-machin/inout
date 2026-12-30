@@ -960,3 +960,18 @@ func TestPluginPopupLettersDoNothingWithVimOff(t *testing.T) {
 		}
 	}
 }
+
+// A click on "esc esc" closes the field with half a vim command typed too: the
+// first esc only drops that.
+func TestEscEscWithACommandHalfTyped(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press("ctrl+b", "r")
+	h.press("esc", "d")
+	if bar := shellBarRow(h); !strings.Contains(bar, "esc esc cancel") {
+		t.Fatalf("the bar says %q", bar)
+	}
+	h.m.pressHint("esc")
+	if h.m.mode == modeRename {
+		t.Error("it's still open")
+	}
+}

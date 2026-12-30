@@ -30,7 +30,7 @@ func TestRawValue(t *testing.T) {
 
 func TestSwapPutsValuesBackInOneWrite(t *testing.T) {
 	p := write(t, `{"zeta":1,"theme":"nord","vim":true}`)
-	err := Swap(p, []Move{{"theme", raw(`"nord"`), raw(`"dark"`)}, {"vim", raw("true"), nil}, {"shell", nil, raw(`["zsh"]`)}})
+	err := Swap(p, []Move{{"theme", raw(`"nord"`), raw(`"dark"`)}, {"vim", raw("true"), nil}, {"shell", nil, raw(`["zsh"]`)}}, func() error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestSwapPutsValuesBackInOneWrite(t *testing.T) {
 func TestSwapLeavesAFileThatMovedOn(t *testing.T) {
 	text := `{"theme":"mine","vim":true}`
 	p := write(t, text)
-	err := Swap(p, []Move{{"vim", raw("true"), raw("false")}, {"theme", raw(`"nord"`), raw(`"dark"`)}})
+	err := Swap(p, []Move{{"vim", raw("true"), raw("false")}, {"theme", raw(`"nord"`), raw(`"dark"`)}}, func() error { return nil })
 	var moved *MovedOn
 	if !errors.As(err, &moved) || moved.Name != "theme" || string(moved.Now) != `"mine"` {
 		t.Fatalf("the error is %#v", err)
@@ -56,19 +56,19 @@ func TestSwapLeavesAFileThatMovedOn(t *testing.T) {
 
 func TestSwapReadsSpacingAsTheSameValue(t *testing.T) {
 	p := write(t, `{"shell":[ "zsh",  "-l" ]}`)
-	if err := Swap(p, []Move{{"shell", raw(`["zsh","-l"]`), nil}}); err != nil {
+	if err := Swap(p, []Move{{"shell", raw(`["zsh","-l"]`), nil}}, func() error { return nil }); err != nil {
 		t.Error(err)
 	}
 }
 
 func TestPutSaysWhatItMoved(t *testing.T) {
 	p := write(t, `{"theme":"nord","vim":true}`)
-	made, err := Put(p, []Move{{Name: "theme", To: raw(`"dark"`)}, {Name: "vim", To: raw("true")}, {Name: "shell"}})
+	made, err := Put(p, []Move{{Name: "theme", To: raw(`"dark"`)}, {Name: "vim", To: raw("true")}, {Name: "shell"}}, func([]Move) error { return nil })
 	if err != nil || len(made) != 1 || made[0].Name != "theme" || string(made[0].From) != `"nord"` {
 		t.Errorf("%+v, %v", made, err)
 	}
 	before, _ := os.Stat(p)
-	if made, err := Put(p, []Move{{Name: "vim", To: raw("true")}}); err != nil || made != nil {
+	if made, err := Put(p, []Move{{Name: "vim", To: raw("true")}}, func([]Move) error { return nil }); err != nil || made != nil {
 		t.Errorf("with nothing to change: %+v, %v", made, err)
 	}
 	if after, _ := os.Stat(p); !os.SameFile(before, after) {
@@ -141,7 +141,7 @@ func TestPutWritesThroughALink(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Put(link, []Move{{Name: "vim", To: raw("false")}}); err != nil {
+	if _, err := Put(link, []Move{{Name: "vim", To: raw("false")}}, func([]Move) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := os.Lstat(link); st.Mode()&os.ModeSymlink == 0 {

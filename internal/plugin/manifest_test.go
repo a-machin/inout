@@ -271,6 +271,7 @@ func TestParseRefuses(t *testing.T) {
 		words []string
 	}{
 		{"typo", func(s string) string { return s + "\npermisions = []\n" }, []string{"unknown field", "permisions"}},
+		{"made for a newer InOut", func(s string) string { return strings.Replace(s, "api = 1", "api = 2", 1) + "\nhums = true\n" }, []string{"needs a newer InOut", "2", "1"}},
 		{"unknown schema", func(s string) string { return strings.Replace(s, "schema = 1", "schema = 2", 1) }, []string{"schema 2", "knows 1"}},
 		{"upper id", func(s string) string { return strings.Replace(s, `id = "tally"`, `id = "Tally"`, 1) }, []string{"id", "Tally"}},
 		{"digit id", func(s string) string { return strings.Replace(s, `id = "tally"`, `id = "9x"`, 1) }, []string{"id", "9x"}},

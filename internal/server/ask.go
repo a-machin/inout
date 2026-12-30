@@ -45,6 +45,9 @@ type questionArgs struct {
 	after string
 	// stays is that it has no time limit.
 	stays bool
+	// in is the one window it's for, where the user did what it's about, nil
+	// for every window.
+	in *client
 	// Own has a command the user typed themselves answered askOwn, with no
 	// question: it's theirs already. Changes is the folders the command
 	// changes, for one that is about another InOut (see usersOwn).
@@ -63,6 +66,7 @@ const (
 
 // asked is a question waiting for A.
 type asked struct {
+	in     *client
 	stays  bool // see questionArgs
 	msg    protocol.Message
 	answer chan string // holds one
@@ -138,10 +142,10 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 		return askOwn, nil
 	}
 	by := "\n\nAsked by " + s.whoAsks(pid)
-	if a.stays {
+	if a.stays || a.in != nil {
 		by = "" // it's about who's asking
 	}
-	q := &asked{stays: a.stays, answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
+	q := &asked{in: a.in, stays: a.stays, answer: make(chan string, 1), msg: protocol.Message{Type: protocol.TypeAsk, ID: newID(), Open: true, Name: a.Title,
 		Text: a.Body + by, Choices: []protocol.Choice{{Key: "y", Label: a.Yes}, {Key: "n", Label: "don't"}}}}
 	if a.Whole != "" {
 		q.msg.Whole = a.Whole + by
@@ -149,7 +153,7 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	s.askMu.Lock()
 	shown := false
 	for _, w := range s.windows() {
-		if w.showsAsks() {
+		if (a.in == nil || a.in == w) && w.showsAsks() {
 			w.send(q.msg)
 			shown = true
 		}
@@ -167,7 +171,9 @@ func (s *Server) put(a questionArgs, claimed string, pid int, gone <-chan struct
 	}
 	s.asks[q.msg.ID] = q
 	s.askMu.Unlock()
-	s.tellDesktop("", "", "InOut asks: "+claude.OneLine(a.Title))
+	if a.in == nil {
+		s.tellDesktop("", "", "InOut asks: "+claude.OneLine(a.Title))
+	}
 	var late <-chan time.Time
 	if !a.stays {
 		timer := time.NewTimer(askWait)
@@ -234,7 +240,9 @@ func (s *Server) sendAsksTo(c *client) {
 	s.askMu.Lock()
 	defer s.askMu.Unlock()
 	for _, q := range s.asks {
-		c.send(q.msg)
+		if q.in == nil {
+			c.send(q.msg)
+		}
 	}
 }
 

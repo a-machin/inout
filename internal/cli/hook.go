@@ -135,9 +135,10 @@ type hookAnswer struct {
 	Taken   bool     `json:"taken"`
 	Context string   `json:"context,omitempty"`
 	Block   string   `json:"block,omitempty"`
-	Waits   []string `json:"waits,omitempty"`  // the waits whose ends are in there
-	Finish  bool     `json:"finish,omitempty"` // Finish up and stop is in there
-	Rules   bool     `json:"rules,omitempty"`  // the plugins' instructions are in there
+	Waits   []string `json:"waits,omitempty"`   // the waits whose ends are in there
+	Finish  bool     `json:"finish,omitempty"`  // Finish up and stop is in there
+	Rules   bool     `json:"rules,omitempty"`   // the plugins' instructions are in there
+	Stopped bool     `json:"stopped,omitempty"` // that the user stopped its command is in there
 }
 
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
@@ -209,6 +210,12 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
 		defer stop()
 		call(ackCtx, "finish-given", tab, nil, nil)
+	}
+	if answer.Stopped {
+		// Until this it's told again.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "stopped-given", tab, nil, nil)
 	}
 	if answer.Rules {
 		// Until this they're offered again.
@@ -297,16 +304,16 @@ func secondCopy(ctx context.Context, tab string, ev claude.Event) string {
 	if err := call(asking, "dev-running", tab, nil, &known); err != nil || len(known) == 0 {
 		return ""
 	}
-	name, dir := devservers.Typed(ev.Command, ev.Cwd, known)
-	if name == "" {
+	k, dir := devservers.Typed(ev.Command, ev.Cwd, known)
+	if k.Name == "" {
 		return ""
 	}
 	// Nothing else is asked of the server when it's refused, so this has the rest
 	// of the hook's time.
 	var said devReply
-	if err := call(ctx, "dev-copy", tab, devArgs{Name: name, Cwd: dir}, &said); err != nil && ctx.Err() != nil {
+	if err := call(ctx, "dev-copy", tab, devArgs{Name: k.Name, Root: k.Root, Cwd: dir}, &said); err != nil && ctx.Err() != nil {
 		// It was running a moment ago, and only the words are missing.
-		return fmt.Sprintf("Not run: %s is running already. `inout dev` says where. To run both: `env %s=1 <command>`.", name, devservers.OwnCopy)
+		return fmt.Sprintf("Not run: %s is running already. `inout dev` says where. To run both: `env %s=1 <command>`.", k.Name, devservers.OwnCopy)
 	}
 	return said.Text
 }
@@ -364,8 +371,8 @@ func forumText(tab string) (string, []string) {
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note
-// followed by any queued text, text for a PreToolUse, PostToolUse or
-// UserPromptSubmit, or a block on a Stop. It prints nothing when there is
+// followed by any queued text, text for a PreToolUse, PostToolUse,
+// PostToolUseFailure or UserPromptSubmit, or a block on a Stop. It prints nothing when there is
 // nothing to say.
 func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 	var out any
@@ -376,7 +383,7 @@ func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
 			text += "\n\n" + a.Context
 		}
 		out = specificOutput(event, text)
-	case (event == "PreToolUse" || event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
+	case (event == "PreToolUse" || event == "PostToolUse" || event == "PostToolUseFailure" || event == "UserPromptSubmit") && a.Context != "":
 		out = specificOutput(event, a.Context)
 	case event == "Stop" && a.Block != "":
 		out = struct {

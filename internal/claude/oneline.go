@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"strings"
 
@@ -111,4 +113,11 @@ func FlagLine(text string) string {
 		return ""
 	}
 	return line
+}
+
+// CommandKey is what tells whether two commands are the same without saying
+// what they are, as either may hold a secret.
+func CommandKey(command string) string {
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(command), " ")))
+	return hex.EncodeToString(sum[:8])
 }

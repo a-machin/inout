@@ -418,7 +418,12 @@ func TestAnotherProjectsSettingIsCheckedBeforeAsking(t *testing.T) {
 	if asked, fail := call(map[string]any{"project": p.ID, "name": "model", "value": "large"}); fail != "" || len(asked) != 0 {
 		t.Errorf("the value it has gave %q, asked %+v", fail, asked)
 	}
-	asked, _ := call(map[string]any{"project": p.ID, "name": "agent", "value": "claude"})
+	asked, _ := call(map[string]any{"project": p.ID, "name": "agent", "value": "claude"}) // which it gets already
+	askedOnce(t, asked, `Change "Agent for new sessions" in the settings of Kitchen timer?`)
+	if len(asked) == 1 && strings.Contains(asked[0].Body, "Model for new sessions") {
+		t.Errorf("the model stays, and it asks %+v", asked[0])
+	}
+	asked, _ = call(map[string]any{"project": p.ID, "name": "agent", "value": "codex"})
 	askedOnce(t, asked, `Change "Agent for new sessions" in the settings of Kitchen timer?`, "This changes with it: Model for new sessions", "large")
 	asked, _ = call(map[string]any{"project": p.ID, "name": "notify", "value": "off"})
 	askedOnce(t, asked, `Change "Desktop notifications" in the settings of Kitchen timer?`, "It would be: false")

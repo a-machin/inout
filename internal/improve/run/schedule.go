@@ -17,6 +17,8 @@ import (
 	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/spend"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // Slot is the latest time at or before now that a week's run was due.
@@ -40,7 +42,7 @@ func Next(now time.Time, set settings.Improvements) time.Time {
 }
 
 // Last is last-run.json: what the server has to remember between checks and
-// restarts. Only the server uses it.
+// restarts. Only the server writes it.
 type Last struct {
 	// ID and At are the last run that finished, At being when it started.
 	// With no ID, At is when InOut first looked, so installing it never
@@ -121,6 +123,41 @@ func Late(now time.Time, set settings.Improvements) bool {
 	going := l.Current.State == improve.Digesting || l.Current.State == improve.Analysing
 	return !going || !l.Tried.After(Slot(now, set).Add(-tryAgain)) // one going now will be this week's
 }
+
+// Says is when the weekly run last ran and when it runs next, in words, for
+// the setting that turns it on.
+func (l Last) Says(now time.Time, set settings.Settings) (says string) {
+	defer func() { says = strings.TrimSpace(says) }()
+	says = "It hasn't run yet."
+	if l.ID != "" {
+		says = "It last ran on " + timetext.Day(l.At.In(now.Location())) + "."
+	} else if l.Current.ID != "" {
+		says = "" // it has, or is about to for the first time, and there's no note of when
+	}
+	when := set.Improvements
+	switch {
+	case !when.Enabled:
+		return says
+	case set.TokenUse == string(spend.Low):
+		return says + " " + spend.Off + "."
+	case l.Current.State == improve.Digesting || l.Current.State == improve.Analysing:
+		return says + " One is running now."
+	case !l.owed(now, when):
+		return says + " The next is on " + dueAt(l.next(now, when), "Monday 2 Jan") + "."
+	case l.Current.State == improve.Ready:
+		return says + " The next is waiting for you to answer the last one's changes."
+	case l.due(now, when):
+		return says + " The next is due now."
+	}
+	again := l.Tried.In(now.Location()).Add(tryAgain)
+	if due := l.next(now, when); due.Before(again) {
+		again = due
+	}
+	return says + " It tries again on " + dueAt(again, "Monday 2 Jan") + "."
+}
+
+// ReadLast is what the server remembers of the runs, for a window to say.
+func ReadLast() (Last, error) { return readLast() }
 
 func lastFile() string { return filepath.Join(paths.Improvements(), "last-run.json") }
 

@@ -154,7 +154,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	switch msg.Type {
 	case protocol.TypeTabs:
 		defer m.goesFollow()
-		m.topbar = msg.Topbar
+		m.topbar, m.stray = msg.Topbar, msg.Stray
 		if !m.notesAsked {
 			// With the list closed, so the 🔔 row counts what came before this window.
 			m.notesAsked = true
@@ -324,7 +324,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerPicked(msg)
 	case protocol.TypeAgents:
 		m.agentsCame(msg.ID, msg.Agents)
+		m.projectAgentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
+		m.goShellCame(msg.ID, msg.Tab)
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
@@ -336,8 +338,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeFolderGone:
 		m.folderGone(msg)
+	case protocol.TypeDesktop:
+		m.copyCmd = tea.Batch(m.copyCmd, tea.Raw(terminalNotice(msg.Text)))
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+		m.goNotTyped(msg.ID)
 	case protocol.TypeClosingHold:
 		m.closingHeld(msg.Text)
 	case protocol.TypeRepoHome:
