@@ -42,7 +42,7 @@ func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir st
 		}
 		out = append(out, fmt.Sprintf("A asked from tab %s(%s), in %s, which is the folder you're running in.", label, from.Name, tilde(from.Cwd)))
 	}
-	lines := []string{"The tabs open now, one per line: its number (Asks like you are A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript."}
+	lines := []string{"The tabs open now, one per line: its number (one like yours is A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript."}
 	for _, t := range tabs {
 		var parts []string
 		if l := labels[t.ID]; l != "" {

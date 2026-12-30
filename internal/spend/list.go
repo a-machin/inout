@@ -46,8 +46,8 @@ type Entry struct {
 var list = []Entry{
 	{Records, "A small Claude writes what each session is about, after each of its turns", Stops,
 		"The last one stays, with when it was written. The user can ask for one."},
-	{AskCards, "A small Claude writes up the answer to an Ask, after each of its turns", Stops,
-		"The answer is in the Ask's own tab. The user can ask for a card."},
+	{AskCards, "A small Claude writes up the answer to a quick question, after each of its turns", Stops,
+		"The answer is in the question's own tab. The user can ask for a card."},
 	{ImprovePrompt, "A Claude rewrites what the user has typed as a clearer request", Stops,
 		"It's only ever asked for, so it always goes ahead."},
 	{Weekly, "A Claude session looks back at the week and suggests changes to the user's instruction files", Stops,
