@@ -23,6 +23,7 @@ var MethodPermission = map[string]string{
 	"toast/show":             "ui.notify",
 	"tab/flag":               "ui.notify",
 	"tab/attention":          "ui.notify",
+	"decides/steps":          "ui.notify",
 	"strip/say":              "ui.notify",
 	"popup/show":             "ui.popup",
 	"input/show":             "ui.popup",
@@ -53,7 +54,7 @@ var MethodAlsoPermitted = map[string]string{"tab/send": "tabs.type"}
 // panels, popups, lists, inputs and settings, and about the text it left
 // for Claude. They need no permission, can't be subscribed to, and only ever
 // go to the plugin they are about.
-var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "list/opened", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed", "tokenUse/changed"}
+var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "list/opened", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed", "tokenUse/changed", "decides/set"}
 
 // ServerRequests are the requests InOut sends a plugin.
 var ServerRequests = append([]string{"initialize", "mcp/call", "shutdown"}, slices.Sorted(maps.Keys(AskPermission))...)

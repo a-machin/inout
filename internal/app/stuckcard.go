@@ -29,6 +29,8 @@ const (
 	cardClose    = "×"
 
 	noCard = "No session is stuck on you"
+
+	whenStuck = "whenStuck" // the setting
 )
 
 // stuckCards is the tabs with a card to show, the one stuck longest first. One
@@ -36,7 +38,7 @@ const (
 func (m *Model) stuckCards() []*protocol.TabInfo {
 	var out []*protocol.TabInfo
 	for _, t := range tabRefs(m.allTabs, m.openSpaceTabs()) {
-		if t.Stuck != nil && m.tellsWith(t) == settings.StuckCard && m.tabInFocus(t) && !m.at(t) {
+		if t.Stuck != nil && m.tellsWith(t) != settings.StuckNotification && m.tabInFocus(t) && !m.at(t) {
 			out = append(out, t)
 		}
 	}
@@ -62,8 +64,24 @@ func byStuck(a, b *protocol.TabInfo) int {
 	return cmp.Or(cmp.Compare(a.Stuck.At, b.Stuck.At), cmp.Compare(a.ID, b.ID))
 }
 
-// tellsWith is how the user wants to hear that t's session is stuck.
-func (m *Model) tellsWith(*protocol.TabInfo) string { return m.set.WhenStuck }
+// tellsWith is how the user wants to hear that t's session is stuck: the
+// session's own way, else its project's, else the setting.
+func (m *Model) tellsWith(t *protocol.TabInfo) string {
+	if t.WhenStuck != "" {
+		return t.WhenStuck
+	}
+	return m.projectTells(t.ProjectID)
+}
+
+// projectTells is tellsWith for project's sessions with none of their own.
+func (m *Model) projectTells(project string) string {
+	if p, ok := m.settingsOf(project); ok {
+		if own, set := (settings.Project{Values: p.Settings}).OwnText(whenStuck); set {
+			return own
+		}
+	}
+	return m.set.WhenStuck
+}
 
 // shownCard is the card to draw and how many others wait behind it: the one the
 // user stepped to, else the one the key goes to, else the oldest. It's nil with
@@ -235,7 +253,7 @@ type cardOverlay struct{}
 func (cardOverlay) Name() string { return "card" }
 
 // Rect is the window's top left, or its bottom left while the line being typed
-// on is under that. It's empty where there's room for neither.
+// on or the two sliders are under that. It's empty where there's room for neither.
 func (cardOverlay) Rect(m *Model, window, _ Rect) Rect {
 	t, others := m.shownCard()
 	w := min(cardWidth, window.W-4)
@@ -245,7 +263,14 @@ func (cardOverlay) Rect(m *Model, window, _ Rect) Rect {
 	bottom := m.shellLayout().Bar.Y
 	r := Rect{X: window.X, Y: window.Y, W: w, H: len(m.cardLines(t, others, w-4)) + 2}
 	typing, typed := m.typingRow()
+	sliders := Rect{} // which the user opened to read, over a card that will wait
+	if f, up := m.shell.float.(*decidesFloat); up {
+		sliders = m.slotRect(f)
+	}
 	clear := func(r Rect) bool {
+		if r.X < sliders.X+sliders.W && sliders.X < r.X+r.W && r.Y < sliders.Y+sliders.H && sliders.Y < r.Y+r.H {
+			return false
+		}
 		return r.Y >= window.Y && r.Y+r.H <= bottom && !(typed && typing >= r.Y && typing < r.Y+r.H)
 	}
 	if clear(r) {

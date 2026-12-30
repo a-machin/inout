@@ -579,6 +579,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.leaveFocus()
 	case keys.GroupByStage:
 		m.groupByStage()
+	case keys.Decides:
+		return m.openDecides(m.aboutTab())
 	case keys.SessionDecisions:
 		m.dropFloats()
 		if m.dockOpens() {
@@ -819,8 +821,7 @@ func upperFirst(s string) string {
 // anything else does nothing.
 func (m *Model) confirmKey(k string) tea.Cmd {
 	if m.confirm.asked != "" {
-		m.askKey(k)
-		return nil
+		return m.askKey(k)
 	}
 	if m.now().Sub(m.confirm.shown) < offerArm {
 		return nil

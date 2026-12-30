@@ -78,27 +78,31 @@ const pauseToAnswer = "pause typing to answer"
 // for it to open, so it's only an answer once Ash has left the keys alone for
 // typingPause: the y of a word he's typing isn't a yes. What's typed until then
 // is dropped, as it may have been meant for either.
-func (m *Model) askKey(k string) {
+func (m *Model) askKey(k string) tea.Cmd {
 	if m.askPausing() {
 		m.askTyped()
-		return
+		return nil
+	}
+	if m.confirm.stuck != "" {
+		return m.stuckBoxKey(k)
 	}
 	switch k {
 	case "y":
-		m.answerAsk("y")
+		return m.answerAsk("y")
 	case "n", "esc":
-		m.answerAsk("n")
+		return m.answerAsk("n")
 	case "m":
 		if m.confirm.main == nil {
 			m.askTyped()
-			return
+			return nil
 		}
-		m.answerAsk("m")
+		return m.answerAsk("m")
 	case "v":
 		m.askOther()
 	default:
 		m.askTyped() // the start of a word
 	}
+	return nil
 }
 
 // askTyped has the command's question showing wait again, after a key or a paste.
@@ -134,13 +138,16 @@ func (m *Model) askOther() {
 
 // answerAsk sends k, y or n, as the answer to the question showing. v only
 // shows more of it.
-func (m *Model) answerAsk(k string) {
+func (m *Model) answerAsk(k string) tea.Cmd {
+	if m.confirm.stuck != "" {
+		return m.answerStuckBox(k)
+	}
 	if k == "v" {
 		m.askOther()
-		return
+		return nil
 	}
 	if (k == "y" || k == "m") && m.askCut() {
-		return
+		return nil
 	}
 	if c := m.confirm; c.yes != nil { // it's about a tab, and no command waits on it
 		m.mode, m.confirm = modeTab, nil
@@ -150,10 +157,11 @@ func (m *Model) answerAsk(k string) {
 		case "m":
 			c.main()
 		}
-		return
+		return nil
 	}
 	m.send(protocol.Message{Type: protocol.TypeAsk, ID: m.confirm.asked, Choice: k})
 	m.mode, m.confirm = modeTab, nil
+	return nil
 }
 
 // askCut is whether the window is too small for all that a command's question

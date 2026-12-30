@@ -70,6 +70,9 @@ type pluginTab struct {
 
 	Shown  bool     `json:"shown"`
 	Spaces []string `json:"spaces"`
+
+	Placed   *store.Placed `json:"placed,omitempty"`
+	Reopened string        `json:"reopened,omitempty"`
 }
 
 // pluginRecord is r as plugin is told it, numbered number. A tab
@@ -80,7 +83,8 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
 		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
-		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID)}
+		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID),
+		Placed: r.Placed, Reopened: r.Reopened}
 	for _, tab := range list {
 		if tab.Record.FloatOf != r.ID {
 			continue
@@ -640,6 +644,7 @@ type tabParam struct {
 // host checks each caller's permission first, and serves log itself.
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
+	s.registerDecides()
 	s.registerListMethods()
 	s.registerInputMethods()
 	s.registerPanelMethods()

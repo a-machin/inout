@@ -332,7 +332,7 @@ func TestAServersTabStaysInItsProject(t *testing.T) {
 	}
 	run, _ := w.srv.dev.run(w.project, "web")
 	for _, to := range []string{p.ID, ""} {
-		if _, err := w.srv.moveTab(run.Tab, to); err == nil {
+		if _, err := w.srv.moveTab(run.Tab, to, ""); err == nil {
 			t.Errorf("it was moved to %q", to)
 		}
 	}

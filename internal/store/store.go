@@ -68,7 +68,14 @@ type TabRecord struct {
 	Order         int      `json:"order"`
 	// StuckDone is the ids of what a plugin said the tab was blocked on whose
 	// card the user dismissed, the last few.
-	StuckDone  []string        `json:"stuckDone,omitempty"`
+	StuckDone []string `json:"stuckDone,omitempty"`
+	// WhenStuck is how the user hears that this session is stuck, "" for its
+	// project's way.
+	WhenStuck string `json:"whenStuck,omitempty"`
+	// Placed is the agent's session that put the tab where it is, nil when the
+	// user did. Reopened is the closed tab it was brought back from.
+	Placed     *Placed         `json:"placed,omitempty"`
+	Reopened   string          `json:"reopened,omitempty"`
 	Modes      Modes           `json:"modes"`
 	FloatOf    string          `json:"floatOf,omitempty"`
 	PanelOf    string          `json:"panelOf,omitempty"`
@@ -293,6 +300,21 @@ func (r TabRecord) InBar() bool {
 // InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
 // or a float's own shell or plugin's tab.
 func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell || r.SpaceTab() }
+
+// How an agent put a tab where it is.
+const (
+	PlacedMoved   = "moved"
+	PlacedStarted = "started"
+)
+
+// Placed is an agent having put a tab in its project. A plugin's tab record has
+// it as it is here.
+type Placed struct {
+	How string `json:"how"`
+	By  string `json:"by"`            // the tab of the agent's session
+	Was string `json:"was,omitempty"` // for a move, the project before, "" for the top level
+	At  int64  `json:"at"`            // unix milliseconds, never the same for two moves of a tab
+}
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin. Run is in place of

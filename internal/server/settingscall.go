@@ -177,6 +177,8 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage, ask asker) (an
 		return s.settingChanges(r)
 	case a.Project == "" && a.Clear && a.Name == allSettings:
 		return s.clearSettings(who, ask)
+	case a.Name == decidesName:
+		return s.askDecides(r, a, ask)
 	case a.Project == "":
 		return s.ownSettings(a, who, ask)
 	}

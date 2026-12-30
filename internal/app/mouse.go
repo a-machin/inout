@@ -229,11 +229,11 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
 			if m.confirm.asked != "" {
-				m.answerAsk(k) // no wait, as a click on it can't be typing
+				cmd := m.answerAsk(k) // no wait, as a click on it can't be typing
 				if k == "v" {
 					m.clickedAt = m.now() // the answers have moved, so a second click could be on one
 				}
-				return nil, true
+				return cmd, true
 			}
 			return m.confirmKey(k), true
 		}

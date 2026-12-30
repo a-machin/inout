@@ -159,6 +159,7 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 		}
 	}
 	f.WaitedFor = m.waitedFor(t)
+	f.Decides, f.Tells = m.decidesWords(t)
 	return f
 }
 
@@ -234,6 +235,9 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindShell && len(f.Tab.Points) > 0 {
 		out = append(out, Hint{Key: pointsKey, Label: "your points", Press: pointsKey})
 	}
+	if f.Tells[0] != "" {
+		out = append(out, Hint{Key: decidesKey, Label: "what it decides", Press: decidesKey})
+	}
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
@@ -254,6 +258,8 @@ func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if !b.asking {
 		if f, ok := b.facts(m); ok && k.String() == pointsKey && len(f.Tab.Points) > 0 {
 			return true, m.openPoints(f.Tab.ID)
+		} else if ok && k.String() == decidesKey && f.Tells[0] != "" {
+			return true, m.openDecides(f.Tab.ID)
 		}
 		return false, nil
 	}
@@ -337,6 +343,9 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actWaits:
 		m.unpress()
 		return m.toggleWhoWaits()
+	case actDecides:
+		m.unpress()
+		return m.openDecides(b.tab)
 	case actTokenUse:
 		m.unpress()
 		return m.openTokenUse()

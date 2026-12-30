@@ -548,11 +548,19 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		rec.Parent = place.Record.ID
 	}
 	// A Claude tab counts before its first hook too, and without any set up.
-	rec.ByAgent = from.Record.Kind == agentKind || from.Record.Kind == "claude" || from.Record.Claude != nil
+	rec.ByAgent = holdsAgent(from.Record)
+	if rec.ByAgent {
+		rec.Placed = placedBy(place.Record.ID)
+	}
 	if !o.Unowned {
 		rec.OpenedBy = openerFor(from.Record)
 	}
 	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// holdsAgent reports whether r's tab has an agent in it, or had.
+func holdsAgent(r store.TabRecord) bool {
+	return r.Kind == agentKind || r.Kind == "claude" || r.Claude != nil
 }
 
 // openerFor is r's session as a tab it opens notes it.
@@ -1226,8 +1234,9 @@ func (ts *Tabs) Move(id string, to int) {
 // (see family), in project ("" is the top level), and returns the ids moved
 // (none if there is no such tab). The tab keeps its parent, so one moved
 // out of its parent's project sits at the root of its new one (see
-// treeOrder) and goes back under its parent if it returns.
-func (ts *Tabs) MoveToProject(id, project string) []string {
+// treeOrder) and goes back under its parent if it returns. by is the tab of
+// the agent that moves them, "" for the user.
+func (ts *Tabs) MoveToProject(id, project, by string) []string {
 	ts.mu.Lock()
 	if ts.tabs[id] == nil && !ts.comingLocked(id) {
 		ts.mu.Unlock()
@@ -1249,10 +1258,18 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 		if !moving[r.ID] || r.ProjectID == project {
 			continue
 		}
+		// With the project, so whoever is told of one is told of both.
+		var placed *store.Placed
+		if by != "" {
+			placed = &store.Placed{How: store.PlacedMoved, By: by, Was: r.ProjectID, At: time.Now().UnixMilli()}
+			if r.Placed != nil {
+				placed.At = max(placed.At, r.Placed.At+1)
+			}
+		}
 		if e := ts.tabs[r.ID]; e != nil {
-			e.tab.Record.ProjectID = project
+			e.tab.Record.ProjectID, e.tab.Record.Placed = project, placed
 		} else {
-			r.ProjectID = project
+			r.ProjectID, r.Placed = project, placed
 			ts.pending[r.ID] = r
 		}
 		moved = append(moved, r.ID)

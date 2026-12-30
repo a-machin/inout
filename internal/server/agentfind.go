@@ -130,7 +130,7 @@ func (s *Server) registerFindCalls() {
 		if err := s.mayOpenAgain(from, r); err != nil {
 			return nil, err
 		}
-		got, err := s.tabs.ReopenConversation(a.Session, s.lookTab(caller))
+		got, err := s.tabs.reopenConversation(a.Session, s.lookTab(caller), whereItWas, s.agentTab(from))
 		if err != nil {
 			return nil, err
 		}

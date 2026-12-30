@@ -58,7 +58,8 @@ var (
 		"improvements.day", "improvements.time"}
 	// Nothing in a project's own settings asks, so a new one has to be fit for that.
 	projectsNeednt = []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours",
-		"weekBudget", "weekBudgetStop"} // raising or clearing weekBudget asks, by what it was (the server's budget.go)
+		"weekBudget", "weekBudgetStop", // raising or clearing weekBudget asks, by what it was (the server's budget.go)
+		"whenStuck"} // the server asks about this one every time (decides.go)
 )
 
 func TestEverySettingAsksFirstOrIsSaidNotTo(t *testing.T) {

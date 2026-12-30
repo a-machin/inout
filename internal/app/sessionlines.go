@@ -43,6 +43,9 @@ type sessionFacts struct {
 	Low bool
 	// AsksClosing is that InOut asks closing questions by itself.
 	AsksClosing bool
+	// Decides and Tells are how much it decides without the user, "" while nobody
+	// says, and how it says it's stuck, each in words and in fewer.
+	Decides, Tells [2]string
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -80,6 +83,9 @@ const (
 	actRecord   // the session's record, which has all of the closing answers
 	actWaits    // opens what sessions are waiting for
 	actTokenUse // opens Settings on the token use setting
+	actDecides  // opens the two sliders
+	actStopBack // puts a slider back on what it follows
+	actStops    // the first stop of the sliders (decides.go); the rest follow it
 )
 
 // lineSeg is a piece of a line in one style.
@@ -622,6 +628,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)
+	}
+	if row := decidesRow(f, w, muted); row != nil && (h >= sameRoom || !asks) {
+		tail = append(tail, row)
 	}
 
 	// What it's for: its summary, else what A last asked.

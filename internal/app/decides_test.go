@@ -1,0 +1,245 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// said gives the window the steps the plugin says.
+func said(h *harness, d *protocol.Decides) {
+	h.server(protocol.Message{Type: protocol.TypeDecides, Decides: d})
+}
+
+func eggSteps() *protocol.Decides {
+	return &protocol.Decides{Projects: map[string]int{"p1": 2}, Tabs: map[string]int{"b": 4}, Default: 1, Kept: map[string]string{}}
+}
+
+// slidersOn opens the sliders for tab as its key in the Session block does.
+func slidersOn(t *testing.T, w, rows int, tab string) *harness {
+	t.Helper()
+	h := cardHarness(t, w, rows, stuckTabs())
+	said(h, eggSteps())
+	h.m.goTo(tab)
+	h.m.openDecides(tab)
+	if h.m.OpenFloatNow() == nil || h.m.OpenFloatNow().Name() != "decides" {
+		t.Fatal("the sliders didn't open")
+	}
+	h.srv.take()
+	return h
+}
+
+func TestTheRowSaysBoth(t *testing.T) {
+	h := cardHarness(t, 160, 45, stuckTabs())
+	row := func(tab string, w int) string {
+		tabInfo, _ := h.m.toastTab(tab)
+		f := sessionFacts{Tab: tabInfo}
+		f.Decides, f.Tells = h.m.decidesWords(tabInfo)
+		return decidesRow(f, w, lipgloss.NewStyle()).text()
+	}
+	if got := row("a", 60); got != "When stuck: card" {
+		t.Errorf("before the plugin says anything: %q", got)
+	}
+	said(h, eggSteps())
+	for _, c := range []struct {
+		tab  string
+		w    int
+		want string
+	}{
+		{"a", 60, "Decides: the easy ones · Tells you: card"},
+		{"a", 33, "Decides: easy · Tells you: card"},
+		{"b", 60, "Decides: everything it can · Tells you: card"},
+		{"c", 60, "Decides: nothing · Tells you: card"},
+		{"d", 60, ""},
+	} {
+		if got := row(c.tab, c.w); got != c.want {
+			t.Errorf("%s in %d: %q, want %q", c.tab, c.w, got, c.want)
+		}
+	}
+}
+
+// The row is in the Session block and a click on it opens the sliders.
+func TestTheRowOpensTheSliders(t *testing.T) {
+	h := cardHarness(t, 160, 45, stuckTabs())
+	said(h, eggSteps())
+	h.m.goTo("a")
+	h.update(nil)
+	x, y := h.pointAt("Decides:")
+	h.clicked(x, y)
+	if f := h.m.OpenFloatNow(); f == nil || f.Name() != "decides" {
+		t.Fatalf("a click opened %v:\n%s", f, h.plain())
+	}
+}
+
+func TestTheSlidersSayWhatEachStopMeans(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+		h := slidersOn(t, size[0], size[1], "b")
+		for _, want := range []string{"Just Glaze list", "What it decides without you · its own", "Everything it can", "still asks before anything leaves", "a push", "When it's stuck on you", "Card that stays"} {
+			if !strings.Contains(h.plain(), want) {
+				t.Errorf("at %v there's no %q in\n%s", size, want, h.plain())
+			}
+		}
+	}
+}
+
+func TestTheSlidersMoveAtOnce(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	h.press("right", "right") // quicker than the plugin answers
+	sent := h.srv.take()
+	if len(sent) != 2 || sent[0].Type != protocol.TypeDecides || sent[0].Tab != "a" || sent[0].Index != 3 || sent[1].Index != 4 {
+		t.Fatalf("two presses sent %+v", sent)
+	}
+	h.press("right")
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Errorf("past the end it sent %+v", sent)
+	}
+	h.press("down", "right")
+	if m := h.srv.last(t, protocol.TypeWhenStuck); m.Tab != "a" || m.Text != settings.StuckBox {
+		t.Errorf("the second slider sent %+v", m)
+	}
+	h.press("tab", "left")
+	if m := h.srv.last(t, protocol.TypeProjectSet); m.Project != "p1" || m.Name != "whenStuck" || m.Text != settings.StuckNotification {
+		t.Errorf("for the project it sent %+v", m)
+	}
+	h.press("up", "left")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Project != "p1" || m.Tab != "" || m.Index != 1 {
+		t.Errorf("the project's first slider sent %+v", m)
+	}
+}
+
+// A refused change isn't stepped on from.
+func TestARefusedChangeIsForgotten(t *testing.T) {
+	h := cardHarness(t, 80, 24, stuckTabs())
+	step := h.clock()
+	said(h, eggSteps())
+	h.m.openDecides("a")
+	h.press("right")
+	step(5 * time.Second)
+	h.srv.take()
+	h.press("right")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Index != 3 {
+		t.Errorf("it went to %d", m.Index)
+	}
+}
+
+func TestASessionGoesBackToItsProjects(t *testing.T) {
+	h := slidersOn(t, 80, 24, "b")
+	h.press("u")
+	if m := h.srv.last(t, protocol.TypeDecides); m.Tab != "b" || m.Index != 0 {
+		t.Errorf("u sent %+v", m)
+	}
+	if !strings.Contains(h.plain(), "u use the project's") || !strings.Contains(h.plain(), "tab the whole project") {
+		t.Errorf("at 80 columns it doesn't say how:\n%s", h.plain())
+	}
+	h = slidersOn(t, 80, 24, "a")
+	h.press("u")
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Errorf("with none of its own u sent %+v", sent)
+	}
+}
+
+// Where a session's step was kept, it says from what.
+func TestAKeptStepSaysWhy(t *testing.T) {
+	h := slidersOn(t, 100, 30, "b")
+	for kept, want := range map[string]string{"moved": "kept from before it was moved", "started": "from the session that started it"} {
+		d := eggSteps()
+		d.Kept["b"] = kept
+		said(h, d)
+		if !strings.Contains(h.plain(), want) {
+			t.Errorf("%s: there's no %q in\n%s", kept, want, h.plain())
+		}
+	}
+}
+
+// Without the plugin the first slider says so and does nothing, and the second
+// works.
+func TestTheSlidersWithoutThePlugin(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	said(h, nil)
+	if !strings.Contains(h.plain(), "needs the Decisions plugin") {
+		t.Errorf("it doesn't say so:\n%s", h.plain())
+	}
+	h.press("right")
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Errorf("the first sent %+v", sent)
+	}
+	h.press("down", "right")
+	h.srv.last(t, protocol.TypeWhenStuck)
+}
+
+func TestTheSlidersWithTheMouse(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	r := h.m.slotRect(h.m.OpenFloatNow())
+	rows := strings.Split(h.plain(), "\n")
+	for y := r.Y; y < r.Y+r.H; y++ {
+		if i := strings.Index(rows[y], "Popup box"); i >= 0 {
+			for _, at := range []int{y, y - 1} { // its name, and the stop over it
+				h.clicked(ansi.StringWidth(rows[y][:i]), at)
+				if m := h.srv.last(t, protocol.TypeWhenStuck); m.Text != settings.StuckBox {
+					t.Errorf("a click on row %d sent %+v", at, m)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("no second slider in\n%s", h.plain())
+}
+
+// At 80x24 there's no room for a card beside them, so it waits until they close.
+func TestTheCardIsNotOverTheSliders(t *testing.T) {
+	h := slidersOn(t, 80, 24, "c")
+	if r := cardRect(h); r.W != 0 {
+		t.Errorf("the card is at %+v over\n%s", r, h.plain())
+	}
+	h.press("esc")
+	if cardText(h) == "" {
+		t.Error("closed, and there's no card")
+	}
+}
+
+// Moving a slider leaves the screen where it is.
+func TestTheSlidersStayPut(t *testing.T) {
+	h := slidersOn(t, 80, 24, "a")
+	was := h.m.slotRect(h.m.OpenFloatNow())
+	for n := 1; n <= 4; n++ {
+		d := eggSteps()
+		d.Projects["p1"] = n
+		said(h, d)
+		if r := h.m.slotRect(h.m.OpenFloatNow()); r != was {
+			t.Errorf("at step %d it's at %+v, was %+v", n, r, was)
+		}
+		for _, name := range []string{"Nothing", "The easy ones", "All but what's hard to undo", "Everything it can"} {
+			if !strings.Contains(h.plain(), name) {
+				t.Errorf("at step %d there's no %q in\n%s", n, name, h.plain())
+			}
+		}
+	}
+}
+
+// Whose way it is: the session's, then its project's, then the setting.
+func TestWhoseWayOfTelling(t *testing.T) {
+	tabs := stuckTabs()
+	h := cardHarness(t, 80, 24, tabs)
+	is := func(want string) {
+		t.Helper()
+		tab, _ := h.m.toastTab("a")
+		if got := h.m.tellsWith(&tab); got != want {
+			t.Errorf("it's %q, want %q", got, want)
+		}
+	}
+	is(settings.StuckCard)
+	projectSays(t, h, "p1", own("whenStuck", settings.StuckNotification))
+	is(settings.StuckNotification)
+	if strings.Contains(cardText(h), "Kiln") {
+		t.Error("it has a card all the same")
+	}
+	tabs[0].WhenStuck = settings.StuckBox
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stuckProjects()})
+	is(settings.StuckBox)
+}

@@ -985,7 +985,30 @@ When a session that works by itself can't go on without you, a card says so at t
 
 A session brings one when it flags its tab, or when a decision that blocks it waits for you. A finished turn, a permission question, a question in a reply or a decision it's carrying on without doesn't. Nor does the session you're looking at. One you prompted yourself in the last 5 minutes has its card after that, if it's still stuck.
 
-`ctrl+shift+g` goes to the session, and to the decision if that's what it is. The prefix then `j` gives the card the keys: `g` goes there, `x` dismisses it, `n` and `p` step through several, and `esc` gives the keys back. With the mouse, click the card to go, `×` to dismiss it, or `+2 more ›` for the next. Dismissing answers nothing: the session goes on showing as needing you, but the same question in the same words brings no second card. Your next message to the session answers what it flagged, and so does picking an answer in its question box. A command like `/model` doesn't. Set `whenStuck` to `"notification"` for no cards.
+`ctrl+shift+g` goes to the session, and to the decision if that's what it is. The prefix then `j` gives the card the keys: `g` goes there, `x` dismisses it, `n` and `p` step through several, and `esc` gives the keys back. With the mouse, click the card to go, `×` to dismiss it, or `+2 more ›` for the next. Dismissing answers nothing: the session goes on showing as needing you, but the same question in the same words brings no second card. Your next message to the session answers what it flagged, and so does picking an answer in its question box. A command like `/model` doesn't. Set `whenStuck` to `"notification"` for no cards, or to `"box"` for a popup box.
+
+### How much a session decides
+
+An agent's session has a row in the Session block that says how much it decides without you, and how it tells you when it's stuck: `Decides: the easy ones · Tells you: card`. Click it, press `d` in the block, or choose "How much this session decides" in the palette for two sliders. A project's settings have them too, for every session in it.
+
+| What it decides without you | What that means |
+| --- | --- |
+| Nothing | It asks you everything |
+| The easy ones | It settles what's easy to undo, such as a file's name |
+| All but what's hard to undo | It asks only about things like deleting old data |
+| Everything it can | It settles anything that stays on this computer. It still asks before a push, a pull request, a deploy or a message to somebody |
+
+| When it's stuck on you | What that means |
+| --- | --- |
+| Notification | Its row turns purple and a message shows for a few seconds |
+| Card that stays | The card above |
+| Popup box | A box asks you to go to it, with `g`, or `x` to dismiss it. It waits until you've stopped typing, and a card shows until then |
+
+`←` and `→` move a slider and change it at once, and `↑` and `↓` go between the two. `tab` goes between this session and its whole project. A session with its own goes back to its project's with `u`.
+
+The first slider is the Decisions plugin's, so it's the same as what `t` on a project's row changes there. With the plugin off, not installed or too old it says so, and the second still works. When an agent moves, starts or reopens a session, that never lets it decide more than it could: the slider says when a step was kept for that.
+
+Only you change these. An agent can ask to, with the `settings` tool (`decides`, from 1 to 4, or `whenStuck`), and InOut asks you each time.
 
 ## A question in a reply
 
@@ -1526,7 +1549,7 @@ Change a key in Settings, in the Keys group. It has a row for everything InOut a
 - **Keys you can't have after the prefix:** `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything. A notice says so, and the action keeps the key it had.
 - **Two of yours with the same key:** a notice says which has it. None can be the prefix.
 
-**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
+**Action names.** The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `stuck-card`, `stop-programs`, `carry-on-at`, `finish-up`, `start-goes`, `compare-goes`, `usage-budget`, `closing-questions`, `last-project`, `go-back`, `session-decisions`, `what-it-decides`, `toggle-motion`, `toggle-theme`, `change-layout`, `group-by-stage`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `focus-project`, `leave-focus`, `copy-mode`, `grab`, `rewind`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `while-away`, `who-waits`, `end-wait`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has.
 
 ### Plugins' own settings
 
@@ -1645,6 +1668,7 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
 | Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
 | Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| When a session is stuck on you (`whenStuck`) | `"notification"`, `"card"` or `"box"` (see [How much a session decides](#how-much-a-session-decides)). A session can have its own | The one in your `settings.json` |
 | Stop project at % of account usage (`weekBudget`) | Its sessions stop once this much of your weekly Claude usage is gone, 1 to 100. `0` is never, so no budget (see [A usage budget](#a-usage-budget)) | Never |
 | How to stop at that usage (`weekBudgetStop`) | `"finish"` has each session finish its step, commit and leave a file, starting 2% before. `"now"` pauses each where it is | `"finish"` |
 

@@ -96,6 +96,9 @@ const (
 	Return Action = "go-back"
 	// SessionDecisions steps into the open session's decisions strip.
 	SessionDecisions Action = "session-decisions"
+	// Decides opens how much a session decides by itself, and how it says it's
+	// stuck.
+	Decides Action = "what-it-decides"
 	// The window's looks, which the palette changes.
 	ToggleMotion Action = "toggle-motion"
 	ToggleTheme  Action = "toggle-theme"
@@ -338,6 +341,7 @@ var labels = map[Action]string{
 	GoToNeedsYou:     "Go to what needs you",
 	Return:           "Back from what needs you",
 	SessionDecisions: "Decisions this session waits on",
+	Decides:          "How much this session decides",
 	ToggleMotion:     "Animation on or off",
 	ToggleTheme:      "Toggle light and dark",
 	Themes:           "Themes",
@@ -483,7 +487,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StuckCard, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, StuckCard, StopPrograms, CarryOn, CarryOnAt, FinishUp, StartGoes, CompareGoes, UsageBudget, FocusProject, LeaveFocus, Return, SessionDecisions, Decides, ToggleMotion, ToggleTheme, ChangeLayout, GroupByStage, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, Away, WhoWaits, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

@@ -256,7 +256,7 @@ func (s *Server) registerHarnessCalls() {
 		if a.ID != caller && family(tabRecords(s.tabs.Listed()), a.ID)[caller] {
 			return nil, fmt.Errorf("%s has this session's own tab under it, which would move too", s.calledTab(a.ID))
 		}
-		said, err := s.moveTab(a.ID, a.Project)
+		said, err := s.moveTab(a.ID, a.Project, s.agentTab(from))
 		if err == nil {
 			s.acted(caller, a.ID, "moved", "")
 		}
@@ -1039,8 +1039,9 @@ func (s *Server) moveRefused(id, project string) error {
 // ordinary session under that main agent, its own sessions staying under
 // it. Moved to the top level it is no one's main agent and loses key main.
 // Project.Main follows on both sides. An archived target is refused, and a
-// project left with no sessions is archived.
-func (s *Server) moveTab(id, project string) (any, error) {
+// project left with no sessions is archived. by is the tab of the agent that
+// asked, "" for the user.
+func (s *Server) moveTab(id, project, by string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
 	if err := s.moveRefused(id, project); err != nil {
@@ -1083,7 +1084,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 			repos[pid], _, _ = projectRepo(p, list)
 		}
 	}
-	moved := s.tabs.MoveToProject(id, project)
+	moved := s.tabs.MoveToProject(id, project, by)
 	for _, m := range mains {
 		if m.ProjectID != "" && mainIn(s.tabs.Listed(), m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {

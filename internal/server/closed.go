@@ -151,7 +151,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, ClosingAnswers: r.ClosingAnswers,
+		OpenedBy: r.OpenedBy, WhenStuck: r.WhenStuck, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes, ClosingAnswers: r.ClosingAnswers,
 		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent, AgentSession: r.AgentSession,
 		Worktree: r.Worktree, StartNote: r.StartNote,
 	}
@@ -252,7 +252,7 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	return ts.reopen(id, index, focused, false, whereItWas)
+	return ts.reopen(id, index, focused, false, whereItWas, "")
 }
 
 // goneFolder is why a tab isn't reopened by a caller that asks first: its
@@ -369,7 +369,8 @@ func (ts *Tabs) settle(rec store.TabRecord, where openWhere) (_ store.TabRecord,
 
 // reopen is Reopen, with retry for the second try of a Claude whose resume
 // failed, and where for one whose folder has gone.
-func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where openWhere) (Reopened, error) {
+// by is the tab of the agent that asked, "" for the user.
+func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where openWhere, by string) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -451,6 +452,7 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool, where o
 	}
 	rec, _ := ts.restored(c.Record)
 	rec.ID, rec.Order = newID(), 0
+	rec.Reopened, rec.Placed = got.Was, placedBy(by)
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
@@ -640,9 +642,9 @@ func (c *client) reopen(m protocol.Message) {
 		where = whereInMain // a window of another build
 	}
 	if m.Session != "" {
-		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), where)
+		got, err = c.srv.tabs.reopenConversation(m.Session, c.onNow(), where, "")
 	} else {
-		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, where)
+		got, err = c.srv.tabs.reopen(m.Tab, m.Index, c.onNow(), false, where, "")
 	}
 	var gone *goneFolder
 	switch {
@@ -724,7 +726,7 @@ func (s *Server) reopenFor(from store.TabRecord, pid int, a reopenArgs) (map[str
 	if err != nil {
 		return nil, err
 	}
-	got, err := s.tabs.Reopen(id, 0, s.lookTab(from.ID))
+	got, err := s.tabs.reopen(id, 0, s.lookTab(from.ID), false, whereItWas, s.agentTab(from))
 	if err != nil {
 		return nil, err
 	}
@@ -886,4 +888,20 @@ func tildePath(path, home string) string {
 		return "~" + path[len(home):]
 	}
 	return path
+}
+
+// placedBy is agent tab by having opened a tab now, nil for the user.
+func placedBy(by string) *store.Placed {
+	if by == "" {
+		return nil
+	}
+	return &store.Placed{How: store.PlacedStarted, By: by, At: time.Now().UnixMilli()}
+}
+
+// agentTab is the tab of the agent r's call is from, "" for the user in a shell.
+func (s *Server) agentTab(r store.TabRecord) string {
+	if !holdsAgent(r) {
+		return ""
+	}
+	return s.lookTab(r.ID)
 }

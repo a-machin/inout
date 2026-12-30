@@ -235,7 +235,7 @@ func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, y, _ := threeTabs(t, ts, dir) // after srv.work, which the event loop reads
-	ts.MoveToProject(y, "ab-800")
+	ts.MoveToProject(y, "ab-800", "")
 	c := windowOn(t, srv, x)
 	all, _ := c.askTab("q", "", "fake.all")
 	ask := func(from string, n int) map[string]any {

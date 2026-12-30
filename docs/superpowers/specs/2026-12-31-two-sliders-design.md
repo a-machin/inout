@@ -1,0 +1,64 @@
+# How much a session decides, and how it tells you when it's stuck
+
+This document outlines a small screen with two sliders, and the row in the Session block that leads to it. It follows on from the card about a stuck session (2026-12-31-stuck-card-design.md).
+
+## Why
+
+How much a session decides by itself is already a setting of the Decisions plugin, changed with `t` on a project's row in a list few people open, with nothing said about what each step means. How it tells the user it's stuck is a setting of InOut's. They're two halves of one question, so they go on one screen, one click from the session.
+
+## What the user sees
+
+One row in the Session block, always there for an agent's session:
+
+    Decides: the easy ones · Tells you: card
+
+A click on it, `d` when the block has the keys, "How much this session decides" in the palette, or the row in the project's settings opens the screen:
+
+    ╭ Just Glaze list ──────────────────────────────────── tab the whole project ╮
+    │ › What it decides without you · its own · u use the project's              │
+    │   ○ ────── ● ──────────── ○ ────────────────────────── ○                   │
+    │   Nothing  The easy ones  All but what's hard to undo  Everything it can   │
+    │   It settles what's easy to undo, such as a file's name. It asks about     │
+    │   what changes the outcome, such as what a page shows.                     │
+    │                                                                            │
+    │   When it's stuck on you · from Settings                                   │
+    │   ○ ─────────── ● ────────────── ○                                         │
+    │   Notification  Card that stays  Popup box                                 │
+    │   A card stays at the top left until you answer or dismiss it.             │
+    ╰────────────────────────────────────────────────────────────────────────────╯
+
+`←` `→` move a slider and change it at once, `↑` `↓` go between them, `tab` goes between this session and its project, `u` puts it back on what it follows, `esc` closes. The mouse picks a stop. The screen keeps its size as a slider moves.
+
+At "Everything it can" the line under it says it still asks before anything leaves the Mac: a push, a pull request, a deploy or a message to somebody.
+
+## Whose values they are
+
+| | Project's | One session's own | Default |
+|---|---|---|---|
+| What it decides | the Decisions plugin | the Decisions plugin | the plugin's |
+| When it's stuck | the project's settings, `whenStuck` | the tab's record | `whenStuck` in Settings |
+
+The plugin is the only writer of the first. InOut asks it for a change (`decides/set`) and shows the new value once the plugin says it (`decides/steps`), so `t` in the plugin's list and the slider always show the same. The shape is in the forum, p213 and p661.
+
+With no plugin, one that's off, or one that never sends `decides/steps`, the first slider says so and the second works.
+
+## The popup box
+
+`box` is a third value of `whenStuck`. It's a box like InOut's own questions, with `g` to go to the session and `x` to leave it for later, which dismisses it as the card's `x` does. It opens once the user has typed nothing for 5 seconds, and takes no key until they've left the keys alone for a second, as InOut's own questions do (the brief said half a second; these are the waits every box here has). Until it's up, the card shows in its place.
+
+## What an agent can do
+
+Nothing without a yes. With the settings call an agent can ask to change `whenStuck` or `decides`, for a project, and the user gets InOut's question box, which says what the new stop means. The plugin's own ask, in the decisions pane, stays.
+
+Moving, starting or reopening a session never raises what it may decide. InOut puts `placed` and `reopened` on the tab record it gives plugins, and the plugin works out the step.
+
+## Our calls
+
+- A change applies at once, with no save key, as the rest of Settings does.
+- The row is one row, cut from the right in a narrow column, and goes before the notes do when there's no room. What a session asks still comes first.
+- The harness and main agents have the row too. A shell and an agent with no hooks don't.
+- Focus mode, a dismissed card and the five minutes after the user's own prompt work the same for the box.
+
+## Token use
+
+None. The plugin tells a running session of a changed step in its next prompt, which is on its own list.

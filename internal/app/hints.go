@@ -489,8 +489,7 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 	}
 	if h.Press != "" {
 		if m.mode == modeConfirm && m.confirm.asked != "" {
-			m.answerAsk(h.Press) // as on its box
-			return nil
+			return m.answerAsk(h.Press) // as on its box
 		}
 		return m.pressHint(h.Press)
 	}

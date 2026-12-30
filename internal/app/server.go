@@ -226,6 +226,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeDecides:
+		m.decides = msg.Decides
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeProjectSet:

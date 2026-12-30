@@ -312,6 +312,9 @@ func answersWidth(all []confirmAnswer) int {
 
 // answers is all c's answers, y first.
 func (c *confirmation) answers() []confirmAnswer {
+	if c.stuck != "" {
+		return []confirmAnswer{{"g", "g", c.yesLabel}, {"x", "x / esc", c.noLabel}}
+	}
 	all := []confirmAnswer{{"y", "y", c.yesLabel}}
 	if c.mainLabel != "" {
 		all = append(all, confirmAnswer{"m", "m", c.mainLabel})
@@ -356,6 +359,9 @@ func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
 // answers, y and m only once all of it can be read, and v when there's more to it.
 func (m *Model) confirmHints() []Hint {
 	c := m.confirm
+	if c.stuck != "" {
+		return []Hint{{Key: "g", Label: c.yesLabel, Press: "g"}, {Key: "x/esc", Label: c.noLabel, Press: "x"}}
+	}
 	out := []Hint{{Key: "n/esc", Label: c.noLabel, Press: "n"}}
 	if c.mainLabel != "" && !m.askCut() {
 		out = slices.Insert(out, 0, Hint{Key: "m", Label: c.mainLabel, Press: "m"})

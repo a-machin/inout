@@ -372,6 +372,8 @@ func (s *Server) askBudgetChange(ask asker, p work.Project, name string, text *s
 			return nil
 		}
 		finish = how != "now"
+	case strings.EqualFold(name, whenStuckName):
+		return s.askWhenStuck(ask, p, text, raw)
 	default:
 		return nil
 	}

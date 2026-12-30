@@ -387,6 +387,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 		c.srv.sendProjectSettingsTo(c)
+		c.srv.sendDecides([]*client{c})
 		c.srv.sendAsksTo(c)
 		c.srv.sendAwayTo(c)
 		c.srv.sendFinishTo(c)
@@ -602,6 +603,16 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeStuckDismiss:
 		c.srv.used(c)
 		c.srv.dismissStuck(m.Tab, m.Name)
+	case protocol.TypeWhenStuck:
+		c.srv.used(c)
+		if err := c.srv.setWhenStuck(m.Tab, m.Text); err != nil {
+			c.fail(m.ID, err.Error())
+		}
+	case protocol.TypeDecides:
+		c.srv.used(c)
+		if err := c.srv.askSteps(m.Tab, m.Project, m.Index); err != nil {
+			c.fail(m.ID, err.Error())
+		}
 	case protocol.TypeEndWaits:
 		go c.srv.endedByUser(m.Tab, m.ID) // it writes a file
 	case protocol.TypeImprove:
@@ -1966,7 +1977,7 @@ func (c *client) afterMoves(slow bool, f func()) {
 // asked: one that A has closed since isn't an error.
 func (c *client) moveTab(m protocol.Message, was bool) {
 	delete(c.notMoved, m.Tab)
-	if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
+	if _, err := c.srv.moveTab(m.Tab, m.Project, ""); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
 		if c.notMoved == nil {
 			c.notMoved = map[string]time.Time{}
 		}

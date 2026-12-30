@@ -1,0 +1,227 @@
+package server
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// decidesServer is a server with the Decisions plugin, which has said its steps:
+// project's sessions take the easy ones and the default is nothing.
+func decidesServer(t *testing.T) (srv *Server, ts *Tabs, project, one, msgs string) {
+	t.Helper()
+	dir := setup(t)
+	msgs = installFake(t, decisionsPlugin, []string{"ui.notify", "tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"tab/changed", "tab/opened"}})
+	srv, ts = pluginServer(t)
+	waitPlugin(t, srv, decisionsPlugin, plugin.StateRunning)
+	p, err := srv.work.Create("Recipe app", "", time.Now())
+	must(t, err)
+	one, _ = sessionTab(t, ts, dir, "1B1", claude.Working)
+	inThe(ts, one, p.ID)
+	saySteps(t, srv, map[string]any{"projects": map[string]int{p.ID: 2}, "tabs": map[string]int{}, "default": 1, "kept": map[string]string{}})
+	return srv, ts, p.ID, one, msgs
+}
+
+func saySteps(t *testing.T, srv *Server, steps map[string]any) {
+	t.Helper()
+	if _, err := callAs(t, srv, decisionsPlugin, "decides/steps", steps); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func isDecides(want func(*protocol.Decides) bool) func(protocol.Message) bool {
+	return func(m protocol.Message) bool { return m.Type == protocol.TypeDecides && want(m.Decides) }
+}
+
+// Windows have the steps the plugin last said, one that opens later too, and
+// none once the plugin has gone.
+func TestWindowsAreToldTheSteps(t *testing.T) {
+	srv, _, project, one, _ := decidesServer(t)
+	w := windowOn(t, srv, one)
+	w.next("the steps", isDecides(func(d *protocol.Decides) bool { return d != nil && d.Projects[project] == 2 && d.Default == 1 }))
+	saySteps(t, srv, map[string]any{"projects": map[string]int{project: 9}, "tabs": map[string]int{one: 4}, "default": 1, "kept": map[string]string{one: "moved"}})
+	w.next("the new steps, without the one that isn't a step", isDecides(func(d *protocol.Decides) bool {
+		_, bad := d.Projects[project]
+		return !bad && d.Tabs[one] == 4 && d.Kept[one] == "moved"
+	}))
+	srv.pluginGone(decisionsPlugin)
+	w.next("no steps", isDecides(func(d *protocol.Decides) bool { return d == nil }))
+}
+
+// Only the Decisions plugin says them, and only whole.
+func TestWhoSaysTheSteps(t *testing.T) {
+	srv, _, _, _, _ := decidesServer(t)
+	_, err := callAs(t, srv, "fake", "decides/steps", map[string]any{"default": 4})
+	wantCode(t, err, plugin.CodeRefused, "")
+	_, err = callAs(t, srv, decisionsPlugin, "decides/steps", map[string]any{"default": 5})
+	wantCode(t, err, plugin.CodeBadParams, "")
+	if srv.decides.Default != 1 {
+		t.Errorf("the default is %d", srv.decides.Default)
+	}
+}
+
+// The user's slider asks the plugin, which alone changes anything.
+func TestTheUsersSliderAsksThePlugin(t *testing.T) {
+	srv, _, project, one, msgs := decidesServer(t)
+	w := windowOn(t, srv, one)
+	w.send(protocol.Message{Type: protocol.TypeDecides, Tab: one, Index: 4})
+	w.send(protocol.Message{Type: protocol.TypeDecides, Project: project, Index: 0})
+	w.send(protocol.Message{Type: protocol.TypeDecides, Project: project, Index: 7})
+	w.send(protocol.Message{Type: protocol.TypeDecides, Tab: "nope", Index: 2})
+	w.send(protocol.Message{Type: protocol.TypeDecides, Project: project, Index: 3})
+	eventually(t, 5*time.Second, "decides/set", func() bool { return len(heard(msgs, "decides/set")) >= 3 })
+	got, _ := json.Marshal(heard(msgs, "decides/set"))
+	want := `[{"step":4,"tab":"` + one + `"},{"project":"` + project + `","step":0},{"project":"` + project + `","step":3}]`
+	if string(got) != want {
+		t.Errorf("the plugin heard %s, want %s", got, want)
+	}
+	if srv.decides.Projects[project] != 2 {
+		t.Error("InOut changed the step itself")
+	}
+	srv.pluginGone(decisionsPlugin)
+	if err := srv.askSteps(one, "", 2); err != errNoSteps {
+		t.Errorf("with no plugin it said %v", err)
+	}
+}
+
+// An agent is asked about every change to what sessions decide, up or down, and
+// a no leaves it.
+func TestAnAgentChangingWhatSessionsDecide(t *testing.T) {
+	srv, _, project, one, msgs := decidesServer(t)
+	call := func(args, answer string) (out any, asked []questionArgs, err error) {
+		out, err = srv.settingsCall(one, json.RawMessage(args), func(q questionArgs) (string, error) {
+			asked = append(asked, q)
+			return answer, nil
+		})
+		return out, asked, err
+	}
+	out, asked, err := call(`{"project":"this","name":"decides"}`, askNo)
+	if a, _ := out.(decidesAnswer); err != nil || len(asked) != 0 || a.Decides != 2 || !a.Own {
+		t.Errorf("reading gave %+v, asked %+v, %v", out, asked, err)
+	}
+	for _, args := range []string{`"value":"4"`, `"value":"1"`, `"clear":true`} {
+		if _, asked, err := call(`{"project":"this","name":"decides",`+args+`}`, askNo); err == nil || len(asked) != 1 {
+			t.Errorf("%s asked %+v, %v", args, asked, err)
+		}
+	}
+	for _, args := range []string{`{"project":"this","name":"decides","value":"5"}`, `{"name":"decides","value":"4"}`} {
+		if _, asked, err := call(args, askYes); err == nil || len(asked) != 0 {
+			t.Errorf("%s asked %+v, %v", args, asked, err)
+		}
+	}
+	if n := len(heard(msgs, "decides/set")); n != 0 {
+		t.Fatalf("after only nos the plugin heard %d changes", n)
+	}
+	_, asked, err = call(`{"project":"this","name":"decides","value":"4"}`, askYes)
+	if err != nil || len(asked) != 1 || !strings.Contains(asked[0].Body, "still asks before a push") {
+		t.Fatalf("asked %+v, %v", asked, err)
+	}
+	eventually(t, 5*time.Second, "decides/set", func() bool { return len(heard(msgs, "decides/set")) == 1 })
+	if got := heard(msgs, "decides/set")[0]; got["project"] != project || got["step"] != 4.0 {
+		t.Errorf("the plugin heard %v", got)
+	}
+}
+
+// How a project's sessions say they're stuck is the user's too.
+func TestAnAgentChangingHowAProjectSaysItsStuck(t *testing.T) {
+	srv, _, project, one, _ := decidesServer(t)
+	for _, c := range []struct {
+		answer, want string
+	}{{askNo, ""}, {askYes, "notification"}} {
+		asked := 0
+		_, err := srv.settingsCall(one, json.RawMessage(`{"project":"this","name":"whenStuck","value":"notification"}`), func(questionArgs) (string, error) {
+			asked++
+			return c.answer, nil
+		})
+		got, _ := srv.projectSettings(project).OwnText(whenStuckName)
+		if asked != 1 || got != c.want || (err == nil) != (c.answer == askYes) {
+			t.Errorf("%s: asked %d, it's %q, %v", c.answer, asked, got, err)
+		}
+	}
+}
+
+// A session can have its own way of saying it's stuck, and lose it again.
+func TestASessionsOwnWayOfSayingItsStuck(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	w := windowOn(t, srv, one)
+	own := func(how string) func(protocol.Message) bool {
+		return func(m protocol.Message) bool {
+			return slices.ContainsFunc(m.Tabs, func(tab protocol.TabInfo) bool { return tab.ID == one && tab.WhenStuck == how })
+		}
+	}
+	w.send(protocol.Message{Type: protocol.TypeWhenStuck, Tab: one, Text: "box"})
+	w.next("its own", own("box"))
+	if err := srv.setWhenStuck(one, "shout"); err == nil || ts.Get(one).Record.WhenStuck != "box" {
+		t.Errorf("a made-up one gave %v, it's %q", err, ts.Get(one).Record.WhenStuck)
+	}
+	w.send(protocol.Message{Type: protocol.TypeWhenStuck, Tab: one})
+	w.next("none of its own", own(""))
+}
+
+// The plugin can tell a session an agent moved from one the user did, in the
+// same change as its new project.
+func TestThePluginHearsWhoMovedASession(t *testing.T) {
+	srv, ts, project, one, msgs := decidesServer(t)
+	other, err := srv.work.Create("Till", "", time.Now())
+	must(t, err)
+	latest := func(in string) map[string]any {
+		var got map[string]any
+		eventually(t, 5*time.Second, "tab/changed", func() bool {
+			for _, p := range heard(msgs, "tab/changed") {
+				if r, _ := p["tab"].(map[string]any); tabOf(p) == one && r["projectId"] == in {
+					got = r
+				}
+			}
+			return got != nil && ts.Get(one).Record.ProjectID == in
+		})
+		return got
+	}
+	ts.MoveToProject(one, other.ID, "main-agent")
+	placed, _ := latest(other.ID)["placed"].(map[string]any)
+	if placed["how"] != store.PlacedMoved || placed["by"] != "main-agent" || placed["was"] != project {
+		t.Errorf("placed is %v", placed)
+	}
+	first := ts.Get(one).Record.Placed.At
+	ts.MoveToProject(one, project, "main-agent")
+	if at := ts.Get(one).Record.Placed.At; at <= first {
+		t.Errorf("moved at %d, then at %d", first, at)
+	}
+	ts.MoveToProject(one, other.ID, "")
+	if p := ts.Get(one).Record.Placed; p != nil {
+		t.Errorf("the user moved it, and placed is %+v", p)
+	}
+}
+
+// One brought back says which tab it was.
+func TestABroughtBackTabSaysWhichItWas(t *testing.T) {
+	for _, by := range []string{"", "main-agent"} {
+		_, ts, dir := forumServer(t)
+		ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "was", Name: "zsh", Kind: "shell", Cwd: dir, WhenStuck: "box"}, At: time.Now().Unix()})
+		got, err := ts.reopen("was", 0, "", false, whereItWas, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := got.Tab.Record
+		if r.Reopened != "was" || r.WhenStuck != "box" || (r.Placed != nil) != (by != "") {
+			t.Errorf("by %q it's %+v, placed %+v", by, r, r.Placed)
+		}
+	}
+}
+
+// The Decisions plugin asks tab/get before it takes a step for a tab, so panels
+// and spaces have to stay refused there (TestPluginTabMethods has panels).
+func TestThePluginIsRefusedSpaceTabs(t *testing.T) {
+	srv, ts, _, one, _ := decidesServer(t)
+	space, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: ts.Get(one).Record.Cwd, Argv: ts.shellArgv(), FloatOf: one, Space: "fake.here"}, "", false)
+	must(t, err)
+	_, err = callAs(t, srv, decisionsPlugin, "tab/get", map[string]any{"tab": space.Record.ID})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}

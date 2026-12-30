@@ -493,6 +493,7 @@ The first twelve are about the plugin's own commands, panels, popups, lists, inp
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped. `dropped`: Claude didn't take them, so they can be queued again) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
 | `tokenUse/changed` | `tokenUse` (`low` or `high`) | none |
+| `decides/set` | `project` or `tab` (one of them), `step` (1 to 4, or 0 for the project's or the default again) | none |
 | `theme/changed` | `theme` (every colour, as in `initialize`), `light` (true for dark words on a light background) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
@@ -522,6 +523,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
 | `tab/attention` | `tab`, `text` (empty clears), `mark` (optional: one character for its row, `◇` when left out), `about` (optional: what the tab's session can't go on without, oldest first, each an `id` and a `title`. A card says so until the person dismisses it. An `id` is the same for the same thing and never used again, and the list can change while `text` stays) | `null` | `ui.notify` |
+| `decides/steps` | `projects` and `tabs` (each a map of an id to its own step), `default` (the step of the rest), `kept` (a map of a tab's id to `moved` or `started`, for one whose step was kept because an agent put it where it is). All of it each time. Steps are 1 (decides nothing) to 4 (everything it can). Only the Decisions plugin may | `null` | `ui.notify` |
 | `strip/say` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it), `visible` (optional: as a prompt) | `{"queued": true, "watching": false}`. `queued` is `false` when Claude had it already, and `watching` is `true` when InOut's mod in that session has it | `claude.deliver` |
 | `claude/takeBack` | `tab`, `id` | `{"takenBack": true, "given": false}` | `claude.deliver` |
@@ -552,6 +554,10 @@ Events come in the order they happen for each tab, with no promise of order betw
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
 A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `asked`, `shown` and `spaces`.
+
+`placed` and `reopened` are an addition at API level 1 too. `placed` says an agent put the tab in its project, and is left out when the person did: `how` (`moved` or `started`), `by` (the agent's tab), `was` (the project it was moved from) and `at` (in milliseconds). It comes in the same `tab/changed` as the new `projectId`. `reopened` is the id of the closed tab this one was brought back from.
+
+InOut sends `decides/set` only when the person moved the slider or said yes to an agent asking. The plugin keeps the step and says it again with `decides/steps`, which is what the slider shows.
 
 `projectId`, `projectName`, `repo`, `role` and `key` are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
@@ -597,6 +603,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `claude/undelivered` | notification about its own | none |
 | `settings/changed` | notification about its own | none |
 | `tokenUse/changed` | notification about its own | none |
+| `decides/set` | notification about its own | none |
 | `theme/changed` | event | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |
@@ -623,6 +630,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/decorate` | method | `tabs.decorate` |
 | `toast/show` | method | `ui.notify` |
 | `tab/flag` | method | `ui.notify` |
+| `decides/steps` | method | `ui.notify` |
 | `tab/attention` | method | `ui.notify` |
 | `strip/say` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
