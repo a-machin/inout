@@ -478,6 +478,8 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	rulesMu      sync.Mutex
+	rules        map[string]rulesTold                  // by tab id (see rulesFor)
 	watchers     watchers                              // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	watchersBack time.Time                             // until then hooks leave visible deliveries to the watchers (see handOver)
 	mayStream    func(conn net.Conn, tab string) error // stands in for streamsTo's check in tests
@@ -698,6 +700,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		done:           make(chan struct{}),
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
+		rules:          map[string]rulesTold{},
 		calls:          map[string]callHandler{},
 		callsBy:        map[string]func(string, int, json.RawMessage) (any, error){},
 		slowCall:       slowCall,

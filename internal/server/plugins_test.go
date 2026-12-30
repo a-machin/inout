@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -2315,6 +2316,35 @@ func TestPluginInstructions(t *testing.T) {
 	}
 	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
+	}
+
+	// A Claude InOut started is given them by its SessionStart hook, so once is
+	// enough, but only when that hook is there.
+	file := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", file)
+	cl, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(id string) string {
+		t.Helper()
+		data, fail := rawCall(t, srv, "plugin-instructions", id, nil)
+		if fail != "" {
+			t.Fatalf("plugin-instructions: %s", fail)
+		}
+		return string(data)
+	}
+	if got := ask(cl.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with no hook, a Claude tab got %s", got)
+	}
+	if _, err := claudewire.UpdateSettings(file, `"/opt/x/inout" hook`, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(cl.Record.ID); got != `{"text":""}` {
+		t.Errorf("with the hook, a Claude tab got %s", got)
+	}
+	if got := ask(c.Record.ID); !strings.Contains(got, "Ask before you add.") {
+		t.Errorf("with the hook, a shell tab got %s", got)
 	}
 }
 

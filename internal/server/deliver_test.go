@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/claudewire"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -368,7 +371,84 @@ func TestHookSessionStartStartsWithInstructions(t *testing.T) {
 	if a := hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Source: "clear"}); a.Context != rules+"\n\nOn decision 3: yes" {
 		t.Errorf("with text delivered, context %q", a.Context)
 	}
+	if _, fail := rawCall(t, srv, "rules-given", id, map[string]any{"session": "s1"}); fail != "" {
+		t.Fatal(fail)
+	}
 	if a := hookReply(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}); a.Context != "" {
 		t.Errorf("a prompt's context %q", a.Context)
+	}
+}
+
+// The plugins' instructions are offered until a hook says it printed them, as
+// one that gave up waiting has told Claude nothing.
+func TestInstructionsAreOfferedUntilPrinted(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.read", "claude.deliver"}, []string{"startup"}, map[string]any{})
+	giveInstructions(t, "fake", "Ask before you add.")
+	file := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("CLAUDE_SETTINGS_FILE", file)
+	if _, err := claudewire.UpdateSettings(file, `"/opt/x/inout" hook`, false, false); err != nil {
+		t.Fatal(err)
+	}
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	const rules = "## Fake\n\nAsk before you add."
+
+	// Each step is a hook of a session, "mcp" for the MCP server asking, or
+	// "printed" for the hook saying so. A hook ending in + is given the text.
+	for name, steps := range map[string][]string{
+		"the start printed them":               {"SessionStart s1+", "printed s1", "mcp", "UserPromptSubmit s1", "PostToolUse s1"},
+		"the start gave up waiting":            {"SessionStart s1+", "mcp", "UserPromptSubmit s1+", "printed s1", "UserPromptSubmit s1"},
+		"the start never got here":             {"mcp", "UserPromptSubmit s1+", "printed s1", "PostToolUse s1"},
+		"the prompt came before the MCP asked": {"UserPromptSubmit s1", "mcp", "PostToolUse s1+", "printed s1", "UserPromptSubmit s1"},
+		"the prompt gave up too":               {"mcp", "UserPromptSubmit s1+", "PostToolUse s1+", "printed s1", "PostToolUse s1"},
+		"a missed start after /clear":          {"SessionStart s1+", "printed s1", "UserPromptSubmit s2+", "printed s2", "UserPromptSubmit s2"},
+		"a compaction whose hook gave up":      {"SessionStart s1+", "printed s1", "SessionStart s1+", "PostToolUse s1+", "printed s1", "PostToolUse s1"},
+		"a late word about the session before": {"SessionStart s1+", "SessionStart s2+", "printed s1", "UserPromptSubmit s2+"},
+		"a hook that never says":               {"SessionStart s1+", "PostToolUse s1+", "PostToolUse s1+", "PostToolUse s1", "UserPromptSubmit s1"},
+		"InOut couldn't be reached at all":     {"late", "UserPromptSubmit s1+", "printed s1", "UserPromptSubmit s1"},
+		"only the MCP server got no answer":    {"SessionStart s1+", "printed s1", "late", "UserPromptSubmit s1"},
+		"a tab from before InOut restarted":    {"UserPromptSubmit s1", "PostToolUse s1"},
+	} {
+		tab, err := ts.New("claude", dir, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, pid := tab.Record.ID, tab.Term.ProgramPID()
+		for i, step := range steps {
+			step, given := strings.CutSuffix(step, "+")
+			what, session, _ := strings.Cut(step, " ")
+			switch what {
+			case "mcp":
+				if data, _ := rawCall(t, srv, "plugin-instructions", id, nil); string(data) != `{"text":""}` {
+					t.Fatalf("%s: the MCP server was given %s", name, data)
+				}
+			case "late":
+				if data, _ := rawCall(t, srv, "plugin-instructions", id, map[string]any{"late": true}); string(data) != `{"text":""}` {
+					t.Fatalf("%s: the MCP server was given %s", name, data)
+				}
+			case "printed":
+				if _, fail := rawCall(t, srv, "rules-given", id, map[string]any{"session": session}); fail != "" {
+					t.Fatalf("%s: %s", name, fail)
+				}
+			default:
+				a := hookReply(t, srv, id, pid, claude.Event{Name: what, SessionID: session})
+				if (a.Context == rules) != given || a.Rules != given {
+					t.Errorf("%s, step %d (%s): context %q, rules %v", name, i+1, step, a.Context, a.Rules)
+				}
+			}
+		}
+	}
+}
+
+// A main agent's note takes back a line of the instructions by its words.
+func TestMainAgentNoteQuotesTheInstructions(t *testing.T) {
+	const words = "Leave alone tabs you didn't open"
+	src, err := os.ReadFile("../mcp/instructions.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), words) || !strings.Contains(mainAgentNote, `"`+words+`"`) {
+		t.Errorf("the note and the instructions don't both say %q", words)
 	}
 }

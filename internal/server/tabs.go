@@ -436,7 +436,7 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 		rec.Argv = slices.Clone(argv)
 		rec = asClaude(rec)
 	default:
-		return rec, fmt.Errorf("unknown kind of tab %q", kind)
+		return rec, fmt.Errorf("unknown kind of tab %q: it's claude, shell, command or agent", kind)
 	}
 	return rec, nil
 }

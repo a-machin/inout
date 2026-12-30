@@ -32,6 +32,11 @@ const (
 // Columns are the board's columns, left to right.
 var Columns = []string{Todo, Doing, Done}
 
+// UnknownColumn is what a column that isn't one of Columns gets.
+func UnknownColumn(name string) error {
+	return fmt.Errorf("unknown column %q: it's todo, doing or done", name)
+}
+
 // ErrNoCard is what Update and Delete give for an id that isn't on the board.
 var ErrNoCard = errors.New("no such card")
 
@@ -169,7 +174,7 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 		c.Column = Todo
 	}
 	if !validColumn(c.Column) {
-		return Card{}, fmt.Errorf("unknown column %q", c.Column)
+		return Card{}, UnknownColumn(c.Column)
 	}
 	c.Title = oneLine(c.Title)
 	if c.Title == "" {
@@ -216,7 +221,7 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 	toTodo := false
 	if ch.Column != nil {
 		if !validColumn(*ch.Column) {
-			return Card{}, fmt.Errorf("unknown column %q", *ch.Column)
+			return Card{}, UnknownColumn(*ch.Column)
 		}
 		if *ch.Column != c.Column {
 			toTodo = *ch.Column == Todo
