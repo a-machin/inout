@@ -72,7 +72,11 @@ func (u Setup) Rows() []Row {
 				g = k.Group
 			}
 		}
-		add(g, Action(c.ID), c.Label, "From the "+c.Plugin+" plugin.", "")
+		w, ok := commandWords[c.ID]
+		if !ok {
+			w.about = "From the " + c.Plugin + " plugin."
+		}
+		add(g, Action(c.ID), c.Label, w.about, w.find)
 	}
 	names := slices.Clone(u.Written)
 	for name := range set {
@@ -98,6 +102,20 @@ func signs(k string) string {
 
 // words is what an action does, in a sentence, and more words that find it.
 type words struct{ about, find string }
+
+// commandWords are the words for the commands of the plugins InOut comes with.
+// Another plugin's can only be said to be its own.
+var commandWords = map[string]words{
+	"improvements.show": {"Shows the changes the weekly look back suggests to your instruction files, to accept or reject.", "weekly review"},
+	"links.show":        {"Lists the links in this session, to open or pin one.", "urls web"},
+	"notes.picker":      {"Lists your notes, to open one.", "find search"},
+	"notes.line":        {"Adds a line you type to this tab's notes.", "write jot"},
+	"notes.selection":   {"Adds the text you've selected to this tab's notes.", "copy"},
+	"notes.ask":         {"Asks a Claude a quick question, in a tab of its own that closes by itself.", "quick chat"},
+	"notes.asks":        {"Lists the quick questions you've asked, with their answers.", "answers"},
+	"notes.keep":        {"Stops the tab of this quick question closing by itself.", "stay open"},
+	"notes.refresh":     {"Writes this session's summary again now.", "summary update"},
+}
 
 var actionWords = map[Action]words{
 	TopHarness:    {"Drops down the main harness, the session that looks after all your projects.", "main agent top"},
@@ -177,7 +195,7 @@ var actionWords = map[Action]words{
 	ArrangePanes: {"Resizes, swaps or takes out the panes of a split.", "size move"},
 	ToggleMotion: {"Turns animation on or off.", "moving"},
 	ToggleTheme:  {"Changes between light and dark.", "colours mode"},
-	ChangeLayout: {"Changes how the window is laid out.", "columns"},
+	ChangeLayout: {"Makes the projects column a narrow strip, or wide again.", "columns"},
 	Themes:       {"Lists the themes, to pick or change one.", "colours look"},
 
 	ReloadSettings: {"Reads settings.json again, after you've changed it by hand.", "file refresh"},

@@ -213,7 +213,8 @@ func (p *plugin) kindOf(id string) record.Kind {
 
 // update is one run of the record, on the scheduler's goroutine: written,
 // the tab's label, its flag and the picker follow it. A failure is only
-// logged; no turn in the transcript, or shutting down, isn't one.
+// logged, unless the user asked for the run: then the strip says so. No turn in
+// the transcript, or shutting down, isn't one.
 func (p *plugin) update(j record.Job) error {
 	p.recMu.Lock()
 	if p.ending {
@@ -252,6 +253,13 @@ func (p *plugin) update(j record.Job) error {
 		p.after(j.Tab, v)
 	}
 	p.doneRefreshing(j.Tab)
+	if j.Asked && err != nil && p.ctx.Err() == nil { // whoever asked is waiting for it
+		if errors.Is(err, record.ErrNoTurn) {
+			p.say(j.Tab, "Nothing to summarise yet: this session hasn't been asked anything")
+		} else {
+			p.say(j.Tab, "The summary wasn't written: "+err.Error())
+		}
+	}
 	return err
 }
 

@@ -457,6 +457,32 @@ func TestRefreshRunsNow(t *testing.T) {
 	}
 }
 
+// Whoever asked for a summary is told when there won't be one: the window has
+// said it's coming.
+func TestAnAskedSummaryThatFailsSaysSo(t *testing.T) {
+	project, home := t.TempDir(), t.TempDir()
+	settings, _ := fakeClaude(t, "")
+	t.Setenv("FAKE_EXIT", "1")
+	t.Setenv("FAKE_STDERR", "Not logged in")
+	t.Setenv("HOME", home)
+	kept := filepath.Join(home, ".claude", "projects", "-work")
+	os.MkdirAll(kept, 0o755)
+	b, _ := os.ReadFile(transcript(t))
+	os.WriteFile(filepath.Join(kept, "sess-1.jsonl"), b, 0o644)
+	os.WriteFile(filepath.Join(kept, "sess-2.jsonl"), []byte(`{"type":"assistant","message":{}}`+"\n"), 0o644)
+	h := startHostWith(t, settings,
+		fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project, Session: "sess-1"},
+		fakeTab{ID: "t2", Name: "not asked yet", Cwd: project, Project: project, Session: "sess-2"})
+	h.wait("the picker's rows", "list/set", nil)
+	for tab, want := range map[string]string{
+		"t1": "The summary wasn't written: claude failed: Not logged in",
+		"t2": "Nothing to summarise yet: this session hasn't been asked anything",
+	} {
+		h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": tab, "window": "w1"})
+		h.wait("the strip to say why", "strip/say", func(p map[string]any) bool { return p["tab"] == tab && p["text"] == want })
+	}
+}
+
 func TestShutdownDuringRun(t *testing.T) {
 	project := t.TempDir()
 	settings, logs := fakeClaude(t, "")
