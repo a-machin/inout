@@ -14,6 +14,7 @@
 │         │ New session, pick the agent                                                                 ^b C │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs you                                                                         ^⇧g │         │
+│         │ Set a usage budget                                                                               │         │
 │         │ Back to where you were                                                                      ^b G │         │
 │         │ Session decisions                                                                           ^b i │         │
 │         │ Toggle motion                                                                                    │         │
@@ -22,7 +23,6 @@
 │         │ Switch project                                                                              ^b o │         │
 │         │ Last project                                                                             ^b ⇧tab │         │
 │         │ Move tab to project                                                                         ^b m │         │
-│         │ Forum                                                                                       ^b f │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
