@@ -6,17 +6,17 @@ Ash's yes had two conditions.
 
 **"Doesn't cost too much tokens": it costs none.** Token use: none unasked, on low and high alike. It's worked out from git and from the test runs `scripts/test` already keeps. No model is called, nothing is typed into a session, no hook says more and there's no new tool.
 
-**"As long as it is accurate": a session is never shown further on than what's been seen.** The limit is 0 wrong in `TestNeverFurtherThanTheEvidence`, which runs made-up histories in real git repos and compares each step with the truth. Being shown too early is allowed, and the test says how often. What it can't see is under Known limits.
+**"As long as it is accurate": a session is never shown further on than what's been seen.** The limit is 0 wrong in `TestNeverFurtherThanTheEvidence`, which runs made-up histories in real git repos and compares each step with the truth. The histories have edits, specs, commits, amends, rebases, merges both ways, stacked and new branches, and passing and failing runs. `TestNoFailureIsForgotten` does the same for runs of tests, in any order, on several trees, with and without `-race`. Being shown too early is allowed, and the test says how often. What it can't see is under Known limits.
 
 ## The stages
 
 | Row | Session block | What has to be true |
 |---|---|---|
-| `plan` | Planning | No file changed in the worktree, or only `.md` files (a spec, a plan) |
+| `plan` | Planning | No file changed for this piece of work, or only `.md` files (a spec, a plan) |
 | `build` | Building | A file changed, and no test run on the files as they are now |
 | `test` | Testing | Tests ran on exactly these files, and some failed or not everything is committed |
 | `passed` | Passed | The tests it ran passed on exactly what's committed |
-| `batch` | In a batch | Everything is committed, and is in a `batch-` branch |
+| `batch` | In a batch | Everything is committed, and is in a batch (`batch-6`, `batch-13b`; not `batch-6-settings`) |
 | `in` | In main | Everything is committed, and is in main |
 
 It goes backwards by itself, as nothing is remembered but the last test run: each look works the stage out again. An edit after a pass is `build`, and a failing run after `passed` is `test`.
@@ -27,11 +27,15 @@ It goes backwards by itself, as nothing is remembered but the last test run: eac
 
 **That the tests were of these files.** `scripts/testkeep` works out a git tree (git's own fingerprint of every file) before and after the run, and sends it to InOut with how many tests ran and failed. After a commit, the commit's own tree has to be that one. So an edit made any way at all, by a tool, `sed`, an editor or a merge, stops the pass from counting. When the files changed during the run, nothing is sent.
 
-**That nothing is still failing.** A run of one test can pass while another still fails on the same files. testkeep keeps the names of what fails on a tree, and a test comes off that list only by passing. So a pass elsewhere doesn't hide a failure.
+**That nothing is still failing.** A run of one test can pass while another still fails on the same files. testkeep keeps what fails for each worktree, tree and set of flags, for the last 50 trees. A test comes off that list only by passing with the flags it failed with, so a pass without `-race` doesn't hide a race. A package that didn't build, or stopped outside a test, is kept the same way. A run that was stopped still counts what had failed by then. In a full run, which is three runs of go test, a pass is only said at the end.
 
-**That a session did something.** Its worktree has changes, or git's log of that worktree (the reflog) has a commit made there. Commits that came with a merge or with the branch it was cut from don't count.
+**Whose run it was.** Every session in the worktree gets the result, so a failure a reviewer sees there counts too.
 
-**That it's in.** Its last commit and everything the worktree is on are in main (or master), here or on origin as last fetched.
+**That a session did something.** Its worktree has changes, or git's log of that worktree (the reflog) has a commit made there. Commits that came with a merge, with the branch it was cut from or with a rebase of that branch don't count.
+
+**Which piece of work.** Once its commits are in a batch or main, only newer work counts. So a spec for the next piece is `plan` again, and so is a new branch with nothing done on it.
+
+**That it's in.** Everything the worktree is on is in main (or master), here or on origin as last fetched, its last commit was made since the session began, and nothing has been put back since.
 
 ## Which sessions have one
 
@@ -41,9 +45,9 @@ In the main checkout there's none: what's changed there may be Ash's or another 
 
 ## When it looks
 
-In the background in the server, never while a window draws or takes a key: within 2 seconds of an edit, a shell command, a turn ending or a test run in that tab, at most every 5 seconds for each tab, one tab at a time. While a window is open each tab is also looked at every minute, for edits and merges made elsewhere.
+In the background in the server, never while a window draws or takes a key: within 7 seconds of an edit, a shell command, a turn ending or a test run in that tab (a check every 2 seconds, and 5 between two looks at a tab), one tab at a time. While a window is open each tab is also looked at every minute, for edits and merges made elsewhere.
 
-Limits: under 150 ms a look in this repo, and under 2% of one processor with 20 sessions that are doing nothing.
+Limits: under 150 ms a look in this repo, and under 2% of one processor with 20 sessions that are doing nothing. A test run may take 0.5 s longer in all, broken-before's limit, for the tree before it and after it.
 
 ## Our picks
 
@@ -57,6 +61,9 @@ Limits: under 150 ms a look in this repo, and under 2% of one processor with 20 
 ## Known limits
 
 - Edits and merges made outside the session show at the next look, up to a minute later.
+- `in` and `batch` say its commits are in that branch. If the merge is reverted there, they still say so.
+- An edit made and undone again while tests run isn't seen. Nor is work that's in a stash.
+- Tests run without InOut around them, or with `go test` itself, aren't known of.
 - A squash merge isn't seen: the session stays at `passed` or `build`. So is a merge made on a git host until it's fetched.
 - A session started in the main checkout that moves to a worktree itself has no stage, as InOut knows the folder it started in.
 - `passed` doesn't say the right tests were run, only that those that ran passed.

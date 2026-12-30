@@ -640,11 +640,11 @@ Before the state, a session with a git worktree of its own has a dim word for ho
 
 | Word | Means |
 | --- | --- |
-| `plan` | No file has changed in its worktree, or only `.md` files |
+| `plan` | No file has changed for this piece of work, or only `.md` files |
 | `build` | A file has changed since its last tests, or no test run has been seen |
 | `test` | Tests ran on exactly these files, and some fail or not everything is committed |
 | `passed` | The tests it ran passed on exactly what's committed. It may have run only a few: the Session block says how many |
-| `batch` | Everything is committed and in a `batch-` branch |
+| `batch` | Everything is committed and in a batch (`batch-6`) |
 | `in` | Everything is committed and in main |
 
 InOut works it out from git and from `scripts/test` in repos that have it, so it uses none of your plan. An edit after the tests takes it back to `build`. A main agent, a reviewer or planner, a session in the repo's main folder and two sessions sharing a worktree have no word. A squash merge isn't seen. Changes made outside the session can take a minute to show.
