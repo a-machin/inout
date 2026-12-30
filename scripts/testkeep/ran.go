@@ -62,6 +62,12 @@ func failuresFile(store, root string) string {
 	return filepath.Join(store, "failing", fmt.Sprintf("%x.json", sha256.Sum256([]byte(root))))
 }
 
+// restartWait is how long a failure is tried again for while InOut doesn't take it.
+const restartWait = 10 * time.Second
+
+// goneWait is how long of that is given to one whose socket isn't there.
+const goneWait = 3 * time.Second
+
 // stillFailing adds what failed in this run to what was failing on the same
 // tree and takes off what passed with the same flags. So a run of one test that
 // passes doesn't hide another that failed, or the same one with -race. With
@@ -186,6 +192,10 @@ func flagsOf(args []string) (flags, picked string) {
 // after are the tree when the run started and when it ended.
 func (r runner) told(store, root, before, after string, o outcomes, line string, s *summary) {
 	path := failuresFile(store, root)
+	if before == "" && after != "" { // it can count against the files, and never for them
+		s.Changed = true
+		before = after
+	}
 	if before == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		s.Changed = true
 		o.tell(line, nil)
@@ -210,7 +220,7 @@ func (r runner) told(store, root, before, after string, o outcomes, line string,
 		s.Ran += len(p.Pass) + len(p.Fail)
 	}
 	now := time.Now()
-	left := stillFailing(path, before, o, before != after || o.cut, now)
+	left := stillFailing(path, before, o, before != after || o.cut || s.Changed, now)
 	if before != after && after != "" { // which of the two failed isn't known
 		stillFailing(path, after, o, true, now)
 	}
@@ -237,9 +247,12 @@ func (o outcomes) tell(line string, run *stage.Run) {
 	}
 	// A failure is worth another try while InOut restarts, as until it's told the
 	// pass before it stands.
-	for range 3 {
+	for until := time.Now().Add(restartWait); time.Now().Before(until); {
 		if tell(os.Getenv("INOUT_SOCKET"), os.Getenv("INOUT_TAB_ID"), args) || run == nil || run.Failing == 0 && !run.Broke {
 			return
+		}
+		if _, err := os.Stat(os.Getenv("INOUT_SOCKET")); err != nil && time.Until(until) < restartWait-goneWait {
+			return // it's closed, not restarting
 		}
 		time.Sleep(time.Second)
 	}

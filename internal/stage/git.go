@@ -205,6 +205,13 @@ func (l *Looker) Look(ctx context.Context, root string, since time.Time, tested 
 	if err != nil {
 		return Facts{}, err
 	}
+	// Committed to since head was read, before began was. The reflog alone can
+	// be behind, as when a fetch moved the branch.
+	if made.tip != head {
+		if now, err := git(ctx, root, nil, "rev-parse", "HEAD"); err != nil || now != head {
+			return Facts{}, errors.Join(ErrMoved, err)
+		}
+	}
 	if len(made.commits) > 0 {
 		if err := f.committed(ctx, l, root, head, since, made, files); err != nil {
 			return Facts{}, err
@@ -363,11 +370,12 @@ const ownMost = 200
 
 // log is what a worktree's reflog says was made there on the branch it's on now:
 // its commits, oldest first, when the first and last were made (unix seconds),
-// and whether its files were put back since the last, as git stash does.
+// whether its files were put back since the last, as git stash does, and tip.
 type log struct {
 	commits      []string
 	oldest, last int64
 	back         bool
+	tip          string // the commit the worktree went to last
 }
 
 // readLog reads the reflog of the worktree with git folder gitDir. Commits that
@@ -381,10 +389,22 @@ func readLog(gitDir string) (log, error) {
 	if err != nil {
 		return log{}, err
 	}
+	tip := ""
 	branch := "" // where it began, which is only named when it leaves
 	logs := map[string]*log{"": {}}
 	subjects := map[string]string{} // of the commits made here: the branch each was made on
 	tips := map[string]string{}     // the commit each branch was left on
+	named := func(name string) { // where it began is name
+		if branch != "" || logs[name] != nil {
+			return
+		}
+		logs[name] = logs[""]
+		for subject, on := range subjects {
+			if on == "" {
+				subjects[subject] = name
+			}
+		}
+	}
 	for line := range bytes.Lines(data) {
 		who, what, _ := strings.Cut(strings.TrimSpace(string(line)), "\t")
 		fields := strings.Fields(who)
@@ -395,6 +415,7 @@ func readLog(gitDir string) (log, error) {
 		if err != nil {
 			continue
 		}
+		tip = fields[1]
 		on := branch
 		how, subject, _ := strings.Cut(what, ": ")
 		switch how {
@@ -410,20 +431,24 @@ func readLog(gitDir string) (log, error) {
 			on = made
 		case "checkout": // "moving from login-page to next-page"
 			from, to, _ := strings.Cut(strings.TrimPrefix(subject, "moving from "), " to ")
-			if branch == "" && logs[from] == nil {
-				logs[from] = logs[""]
-				for s, b := range subjects {
-					if b == "" {
-						subjects[s] = from
-					}
-				}
-			}
+			named(from)
 			tips[from] = fields[0]
 			// One that isn't where it was left was made again, or moved.
 			if tip, ok := tips[to]; logs[to] == nil || ok && tip != fields[1] {
 				logs[to] = &log{}
 			}
 			branch = to
+			continue
+		case "rebase (finish)":
+			// "returning to refs/heads/next-page", which git rebase main next-page
+			// takes it to from another.
+			if to, ok := strings.CutPrefix(subject, "returning to refs/heads/"); ok {
+				named(to)
+				if logs[to] == nil {
+					logs[to] = &log{}
+				}
+				branch = to
+			}
 			continue
 		case "branch": // "Reset to main": made again, as git switch -C does
 			logs[branch] = &log{}
@@ -443,6 +468,7 @@ func readLog(gitDir string) (log, error) {
 		}
 		l.commits, l.last, l.back = append(l.commits, fields[1]), at, false
 	}
+	logs[branch].tip = tip
 	return *logs[branch], nil
 }
 

@@ -327,7 +327,8 @@ func (s summary) line() string {
 const tellWait = 2 * time.Second
 
 // tell gives InOut what a run in tab did. One from before it took any answers
-// with an error, and that's all right. It reports whether InOut answered.
+// with an error, and that's all right. It reports whether InOut
+// has it, false when it's worth another try.
 func tell(socket, tab string, args map[string]any) bool {
 	if socket == "" || tab == "" {
 		return true
@@ -341,6 +342,7 @@ func tell(socket, tab string, args map[string]any) bool {
 	if json.NewEncoder(conn).Encode(map[string]any{"type": "call", "op": "tests", "caller": tab, "args": args}) != nil {
 		return false
 	}
-	_, err = conn.Read(make([]byte, 1)) // the server drops a call whose caller has gone
-	return err == nil
+	var reply struct{ Text string }
+	err = json.NewDecoder(conn).Decode(&reply) // the server drops a call whose caller has gone
+	return err == nil && !strings.HasSuffix(reply.Text, "try again")
 }

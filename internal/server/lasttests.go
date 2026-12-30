@@ -29,6 +29,10 @@ func (s *Server) registerTests() {
 		if a.Run != nil && caller != "" { // it's of the worktree, so also when its tab has closed
 			s.keepRun(*a.Run)
 		}
+		// A failure one of those didn't get would leave its last pass standing.
+		if a.Run != nil && (a.Run.Failing > 0 || a.Run.Broke) && s.tabs.anyReturning() {
+			return nil, errors.New("InOut is bringing its tabs back: try again") // testkeep looks for the last two words
+		}
 		if s.tabs.Get(caller) == nil {
 			return nil, errors.New("the results of tests have to come from an InOut tab")
 		}
