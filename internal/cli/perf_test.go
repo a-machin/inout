@@ -76,8 +76,8 @@ func TestPerfSaysWhatItCountsApart(t *testing.T) {
 		return out.String()
 	}
 	for n, want := range map[int]string{
-		1: "Counted apart: once the program showed nothing new for a second or more after a click or scrolling, the longest 1.5 s at 15:02.",
-		3: "Counted apart: 3 times the program showed nothing new for a second or more after a click or scrolling, the longest 4.5 s at 15:04.",
+		1: "Counted apart: at least once the program showed nothing new for a second or more after a click or scrolling, the longest 1.5 s at 15:02.",
+		3: "Counted apart: at least 3 times the program showed nothing new for a second or more after a click or scrolling, the longest 4.5 s at 15:04.",
 	} {
 		if got := report(n); !strings.Contains(got, want) || !strings.Contains(got, "Nothing was slow.") {
 			t.Errorf("%d: %s", n, got)

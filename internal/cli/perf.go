@@ -164,9 +164,9 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 	}
 	if n := len(r.Nothing); n > 0 {
 		longest := slices.MaxFunc(r.Nothing, func(a, b perflog.Moment) int { return cmp.Compare(a.Answer, b.Answer) })
-		times := "once"
+		times := "at least once" // only the first few of a minute are written
 		if n > 1 {
-			times = fmt.Sprintf("%d times", n)
+			times = fmt.Sprintf("at least %d times", n)
 		}
 		fmt.Fprintf(w, "\nCounted apart: %s the program showed nothing new for a second or more after a click or scrolling, the longest %.1f s at %s. Nothing of InOut's was slow then, and programs ignore many of those.\n", times, longest.Answer/1000, at(longest.At))
 	}

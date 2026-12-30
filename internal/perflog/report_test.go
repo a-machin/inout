@@ -34,6 +34,11 @@ func TestCausesAreToldApart(t *testing.T) {
 	reading := Entry{At: three, From: Window, Kind: KindSlow, What: "update", Name: "app.serverMsg", Ms: 180, Measured: true, CPU: 170, Mac: calmMac()}
 	before := hold
 	before.At = three.Add(-time.Minute)
+	late := func(who string, ms, load float64) Entry {
+		mac := calmMac()
+		mac.Load, mac.Cores = load, 11
+		return Entry{At: three.Add(-10 * time.Millisecond), From: who, Kind: KindSlow, What: "late", Ms: ms, Mac: mac}
+	}
 	for _, c := range []struct {
 		name  string
 		key   Entry
@@ -57,6 +62,10 @@ func TestCausesAreToldApart(t *testing.T) {
 		{"a call of someone else's", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{call}, Program, "no answer from the program in the tab for 890 ms"},
 		{"a server slow for a little of it", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{short}, Program, "no answer from the program in the tab for 890 ms"},
 		{"an answer the window was too busy to take", slowKey(200, func(e *Entry) { e.Answer = 190 }), []Entry{quiet, reading}, InOut, "handling app.serverMsg"},
+		{"a server that was kept from running", slowKey(1500, func(e *Entry) { e.Answer = 1490 }), []Entry{late(Server, 500, 4)}, TheServer, "InOut's server was kept from running for at least 500 ms of it"},
+		{"the same on a computer with a lot to do", slowKey(1500, func(e *Entry) { e.Answer = 1490 }), []Entry{late(Server, 1400, 29)}, TheServer, "at least 1.4 s of it, while the computer was busy"},
+		{"the same on a computer in trouble", slowKey(1500, func(e *Entry) { e.Answer = 1490 }), []Entry{late(Server, 1400, 48)}, MacBusy, "kept from running"},
+		{"a server kept from running for a little of it", slowKey(9000, func(e *Entry) { e.Answer = 8990 }), []Entry{late(Server, 500, 4)}, Program, "9.0 s"},
 		{"keys in a row with nothing back", slowKey(2000, func(e *Entry) { e.What, e.Answer, e.More = "several", 1990, 12 }), []Entry{quiet}, Program, "while 12 more came"},
 		{"a slow terminal", slowKey(300, func(e *Entry) { e.Write = 280 }), nil, Terminal, "280 ms to take the drawing"},
 		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.CutShort = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the log has nothing slow from InOut's server. It was cut short by the next input"},
@@ -178,6 +187,11 @@ func TestWhatATerminalThatIsntReadingHoldsUp(t *testing.T) {
 		{"the server sending to that window", at(Server, "send", 1, 11990), []Entry{stuck}, Terminal, "a window's terminal wasn't reading"},
 		{"a tab's screen on its way there", at(Server, "screen", 1, 11990), []Entry{stuck}, Terminal, "a window's terminal wasn't reading"},
 		{"a lock in the server", at(Server, "lock", 1, 11990), []Entry{stuck}, TheServer, "held a lock"},
+		{"a message with another window at work", at(Window, "waited", 7, 12000), []Entry{{At: three, From: Window, PID: 7, Kind: KindSlow, What: "write", Ms: 7000, Mac: calmMac()}, func() Entry { e := reading; e.PID = 8; return e }()}, Terminal, "the terminal wasn't reading"},
+		{"a message with only another window at work", at(Window, "waited", 7, 12000), []Entry{func() Entry { e := reading; e.PID = 8; return e }()}, Unknown, "nothing in the log"},
+		{"a slow program as another window's terminal is stuck", func() Entry { e := quick; e.PID = 8; return e }(), []Entry{stuck, at(Server, "send", 1, 11990)}, Program, "no answer from the program"},
+		{"a slow program in the minute after the terminal was stuck", func() Entry { e := quick; e.At = three.Add(20 * time.Second); return e }(), []Entry{stuck, at(Server, "send", 1, 11990), at(Server, "screen", 1, 11991),
+			{At: three.Add(40 * time.Second), From: Server, PID: 1, Kind: KindMinute, Secs: 60, Times: map[string]Times{"send": {N: 9, Max: 11990}, "screen": {N: 9, Max: 11991}}}}, Program, "no answer from the program"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			list := append(c.also[:len(c.also):len(c.also)], c.e)
@@ -194,6 +208,22 @@ func TestWhatATerminalThatIsntReadingHoldsUp(t *testing.T) {
 				t.Errorf("%s: %s", got.Cause, got.Why)
 			}
 		})
+	}
+}
+
+// The two seconds a slow moment is written with can have been swapping when
+// its minute, on the whole, wasn't.
+func TestAWaitIsMovedFromTheFiguresItIsIn(t *testing.T) {
+	swapping := calmMac()
+	swapping.In = 40
+	e := slowKey(12000, func(e *Entry) { e.What, e.Name, e.Answer, e.Mac = "nothing", "click", 11990, swapping })
+	held := Entry{At: three, From: Server, Kind: KindSlow, What: "lock", Name: "x", Ms: 11000, Mac: calmMac()}
+	var took Times
+	took.add(12 * time.Second)
+	minute := Entry{At: three.Add(time.Second), From: Window, Kind: KindMinute, Secs: 60, Times: map[string]Times{"nothing": took}}
+	r := NewReport([]Entry{held, e, minute}, three.Add(-time.Hour), three.Add(time.Hour))
+	if r.Calm["click"].N != 1 || r.Calm["nothing"].N != 0 || r.Swapping["click"].N != 0 {
+		t.Errorf("%+v, swapping %+v", r.Calm, r.Swapping)
 	}
 }
 

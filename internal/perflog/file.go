@@ -139,18 +139,19 @@ func (t *Times) add(d time.Duration) {
 	t.In[i]++
 }
 
-// moveTo has one that took ms counted in o and no longer in t, if t has it.
-// Max stays, as what the others took isn't known.
-func (t *Times) moveTo(o *Times, ms float64) {
+// moveTo has one that took ms counted in o and no longer in t, and reports
+// whether t had it. Max stays, as what the others took isn't known.
+func (t *Times) moveTo(o *Times, ms float64) bool {
 	var one Times
 	one.add(time.Duration(ms * float64(time.Millisecond)))
 	i := slices.Index(one.In[:], 1)
 	if t.In[i] == 0 {
-		return // its minute's figures aren't among these
+		return false
 	}
 	t.N, t.Sum = t.N-1, t.Sum-ms
 	t.In[i]--
 	o.Add(one)
+	return true
 }
 
 // Add adds what o counted.

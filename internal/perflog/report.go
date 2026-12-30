@@ -3,6 +3,7 @@ package perflog
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -161,12 +162,12 @@ func NewReport(list []Entry, from, to time.Time) Report {
 			into[what] = sum
 		}
 	}
+	all := newAround(slow, minutes)
 	for _, e := range slow {
 		if e.At.Before(from) || e.began().After(to) {
 			continue // only to explain the rest
 		}
 		m := Moment{Entry: e}
-		all := around{slow, minutes}
 		if e.What == Nothing.String() {
 			if all.ignored(e) {
 				m.Cause, m.Why = Program, "the program showed nothing new for "+length(e.Answer)
@@ -175,13 +176,19 @@ func NewReport(list []Entry, from, to time.Time) Report {
 			}
 			// Something of InOut's was slow, so it's a wait like any other.
 			m.What, m.Name = e.Name, ""
-			figures := r.Calm
+			// Its minute may not have been swapping, though the computer was
+			// just then, or the other way about.
+			figures := []map[string]Times{r.Calm, r.Swapping}
 			if e.Mac != nil && (e.Mac.In+e.Mac.Out)*1e6 >= Swapping {
-				figures = r.Swapping
+				slices.Reverse(figures)
 			}
-			apart, waits := figures[e.What], figures[m.What]
-			apart.moveTo(&waits, e.Ms)
-			figures[e.What], figures[m.What] = apart, waits
+			for _, f := range figures {
+				apart, waits := f[e.What], f[m.What]
+				if apart.moveTo(&waits, e.Ms) {
+					f[e.What], f[m.What] = apart, waits
+					break
+				}
+			}
 			e = m.Entry
 		}
 		m.Cause, m.Why = all.causeOf(e)
@@ -212,6 +219,22 @@ func (m *Mac) trouble() float64 {
 // around is what else there is to go by when a slow moment is explained.
 type around struct {
 	slow, minutes []Entry
+	// server is what was slow in InOut's server but for what a terminal held
+	// up, which held up nothing else.
+	server []Entry
+}
+
+func newAround(slow, minutes []Entry) around {
+	l := around{slow: slow, minutes: minutes}
+	for _, s := range slow {
+		if s.From != Server {
+			continue
+		}
+		if _, _, ok := l.stuck(s); !ok {
+			l.server = append(l.server, s)
+		}
+	}
+	return l
 }
 
 // causeOf is what e is put down to, and why.
@@ -236,7 +259,7 @@ func (l around) causeOf(e Entry) (Cause, string) {
 	case part == "write" && !e.working():
 		return e.other(Terminal, fmt.Sprintf("the terminal took %s to take the drawing", length(longest)))
 	case e.What == Waited.String():
-		if by, ok := overlapping(e.began(), e.At, l.slow, Window, Update, Draw, Busy); ok {
+		if by, ok := overlapping(e.began(), e.At, l.window(e.PID), Update, Draw, Busy); ok {
 			return waitedFor(by)
 		}
 	}
@@ -299,7 +322,7 @@ func (l around) stuck(e Entry) (Cause, string, bool) {
 		cause, why := e.other(Terminal, "a window's terminal wasn't reading for "+length(millis(most))+" of it, so the window took nothing from InOut's server")
 		return cause, why, true
 	}
-	if w, ok := overlapping(from, to, l.slow, Window, Update, Draw, Busy); ok && both(from, to, w) > most {
+	if w, ok := overlapping(from, to, l.window(e.PID), Update, Draw, Busy); ok && both(from, to, w) > most {
 		return "", "", false
 	}
 	cause, why := e.other(Terminal, "the terminal wasn't reading what InOut drew for "+length(millis(most))+" of it")
@@ -349,8 +372,8 @@ func (l around) unanswered(e Entry, ms float64) (Cause, string) {
 func (l around) held(e Entry, ms float64) (Cause, string, bool) {
 	from := e.began().Add(time.Duration(e.Handle * float64(time.Millisecond)))
 	to := from.Add(time.Duration(ms * float64(time.Millisecond)))
-	s, server := overlapping(from, to, l.slow, Server, Message, Event, Typed, Screen, List, Send, Lock)
-	w, window := overlapping(from, to, l.slow, Window, Update, Draw, Busy)
+	s, server := overlapping(from, to, slices.Values(l.server), Message, Event, Typed, Screen, List, Send, Lock)
+	w, window := overlapping(from, to, l.window(e.PID), Update, Draw, Busy)
 	switch {
 	case server && (!window || s.Ms >= w.Ms):
 		cause, why := waitedFor(s)
@@ -362,6 +385,15 @@ func (l around) held(e Entry, ms float64) (Cause, string, bool) {
 		cause, why := waitedFor(w)
 		return cause, why, true
 	}
+	// One that was kept from running does nothing slowly, but its log's timer
+	// goes off late. That only runs every 2 s, so it misses many a short stop,
+	// and how late it was is the least the stop can have been.
+	for _, s := range l.server {
+		if d := both(from, to, s); s.What == Late.String() && d > 0 && d >= to.Sub(from)/4 {
+			cause, why := s.other(TheServer, "InOut's server was kept from running for at least "+length(millis(d))+" of it")
+			return cause, why, true
+		}
+	}
 	// A quiet server writes nothing until its hour is over, so nothing from it
 	// is a good sign. Only the first few of a sort are written in a minute, so its figures
 	// may have what the lines don't.
@@ -370,12 +402,35 @@ func (l around) held(e Entry, ms float64) (Cause, string, bool) {
 			continue
 		}
 		for _, k := range []What{Message, Event, Typed, Screen, List, Send, Lock} {
-			if t := m.Times[k.String()]; t.Max >= ms/2 && t.Max >= millis(k.Slow()) {
+			if t := m.Times[k.String()]; t.Max >= ms/2 && t.Max >= millis(k.Slow()) && !l.heldUp(k, m, t.Max) {
 				return TheServer, fmt.Sprintf("InOut's server was slow in that minute: %s took up to %s", inServer[k], length(t.Max)), true
 			}
 		}
 	}
 	return "", "", false
+}
+
+// heldUp reports whether the longest k in the server's minute m, of ms, was
+// one that a terminal that wasn't reading held up.
+func (l around) heldUp(k What, m Entry, ms float64) bool {
+	return slices.ContainsFunc(l.slow, func(s Entry) bool {
+		if s.From != Server || s.PID != m.PID || s.What != k.String() || s.Ms < ms-1 || s.At.Before(m.began()) || s.At.After(m.At) {
+			return false
+		}
+		_, _, ok := l.stuck(s)
+		return ok
+	})
+}
+
+// window is what was slow in the window that is process pid.
+func (l around) window(pid int) iter.Seq[Entry] {
+	return func(yield func(Entry) bool) {
+		for _, s := range l.slow {
+			if s.From == Window && s.PID == pid && !yield(s) {
+				return
+			}
+		}
+	}
 }
 
 // inServer is what the server does, in words.
@@ -386,12 +441,12 @@ var inServer = map[What]string{
 
 func millis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
-// overlapping is the one of slow, from who and of one of these sorts, that
-// went on for most of the time between from and to: at least half.
-func overlapping(from, to time.Time, slow []Entry, who string, sorts ...What) (best Entry, ok bool) {
+// overlapping is the one of slow, of one of these sorts, that went on for
+// most of the time between from and to: at least half.
+func overlapping(from, to time.Time, slow iter.Seq[Entry], sorts ...What) (best Entry, ok bool) {
 	most := to.Sub(from) / 2
-	for _, s := range slow {
-		if s.From != who || !slices.ContainsFunc(sorts, func(w What) bool { return w.String() == s.What }) {
+	for s := range slow {
+		if !slices.ContainsFunc(sorts, func(w What) bool { return w.String() == s.What }) {
 			continue
 		}
 		if d := both(from, to, s); d > 0 && d >= most {
