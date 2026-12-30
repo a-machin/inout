@@ -1,0 +1,81 @@
+# Closing questions
+
+When a Claude session has done real work and gone quiet, InOut asks it, once, what anyone will want to know later. The answers are kept with the session, so nobody has to wake it to find out.
+
+Built on finish-up-and-stop at a221db1c.
+
+## What it costs
+
+Sizes are from the token counts in one Mac's Claude transcripts over 21 days (counts and times only, no text): 301 main sessions, 205 of them with real work. Costs are in input-token equivalents, using the published price ratios for Opus 5.6 and Sonnet 5.6: cached read 0.05, one-hour cache write 2, output 5.
+
+| | Typical session |
+|---|---|
+| The message | about 90 tokens by length (limit 120) |
+| Asked while cached | 15,000, or 22,000 if it thinks a lot first |
+| Asked once the cache has gone | about 480,000 |
+| Asking all the sessions that did real work, once each | 0.3% to 0.5% of what all main sessions used. Twice each at most, so about 1% at worst |
+
+Asking in time costs 3% to 5% of asking late. It pays for itself if about 1 session in 20 would otherwise have been woken later to find one of these things out.
+
+**Not measured:** a real Claude answering. The reply is assumed at 600 tokens, or 2,000 with thinking. How often a session would have been woken for one of these can't be told from the counts. How the weekly limit weighs cached reads isn't published, so the shares are by price. Subagents aren't in the totals.
+
+## Token use
+
+Token use: spends unasked on high. One turn for each session that did real work and went quiet, twice at most. On low nothing is sent, and the Session block says "Off: token use is low" where the answers would be. The user can ask for it by hand on either. It's on the list in `internal/spend/list.go` as `closing-questions`, which stops on low.
+
+The extra turn mustn't set off another model call. The Notes plugin has a small Claude rewrite a session's record after each turn, so it isn't told of this one.
+
+## The questions
+
+The message says to answer from what the session already knows, using no tools: each tool call would read the whole conversation again.
+
+| Question | Why it earns its place |
+|---|---|
+| What didn't you test or check? | A finished session's last message says what it did. What it left out is what someone finds later |
+| What should whoever picks this up know that isn't in the commits? | The commits are there to read. This isn't written down anywhere |
+| What was missing, or got in your way? | It's what to fix before the next session hits it |
+
+The list is in one place, `internal/claude/closing.go`.
+
+## When it asks
+
+All of these, looked at again right before typing:
+
+- It's a Claude session with a tab of its own, in the conversation it was started with. Not a main agent, the harness or a shell.
+- It finished by itself. Not stopped by an error, a limit or `esc`, not waiting on the user, and with nothing running in the background.
+- It did real work since it was last asked: 10 minutes or more from the first prompt to the finish, and a file edited or a commit made.
+- It has been quiet for 45 minutes and for less than 55. The cache lasts an hour. If InOut was closed or the Mac asleep through that, it isn't asked.
+- The last request in its transcript used the one-hour cache. The five-minute kind, or not being able to tell, means it isn't asked. That one field and nothing else is taken from the transcript, in the background.
+- It wasn't asked to finish up and stop: that has already left a hand-over file.
+- It has been asked by itself fewer than twice.
+- Nothing is half typed there, no question is up, and no key was just pressed: the same check "Carry on stopped sessions" makes.
+
+## What you see
+
+- The Session block has up to three lines under the summary: "Not tested: ...", "To know: ...", "In the way: ...", each cut to one row. A click opens the session's record, which has them in full.
+- An answer of "nothing" shows no line. If the reply doesn't have the three parts, the whole of it is kept in the record and the block says "Closing answers" with its first line. Nothing is guessed.
+- While it answers, the block says "answering closing questions" and the session still counts as finished everywhere else: no toast, no notification, no purple, and its finish time and last prompt stay as they were. If it asks for something while answering, that shows as usual.
+- "Ask this session its closing questions" in the palette asks now. Agents can run it with `run_action`, but one asking isn't the user asking, so on low it says it's off.
+
+## Keeping the answers
+
+They're in the tab's record (`TabRecord.Closing`), with the conversation they came from. They go through `cleanSecrets` whole, then lose terminal codes, and only then are cut. A second set replaces the first. They stay when the tab closes and come back if it's reopened.
+
+## Our picks
+
+- **45 minutes quiet, not the first finish.** 187 of the 205 sessions were used again within an hour of their first finish after real work, so the answers would be about half-done work.
+- **InOut looks every five minutes,** on the loop that puts sessions to sleep, so it asks between 45 and 50 minutes. No new timer.
+- **Asked by hand doesn't count towards the two,** and has none of the checks on time, work or cache. It still never types over anything.
+- **If you type something else before it answers,** the question is dropped and nothing is kept.
+- **No setting of its own.** Token use on low turns it off.
+
+## Not covered
+
+- Agents other than Claude.
+- A session that only changed files through shell commands, without a commit, reads as having changed none.
+- The cleaner goes by patterns, so an unusual secret in an answer can stay.
+- After `/clear` a session isn't asked.
+
+## Tests
+
+Asked once after real work, and not: after a short job, with nothing changed, a main agent, an error, a finish-up, past 55 minutes, the short cache, a cache it can't tell, a third time. Nothing on low, and the line that says so. By hand on low. Answers cleaned before they're cut. No news, toast or summary from the turn. A golden screen of the block.
